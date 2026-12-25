@@ -208,3 +208,73 @@ fn devices_behind_one_connection_are_each_there_until_it_ends() {
     a.left(9);
     assert_eq!(a.receive(), [Event::Left { peer: PeerId(2) }, Event::Left { peer: PeerId(3) }]);
 }
+
+/// `said`, as the node hands on what someone let in by a link of `level` says.
+fn by_link(level: &str, said: &str) -> String {
+    serde_json::json!({ "link": level, "said": said }).to_string()
+}
+
+fn frame(from: PeerId, bytes: &[u8]) -> String {
+    wire::pieces(from, None, 1, bytes).next().expect("a piece").encode()
+}
+
+#[test]
+fn what_a_link_lets_its_holder_do_is_the_nodes_word() {
+    use carrier::Standing;
+    let me = DriveCarrier::new(PeerId(1));
+    me.online();
+    me.heard(10, &by_link("view", &frame(PeerId(50_000), b"a")));
+    // Their own word for it is only something they said, and no piece.
+    me.heard(11, &by_link("view", &by_link("edit", &frame(PeerId(60_000), b"b"))));
+    me.heard(12, &by_link("edit", &frame(PeerId(70_000), b"c")));
+    me.heard(13, &frame(PeerId(80_000), b"d"));
+    assert_eq!(me.peers(), [PeerId(50_000), PeerId(70_000), PeerId(80_000)]);
+    let standings = [50_000, 70_000, 80_000].map(|peer| me.standing(PeerId(peer)));
+    assert_eq!(standings, [Standing::Looks, Standing::Edits, Standing::Member]);
+    // Gone, what they said last is still a guest's.
+    me.left(10);
+    assert_eq!(me.standing(PeerId(50_000)), Standing::Looks);
+}
+
+#[test]
+fn someone_let_in_by_a_link_goes_by_no_other_name() {
+    use carrier::Standing;
+    let me = DriveCarrier::new(PeerId(1));
+    me.online();
+    me.heard(10, &frame(PeerId(20_000), b"mine"));
+    // A member's name, and then a second of their own.
+    me.heard(11, &by_link("edit", &frame(PeerId(20_000), b"not mine")));
+    // Nor one that writes as the member does.
+    me.heard(11, &by_link("edit", &frame(PeerId(19_999), b"beside it")));
+    me.heard(11, &by_link("edit", &frame(PeerId(30_000), b"theirs")));
+    me.heard(11, &by_link("edit", &frame(PeerId(40_000), b"again")));
+    assert_eq!(me.peers(), [PeerId(20_000), PeerId(30_000)]);
+    assert_eq!(me.standing(PeerId(20_000)), Standing::Member);
+    let heard: Vec<Vec<u8>> = me
+        .receive()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Received { bytes, .. } => Some(bytes),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(heard, [b"mine".to_vec(), b"theirs".to_vec()]);
+    // Theirs also while they're away.
+    me.left(10);
+    me.heard(12, &by_link("edit", &frame(PeerId(20_000), b"posing")));
+    assert_eq!(me.peers(), [PeerId(30_000)]);
+    // Taken before the member first came: it's the member's as they do, and
+    // nothing said in it is taken for theirs.
+    me.receive();
+    me.heard(12, &by_link("edit", &frame(PeerId(90_000), b"posing")));
+    me.heard(13, &frame(PeerId(90_000), b"here"));
+    assert_eq!(me.standing(PeerId(90_000)), Standing::Member);
+    let said: Vec<Event> = me.receive();
+    assert!(
+        !said
+            .iter()
+            .any(|event| matches!(event, Event::Received { bytes, .. } if bytes == b"posing")),
+        "{said:?}"
+    );
+    assert!(matches!(said.last(), Some(Event::Received { bytes, .. }) if bytes == b"here"));
+}

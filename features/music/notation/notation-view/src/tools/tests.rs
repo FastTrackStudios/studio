@@ -656,3 +656,26 @@ fn a_numbers_shape_is_found_in_the_key_of_its_bar() {
         );
     }
 }
+
+#[test]
+fn text_is_typed_over_the_start_of_the_bar_it_is_written_from() {
+    let on_beat_three = |mode| NoteInput {
+        state: keyflow_lang::edit::InputState {
+            mode,
+            cursor: keyflow_lang::edit::Pos {
+                bar: 1,
+                tick: keyflow_lang::edit::TICKS_PER_WHOLE / 2,
+            },
+            ..Default::default()
+        },
+        typed: String::new(),
+    };
+    let caret = |mode, full| caret_of(&geometry(), &Editing::default(), &on_beat_three(mode), full).map(|caret| caret.x);
+    assert_eq!(
+        caret(keyflow_lang::edit::Mode::NoteName, false),
+        Some(150.0),
+        "a note goes in on the beat"
+    );
+    assert_eq!(caret(keyflow_lang::edit::Mode::Syntax, false), Some(100.0));
+    assert_eq!(caret(keyflow_lang::edit::Mode::Syntax, true), Some(100.0), "a full bar too");
+}

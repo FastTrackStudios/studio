@@ -54,6 +54,29 @@ impl Piece {
     }
 }
 
+/// What someone let in by a share link says, as the node hands it on: with
+/// what the link lets them do, which only the node writes. Not a [`Piece`],
+/// so one is never taken for the other.
+#[derive(Deserialize)]
+pub struct Guest {
+    pub link: Level,
+    pub said: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    View,
+    Comment,
+    Edit,
+}
+
+impl Guest {
+    pub fn decode(said: &str) -> Option<Guest> {
+        serde_json::from_str(said).ok()
+    }
+}
+
 /// `bytes` as the pieces that carry them: one at least.
 pub fn pieces(from: PeerId, to: Option<PeerId>, message: u64, bytes: &[u8]) -> impl Iterator<Item = Piece> {
     let count = bytes.len().div_ceil(PIECE).max(1);
