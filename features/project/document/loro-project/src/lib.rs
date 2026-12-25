@@ -67,7 +67,22 @@ const TRACKS: &str = "tracks";
 const ORDER: &str = "track-order";
 const ITEMS: &str = "items";
 const DATA: &str = "data";
+/// An item's takes as a document from before [`OWN_TAKE`] has them: one
+/// value. Read as the ground what's under `OWN_TAKE` is laid on, and never
+/// written.
 const TAKES: &str = "takes";
+/// A take's own fields, beside its item's. `take/<lane>` says which take is
+/// there, by an id of its own (null: none; missing: the older document's,
+/// [`OLDER`]), and `take/<lane>/<id>/<name>` is a fact of that take: a field
+/// of its data, or its `.offset`, `.rating` or `.markers` (null: it has
+/// none). One key a fact, so two people tuning, rating and marking one
+/// item's takes all keep what they did; an id a take, so one made where
+/// another was, or by two people at once, is never a mix of both.
+const OWN_TAKE: &str = "take/";
+const OLDER: &str = "0";
+/// The take made of an item's own content, as it's first rated or marked:
+/// the same whoever makes it.
+const OWN_CONTENT: &str = "own";
 const SONG: &str = "song";
 const TEMPO: &str = "tempo";
 const RECORDING: &str = "recording";
@@ -944,7 +959,11 @@ struct EffectRecord {
 }
 
 fn number(fields: &loro::LoroMapValue, name: &str) -> Option<f64> {
-    match fields.get(name)? {
+    as_number(fields.get(name)?)
+}
+
+fn as_number(value: &LoroValue) -> Option<f64> {
+    match value {
         LoroValue::Double(n) => Some(*n),
         LoroValue::I64(n) => Some(*n as f64),
         _ => None,
@@ -2191,7 +2210,7 @@ fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
         muted: flag(fields, "muted"),
         data,
         lane: number(fields, "lane").map(|lane| comping::LaneId(lane as u64)),
-        takes: fields.get(TAKES).and_then(read_record).unwrap_or_default(),
+        takes: takes_of(fields),
         timebase: field(fields, "timebase").unwrap_or_default(),
         beats: field(fields, "beats").unwrap_or_default(),
         ruler: field(fields, "ruler").unwrap_or_default(),
@@ -2206,6 +2225,112 @@ fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
         color: number(fields, "color").map(|color| color as u32),
         notes: text(fields, "notes").unwrap_or_default(),
     })
+}
+
+/// An item's takes: those of an older document, with what's been written
+/// since ([`OWN_TAKE`]) laid over them.
+fn takes_of(fields: &loro::LoroMapValue) -> Vec<item::Take> {
+    let mut takes: Vec<item::Take> = fields.get(TAKES).and_then(read_record).unwrap_or_default();
+    let own: Vec<(&str, &LoroValue)> = fields
+        .iter()
+        .filter_map(|(key, value)| Some((key.strip_prefix(OWN_TAKE)?, value)))
+        .collect();
+    let mut ids: BTreeMap<u64, &str> = takes.iter().map(|take| (take.lane.0, OLDER)).collect();
+    for (lane, there) in own.iter().filter_map(|(key, there)| Some((key.parse().ok()?, *there))) {
+        takes.retain(|take| take.lane.0 != lane);
+        ids.remove(&lane);
+        if let LoroValue::String(id) = there {
+            ids.insert(lane, id.as_str());
+            takes.push(item::Take::new(comping::LaneId(lane), 0.0, KindData::new()));
+        }
+    }
+    for (key, value) in own {
+        let mut parts = key.splitn(3, '/');
+        let (Some(lane), Some(id), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let Ok(lane) = lane.parse::<u64>() else { continue };
+        // What's left of a take that isn't there any more is passed over.
+        let take = takes.iter_mut().find(|take| take.lane.0 == lane);
+        let Some(take) = take.filter(|_| ids.get(&lane) == Some(&id)) else {
+            continue;
+        };
+        match name {
+            ".offset" => take.offset = as_number(value).unwrap_or(0.0),
+            ".rating" => take.rating = read_record(value).unwrap_or_default(),
+            ".markers" => take.markers = read_record(value).unwrap_or_default(),
+            name => match kind_value(value) {
+                Some(value) => {
+                    take.data.insert(name.into(), value);
+                }
+                None => {
+                    take.data.remove(name);
+                }
+            },
+        }
+    }
+    takes
+}
+
+/// `take` as the facts [`takes_of`] reads, by name.
+fn take_fields(take: &item::Take) -> BTreeMap<String, LoroValue> {
+    let mut fields: BTreeMap<String, LoroValue> = take.data.iter().map(|(name, value)| (name.clone(), loro_value(value))).collect();
+    fields.insert(".offset".into(), LoroValue::Double(take.offset));
+    if let Some(rating) = &take.rating {
+        fields.insert(".rating".into(), json(rating));
+    }
+    if !take.markers.is_empty() {
+        fields.insert(".markers".into(), json(&take.markers));
+    }
+    fields
+}
+
+/// Write what of `item`'s takes differs from `was` into its `record`; `peer`
+/// is the copy writing.
+fn write_takes(record: &LoroMap, was: &[item::Take], item: &Item, peer: u64) -> LoroResult<()> {
+    if was == item.takes {
+        return Ok(());
+    }
+    let LoroValue::Map(held) = record.get_deep_value() else {
+        unreachable!("a map's value is a map")
+    };
+    for take in &item.takes {
+        let lane = format!("{OWN_TAKE}{}", take.lane.0);
+        let before = was.iter().find(|was| was.lane == take.lane);
+        let id = match (before, held.get(&lane)) {
+            (Some(_), Some(LoroValue::String(id))) => id.to_string(),
+            (Some(_), _) => OLDER.to_owned(),
+            (None, _) => {
+                let id = if take.data == item.data && take.offset == item.offset {
+                    OWN_CONTENT.to_owned()
+                } else {
+                    // The first this copy hasn't used on this lane.
+                    (1..)
+                        .map(|n| format!("{peer:x}.{n}"))
+                        .find(|id| !held.keys().any(|key| key.starts_with(&format!("{lane}/{id}/"))))
+                        .expect("a lane has fewer takes")
+                };
+                record.insert(&lane, id.as_str())?;
+                id
+            }
+        };
+        let (old, new) = (before.map(take_fields).unwrap_or_default(), take_fields(take));
+        for (name, value) in new.iter().filter(|(name, value)| old.get(*name) != Some(*value)) {
+            record.insert(&format!("{lane}/{id}/{name}"), value.clone())?;
+        }
+        for name in old.keys().filter(|name| !new.contains_key(*name)) {
+            record.insert(&format!("{lane}/{id}/{name}"), LoroValue::Null)?;
+        }
+    }
+    for gone in was.iter().filter(|was| item.takes.iter().all(|take| take.lane != was.lane)) {
+        let lane = format!("{OWN_TAKE}{}", gone.lane.0);
+        record.insert(&lane, LoroValue::Null)?;
+        let own = format!("{lane}/");
+        for key in held.keys().filter(|key| key.starts_with(&own)) {
+            record.delete(key)?;
+        }
+    }
+    Ok(())
 }
 
 /// A field holding a value of its own (a shape, a ruler, a list), or
@@ -2363,8 +2488,6 @@ fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
         ("fade_out", LoroValue::Double(item.fade_out.seconds)),
         ("muted", LoroValue::Bool(item.muted)),
         ("lane", item.lane.map_or(LoroValue::Null, |lane| LoroValue::I64(lane.0 as i64))),
-        // A take's content and marks change together: one value.
-        (TAKES, to_loro(&serde_json::to_value(&item.takes).expect("takes serialize"))),
         ("fade_in_shape", json(&item.fade_in.shape)),
         ("fade_in_curve", LoroValue::Double(item.fade_in.curve)),
         ("fade_out_shape", json(&item.fade_out.shape)),
@@ -2600,6 +2723,7 @@ fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Lo
             (Some(_), Some(data)) => data,
             _ => record.insert_container(DATA, LoroMap::new())?,
         };
+        write_takes(&record, was.map_or(&[], |was| &was.takes), item, doc.peer_id())?;
         let old = was.map(|was| &was.data);
         for (name, value) in &item.data {
             if old.is_some_and(|old| old.get(name) == Some(value)) || name == chart::MERGED {

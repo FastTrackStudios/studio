@@ -18137,6 +18137,7 @@ dependencies = [
  "time 26.12.3",
  "timebase",
  "track",
+ "vocal-tuning",
 ]
 
 [[package]]
@@ -26882,6 +26883,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio-item",
+ "comping",
  "item",
  "media",
  "schemars",

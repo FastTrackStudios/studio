@@ -4,7 +4,7 @@ use std::{f64::consts::TAU, sync::mpsc};
 
 use item::{Item, ItemAction};
 use jobs::FakeJobs;
-use media::{FakeMediaStore, Frames, MediaError};
+use media::{Availability, FakeMediaStore, Frames, MediaError};
 use track::TrackId;
 use vocal_tuning::NoteId;
 
@@ -68,9 +68,15 @@ impl Frames for Take {
 fn tuner() -> TakeTuner {
     let media = FakeMediaStore::new();
     media.on_read(|id| match id.0.as_str() {
-        "Media/Lead.wav" => Ok(Box::new(take())),
+        "Media/Lead.wav" | "Media/Proxies/Away.ogg" => Ok(Box::new(take())),
         "Media/Breath.wav" => Ok(Box::new(Take(vec![0.0; RATE as usize]))),
         _ => Err(MediaError::NotFound { id }),
+    });
+    media.on_availability(|id| match id.0.as_str() {
+        "Media/Away.wav" => Availability::Proxy {
+            path: "Media/Proxies/Away.ogg".into(),
+        },
+        _ => Availability::Offline,
     });
     TakeTuner::new(Arc::new(media))
 }
@@ -98,7 +104,7 @@ fn analysed(tuner: &TakeTuner) -> Items {
 
 fn after(items: Items, actions: &[TuningAction]) -> Items {
     actions.iter().fold(items, |items, action| {
-        let action: ItemAction = action.to_item_action(&items).unwrap();
+        let action: ItemAction = action.to_item_action(&items, |_| None).unwrap();
         items.apply(&action).unwrap()
     })
 }
@@ -107,11 +113,29 @@ fn tuning(items: &Items) -> Tuning {
     Tuning::from_data(&items.get(ID).unwrap().data).unwrap()
 }
 
+/// A song whose originals haven't arrived plays its proxies: tuned, too.
 #[test]
-fn a_silent_take_among_others_leaves_the_others_heard() {
-    let quiet = ItemId(3);
+fn a_take_with_only_its_proxy_here_is_heard() {
+    let asked = TuningRequest::AnalyseTakes {
+        items: vec![ID],
+        again: false,
+    };
+    let tuner = tuner();
+    let heard = tuner.request(items("Media/Away.wav"), asked).unwrap();
+    assert!(
+        matches!(&heard[..], [TuningAction::SetTunedNotes { id: ID, notes }] if notes.len() == 2),
+        "{heard:?}"
+    );
+    let tuned = tuning(&after(items("Media/Away.wav"), &heard));
+    assert!(tuner.take("Media/Away.wav".into(), tuned, RATE).is_some(), "and plays tuned");
+}
+
+#[test]
+fn a_silent_or_missing_take_among_others_leaves_the_others_heard() {
+    let (quiet, gone) = (ItemId(3), ItemId(4));
     let items = Items::from_items([
         AudioItem::new("Media/Breath.wav").item(quiet, TrackId(1), 0.0, 1.0),
+        AudioItem::new("Media/Gone.wav").item(gone, TrackId(1), 0.0, 1.0),
         AudioItem::new("Media/Lead.wav").item(ID, TrackId(1), 1.0, 2.2),
     ]);
     let ask = |ids: &[ItemId]| {
@@ -123,7 +147,7 @@ fn a_silent_take_among_others_leaves_the_others_heard() {
             },
         )
     };
-    let heard = ask(&[quiet, ID]).unwrap();
+    let heard = ask(&[gone, quiet, ID]).unwrap();
     assert!(
         matches!(&heard[..], [TuningAction::SetTunedNotes { id: ID, notes }] if notes.len() == 2),
         "{heard:?}"

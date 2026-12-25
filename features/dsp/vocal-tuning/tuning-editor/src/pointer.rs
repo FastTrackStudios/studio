@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use media::MediaId;
 use tool::{Anchor, Button, Geometry, Input, Mark, Out, Pick, Point, Profile, Rect, Tool, Trigger};
 use vocal_tuning::{Scale, TuningAction};
 
@@ -127,6 +128,9 @@ enum Holding {
         part: Part,
         picked: Picked,
         way: Way,
+        /// What its take plays: another take playing by the time it's let go
+        /// has other notes by the same numbers.
+        source: Option<MediaId>,
     },
     /// Swept over nothing: the notes it touches, on top of those kept.
     Sweep { from: Point, kept: Picked },
@@ -211,6 +215,12 @@ fn pressed(picked: &Picked, key: Key, more: bool) -> Picked {
         (false, false) => out = Picked::from([key]),
     }
     out
+}
+
+/// The recording the take of a note's item plays.
+fn playing(scene: &Scene, key: Key) -> Option<MediaId> {
+    let take = scene.takes.iter().find(|take| take.item == key.item)?;
+    Some(take.source.clone())
 }
 
 /// The actions a drag of a note comes to now, and what the readout says.
@@ -323,6 +333,7 @@ impl Tool for Hand {
                     part,
                     picked: picked.clone(),
                     way: Way::Undecided,
+                    source: playing(&scene, blob.key),
                 });
                 show(Act::Pick(picked), Some(gesture::readout(scene.tool, &blob.note)))
             }
@@ -350,7 +361,12 @@ impl Tool for Hand {
                     part,
                     picked,
                     way,
+                    source,
                 }) => {
+                    if playing(&scene, blob.key) != *source {
+                        self.holding = Some(Holding::Spent);
+                        return Out::Cancel;
+                    }
                     let (across, down) = ((at.x - from.x).abs(), (at.y - from.y).abs());
                     if *way == Way::Undecided {
                         if across.max(down) < SLOP {
@@ -372,7 +388,8 @@ impl Tool for Hand {
                     part,
                     picked,
                     way,
-                }) if way != Way::Undecided => Out::Commit(vec![Act::Tune(
+                    source,
+                }) if way != Way::Undecided && playing(&scene, blob.key) == source => Out::Commit(vec![Act::Tune(
                     dragged(&scene, &camera, (from, *at), (&blob, part), &picked, way, *held).0,
                 )]),
                 Some(Holding::Sweep { from, kept }) => {
