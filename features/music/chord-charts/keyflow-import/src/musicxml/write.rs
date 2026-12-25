@@ -1257,6 +1257,8 @@ impl Writer<'_, '_> {
                 let unit = QUARTER * 4 / i64::from(meter_of(bar).1);
                 let mut sung: Vec<_> = bar.sung.iter().filter(|sung| sung.verse == verse).collect();
                 sung.sort_by_key(|sung| sung.at);
+                // Two voices with the same words are sung as one.
+                sung.dedup_by(|again, first| again.at == first.at && again.text == first.text);
                 for sung in sung {
                     if !lines && !fresh && nth >= since + 4 {
                         text.push('\n');
@@ -1295,7 +1297,8 @@ fn syllables(text: &str) -> String {
     let words: Vec<String> = text
         .replace(';', ",")
         .split_whitespace()
-        .map(|word| word.trim_end_matches(['-', '_']).trim_start_matches('@').to_owned())
+        // `twenty-one` on one note is one syllable: its hyphen is no break.
+        .map(|word| word.trim_end_matches(['-', '_']).trim_start_matches('@').replace('-', "\u{2011}"))
         .filter(|word| !word.is_empty())
         .collect();
     if words.is_empty() { "·".to_owned() } else { words.join(" ") }

@@ -51,7 +51,11 @@ fn held(chart: &Chart, on: Fretted) -> Vec<(&ChordInstance, Shape)> {
         }
         let written = own
             .iter()
-            .find(|(name, shape)| name == symbol && shape.frets.len() == on.strings().len())
+            .find(|(name, shape)| {
+                name == symbol
+                    && shape.frets.len() == on.strings().len()
+                    && (!chord.parsed.root.is_key_relative() || shape.sounds(&chord.parsed, key, on))
+            })
             .map(|(_, shape)| shape.clone());
         if let Some(shape) = written.or_else(|| shape_of(&chord.parsed, key, on)) {
             named.push((chord, shape));
@@ -172,5 +176,21 @@ impl ChartLayoutEngine {
             y = nut + space * (FRET * f64::from(tallest) + 1.2);
         }
         y + space * 2.5 - at.y
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shape_written_for_a_number_is_only_for_the_key_it_sounds_in() {
+        let shapes = |key: &str, bars: &str| -> Vec<String> {
+            let text = format!("Song - Band\n{key} 90bpm 4/4\n\\frets = \"4 x33211\"\n\nVS 2\n{bars}\n");
+            let chart = keyflow_lang::text::chart::parse_chart(&text).expect("parses");
+            held(&chart, Fretted::Guitar).iter().map(|(_, shape)| shape.to_string()).collect()
+        };
+        assert_eq!(shapes("#C", "4\n#G 4"), ["x33211", "x32010"]);
+        assert!(!shapes("#D", "4\n4").contains(&"x33211".to_owned()));
     }
 }
