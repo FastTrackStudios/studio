@@ -362,6 +362,22 @@ impl Sounding {
     }
 }
 
+/// The sustain pedal's controller.
+const SUSTAIN: u8 = 64;
+
+/// Lift every pedal in `pedals` on `offset`; one that doesn't fit in `out`
+/// stays down, to be lifted at the next chance. Whether all were.
+/// Real-time safe.
+fn lift(pedals: &mut u16, out: &mut processor::Events<MidiEvent>, offset: u32) -> bool {
+    for channel in 0..16_u8 {
+        let bytes = [0xb0 | channel, SUSTAIN, 0];
+        if *pedals & (1 << channel) != 0 && out.push(MidiEvent { offset, bytes }) {
+            *pedals &= !(1 << channel);
+        }
+    }
+    *pedals == 0
+}
+
 /// The MIDI items of one track, played.
 #[architect::processor(name = "midi items")]
 pub struct MidiItemPlayer {
@@ -375,6 +391,9 @@ pub struct MidiItemPlayer {
     /// The notes it has started and not ended.
     #[init(Sounding::default())]
     playing: Sounding,
+    /// The channels whose sustain pedal it has left down, a bit each.
+    #[init(0)]
+    pedals: u16,
     /// The timeline frame the next run starts on if the playhead moves on
     /// without a jump; `None` while stopped.
     #[init(None)]
@@ -407,13 +426,15 @@ impl Processor for MidiItemPlayerProcessor {
         let mut changed = self.schedule.updated();
         let schedule: &Schedule = self.schedule.read();
         let (playing, next, owed) = (&mut self.playing, &mut self.next, &mut self.owed);
+        let pedals = &mut self.pedals;
         self.follow.block(timeline, block.frames, |run| {
             // The first sample the run reaches (its position, at rate 1).
             let position = run.reach(0);
             let jumped = !run.playing || *next != Some(position);
             if jumped || *owed {
                 // Stopped, sought, gone round a loop: everything ends here…
-                *owed = !playing.release(out, run.offset, |_, _| false);
+                // (a pedal left down would ring what's ended for good)
+                *owed = !(playing.release(out, run.offset, |_, _| false) & lift(pedals, out, run.offset));
                 // …and, playing, every note under the playhead starts here.
                 if jumped && run.playing {
                     for span in schedule.under(position) {
@@ -447,6 +468,8 @@ impl Processor for MidiItemPlayerProcessor {
                     match status {
                         0x90 => playing.note_on(channel, pitch),
                         0x80 => playing.note_off(channel, pitch),
+                        0xb0 if pitch == SUSTAIN && event.bytes[2] > 0 => *pedals |= 1 << channel,
+                        0xb0 if pitch == SUSTAIN => *pedals &= !(1 << channel),
                         _ => {}
                     }
                 }

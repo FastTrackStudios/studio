@@ -400,3 +400,31 @@ fn a_seek_into_a_note_starts_it_on_the_seeks_first_frame_at_its_own_velocity() {
     let heard = player.block_with(&[(0, 96_000), (10, 80_000)]);
     assert_eq!(heard, [(80_000, on(67))], "chased on the frame the loop lands");
 }
+
+/// Stopped, or sought away, with the pedal down: it's lifted, so nothing it
+/// held rings on. One already up is left alone.
+#[test]
+fn a_pedal_down_is_lifted_by_a_stop_and_by_a_seek() {
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, Q / 4, 60, 90));
+    for (n, (at, value)) in [(0, 127), (4 * Q, 0)].into_iter().enumerate() {
+        let body = Body::Channel {
+            channel: 2,
+            message: Message::Controller { controller: 64, value },
+            shape: Default::default(),
+        };
+        content.events.insert(EventId(n as u64), Event { at, body });
+    }
+    let item = content.item(ItemId(1), TrackId(1), 0.0, 4.0);
+    let mut player = Player::new(512);
+    player.follow(&[item], &constant());
+    let lifts = |sent: &[(i64, [u8; 3])]| sent.iter().filter(|(_, bytes)| *bytes == [0xb2, 64, 0]).count();
+    assert_eq!(lifts(&player.run_to(48_000)), 0, "held");
+    assert_eq!(
+        lifts(&player.block_with(&[(0, 3 * 48_000)])),
+        1,
+        "sought past the part that lifts it"
+    );
+    assert_eq!(lifts(&player.block_with(&[(0, 0)])), 0, "nothing down to lift");
+    assert_eq!(lifts(&player.block_with(&[(0, 3 * 48_000)])), 1);
+}
