@@ -26,6 +26,7 @@ use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 
 use crate::agents::{Agents, Ask};
 use crate::card::MakeRig;
+use crate::own_song::{Asked, SongPlayer};
 use crate::pedal::Pedal;
 use signal_cues::{AutoPatches, Change, ChangePoint, CueEdit, CueSheet, Gesture, Gestures, Place, STEP_SWITCH, Spot};
 use song_base::SongBase;
@@ -70,6 +71,8 @@ pub struct Plan {
     pub setlist: Option<String>,
     /// Makes the rig on Load: the sound card's ([`crate::sound_card_rig`]).
     pub make_rig: MakeRig,
+    /// Plays the song on while no show is followed; none: Play needs a show.
+    pub song: Option<Box<dyn SongPlayer>>,
     /// The pass Session's show link is dialled with (a Remote device).
     pub session_pass: Option<String>,
     /// Where this machine keeps its rig link's pass (a Remote device serves
@@ -190,6 +193,7 @@ pub struct Desktop {
     profile: RefCell<String>,
     setlist: Option<String>,
     make_rig: MakeRig,
+    song: Option<Box<dyn SongPlayer>>,
     /// The plan loaded a rig at the start: the window opens into it.
     into_rig: bool,
     started: Instant,
@@ -317,6 +321,7 @@ impl Desktop {
             into_rig: plan.load || plan.into_rig,
             setlist: plan.setlist,
             make_rig: plan.make_rig,
+            song: plan.song,
             started: Instant::now(),
             state: RefCell::new(State {
                 tabs,
@@ -936,6 +941,56 @@ fn prune_backups(home: &Path) {
     }
 }
 
+/// The song played here, while no show is followed.
+impl Desktop {
+    /// `ask` of the song played here; false: there's none to ask.
+    fn play_here(&self, ask: signal_pages::Transport) -> bool {
+        let Some(song) = &self.song else { return false };
+        match ask {
+            signal_pages::Transport::Play { from } => match self.song_to_play(from) {
+                Some(asked) => song.play(asked),
+                None => return false,
+            },
+            signal_pages::Transport::Stop => song.stop(),
+            signal_pages::Transport::Seek(seconds) => {
+                if song.now().is_none() {
+                    return false;
+                }
+                song.seek(seconds);
+            }
+        }
+        true
+    }
+
+    /// The song the set is at (its first, before any is chosen), from
+    /// `from`: where its entry starts it when that's the very start.
+    fn song_to_play(&self, from: f64) -> Option<Asked> {
+        let (entry, session, hear) = {
+            let state = self.state.borrow();
+            let at = state.place.map_or(0, |place| place.song);
+            let entry = state.songs.get(at)?.0;
+            let (_, folder) = state.folders.iter().find(|(each, _)| *each == entry)?;
+            let hear = state
+                .set
+                .as_ref()
+                .and_then(|set| Some(self.store.setlists().get(set)?.hear))
+                .unwrap_or_default();
+            (entry, session_file(Path::new(folder.as_deref()?))?, hear)
+        };
+        let from = if from > 0.0 { from } else { self.entry_start(entry).max(0.0) };
+        Some(Asked { entry, session, from, hear })
+    }
+
+    /// Another song than `entry` played here is let go.
+    fn leave_song(&self, entry: EntryId) {
+        if let Some(song) = &self.song
+            && song.now().is_some_and(|on| on.entry != entry)
+        {
+            song.forget();
+        }
+    }
+}
+
 impl SignalHost for Desktop {
     fn mode(&self) -> Mode {
         self.mode.clone()
@@ -1207,6 +1262,7 @@ impl SignalHost for Desktop {
             return;
         }
         state.sheet = read_sheet(&self.home);
+        self.leave_song(entry);
         state.place = Some(Place { song, cue: 0 });
         self.cue(&mut state);
     }
@@ -1298,10 +1354,12 @@ impl SignalHost for Desktop {
     fn transport(&self, ask: signal_pages::Transport) -> bool {
         let mut state = self.state.borrow_mut();
         let Links::Device { follow: Some(follow), .. } = &mut state.links else {
-            return false;
+            let here = !matches!(state.links, Links::Controller { .. });
+            drop(state);
+            return here && self.play_here(ask);
         };
         let went = follow.show.ask(match ask {
-            signal_pages::Transport::Play => show_follow::Ask::Play,
+            signal_pages::Transport::Play { .. } => show_follow::Ask::Play,
             signal_pages::Transport::Stop => show_follow::Ask::Stop,
             signal_pages::Transport::Seek(seconds) => show_follow::Ask::Seek { seconds },
         });
@@ -1424,6 +1482,7 @@ impl SignalHost for Desktop {
         };
         let (_, title) = &state.songs[song];
         let cue = section.min(state.sheet.cues(title).len().saturating_sub(1));
+        self.leave_song(entry);
         state.place = Some(Place { song, cue });
         self.cue(&mut state);
     }
@@ -1611,6 +1670,7 @@ impl SignalHost for Desktop {
         // The song on's own values on the rig (a new song, a rig loaded).
         self.lay_overrides(&mut state, false);
         let mut link = Link::None;
+        let mut transport = None;
         let mut asked = Vec::new();
         let mut wanted = None;
         let mut source = None;
@@ -1666,6 +1726,27 @@ impl SignalHost for Desktop {
                 Asked::Unload => self.stop(&mut state),
             }
         }
+        match (&state.links, &self.song) {
+            // A show is followed: its sound is its own.
+            (Links::Device { follow: Some(_), .. } | Links::Controller { .. }, Some(song)) => song.forget(),
+            (_, Some(song)) => {
+                let at = state.place.and_then(|at| state.songs.get(at.song)).map(|(entry, _)| *entry);
+                // Stopped, and the foot has gone on to another song: that one's next.
+                if song.now().is_some_and(|on| !on.playing && at.is_some_and(|at| at != on.entry)) {
+                    song.forget();
+                }
+                let on = song.now();
+                transport = Some(on.is_some_and(|on| on.playing));
+                wanted = on.map(|on| follower::Followed {
+                    entry: Some(on.entry.0),
+                    seconds: on.seconds,
+                    playing: on.playing,
+                    section: None,
+                    rate: 1.0,
+                });
+            }
+            (_, None) => {}
+        }
         let seconds = wanted.as_ref().map(|wanted| wanted.seconds);
         let rate = wanted.as_ref().map_or(1.0, |wanted| wanted.rate);
         let said = wanted
@@ -1698,7 +1779,11 @@ impl SignalHost for Desktop {
             self.follow_auto(&mut state, entry, seconds.unwrap_or(0.0), playing, section, now);
         }
         self.keep_tempo(&mut state, said_entry, seconds, rate);
+        if matches!(link, Link::Up { .. }) {
+            transport = Some(following.is_some_and(|(_, playing)| playing));
+        }
         Tick {
+            transport,
             rig_changed: std::mem::take(&mut state.changed),
             link,
             following,
