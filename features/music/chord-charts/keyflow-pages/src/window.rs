@@ -737,6 +737,10 @@ fn ChartCentre() -> Element {
                 if touch.peek().wrote.is_some() {
                     touch.write().wrote = None;
                 }
+                if keyflow.text_entry() {
+                    let mut pressed = keyflow.text_pressed;
+                    *pressed.write() += 1;
+                }
             },
             EngravedPage {
                 width: keyflow.chart_room(),

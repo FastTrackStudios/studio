@@ -2827,6 +2827,19 @@ mod import {
         };
         let line = caret as f64 * 24.0 - scrolled;
         assert!((0.0..=72.5).contains(&line), "line {caret} is at {line} of 96, {scrolled} scrolled");
+        // The bar it's in pressed again: the keyboard stays, and what's typed goes on there.
+        let had = window.in_runtime(|| keyflow.page.peek().selected.bar()).expect("a bar");
+        let bar = window
+            .middle(&format!("[data-kind=beat][data-bar=\"{had}\"]"))
+            .expect("on the page");
+        let at = settle(&mut window);
+        window.down(bar, at + 10.0);
+        window.up(bar, at + 40.0);
+        settle(&mut window);
+        assert!(
+            window.in_runtime(|| *keyflow.text_focused.peek()),
+            "the same bar pressed: still typed in"
+        );
         // Undo pressed by a finger: the text keeps the keyboard.
         window.by_finger(true);
         let undo = window.middle("[data-phone=undo]").expect("over the chart");
@@ -2835,9 +2848,16 @@ mod import {
         window.up(undo, at + 40.0);
         settle(&mut window);
         assert!(window.in_runtime(|| *keyflow.text_focused.peek()), "and still typed in");
+        let starts = window.in_runtime(|| keyflow.selected_from()).expect("in a bar");
+        assert!(starts > 0.0, "not the first");
         window.in_runtime(|| keyflow.touch_done());
         settle(&mut window);
         assert!(!window.in_runtime(|| *keyflow.text_focused.peek()), "the chart's again");
+        let from = window.in_runtime(|| *keyflow.resume.peek());
+        assert!(
+            (from - starts).abs() < 1e-9,
+            "the chart stays at the bar written, and plays from there"
+        );
     }
 
     /// The keys drawn, each with its place: left, top, width, height.

@@ -426,6 +426,12 @@ impl Keyflow {
         if self.page.peek().input.mode.is_input() {
             self.touch_does(ChartViewAction::LeaveChartInput);
         }
+        // The chart stays where it was worked on, and plays from there next.
+        if *self.playhead.peek() < 0.0
+            && let Some(from) = self.selected_from()
+        {
+            self.resume.set(from);
+        }
         let Touch {
             piano,
             clears,
