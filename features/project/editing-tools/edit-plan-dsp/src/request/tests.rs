@@ -141,6 +141,7 @@ fn the_answer_is_compact_and_in_applys_shape() {
             unit: 4,
             beat: 0.375,
         }],
+        beats: vec![],
         sections: vec![],
         zones: vec![],
         settings: Settings::default(),

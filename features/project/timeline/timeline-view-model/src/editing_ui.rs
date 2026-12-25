@@ -70,12 +70,11 @@ fn groups(project: &ProjectState, folder: TrackId) -> (Vec<EditGroupId>, Vec<Eng
         .iter()
         .filter(|group| group.tracks.iter().any(|track| tracks.contains(&track.track)))
         .collect();
-    let of_folder =
-        |id, preset, holds: &dyn Fn(TrackId) -> bool| edit_classes_dsp::kit::group_of_folder(id, preset, &project.tracks, folder, holds);
     if found.is_empty() {
         let id = EditGroupId(all.iter().map(|group| group.id.0).max().unwrap_or(0) + 1);
         let holds = |track| project.items.on(track).next().is_some();
-        let made = of_folder(id, edit_classes_dsp::presets::drums(), &holds);
+        let preset = edit_classes_dsp::kit::preset_of(&project.tracks, folder);
+        let made = edit_classes_dsp::kit::group_of_folder(id, preset, &project.tracks, folder, &holds);
         return (vec![id], vec![EngineAsk::Editing(EditingAction::AddEditGroup { group: made })]);
     }
     let parent = |track| project.tracks.get(track).and_then(|track| track.parent);
@@ -89,7 +88,7 @@ fn groups(project: &ProjectState, folder: TrackId) -> (Vec<EditGroupId>, Vec<Eng
                 .find(|group| beside(group, track))
                 .is_some_and(|theirs| theirs.id == group.id)
         };
-        let joining = of_folder(group.id, group.preset.clone(), &|track| new(track) && theirs(track)).tracks;
+        let joining = edit_classes_dsp::kit::joining(group, &project.tracks, folder, &|track| new(track) && theirs(track));
         (!joining.is_empty()).then(|| {
             EngineAsk::Editing(EditingAction::SetGroupTracks {
                 id: group.id,
@@ -241,6 +240,32 @@ mod tests {
             "the folder's tracks"
         );
         assert_eq!(*detect, group.id);
+    }
+
+    #[test]
+    fn hits_of_a_percussion_folder_are_percussions() {
+        let folder = |id, parent: Option<u64>, name: &str| -> ProjectAction {
+            let track = Track {
+                parent: parent.map(TrackId),
+                ..Track::new(TrackId(id), name)
+            };
+            TrackAction::AddTrack { track }.into()
+        };
+        let item = Item::new(ItemId(6), TrackId(6), "audio", 0.0, 8.0);
+        let actions = [
+            folder(5, None, "Percussion"),
+            folder(6, Some(5), "Shaker"),
+            ItemAction::AddItem { item }.into(),
+        ];
+        let project = kit().apply_all(&actions).unwrap();
+        let Edit::Engine(asks) = hits(&project, TrackId(5)) else {
+            panic!("the engine's")
+        };
+        let Some(EngineAsk::Editing(EditingAction::AddEditGroup { group })) = asks.first() else {
+            panic!("{asks:?}")
+        };
+        assert_eq!(group.preset.name, "percussion");
+        assert_eq!(group.tracks[0].classes, [editing::ClassLabel::new("Shaker")]);
     }
 
     /// Two kits in one folder, and a mic put beside the first one's since.

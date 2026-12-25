@@ -438,11 +438,6 @@ fn stretched(items: &[&Item], edge: ItemEdge, to: f64) -> Vec<Landing> {
 fn stretched_by(item: &Item, about: f64, by: f64) -> Landing {
     let rate = (item.rate / by).clamp(MIN_RATE, MAX_RATE);
     let start = (about + (item.position - about) * by).max(0.0);
-    let snap = (item.snap_offset > 0.0).then_some(ItemAction::SetSnapOffset {
-        id: item.id,
-        seconds: item.snap_offset * by * (1.0 - 1e-9),
-    });
-    let (snap_first, snap_last) = if by < 1.0 { (snap, None) } else { (None, snap) };
     let pitch = (!item.preserve_pitch).then_some(ItemAction::SetPreservePitch {
         id: item.id,
         preserve: true,
@@ -452,7 +447,7 @@ fn stretched_by(item: &Item, about: f64, by: f64) -> Landing {
         track: item.track,
         position: start,
     });
-    let actions = [snap_first, pitch, Some(ItemAction::SetRate { id: item.id, rate }), snap_last, place]
+    let actions = [pitch, Some(ItemAction::SetRate { id: item.id, rate }), place]
         .into_iter()
         .flatten();
     Landing {
