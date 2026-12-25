@@ -13,9 +13,7 @@ use drive_access::DriveError;
 /// What to say of a save that didn't go through as asked; none when it did.
 pub fn wrong(saved: Result<Saved, DriveError>) -> Option<String> {
     match saved {
-        Ok(saved) if saved.lost > 0 => {
-            Some("Changed elsewhere first, and part of what you changed is no longer in the set.".to_owned())
-        }
+        Ok(saved) if saved.lost > 0 => Some("Changed elsewhere first, and part of what you changed is no longer in the set.".to_owned()),
         Ok(saved) if saved.conflicts.is_empty() => None,
         Ok(_) => Some("Changed elsewhere first: read again from Drive. Make the edit again.".to_owned()),
         Err(why) => Some(format!("Not saved to Drive: {why}")),
@@ -126,7 +124,12 @@ mod tests {
         let entries = first.entries.len();
         let last = first.entries.last().unwrap().id;
         here.change(named("First")).unwrap();
-        there.change(SetlistAction::RemoveEntry { setlist: set.clone(), entry: last }).unwrap();
+        there
+            .change(SetlistAction::RemoveEntry {
+                setlist: set.clone(),
+                entry: last,
+            })
+            .unwrap();
         assert_eq!(wrong(pollster::block_on(library::save(&here))), None);
         assert_eq!(wrong(pollster::block_on(library::save(&there))), None);
         for library in [&there, &opened(&drive)] {
