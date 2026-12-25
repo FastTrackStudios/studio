@@ -154,6 +154,23 @@ fn protected_house_lights_hold_through_panic() {
     assert!(reading.panic);
 }
 
+/// A protected light's shutter stays open in a panic: shut, it's as dark as
+/// the rest.
+#[test]
+fn a_protected_lights_shutter_stays_open_through_panic() {
+    let (rules, mut state) = house();
+    let rules = rules.apply(&SafetyAction::Panic).unwrap();
+    let mut map = values(&[(9, 0.5), (1, 1.0)], &[(9, 1.0), (1, 1.0)]);
+    clamp(&mut map, &rules, &mut state, FRAME);
+    assert_eq!(map[&(1, Attribute::Strobe)], 0.0);
+    assert!(map[&(9, Attribute::Dimmer)] > 0.0);
+    let lit = map[&(9, Attribute::Strobe)];
+    let (free, mut state) = house();
+    let mut map = values(&[(9, 0.5), (1, 1.0)], &[(9, 1.0), (1, 1.0)]);
+    clamp(&mut map, &free, &mut state, FRAME);
+    assert_eq!(lit, map[&(9, Attribute::Strobe)], "as with no panic");
+}
+
 #[test]
 fn panic_beats_everything() {
     let rules = SafetyRules::default().apply(&SafetyAction::Panic).unwrap();

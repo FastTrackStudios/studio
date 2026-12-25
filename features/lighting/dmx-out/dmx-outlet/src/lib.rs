@@ -648,6 +648,8 @@ struct Held {
     /// under what's held.
     master: f32,
     intensities: Vec<(u16, u16)>,
+    /// Those of the song on its way, till it has landed.
+    next_intensities: Option<Vec<(u16, u16)>>,
     /// The rig's moving heads.
     heads: Vec<heads::Head>,
     /// The rig's channels that step (shutters, wheels).
@@ -679,6 +681,7 @@ impl Default for Held {
             no_strobes: false,
             master: 1.0,
             intensities: Vec::new(),
+            next_intensities: None,
             heads: Vec::new(),
             steps: Vec::new(),
             tested: Vec::new(),
@@ -787,6 +790,9 @@ impl Source {
             let mut held = self.1.write().unwrap_or_else(PoisonError::into_inner);
             (held.landed, held.arriving) = (true, false);
             (held.leaving, held.leaving_ceiling) = (Vec::new(), f32::INFINITY);
+            if let Some(next) = held.next_intensities.take() {
+                held.intensities = next;
+            }
         }
     }
 
@@ -1019,9 +1025,22 @@ impl Source {
     }
 
     /// The channels the grand master scales, from the next frame: the rig
-    /// changed under it.
+    /// changed under it. Those of a song on its way
+    /// ([`arriving`](Self::arriving)) once it has landed: till then the lights
+    /// going out are the last one's.
     pub fn set_intensities(&self, channels: Vec<(u16, u16)>) {
-        self.1.write().unwrap_or_else(PoisonError::into_inner).intensities = channels;
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        if now.arriving {
+            now.next_intensities = Some(channels);
+        } else {
+            now.intensities = channels;
+        }
+    }
+
+    /// The grand master at `level`, over the channels it scales already
+    /// ([`set_intensities`](Self::set_intensities)).
+    pub fn set_level(&self, level: f32) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).master = level.clamp(0.0, 1.0);
     }
 
     /// From the next frame, `channels` (universe, channel from 0: the

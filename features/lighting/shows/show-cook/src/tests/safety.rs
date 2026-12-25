@@ -571,3 +571,28 @@ fn a_crossfade_back_to_the_show_ends_after_a_jump_back() {
     }
     assert_eq!(bytes(&mut lights, 75), show);
 }
+
+/// On the wire too: a protected light holds its level through a panic.
+#[test]
+fn a_protected_light_is_lit_through_a_panic() {
+    let level = ClipContent::Preset {
+        kind: PresetKind::Intensity,
+        name: "Full".into(),
+        palettes: lighting_item::Palettes {
+            level: Some(1.0),
+            ..Default::default()
+        },
+    };
+    let items = playing(2, level);
+    let mut rules = panicking();
+    let dark = bytes(&mut lights(&items, &rules), 10);
+    assert_eq!(dark, [0; 7]);
+    rules.protected.push(light_safety::Protected {
+        target: patch::Selection::Chans(vec![2]),
+        max_level: 1.0,
+        min_level: 0.5,
+        survives_blackout: true,
+    });
+    let kept = bytes(&mut lights(&items, &rules), 10);
+    assert!(kept[3..].iter().any(|level| *level >= 127), "{kept:?}");
+}

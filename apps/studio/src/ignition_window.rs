@@ -95,6 +95,11 @@ struct StrobeNote {
 
 impl StrobeNote {
     fn look(&mut self, safety: &lights::LightsSafety) -> Option<String> {
+        // Kept with the show: one an agent pressed is on as the song opens
+        // again, with nothing else on screen to say why it's dark.
+        if safety.panic {
+            return Some("Panic: lights off until clear_panic".to_owned());
+        }
         if self.seen.replace(safety.slowed).is_some_and(|seen| safety.slowed > seen) {
             self.looks = NOTE_LOOKS;
             self.says = Some(match safety.slowed_to_hz {
@@ -192,6 +197,20 @@ mod tests {
         }
         assert_eq!(look(60, 3), None);
         assert_eq!(look(61, 0).as_deref(), Some("Strobe held open"));
+    }
+
+    #[test]
+    fn a_panic_is_said_while_it_is_on() {
+        let mut note = StrobeNote::default();
+        let mut look = |panic| {
+            note.look(&lights::LightsSafety {
+                panic,
+                ..lights::LightsSafety::default()
+            })
+        };
+        assert_eq!(look(false), None);
+        assert!(look(true).is_some_and(|says| says.starts_with("Panic")));
+        assert_eq!(look(false), None);
     }
 
     #[test]

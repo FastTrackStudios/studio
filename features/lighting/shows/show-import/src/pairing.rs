@@ -556,7 +556,14 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
     if show.library.is_empty() {
         show.library = venue.library.clone();
     }
-    let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project, &venue.palettes, &venue.role_fallbacks);
+    let (patch, palettes, unmapped) = fallbacks(
+        &venue.patch,
+        &venue.fixtures,
+        &show,
+        project,
+        &venue.palettes,
+        &venue.role_fallbacks,
+    );
     show.palettes.palettes.extend(palettes);
     // Made what's allowed as the venue was read, so never refused here.
     let safety = venue.safety.over(&project.safety).unwrap_or_else(|_| project.safety.clone());
@@ -755,6 +762,7 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
 /// what stays unmapped.
 fn fallbacks(
     patch: &Patch,
+    fixtures: &FixtureLibrary,
     show: &show::ShowDocument,
     project: &ProjectState,
     offered: &[Palette],
@@ -766,11 +774,17 @@ fn fallbacks(
     let mut palettes: Vec<Palette> = Vec::new();
     let mut bindings = patch.bindings().clone();
     let bound = bindings.roles.clone();
+    // The room, for a role bound to more than a group by name.
+    let room = std::cell::OnceCell::new();
     let chans_of = |selection: &Selection, groups: &[Group]| -> Option<Vec<ChanId>> {
         match selection {
             Selection::Group(name) => groups.iter().find(|g| &g.name == name).map(|g| g.chans.clone()),
             Selection::Chans(chans) => Some(chans.clone()),
-            _ => None,
+            _ => {
+                let room: &show_cook::Stage = room.get_or_init(|| show_cook::Stage::from_project(patch, fixtures, show));
+                let chans = light_patch::selection::resolve_with(selection, &room.groups, &room.rig, &room.roles);
+                (!chans.is_empty()).then_some(chans)
+            }
         }
     };
     for (kind, name, user) in names(project, show) {

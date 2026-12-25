@@ -793,7 +793,7 @@ impl set_performance::Engine for SetStage {
         }
         self.media.set_folder(folder.to_string_lossy().into_owned());
         // A cue by hand is one of the song before's lists, let go of with it.
-        self.lighting.source.let_go_of_hand();
+        let hand = self.lighting.source.let_go_of_hand();
         // Its lights built ahead, offered to the build its coming in makes.
         if let Some(cooked) = self.lighting.take(folder, self.session.prepared_state(folder)) {
             self.lighting.source.offer(cooked);
@@ -816,6 +816,7 @@ impl set_performance::Engine for SetStage {
         opened.map_err(|why| {
             // The song open stays, its recordings where they were.
             self.lighting.source.land_at(0);
+            self.lighting.source.take_back(hand);
             {
                 let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
                 mix.coming = None;

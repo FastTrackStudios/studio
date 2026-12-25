@@ -606,10 +606,21 @@ impl LightingSource {
 
     /// The cue taken by hand is over with the song it's of, which is on its way
     /// out: the next build plays none, what's playing goes on.
-    pub fn let_go_of_hand(&self) {
+    pub fn let_go_of_hand(&self) -> Option<TakenCue> {
         let mut shared = self.lock();
-        if shared.hand.take().is_some() {
+        let was = shared.hand.take();
+        if was.is_some() {
             shared.whole = true;
+        }
+        was
+    }
+
+    /// The song on its way didn't come: the cue [let go](Self::let_go_of_hand)
+    /// for it is still what's playing, and what GO goes on from.
+    pub fn take_back(&self, hand: Option<TakenCue>) {
+        let mut shared = self.lock();
+        if shared.hand.is_none() {
+            shared.hand = hand;
         }
     }
 

@@ -829,3 +829,22 @@ fn colour_past_full_is_scaled_from_full() {
     let at = usize::from(fixture.map.offset_of(&red).expect("a red"));
     assert_eq!(footprint(&values_only(&table, &values), fixture)[at], 128);
 }
+
+/// A bar of 24 red, green and blue sections patched as one fixture takes a
+/// colour as a small one does, on every section.
+#[test]
+fn a_bar_of_many_sections_takes_a_colour() {
+    let three = [ColorChannel::Red, ColorChannel::Green, ColorChannel::Blue];
+    let map = |sections: u16| {
+        let channels = (0..sections * 3).map(|n| (n, colour(three[usize::from(n % 3)]))).collect();
+        FixtureProfile::from_channel_map(ChannelMap::new(sections * 3, channels))
+    };
+    let red = Intent::Rgb(Rgb::new(1.0, 0.0, 0.0));
+    let solved = |sections| {
+        let all = solve_intent(&map(sections), &red).unwrap().emitters.unwrap();
+        let of = |channel| all.iter().find(|(c, _)| *c == channel).map(|(_, v)| *v).unwrap();
+        three.map(of)
+    };
+    let bar = solved(24);
+    assert!(bar[0] > 0.9 && bar[2] < 0.1, "{bar:?}");
+}

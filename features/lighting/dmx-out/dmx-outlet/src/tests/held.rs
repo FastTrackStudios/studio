@@ -216,3 +216,26 @@ fn a_song_passed_over_leaves_the_playing_ones_universe_dark() {
     source.landed();
     assert_eq!(sent(&source), [0, 90], "past one with no lights");
 }
+
+/// A song on its way on another rig: the grand master holds the lights of the
+/// one playing down till it lands, then the next one's.
+#[test]
+fn the_grand_master_stays_on_the_song_playing_till_the_next_lands() {
+    let source = Source::default();
+    source.set_intensities(vec![(1, 0)]);
+    source.set_level(0.5);
+    let scaled = |source: &Source| {
+        let mut lights = Lights::default();
+        lights.hold(&[(1, 0, 200), (1, 1, 200)]);
+        let held = source.1.read().unwrap();
+        lights.scale(&held.intensities, held.master);
+        let levels = lights.universe(1).unwrap();
+        [levels[0], levels[1]]
+    };
+    source.arriving();
+    source.set_intensities(vec![(1, 1)]);
+    source.set_level(0.25);
+    assert_eq!(scaled(&source), [50, 200], "the song playing");
+    source.landed();
+    assert_eq!(scaled(&source), [200, 50], "the next one");
+}

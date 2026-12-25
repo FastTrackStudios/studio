@@ -23,6 +23,8 @@ impl Engine {
             // The cue list by hand: the cue the show's rule takes, played
             // over every lighting item from the next frame.
             Action::Hand(hand) => {
+                // One press at a time, a cue's as a desk's: two GOs are two.
+                let _one = self.pressing.lock().unwrap_or_else(PoisonError::into_inner);
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let next = self.project.state().show.hand(lighting.hand(), *hand).map_err(Refusal::from)?;
                 lighting.take_hand(next);
@@ -123,6 +125,7 @@ impl Engine {
                     }));
                 }
                 {
+                    let now = level.is_some().then(|| self.freeze_now()).unwrap_or_default();
                     let mut frozen = self.frozen.lock().unwrap_or_else(PoisonError::into_inner);
                     *frozen = match (level, frozen.take()) {
                         (None, _) => None,
@@ -130,7 +133,7 @@ impl Engine {
                         // level; one taken before anything was sent
                         // holds nothing, so it's taken again now.
                         (Some(level), Some((bytes, _))) if !bytes.is_empty() => Some((bytes, *level)),
-                        (Some(level), _) => Some((self.freeze_now(), *level)),
+                        (Some(level), _) => Some((now, *level)),
                     };
                 }
                 let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -164,16 +167,19 @@ impl Engine {
                 // timeline's too), from the next frame; FX size and speed
                 // are the desk's clips' (desk-items).
                 if (next.masters.intensity - was).abs() > f32::EPSILON {
-                    let channels = intensity_channels(&show_import::pairing::rig(&self.project.state()));
-                    self.lights.set_master(next.masters.intensity, channels);
+                    // Over the channels of the rig that's playing
+                    // (`Mix::follow`), not of its files as they read now.
+                    if self.mix.lock().unwrap_or_else(PoisonError::into_inner).lit_from.is_some() {
+                        self.lights.set_level(next.masters.intensity);
+                    } else {
+                        let channels = intensity_channels(&show_import::pairing::rig(&self.project.state()));
+                        self.lights.set_master(next.masters.intensity, channels);
+                    }
                 }
                 lighting.set_live(next.clone());
                 // A hold (a black out) pressed over a frozen stage is seen.
-                if matches!(press, playback::PlaybackAction::HoldOverShow { on: true })
-                    && self.frozen.lock().unwrap_or_else(PoisonError::into_inner).take().is_some()
-                {
-                    let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
-                    self.hold_output(&tests);
+                if matches!(press, playback::PlaybackAction::HoldOverShow { on: true }) {
+                    self.let_freeze_go();
                 }
                 // Lit though the transport has stopped.
                 self.lights.set_hands(next.over_show, pressed(&next, lighting.hand()));
@@ -449,6 +455,8 @@ impl Engine {
         lighting.take_hand(None);
         self.keep_panic();
         self.pair_opened();
+        // A freeze is the song before's stage, on its rig.
+        self.let_freeze_go();
         self.hold_tested();
         self.drums_opened();
     }
@@ -1155,7 +1163,34 @@ impl Engine {
         let Some(sent) = self.lights.published() else {
             return Vec::new();
         };
+        // On the rig those bytes were made for (`Mix::follow`): its files may
+        // say another by now.
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((patch, fixtures, show)) = &mix.lit_from {
+            use std::borrow::Cow;
+            let rig = show_import::pairing::Rig {
+                patch: Cow::Borrowed(patch),
+                fixtures: Cow::Borrowed(fixtures),
+                show: Cow::Borrowed(show),
+                safety: Cow::Owned(light_safety::SafetyRules::default()),
+                venue: None,
+                error: None,
+                unmapped: Vec::new(),
+            };
+            return freeze_bytes(&rig, &sent);
+        }
+        drop(mix);
         freeze_bytes(&show_import::pairing::rig(&self.project.state()), &sent)
+    }
+
+    /// A freeze, if there is one, let go of; whether there was.
+    fn let_freeze_go(&self) -> bool {
+        if self.frozen.lock().unwrap_or_else(PoisonError::into_inner).take().is_none() {
+            return false;
+        }
+        let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        self.hold_output(&tests);
+        true
     }
 
     /// A freeze (STOP, STOP GROOVE) is a moment of the song it was
@@ -1169,12 +1204,7 @@ impl Engine {
         use transport::Transport as _;
         let playing = self.transport.sent().playing;
         let was = self.played_when_looked.swap(playing, std::sync::atomic::Ordering::Relaxed);
-        if !playing || was || self.frozen.lock().unwrap_or_else(PoisonError::into_inner).take().is_none() {
-            return false;
-        }
-        let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        self.hold_output(&tests);
-        true
+        playing && !was && self.let_freeze_go()
     }
 
     /// What's held over the outlet: the frozen stage at its level, then
@@ -1259,6 +1289,8 @@ impl Engine {
     /// stage, and the fixtures under test, held where they're patched now.
     fn rig_changed(&self, state: &project::ProjectState) {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(state);
+        // Its bytes are of the addresses before.
+        self.let_freeze_go();
         self.hold_tested();
     }
 

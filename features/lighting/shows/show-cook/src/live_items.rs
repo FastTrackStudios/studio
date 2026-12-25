@@ -1505,7 +1505,9 @@ impl ItemLights {
                 frame.levels[slot][fine] = low;
             }
         }
-        if let Some((rules, _)) = self.safety.as_ref() {
+        // In a panic they're as the values left them: dark, but the protected
+        // that stay lit, which these bytes don't know.
+        if let Some((rules, _)) = self.safety.as_ref().filter(|(rules, _)| !rules.panic) {
             for (slot, dimmers, state) in &mut self.byte_safety {
                 let seconds = shows.map_or(frame_seconds, |shows| state.showing(shows, rate, frame_seconds));
                 let held = light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, seconds);

@@ -196,8 +196,9 @@ impl ProjectAction {
             },
             ProjectAction::SongChart(_) => "Chart",
             ProjectAction::Safety(action) => match action {
-                SafetyAction::Panic => "Panic",
-                SafetyAction::ClearPanic => "Clear panic",
+                // Of the moment, not of the show: undoing an edit never turns
+                // the lights off or on.
+                SafetyAction::Panic | SafetyAction::ClearPanic => return Undo::Unstepped,
                 _ => "Lighting safety",
             },
             ProjectAction::Declared(_) => "Declared findings",
