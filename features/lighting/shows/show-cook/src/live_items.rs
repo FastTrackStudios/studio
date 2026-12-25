@@ -1077,6 +1077,9 @@ impl ItemLights {
         let song_clock = crate::items::song_clock(tempo, *start, at);
         let position = bars_at(tempo, at);
         // The hits: what rings, added over everything below.
+        let beat = beat_at(tempo, *start, clock);
+        triggers.at_beat(beat);
+        overlay.triggers.at_beat(beat);
         if !again {
             triggers.advance(position, clock);
             if overlay.has_triggers {
@@ -1958,18 +1961,7 @@ impl State {
         if let Some(song) = self.speeds.get_mut("Song") {
             *song = bpm;
         }
-        // A hit is as far on as its age at the tempo then; the furthest it got,
-        // over its age at the tempo now.
-        let most = |started: f32| {
-            let age = clock - started;
-            let furthest = (1..=64_u8).map(|n| {
-                let age = age * f32::from(n) / 64.0;
-                #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-                let bpm = self.tempo.tempo_at(Seconds(self.start + f64::from(started + age))) as f32;
-                age * bpm
-            });
-            furthest.fold(0.0, f32::max) / (age * bpm).max(f32::MIN_POSITIVE)
-        };
+        let beat_at = |clock: f32| beat_at(&self.tempo, self.start, clock);
         arena.reset();
         let show = Show {
             tempo: Some(&self.song),
@@ -1978,11 +1970,11 @@ impl State {
         };
         self.triggers.locate(before);
         // One ringing or held down since before that is still.
-        self.triggers.ring_from_before(&show, clock, started, most);
+        self.triggers.ring_from_before(&show, clock, started, beat_at);
         self.triggers.hold_from_before(clock);
         if self.overlay.has_triggers {
             self.overlay.triggers.locate(before);
-            self.overlay.triggers.ring_from_before(&show, clock, started, most);
+            self.overlay.triggers.ring_from_before(&show, clock, started, beat_at);
             self.overlay.triggers.hold_from_before(clock);
         }
         for j in from..k {
@@ -1992,9 +1984,11 @@ impl State {
             if let Some(song) = self.speeds.get_mut("Song") {
                 *song = bpm;
             }
-            let pos = bars_at(&self.tempo, at);
+            let (pos, beat) = (bars_at(&self.tempo, at), beat_at(clock));
+            self.triggers.at_beat(beat);
             self.triggers.advance(pos, clock);
             if self.overlay.has_triggers {
+                self.overlay.triggers.at_beat(beat);
                 self.overlay.triggers.advance(pos, clock);
             }
             arena.reset();
@@ -2009,6 +2003,11 @@ impl State {
             }
         }
     }
+}
+
+/// The song's beat at `clock`, seconds from the show's `start`.
+fn beat_at(tempo: &TempoMap, start: f64, clock: f32) -> f64 {
+    tempo.beats_at(Seconds(start + f64::from(clock))).0
 }
 
 /// How near an item's edge, in seconds, a time counts as on it.
