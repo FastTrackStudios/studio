@@ -4,39 +4,22 @@
 //! change.
 //!
 //! The player is told the song and how it's practised
-//! ([`Heard::practised`]), everything in the song's own seconds: an engine
-//! that plays at another speed itself is only told it. The browser's can't,
-//! and is given the song placed as it comes at that speed
-//! ([`Heard::retimed`]).
+//! ([`Heard::practised`]), everything in the song's own seconds.
 
 use app_frame::look::{DIM, INK, PILL, RIM};
 use chart::ChartPage;
 pub use chart_playback::Plays;
 use dioxus::prelude::*;
-use item::{Fade, Item};
-use tempo_map::{TempoMap, TempoPoint};
 
 use crate::actions::Action;
 use crate::parts::ACCENT;
-use crate::playback::{Heard, Reference};
+use crate::playback::Heard;
 use crate::state::Keyflow;
 
 /// The slowest and the fastest a chart is practised, and a step between.
 pub const SLOWEST: f64 = 0.5;
 pub const FASTEST: f64 = 1.5;
 const STEP: f64 = 0.05;
-
-/// `item` (voiced for the piano) with only what `plays` leaves in it.
-fn only(plays: Plays, item: Item) -> Item {
-    let Some(mut notes) = midi_item::MidiItem::of(&item).filter(|_| plays != Plays::All) else {
-        return item;
-    };
-    notes.notes.retain(|_, note| plays.takes(note.channel));
-    Item {
-        data: notes.write_into(&item.data),
-        ..item
-    }
-}
 
 /// How one song is practised.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -128,31 +111,6 @@ pub fn section_at(page: &ChartPage, at: f64) -> Option<(u32, u32)> {
     }
 }
 
-/// `map` at `speed`: each tempo that much faster, each change that much sooner.
-fn tempo_at(map: &TempoMap, speed: f64) -> TempoMap {
-    let points = map.points().iter().map(|point| TempoPoint {
-        at: point.at / speed,
-        bpm: point.bpm * speed,
-        ..*point
-    });
-    TempoMap::from_points(map.bpm * speed, map.signature, points)
-}
-
-/// `item` where it comes at `speed`.
-fn placed_at(item: &Item, speed: f64) -> Item {
-    let fade = |fade: &Fade| Fade {
-        seconds: fade.seconds / speed,
-        ..*fade
-    };
-    Item {
-        position: item.position / speed,
-        length: item.length / speed,
-        fade_in: fade(&item.fade_in),
-        fade_out: fade(&item.fade_out),
-        ..item.clone()
-    }
-}
-
 impl Heard {
     /// This, practised: `looped` is the loop's bars in the song's seconds.
     #[must_use]
@@ -163,42 +121,6 @@ impl Heard {
             plays: practice.plays,
             looped,
             ..self
-        }
-    }
-
-    /// This, for a player with no speed of its own (a browser's): the chart
-    /// and the recordings each where they come at that speed, so a second of
-    /// the song is `1 / speed` of the player's.
-    #[must_use]
-    pub fn retimed(self) -> Heard {
-        let speed = self.speed;
-        let sooner = |span: (f64, f64)| (span.0 / speed, span.1 / speed);
-        let heard = Heard {
-            looped: self.looped.map(sooner),
-            item: only(self.plays, self.item),
-            ..self
-        };
-        // As it is, note for note, at the song's own speed.
-        if speed == 1.0 {
-            return heard;
-        }
-        let recording = |reference: &Reference| {
-            let placed = placed_at(&reference.item, speed);
-            Reference {
-                item: Item {
-                    rate: placed.rate * speed,
-                    preserve_pitch: true,
-                    ..placed
-                },
-                file: reference.file.clone(),
-            }
-        };
-        Heard {
-            item: placed_at(&heard.item, speed),
-            tempo: tempo_at(&heard.tempo, speed),
-            references: heard.references.iter().map(recording).collect(),
-            count_in: heard.count_in.map(sooner),
-            ..heard
         }
     }
 }
@@ -297,7 +219,7 @@ mod tests {
     fn practised_page() -> ChartPage {
         // Four bars at 120 (two seconds each), bars 2 and 3 played twice.
         let text = "Round\n120bpm 4/4 #G\n\nVS 4\nG\n|: C | D :|\nG\n";
-        chart_editing::page_of(text, &TempoMap::default(), "x").expect("a page")
+        chart_editing::page_of(text, &tempo_map::TempoMap::default(), "x").expect("a page")
     }
 
     #[test]
@@ -330,76 +252,21 @@ mod tests {
     }
 
     #[test]
-    fn the_chords_or_the_melody_alone() {
-        let text = "Tune\n120bpm 4/4 #C\n\nVS 1\n<< C ; m{ C:54 D:54 E:52 } >>\n";
-        let chart = crate::chart::OpenChart::new("Tune", text);
-        let heard = crate::playback::heard(&chart).expect("it plays");
-        let notes = |plays| {
-            let played = heard.clone().practised(
-                Practice {
-                    plays,
-                    ..Practice::default()
-                },
-                None,
-            );
-            let played = played.retimed();
-            let notes = midi_item::MidiItem::of(&played.item).expect("MIDI").notes;
-            let tune = notes.values().filter(|note| note.channel >= chart_midi::MELODY_CHANNEL).count();
-            (notes.len() - tune, tune)
-        };
-        assert_eq!(notes(Plays::All), (4, 3), "a bass and a triad, and the tune");
-        assert_eq!(notes(Plays::Chords), (4, 0));
-        assert_eq!(notes(Plays::Melody), (0, 3));
-        assert_eq!(Plays::All.next().next().next(), Plays::All);
-    }
-
-    #[test]
-    fn a_song_practised_slower_comes_later_at_the_same_pitch() {
+    fn a_song_practised_is_the_song_and_how_its_played() {
         let text = "Slow\n120bpm 4/4 #G\n\nVS 4\nG | C | D | G\n";
-        let mut heard = crate::playback::heard(&crate::chart::OpenChart::new("Slow", text)).expect("heard");
-        let reference = Item {
-            position: 1.0,
-            length: 8.0,
-            rate: 1.0,
-            ..heard.item.clone()
-        };
-        heard.references = vec![Reference {
-            item: reference,
-            file: "take.wav".into(),
-        }];
-        assert_eq!(
-            heard.clone().practised(Practice::default(), None).retimed(),
-            heard,
-            "at its own speed, as it is"
-        );
+        let heard = crate::playback::heard(&crate::chart::OpenChart::new("Slow", text)).expect("heard");
         let half = heard.clone().practised(
             Practice {
                 speed: 0.5,
                 looped: Some((1, 2)),
                 click: true,
-                ..Practice::default()
+                plays: Plays::Chords,
             },
             Some((2.0, 6.0)),
         );
         assert_eq!((half.looped, half.speed), (Some((2.0, 6.0)), 0.5), "in the song's seconds");
-        let half = half.retimed();
-        assert_eq!(half.tempo.bpm, 60.0);
-        assert_eq!(
-            (half.item.position, half.item.length),
-            (heard.item.position * 2.0, heard.item.length * 2.0)
-        );
-        let recorded = &half.references[0].item;
-        assert_eq!(
-            (recorded.position, recorded.length, recorded.rate, recorded.preserve_pitch),
-            (2.0, 16.0, 0.5, true)
-        );
-        assert_eq!((half.looped, half.click), (Some((4.0, 12.0)), true));
-        // A tempo change comes as many beats in, at its share of the speed.
-        let changing = TempoMap::from_points(120.0, heard.tempo.signature, [TempoPoint::new(4.0, 90.0)]);
-        let slowed = tempo_at(&changing, 0.5);
-        assert_eq!(
-            slowed.points().iter().map(|point| (point.at, point.bpm)).collect::<Vec<_>>(),
-            [(8.0, 45.0)]
-        );
+        assert_eq!((half.click, half.plays), (true, Plays::Chords));
+        assert_eq!(half.song, heard.song, "the song as it was");
+        assert_eq!(Plays::All.next().next().next(), Plays::All);
     }
 }

@@ -511,6 +511,9 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                             length: item.length.as_seconds(),
                         }),
                         item.level,
+                        item.warp
+                            .as_ref()
+                            .map_or_else(Vec::new, |warp| crate::levelled::pins(warp, item.length.as_seconds())),
                     ));
                     (None, version)
                 }
@@ -845,6 +848,7 @@ fn folded_wave(
                 length: item.length.as_seconds(),
             }),
             item.level,
+            Vec::new(),
         );
         let at = item.position.as_seconds() - span.start;
         match by_role.iter_mut().find(|(own, _)| *own == role) {

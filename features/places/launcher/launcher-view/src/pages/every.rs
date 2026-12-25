@@ -57,7 +57,7 @@ pub fn EveryView(home: Launcher, on_press: EventHandler<Press>, on_back: EventHa
             Bar { back: on_back, title: "Every setlist".to_string() }
             div { class: "body",
                 div { class: "ln-page", "data-home-list": "every-setlist",
-                    label { class: "search lib",
+                    label { class: "search lib", onclick: move |event| event.stop_propagation(),
                         Icon { name: I::Search, size: 16 }
                         input {
                             r#type: "search",

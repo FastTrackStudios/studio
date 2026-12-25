@@ -420,6 +420,64 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
     )));
 }
 
+/// The snare had two more takes than the kick: the pass over both of them
+/// is on a lane of the same name, which is what comps a kit together.
+#[test]
+fn a_pass_is_called_the_same_on_every_mic_however_many_takes_each_had() {
+    let mut bench = Bench::new();
+    let snare = Armed {
+        track: TrackId(2),
+        name: "Snare".into(),
+        ..vocal(1)
+    };
+    bench.start(&RecordingSettings::default(), vec![vocal(0), snare], 0.0).unwrap();
+    bench.play(0, 2);
+    let takes = |track: TrackId| 1..=if track == TrackId(1) { 1 } else { 3 };
+    let had = |track: TrackId| {
+        let lanes = takes(track).map(|n: u64| comping::Lane::new(LaneId(n), n.to_string()));
+        Comping::from_parts(lanes, None, [], None)
+    };
+    let (mut items, mut lanes) = (100, 500);
+    let done = bench
+        .recorder
+        .stop(StopContext {
+            compensation: Compensation::default(),
+            policy: LanePolicy::LowestFree,
+            lanes: &had,
+            items: &|track| {
+                let on = |n: u64| Item {
+                    lane: Some(LaneId(n)),
+                    ..Item::new(ItemId(track.0 * 10 + n), track, audio_item::KIND, 0.0, 10.0)
+                };
+                takes(track).map(on).collect()
+            },
+            next_item: &mut || {
+                items += 1;
+                ItemId(items)
+            },
+            next_lane: &mut || {
+                lanes += 1;
+                LaneId(lanes)
+            },
+            next_comp: &mut || comping::CompId(1),
+            ticks: &|_| 0,
+            midi_slot: &|_, _| None,
+        })
+        .unwrap();
+    let named: Vec<(TrackId, &str)> = done
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            TakeAction::Lanes {
+                track,
+                action: CompingAction::AddLane { lane, .. },
+            } => Some((*track, lane.name.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(named, [(TrackId(1), "4"), (TrackId(2), "4")]);
+}
+
 /// An imported recording on no lane, 10 s of it, and a punch in its middle.
 #[test]
 fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {

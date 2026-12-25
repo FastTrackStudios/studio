@@ -176,7 +176,7 @@
 .ln-empty b { color: var(--ink); font-size: 18px; }
 .ln-empty p { margin: 0; color: var(--ink-2); font-size: 15px; }
 .ln-empty p.dim { color: var(--ink-3); font-size: 14px; }
-.ln-empty .ln-new { margin-top: 10px; }
+.ln-empty .ln-new, .ln-empty:not(.slim) .ln-signin { margin-top: 10px; }
 .ln-warn { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; background: rgba(240,194,75,.08); border: 1px solid rgba(240,194,75,.35); font-size: 14px; }
 
 /* A song: its place, key and tempo; its sections; the chart */
@@ -363,6 +363,7 @@
 /* A set's page over the show: all of a phone, the side of a laptop. */
 .ln-setover { position: absolute; top: 0; right: 0; bottom: 0; width: min(100%, 460px); z-index: 20; background: var(--desk); border-left: 1px solid var(--rule); }
 .ln-setover[data-form="phone"] { left: 0; width: auto; border-left: 0; }
+.ln-sets .ln-empty { margin-bottom: 10px; }
 .ln-sets-none { margin: 4px 10px 12px; color: var(--ink-2); font-size: 14px; line-height: 1.45; }
 /* A phone's foot has no room for the name: the set button round, as Back was. */
 [data-home-width="phone"] .ln-setbtn { width: 54px; padding: 0; justify-content: center; }
@@ -371,6 +372,9 @@
 /* Where a set's arrangement would be with none loaded (Realtime, `NoSetPanel`). */
 .ln-noset { flex: 1 1 0px; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 12px; color: var(--ink-2); font-size: 17px; }
 .ln-noset > b { font-weight: 500; }
+.ln-empty.slim { flex-direction: row; justify-content: space-between; gap: 14px; padding: 10px 10px 10px 18px; text-align: left; }
+.ln-empty.slim p { min-width: 0; }
+.ln-empty .ln-signin { flex: none; height: 44px; padding: 0 24px; border-radius: 22px; border: 0; background: var(--accent); color: var(--accent-ink, #fff); font-size: 15px; font-weight: 600; cursor: pointer; }
 .ln-noset-load { flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px; border-radius: 8px; border: 0; background: #2b2d31; color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
 /* A short window (a phone held sideways): on one line. */
 @media (max-height: 559px) {

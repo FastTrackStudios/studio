@@ -135,6 +135,7 @@ pub fn KeyflowWindow(
             let mut playhead = keyflow.playhead;
             let mut note = keyflow.note;
             if *playhead.peek() < 0.0 {
+                keyflow.play_run_on();
                 if said.is_some() && *note.peek() == said {
                     note.set(None);
                 }
@@ -157,7 +158,9 @@ pub fn KeyflowWindow(
             match player.0.position() {
                 Some(at) => {
                     playhead.set(at);
-                    keyflow.stop_at_the_end(at);
+                    if !keyflow.runs_on(at) {
+                        keyflow.stop_at_the_end(at);
+                    }
                 }
                 // Stopped by itself (the end, the device): where it stopped is
                 // kept, and why is still said.
@@ -681,7 +684,7 @@ fn ChartCentre() -> Element {
             });
         }
         let mut refused = None;
-        keyflow.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
+        keyflow.change(|chart| refused = chart.apply_all(&actions).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     });
     let execute = use_callback(move |action: ChartAction| execute_all.call(vec![action]));

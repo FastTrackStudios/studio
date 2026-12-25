@@ -350,6 +350,20 @@ impl WebEngine {
         }
     }
 
+    /// Say what the media file `id` is ([`WebMedia::describe`]): before the
+    /// project that plays it is loaded, or while it plays; heard from then on.
+    ///
+    /// # Errors
+    ///
+    /// The graph refused what the project describes.
+    pub fn describe(&mut self, id: ::media::MediaId, channels: u16, frames: u64, source_rate: u32) -> Result<(), GraphError> {
+        let played = audio_item::sources(self.project.items.all()).any(|source| source == id.0);
+        if self.media.describe(id, channels, frames, source_rate) && played {
+            self.follow()?;
+        }
+        Ok(())
+    }
+
     /// The instruments the project plays that the page hasn't handed over.
     pub fn instruments_wanted(&self) -> BTreeSet<&str> {
         self.instruments.wanted()

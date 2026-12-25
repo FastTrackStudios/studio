@@ -295,4 +295,13 @@ mod to_a_key {
         assert_eq!(run("#G", "VS 3\nG\n%\nC\n", &by(2, 1, 1)).as_deref(), Ok("#G\n\nVS 3\nA\nG\nC\n"));
         assert_eq!(run("#G", "VS 3\nG\n%\nC\n", &by(2, 2, 3)).as_deref(), Ok("#G\n\nVS 3\nG\nA\nD\n"));
     }
+
+    #[test]
+    fn a_line_that_opens_with_an_ending_moves_too() {
+        let up = ChartAction::TransposeChart { semitones: 2, bars: None };
+        assert_eq!(
+            run("#G", "VS 3\n|: G\n[1] C :|\n[2] D/F#\n", &up).as_deref(),
+            Ok("#A\n\nVS 3\n|: A\n[1] D :|\n[2] E/G#\n")
+        );
+    }
 }

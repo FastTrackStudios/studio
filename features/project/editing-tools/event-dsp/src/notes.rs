@@ -32,7 +32,7 @@ fn measured(event: &Event) -> bool {
 }
 
 /// Every event that plays as a note on `track`, earliest first — each
-/// where `moved` puts it (where it plays now), on the note `note_of` gives
+/// where `plays` says it does (nowhere: no note), on the note `note_of` gives
 /// its class (none: no note), at the velocity its level gives. A bleed
 /// nobody checked plays no note.
 #[must_use]
@@ -40,25 +40,25 @@ pub fn events_to_notes(
     events: &[Event],
     track: TrackId,
     note_of: impl Fn(&ClassLabel) -> Option<u8>,
-    moved: impl Fn(f64) -> f64,
+    plays: impl Fn(&Event) -> Option<f64>,
 ) -> Vec<GeneratedNote> {
-    let kept: Vec<(&Event, u8)> = events
+    let kept: Vec<(&Event, u8, f64)> = events
         .iter()
         .filter(|e| !(e.has(Flag::Bleed) && e.origin == Origin::Auto))
-        .filter_map(|e| Some((e, note_of(&e.class)?)))
+        .filter_map(|e| Some((e, note_of(&e.class)?, plays(e)?)))
         .collect();
     let mut loudest: BTreeMap<&ClassLabel, f64> = BTreeMap::new();
-    for (e, _) in kept.iter().filter(|(e, _)| measured(e)) {
+    for (e, ..) in kept.iter().filter(|(e, ..)| measured(e)) {
         let l = loudest.entry(&e.class).or_insert(f64::NEG_INFINITY);
         *l = l.max(e.peak_db);
     }
     let mut notes: Vec<GeneratedNote> = kept
         .into_iter()
-        .map(|(e, pitch)| {
+        .map(|(e, pitch, at)| {
             let top = loudest.get(&e.class).copied().unwrap_or(e.peak_db);
             GeneratedNote {
                 track,
-                at: moved(e.at),
+                at,
                 length: NOTE_SECS,
                 pitch,
                 // A velocity set by hand wins (old `kit.rs` `hit_notes`).
@@ -142,9 +142,18 @@ mod tests {
             bleed,
             event("Ride", 4.0, -10.0),
         ];
-        let notes = events_to_notes(&events, TrackId(1), note_of, |t| t);
+        let notes = events_to_notes(&events, TrackId(1), note_of, |e| Some(e.at));
         let got: Vec<(f64, u8, u8)> = notes.iter().map(|n| (n.at, n.pitch, n.velocity)).collect();
         assert_eq!(got, [(1.0, 36, 127), (2.0, 36, 64), (2.5, 41, 127)]);
+    }
+
+    /// One that plays nowhere (deleted from the edit) has no note, and says
+    /// nothing of how loud its class gets.
+    #[test]
+    fn a_hit_that_plays_nowhere_has_no_note() {
+        let events = [event("Kick", 1.0, 0.0), event("Kick", 2.0, -18.0)];
+        let notes = events_to_notes(&events, TrackId(1), |_| Some(36), |e| (e.at > 1.5).then_some(e.at + 0.1));
+        assert_eq!(notes.iter().map(|n| (n.at, n.velocity)).collect::<Vec<_>>(), [(2.1, 127)]);
     }
 
     /// A velocity set by hand wins over the one its level gives.
@@ -152,7 +161,7 @@ mod tests {
     fn a_hand_set_velocity_wins() {
         let mut quiet = event("Click", 2.0, -24.0);
         quiet.velocity = Some(100);
-        let notes = events_to_notes(&[event("Click", 1.0, 0.0), quiet], TrackId(1), |_| Some(60), |t| t);
+        let notes = events_to_notes(&[event("Click", 1.0, 0.0), quiet], TrackId(1), |_| Some(60), |e| Some(e.at));
         assert_eq!(notes.iter().map(|n| n.velocity).collect::<Vec<_>>(), [127, 100]);
     }
 
@@ -163,7 +172,7 @@ mod tests {
         let preset = Preset::plain();
         let note_of = |c: &ClassLabel| map.get(c).copied().or_else(|| preset.class(c).and_then(|s| s.note));
         let events = [event("Click B", 0.5, -3.0), event("Click A", 0.25, -3.0), event("Event", 1.0, -3.0)];
-        let notes = events_to_notes(&events, TrackId(2), note_of, |t| t + 0.01);
+        let notes = events_to_notes(&events, TrackId(2), note_of, |e| Some(e.at + 0.01));
         let got: Vec<(f64, u8)> = notes.iter().map(|n| (n.at, n.pitch)).collect();
         assert_eq!(got, [(0.26, 60), (0.51, 62)]);
         let names = ViewNames {

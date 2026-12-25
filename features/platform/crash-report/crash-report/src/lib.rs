@@ -16,9 +16,14 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use telemetry::privacy::{self, InForce};
+
 const PREFIX: &str = "crash-";
 const UNSENT: &str = ".txt";
 const SENT: &str = ".sent.txt";
+/// A crash from while its person had telemetry off: never sent, also not if
+/// they turn it on later.
+const KEPT: &str = ".kept.txt";
 
 /// Write every panic to `folder` before the default hook runs (which
 /// prints it to stderr, where a phone keeps nothing).
@@ -26,11 +31,24 @@ pub fn catch_panics(folder: PathBuf) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let report = describe(info, &std::backtrace::Backtrace::force_capture().to_string());
-        let path = folder.join(format!("{PREFIX}{}{UNSENT}", stamp(std::time::SystemTime::now())));
         // Nowhere to say a failure: the app is going down.
-        let _ = std::fs::write(&path, report);
+        let _ = write_new(&folder, &stamp(std::time::SystemTime::now()), &report);
         previous(info);
     }));
+}
+
+/// `report` in a file of its own: one panic often brings on another within
+/// the second, and the first is the one that says why.
+fn write_new(folder: &Path, stamp: &str, report: &str) -> std::io::Result<()> {
+    let mut nth = 1;
+    let mut file = loop {
+        let path = folder.join(format!("{PREFIX}{stamp}-{nth}{UNSENT}"));
+        match std::fs::File::create_new(path) {
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists && nth < 9 => nth += 1,
+            made => break made?,
+        }
+    };
+    std::io::Write::write_all(&mut file, report.as_bytes())
 }
 
 /// The panic, as the file has it: one `key: value` per line, the
@@ -88,7 +106,7 @@ fn unsent(folder: &Path) -> Vec<PathBuf> {
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with(PREFIX) && name.ends_with(UNSENT) && !name.ends_with(SENT))
+                .is_some_and(|name| name.starts_with(PREFIX) && name.ends_with(UNSENT) && !name.ends_with(SENT) && !name.ends_with(KEPT))
         })
         .collect();
     found.sort();
@@ -104,10 +122,29 @@ fn field<'a>(report: &'a str, key: &str) -> &'a str {
 }
 
 /// Each crash left in `folder` by an earlier launch, sent as a span when
-/// `exporting`, and renamed so it's sent once. Returns how many went.
+/// `exporting`, and renamed so it's sent once. Returns how many went. The
+/// file has the panic's own words; what is sent has no song, path or person
+/// in it ([`privacy::scrub_message`]).
 pub fn report(folder: &Path, exporting: bool) -> usize {
+    let allowed = match InForce::here() {
+        InForce::Choice(consent) => consent.allows_export(),
+        InForce::Environment(_) => false,
+    };
+    report_when(folder, exporting, allowed)
+}
+
+fn report_when(folder: &Path, exporting: bool, allowed: bool) -> usize {
     let files = unsent(folder);
     if files.is_empty() {
+        return 0;
+    }
+    if !allowed {
+        for path in files {
+            let file = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+            if let Err(why) = std::fs::rename(&path, path.with_file_name(file.replace(UNSENT, KEPT))) {
+                tracing::warn!(error = %why, "studio-ios: a crash report couldn't be marked as not to be sent");
+            }
+        }
         return 0;
     }
     if !exporting {
@@ -118,17 +155,20 @@ pub fn report(folder: &Path, exporting: bool) -> usize {
     for path in files {
         let Ok(report) = std::fs::read_to_string(&path) else { continue };
         let file = path.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_owned();
+        let home = std::env::var("HOME").ok();
+        let said = |text: &str| privacy::scrub_message(text, home.as_deref());
         let backtrace = report.split_once("backtrace:\n").map_or("", |(_, rest)| rest);
+        let (message, location) = (said(field(&report, "message")), said(field(&report, "location")));
         let span = tracing::error_span!(
             "studio-ios.crash",
             crash.file = %file,
-            crash.message = field(&report, "message"),
-            crash.location = field(&report, "location"),
+            crash.message = message,
+            crash.location = location,
             crash.thread = field(&report, "thread"),
             crash.build = field(&report, "build"),
-            crash.backtrace = backtrace,
+            crash.backtrace = said(backtrace),
         );
-        span.in_scope(|| tracing::error!(message = field(&report, "message"), location = field(&report, "location"), file = %file, "studio-ios: crashed on an earlier launch"));
+        span.in_scope(|| tracing::error!(location, file = %file, "studio-ios: crashed on an earlier launch: {message}"));
         drop(span);
         let renamed = path.with_file_name(file.replace(UNSENT, SENT));
         if let Err(why) = std::fs::rename(&path, &renamed) {
@@ -186,6 +226,26 @@ fn bundle_value(_key: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Held by each test that sends: `tracing` remembers for good that nobody
+    /// listens to a span when a thread without a subscriber gets there first.
+    static SENDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn sending() -> std::sync::MutexGuard<'static, ()> {
+        SENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    #[test]
+    fn a_second_panic_never_writes_over_the_first() {
+        let folder = tempfile::tempdir().unwrap();
+        write_new(folder.path(), "20261210-030641", "message: why\n").unwrap();
+        write_new(folder.path(), "20261210-030641", "message: then\n").unwrap();
+        let left: Vec<String> = unsent(folder.path())
+            .iter()
+            .map(|file| std::fs::read_to_string(file).unwrap())
+            .collect();
+        assert_eq!(left, ["message: why\n", "message: then\n"]);
+    }
+
     #[test]
     fn a_stamp_is_utc_and_sorts() {
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_796_886_401);
@@ -195,6 +255,7 @@ mod tests {
 
     #[test]
     fn a_panic_is_written_and_sent_once() {
+        let _sending = sending();
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(
             folder.path().join("crash-20261210-030641.txt"),
@@ -203,12 +264,55 @@ mod tests {
         .unwrap();
         std::fs::write(folder.path().join("crash-20261209-000000.sent.txt"), "message: old\n").unwrap();
         std::fs::write(folder.path().join("layout-log.txt"), "").unwrap();
-        assert_eq!(report(folder.path(), false), 0, "kept while no collector answers");
+        assert_eq!(report_when(folder.path(), false, true), 0, "kept while no collector answers");
         assert_eq!(unsent(folder.path()).len(), 1);
-        assert_eq!(report(folder.path(), true), 1);
+        assert_eq!(report_when(folder.path(), true, true), 1);
         assert!(unsent(folder.path()).is_empty());
         assert!(folder.path().join("crash-20261210-030641.sent.txt").exists());
-        assert_eq!(report(folder.path(), true), 0, "sent once");
+        assert_eq!(report_when(folder.path(), true, true), 0, "sent once");
+    }
+
+    #[test]
+    fn a_crash_from_while_telemetry_was_off_is_never_sent() {
+        let _sending = sending();
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("crash-20261210-030641.txt"), "message: boom\n").unwrap();
+        assert_eq!(report_when(folder.path(), false, false), 0);
+        assert_eq!(report_when(folder.path(), true, true), 0, "turned on later: still not sent");
+        assert!(
+            folder.path().join("crash-20261210-030641.kept.txt").exists(),
+            "and still there to read"
+        );
+    }
+
+    #[test]
+    fn what_is_sent_names_no_song_or_person() {
+        use std::sync::{Arc, Mutex};
+        #[derive(Clone, Default)]
+        struct Written(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Written {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(
+            folder.path().join("crash-20261210-030641.txt"),
+            "message: no song \"SECRET\" in /Users/ada/SECRET.session\nlocation: src/a.rs:1:2\nbacktrace:\n  0: here\n",
+        )
+        .unwrap();
+        let _sending = sending();
+        let written = Written::default();
+        let to = written.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || to.clone()).finish();
+        tracing::subscriber::with_default(subscriber, || report_when(folder.path(), true, true));
+        let sent = String::from_utf8(written.0.lock().unwrap().clone()).unwrap();
+        assert!(sent.contains("src/a.rs:1:2") && sent.contains("0: here"), "{sent}");
+        assert!(!sent.contains("SECRET") && !sent.contains("ada"), "{sent}");
     }
 
     #[test]

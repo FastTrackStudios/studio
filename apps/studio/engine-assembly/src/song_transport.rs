@@ -84,7 +84,7 @@ impl SongTransport {
                 tracing::warn!(%why, ?meter, "the song's meter isn't the transport's");
             }
         }
-        let click = has_its_own_click(project);
+        let click = chart_playback::has_its_own_click(project);
         if asked.click != Some(click) {
             asked.click = Some(click);
             let on = match (click, asked.silenced) {
@@ -116,18 +116,4 @@ fn opening_meter(project: &ProjectState) -> Meter {
         denominator: u16::try_from(signature.denominator).unwrap_or(0),
     };
     if meter.is_playable() { meter } else { Meter::COMMON }
-}
-
-/// Whether the song plays a click of its own: the click as MIDI
-/// (`midi_conventions::Role::Click`), or a track named for the click with
-/// something on it.
-pub(crate) fn has_its_own_click(project: &ProjectState) -> bool {
-    project.tracks.all().iter().any(|track| {
-        let mut items = project.items.on(track.id);
-        let named = track.name.to_lowercase().contains("click");
-        if named {
-            return items.next().is_some();
-        }
-        items.any(|item| item.kind == midi_item::KIND && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Click))
-    })
 }

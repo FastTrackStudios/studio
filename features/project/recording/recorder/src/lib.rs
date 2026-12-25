@@ -488,7 +488,7 @@ impl Recorder {
         for take in &takes {
             let comping = lanes.entry(take.track).or_insert_with(|| (context.lanes)(take.track));
             let on_track = items.entry(take.track).or_insert_with(|| (context.items)(take.track));
-            let (_, on_lanes) = recorded.entry(take.track).or_insert_with(|| {
+            recorded.entry(take.track).or_insert_with(|| {
                 let laned = recording::laned(comping, on_track, &spans, &mut *context.next_lane);
                 for action in laned.lanes {
                     if let Ok(next) = comping.apply(&action) {
@@ -504,6 +504,22 @@ impl Recorder {
                 actions.extend(laned.items.into_iter().map(TakeAction::Item));
                 (on_track.clone(), Vec::new())
             });
+        }
+        // Tracks recorded together have each pass on a lane of the same name.
+        let together: Vec<(&Comping, &[Item])> = lanes.iter().map(|(track, lanes)| (lanes, items[track].as_slice())).collect();
+        let names = if together.len() > 1 {
+            recording::pass_lane_names(&together, &spans, context.policy)
+        } else {
+            Vec::new()
+        };
+        for take in &takes {
+            let (Some(comping), Some(on_track), Some((_, on_lanes))) = (
+                lanes.get_mut(&take.track),
+                items.get_mut(&take.track),
+                recorded.get_mut(&take.track),
+            ) else {
+                continue;
+            };
             let (kind, data) = match media.get(&take.track) {
                 Some(file) => (audio_item::KIND, audio_item::AudioItem::new(file.clone()).to_data()),
                 None => (
@@ -511,15 +527,12 @@ impl Recorder {
                     midi_data(&written.midi, take, rate, &midi, context.ticks, context.midi_slot),
                 ),
             };
-            let placement = take.place(
-                (context.next_item)(),
-                kind,
-                data,
-                comping,
-                on_track.iter(),
-                context.policy,
-                (context.next_lane)(),
-            );
+            let (id, new_lane) = ((context.next_item)(), (context.next_lane)());
+            let name = (take.pass as usize).checked_sub(1).and_then(|n| names.get(n));
+            let placement = match name {
+                Some(name) => take.place_on(id, kind, data, comping, on_track.iter(), name, new_lane),
+                None => take.place(id, kind, data, comping, on_track.iter(), context.policy, new_lane),
+            };
             if let Some(lane) = placement.lane {
                 if let Ok(next) = comping.apply(&lane) {
                     *comping = next;

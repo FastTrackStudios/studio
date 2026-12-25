@@ -202,22 +202,71 @@ async fn load_factory_profile() -> Profile {
         .unwrap_or_else(|| signal_performance::worship_guitar(FACTORY_CAPTURES))
 }
 
+/// The way from the rig's own page to the setlists, over it: the app's.
+#[derive(Clone, Copy, PartialEq)]
+pub struct ToSets(pub EventHandler<()>);
+
+/// The one rig of a page whose setlists open over it: a song's Signal tab
+/// shows the rig playing beneath, and never starts a second.
+#[derive(Clone, Copy)]
+struct OneRig {
+    started: Signal<Option<Started>>,
+    loading: Signal<bool>,
+    remote: Signal<Option<Rc<Remote>>>,
+    live: Signal<LiveLink>,
+}
+
+impl OneRig {
+    /// Signals of the whole page's (`shared`), or of the screen asking.
+    fn new(shared: bool) -> OneRig {
+        let link = LiveLink {
+            address: stored::address(),
+            has_pass: !stored::pass().is_empty(),
+            state: LinkState::Off,
+        };
+        if shared {
+            let page = ScopeId::APP;
+            return OneRig {
+                started: Signal::new_in_scope(None, page),
+                loading: Signal::new_in_scope(false, page),
+                remote: Signal::new_in_scope(None, page),
+                live: Signal::new_in_scope(link, page),
+            };
+        }
+        OneRig {
+            started: Signal::new(None),
+            loading: Signal::new(false),
+            remote: Signal::new(None),
+            live: Signal::new(link),
+        }
+    }
+}
+
+fn use_rig(whole: bool) -> OneRig {
+    use_hook(|| {
+        if let Some(rig) = try_consume_context::<OneRig>() {
+            return rig;
+        }
+        let shared = whole && try_consume_context::<ToSets>().is_some();
+        let rig = OneRig::new(shared);
+        if shared { dioxus::core::provide_root_context(rig) } else { rig }
+    })
+}
+
 #[component]
 fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<crate::players::Door>, whole: bool) -> Element {
-    let mut started = use_signal(|| None::<Started>);
+    let OneRig {
+        mut started,
+        mut loading,
+        mut remote,
+        mut live,
+    } = use_rig(whole);
     let mut failed = use_signal(|| None::<String>);
-    let mut loading = use_signal(|| false);
     let mut mode = use_signal(stored::mode);
     let mut practice = use_signal(|| Practice {
         browser: stored::agent().as_deref().and_then(browser_word).map(str::to_owned),
         ..Practice::default()
     });
-    let mut live = use_signal(|| LiveLink {
-        address: stored::address(),
-        has_pass: !stored::pass().is_empty(),
-        state: LinkState::Off,
-    });
-    let mut remote = use_signal(|| None::<Rc<Remote>>);
     let state = match (&*started.read(), loading()) {
         (Some(_), _) => RigState::Loaded,
         // Starting (the browser asks for the microphone): presses wait.
@@ -425,6 +474,7 @@ fn use_phone_page(first: Tab) -> (Signal<Tab>, Callback<Tab>) {
 /// The rig's pages on a phone, at its foot under a thumb.
 #[component]
 fn PhoneTabs(on: Tab, onpick: EventHandler<Tab>) -> Element {
+    let sets = try_use_context::<ToSets>();
     rsx! {
         nav { "data-signal-tabs": "",
             style: "position:absolute; left:12px; right:12px; bottom:calc(14px + env(safe-area-inset-bottom, 0px)); height:54px; display:flex; padding:4px; box-sizing:border-box; border:1px solid #2c2c31; border-radius:27px; background:#1c1c1f;",
@@ -441,6 +491,15 @@ fn PhoneTabs(on: Tab, onpick: EventHandler<Tab>) -> Element {
                     onclick: move |_| onpick.call(tab),
                     launcher_view::Icon { name: launcher_view::tab_icon(tab), size: 20 }
                     span { "{tab.name()}" }
+                }
+            }
+            if let Some(ToSets(to)) = sets {
+                button {
+                    "data-signal-to": "Setlists",
+                    style: "flex:1; min-width:0; padding:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; border:none; border-radius:23px; background:transparent; color:#9aa0aa; font:600 11px system-ui, sans-serif; cursor:pointer;",
+                    onclick: move |_| to.call(()),
+                    launcher_view::Icon { name: launcher_view::I::Setlist, size: 20 }
+                    span { "Setlists" }
                 }
             }
         }
@@ -463,10 +522,12 @@ fn SignalPage(tab: Tab, profile: Profile, started: Option<Started>, here: RigHer
             None => Live::unplugged(profile.clone()),
         }))
     });
+    let sets = try_use_context::<ToSets>();
     if whole {
+        let around = sets.map(|ToSets(to)| signal_live_view::Around::way_out("Setlists", to));
         return rsx! {
             div { "data-signal-whole": "", style: "position:absolute; inset:0; display:flex;",
-                signal_live_view::SignalLive { live }
+                signal_live_view::SignalLive { live, around }
             }
         };
     }

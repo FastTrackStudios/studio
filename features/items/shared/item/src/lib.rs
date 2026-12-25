@@ -711,6 +711,19 @@ impl Item {
         }
     }
 
+    /// It starts where the tempo is `now`, not `was`: content counted in the
+    /// project's beats still starts at the same beat of it, every take's too.
+    /// (Its offset is kept in seconds of the tempo where it starts.)
+    pub fn on_the_same_beat(&mut self, was: f64, now: f64) {
+        if self.ruler != Ruler::Project || was == now {
+            return;
+        }
+        self.offset *= was / now;
+        for take in &mut self.takes {
+            take.offset *= was / now;
+        }
+    }
+
     /// Where it ends on the timeline.
     pub fn end(&self) -> f64 {
         self.position + self.length

@@ -137,16 +137,30 @@ impl Playing {
     /// Where `event` plays now: the place nearest where it was recorded
     /// (the same take may be laid out twice); over a crossfade, as the item
     /// it is deeper inside plays it. None when its sound has gone.
+    ///
+    /// A marker a hand moved earlier after the cut can stand in what the cut
+    /// left out before its slice: its stroke plays all the same, so it is as
+    /// far from where the stroke was first marked as it was moved. (One moved
+    /// later is inside its slice; where it isn't, its sound has gone.)
     #[must_use]
     pub fn plays(&self, event: &Event) -> Option<f64> {
+        let first_marked = || {
+            let first = event.found_at.filter(|first| *first > event.at)?;
+            Some(self.nearest(first, &event.class)? + (event.at - first))
+        };
+        self.nearest(event.at, &event.class).or_else(first_marked)
+    }
+
+    /// Where what was recorded at `at` plays, nearest there.
+    fn nearest(&self, at: f64, class: &ClassLabel) -> Option<f64> {
         if self.tracks.is_empty() {
-            return Some(event.at);
+            return Some(at);
         }
-        let found = self.found(event.at, &event.class)?;
-        let nearest = found.iter().map(|(t, _)| (t - event.at).abs()).min_by(f64::total_cmp)?;
+        let found = self.found(at, class)?;
+        let nearest = found.iter().map(|(t, _)| (t - at).abs()).min_by(f64::total_cmp)?;
         found
             .into_iter()
-            .filter(|(t, _)| (t - event.at).abs() <= nearest + ONE_PLACE)
+            .filter(|(t, _)| (t - at).abs() <= nearest + ONE_PLACE)
             .map(|(t, item)| (t, (t - item.position).min(item.end() - t)))
             .max_by(|(_, a), (_, b)| a.total_cmp(b))
             .map(|(t, _)| t)

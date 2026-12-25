@@ -698,6 +698,43 @@ impl Take {
                 (Some(CompingAction::AddLane { lane, at: None }), new_lane)
             }
         };
+        self.on_lane(id, kind, data, on, lane)
+    }
+
+    /// The take placed on the lane of its track called `name`, free over it
+    /// ([`pass_lane_names`]), or on a new one, `new_lane`, called that.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a placement is asked for by its parts, as the callers have them"
+    )]
+    pub fn place_on<'a>(
+        &self,
+        id: ItemId,
+        kind: &str,
+        data: KindData,
+        lanes: &Comping,
+        on_track: impl IntoIterator<Item = &'a Item>,
+        name: &str,
+        new_lane: LaneId,
+    ) -> Placement {
+        let span = (self.position, self.position + self.length);
+        let busy: Vec<LaneId> = on_track
+            .into_iter()
+            .filter(|item| item.track == self.track && overlap((item.position, item.end()), span))
+            .filter_map(|item| item.lane)
+            .collect();
+        let there = lanes.lanes().iter().find(|lane| lane.name == name && !busy.contains(&lane.id));
+        let (lane, on) = match there {
+            Some(lane) => (None, lane.id),
+            None => {
+                let lane = Lane::new(new_lane, name);
+                (Some(CompingAction::AddLane { lane, at: None }), new_lane)
+            }
+        };
+        self.on_lane(id, kind, data, on, lane)
+    }
+
+    fn on_lane(&self, id: ItemId, kind: &str, data: KindData, on: LaneId, lane: Option<CompingAction>) -> Placement {
         let ItemAction::AddItem { mut item } = self.add_item(id, kind, data) else {
             unreachable!("add_item adds an item")
         };
@@ -707,6 +744,41 @@ impl Take {
             item: ItemAction::AddItem { item },
         }
     }
+}
+
+/// What the lane of each pass (its start and end, in order) is called on
+/// every one of `tracks` (their lanes and items), recorded together: a kit
+/// is comped by its lanes' names, so a pass has the same one on every mic,
+/// however many takes each had before. [`choose_take_lane`]'s choice, a
+/// lane free only when it is on all of them.
+pub fn pass_lane_names(tracks: &[(&Comping, &[Item])], passes: &[(f64, f64)], policy: LanePolicy) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut occupied: Vec<(String, f64, f64)> = Vec::new();
+    for (lanes, items) in tracks {
+        for lane in lanes.lanes().iter().filter(|lane| !names_a_comp_or_edit(&lane.name)) {
+            if !lane.name.trim().is_empty() && !names.contains(&lane.name) {
+                names.push(lane.name.clone());
+            }
+            let on = items.iter().filter(|item| item.lane == Some(lane.id));
+            occupied.extend(on.map(|item| (lane.name.clone(), item.position, item.end())));
+        }
+    }
+    passes
+        .iter()
+        .map(|&(start, end)| {
+            let called: Vec<&str> = names.iter().map(String::as_str).collect();
+            let busy: Vec<(&str, f64, f64)> = occupied.iter().map(|(name, start, end)| (name.as_str(), *start, *end)).collect();
+            let name = match choose_take_lane(&called, &busy, (start, end), policy) {
+                LaneChoice::Existing(name) => String::from(name),
+                LaneChoice::New => next_take_lane_name(&called),
+            };
+            occupied.push((name.clone(), start, end));
+            if !names.contains(&name) {
+                names.push(name.clone());
+            }
+            name
+        })
+        .collect()
 }
 
 impl Finished {
@@ -749,6 +821,11 @@ impl Finished {
 /// Two spans closer than this are touching, not overlapping (seconds).
 const EPSILON: f64 = 1e-6;
 
+/// Whether two spans share more than a touch.
+fn overlap((a, b): (f64, f64), (from, to): (f64, f64)) -> bool {
+    a < to - EPSILON && b > from + EPSILON
+}
+
 /// Which lane a take goes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -769,11 +846,7 @@ pub fn choose_take_lane<L: Copy + PartialEq>(
     span: (f64, f64),
     policy: LanePolicy,
 ) -> LaneChoice<L> {
-    let empty_over = |lane: L, (from, to): (f64, f64)| {
-        !occupied
-            .iter()
-            .any(|&(on, start, end)| on == lane && start < to - EPSILON && end > from + EPSILON)
-    };
+    let empty_over = |lane: L, span: (f64, f64)| !occupied.iter().any(|&(on, start, end)| on == lane && overlap((start, end), span));
     match policy {
         LanePolicy::LowestFree => take_lanes
             .iter()

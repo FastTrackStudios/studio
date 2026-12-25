@@ -182,7 +182,9 @@ fn done(outcome: item_editing::Outcome, now: &Now<'_>) -> Vec<Asked> {
         return Vec::new();
     }
     let made = outcome.report.made;
-    let mut asked = vec![Asked::Edit(Edit::Together(outcome.items.into_iter().map(Into::into).collect()))];
+    // With the envelopes, markers, hits and comps that go with the items.
+    let actions = outcome.items.into_iter().map(Into::into).chain(outcome.carried);
+    let mut asked = vec![Asked::Edit(Edit::Together(actions.collect()))];
     // What was made joins the selection it was made from.
     if !made.is_empty() && !now.timeline.presence.items.is_empty() {
         asked.push(Asked::Edit(
