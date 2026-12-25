@@ -352,11 +352,13 @@ impl PresetFiles {
             .filter(|(_, path)| is_old(path))
             .map(|(id, path)| (id.clone(), path.clone()))
             .collect();
+        // Theirs only once the old files are out of the way: until then those are read.
+        let mut files = kept.files.clone();
         for (id, _) in &old {
             if let Some(one) = One::find(&kept.user, id) {
-                let path = self.new_path(folder, &one, &kept.files);
+                let path = self.new_path(folder, &one, &files);
                 Self::write(&path, &one)?;
-                kept.files.insert(id.clone(), path);
+                files.insert(id.clone(), path);
             }
         }
         for path in old.into_iter().map(|(_, path)| path).collect::<BTreeSet<_>>() {
@@ -366,6 +368,7 @@ impl PresetFiles {
                 .expect("a free name");
             fs::rename(&path, &aside).map_err(|why| files_error(format!("{}: {why}", path.display())))?;
         }
+        kept.files = files;
         Ok(())
     }
 

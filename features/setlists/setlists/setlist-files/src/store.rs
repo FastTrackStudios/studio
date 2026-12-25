@@ -619,10 +619,9 @@ impl<F: Files> FolderStore<F> {
                 let path = root.join(&setlist.id.0).join(format!("{}.{SETLIST}", published.revision));
                 // One there that didn't read is what was sent once: kept beside.
                 if self.files.exists(&path) {
-                    let sent = self.files.read(&path).map_err(files_error(&path))?;
                     let folder = path.parent().unwrap_or(&root);
                     let aside = self.free_file(folder, &published.revision.to_string(), UNREAD, &[]);
-                    write_file(&self.files, &aside, &sent)?;
+                    self.files.copy(&path, &aside).map_err(files_error(&aside))?;
                 }
                 write_file(&self.files, &path, &text::setlist_to_text(one))?;
             }
