@@ -1,0 +1,21 @@
+[package]
+name = "reference-playback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song heard by its reference recording alone: its project with every other track's sound left out"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+item.workspace = true
+mixer.workspace = true
+project.workspace = true
+# Which tracks are the reference: the shared base's rule.
+song-base.workspace = true
+track.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -38,7 +38,7 @@ pub struct Opening {
     pub device: Option<String>,
     /// How much engine this page starts with (`?mode=synced|follow|full`;
     /// Control: none), until the Session page's switch says otherwise.
-    pub mode: launcher_model::device_mode::Mode,
+    pub mode: Option<launcher_model::device_mode::Mode>,
     /// `/demo`: the public demo, a live sandbox with no sign-in (src/demo.rs).
     /// It takes nothing from the address that names another library, another
     /// machine or a way out: no share, org, fixture, follow or device.
@@ -62,8 +62,7 @@ impl Default for Opening {
             follow: None,
             device: None,
             callback: false,
-            // A page opens hearing nothing: listening is a choice.
-            mode: launcher_model::device_mode::Mode::Control,
+            mode: None,
             demo: false,
         }
     }
@@ -186,7 +185,8 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
             "follow" => opening.follow = Some(value),
             "device" => opening.device = Some(value),
             "mode" => {
-                opening.mode = crate::engine::mode_named(&value).ok_or_else(|| format!("mode={value}: Control, Synced, Follow or Full"))?
+                opening.mode =
+                    Some(crate::engine::mode_named(&value).ok_or_else(|| format!("mode={value}: Control, Synced, Follow or Full"))?)
             }
             // Anything else is someone else's (a tracking word, a cache buster).
             _ => {}
