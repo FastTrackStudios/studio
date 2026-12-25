@@ -130,6 +130,52 @@ fn the_reference_is_heard_at_the_mixs_loudness_then_the_mix_again() {
     assert_eq!(engine.project.state(), before, "nothing of the song changed");
 }
 
+/// An import's pan law turns a track down at every strip it goes through;
+/// the reference is matched all the same.
+#[test]
+fn a_pan_law_doesnt_part_the_reference_from_the_mix() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    let mode = engine.project.state().mixer.pan_mode;
+    let law = mixer::MixerAction::SetDefaultPanning { mode, law: 0.5 };
+    engine.execute(EngineAction::Project(law.into())).unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    let mix = heard(&engine);
+    let asked = ReferenceAction::Match {
+        from: None,
+        to: None,
+        mix_lufs: None,
+    };
+    run(&engine, asked).unwrap();
+    run(&engine, ReferenceAction::HearReference { reference: true }).unwrap();
+    let reference = heard(&engine);
+    assert!((reference / mix - 1.0).abs() < 0.03, "{reference} against {mix}");
+}
+
+/// Any track can be the reference; which one it is stays with the song.
+#[test]
+fn a_track_chosen_as_the_reference_is_kept_with_the_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    let choose = |track| run(&engine, ReferenceAction::Choose { track }).unwrap();
+    run(&engine, ReferenceAction::SetLevel { db: -3.0 }).unwrap();
+    let chosen = Compared {
+        track: Some(TrackId(1)),
+        ..Compared::default()
+    };
+    assert_eq!(choose(Some(TrackId(1))), chosen, "not at the other one's level");
+    assert_eq!(engine.project.state().mixer.reference, Some(TrackId(1)));
+    let folder = dir.path().join("Kept");
+    engine.new_session(&folder).unwrap();
+    engine.open(&dir.path().join("song.json")).unwrap();
+    choose(Some(TrackId(1)));
+    let kept = engine.save().unwrap();
+    engine.new_session(&dir.path().join("Another")).unwrap();
+    assert_eq!(engine.compared(), Compared::default());
+    engine.open(&kept).unwrap();
+    assert_eq!(engine.compared(), chosen, "the song says which");
+}
+
 #[test]
 fn a_song_without_a_reference_says_so_and_plays_its_mix() {
     let dir = tempfile::tempdir().unwrap();
@@ -141,4 +187,19 @@ fn a_song_without_a_reference_says_so_and_plays_its_mix() {
     assert!(!engine.compared().on, "its reference gone, the mix is heard");
     let refused = run(&engine, ReferenceAction::Swap).unwrap_err();
     assert!(refused.to_string().contains("no reference"), "{refused}");
+}
+
+/// The next song opened is heard as its mix, at its own reference's level,
+/// and its loudness is measured from nothing.
+#[test]
+fn a_song_opened_is_heard_as_its_mix_and_measured_from_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    run(&engine, ReferenceAction::SetLevel { db: -6.0 }).unwrap();
+    assert!(run(&engine, ReferenceAction::Swap).unwrap().on);
+    let measured = engine.levels().measured_afresh();
+    engine.open(&dir.path().join("song.json")).unwrap();
+    let now = engine.compared();
+    assert_eq!((now.on, now.db), (false, 0.0), "{now:?}");
+    assert!(engine.levels().measured_afresh() > measured);
 }

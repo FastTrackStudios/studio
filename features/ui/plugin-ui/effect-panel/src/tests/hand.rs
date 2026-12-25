@@ -205,6 +205,26 @@ fn a_right_click_opens_the_menu_and_a_row_picks() {
     assert_eq!(bench.holds("mode"), 1.0);
 }
 
+/// A knob pressed, turned, held still and let go is one gesture, said at
+/// its two ends; the menu's button holds nothing.
+#[test]
+fn a_press_and_its_release_are_said() {
+    let mut bench = Bench::new("held");
+    let (x, y) = bench.at("tone/drive");
+    assert_eq!(bench.down((x, y), Button::Left, NONE).held, Some(true));
+    assert_eq!(bench.move_to((x, y - 40.0), NONE).held, None);
+    assert_eq!(bench.up((x, y - 40.0), Button::Left).held, Some(false));
+    assert_eq!(bench.up((x, y), Button::Left).held, None, "let go once");
+    // Later, so neither press is a double click's second.
+    bench.t += 1000.0;
+    assert_eq!(bench.click((x, y), NONE).held, Some(false));
+    bench.t += 1000.0;
+    bench.down((x, y), Button::Left, NONE);
+    let gone = bench.hand.cancel(&mut bench.panel, bench.t);
+    assert_eq!(gone.held, Some(false), "taken away");
+    assert_eq!(bench.down((x, y), Button::Right, NONE).held, None);
+}
+
 #[test]
 fn a_right_or_middle_press_turns_no_knob() {
     let mut bench = Bench::new("other-buttons");

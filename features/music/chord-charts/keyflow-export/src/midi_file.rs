@@ -266,7 +266,8 @@ impl<'s, 'c> Played<'s, 'c> {
                 if chord.full_symbol == "s" {
                     continue;
                 }
-                let Some(root) = chord.root.resolve(bar.key) else { continue };
+                let key = self.score.chart.key_of(bar.section, bar.index, chord);
+                let Some(root) = chord.root.resolve(key) else { continue };
                 let (from, to) = (exact(heard.start), exact(heard.end));
                 let start = file_ticks(played.at + self.felt(from, bar)).max(0);
                 let mut end = file_ticks(played.at + self.felt(to, bar)).max(start + 1);
@@ -275,8 +276,7 @@ impl<'s, 'c> Played<'s, 'c> {
                     end = start + ((end - start) / 2).clamp(1, TICKS_PER_QUARTER / 4);
                 }
                 let velocity = self.velocity(bar, from, chord_louder(&chord.commands));
-                let name = bar
-                    .key
+                let name = key
                     .and_then(|key| chord.resolved_symbol(key))
                     .unwrap_or_else(|| chord.parsed.to_string());
                 let goes_on = held.take().filter(|(before, _, until)| *before == name && *until == start);
@@ -302,7 +302,7 @@ impl<'s, 'c> Played<'s, 'c> {
                         .extend((first..).map(NoteId).zip(tones.map(|note| Note { velocity, ..note })));
                     // A bass that is a number isn't named in the symbol.
                     let numbered = chord.parsed.bass.as_ref().filter(|bass| bass.resolved_note().is_none());
-                    if let Some(bass) = numbered.and_then(|bass| bass.resolve(bar.key)) {
+                    if let Some(bass) = numbered.and_then(|bass| bass.resolve(key)) {
                         let bass = midi_item::Notation::custom(chart_midi::names::BASS, [(bass.semitone % 12).to_string()]);
                         item.notation.insert(NoteId(first), vec![bass]);
                     }

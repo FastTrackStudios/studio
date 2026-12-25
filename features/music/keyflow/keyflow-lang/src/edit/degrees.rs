@@ -159,8 +159,10 @@ impl Scale {
             "aug" => "+",
             _ => "",
         };
+        let minor = if triad == "m" { "m" } else { sign };
+        let quality = if kind == Kind::Chords { minor } else { "" };
         match names {
-            Names::Numbers => degree.to_string(),
+            Names::Numbers => format!("{degree}{quality}"),
             Names::Roman => {
                 let numeral = ROMAN[usize::from(degree.clamp(1, 7) - 1)];
                 if matches!(triad, "m" | "dim") {
@@ -178,8 +180,6 @@ impl Scale {
                     -1 => "♭",
                     _ => "♭♭",
                 };
-                let minor = if triad == "m" { "m" } else { sign };
-                let quality = if kind == Kind::Chords { minor } else { "" };
                 format!("{}{accidental}{quality}", note.letter)
             }
         }
@@ -317,6 +317,14 @@ impl InputState {
         })
     }
 
+    /// How long the next chord is: the length chosen, a whole one from a
+    /// bar's start the bar, whatever its meter.
+    fn chord_ticks(&self, score: &Score) -> u32 {
+        let whole = self.duration.ticks() == TICKS_PER_WHOLE && self.cursor.tick == 0;
+        let bar = score.chords.get(self.cursor.bar).map(|bar| bar.length);
+        bar.filter(|length| whole && *length > 0).unwrap_or(self.duration.ticks())
+    }
+
     fn enter_degree(&mut self, score: &mut Score, kind: Kind, degree: u8, octave: i8) -> Outcome {
         if !(1..=7).contains(&degree) {
             return Outcome::refuse(format!("A key has seven degrees: there is no {degree}"));
@@ -328,7 +336,7 @@ impl InputState {
             Kind::Rhythms => Outcome::refuse("A rhythm has no pitch: choose a length"),
             Kind::Chords => {
                 let root = score.root_in(bar, scale.note(degree));
-                self.enter_chord_on(score, &format!("{root}{}", scale.triad(degree)), self.duration.ticks())
+                self.enter_chord_on(score, &format!("{root}{}", scale.triad(degree)), self.chord_ticks(score))
             }
             Kind::Notes => {
                 let mut pitch = scale.closest(degree, score.pitch_before(self.cursor).unwrap_or(score.middle));

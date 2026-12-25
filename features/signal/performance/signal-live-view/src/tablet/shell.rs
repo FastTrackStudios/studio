@@ -41,6 +41,19 @@ pub struct WindowSize(pub Signal<(f64, f64)>);
 
 // ── Frame ──────────────────────────────────────────────────────────────────
 
+/// The effects' Pros and faces, for the FX row's editor: read once in a
+/// window, on a thread of its own. The app has them at its root, so going to
+/// another rig's page reads nothing again; a page in a window without them
+/// brings its own.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn use_block_faces() -> effect_panel::window::Faces {
+    let there = use_hook(try_consume_context::<effect_panel::window::Faces>);
+    match there {
+        Some(faces) => faces,
+        None => effect_panel::window::use_faces_loading(|| face_library::standard(effect_schemas::all())),
+    }
+}
+
 /// The whole surface: a column — top bar, the middle, foot bar — on the
 /// desk, every button answering a press.
 #[component]
@@ -51,9 +64,8 @@ pub fn Frame(
     onkeydown: Option<EventHandler<KeyboardEvent>>,
     children: Element,
 ) -> Element {
-    // The effects' Pros and faces, for the FX row's editor.
     #[cfg(not(target_arch = "wasm32"))]
-    effect_panel::window::use_faces_provider(|| face_library::standard(effect_schemas::all()));
+    use_block_faces();
     #[cfg(not(target_arch = "wasm32"))]
     use_context_provider(|| effect_panel::window::Accent(LIVE));
     let page = try_use_context::<crate::PageGround>();
@@ -487,3 +499,38 @@ pub fn Group(children: Element) -> Element {
 /// A pressed button sinks a little and lightens — over its own background,
 /// which is inline, hence `!important`.
 pub const PRESSABLE: &str = "button:not(:disabled):active { transform: scale(0.985); background-image: linear-gradient(rgba(255,255,255,0.07), rgba(255,255,255,0.07)) !important; }";
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use dioxus::prelude::*;
+    use effect_panel::window::{Faces, use_faces_provider};
+
+    use super::use_block_faces;
+
+    #[component]
+    fn Page(seen: Rc<RefCell<Vec<bool>>>) -> Element {
+        let given = use_context::<Faces>();
+        let faces = use_block_faces();
+        use_hook(|| seen.borrow_mut().push(Arc::ptr_eq(&faces.library, &given.library)));
+        rsx! {}
+    }
+
+    /// Two rigs' pages in one window: neither reads the faces again.
+    #[test]
+    fn a_rigs_page_has_the_windows_faces() {
+        fn window(seen: Rc<RefCell<Vec<bool>>>) -> Element {
+            use_faces_provider(|| face_library::Library::open(Vec::new(), Vec::new()));
+            rsx! {
+                Page { seen: seen.clone() }
+                Page { seen }
+            }
+        }
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        VirtualDom::new_with_props(window, seen.clone()).rebuild_in_place();
+        assert_eq!(*seen.borrow(), [true, true]);
+    }
+}

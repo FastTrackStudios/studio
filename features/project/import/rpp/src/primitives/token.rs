@@ -181,7 +181,8 @@ fn number(input: &str) -> IResult<&str, Token> {
     }
 }
 
-/// Parse an identifier (unquoted word, matching WDL)
+/// Parse an identifier (unquoted word, matching WDL): a quote, `#` or `;`
+/// means something at a word's start only (`C#4`, `don't`).
 /// This should not match single characters that could be MIDI event markers
 fn identifier(input: &str) -> IResult<&str, Token> {
     // First check if this could be a MIDI event (E/e followed by space)
@@ -192,10 +193,12 @@ fn identifier(input: &str) -> IResult<&str, Token> {
         return Err(nom::Err::Error(nom::error::Error::new(input, nom::error::ErrorKind::Tag)));
     }
 
-    map(
-        take_while1(|c: char| !c.is_whitespace() && c != '>' && c != '<' && c != '"' && c != '\'' && c != '`' && c != '#' && c != ';'),
-        |s: &str| Token::Identifier(s.to_string()),
-    )
+    if input.starts_with(['"', '\'', '`', '#', ';']) {
+        return Err(nom::Err::Error(nom::error::Error::new(input, nom::error::ErrorKind::Tag)));
+    }
+    map(take_while1(|c: char| !c.is_whitespace() && c != '>' && c != '<'), |s: &str| {
+        Token::Identifier(s.to_string())
+    })
     .parse(input)
 }
 
@@ -285,6 +288,13 @@ mod tests {
             parse_token("`backticks`"),
             Ok(("", Token::String("backticks".to_string(), QuoteType::Backtick)))
         );
+    }
+
+    #[test]
+    fn a_word_keeps_the_quotes_and_signs_inside_it() {
+        let words = |line: &str| -> Vec<String> { parse_token_line(line).unwrap().1.iter().map(ToString::to_string).collect() };
+        assert_eq!(words("NAME C#4"), ["NAME", "C#4"]);
+        assert_eq!(words("TKM 3 don't 0 4"), ["TKM", "3", "don't", "0", "4"]);
     }
 
     #[test]

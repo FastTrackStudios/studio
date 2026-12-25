@@ -298,14 +298,8 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
         if !manifest.ignores.is_empty() {
             refuse("a Pro shows every parameter, so it ignores none".into());
         }
-        let missing: Vec<&str> = schema.ids().filter(|id| !written.contains(*id)).collect();
-        if !missing.is_empty() {
-            refuse(format!(
-                "a Pro has a control for every parameter, and {} have none: {}",
-                missing.len(),
-                shortened(&missing)
-            ));
-        }
+        // One without a control isn't refused: the effect got it after the
+        // Pro was made. It's marked as a face's are ([`Face::pro_settings`]).
     }
 
     if !reasons.is_empty() {
@@ -347,15 +341,6 @@ fn algorithm_names(schema: &Schema) -> String {
         || "none".into(),
         |a| a.values.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", "),
     )
-}
-
-fn shortened(ids: &[&str]) -> String {
-    const SHOWN: usize = 8;
-    if ids.len() <= SHOWN {
-        ids.join(", ")
-    } else {
-        format!("{} and {} more", ids[..SHOWN].join(", "), ids.len() - SHOWN)
-    }
 }
 
 fn is_version(text: &str) -> bool {

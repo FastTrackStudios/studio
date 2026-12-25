@@ -1480,3 +1480,34 @@ fn a_key_reaches_the_plug_ins_whose_sidechain_reads_its_channels() {
     assert!(super::listens("sidechain", into(4)), "no channels named: any");
     assert!(super::listens("Trig", into(2)), "a Signal layer's key: as before");
 }
+
+/// A wide chain is as wide as what is sent to its track: a second key on
+/// the next free pair (5 and 6 of a track of four) reaches its effects. A
+/// chain over a pair stays one, its key its effect's own input.
+#[test]
+fn a_send_past_a_wide_chains_channels_widens_it() {
+    let onto = |start| Send {
+        to: routing::Destination::Track {
+            track: TrackId(2),
+            channels: routing::Channels { start, count: 2 },
+        },
+        ..send(1, 1, 2)
+    };
+    let project = |inputs, start| {
+        let mut chain = owned(Chain::Track(TrackId(2)), vec![slot(20, "clap:gate"), slot(21, "clap:gate")]);
+        chain.chain.inputs = inputs;
+        ProjectState::from(Parts {
+            tracks: vec![track(1, None), track(2, None)],
+            items: vec![audio_item(1, 1)],
+            effects: vec![chain],
+            sends: vec![onto(start)],
+            ..Parts::default()
+        })
+    };
+    let widths = [(4, 2), (4, 4), (2, 4)].map(|(inputs, start)| super::width_of(&project(inputs, start), Chain::Track(TrackId(2))));
+    assert_eq!(widths, [4, 6, 2]);
+    let described = describe(&project(4, 4), &makes());
+    let has = |from, output, to, input| described.connections().contains(&Connection::new(from, output, to, input));
+    assert!(has(Role::Send(SendId(1)), "out", effect(20), "lane3"));
+    assert!(has(effect(20), "lane3", effect(21), "lane3"), "and on, to the next");
+}

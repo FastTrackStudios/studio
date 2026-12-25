@@ -702,6 +702,15 @@ pub struct Track {
     // Performance options
     pub perf: Option<i32>, // PERF - Performance options (bitwise)
 
+    /// `PLAYOFFS`: how much later its media plays, and how that's meant:
+    /// 1 switched off, 2 counted in samples rather than seconds.
+    pub play_offset: Option<(f64, i32)>,
+
+    /// What of it couldn't be read, and why: a line, an item, an envelope.
+    /// The rest of the track is there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
+
     // Layouts
     pub layouts: Option<(String, String)>, // LAYOUTS - Active TCP and MCP layouts
 
@@ -851,6 +860,8 @@ impl Default for Track {
             fx_enabled: true,
             track_id: None,
             perf: None,
+            play_offset: None,
+            unread: Vec::new(),
             layouts: None,
             extension_data: vec![],
             receives: vec![],
@@ -977,6 +988,7 @@ impl Track {
                 | "TRACKHEIGHT"
                 | "INQ"
                 | "PERF"
+                | "PLAYOFFS"
                 | "LAYOUTS"
                 | "AUXRECV"
                 | "MIDIOUT"
@@ -1235,6 +1247,9 @@ impl Track {
             "PERF" if tokens.len() > 1 => {
                 track.perf = Some(Self::parse_int(&tokens[1])?);
             }
+            "PLAYOFFS" if tokens.len() >= 3 => {
+                track.play_offset = Some((Self::parse_float(&tokens[1])?, Self::parse_int(&tokens[2])?));
+            }
             "LAYOUTS" if tokens.len() >= 3 => {
                 let tcp_layout = Self::parse_string(&tokens[1])?;
                 let mcp_layout = Self::parse_string(&tokens[2])?;
@@ -1352,6 +1367,8 @@ impl Track {
             fx_enabled: true,
             track_id: None,
             perf: None,
+            play_offset: None,
+            unread: Vec::new(),
             layouts: None,
             extension_data: Vec::new(),
             receives: Vec::new(),
@@ -1373,7 +1390,13 @@ impl Track {
                     let reparsed;
                     let tokens = if let [Token::Identifier(raw)] = tokens.as_slice() {
                         if raw.contains(' ') && Self::should_parse_track_raw_line(raw) {
-                            reparsed = Self::parse_track_token_line(raw)?;
+                            match Self::parse_track_token_line(raw) {
+                                Ok(tokens) => reparsed = tokens,
+                                Err(why) => {
+                                    track.not_read(raw, &why);
+                                    continue;
+                                }
+                            }
                             reparsed.as_slice()
                         } else {
                             tokens.as_slice()
@@ -1381,24 +1404,34 @@ impl Track {
                     } else {
                         tokens.as_slice()
                     };
-                    Self::apply_tokens(&mut track, tokens)?;
+                    if let Err(why) = Self::apply_tokens(&mut track, tokens) {
+                        let line: Vec<String> = tokens.iter().map(ToString::to_string).collect();
+                        track.not_read(&line.join(" "), &why);
+                    }
                 }
                 crate::primitives::RppBlockContent::RawLine(raw) => {
                     if Self::should_parse_track_raw_line(raw) {
-                        let tokens = Self::parse_track_token_line(raw)?;
-                        Self::apply_tokens(&mut track, &tokens)?;
+                        let read = Self::parse_track_token_line(raw).and_then(|tokens| Self::apply_tokens(&mut track, &tokens));
+                        if let Err(why) = read {
+                            track.not_read(raw, &why);
+                        }
                     }
                 }
                 crate::primitives::RppBlockContent::Block(nested_block) => {
                     if options.parse_items && nested_block.block_type == BlockType::Item {
-                        if let Ok(item) = Item::from_block(nested_block) {
-                            track.items.push(item);
+                        match Item::from_block(nested_block) {
+                            Ok(item) => track.items.push(item),
+                            Err(why) => track.not_read("an item", &why),
                         }
                         continue;
                     }
 
                     if options.parse_envelopes && nested_block.block_type == BlockType::Envelope {
-                        if let Ok(mut envelope) = Envelope::from_block(nested_block) {
+                        let read = Envelope::from_block(nested_block);
+                        if let Err(why) = &read {
+                            track.not_read(&nested_block.name, why);
+                        }
+                        if let Ok(mut envelope) = read {
                             // A send's envelope follows its receive's line.
                             if envelope.envelope_type.starts_with("AUX") {
                                 envelope.receive = track.receives.len().checked_sub(1);
@@ -1421,7 +1454,8 @@ impl Track {
                         };
                         match FxChain::from_block(nested_block) {
                             Ok(parsed) => *into = Some(parsed),
-                            Err(_) => {
+                            Err(why) => {
+                                track.unread.push(format!("{}: {why}", nested_block.name));
                                 *into = Some(FxChain {
                                     window_rect: None,
                                     show: 0,
@@ -1440,6 +1474,12 @@ impl Track {
         // No MUTESOLO line is "not muted, not soloed" (REAPER always writes one).
         track.mutesolo.get_or_insert_with(MuteSoloSettings::default);
         Ok(track)
+    }
+
+    /// `line` of it couldn't be read: the rest of the track still is, so
+    /// it keeps its place, which other tracks' receives count by.
+    fn not_read(&mut self, line: &str, why: &str) {
+        self.unread.push(format!("{}: {why}", line.trim()));
     }
 
     /// Create a Track from a raw RPP track block string
@@ -1483,6 +1523,8 @@ impl Track {
             fx_enabled: true,
             track_id: None,
             perf: None,
+            play_offset: None,
+            unread: Vec::new(),
             layouts: None,
             extension_data: Vec::new(),
             receives: Vec::new(),
@@ -1764,6 +1806,19 @@ impl fmt::Display for MidiNoteName {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_that_cant_be_read_is_told_and_the_track_kept() {
+        let text = "<TRACK {A}\n  NAME Vox\n  PERF loud\n  PLAYOFFS 0.01 0\n  NCHAN 2\n>";
+        let (_, block) = crate::primitives::block::parse_block(text).expect("a block");
+        let track = Track::from_block_with_options(&block, TrackParseOptions::full()).expect("kept");
+        assert_eq!((track.name.as_str(), track.play_offset), ("Vox", Some((0.01, 0))));
+        assert!(
+            matches!(track.unread.as_slice(), [line] if line.starts_with("PERF loud: ")),
+            "{:?}",
+            track.unread
+        );
+    }
 
     /// A template's ext-state comes back as written: the key, and the
     /// value with its spaces.

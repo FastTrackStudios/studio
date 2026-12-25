@@ -452,7 +452,8 @@ impl Engine {
     /// Every step a song takes when its session opens, however it opened
     /// (`Engine::open`, `project_file.open_session`, a setlist's switch, an
     /// outside player followed): its media folder (the store, video, peaks),
-    /// its venue paired, its drums' markers made hit items. Run by the
+    /// its venue paired, its drums' markers made hit items, its mix heard and
+    /// its loudness measured from nothing. Run by the
     /// engine on each new open ([`song_opened_if_new`](Self::song_opened_if_new)).
     pub fn song_opened(&self) {
         if let Some(folder) = self.session.folder() {
@@ -473,6 +474,7 @@ impl Engine {
         }
         self.hold_tested();
         self.drums_opened();
+        self.heard_afresh();
     }
 
     /// The song open isn't the one playing yet: till it lands, the playhead

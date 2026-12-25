@@ -36,6 +36,7 @@ fn a_mixer_target_or_a_point_over_its_strips_is_the_mixers() {
         Some(Mixer::Press {
             at: fader,
             held: Held::NONE,
+            button: Button::Left,
             clicks: 1
         })
     );

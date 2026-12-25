@@ -63,7 +63,7 @@ pub(crate) async fn save_over<D: DriveAccess>(
             held.state = mine.clone();
             Ok(Saved::Written)
         }
-        Err(DriveError::Conflict { now: Some(_), .. }) => changed_elsewhere(drive, org, held, mine, holds).await,
+        Err(DriveError::Conflict { now: Some(now), .. }) => changed_elsewhere(drive, org, held, mine, &now, holds).await,
         Err(other) => Err(other),
     }
 }
@@ -75,14 +75,16 @@ async fn changed_elsewhere<D: DriveAccess>(
     org: &OrgId,
     held: &mut Held,
     mine: &ProjectState,
+    is_now: &str,
     holds: &dyn Fn(&str) -> bool,
 ) -> Result<Saved, DriveError> {
     // A song not on Drive when this page began is somebody else's: never merged into.
     if held.hash.is_some() {
-        let theirs = drive.read(org, &held.path).await?;
+        let theirs = drive.read_through(org, &held.path).await?;
         let now = drive.hash_of(&theirs);
-        if held.hash.as_ref() == Some(&now) {
-            // What this device kept, in place of Drive's newer one: asked for again later.
+        if now != is_now {
+            // What this device kept, in place of Drive's newer one: asked for again later. (An older
+            // one is not to be taken for a version somebody put back.)
             return Err(DriveError::Unreachable {
                 why: format!("{} changed elsewhere, and that version didn't arrive", held.path.as_str()),
             });

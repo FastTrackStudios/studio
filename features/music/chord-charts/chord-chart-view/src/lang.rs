@@ -160,7 +160,7 @@ fn analyze_decorations(text: &str, len: usize, (overlays, section_hints): (bool,
     // resolves against the key, drop a dim badge right after the symbol
     // showing the absolute letter-name chord (e.g. `5` → `G`, `V7` → `G7`).
     //
-    // The key is resolved PER CHORD via `key_at_position` — keyflow key
+    // The key is resolved PER CHORD via `Chart::key_of` — keyflow key
     // changes can happen in any measure (written on a section header like
     // `CH {…} #G`), so a single chart-level key would mis-resolve every chord
     // after a change. Gated by `SHOW_OVERLAYS`. `ChordInstance::source_span`
@@ -189,11 +189,11 @@ fn analyze_decorations(text: &str, len: usize, (overlays, section_hints): (bool,
     }
 
     if overlays {
-        for section in &analysis.chart.sections {
-            for measure in section.measures() {
+        for (at, section) in analysis.chart.sections.iter().enumerate() {
+            for (bar, measure) in section.measures().iter().enumerate() {
                 for ci in &measure.chords {
                     let Some(span) = ci.source_span else { continue };
-                    let Some(key) = analysis.chart.key_at_position(&ci.position) else {
+                    let Some(key) = analysis.chart.key_of(at, bar, ci) else {
                         continue;
                     };
                     if let Some(label) = ci.resolved_symbol(key) {
@@ -689,7 +689,7 @@ mod tests {
         // Mid-chart key change: `#G` switches the key inline, so chords before
         // it resolve in C (1→C, 5→G) and after it in G (1→G, 5→D). The 'C' and
         // 'D' badges can BOTH appear only when the key is resolved per chord
-        // position (key_at_position) — a single chart-level key can't.
+        // position (key_of) — a single chart-level key can't.
         set_overlays_enabled(true);
         let kc = EditorState::new("120bpm 4/4 #C\n\nvs\n1 5 #G 1 5\n".to_string());
         let badges: Vec<String> = keyflow_decorations(&kc)

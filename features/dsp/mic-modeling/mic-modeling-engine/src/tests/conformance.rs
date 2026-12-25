@@ -43,3 +43,13 @@ fn playing(mut processor: impl processor::Processor) -> impl FnMut(&[f32]) -> Ve
             .collect()
     }
 }
+
+#[test]
+fn its_envelopes_are_heard() {
+    processor_conformance::its_envelopes_are_heard(
+        || crate::Mic::new(time::SampleRate::constant(48_000), common::models()).expect("the default mic"),
+        |controller, index, value| controller.set_all([(index, value)]).expect("taken"),
+        &mic_modeling::parameters(),
+        &[("output", 0.2), ("proximity", 0.9)],
+    );
+}

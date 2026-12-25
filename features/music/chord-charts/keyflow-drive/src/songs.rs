@@ -116,6 +116,16 @@ pub async fn list<D: DriveAccess>(drive: &D, org: &OrgId, say: impl Fn(usize)) -
 /// is held of one that doesn't, so nothing is ever written over it.
 pub async fn read<D: DriveAccess>(drive: &D, org: &OrgId, path: &DocPath) -> Result<Held, ReadError> {
     let bytes = drive.read(org, path).await.map_err(ReadError::Drive)?;
+    held_of(drive, path, bytes)
+}
+
+/// As [`read`], and Drive's own: never this device's copy in its place.
+pub(crate) async fn read_through<D: DriveAccess>(drive: &D, org: &OrgId, path: &DocPath) -> Result<Held, ReadError> {
+    let bytes = drive.read_through(org, path).await.map_err(ReadError::Drive)?;
+    held_of(drive, path, bytes)
+}
+
+fn held_of<D: DriveAccess>(drive: &D, path: &DocPath, bytes: Vec<u8>) -> Result<Held, ReadError> {
     // The version of what was read, not the one its folder lists: those bytes may
     // be older (this device's, Drive being slow), and are then no base to write
     // the newer version over.

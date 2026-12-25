@@ -54,3 +54,17 @@ fn playing(mut processor: impl processor::Processor) -> impl FnMut(&[f32]) -> Ve
             .collect()
     }
 }
+
+#[test]
+fn its_envelopes_are_heard() {
+    processor_conformance::its_envelopes_are_heard(
+        || {
+            let (controller, processor) = crate::AmpSim::new(time::SampleRate::constant(support::RATE), 512);
+            controller.play(support::models(0, true, 512)).expect("room");
+            (controller, processor)
+        },
+        |controller, index, value| controller.set_all([(index, value)]),
+        &amp_sim::parameters(),
+        &[("output_db", 0.2), ("input_db", 0.2)],
+    );
+}

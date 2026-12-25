@@ -296,6 +296,7 @@ fn full() -> ProjectState {
     parts.mixing = mixer::Settings {
         pan_mode: mixer::PanMode::Classic,
         exclusive_solo: true,
+        reference: Some(TrackId(3)),
         ..mixer::Settings::default()
     };
     parts.groups = Groups::default()
@@ -884,6 +885,38 @@ mod lane_rules {
         assert_eq!(back, exploded);
     }
 
+    /// Imploded, only the lanes nothing else is on go.
+    #[test]
+    fn imploding_leaves_the_lanes_other_items_are_on() {
+        let exploded = with_takes()
+            .apply(
+                &TakesAction::ExplodeTakes {
+                    item: ItemId(10),
+                    new_ids: vec![ItemId(11), ItemId(12)],
+                }
+                .into(),
+            )
+            .unwrap();
+        let later = Item {
+            id: ItemId(20),
+            position: 60.0,
+            takes: Vec::new(),
+            ..exploded.items.get(ItemId(11)).unwrap().clone()
+        };
+        let imploded = exploded
+            .apply_all(&[
+                ItemAction::AddItem { item: later }.into(),
+                TakesAction::ImplodeTakes {
+                    items: vec![ItemId(10), ItemId(11), ItemId(12)],
+                }
+                .into(),
+            ])
+            .unwrap();
+        let left = imploded.comping(TRACK);
+        assert_eq!(left.lanes().iter().map(|lane| lane.id).collect::<Vec<_>>(), [l(6)]);
+        assert_eq!(left.active(), Some(Choice::Lane(l(6))), "and it goes on playing");
+    }
+
     /// Across lanes, a comp of an item that plays backwards is heard as it was.
     #[test]
     fn exploding_a_backwards_item_keeps_each_part_of_its_comp_where_it_is_heard() {
@@ -962,6 +995,132 @@ mod lane_rules {
             "content seconds to the timeline: +2 s"
         );
         assert_eq!(on_track.active(), Some(Choice::Comp(CompId(3))));
+    }
+
+    /// The next phrase of a take, exploded after the first: on the same
+    /// lanes, and each goes on sounding what it did.
+    #[test]
+    fn exploding_a_second_item_changes_nothing_heard_of_the_first() {
+        let (first, second) = (ItemId(10), ItemId(20));
+        let split = with_takes()
+            .apply_all(&[
+                ItemAction::SplitItem {
+                    id: first,
+                    at: 5.0,
+                    new_id: second,
+                }
+                .into(),
+                on(Owner::Item(second), C::PlayLane { lane: l(7) }),
+            ])
+            .unwrap();
+        let explode = |item, ids: [u64; 2]| {
+            TakesAction::ExplodeTakes {
+                item,
+                new_ids: ids.map(ItemId).to_vec(),
+            }
+            .into()
+        };
+        let both = split.apply_all(&[explode(first, [11, 12]), explode(second, [21, 22])]).unwrap();
+        let lanes = both.comping(TRACK);
+        assert_eq!(lanes.lanes().len(), 3, "the same lanes");
+        let areas = &lanes.active_comp().expect("a comp of the two").areas;
+        assert_eq!(areas[..], [Area::new(2.0, 5.0, l(6)), Area::new(5.0, 10.0, l(7))]);
+        // Over another item on those lanes: lanes of its own.
+        let over = split
+            .apply_all(&[
+                ItemAction::MoveItem {
+                    id: second,
+                    track: TrackId(1),
+                    position: 3.0,
+                }
+                .into(),
+                explode(first, [11, 12]),
+                explode(second, [21, 22]),
+            ])
+            .unwrap();
+        assert_eq!(over.comping(TRACK).lanes().len(), 6);
+        let playing = over.items.get(ItemId(22)).unwrap().lane.unwrap();
+        assert_eq!(over.comping(TRACK).active_comp().unwrap().areas[1].lane, playing);
+    }
+
+    /// Two phrases each with a comp of its takes: both comps play on.
+    #[test]
+    fn exploding_a_second_comp_leaves_the_first_playing() {
+        let (first, second) = (ItemId(10), ItemId(20));
+        let comp = |item, comp, area: Area| {
+            let name = "best".to_string();
+            let owner = Owner::Item(item);
+            let area = C::AddCompArea { comp, area };
+            [on(owner, C::CreateComp { id: comp, name }), on(owner, area)]
+        };
+        let split = ItemAction::SplitItem {
+            id: first,
+            at: 5.0,
+            new_id: second,
+        };
+        let explode = |item, ids: [u64; 2]| {
+            TakesAction::ExplodeTakes {
+                item,
+                new_ids: ids.map(ItemId).to_vec(),
+            }
+            .into()
+        };
+        let mut steps = vec![split.into()];
+        steps.extend(comp(first, CompId(3), Area::new(0.0, 2.0, l(7))));
+        // The second's content goes on from the first's: 3 s in.
+        steps.extend(comp(second, CompId(3), Area::new(4.0, 6.0, l(5))));
+        steps.extend([explode(first, [11, 12]), explode(second, [21, 22])]);
+        let lanes = with_takes().apply_all(&steps).unwrap().comping(TRACK);
+        let areas = &lanes.active_comp().expect("a comp").areas;
+        assert_eq!(areas[..], [Area::new(2.0, 4.0, l(7)), Area::new(6.0, 8.0, l(5))]);
+    }
+
+    /// Takes comped across lanes, imploded, are the same comp of its takes.
+    #[test]
+    fn imploding_a_comp_keeps_what_was_heard() {
+        let comp = CompId(4);
+        let across = |start, end, lane, fade_in, fade_out| {
+            on(
+                TRACK,
+                C::AddCompArea {
+                    comp,
+                    area: Area {
+                        fade_in,
+                        fade_out,
+                        ..Area::new(start, end, l(lane))
+                    },
+                },
+            )
+        };
+        let explode = TakesAction::ExplodeTakes {
+            item: ItemId(10),
+            new_ids: vec![ItemId(11), ItemId(12)],
+        };
+        let comped = with_takes()
+            .apply_all(&[
+                explode.into(),
+                on(
+                    TRACK,
+                    C::CreateComp {
+                        id: comp,
+                        name: "best".to_string(),
+                    },
+                ),
+                across(2.0, 6.0, 5, 0.0, 0.1),
+                across(6.0, 12.0, 7, 0.1, 0.0),
+                on(TRACK, C::SetActiveComp { id: Some(comp) }),
+            ])
+            .unwrap();
+        let implode = TakesAction::ImplodeTakes {
+            items: vec![ItemId(10), ItemId(11), ItemId(12)],
+        };
+        let takes = comped.apply(&implode.into()).unwrap().comping(Owner::Item(ItemId(10)));
+        let areas = &takes.active_comp().expect("comped still").areas;
+        let areas: Vec<_> = areas
+            .iter()
+            .map(|area| (area.start, area.end, area.lane, area.fade_in, area.fade_out))
+            .collect();
+        assert_eq!(areas, [(0.0, 4.0, l(5), 0.0, 0.1), (4.0, 8.0, l(7), 0.1, 0.0)]);
     }
 
     #[test]
@@ -1248,6 +1407,57 @@ fn a_tempo_change_moves_a_beats_item_and_not_a_time_one() {
     assert_eq!((time.position, time.length, time.rate), (1.0, 2.0, 1.0));
     let back = slower.apply(&TempoAction::SetSongTempo { bpm: 120.0 }.into()).unwrap();
     assert_eq!(back, project, "and back again");
+}
+
+/// The tempo halved, a beats track's ride stays on the notes it was made
+/// for; a time track's, and an item's own (from the item's start), stay.
+#[test]
+fn a_tempo_change_moves_a_beats_tracks_automation_with_its_items() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let targets = [
+        Target::Pan(TrackId(1)),
+        Target::Pan(TrackId(2)),
+        Target::ItemPan(ItemId(10)),
+        Target::MasterPan,
+    ];
+    let mut project = timed();
+    let ids = [901, 902, 903, 904].map(EnvelopeId);
+    for (id, target) in ids.into_iter().zip(targets) {
+        let envelope = Envelope {
+            points: vec![curve::Point::new(1.0, 0.0), curve::Point::new(3.0, 0.5)],
+            ..Envelope::new(id, target)
+        };
+        project = project.apply(&AutomationAction::AddEnvelope { envelope }.into()).unwrap();
+    }
+    let slower = project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    let times = ids.map(|id| {
+        let points = &slower.automation.get(id).unwrap().points;
+        [points[0].at, points[1].at]
+    });
+    assert_eq!(times, [[2.0, 6.0], [1.0, 3.0], [1.0, 3.0], [2.0, 6.0]]);
+    // An automation item on one goes with its points.
+    use automation::{AutomationItem, AutomationItemAction, AutomationItemId, Pool, PoolId};
+    let pool = Pool {
+        id: PoolId(1),
+        length: 1.0,
+        points: vec![curve::Point::new(0.0, 0.5)],
+    };
+    let item = |id: u64, on: EnvelopeId| AutomationItem::new(AutomationItemId(id), on, PoolId(1), 4.0, 1.0);
+    let with = project
+        .apply_all(&[
+            AutomationItemAction::AddPool { pool }.into(),
+            AutomationItemAction::AddAutomationItem { item: item(1, ids[0]) }.into(),
+            AutomationItemAction::AddAutomationItem { item: item(2, ids[1]) }.into(),
+        ])
+        .unwrap();
+    let slower = with.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    let places: Vec<(f64, f64, f64)> = slower
+        .automation_items
+        .items()
+        .iter()
+        .map(|item| (item.at, item.length, item.rate))
+        .collect();
+    assert_eq!(places, [(8.0, 2.0, 0.5), (4.0, 1.0, 1.0)]);
 }
 
 #[test]
