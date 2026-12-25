@@ -432,3 +432,25 @@ fn a_count_in_that_starts_later_waits_for_its_first_beat_and_none_is_every_beat(
         &[(24_000, false), (48_000, false), (72_000, false), (96_000, true)],
     );
 }
+
+/// The count-in to a recording clicks with the metronome off, up to where
+/// the recording starts; with it on, it adds nothing to the click there is.
+#[test]
+fn a_recording_is_counted_in_with_the_metronome_off() {
+    let song = map(120.0, TimeSignature::new(4, 4), []);
+    let count = |_: u32, metronome: &MetronomeController| metronome.count_in(Some((Seconds(0.0), Seconds(1.0))));
+    let off = |n: u32| {
+        vec![TimelineEvent {
+            metronome: false,
+            ..playing(0, i64::from(n * FRAMES), 120.0)
+        }]
+    };
+    let left = render_with(Some(&song), 188, off, count);
+    assert_clicks(&left, 188 * 512, &[(0, true), (24_000, false)]);
+    let left = render_with(Some(&song), 188, from(0), count);
+    assert_clicks(
+        &left,
+        188 * 512,
+        &[(0, true), (24_000, false), (48_000, false), (72_000, false), (96_000, true)],
+    );
+}

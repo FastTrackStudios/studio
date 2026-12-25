@@ -922,7 +922,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 shared: copy.shared,
                 carrier: carrier(author.peer())?,
                 invite: invite.clone(),
-                transport: engine.played.clone(),
+                transport: engine.played(),
             };
             let who = Who {
                 author,

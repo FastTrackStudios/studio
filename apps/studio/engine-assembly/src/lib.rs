@@ -317,12 +317,6 @@ pub fn action_schema() -> schemars::Schema {
 pub struct Engine {
     pub clock: ClockRef,
     pub transport: TransportRef,
-    /// The transport a person plays (a window, an agent): the engine's own,
-    /// or, Studio an outside player's remote, that player's (play, stop and
-    /// seek sent to it; the engine's moves as it's heard to). What follows
-    /// an outside player moves `transport`, never this, so nothing it does
-    /// is sent back.
-    pub played: TransportRef,
     pub project: ProjectRef,
     /// The same document as `project`, for what only a session does: its
     /// folder made, opened and saved, text imported.
@@ -1017,13 +1011,7 @@ fn start_shared(
         effect_watch: Mutex::new(None),
         rendering,
         clock,
-        transport: heard.clone(),
-        // What a person plays: in remote mode, the outside player's.
-        played: Arc::new(parts::transport::Played {
-            inner: heard,
-            link: link.clone(),
-            project: project.clone(),
-        }),
+        transport: heard,
         project,
         session,
         editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()).with_jobs(jobs.clone()))),

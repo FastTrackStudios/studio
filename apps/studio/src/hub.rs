@@ -489,7 +489,7 @@ impl Hub {
                             shared: fresh.shared,
                             carrier,
                             invite,
-                            transport: self.engine.played.clone(),
+                            transport: self.engine.played(),
                         },
                         now_ms,
                     );

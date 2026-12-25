@@ -624,6 +624,9 @@ impl Mix {
             Some(heard) => self.follow_heard(&heard),
             None => self.follow_heard(project),
         }
+        if let Some((start, _)) = self.looping {
+            self.players.values().for_each(|player| player.land_loop(start));
+        }
     }
 
     /// Whether items of `kind` make sound (audio, MIDI): what reference

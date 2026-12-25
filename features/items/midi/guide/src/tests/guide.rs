@@ -5,7 +5,7 @@
 //! song gives the same items.
 #![allow(clippy::excessive_precision, reason = "The Plague's section starts as the old test wrote them")]
 
-use crate::{GuideNote, Options, Section, Song, Subdivision, click_notes, items, notes, segments};
+use crate::{GuideNote, Options, Section, Song, Subdivision, click_notes, click_through, items, notes, segments};
 use midi_conventions::{Cue, Role, click, count};
 use proptest::prelude::*;
 use tempo_map::{TempoMap, TempoPoint, TimeSignature};
@@ -181,11 +181,11 @@ fn six_eight_clicks_every_eighth_and_accents_the_bar() {
 }
 
 #[test]
-fn a_slow_song_clicks_eighths_and_a_tempo_change_starts_the_bar_again() {
+fn a_slow_song_clicks_eighths_and_a_meter_change_starts_the_bar_again() {
     let mut change = TempoPoint::new(4.0, 120.0);
     change.signature = Some(TimeSignature::new(3, 4));
     let tempo = TempoMap::from_points(60.0, TimeSignature::COMMON, [TempoPoint::new(0.0, 60.0), change]);
-    let clicks = click_notes(&segments(&tempo, 0.0, 7.0), 7.0, Subdivision::Auto);
+    let clicks = click_through(&tempo, 0.0, 7.0, Subdivision::Auto);
     let before: Vec<u8> = clicks.iter().filter(|n| n.at < 4.0).map(|n| n.pitch).collect();
     assert_eq!(before, [60, 62, 61, 62, 61, 62, 61, 62], "60 bpm: beats and eighths");
     let after: Vec<(f64, u8)> = clicks.iter().filter(|n| n.at >= 4.0).map(|n| (n.at, n.pitch)).collect();
@@ -194,6 +194,58 @@ fn a_slow_song_clicks_eighths_and_a_tempo_change_starts_the_bar_again() {
         [(4.0, 60), (4.5, 61), (5.0, 61), (5.5, 60), (6.0, 61), (6.5, 61)],
         "120 in 3/4 from 4 s, its bar from there"
     );
+}
+
+/// 60 bpm for two bars (8 s), then 120: the count into the section after the
+/// change is spoken at 120, on its clicks, and the click counts its bars on.
+#[test]
+fn a_section_after_a_tempo_change_is_counted_at_its_own_tempo() {
+    let tempo = TempoMap::from_points(
+        60.0,
+        TimeSignature::COMMON,
+        [TempoPoint::new(0.0, 60.0), TempoPoint::new(9.0, 120.0)],
+    );
+    let song = Song {
+        // The change a beat into the third bar; the chorus two bars later.
+        sections: vec![Section::named(0.0, 12.5, "Verse"), Section::named(12.5, 16.5, "Chorus")],
+        start: 0.0,
+        end: 16.5,
+        count_in: None,
+    };
+    let options = Options {
+        count_out: false,
+        subdivision: Subdivision::Beat,
+        ..Options::default()
+    };
+    let notes = notes(&song, &tempo, &options);
+    let near = |heard: Vec<f64>, wanted: &[f64]| {
+        assert_eq!(heard.len(), wanted.len(), "{heard:?}");
+        assert!(
+            heard.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-6),
+            "{heard:?}, not {wanted:?}"
+        );
+    };
+    near(
+        on(&notes, Role::Count).iter().map(|(at, _, _)| *at).collect(),
+        &[10.5, 11.0, 11.5, 12.0],
+    );
+    near(on(&notes, Role::Guide).iter().map(|(at, _, _)| *at).collect(), &[0.0, 10.5]);
+    let accents = on(&notes, Role::Click).into_iter().filter(|(_, pitch, _)| *pitch == click::ACCENT);
+    near(accents.map(|(at, _, _)| at).collect(), &[0.0, 4.0, 8.0, 10.5, 12.5, 14.5]);
+}
+
+/// Slowing from 120 to 60 over four seconds: every beat clicked where the
+/// tempo map has it.
+#[test]
+fn a_ramp_is_clicked_on_the_song_s_own_beats() {
+    let mut ramp = TempoPoint::new(0.0, 120.0);
+    ramp.shape = tempo_map::TempoShape::Linear;
+    let tempo = TempoMap::from_points(120.0, TimeSignature::COMMON, [ramp, TempoPoint::new(4.0, 60.0)]);
+    let clicks = click_through(&tempo, 0.0, 6.0, Subdivision::Beat);
+    for (beat, click) in clicks.iter().enumerate() {
+        assert!((tempo.beats_at(time::Seconds(click.at)).0 - beat as f64).abs() < 1e-6, "{click:?}");
+    }
+    assert_eq!(clicks.len(), 8, "six beats in the ramp, two after");
 }
 
 fn kind() -> impl Strategy<Value = &'static str> {

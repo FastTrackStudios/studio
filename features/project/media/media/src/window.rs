@@ -145,15 +145,10 @@ pub struct Window {
     /// distance offered in it.
     offered: AtomicU64,
     offered_distance: AtomicU64,
-    /// Where a locate lands ([`Window::land`]): [`LANDING`] frames read on
-    /// the control side before the locate is made, so the first blocks at
-    /// the new place find them whatever the reader is doing. Frames
-    /// `landing_from..landing_end`; `landing_generation` is odd while they
-    /// are being written.
-    landing: Box<[AtomicU32]>,
-    landing_from: AtomicU64,
-    landing_end: AtomicU64,
-    landing_generation: AtomicU64,
+    /// Where a locate lands ([`Window::land`]).
+    landing: Landing,
+    /// Where the loop played round starts ([`Window::land_loop`]).
+    looping: Landing,
     /// How a reader of a window rendered offline waits for frames its
     /// reader hasn't read yet ([`Window::waiting`], [`Window::read_waiting`]);
     /// `None` playing, where a read never waits.
@@ -167,6 +162,50 @@ pub const MOST_RESTS: u32 = 100_000;
 /// Frames a landing holds: a quarter of a second at 48 kHz, longer than the
 /// reader takes to reach a window after a locate.
 pub const LANDING: u64 = 12_000;
+
+/// [`LANDING`] frames read on the control side before the player gets
+/// there, so the first blocks at a new place find them whatever the reader
+/// is doing. Frames `from..end`; `generation` is odd while they are being
+/// written.
+struct Landing {
+    samples: Box<[AtomicU32]>,
+    from: AtomicU64,
+    end: AtomicU64,
+    generation: AtomicU64,
+}
+
+impl Landing {
+    fn new(frames: u64, channels: usize) -> Landing {
+        Landing {
+            samples: (0..frames as usize * channels).map(|_| AtomicU32::new(0)).collect(),
+            from: AtomicU64::new(0),
+            end: AtomicU64::new(0),
+            generation: AtomicU64::new(0),
+        }
+    }
+
+    /// Its generation, if it holds all of `from..until`.
+    fn holds(&self, from: u64, until: u64) -> Option<u64> {
+        let generation = self.generation.load(Ordering::Acquire);
+        (generation.is_multiple_of(2)
+            && from < until
+            && self.from.load(Ordering::Relaxed) <= from
+            && until <= self.end.load(Ordering::Relaxed))
+        .then_some(generation)
+    }
+
+    /// `samples`, frames of `channels` from `from`, in place of what it held.
+    fn write(&self, from: u64, samples: &[f32], channels: usize) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        fence(Ordering::Release);
+        for (into, sample) in self.samples.iter().zip(samples) {
+            into.store(sample.to_bits(), Ordering::Relaxed);
+        }
+        self.from.store(from, Ordering::Relaxed);
+        self.end.store(from + (samples.len() / channels) as u64, Ordering::Relaxed);
+        self.generation.fetch_add(1, Ordering::Release);
+    }
+}
 
 impl fmt::Debug for Window {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -237,10 +276,8 @@ impl Window {
             underruns: AtomicU64::new(0),
             offered: AtomicU64::new(u64::MAX),
             offered_distance: AtomicU64::new(u64::MAX),
-            landing: (0..LANDING as usize * channels).map(|_| AtomicU32::new(0)).collect(),
-            landing_from: AtomicU64::new(0),
-            landing_end: AtomicU64::new(0),
-            landing_generation: AtomicU64::new(0),
+            landing: Landing::new(LANDING, channels),
+            looping: Landing::new(LANDING, channels),
             rest: None,
         }
     }
@@ -255,7 +292,8 @@ impl Window {
     pub fn waiting(self, rest: fn()) -> Window {
         Window {
             rest: Some(rest),
-            landing: Box::new([]),
+            landing: Landing::new(0, 1),
+            looping: Landing::new(0, 1),
             ..self
         }
     }
@@ -354,21 +392,18 @@ impl Window {
     /// Check [`Reading::kept`] after reading.
     pub fn read(&self, from: u64, until: u64) -> Option<Reading<'_>> {
         let until = if self.way.looped { until } else { until.min(self.info.frames) };
-        // All of it where a locate landed: from the landing.
-        let landing = self.landing_generation.load(Ordering::Acquire);
-        if landing.is_multiple_of(2)
-            && from < until
-            && self.landing_from.load(Ordering::Relaxed) <= from
-            && until <= self.landing_end.load(Ordering::Relaxed)
-        {
-            return Some(Reading {
-                window: self,
-                from,
-                until,
-                generation: None,
-                landing: Some(landing),
-                copied: None,
-            });
+        // All of it where a locate landed, or the loop starts: from there.
+        for landing in [&self.landing, &self.looping] {
+            if let Some(generation) = landing.holds(from, until) {
+                return Some(Reading {
+                    window: self,
+                    from,
+                    until,
+                    generation: None,
+                    landing: Some((landing, generation)),
+                    copied: None,
+                });
+            }
         }
         let generation = self.generation.load(Ordering::Acquire);
         let end = self.end.load(Ordering::Acquire);
@@ -414,23 +449,33 @@ impl Window {
     /// the reader starts its ring there. One writer at a time (the control
     /// side); readers see either the old landing or the new, never half.
     pub fn land(&self, source: &mut dyn Frames, frame: u64) {
-        if self.landing.is_empty() {
+        if self.waits() {
             // A waiting window has none: its reads wait for the reader.
             self.want(frame);
             return;
         }
+        self.read_into(&self.landing, source, frame);
+    }
+
+    /// [`land`](Window::land) for where the loop played round starts: kept
+    /// beside a locate's, so every pass finds it. A waiting window needs none.
+    pub fn land_loop(&self, source: &mut dyn Frames, frame: u64) {
+        if !self.waits() {
+            self.read_into(&self.looping, source, frame);
+        }
+    }
+
+    /// Whether the loop's landing starts at `frame`: nothing to read again.
+    pub fn loops_from(&self, frame: u64) -> bool {
+        self.looping.holds(frame, frame + 1).is_some() && self.looping.from.load(Ordering::Relaxed) == frame
+    }
+
+    fn read_into(&self, landing: &Landing, source: &mut dyn Frames, frame: u64) {
         let mut scratch = vec![0.0; LANDING as usize * self.channels];
         // Positions before any wrap, as the window's: a looping window's
         // read round its file.
         let read = read_wrapping(source, frame, &mut scratch, self.channels, self.info.frames, self.way.looped);
-        self.landing_generation.fetch_add(1, Ordering::AcqRel);
-        fence(Ordering::Release);
-        for (into, sample) in self.landing.iter().zip(&scratch[..read * self.channels]) {
-            into.store(sample.to_bits(), Ordering::Relaxed);
-        }
-        self.landing_from.store(frame, Ordering::Relaxed);
-        self.landing_end.store(frame + read as u64, Ordering::Relaxed);
-        self.landing_generation.fetch_add(1, Ordering::Release);
+        landing.write(frame, &scratch[..read * self.channels], self.channels);
     }
 
     /// Frames read ahead of where the player wants (0 where the ring isn't
@@ -445,9 +490,10 @@ impl Window {
     }
 
     /// The memory it holds for its frames, bytes (its head, its ring and
-    /// its landing).
+    /// its landings).
     pub fn bytes(&self) -> usize {
-        self.head.len() * core::mem::size_of::<f32>() + (self.ring.len() + self.landing.len()) * core::mem::size_of::<AtomicU32>()
+        let landings = self.landing.samples.len() + self.looping.samples.len();
+        self.head.len() * core::mem::size_of::<f32>() + (self.ring.len() + landings) * core::mem::size_of::<AtomicU32>()
     }
 
     /// Blocks it couldn't play, since it opened.
@@ -594,8 +640,8 @@ pub struct Reading<'a> {
     from: u64,
     until: u64,
     generation: Option<u64>,
-    /// Read from the landing, at this generation of it.
-    landing: Option<u64>,
+    /// Read from this landing, at this generation of it.
+    landing: Option<(&'a Landing, u64)>,
     /// Frames `from..until` themselves, interleaved, for a render that
     /// waits ([`Window::read_waiting`]): nothing overwrites these.
     copied: Option<Box<[f32]>>,
@@ -612,12 +658,11 @@ impl Reading<'_> {
                 .map(|ahead| ahead as usize * self.window.channels + channel);
             return at.and_then(|at| copied.get(at)).copied().unwrap_or(0.0);
         }
-        if self.landing.is_some() {
-            let window = self.window;
-            let channel = channel.min(window.channels - 1);
-            let at = frame.saturating_sub(window.landing_from.load(Ordering::Relaxed)) as usize * window.channels + channel;
-            return window
-                .landing
+        if let Some((landing, _)) = self.landing {
+            let channels = self.window.channels;
+            let at = frame.saturating_sub(landing.from.load(Ordering::Relaxed)) as usize * channels + channel.min(channels - 1);
+            return landing
+                .samples
                 .get(at)
                 .map_or(0.0, |sample| f32::from_bits(sample.load(Ordering::Relaxed)));
         }
@@ -627,9 +672,9 @@ impl Reading<'_> {
     /// Whether what was read was still there afterwards: nothing in the
     /// ring was overwritten under it, and it wasn't started again.
     pub fn kept(self) -> bool {
-        if let Some(landing) = self.landing {
+        if let Some((landing, generation)) = self.landing {
             fence(Ordering::Acquire);
-            return self.window.landing_generation.load(Ordering::Relaxed) == landing;
+            return landing.generation.load(Ordering::Relaxed) == generation;
         }
         let Some(generation) = self.generation else { return true };
         fence(Ordering::Acquire);
@@ -892,6 +937,22 @@ mod tests {
         window.want(300);
         window.fill(&mut source, &mut scratch, 1_000);
         assert!(all_there(&window, 300, 340));
+    }
+
+    #[test]
+    fn the_loop_s_start_is_there_every_pass_whatever_locates_land() {
+        let mut source = Ramp(1_000);
+        let window = Window::open(info(1_000), &mut source, 0, SHAPE);
+        window.land_loop(&mut source, 300);
+        assert!(window.loops_from(300) && !window.loops_from(301));
+        let mut scratch = Vec::new();
+        for _ in 0..3 {
+            assert!(all_there(&window, 300, 340), "back at the loop's start, before the reader moves");
+            window.want(900);
+            while window.fill(&mut source, &mut scratch, 1_000) > 0 {}
+            window.land(&mut source, 600);
+            assert!(all_there(&window, 600, 650), "a locate's own landing beside it");
+        }
     }
 
     /// Whether frames `from..until` read as the ramp's frames modulo

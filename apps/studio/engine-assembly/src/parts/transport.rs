@@ -749,6 +749,12 @@ impl Engine {
     /// Move the transport, and keep where play started: a stop goes back
     /// there when this device's stop behaviour says so.
     pub(crate) fn move_transport(&self, action: transport::TransportAction) -> Result<(), transport::TransportError> {
+        self.make_move(action, self.device_settings().transport.stop)
+    }
+
+    /// [`move_transport`](Self::move_transport), a stop leaving the playhead
+    /// as `stop` says.
+    fn make_move(&self, action: transport::TransportAction, stop: transport::StopBehaviour) -> Result<(), transport::TransportError> {
         use transport::Transport as _;
         // As it will be once what's already sent is applied: a stop right
         // after play is a stop while playing.
@@ -807,7 +813,7 @@ impl Engine {
         // A stop during a pre-roll: already stopped, and stays.
         if rolling && matches!(action, transport::TransportAction::Stop) {
             *started = next;
-            if let Some(back) = transport::after_stop(self.device_settings().transport.stop, *started) {
+            if let Some(back) = transport::after_stop(stop, *started) {
                 self.transport.execute(back)?;
             }
             return Ok(());
@@ -826,7 +832,7 @@ impl Engine {
                 mix.follow(&self.project.state());
             }
         }
-        if stopping && let Some(back) = transport::after_stop(self.device_settings().transport.stop, *started) {
+        if stopping && let Some(back) = transport::after_stop(stop, *started) {
             self.transport.execute(back)?;
         }
         Ok(())
@@ -1173,33 +1179,49 @@ pub(crate) fn route(
     Some(send(&mut host, command))
 }
 
-/// The transport a person plays ([`Engine::played`]): the engine's, or the
-/// outside player's when Studio is its remote ([`route`]).
-pub(crate) struct Played {
-    pub(crate) inner: TransportRef,
-    pub(crate) link: Arc<Mutex<LinkHost>>,
-    pub(crate) project: ProjectRef,
-}
+/// The transport a person plays ([`Engine::played`]).
+struct Played(Arc<Engine>);
 
 impl transport::Transport for Played {
     fn execute(&self, action: TransportAction) -> Result<(), transport::TransportError> {
-        route(&self.link, &self.project, &self.inner, &action).unwrap_or_else(|| self.inner.execute(action))
+        let engine = &self.0;
+        if let Some(sent) = route(&engine.link, &engine.project, &engine.transport, &action) {
+            return sent;
+        }
+        // The window moves the playhead after a stop itself (its own choice
+        // of what the button does).
+        engine.make_move(action, transport::StopBehaviour::Stay)?;
+        engine.hear_transport();
+        Ok(())
     }
 
     fn state(&self) -> transport::TransportState {
-        self.inner.state()
+        self.0.transport.state()
     }
 
     fn sent(&self) -> transport::TransportState {
-        self.inner.sent()
+        self.0.transport.sent()
     }
 
     fn now(&self) -> u64 {
-        self.inner.now()
+        self.0.transport.now()
     }
 
     fn states(&self) -> architect::Subscription<transport::TransportState> {
-        self.inner.states()
+        self.0.transport.states()
+    }
+}
+
+impl Engine {
+    /// The transport a person plays from a window: a move of the engine's
+    /// own, made as an agent's or a pedal's is ([`Engine::run`]: where it
+    /// lands read first, pre-rolled), but a stop's return the window's own;
+    /// or, Studio an outside player's remote, that player's (play, stop and
+    /// seek sent to it; the engine's moves as it's heard to). What follows
+    /// an outside player moves [`transport`](Self::transport), never this,
+    /// so nothing it does is sent back.
+    pub fn played(self: &Arc<Engine>) -> TransportRef {
+        Arc::new(Played(self.clone()))
     }
 }
 

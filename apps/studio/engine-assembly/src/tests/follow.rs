@@ -1795,7 +1795,7 @@ impl Live {
 /// The engine following Live over OSC and controlling it, on a manual
 /// clock; what its follower must read.
 struct Remote {
-    engine: Engine,
+    engine: Arc<Engine>,
     clock: Clock,
     live: Live,
     expected: midi_sync::osc::OscFollower,
@@ -1892,7 +1892,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     )
     .unwrap();
     let mut rig = Remote {
-        engine,
+        engine: Arc::new(engine),
         clock,
         live,
         expected: midi_sync::osc::OscFollower::new(),
@@ -1933,7 +1933,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     assert!(!rig.engine.following().asked, "Live heard there: confirmed");
     assert!(!rig.engine.transport.sent().playing);
 
-    rig.engine.played.execute(transport::TransportAction::Play).unwrap();
+    rig.engine.played().execute(transport::TransportAction::Play).unwrap();
     assert!(!rig.engine.transport.sent().playing, "not played here until Live plays");
     assert_eq!(rig.live.take(), Command::PlayAt { beats: 4_108.0 });
     rig.run(500);
@@ -1961,7 +1961,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
             rig.engine.following().detached
         }
     );
-    rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
+    rig.engine.played().execute(transport::TransportAction::Stop).unwrap();
     rig.engine
         .played
         .execute(transport::TransportAction::Seek { seconds: 1.0 })
@@ -2010,7 +2010,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
     run(&engine, "transport_link.set_link_mode", json!({"mode": "remote", "port": port, "host": "127.0.0.1", "remote_port": live.command_port(), "password": transport_link::REMOTE_PASSWORD})).unwrap();
     let mut rig = Remote {
-        engine,
+        engine: Arc::new(engine),
         clock,
         live,
         expected: midi_sync::osc::OscFollower::new(),
@@ -2028,7 +2028,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
     run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "detached"})).unwrap();
     rig.run(10);
     assert_eq!(mode(&rig), transport_link::LinkMode::Detached);
-    rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
+    rig.engine.played().execute(transport::TransportAction::Stop).unwrap();
     rig.engine
         .played
         .execute(transport::TransportAction::Seek { seconds: 1.0 })
@@ -2062,7 +2062,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
     .unwrap();
     rig.run(10);
     assert_eq!(mode(&rig), transport_link::LinkMode::Remote);
-    rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
+    rig.engine.played().execute(transport::TransportAction::Stop).unwrap();
     assert_eq!(rig.live.take(), Command::Stop, "a command goes to Live");
 
     // Detached and back to remote: as it was, where Live is.
@@ -2116,7 +2116,7 @@ fn live_playing_from_one_song_into_the_next_is_followed_and_nothing_is_sent() {
     )
     .unwrap();
     let mut rig = Remote {
-        engine,
+        engine: Arc::new(engine),
         clock,
         live,
         expected: midi_sync::osc::OscFollower::new(),
@@ -2183,7 +2183,7 @@ fn the_follow_lines_up_what_is_heard_from_both() {
     let saved: Arrangement = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(saved.follow_offset_ms, 6.0, "saved with the follow table");
     let mut rig = Remote {
-        engine,
+        engine: Arc::new(engine),
         clock,
         live,
         expected: midi_sync::osc::OscFollower::new(),

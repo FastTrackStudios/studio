@@ -72,6 +72,10 @@ pub struct Metronome {
     /// second click: a count-in's. `None`: every beat does.
     #[value]
     only: Option<(i64, i64)>,
+    /// Clicked with the metronome off too, from the first of these frames
+    /// up to (not on) the second: the count-in to a recording.
+    #[value]
+    count_in: Option<(i64, i64)>,
     /// The map the grid was worked out from, and the rate it's for.
     #[control]
     followed: (Option<TempoMap>, SampleRate),
@@ -89,7 +93,16 @@ pub struct Metronome {
 /// A metronome for an engine running at `rate`, following no project yet.
 /// Allocates the clicks.
 pub fn metronome(rate: SampleRate) -> (MetronomeController, MetronomeProcessor) {
-    Metronome::pair(None, false, None, (None, rate), rate, click(PITCH, rate), click(ACCENT_PITCH, rate))
+    Metronome::pair(
+        None,
+        false,
+        None,
+        None,
+        (None, rate),
+        rate,
+        click(PITCH, rate),
+        click(ACCENT_PITCH, rate),
+    )
 }
 
 impl MetronomeController {
@@ -116,8 +129,19 @@ impl MetronomeController {
     /// from the next block on: a count-in's, which stops for the downbeat
     /// after it. `None`: on every beat.
     pub fn only_between(&self, span: Option<(Seconds, Seconds)>) {
+        self.set_only(span.map(|span| self.frames(span)));
+    }
+
+    /// Click from `span`'s start up to (not on) its end with the metronome
+    /// off too, from the next block on: the count-in to a recording, which
+    /// stops where it starts. `None`: only while it's on.
+    pub fn count_in(&self, span: Option<(Seconds, Seconds)>) {
+        self.set_count_in(span.map(|span| self.frames(span)));
+    }
+
+    fn frames(&self, (from, to): (Seconds, Seconds)) -> (i64, i64) {
         let hz = f64::from(self.followed.lock().1.hz());
-        self.set_only(span.map(|(from, to)| (grid::frame_of(from.0 * hz), grid::frame_of(to.0 * hz))));
+        (grid::frame_of(from.0 * hz), grid::frame_of(to.0 * hz))
     }
 }
 
@@ -140,7 +164,7 @@ impl Processor for MetronomeProcessor {
         let (rate, beat, accent, sounding) = (self.rate, &self.beat, &self.accent, &mut self.sounding);
         let published = self.grid.read();
         let silent = *self.silent.read();
-        let only = *self.only.read();
+        let (only, count_in) = (*self.only.read(), *self.count_in.read());
         self.follow.block(timeline, block.frames, |run| {
             // No project followed: the transport's tempo (a grid with no
             // list allocates nothing).
@@ -152,9 +176,14 @@ impl Processor for MetronomeProcessor {
                     &unfollowed
                 }
             };
-            let (from, to) = only.unwrap_or((i64::MIN, i64::MAX));
+            let span = if run.metronome {
+                Some(only.unwrap_or((i64::MIN, i64::MAX)))
+            } else {
+                count_in
+            };
+            let (from, to) = span.unwrap_or((0, 0));
             let clicks = |place: &Place| grid.click(*place).frame < to;
-            let mut next = if run.playing && run.metronome && !silent {
+            let mut next = if run.playing && span.is_some() && !silent {
                 grid.first_at_or_after(run.reach(0).max(from)).filter(clicks)
             } else {
                 None

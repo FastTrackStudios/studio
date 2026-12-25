@@ -1056,17 +1056,10 @@ impl Follower {
         let tuning = Tuning::from_data(&item.data).filter(Tuning::is_heard)?;
         self.tuner.take(AudioItem::from_data(&item.data)?.source, tuning, self.rate.hz())
     }
-}
 
-/// How long media that couldn't be opened is left before it's tried again
-/// (a file copied in afterwards plays from then).
-const RETRY_MISSING: std::time::Duration = std::time::Duration::from_secs(5);
-
-impl ItemPlayer for Follower {
-    /// Each streamed window's landing read for where a locate to `seconds`
-    /// lands: of its clips, the one under that point, else the next to
-    /// start; read from the file, on this (the control) side.
-    fn land(&self, seconds: f64) {
+    /// `read` for each streamed window, with how its file is opened and the
+    /// frame a player at `seconds` reads of it first.
+    fn land_each(&self, seconds: f64, read: impl Fn(&Window, &dyn Fn() -> Option<Box<dyn media::Frames>>, u64)) {
         let at = (seconds * f64::from(self.rate.hz())).round() as i64;
         let landings = self.landings.lock().unwrap_or_else(PoisonError::into_inner);
         let mut nearest: HashMap<usize, (i64, u64, &Landing)> = HashMap::new();
@@ -1085,11 +1078,37 @@ impl ItemPlayer for Follower {
             }
         }
         for (_, frame, landing) in nearest.into_values() {
-            let Ok(mut file) = self.media.read(landing.source.clone()) else {
-                continue;
-            };
-            landing.window.land(file.as_mut(), frame);
+            read(&landing.window, &|| self.media.read(landing.source.clone()).ok(), frame);
         }
+    }
+}
+
+/// How long media that couldn't be opened is left before it's tried again
+/// (a file copied in afterwards plays from then).
+const RETRY_MISSING: std::time::Duration = std::time::Duration::from_secs(5);
+
+impl ItemPlayer for Follower {
+    /// Each streamed window's landing read for where a locate to `seconds`
+    /// lands: of its clips, the one under that point, else the next to
+    /// start; read from the file, on this (the control) side.
+    fn land(&self, seconds: f64) {
+        self.land_each(seconds, |window, file, frame| {
+            if let Some(mut file) = file() {
+                window.land(file.as_mut(), frame);
+            }
+        });
+    }
+
+    /// The loop's start is come back to every pass, further back than a
+    /// window keeps: read once, for as long as it's looped.
+    fn land_loop(&self, seconds: f64) {
+        self.land_each(seconds, |window, file, frame| {
+            if !window.loops_from(frame)
+                && let Some(mut file) = file()
+            {
+                window.land_loop(file.as_mut(), frame);
+            }
+        });
     }
 
     /// Audio plays in seconds at rate 1, so the song's tempo isn't needed yet.

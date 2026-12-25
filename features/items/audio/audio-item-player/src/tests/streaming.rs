@@ -456,6 +456,10 @@ fn counting_store() -> Arc<Store> {
 /// What the player schedules from `items`, following them with `store`'s
 /// windows; the processor whose schedule it is, to read it back.
 fn follow_with(store: &Arc<Store>, items: &[&Item]) -> AudioItemPlayerProcessor {
+    follower_with(store, items).1
+}
+
+fn follower_with(store: &Arc<Store>, items: &[&Item]) -> (crate::Follower, AudioItemPlayerProcessor) {
     use item::ItemPlayer as _;
     let (controller, processor) = AudioItemPlayer::pair();
     let follower = crate::Follower {
@@ -474,7 +478,30 @@ fn follow_with(store: &Arc<Store>, items: &[&Item]) -> AudioItemPlayerProcessor 
     let tempo = tempo_map::TempoMap::default();
     let timebases = timebase::Timebases::default();
     follower.follow(items, &item::Song::new(&tempo, &timebases));
-    processor
+    (follower, processor)
+}
+
+/// Looped from 3 s to 8 s, further than a window keeps behind: every pass
+/// starts sounding at once, whatever the reader is doing.
+#[test]
+fn every_pass_of_a_long_loop_starts_at_once() {
+    use item::ItemPlayer as _;
+    let item = item();
+    let (follower, _processor) = follower_with(&counting_store(), &[&item]);
+    follower.land_loop(3.0);
+    let window = follower.shared.lock().unwrap().values().next().unwrap().clone();
+    let mut scratch = Vec::new();
+    for pass in 0..3 {
+        // At the loop's end, the ring there.
+        window.want(7 * u64::from(HZ));
+        while window.fill(&mut Ramp { pause: Duration::ZERO }, &mut scratch, 4_800) > 0 {}
+        // 3 s is 2.5 s into the item, 2.75 s into its media.
+        let from = 132_000;
+        let reading = window
+            .read(from, from + u64::from(BLOCK) + 1)
+            .unwrap_or_else(|| panic!("pass {pass} is silent"));
+        assert_eq!(reading.sample(from + 7, 0), ramp(from + 7, 0));
+    }
 }
 
 #[test]
