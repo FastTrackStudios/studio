@@ -43,13 +43,13 @@ fn numbers_read_as_letters() {
     assert_eq!(letters("bBb", "'2m7_4. >b7_8 5_2 | 1 // 3m //"), "'Cm7_4. >Ab_8 F_2 | Bb // Dm //");
 }
 
-/// Played again under another key, letters stay and numbers move: refused
-/// until its own chords are written.
+/// Played again under another key, letters move with it as numbers do.
 #[test]
-fn a_section_played_again_in_another_key_says_why() {
+fn a_section_played_again_in_another_key_is_the_same_in_numbers() {
     let text = "Song\n#C 100bpm 4/4\n\nVS 2\nC | F\n\nCH 2 #D\nD | G\n\nVS\n";
-    let why = spelled(text, Spelled::Numbers).expect_err("refused").to_string();
-    assert!(why.contains("another key"), "{why}");
+    let made = spelled(text, Spelled::Numbers).expect("in numbers");
+    assert!(made.ends_with("VS 2\n1 | 4\n\nCH 2 #D\n1 | 4\n\nVS\n"), "{made}");
+    assert_eq!(spelled(&made, Spelled::Letters).expect("in letters"), text);
     let written = format!("{text}C | F\n");
     let made = spelled(&written, Spelled::Numbers).expect("in numbers");
     assert!(made.ends_with("CH 2 #D\n1 | 4\n\nVS\nb7 | b3\n"), "{made}");
