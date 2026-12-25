@@ -8,6 +8,7 @@
 //! ([`signal_engine::rack`]), so going from one rig to another neither
 //! closes it nor clicks. It closes with the last rig on it.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{
     Arc, Mutex, PoisonError, Weak,
@@ -58,17 +59,27 @@ impl SharedCard {
     /// rigs are open as the rack holds.
     pub fn rig(&self, profile: &Profile, setup: &RigSetup) -> Result<Made, RigError> {
         let (rate, block) = rate_and_block(setup);
-        let patches = profile.rig_patches();
-        let assets = Assets::default();
-        for path in Assets::wanted(&patches) {
-            if let Ok(bytes) = std::fs::read(Path::new(&path)) {
-                assets.insert(path, bytes);
-            }
+        // Said at once, before the captures are read: a rig whose interface
+        // was unplugged asks every couple of seconds.
+        if !setup.device.trim().is_empty()
+            && !sound_card::device_names()
+                .0
+                .iter()
+                .any(|name| sound_card::matches_name(name, &setup.device))
+        {
+            return Err(RigError::NotStarted {
+                why: format!("{} isn't plugged in", setup.device),
+            });
         }
-        let played = WebRig::load(&patches, Arc::new(assets), rate, block)?;
+        let patches = profile.rig_patches();
+        let files = Files::default();
+        for why in files.read(&patches) {
+            tracing::warn!(%why, rig = %profile.name, "signal: a file the rig names isn't there: its block passes its sound through");
+        }
+        let played = WebRig::load(&patches, files.assets.clone(), rate, block)?;
         let card = self.card(setup)?;
         let device = card.name.clone();
-        let rig = Arc::new(CardRig::on(card, played)?);
+        let rig = Arc::new(CardRig::on(card, played, files)?);
         Ok(Made { rig, device, block })
     }
 
@@ -77,7 +88,7 @@ impl SharedCard {
         // Held while it opens: two rigs made at once share one card.
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(card) = open.upgrade() {
-            if same_interface(&card.setup, setup) {
+            if same_interface(&card.setup, setup) && !card.is_closed() {
                 return Ok(card);
             }
             card.close();
@@ -85,6 +96,41 @@ impl SharedCard {
         let card = Arc::new(OpenCard::open(setup)?);
         *open = Arc::downgrade(&card);
         Ok(card)
+    }
+}
+
+/// The files a rig's blocks name (captures, impulse responses), read from
+/// this machine as they're named.
+#[derive(Default)]
+struct Files {
+    assets: Arc<Assets>,
+    /// Those that couldn't be: said once.
+    missing: Mutex<BTreeSet<String>>,
+}
+
+impl Files {
+    /// Every file `patches` names that isn't here yet, read: why, for each
+    /// that can't be, the first time.
+    fn read(&self, patches: &signal::Patches) -> Vec<String> {
+        let mut missing = self.missing.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut unread = Vec::new();
+        for path in Assets::wanted(patches) {
+            if self.assets.get(&path).is_some() {
+                continue;
+            }
+            match std::fs::read(Path::new(&path)) {
+                Ok(bytes) => {
+                    missing.remove(&path);
+                    self.assets.insert(path, bytes);
+                }
+                Err(why) => {
+                    if missing.insert(path.clone()) {
+                        unread.push(format!("{path}: {why}"));
+                    }
+                }
+            }
+        }
+        unread
     }
 }
 
@@ -106,6 +152,8 @@ struct OpenCard {
     rack: Rack,
     card: Mutex<SoundCard>,
     closed: AtomicBool,
+    /// The device went away under it.
+    lost: Arc<AtomicBool>,
     name: String,
     setup: RigSetup,
 }
@@ -156,10 +204,16 @@ impl OpenCard {
         Ok(OpenCard {
             rack,
             name: card.name(),
+            lost: card.lost(),
             card: Mutex::new(card),
             closed: AtomicBool::new(false),
             setup: setup.clone(),
         })
+    }
+
+    /// Whether it plays nothing any more: closed, or its device is gone.
+    fn is_closed(&self) -> bool {
+        self.closed.load(Relaxed) || self.lost.load(Relaxed)
     }
 
     /// Close it under the rigs still on it.
@@ -207,17 +261,23 @@ struct CardRig {
     control: Arc<PatchesControl>,
     seat: Seat,
     card: Arc<OpenCard>,
+    files: Files,
 }
 
 impl CardRig {
     /// `played` on `card`, silent.
-    fn on(card: Arc<OpenCard>, mut played: WebRig) -> Result<CardRig, RigError> {
+    fn on(card: Arc<OpenCard>, mut played: WebRig, files: Files) -> Result<CardRig, RigError> {
         let control = played.control().clone();
         let seat = card
             .rack
             .join(Box::new(move |input, left, right| played.process(input, left, right)))
             .map_err(|why| RigError::NotStarted { why: why.to_string() })?;
-        Ok(CardRig { control, seat, card })
+        Ok(CardRig {
+            control,
+            seat,
+            card,
+            files,
+        })
     }
 }
 
@@ -250,6 +310,19 @@ impl LiveRig for CardRig {
         self.control.heard()
     }
     fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), RigError> {
+        // A capture chosen while it plays is read here: made without it, the
+        // block would pass the bare guitar through.
+        let named = signal::Patches {
+            patches: vec![(id.to_owned(), chain.clone())],
+            playing: id.to_owned(),
+        };
+        if let Some(why) = self.files.read(&named).into_iter().next() {
+            return Err(RigError::Unbuilt {
+                patch: id.to_owned(),
+                block: "a capture".to_owned(),
+                why,
+            });
+        }
         self.control.replace_patch(id, chain).map_err(RigError::from)
     }
     fn panic(&self, patches: &[(String, signal::Chain)]) -> Result<(), RigError> {
@@ -261,6 +334,15 @@ impl LiveRig for CardRig {
     fn health(&self) -> DeviceHealth {
         // Asked for every so often: when the rigs closed since are freed.
         self.card.rack.collect();
+        if self.control.has_stale() {
+            let control = self.control.clone();
+            if let Err(why) = std::thread::Builder::new()
+                .name("signal-freshen".to_owned())
+                .spawn(move || control.freshen())
+            {
+                tracing::warn!(%why, "signal: patches cut off keep what rang in them");
+            }
+        }
         let status = self.card.card.lock().unwrap_or_else(PoisonError::into_inner).status();
         DeviceHealth {
             xruns: status.xruns,
@@ -278,7 +360,7 @@ impl LiveRig for CardRig {
         self.seat.sounds()
     }
     fn closed(&self) -> bool {
-        self.card.closed.load(Relaxed)
+        self.card.is_closed()
     }
 }
 
@@ -312,6 +394,7 @@ mod tests {
             rack,
             card: Mutex::default(),
             closed: AtomicBool::new(false),
+            lost: Arc::default(),
             name: String::new(),
             setup: RigSetup::default(),
         };
@@ -333,7 +416,7 @@ mod tests {
     /// The card rig's promises: its patches made as a sound card's are,
     /// their control what the rig answers with.
     fn unplugged(patches: &signal::Patches) -> CardRig {
-        CardRig::on(unopened().0, loaded(patches)).expect("an empty rack has a seat")
+        CardRig::on(unopened().0, loaded(patches), Files::default()).expect("an empty rack has a seat")
     }
 
     signal_performance_conformance::suite!(rig, unplugged);
@@ -342,7 +425,7 @@ mod tests {
     fn two_rigs_share_the_card_and_only_the_one_let_sound_is_heard() {
         let (card, mut player) = unopened();
         let patches = gain();
-        let rigs = [(); 2].map(|()| CardRig::on(card.clone(), loaded(&patches)).expect("a seat"));
+        let rigs = [(); 2].map(|()| CardRig::on(card.clone(), loaded(&patches), Files::default()).expect("a seat"));
         assert!(rigs.iter().all(|rig| !rig.sounds()), "silent until let sound");
         let mut peak = || {
             let (mut left, mut right) = ([0.0; 128], [0.0; 128]);
@@ -361,10 +444,56 @@ mod tests {
     #[test]
     fn a_card_closed_for_another_interface_says_so_to_its_rigs() {
         let (card, _player) = unopened();
-        let rig = CardRig::on(card.clone(), loaded(&gain())).expect("a seat");
+        let rig = CardRig::on(card.clone(), loaded(&gain()), Files::default()).expect("a seat");
         assert!(!rig.closed());
         card.close();
         assert!(rig.closed());
+    }
+
+    #[test]
+    fn a_card_whose_device_is_gone_is_closed_to_its_rigs_and_not_used_again() {
+        let (card, _player) = unopened();
+        let rig = CardRig::on(card.clone(), loaded(&gain()), Files::default()).expect("a seat");
+        card.lost.store(true, Relaxed);
+        assert!(rig.closed());
+        let shared = SharedCard::default();
+        *shared.open.lock().expect("the card") = Arc::downgrade(&card);
+        // No such device here: tried again rather than the dead one kept.
+        let again = shared.card(&RigSetup {
+            device: "an interface that isn't there".into(),
+            ..RigSetup::default()
+        });
+        assert!(again.is_err());
+    }
+
+    /// A capture named while the rig plays is read then; one that isn't
+    /// there is refused, once, and the patch plays on as it was.
+    #[test]
+    fn a_file_named_while_it_plays_is_read_then() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let here = folder.path().join("here.nam").display().to_string();
+        std::fs::write(&here, "a capture").expect("written");
+        let naming = |path: &str| {
+            let mut block = signal::Block::signal("amp", "nam");
+            block.state = Some(path.to_owned());
+            signal::Patches {
+                patches: vec![("clean/one".into(), signal::Chain::serial("clean", vec![block]))],
+                playing: "clean/one".into(),
+            }
+        };
+        let files = Files::default();
+        assert!(files.read(&naming(&here)).is_empty());
+        assert_eq!(files.assets.get(&here).as_deref(), Some(b"a capture".as_slice()));
+
+        let rig = unplugged(&gain());
+        let gone = folder.path().join("gone.nam").display().to_string();
+        let chain = &naming(&gone).patches[0].1;
+        assert!(
+            rig.replace_patch("clean/one", chain)
+                .is_err_and(|why| why.to_string().contains("gone.nam"))
+        );
+        assert_eq!(rig.bypassed("clean/one", "gain"), Some(false), "the patch as it was");
+        assert!(rig.replace_patch("clean/one", chain).is_ok(), "chosen all the same");
     }
 
     #[test]

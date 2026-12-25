@@ -22,6 +22,8 @@ const BASS: &str = "Worship Bass";
 struct Bench {
     made: Mutex<Vec<(String, Arc<FakeRig>)>>,
     shut: Mutex<bool>,
+    /// The interface unplugged: no rig can be made.
+    gone: std::sync::atomic::AtomicBool,
     opened: Condvar,
 }
 
@@ -64,6 +66,11 @@ fn open(home: &Path, load: bool) -> (Desktop, Arc<Bench>) {
         make_rig: Arc::new(move |profile: &Profile| {
             let shut = kept.shut.lock().expect("the gate");
             drop(kept.opened.wait_while(shut, |shut| *shut).expect("the gate"));
+            if kept.gone.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(signal_performance::RigError::NotStarted {
+                    why: "the interface isn't plugged in".to_owned(),
+                });
+            }
             let rig = Arc::new(FakeRig::new(&profile.rig_patches()));
             kept.made.lock().expect("the rigs").push((profile.name.clone(), rig.clone()));
             Ok(Made {
@@ -321,4 +328,50 @@ fn a_patch_added_plays_once_the_rig_is_made_again_and_a_knob_makes_nothing() {
     let ids: Vec<String> = profile.rig_patches().patches.into_iter().map(|(id, _)| id).collect();
     until(&desktop, "the rig has the patch", || bench.rig(GUITAR).patches() == ids);
     assert_eq!(bench.count(), made + 1, "made once more");
+}
+
+/// The interface unplugged in the middle of a song: the screen says so, and
+/// once it's plugged in again the rig plays, on the patch it was on.
+#[test]
+fn a_rig_whose_interface_comes_back_plays_again_by_itself() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench) = open(home.path(), true);
+    until(&desktop, "the rig plays", || plays(&desktop, GUITAR));
+    let rig = bench.rig(GUITAR);
+    let made = bench.count();
+    bench.gone.store(true, Relaxed);
+    rig.unplug();
+    let says_so = |now: RigNow| matches!(now, RigNow::None { failed: Some(why) } if why.contains("isn't plugged in"));
+    until(&desktop, "it's said", || says_so(desktop.rig()));
+    let end = Instant::now() + Duration::from_millis(100);
+    while Instant::now() < end {
+        let before = desktop.tick();
+        assert!(says_so(desktop.rig()), "said until it's back");
+        drop(before);
+    }
+    bench.gone.store(false, Relaxed);
+    until(&desktop, "it plays again", || plays(&desktop, GUITAR));
+    assert_eq!(bench.count(), made + 1);
+    assert!(bench.sounds(GUITAR));
+}
+
+/// A cue sheet that doesn't read (a comma too many, by hand) is left as it
+/// is by an edit, which says why.
+#[test]
+fn a_cue_sheet_that_doesnt_read_is_never_saved_over() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench) = open(home.path(), false);
+    let sheet = home.path().join("signal-home").join("cues.json");
+    std::fs::create_dir_all(sheet.parent().expect("its folder")).expect("a folder");
+    std::fs::write(&sheet, "{\"songs\":{,}}").expect("written");
+    let edit = signal_cues::OverrideEdit::Set {
+        scope: signal_cues::Scope::Song,
+        block: "delay".into(),
+        param: "mix".into(),
+        value: 0.4,
+    };
+    let why = desktop.edit_song_overrides("Washed", &edit).expect_err("refused");
+    assert!(why.contains("doesn't read"), "{why}");
+    assert_eq!(std::fs::read_to_string(&sheet).expect("there"), "{\"songs\":{,}}");
 }

@@ -682,6 +682,14 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             crate::splash::Splash { key: "{round}", ready: !rig().loading(), ongone: move |()| lifted.set(round()) }
         }
     };
+    // No page of the rig is up: it's played by the pedal and the songs still.
+    let kept = matches!(rig(), RigNow::Playing { .. }) && if wide { on_home() } else { rig_tab.is_none() };
+    let splash = rsx! {
+        {splash}
+        if kept {
+            RigKept { key: "kept {made}", host: host.clone() }
+        }
+    };
     let title = tabs.read().active_rig().map_or_else(|| "Signal".to_owned(), |rig| rig.name.clone());
     let strip_h = if screen.is_some() { app_frame::look::STRIP_H } else { 0.0 };
     if *above.peek() != strip_h {
@@ -978,6 +986,13 @@ fn ModeBar(
             telemetry_view::SettingsButton { width: 36.0, height: MODE_BAR }
         }
     }
+}
+
+/// The rig playing while none of its pages is up.
+#[component]
+fn RigKept(host: HostRef) -> Element {
+    let live = use_hook(|| LiveRef(host.0.live()));
+    rsx! { signal_live_view::SignalKept { live } }
 }
 
 /// A rig page as the rig is now: the host's `live` (the rig playing, else

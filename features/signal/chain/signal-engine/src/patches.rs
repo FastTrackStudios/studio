@@ -16,8 +16,11 @@
 //! playing and into the new one over [`signal::FADE_MS`] (equal power, old
 //! Signal's), and the one left keeps running on silence for up to
 //! [`signal::TAIL_SECONDS`], so its delay and reverb ring on across the
-//! switch. Nothing is built, allocated or locked on the audio thread: a
-//! switch is an atomic.
+//! switch ([`crate::ringing`]). Switched again meanwhile, up to [`TAILS`] of
+//! them ring on; past that the quietest fades out. A block bypassed does the
+//! same inside its patch: the sound goes past it over the fade, and what was
+//! in it rings out. Nothing is built, allocated or locked on the audio
+//! thread: a switch is an atomic.
 //!
 //! **Its blocks' values** go to each block's own controller from the
 //! control side ([`PatchesControl::set`]), every value of the block at once
@@ -38,11 +41,17 @@ use std::{
 use audio::{Audio, AudioBuffer};
 use midi::{Midi, MidiEvent};
 use processor::{Direction, Event as _, Format, Inputs, Kind, Outputs, Port, Processor};
-use signal::{Chain, FADE_MS, HEARD_FRAMES, Patches, PatchesError, TAIL_SECONDS};
+use signal::{Chain, HEARD_FRAMES, Patches, PatchesError};
 use time::{Block, SampleRate};
 
-/// Below this a leaving patch is done ringing (about −100 dBFS).
-const QUIET: f32 = 1e-5;
+use crate::ringing::{Lengths, Ringing, equal_power};
+
+/// How many patches left ring on at once: each costs what a patch playing
+/// does.
+pub const TAILS: usize = 2;
+/// Room for the patches rebuilt while they sounded, ringing out: those in
+/// [`TAILS`], and those fading as they're over it.
+const RETIRED: usize = 16;
 
 /// The rig's MIDI goes to every block that listens (a pitch corrector's notes).
 const PORTS: &[Port] = &[
@@ -98,6 +107,9 @@ struct Stage {
     /// The engine's frame it has heard MIDI up to.
     heard_to: u64,
     bypass: Arc<AtomicBool>,
+    /// The sound going through it or past it, and what it rings on with.
+    ring: Ringing,
+    running: bool,
 }
 
 /// A patch's blocks, lane by lane (the chain's layers).
@@ -114,6 +126,15 @@ struct Patch {
     order: Vec<usize>,
     /// What the lanes to the output sum into (two lanes or more).
     out: AudioBuffer,
+    ring: Ringing,
+    /// It is run: playing, or ringing on.
+    running: bool,
+    /// It hasn't run since it was last at rest: its blocks start as their
+    /// bypasses are, with no fade.
+    fresh: bool,
+    /// It was stopped with sound left in it, which it would play when it's
+    /// next picked: to be built again ([`PatchesControl::freshen`]).
+    stale: Arc<AtomicBool>,
 }
 
 /// One lane of a patch: its blocks, where its sound comes from and goes.
@@ -133,13 +154,38 @@ struct Lane {
     fed: AudioBuffer,
 }
 
-/// `work` through every block of `stages` not bypassed. Real-time safe.
-fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, work: &mut AudioBuffer) {
+/// What a patch sounds through: the instrument as it goes into the chain,
+/// room to work in, and where the patches are summed.
+struct Through<'a> {
+    lengths: &'a Lengths,
+    instrument: &'a AudioBuffer,
+    work: &'a mut AudioBuffer,
+    out: &'a mut AudioBuffer,
+}
+
+/// How the patch being run is.
+#[derive(Clone, Copy)]
+struct Run<'a> {
+    lengths: &'a Lengths,
+    fresh: bool,
+}
+
+/// `work` through every block of `stages` not bypassed (and what the
+/// bypassed ones still ring with). Real-time safe.
+fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>, work: &mut AudioBuffer) {
     let frames = block.frames as usize;
+    let lengths = run.lengths;
     for stage in stages {
-        if stage.bypass.load(Relaxed) {
+        let on = !stage.bypass.load(Relaxed);
+        if run.fresh {
+            stage.ring = Ringing::new(on, lengths);
+            stage.running = on;
+        }
+        stage.running |= on;
+        if !stage.running {
             continue;
         }
+        let steady = stage.ring.steady(on, lengths);
         if let Some(heard) = stage.midi.and_then(|port| stage.buffers.input::<Midi>(port)) {
             heard.clear();
             // Bypassed or in another patch, it missed notes ending.
@@ -156,14 +202,39 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, work: &mut Au
             for (n, to) in input.channels_mut().enumerate() {
                 let from = work.channel(n.min(work.channels().saturating_sub(1)));
                 to[..frames].copy_from_slice(&from[..frames]);
+                if !steady {
+                    let mut ring = stage.ring;
+                    to[..frames].iter_mut().for_each(|sample| *sample *= ring.next_in(on, lengths));
+                }
             }
         }
         stage.buffers.run(stage.processor.as_mut(), block);
-        if let Some(output) = stage.buffers.output::<Audio>(stage.output) {
-            let last = output.channels().saturating_sub(1);
+        let Some(output) = stage.buffers.output::<Audio>(stage.output) else {
+            continue;
+        };
+        let last = output.channels().saturating_sub(1);
+        if steady {
             for (n, to) in work.channels_mut().enumerate() {
                 to[..frames].copy_from_slice(&output.channel(n.min(last))[..frames]);
             }
+            continue;
+        }
+        // What didn't go in goes past.
+        let mut loudest = 0.0f32;
+        for (n, to) in work.channels_mut().enumerate() {
+            let mut ring = stage.ring;
+            for (to, from) in to[..frames].iter_mut().zip(&output.channel(n.min(last))[..frames]) {
+                *to = *to * (1.0 - ring.next_in(on, lengths)) + from * ring.next_out(on, lengths);
+                loudest = loudest.max(from.abs());
+            }
+        }
+        stage.ring.pass(on, block.frames, lengths);
+        stage.ring.ran(on, block.frames, loudest, lengths);
+        // Silent once its tail is ended, but run on a while: what is left in
+        // it must not sound when it's switched on again.
+        if !on && (stage.ring.is_quiet(lengths) || stage.ring.is_given_up(lengths)) {
+            stage.running = false;
+            stage.ring = Ringing::new(false, lengths);
         }
     }
 }
@@ -203,9 +274,13 @@ fn silence(buffer: &mut AudioBuffer, frames: usize) {
 impl Patch {
     /// `work` (the patch's input; its output after) through the patch.
     /// Real-time safe.
-    fn run(&mut self, block: &Block, told: Told<'_>, work: &mut AudioBuffer) {
+    fn run(&mut self, block: &Block, told: Told<'_>, lengths: &Lengths, work: &mut AudioBuffer) {
+        let run = Run {
+            lengths,
+            fresh: std::mem::take(&mut self.fresh),
+        };
         if let [lane] = self.lanes.as_mut_slice() {
-            run_stages(&mut lane.stages, block, told, work);
+            run_stages(&mut lane.stages, block, told, run, work);
             return;
         }
         let frames = block.frames as usize;
@@ -238,7 +313,7 @@ impl Patch {
                 }
             }
             let lane = &mut self.lanes[i];
-            run_stages(&mut lane.stages, block, told, &mut lane.work);
+            run_stages(&mut lane.stages, block, told, run, &mut lane.work);
             let gain = lane.gain;
             for s in 0..self.lanes[i].sends.len() {
                 let (to, send, pre) = self.lanes[i].sends[s];
@@ -254,6 +329,68 @@ impl Patch {
         for (n, to) in work.channels_mut().enumerate() {
             to[..frames].copy_from_slice(&self.out.channel(n.min(1))[..frames]);
         }
+    }
+
+    /// `through`'s instrument (for `block`) through it, faded in or out as
+    /// it is playing (`on`) or left, added into its output from frame
+    /// `told.at`. Real-time safe.
+    fn sound(&mut self, on: bool, block: &Block, told: Told<'_>, through: &mut Through<'_>) {
+        let Through {
+            lengths,
+            instrument,
+            work,
+            out,
+        } = through;
+        if on && !self.running {
+            (self.running, self.fresh) = (true, true);
+            self.stale.store(false, Relaxed);
+        }
+        if !self.running {
+            return;
+        }
+        let (at, frames) = (told.at as usize, block.frames as usize);
+        let steady = self.ring.steady(on, lengths);
+        for (n, to) in work.channels_mut().enumerate() {
+            to[..frames].copy_from_slice(&instrument.channel(n)[..frames]);
+            if !steady {
+                let mut ring = self.ring;
+                to[..frames]
+                    .iter_mut()
+                    .for_each(|sample| *sample *= equal_power(ring.next_in(on, lengths)));
+            }
+        }
+        self.run(block, told, lengths, work);
+        let (mut loudest, mut ran_away) = (0.0f32, false);
+        for (n, to) in out.channels_mut().enumerate() {
+            let mut ring = self.ring;
+            for (to, from) in to[at..at + frames].iter_mut().zip(&work.channel(n.min(1))[..frames]) {
+                let level = if steady { 1.0 } else { ring.next_out(on, lengths) };
+                if from.is_finite() {
+                    *to += from * level;
+                    loudest = loudest.max(from.abs());
+                } else {
+                    ran_away = true;
+                }
+            }
+        }
+        self.ring.pass(on, block.frames, lengths);
+        self.ring.ran(on, block.frames, loudest, lengths);
+        let quiet = self.ring.is_quiet(lengths);
+        if !on && (ran_away || quiet || self.ring.is_ended()) {
+            self.stale.store(ran_away || (!quiet && self.ring.holds_sound()), Relaxed);
+            self.rest(lengths);
+        }
+    }
+
+    /// Not run any more, until it's picked.
+    fn rest(&mut self, lengths: &Lengths) {
+        self.running = false;
+        self.ring = Ringing::new(false, lengths);
+    }
+
+    /// It rings on, and isn't being ended to make room.
+    fn rings(&self) -> bool {
+        self.running && !self.ring.is_dropped()
     }
 }
 
@@ -358,15 +495,21 @@ impl PatchesControl {
         let (block_values, send) = &mut built.values[b];
         block_values.insert(parameter.to_owned(), value);
         send(block_values);
+        if let Some(kept) = blocks_of(&mut built.chain).nth(b) {
+            kept.params.clone_from(block_values);
+        }
         (built.collect)();
         true
     }
 
     /// Bypass block `block` of patch `patch`, or put it back.
     pub fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool {
-        let tables = self.tables();
+        let mut tables = self.tables();
         let Some((p, b)) = place(&tables, patch, block) else { return false };
         tables[p].bypass[b].store(bypass, Relaxed);
+        if let Some(kept) = blocks_of(&mut tables[p].chain).nth(b) {
+            kept.bypass = bypass;
+        }
         true
     }
 
@@ -442,15 +585,52 @@ impl PatchesControl {
         built
     }
 
+    /// The patches stopped with sound left in them (their tail too long, or
+    /// one too many) built again as they are, so that picking one later
+    /// doesn't play the end of an earlier song. Control side, now and then;
+    /// it reads captures, so not on a screen's thread
+    /// ([`Self::has_stale`]).
+    pub fn freshen(&self) {
+        let stale: Vec<(String, Chain)> = self
+            .tables()
+            .iter()
+            .filter(|built| built.stale.swap(false, Relaxed))
+            .map(|built| (built.id.clone(), built.chain.clone()))
+            .collect();
+        for (id, chain) in stale {
+            let made = build_patch(&id, &chain, self.making, &format_of(self.making), &self.make);
+            // Edited while it was made: made again from that.
+            if made.and_then(|made| self.swap_in(&id, made, Some(&chain))).is_err()
+                && let Some(built) = self.tables().iter().find(|built| built.id == id)
+            {
+                // Tried again next time.
+                built.stale.store(true, Relaxed);
+            }
+        }
+    }
+
     fn rebuild(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {
         self.collect_returns();
-        let format = format_of(self.making);
-        let (patch, built) = build_patch(id, chain, self.making, &format, &self.make)?;
+        let made = build_patch(id, chain, self.making, &format_of(self.making), &self.make)?;
+        self.swap_in(id, made, None)
+    }
+
+    /// Whether there's something for [`Self::freshen`] to do.
+    pub fn has_stale(&self) -> bool {
+        self.tables().iter().any(|built| built.stale.load(Relaxed))
+    }
+
+    /// Patch `id` as `made`, on its way to the audio thread: only while it is
+    /// still `was`, when that's said.
+    fn swap_in(&self, id: &str, (patch, built): (Patch, Built), was: Option<&Chain>) -> Result<(), PatchesError> {
         let mut tables = self.tables();
         let at = tables
             .iter()
             .position(|built| built.id == id)
             .ok_or_else(|| PatchesError::NoPatch { id: id.to_owned() })?;
+        if was.is_some_and(|was| tables[at].chain != *was) {
+            return Err(PatchesError::Busy);
+        }
         self.swaps
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -491,6 +671,14 @@ struct Built {
     values: Vec<(Values, Setter)>,
     bypass: Vec<Arc<AtomicBool>>,
     collect: Box<dyn Fn() + Send + Sync>,
+    /// It as it is now: its values and bypasses as last set.
+    chain: Chain,
+    stale: Arc<AtomicBool>,
+}
+
+/// `chain`'s blocks in the order [`Built`] keeps them.
+fn blocks_of(chain: &mut Chain) -> impl Iterator<Item = &mut signal::Block> {
+    chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut())
 }
 
 fn place(tables: &[Built], patch: &str, block: &str) -> Option<(usize, usize)> {
@@ -543,7 +731,10 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
         });
     }
     let order = run_order(&mut lanes);
+    let stale = Arc::new(AtomicBool::new(false));
     let built = Built {
+        chain: chain.clone(),
+        stale: stale.clone(),
         id: id.to_owned(),
         blocks,
         values,
@@ -551,7 +742,16 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
         collect: Box::new(move || collects.iter().for_each(|collect| collect())),
     };
     let out = AudioBuffer::new(2, making.max_frames);
-    Ok((Patch { lanes, order, out }, built))
+    let patch = Patch {
+        lanes,
+        order,
+        out,
+        ring: Ringing::new(false, &Lengths::at(f64::from(making.rate.hz()))),
+        running: false,
+        fresh: true,
+        stale,
+    };
+    Ok((patch, built))
 }
 
 /// What the control side keeps of each block, as it's built: values and
@@ -574,6 +774,7 @@ fn build_stages(
 ) -> Result<Vec<Stage>, PatchesError> {
     let (values, bypass, blocks, collects) = kept;
     let mut stages = Vec::new();
+    let lengths = Lengths::at(f64::from(making.rate.hz()));
     for block in &layer.blocks {
         let MadeBlock {
             processor,
@@ -610,6 +811,8 @@ fn build_stages(
             input,
             output,
             bypass: off.clone(),
+            ring: Ringing::new(!block.bypass, &lengths),
+            running: !block.bypass,
         });
         values.push((block_values, parameters));
         bypass.push(off);
@@ -638,7 +841,12 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
     if built.is_empty() {
         return Err(PatchesError::NoPatches);
     }
+    let lengths = Lengths::at(f64::from(making.rate.hz()));
     let first = patches.playing_place();
+    if let Some(patch) = built.get_mut(first) {
+        // The one it starts on starts at once, with no fade.
+        (patch.running, patch.ring) = (true, Ringing::new(true, &lengths));
+    }
     let wanted = Arc::new(AtomicUsize::new(first));
     let peak = Arc::new(AtomicU32::new(0));
     let blocks = Arc::new(AtomicU64::new(0));
@@ -661,23 +869,18 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         panics: panics.clone(),
         heard: Mutex::new((ring, Vec::with_capacity(2 * HEARD_FRAMES))),
     });
-    let hz = f64::from(making.rate.hz());
     let processor = PatchesProcessor {
         patches: built,
         playing: first,
-        leaving: None,
-        retired: None,
+        retired: Vec::with_capacity(RETIRED),
         swaps,
         returns,
-        faded: 0,
-        rung: 0,
-        fade: ((FADE_MS / 1000.0 * hz) as u32).max(1),
-        tail: (TAIL_SECONDS * hz) as u32,
+        lengths,
         wanted,
         peak,
         blocks,
-        playing_work: AudioBuffer::new(2, making.max_frames),
-        leaving_work: AudioBuffer::new(2, making.max_frames),
+        instrument: AudioBuffer::new(2, making.max_frames),
+        work: AudioBuffer::new(2, making.max_frames),
         muted,
         level: 1.0,
         panics,
@@ -694,24 +897,19 @@ pub struct PatchesProcessor {
     #[expect(clippy::vec_box, reason = "a patch is swapped in and handed back through the rings as a box")]
     patches: Vec<Box<Patch>>,
     playing: usize,
-    /// The patch it switched from, ringing on.
-    leaving: Option<usize>,
-    /// The playing patch as it was before it was rebuilt, ringing on (it
-    /// goes back to the control side when it's done).
-    retired: Option<Box<Patch>>,
+    /// Patches as they were before they were rebuilt while they sounded,
+    /// ringing on (they go back to the control side when they're done).
+    #[expect(clippy::vec_box, reason = "handed back through the ring as a box")]
+    retired: Vec<Box<Patch>>,
     swaps: rtrb::Consumer<(usize, Box<Patch>)>,
     returns: rtrb::Producer<Box<Patch>>,
-    /// Frames of the fade done.
-    faded: u32,
-    /// Frames the leaving patch has rung since the fade ended.
-    rung: u32,
-    fade: u32,
-    tail: u32,
+    lengths: Lengths,
     wanted: Arc<AtomicUsize>,
     peak: Arc<AtomicU32>,
     blocks: Arc<AtomicU64>,
-    playing_work: AudioBuffer,
-    leaving_work: AudioBuffer,
+    /// The instrument into the patches, and a patch's sound.
+    instrument: AudioBuffer,
+    work: AudioBuffer,
     muted: Arc<AtomicBool>,
     /// The instrument's level into the chain now, fading to 0 or 1.
     level: f32,
@@ -730,7 +928,7 @@ impl PatchesProcessor {
     /// Whether a patch rebuilt while playing is still ringing out.
     #[must_use]
     pub fn retired_ringing(&self) -> bool {
-        self.retired.is_some()
+        !self.retired.is_empty()
     }
 
     /// A patch handed back to the control side to be freed. Real-time safe:
@@ -754,9 +952,14 @@ impl PatchesProcessor {
             return true;
         }
         self.take_swaps();
-        self.leaving = None;
-        if let Some(retired) = self.retired.take() {
+        while let Some(retired) = self.retired.pop() {
             self.give_back(retired);
+        }
+        for (at, patch) in self.patches.iter_mut().enumerate() {
+            if at != self.playing && patch.running {
+                patch.stale.store(true, Relaxed);
+                patch.rest(&self.lengths);
+            }
         }
         self.answered = asked;
         false
@@ -764,35 +967,47 @@ impl PatchesProcessor {
 
     /// Patches rebuilt on the control side, swapped in. Real-time safe.
     fn take_swaps(&mut self) {
-        while let Ok((at, patch)) = self.swaps.pop() {
+        // Room for the one it replaces to ring out in: else, next block.
+        while self.retired.len() < RETIRED
+            && let Ok((at, patch)) = self.swaps.pop()
+        {
             let Some(slot) = self.patches.get_mut(at) else {
                 self.give_back(patch);
                 continue;
             };
             let old = std::mem::replace(slot, patch);
-            if at == self.playing {
+            if old.running {
                 // As a switch: the old one fades out and rings on.
-                if let Some(earlier) = self.retired.take() {
-                    self.give_back(earlier);
-                }
-                self.leaving = None;
-                self.retired = Some(old);
-                self.faded = 0;
-                self.rung = 0;
+                self.retired.push(old);
             } else {
-                if self.leaving == Some(at) {
-                    self.leaving = None;
-                }
                 self.give_back(old);
             }
         }
     }
 
-    /// The input's gain into the playing patch and into the leaving one at
-    /// fade frame `at` (equal power).
-    fn gains(&self, at: u32) -> (f32, f32) {
-        let t = (f64::from(at.min(self.fade)) / f64::from(self.fade)) * std::f64::consts::FRAC_PI_2;
-        (t.sin() as f32, t.cos() as f32)
+    /// While more than [`TAILS`] ring on, the quietest is faded out.
+    /// Real-time safe.
+    fn make_room(&mut self) {
+        loop {
+            let playing = self.playing;
+            let left = self
+                .patches
+                .iter_mut()
+                .enumerate()
+                .filter(|(at, _)| *at != playing)
+                .map(|(_, patch)| patch);
+            let (mut ringing, mut quietest) = (0, None::<&mut Box<Patch>>);
+            for patch in left.chain(&mut self.retired).filter(|patch| patch.rings()) {
+                ringing += 1;
+                if quietest.as_ref().is_none_or(|least| patch.ring.loud() < least.ring.loud()) {
+                    quietest = Some(patch);
+                }
+            }
+            match quietest {
+                Some(patch) if ringing > TAILS => patch.ring.drop_tail(),
+                _ => return,
+            }
+        }
     }
 }
 
@@ -869,7 +1084,7 @@ impl PatchesProcessor {
     /// `silent`, and back. A patch that ran away (not a number) is nothing
     /// at once. The loudest sample left. Real-time safe.
     fn fade_out(&mut self, silent: bool, frames: usize, out: &mut AudioBuffer) -> f32 {
-        let step = 1.0 / self.fade as f32;
+        let step = 1.0 / self.lengths.fade as f32;
         let from = self.out_level;
         let level = |k: usize| {
             let moved = (k + 1) as f32 * step;
@@ -894,23 +1109,11 @@ impl PatchesProcessor {
     fn render(&mut self, block: &Block, told: Told<'_>, input: &AudioBuffer, out: &mut AudioBuffer) -> f32 {
         let at = told.at as usize;
         let frames = block.frames as usize;
-        let wanted = self.wanted.load(Relaxed).min(self.patches.len() - 1);
-        if wanted != self.playing {
-            // A switch mid-fade starts again from the patch now playing.
-            if let Some(retired) = self.retired.take() {
-                self.give_back(retired);
-            }
-            self.leaving = Some(self.playing);
-            self.playing = wanted;
-            self.faded = 0;
-            self.rung = 0;
-        }
-        let fading = self.faded < self.fade && (self.leaving.is_some() || self.retired.is_some());
-        for work in [&mut self.playing_work, &mut self.leaving_work] {
-            for n in 0..work.channels() {
-                let from = input.channel(n.min(input.channels().saturating_sub(1)));
-                work.channel_mut(n)[..frames].copy_from_slice(&from[at..at + frames]);
-            }
+        // Another patch asked for: from here on the one that played is left.
+        self.playing = self.wanted.load(Relaxed).min(self.patches.len() - 1);
+        for (n, to) in self.instrument.channels_mut().enumerate() {
+            let from = input.channel(n.min(input.channels().saturating_sub(1)));
+            to[..frames].copy_from_slice(&from[at..at + frames]);
         }
         // The instrument for the tuner; then muted into the chain (or
         // back), with the fade.
@@ -921,7 +1124,7 @@ impl PatchesProcessor {
         }
         let target = if self.muted.load(Relaxed) { 0.0 } else { 1.0 };
         if self.level != target || target == 0.0 {
-            let step = 1.0 / self.fade as f32;
+            let step = 1.0 / self.lengths.fade as f32;
             for k in 0..frames {
                 self.level = if target > self.level {
                     (self.level + step).min(1.0)
@@ -929,67 +1132,37 @@ impl PatchesProcessor {
                     (self.level - step).max(0.0)
                 };
                 for n in 0..2 {
-                    self.playing_work.channel_mut(n)[k] *= self.level;
-                    self.leaving_work.channel_mut(n)[k] *= self.level;
+                    self.instrument.channel_mut(n)[k] *= self.level;
                 }
             }
         }
-        if fading {
-            let start = self.faded;
-            for n in 0..2 {
-                for k in 0..frames {
-                    let (into, out_of) = self.gains(start + k as u32);
-                    self.playing_work.channel_mut(n)[k] *= into;
-                    self.leaving_work.channel_mut(n)[k] *= out_of;
-                }
-            }
-            self.faded = (start + block.frames).min(self.fade);
-        } else {
-            for n in 0..2 {
-                self.leaving_work.channel_mut(n)[..frames].fill(0.0);
-            }
+        self.make_room();
+        for channel in out.channels_mut() {
+            channel[at..at + frames].fill(0.0);
         }
-        self.patches[self.playing].run(block, told, &mut self.playing_work);
-        let mut peak = 0.0f32;
-        if self.leaving == Some(self.playing) {
-            self.leaving = None;
-        }
-        let leaving_patch = match (self.retired.as_deref_mut(), self.leaving) {
-            (Some(retired), _) => Some(retired),
-            (None, Some(leaving)) => Some(self.patches[leaving].as_mut()),
-            (None, None) => None,
+        let mut through = Through {
+            lengths: &self.lengths,
+            instrument: &self.instrument,
+            work: &mut self.work,
+            out: &mut *out,
         };
-        let mut ringing = false;
-        if let Some(patch) = leaving_patch {
-            patch.run(block, told, &mut self.leaving_work);
-            ringing = true;
-            let loudest = (0..2)
-                .flat_map(|n| self.leaving_work.channel(n)[..frames].iter())
-                .fold(0.0f32, |m, s| m.max(s.abs()));
-            if !fading {
-                self.rung += block.frames;
-            }
-            if !fading && (loudest < QUIET || self.rung >= self.tail) {
-                self.leaving = None;
-                if let Some(retired) = self.retired.take() {
-                    self.give_back(retired);
-                }
+        for (n, patch) in self.patches.iter_mut().enumerate() {
+            patch.sound(n == self.playing, block, told, &mut through);
+        }
+        for patch in &mut self.retired {
+            patch.sound(false, block, told, &mut through);
+        }
+        let mut n = 0;
+        while n < self.retired.len() {
+            if self.retired[n].running {
+                n += 1;
+            } else {
+                let patch = self.retired.swap_remove(n);
+                self.give_back(patch);
             }
         }
-        let ringing = ringing || fading;
-        for n in 0..out.channels() {
-            let to = &mut out.channel_mut(n)[at..at + frames];
-            let n = n.min(1);
-            #[expect(
-                clippy::needless_range_loop,
-                reason = "k is the frame, read from both works and written to the output"
-            )]
-            for k in 0..frames {
-                let sample = self.playing_work.channel(n)[k] + if ringing { self.leaving_work.channel(n)[k] } else { 0.0 };
-                to[k] = sample;
-                peak = peak.max(sample.abs());
-            }
-        }
-        peak
+        out.channels_mut()
+            .flat_map(|channel| channel[at..at + frames].iter())
+            .fold(0.0f32, |peak, sample| peak.max(sample.abs()))
     }
 }

@@ -29,6 +29,7 @@
 
 pub mod patches;
 pub mod rack;
+mod ringing;
 
 use std::sync::{
     Arc, Mutex,

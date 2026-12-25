@@ -288,6 +288,40 @@ pub fn open_profile(path: &Path, starter: Profile) -> Profile {
     starter
 }
 
+/// Where the file at `path` that doesn't read is kept: beside it, as
+/// `<path>.bad-<seconds>`, a name not taken.
+#[must_use]
+pub fn aside(path: &Path) -> std::path::PathBuf {
+    let named = |more: String| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(format!(".bad-{}{more}", now_seconds()));
+        std::path::PathBuf::from(name)
+    };
+    std::iter::once(String::new())
+        .chain((2..).map(|n| format!("-{n}")))
+        .map(named)
+        .find(|path| !path.exists())
+        .unwrap_or_else(|| named(String::new()))
+}
+
+/// The profile at `path` set [`aside`] when there's one and it doesn't read
+/// (damaged, or a newer build's), before another is saved there: where it
+/// went.
+///
+/// # Errors
+///
+/// It couldn't be moved.
+pub fn set_unread_aside(path: &Path) -> std::io::Result<Option<std::path::PathBuf>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let Err(why) = load_profile(path) else { return Ok(None) };
+    let to = aside(path);
+    fs::rename(path, &to)?;
+    tracing::error!(%why, path = %path.display(), aside = %to.display(), "the profile there didn't read; set aside");
+    Ok(Some(to))
+}
+
 /// A saved starter profile (its name) whose stacks aren't today's
 /// starter's: written by an older build, so stale.
 #[must_use]

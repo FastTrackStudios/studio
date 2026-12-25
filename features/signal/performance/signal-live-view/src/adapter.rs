@@ -522,11 +522,9 @@ impl Rig {
     /// the order they came.
     fn take_waiting(&self) {
         let Some(footswitch) = &self.live.footswitch else { return };
-        for (switch, hold) in footswitch.take_presses() {
-            self.perform(PerformAction::Press { switch, hold });
-        }
-        for action in footswitch.take_actions() {
-            self.perform(action);
+        let now = Instant::now();
+        for (action, ago) in footswitch.take_aged() {
+            self.perform_at(action, now.checked_sub(ago).unwrap_or(now));
         }
     }
 
@@ -551,7 +549,8 @@ impl Rig {
             .flat_map(|stack| &stack.patches)
             .find(|patch| patch.id == playing.patch)
             .map_or_else(|| playing.patch.0.clone(), |patch| patch.name.clone());
-        match host.program.call(playing.patch.0.clone()) {
+        let called = signal_cues::called(&self.profile.peek(), &playing);
+        match host.program.call(called) {
             Ok(()) => self.say(format!("Programmed: {name}")),
             Err(why) => self.say(format!("Not programmed: {why}")),
         }
@@ -572,6 +571,11 @@ impl Rig {
     /// Does `action` on the profile, and what it says on the rig.
     /// What it played, when it played a patch.
     pub fn perform(&self, action: PerformAction) -> Option<Playing> {
+        self.perform_at(action, Instant::now())
+    }
+
+    /// As [`perform`](Self::perform), done at `at`.
+    fn perform_at(&self, action: PerformAction, at: Instant) -> Option<Playing> {
         let mut profile = self.profile;
         let outcome = profile.write().apply(action.clone());
         if let Ok(outcome) = &outcome {
@@ -599,7 +603,7 @@ impl Rig {
                 return Some(playing);
             }
             Ok(Outcome::Toggle { block }) => self.set_bypass(&block, None),
-            Ok(Outcome::Tap) => self.tap_tempo(),
+            Ok(Outcome::Tap) => self.tapped(at),
             Ok(Outcome::Song) => match crate::tablet::song_now() {
                 Some(song) => song.next.call(()),
                 None => tracing::info!("a Song switch with no set open"),
@@ -614,8 +618,12 @@ impl Rig {
 
     /// The tempo tapped once: from the second tap on, it's the tempo.
     pub fn tap_tempo(&self) {
+        self.tapped(Instant::now());
+    }
+
+    fn tapped(&self, at: Instant) {
         let mut taps = self.taps;
-        let bpm = taps.write().tap(Instant::now());
+        let bpm = taps.write().tap(at);
         if let Some(bpm) = bpm {
             self.play_at(bpm);
         }
@@ -992,6 +1000,8 @@ impl Rig {
             .blocks()
             .into_iter()
             .find(|b| b.id == block)
+            // As it's shown and heard: the song's own values too.
+            .map(|b| self.shown(&b))
             .map(|b| signal_performance::presets::BlockPreset {
                 params: b.params,
                 bypass: b.bypass,
@@ -1144,7 +1154,14 @@ impl Rig {
     /// Move parameter `key` of `block` by `delta` of its range (a stepped one a step).
     pub fn nudge(&self, block: &str, parameter: &Parameter, delta: f64) {
         let key = signal::parameter_key(&parameter.id);
-        let now = self.value(block, &key, parameter);
+        // From where the layer it goes to has it.
+        let now = match self.override_scope() {
+            Some(_) => self.value(block, &key, parameter),
+            None => {
+                let own = self.profile.peek().blocks().into_iter().find(|each| each.id == block);
+                own.and_then(|own| own.params.get(&key).copied()).unwrap_or(parameter.default)
+            }
+        };
         self.set_parameter(block, &key, stepped(parameter, now, delta));
     }
 
@@ -1218,7 +1235,14 @@ impl Rig {
     /// The playing patch's blocks that module `module` (of the layout)
     /// holds, kept as its preset `name`.
     pub fn save_module_preset(&self, module: &signal_performance::layout::Module, name: &str) {
-        let preset = module_of(&self.profile.peek(), module);
+        // As it's shown and heard: the song's own values too.
+        let mut heard = self.profile.peek().clone();
+        for block in self.profile.peek().blocks() {
+            if let Some(own) = heard.block_mut(&block.id) {
+                *own = self.shown(&block);
+            }
+        }
+        let preset = module_of(&heard, module);
         if preset.blocks.is_empty() {
             return self.say(format!("{} has nothing in this patch to keep", module.name));
         }
@@ -1378,6 +1402,14 @@ impl Rig {
             }
         }
         if held != here && held.validate().is_ok() {
+            // Undone on its own, not along with the last thing done here.
+            let named = Profile {
+                name: held.name.clone(),
+                ..here.clone()
+            };
+            if held != named {
+                self.turned("elsewhere", || here);
+            }
             signal.set(held);
         }
     }
@@ -2074,5 +2106,51 @@ mod tests {
         });
         assert_eq!(shown.stacks[0].name, "Renamed Elsewhere", "their edit shows");
         assert_ne!(shown.playing, profile().playing, "the patch playing here stays");
+    }
+
+    /// Undo after an edit made elsewhere takes that back, not the turn made
+    /// here before it with it.
+    #[test]
+    fn undo_takes_an_edit_from_elsewhere_and_one_from_here_apart() {
+        let (_, _, shown) = after_on(guitar, |rig, document| {
+            rig.set_parameter("delay", "mix", 0.11);
+            let mut elsewhere = rig.profile.peek().clone();
+            elsewhere.stacks[0].name = "Renamed Elsewhere".into();
+            document.changed_elsewhere(elsewhere);
+            rig.tick();
+            rig.undo();
+        });
+        assert_eq!(shown.stacks[0].name, guitar().stacks[0].name);
+        let mix = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params["mix"]);
+        assert_eq!(mix, Some(0.11), "the turn made here stays");
+    }
+
+    /// A preset kept of a block the song has its own value of is what's
+    /// heard; a nudge that goes to the profile starts at the profile's value.
+    #[test]
+    fn a_songs_own_value_is_in_a_preset_and_never_nudged_into_the_profile() {
+        let (_, _, shown) = after_on(guitar, |rig, _| {
+            rig.set_parameter("delay", "mix", 0.3);
+            let mut overrides = signal_cues::SongOverrides::default();
+            overrides
+                .edit(&signal_cues::OverrideEdit::Set {
+                    scope: signal_cues::Scope::Song,
+                    block: "delay".into(),
+                    param: "mix".into(),
+                    value: 0.8,
+                })
+                .expect("the song's");
+            let mut song = rig.song;
+            song.set(Some(SongOverridesNow {
+                title: "Washed".into(),
+                overrides,
+                on_edit: Callback::new(|_| Ok(())),
+            }));
+            assert_eq!(rig.as_preset("delay").expect("a delay").params["mix"], 0.8);
+            let mix = Parameter::new("mix", "Mix").range(0.0, 1.0);
+            rig.nudge("delay", &mix, 0.05);
+        });
+        let mix = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params["mix"]);
+        assert!(mix.is_some_and(|mix| (mix - 0.35).abs() < 1e-6), "{mix:?}");
     }
 }

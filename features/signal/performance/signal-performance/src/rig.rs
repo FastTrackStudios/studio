@@ -215,6 +215,17 @@ pub trait FootController: Send + Sync {
     fn take_actions(&self) -> Vec<crate::PerformAction> {
         Vec::new()
     }
+    /// The presses and the actions since the last take, in the order they
+    /// came, each with how long ago that was: a tapped tempo is as steady as
+    /// the foot, whenever it is looked at.
+    fn take_aged(&self) -> Vec<(crate::PerformAction, core::time::Duration)> {
+        let presses = self.take_presses().into_iter();
+        presses
+            .map(|(switch, hold)| crate::PerformAction::Press { switch, hold })
+            .chain(self.take_actions())
+            .map(|action| (action, core::time::Duration::ZERO))
+            .collect()
+    }
 }
 
 /// The profile's files: where it is saved, the captures and other profiles

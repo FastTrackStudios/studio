@@ -90,12 +90,12 @@ fn two_lanes_in_parallel_are_summed_at_their_gains() {
     assert!((both[0] - 0.4).abs() < 1e-5 && (both[1] - 0.4).abs() < 1e-5, "both amps: {both:?}");
     // The second amp switched off passes its input: 0.2·3/2 + 0.2/2 = 0.4, × 0.5.
     assert!(control.bypass("a/1", "amp-r", true));
-    let one = play(&mut rig, &mut buffers, 2, 0.1);
+    let one = play(&mut rig, &mut buffers, 4, 0.1);
     assert!((one[0] - 0.2).abs() < 1e-5, "Amp R bypassed: {one:?}");
     // Every block of every lane is reached by its id.
     assert!(control.set("a/1", "amp-r", "gain", 1.0));
     assert!(control.bypass("a/1", "amp-r", false));
-    let set = play(&mut rig, &mut buffers, 2, 0.1);
+    let set = play(&mut rig, &mut buffers, 4, 0.1);
     assert!((set[0] - 0.2).abs() < 1e-5, "Amp R at 1: {set:?}");
 }
 

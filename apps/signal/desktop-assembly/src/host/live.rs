@@ -12,7 +12,7 @@ use signal_performance::{LiveRig, PatchId, PerformAction, Profile, ProfileDocume
 
 use signal_cues::CueEdit;
 
-use super::{Desktop, Links, Place, State, read_sheet, save_sheet};
+use super::{Desktop, Links, Place, State, save_sheet, sheet_to_edit};
 use crate::agents::{Agents, Ask};
 use signal_cues::Spot;
 
@@ -855,7 +855,7 @@ impl Desktop {
         }
         let mut state = self.state.borrow_mut();
         // From the file, so an edit made there by hand since is kept.
-        let mut sheet = read_sheet(&self.home);
+        let mut sheet = sheet_to_edit(&self.home).map_err(not_saved)?;
         sheet.songs.retain(|name, _| !name.eq_ignore_ascii_case(&title));
         if !cues.is_empty() {
             let cues = cues.into_iter().map(|cue| signal_cues::Cue {

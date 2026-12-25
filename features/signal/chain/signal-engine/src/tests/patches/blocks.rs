@@ -1,6 +1,8 @@
 //! Made-up blocks for the rig to run, as an assembly's registry would make
 //! them: `gain` (its `gain` value, linear), `mute` (silence), `meter`
-//! (takes no sound) and `keyed` (sounds only while a note is held). Anything else isn't made.
+//! (takes no sound), `keyed` (sounds only while a note is held), `echo` (its
+//! input, and once more [`ECHO`] frames later) and `drone` (a steady sound
+//! for ever). Anything else isn't made.
 
 use std::sync::{
     Arc,
@@ -76,17 +78,77 @@ impl Processor for Keyed {
     }
 }
 
+/// How much later `echo` plays its input again.
+pub const ECHO: usize = 24_000;
+
+/// Its input, and again [`ECHO`] frames later.
+struct Echo {
+    line: Vec<f32>,
+    at: usize,
+}
+
+impl Processor for Echo {
+    fn name(&self) -> &'static str {
+        "echo"
+    }
+    fn ports(&self) -> &[Port] {
+        SOUND
+    }
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(input), Some(output)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        for n in 0..block.frames as usize {
+            let now = input.channel(0)[n];
+            let before = std::mem::replace(&mut self.line[self.at], now);
+            self.at = (self.at + 1) % ECHO;
+            for channel in output.channels_mut() {
+                channel[n] = now + before;
+            }
+        }
+    }
+}
+
+/// A quarter, always.
+struct Drone;
+
+impl Processor for Drone {
+    fn name(&self) -> &'static str {
+        "drone"
+    }
+    fn ports(&self) -> &[Port] {
+        SOUND
+    }
+    fn process(&mut self, block: &Block, _: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        if let Some(output) = outputs.get_mut::<Audio>(0) {
+            for channel in output.channels_mut() {
+                channel[..block.frames as usize].fill(0.25);
+            }
+        }
+    }
+}
+
+/// `processor`, with no values.
+fn plain(processor: Box<dyn Processor>) -> MadeBlock {
+    MadeBlock {
+        processor,
+        parameters: Box::new(|_| {}),
+        collect: Box::new(|| {}),
+    }
+}
+
 /// The made-up registry.
 pub fn make() -> MakeBlock {
     Arc::new(|block: &signal::Block, _making: Making| {
-        if block.kind.processor().to_string().ends_with("keyed") {
-            return Ok(MadeBlock {
-                processor: Box::new(Keyed { held: false }),
-                parameters: Box::new(|_| {}),
-                collect: Box::new(|| {}),
-            });
-        }
         let start = match block.kind.processor().to_string().trim_start_matches("fts:") {
+            "keyed" => return Ok(plain(Box::new(Keyed { held: false }))),
+            "drone" => return Ok(plain(Box::new(Drone))),
+            "echo" => {
+                return Ok(plain(Box::new(Echo {
+                    line: vec![0.0; ECHO],
+                    at: 0,
+                })));
+            }
             "gain" => 1.0f32.to_bits(),
             "mute" => 0.0f32.to_bits(),
             "meter" => u32::MAX,

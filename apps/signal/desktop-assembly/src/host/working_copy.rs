@@ -20,6 +20,8 @@ const SONGS: &str = "songs";
 /// How long an edit waits for the next before it's written: a knob turning
 /// is one write, not a hundred.
 const SETTLES: Duration = Duration::from_millis(300);
+/// How long after a write that failed it's tried again.
+const TRIES_AGAIN: Duration = Duration::from_secs(5);
 
 /// A working copy's file.
 #[derive(Serialize, Deserialize)]
@@ -184,6 +186,8 @@ impl WorkingCopy {
         }
     }
 
+    /// Write it. What couldn't be written still has to be, and is tried
+    /// again in a while.
     fn write(&self) {
         self.edited.set(None);
         let path = &*self.kept.borrow();
@@ -199,6 +203,7 @@ impl WorkingCopy {
         };
         if let Err(why) = written {
             tracing::warn!(path = %path.display(), %why, "signal: a rig's changes weren't kept");
+            self.edited.set(Some(Instant::now() + TRIES_AGAIN));
         }
     }
 }
@@ -243,6 +248,11 @@ impl ProfileDocument for WorkingCopy {
         }
         let file = if joins { now.name.clone() } else { self.name() };
         let path = signal_performance_store::profile_path_in(&self.home, &file);
+        // One there that doesn't read isn't what the tab shows: another
+        // Signal's, or a damaged one, it's kept beside this.
+        signal_performance_store::set_unread_aside(&path).map_err(|why| RigError::Refused {
+            why: format!("{} doesn't read, and couldn't be kept: {why}", path.display()),
+        })?;
         signal_performance_store::save_profile(path, &now).map_err(|why| RigError::Refused { why: why.to_string() })?;
         self.now.replace(now.clone());
         self.saved.replace(now);
@@ -262,10 +272,15 @@ impl ProfileDocument for WorkingCopy {
 
 /// The working copy kept at `path`, if it reads.
 fn read_kept(path: &Path) -> Option<Kept> {
-    match serde_json::from_slice::<Kept>(&std::fs::read(path).ok()?) {
-        Ok(was) => was.profile.validate().is_ok().then_some(was),
+    let text = std::fs::read(path).ok()?;
+    let read = serde_json::from_slice::<Kept>(&text).map_err(|why| why.to_string());
+    match read.and_then(|was| was.profile.validate().map(|_| was).map_err(|why| why.to_string())) {
+        Ok(was) => Some(was),
         Err(why) => {
-            tracing::warn!(path = %path.display(), %why, "signal: a rig's unsaved changes don't read");
+            // The next edit is written there.
+            let aside = signal_performance_store::aside(path);
+            let kept = std::fs::rename(path, &aside);
+            tracing::error!(path = %path.display(), aside = %aside.display(), ?kept, %why, "signal: a rig's unsaved changes don't read; set aside");
             None
         }
     }
@@ -383,6 +398,51 @@ mod tests {
         assert_eq!(library(home.path()).tempo_bpm, 61.0);
         drop(copy);
         assert!(!WorkingCopy::open(home.path(), "Worship Guitar").has_changes());
+    }
+
+    fn aside(folder: &Path) -> Vec<Vec<u8>> {
+        std::fs::read_dir(folder)
+            .expect("the folder")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".bad-"))
+            .map(|entry| std::fs::read(entry.path()).expect("read"))
+            .collect()
+    }
+
+    #[test]
+    fn a_rig_or_its_changes_that_dont_read_are_kept_when_it_is_edited_and_saved() {
+        let home = home();
+        let library = signal_performance_store::profile_path_in(home.path(), "Worship Guitar");
+        let open = home.path().join(OPEN);
+        std::fs::create_dir_all(&open).expect("a folder");
+        std::fs::write(&library, "{the rig").expect("written");
+        std::fs::write(open.join("Worship Guitar.json"), "{its changes").expect("written");
+        let copy = WorkingCopy::open(home.path(), "Worship Guitar");
+        copy.edit(&slower(&copy)).expect("edited");
+        copy.flush();
+        assert_eq!(aside(&open), [b"{its changes".to_vec()]);
+        copy.save().expect("saved");
+        assert_eq!(aside(library.parent().expect("its folder")), [b"{the rig".to_vec()]);
+        assert_eq!(signal_performance_store::load_profile(&library).expect("reads").tempo_bpm, 61.0);
+        copy.save().expect("saved again");
+        assert_eq!(
+            aside(library.parent().expect("its folder")).len(),
+            1,
+            "one that reads is saved over"
+        );
+    }
+
+    #[test]
+    fn changes_that_couldnt_be_written_are_written_later() {
+        let home = home();
+        // A file where the folder should be: nothing can be written in it.
+        std::fs::write(home.path().join(OPEN), "").expect("written");
+        let copy = WorkingCopy::open(home.path(), "Worship Guitar");
+        copy.edit(&slower(&copy)).expect("edited");
+        copy.flush();
+        std::fs::remove_file(home.path().join(OPEN)).expect("out of the way");
+        drop(copy);
+        assert_eq!(WorkingCopy::open(home.path(), "Worship Guitar").now().tempo_bpm, 61.0);
     }
 
     #[test]

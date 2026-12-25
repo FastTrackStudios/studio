@@ -346,6 +346,23 @@ pub fn SignalBrowser(live: LiveRef) -> Element {
     }
 }
 
+/// The rig with no page of it up (Home, a phone's setlist): the pedal and
+/// the songs' patch changes still play it. Draws nothing.
+#[component]
+pub fn SignalKept(live: LiveRef) -> Element {
+    let rig = use_hook(|| Rig::new(live.0.clone()));
+    use_future(move || {
+        let rig = rig.clone();
+        async move {
+            loop {
+                futures_timer::Delay::new(Duration::from_millis(100)).await;
+                rig.tick();
+            }
+        }
+    });
+    rsx! {}
+}
+
 /// A phone page's rig: the rig as Signal Live's screen has it (its context,
 /// ticking) and the macros' drags forwarded from here.
 #[component]

@@ -10,7 +10,7 @@ use signal::HEARD_FRAMES;
 use signal::{Patches, PatchesError};
 use time::Block;
 
-use crate::tests::blocks::{chain, make, making};
+use crate::tests::blocks::{ECHO, chain, make, making};
 
 const FORMAT: Format = Format {
     max_frames: 128,
@@ -35,14 +35,19 @@ fn at(level: f64) -> signal::Chain {
 
 /// Blocks of a steady 0.5 through `rig`, `before(n)` called before block
 /// `n`: every frame of its first output channel.
-fn play(rig: &mut PatchesProcessor, blocks: u64, mut before: impl FnMut(u64)) -> Vec<f32> {
+fn play(rig: &mut PatchesProcessor, blocks: u64, before: impl FnMut(u64)) -> Vec<f32> {
+    play_input(rig, blocks, |_| 0.5, before)
+}
+
+/// As [`play`], the input `level(n)` in block `n`.
+fn play_input(rig: &mut PatchesProcessor, blocks: u64, level: impl Fn(u64) -> f32, mut before: impl FnMut(u64)) -> Vec<f32> {
     let mut buffers = Rig::new(rig, &FORMAT);
     let mut heard = Vec::new();
     for n in 0..blocks {
         before(n);
         if let Some(input) = buffers.input::<Audio>(0) {
             for channel in input.channels_mut() {
-                channel[..128].fill(0.5);
+                channel[..128].fill(level(n));
             }
         }
         buffers.run(rig, &Block::new(n * 128, 128, making().rate));
@@ -73,6 +78,131 @@ fn a_switch_fades_with_no_step_and_lands_on_the_new_patch() {
     assert_eq!(control.blocks(), 40);
 }
 
+/// A third patch picked while the second is still fading in, and the first
+/// again in the middle of its own fade out: no step.
+#[test]
+fn a_switch_during_a_switch_has_no_step() {
+    let (control, mut rig) = rig(vec![("a/1", at(1.0)), ("b/1", at(0.4)), ("c/1", at(0.1))], "a/1");
+    let heard = play(&mut rig, 60, |n| match n {
+        10 | 21 => assert!(control.play("b/1")),
+        11 => assert!(control.play("c/1")),
+        20 | 22 => assert!(control.play("a/1")),
+        _ => {}
+    });
+    assert!(largest_step(&heard) < 0.01, "a step of {}", largest_step(&heard));
+    assert!((heard[heard.len() - 1] - 0.5).abs() < 1e-6);
+}
+
+/// The delay of a patch left repeats what was played in it, after the
+/// silence before the repeat and a second switch; and once, not again when
+/// it's next picked.
+#[test]
+fn a_delay_left_repeats_and_is_empty_when_it_is_picked_again() {
+    let clean = || chain(&[("m", "mute")]);
+    let patches = vec![("a/1", chain(&[("d", "echo")])), ("b/1", clean()), ("c/1", clean())];
+    let (control, mut rig) = rig(patches, "a/1");
+    let stab = |n| if n < 8 { 0.5 } else { 0.0 };
+    let heard = play_input(&mut rig, 1_600, stab, |n| match n {
+        20 => assert!(control.play("b/1")),
+        40 => assert!(control.play("c/1")),
+        1_300 => assert!(control.play("a/1")),
+        _ => {}
+    });
+    let sounds = |from: usize, to: usize| heard[from..to].iter().any(|sample| *sample != 0.0);
+    assert!(!sounds(8 * 128, ECHO), "silent until the repeat");
+    assert!((heard[ECHO + 500] - 0.5).abs() < 1e-6, "the repeat: {}", heard[ECHO + 500]);
+    assert!(!sounds(ECHO + 8 * 128, heard.len()), "and no ghost of it later");
+}
+
+/// More patches left than ring on at once: the one over fades out.
+#[test]
+fn many_patches_left_ringing_end_with_no_step() {
+    let drone = || chain(&[("d", "drone")]);
+    let ids = ["a", "b", "c", "d", "e"];
+    let (control, mut rig) = rig(ids.iter().map(|id| (*id, drone())).collect(), "a");
+    let heard = play_input(
+        &mut rig,
+        2_000,
+        |_| 0.0,
+        |n| {
+            if n % 10 == 0 && (n / 10) < 5 {
+                assert!(control.play(ids[(n / 10) as usize]));
+            }
+        },
+    );
+    // Each drones at once when it's picked; from then on nothing steps.
+    let after = &heard[41 * 128..];
+    assert!(largest_step(after) < 0.01, "a step of {}", largest_step(after));
+    assert!((heard[60 * 128] - 0.75).abs() < 1e-6, "the one playing and two that ring");
+    assert!((heard[heard.len() - 1] - 0.25).abs() < 1e-6, "their tails over, the one playing");
+}
+
+/// A patch stopped with sound still in it (one too many ringing) is built
+/// again by the control side: the old repeat isn't heard when it's picked.
+#[test]
+fn a_patch_stopped_while_it_rang_is_made_fresh() {
+    let echo = || chain(&[("d", "echo")]);
+    let ids = ["a", "b", "c", "d"];
+    let (control, mut rig) = rig(ids.iter().map(|id| (*id, echo())).collect(), "a");
+    let picked = std::cell::Cell::new(0);
+    // Less into the first than into the two after it: it's the one stopped.
+    let heard = play_input(
+        &mut rig,
+        1_200,
+        |n| match n {
+            0..8 => 0.5,
+            12..18 | 22..28 => 0.9,
+            _ => 0.0,
+        },
+        |n| {
+            if (10..40).contains(&n) && n % 10 == 0 {
+                picked.set(picked.get() + 1);
+                assert!(control.play(ids[picked.get()]));
+            }
+            control.freshen();
+            if n == 1_000 {
+                assert!(control.play("a"));
+            }
+        },
+    );
+    assert_eq!(heard[ECHO + 500], 0.0, "stopped before its repeat");
+    assert!((heard[ECHO + 12 * 128 + 500] - 0.9).abs() < 1e-6, "the next rings on");
+    assert!(heard[1_000 * 128..].iter().all(|sample| *sample == 0.0), "nothing left in it");
+}
+
+/// A block switched off and on: the sound fades past it and back.
+#[test]
+fn a_bypass_has_no_step() {
+    let (control, mut rig) = rig(vec![("a/1", at(0.2))], "a/1");
+    let heard = play(&mut rig, 60, |n| match n {
+        10 | 31 => assert!(control.bypass("a/1", "g", true)),
+        30 => assert!(control.bypass("a/1", "g", false)),
+        _ => {}
+    });
+    assert!(largest_step(&heard) < 0.01, "a step of {}", largest_step(&heard));
+    assert!((heard[9 * 128] - 0.1).abs() < 1e-6 && (heard[29 * 128] - 0.5).abs() < 1e-6);
+    assert!((heard[heard.len() - 1] - 0.5).abs() < 1e-6, "off");
+}
+
+/// A delay switched off goes on repeating what was played into it, and
+/// nothing played after.
+#[test]
+fn a_delay_switched_off_rings_out() {
+    let (control, mut rig) = rig(vec![("a/1", chain(&[("d", "echo")]))], "a/1");
+    let stabs = |n| if n < 8 || (20..28).contains(&n) { 0.5 } else { 0.0 };
+    let heard = play_input(&mut rig, 400, stabs, |n| {
+        if n == 12 {
+            assert!(control.bypass("a/1", "d", true));
+        }
+    });
+    assert!((heard[24 * 128] - 0.5).abs() < 1e-6, "the sound past it");
+    assert!((heard[ECHO + 500] - 0.5).abs() < 1e-6, "the repeat of what went in");
+    assert!(
+        heard[ECHO + 20 * 128..].iter().all(|sample| *sample == 0.0),
+        "not of what went past"
+    );
+}
+
 /// The tuner's mute fades the instrument out of the chain (no step) and
 /// back; the tuner hears the instrument all along.
 #[test]
@@ -97,7 +227,7 @@ fn the_input_mutes_with_a_fade_and_the_tuner_still_hears_it() {
 #[test]
 fn the_playing_patch_rebuilt_is_swapped_in_with_no_step() {
     let (control, mut rig) = rig(vec![("a/1", at(1.0)), ("b/1", at(1.0))], "a/1");
-    let heard = play(&mut rig, 200, |n| {
+    let heard = play(&mut rig, 1_100, |n| {
         if n == 10 {
             let mut more = at(1.0);
             more.lanes[0].blocks.push(signal::Block::signal("c", "gain"));
@@ -260,5 +390,7 @@ fn a_blocks_midi_is_the_rigs() {
     assert!(control.bypass("a", "k", true));
     run(3, Some(note(0, 0x80)));
     assert!(control.bypass("a", "k", false));
-    assert!(run(4, None).iter().all(|sample| *sample == 0.0), "let go of");
+    // The sound that went past it fades out as it comes back.
+    let last = (4..12).map(|n| run(n, None)).last().expect("blocks");
+    assert!(last.iter().all(|sample| *sample == 0.0), "let go of");
 }

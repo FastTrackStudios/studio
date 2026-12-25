@@ -366,21 +366,22 @@ impl Desktop {
     }
 
     fn foot(&self, state: &mut State) {
-        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let mut done: Vec<Gesture> = self
-            .pedal
-            .take_edges()
-            .into_iter()
-            .filter_map(|edge| state.gestures.feed(edge, now))
-            .collect();
-        done.extend(state.gestures.due(now));
-        for gesture in done {
+        let since = |at: Instant| u64::try_from(at.saturating_duration_since(self.started).as_millis()).unwrap_or(u64::MAX);
+        let now = Instant::now();
+        let mut done: Vec<(Gesture, Instant)> = Vec::new();
+        for (at, edge) in self.pedal.take_edges() {
+            // A hold due before this edge is done before it.
+            done.extend(state.gestures.due(since(at)).into_iter().map(|gesture| (gesture, at)));
+            done.extend(state.gestures.feed(edge, since(at)).map(|gesture| (gesture, at)));
+        }
+        done.extend(state.gestures.due(since(now)).into_iter().map(|gesture| (gesture, now)));
+        for (gesture, at) in done {
             tracing::info!(?gesture, "signal: the pedal");
             match gesture {
                 Gesture::Tap(STEP_SWITCH) if state.place.is_some() => self.step_section(state, true),
                 Gesture::Hold(STEP_SWITCH) if state.place.is_some() => self.step_section(state, false),
-                Gesture::Tap(switch) => self.pedal.press(switch, false),
-                Gesture::Hold(switch) => self.pedal.press(switch, true),
+                Gesture::Tap(switch) => self.pedal.press(switch, false, at),
+                Gesture::Hold(switch) => self.pedal.press(switch, true, at),
             }
         }
     }
@@ -441,6 +442,8 @@ impl Desktop {
             }),
         };
         state.tempo = tempo;
+        let song = Self::song_on(state);
+        let overrides = song.as_ref().and_then(|title| state.sheet.overrides.get(title)).cloned();
         let Some(tempo) = &state.tempo else { return };
         for open in state.tabs.heard_mut() {
             let Some(playing) = &open.playing else { continue };
@@ -455,7 +458,12 @@ impl Desktop {
                     .iter()
                     .flat_map(|stack| stack.patches.iter().map(move |patch| (stack, patch)));
                 let (_, patch) = patches.find(|(stack, patch)| signal_performance::patch_id(&stack.id.0, &patch.id.0) == id)?;
-                Some(signal_cues::synced_times(&patch.chain, tempo.bpm))
+                // The notes the song has its own of are the song's.
+                let mut chain = patch.chain.clone();
+                if let Some(overrides) = overrides.as_ref().filter(|_| open.laid.is_for(song.as_deref())) {
+                    overrides.apply(&id, &mut chain);
+                }
+                Some(signal_cues::synced_times(&chain, tempo.bpm))
             }) else {
                 continue;
             };
@@ -463,7 +471,7 @@ impl Desktop {
                 playing.rig.set(&id, &each.block, each.parameter, each.ms);
             }
             if !times.is_empty() {
-                tracing::info!(patch = %id, bpm = tempo.bpm, source = %tempo.source, delays = times.len(), "signal: synced delays at the song's tempo");
+                tracing::debug!(patch = %id, bpm = tempo.bpm, source = %tempo.source, delays = times.len(), "signal: synced delays at the song's tempo");
             }
             open.tempo_applied = Some(key);
         }
@@ -879,13 +887,22 @@ fn remember_rig(home: &Path, name: &str) {
 /// The cue sheet in Signal's home `home` (an empty one when there's none
 /// or it doesn't read: the pedal still steps song to song).
 fn read_sheet(home: &Path) -> CueSheet {
+    sheet_to_edit(home).unwrap_or_else(|why| {
+        tracing::warn!(%why, "signal: the cue sheet doesn't read");
+        CueSheet::default()
+    })
+}
+
+/// The cue sheet in `home` to be changed and saved again: one that is there
+/// and doesn't read is refused, not taken for an empty one, which would be
+/// saved over every song's cues.
+fn sheet_to_edit(home: &Path) -> Result<CueSheet, String> {
     let path = home.join(CUE_SHEET);
+    let unread = |why: String| format!("the cue sheet {} doesn't read, so it isn't changed: {why}", path.display());
     match std::fs::read_to_string(&path) {
-        Ok(text) => CueSheet::parse(&text).unwrap_or_else(|why| {
-            tracing::warn!(path = %path.display(), %why, "signal: the cue sheet doesn't read");
-            CueSheet::default()
-        }),
-        Err(_) => CueSheet::default(),
+        Ok(text) => CueSheet::parse(&text).map_err(|why| unread(why.to_string())),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(CueSheet::default()),
+        Err(why) => Err(unread(why.to_string())),
     }
 }
 
@@ -1397,7 +1414,7 @@ impl SignalHost for Desktop {
             })
             .collect();
         // The sheet as it is on disk now, this song's cues replaced.
-        let next = crate::song::with_cues(&read_sheet(&self.home), &title, cues);
+        let next = crate::song::with_cues(&sheet_to_edit(&self.home)?, &title, cues);
         let backed = crate::song::write_sheet(&self.home.join(CUE_SHEET), &next, !state.backed_up)?;
         if let Some(backed) = backed {
             tracing::info!(backup = %backed.display(), "signal: the cue sheet backed up before its first edit");
@@ -1516,7 +1533,7 @@ impl SignalHost for Desktop {
             return Err("that song isn't in the set open".to_owned());
         };
         let title = state.songs[song].1.clone();
-        let mut sheet = read_sheet(&self.home);
+        let mut sheet = sheet_to_edit(&self.home)?;
         signal_cues::apply(&mut sheet, &title, &edit).map_err(|why| why.to_string())?;
         save_sheet(&self.home, &sheet)?;
         let on = |state: &State| {

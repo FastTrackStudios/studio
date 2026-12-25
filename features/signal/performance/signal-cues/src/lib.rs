@@ -328,11 +328,21 @@ pub fn programmed(cues: &[Cue], section: &str, patch: &str, after: Option<usize>
     }
 }
 
-/// The patch named `patch` (its id or its name, any case) in `profile`:
-/// what playing it is.
+/// The patch named `patch` (its id or its name, any case, or `stack/patch`
+/// by their ids) in `profile`: what playing it is.
 #[must_use]
 pub fn play(profile: &Profile, patch: &str) -> Option<PerformAction> {
     let wanted = patch.trim();
+    // As the rig knows it: the one of several stacks' patches of an id.
+    if let Some((stack, id)) = wanted.split_once('/')
+        && let Some(stack) = profile.stacks.iter().find(|each| each.id.0 == stack)
+        && let Some(patch) = stack.patches.iter().find(|each| each.id.0 == id)
+    {
+        return Some(PerformAction::PlayPatch {
+            stack: stack.id.clone(),
+            patch: patch.id.clone(),
+        });
+    }
     profile.stacks.iter().find_map(|stack| {
         stack
             .patches
@@ -343,6 +353,17 @@ pub fn play(profile: &Profile, patch: &str) -> Option<PerformAction> {
                 patch: PatchId(each.id.0.clone()),
             })
     })
+}
+
+/// What a cue calls the patch `playing`, so that [`play`] finds it: its id,
+/// or `stack/patch` where another stack's patch would be found by that.
+#[must_use]
+pub fn called(profile: &Profile, playing: &signal_performance::Playing) -> String {
+    let plain = playing.patch.0.clone();
+    match play(profile, &plain) {
+        Some(PerformAction::PlayPatch { stack, patch }) if stack == playing.stack && patch == playing.patch => plain,
+        _ => signal_performance::patch_id(&playing.stack.0, &playing.patch.0),
+    }
 }
 
 /// Which messages are which switches: old Signal's `midi.styx` for an
@@ -376,6 +397,8 @@ pub enum Edge {
         down: Option<bool>,
     },
     Direct(usize),
+    /// The pedal is gone: what was down won't come up.
+    Lost,
 }
 
 impl PedalMap {
@@ -422,6 +445,10 @@ impl Gestures {
     /// `edge` at `now`: the gesture it ends, if any.
     pub fn feed(&mut self, edge: Edge, now: u64) -> Option<Gesture> {
         let (switch, down) = match edge {
+            Edge::Lost => {
+                *self = Gestures::default();
+                return None;
+            }
             Edge::Direct(slot) => return (slot < SWITCHES).then_some(Gesture::Hold(slot)),
             Edge::Switch { switch, down } if switch < SWITCHES => (switch, down.unwrap_or(self.down[switch].is_none())),
             Edge::Switch { .. } => return None,
@@ -497,6 +524,31 @@ mod tests {
             }),
             ["Verse=Clean", "Chorus=Lead"]
         );
+    }
+
+    /// Two stacks with a patch of one id: each is called so that it's the
+    /// one played.
+    #[test]
+    fn a_patch_is_called_what_plays_it() {
+        let mut profile = signal_performance::worship_guitar("/c");
+        let mut copy = profile.stacks[0].clone();
+        copy.id = StackId("copy".into());
+        profile.stacks.push(copy);
+        let of = |stack: usize| signal_performance::Playing {
+            stack: profile.stacks[stack].id.clone(),
+            patch: profile.stacks[stack].patches[0].id.clone(),
+        };
+        let (first, second) = (of(0), of(profile.stacks.len() - 1));
+        assert_eq!(called(&profile, &first), first.patch.0, "as cues always had it");
+        for playing in [first, second] {
+            assert_eq!(
+                play(&profile, &called(&profile, &playing)),
+                Some(PerformAction::PlayPatch {
+                    stack: playing.stack,
+                    patch: playing.patch
+                })
+            );
+        }
     }
 
     #[test]
@@ -701,6 +753,12 @@ mod tests {
         assert_eq!(gestures.feed(up(4), 2_600), None, "a hold's release is no tap");
         assert_eq!(gestures.feed(up(4), 2_700), None, "a repeat is no edge");
         assert_eq!(gestures.feed(Edge::Direct(1), 3_000), Some(Gesture::Hold(1)));
+        // The pedal gone with a switch down: no hold, and its next press is one.
+        assert_eq!(gestures.feed(down(2), 4_000), None);
+        assert_eq!(gestures.feed(Edge::Lost, 4_100), None);
+        assert_eq!(gestures.due(5_000), []);
+        assert_eq!(gestures.feed(down(2), 6_000), None);
+        assert_eq!(gestures.feed(up(2), 6_100), Some(Gesture::Tap(2)));
         assert_eq!(gestures.feed(Edge::Direct(7), 3_000), None);
     }
 

@@ -8,21 +8,24 @@
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use signal_cues::{Edge, PedalMap};
 use signal_performance::PerformAction;
 
-/// How often the ports are looked through for the pedal.
-const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// How often the ports are looked through for the pedal: more often than a
+/// plug takes to go out and in again. One gone and back between two looks
+/// has the same name and is no longer heard, and nothing says so.
+const LOOK_EVERY: Duration = Duration::from_millis(500);
 
 /// The pedal: its edges as they came, and what the desktop made of them
 /// for the rig's pages to take.
 pub(crate) struct Pedal {
-    edges: Mutex<Option<Receiver<Edge>>>,
+    edges: Mutex<Option<Receiver<(Instant, Edge)>>>,
     connected: Arc<Mutex<Option<String>>>,
-    presses: Mutex<Vec<(usize, bool)>>,
-    actions: Mutex<Vec<PerformAction>>,
+    /// The presses and what the songs' sections play, in the order they
+    /// came, each with when it did.
+    actions: Mutex<Vec<(PerformAction, Instant)>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -47,45 +50,50 @@ impl Pedal {
         Pedal {
             edges: Mutex::new(edges),
             connected,
-            presses: Mutex::new(Vec::new()),
             actions: Mutex::new(Vec::new()),
         }
     }
 
-    /// The edges since the last take.
-    pub(crate) fn take_edges(&self) -> Vec<Edge> {
+    /// The edges since the last take, each with when it came.
+    pub(crate) fn take_edges(&self) -> Vec<(Instant, Edge)> {
         lock(&self.edges)
             .as_ref()
             .map(|edges| edges.try_iter().collect())
             .unwrap_or_default()
     }
 
-    /// A press for the rig's pages.
-    pub(crate) fn press(&self, switch: usize, hold: bool) {
-        lock(&self.presses).push((switch, hold));
+    /// A press for the rig's pages, made at `at`.
+    pub(crate) fn press(&self, switch: usize, hold: bool, at: Instant) {
+        lock(&self.actions).push((PerformAction::Press { switch, hold }, at));
     }
 
     /// An action for the rig's pages.
     pub(crate) fn act(&self, action: PerformAction) {
-        lock(&self.actions).push(action);
+        lock(&self.actions).push((action, Instant::now()));
     }
 }
 
 impl signal_performance::FootController for Pedal {
     fn take_presses(&self) -> Vec<(usize, bool)> {
-        std::mem::take(&mut *lock(&self.presses))
+        Vec::new()
     }
     fn connected(&self) -> Option<String> {
         lock(&self.connected).clone()
     }
     fn take_actions(&self) -> Vec<PerformAction> {
+        self.take_aged().into_iter().map(|(action, _)| action).collect()
+    }
+    fn take_aged(&self) -> Vec<(PerformAction, Duration)> {
         std::mem::take(&mut *lock(&self.actions))
+            .into_iter()
+            .map(|(action, at)| (action, at.elapsed()))
+            .collect()
     }
 }
 
 /// Look for the port every [`LOOK_EVERY`], listen while it's there, hand
 /// on its edges; stop when no one takes them.
-fn listen(wanted: &str, edges: &Sender<Edge>, connected: &Mutex<Option<String>>) {
+fn listen(wanted: &str, edges: &Sender<(Instant, Edge)>, connected: &Mutex<Option<String>>) {
     let ports = match midi_ports::MidiPorts::new("Signal", midi_ports::Clock::monotonic()) {
         Ok(ports) => ports,
         Err(why) => {
@@ -117,12 +125,15 @@ fn listen(wanted: &str, edges: &Sender<Edge>, connected: &Mutex<Option<String>>)
                 ports.unlisten(id);
                 *lock(connected) = None;
                 heard = None;
+                if edges.send((Instant::now(), Edge::Lost)).is_err() {
+                    return;
+                }
             }
             _ => {}
         }
-        let until = std::time::Instant::now() + LOOK_EVERY;
+        let until = Instant::now() + LOOK_EVERY;
         loop {
-            let left = until.saturating_duration_since(std::time::Instant::now());
+            let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
             }
@@ -134,7 +145,7 @@ fn listen(wanted: &str, edges: &Sender<Edge>, connected: &Mutex<Option<String>>)
                 Ok((_, bytes)) => {
                     if let Some(edge) = map.edge(&bytes) {
                         tracing::debug!(?edge, "signal: the pedal");
-                        if edges.send(edge).is_err() {
+                        if edges.send((Instant::now(), edge)).is_err() {
                             return;
                         }
                     }
@@ -143,9 +154,41 @@ fn listen(wanted: &str, edges: &Sender<Edge>, connected: &Mutex<Option<String>>)
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     heard = None;
                     *lock(connected) = None;
+                    if edges.send((Instant::now(), Edge::Lost)).is_err() {
+                        return;
+                    }
                     break;
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use signal_performance::FootController as _;
+
+    use super::*;
+
+    /// A press just after a section changed the patch is done after it, and
+    /// each says how long ago it was.
+    #[test]
+    fn what_the_pedal_and_the_song_do_is_taken_in_the_order_it_came() {
+        let pedal = Pedal::new(None);
+        let section = PerformAction::PlayStack {
+            stack: signal_performance::StackId("verse".into()),
+        };
+        pedal.act(section.clone());
+        pedal.press(
+            2,
+            false,
+            Instant::now().checked_sub(Duration::from_millis(80)).expect("a time before"),
+        );
+        assert!(pedal.take_presses().is_empty(), "with the rest");
+        let taken = pedal.take_aged();
+        let actions: Vec<PerformAction> = taken.iter().map(|(action, _)| action.clone()).collect();
+        assert_eq!(actions, [section, PerformAction::Press { switch: 2, hold: false }]);
+        assert!(taken[1].1 >= Duration::from_millis(80));
+        assert!(pedal.take_aged().is_empty());
     }
 }
