@@ -142,7 +142,7 @@ pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
         )
         .build();
     let traces = SdkTracerProvider::builder()
-        .with_batch_exporter(traces_exporter)
+        .with_batch_exporter(crate::withheld::Withheld::new(traces_exporter))
         .with_resource(resource.clone())
         .build();
     let flushing = traces.clone();
