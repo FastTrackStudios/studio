@@ -62,6 +62,18 @@ impl Summary {
     }
 }
 
+/// What a row of the library says beside the title of `entry`: where it is,
+/// as it's found again in the computer's own files; on an iPhone or iPad
+/// (`folders` false), where an app's folder has no name a person knows, what
+/// it's in, as [`Summary::line`] says it.
+#[must_use]
+pub fn beside(entry: &Entry, folders: bool) -> String {
+    if folders {
+        return entry.from.clone();
+    }
+    Summary::of(entry).map(|summary| summary.line()).unwrap_or_default()
+}
+
 /// A key's hue, degrees: round the circle of fifths, as Session's key chips
 /// are (C orange, D yellow, Ab blue). None when it isn't a key.
 #[must_use]
@@ -356,6 +368,16 @@ mod tests {
     fn a_song_listed_but_not_read_says_only_its_name() {
         let listed = Entry { unread: true, ..entry("") };
         assert_eq!(Summary::of(&listed), None);
+    }
+
+    #[test]
+    fn a_row_says_where_a_chart_is_only_where_that_is_a_place_to_go_to() {
+        let entry = Entry {
+            from: "/var/mobile/Containers/Data/Application/79D80116/Documents/Keyflow/Steady Ground.kf".into(),
+            ..entry(&format!("Steady Ground\n{}", crate::state::new_chart_text()))
+        };
+        assert_eq!(beside(&entry, true), entry.from);
+        assert_eq!(beside(&entry, false), "120 BPM · 4/4 · 4 bars");
     }
 
     #[test]

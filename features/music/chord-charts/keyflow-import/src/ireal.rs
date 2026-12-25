@@ -72,7 +72,7 @@ pub(crate) fn import(stem: &str, text: &str) -> Result<Imported, Refused> {
         title: Some(record.title),
         artist: record.composer,
         key,
-        tempo: record.tempo,
+        tempo: record.tempo.map(f64::from),
         bars,
     }
     .finish(Format::IReal, stem, losses, Vec::new())

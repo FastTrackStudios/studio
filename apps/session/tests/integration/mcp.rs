@@ -583,7 +583,7 @@ fn an_agent_mixes_the_drums_alignment_leveling_the_fader_and_a_gate_with_a_way_b
     // 2. Leveling: an edit group of the kit's mics, its kinds marked, hits detected, leveled.
     mcp.must(
         "editing_add_edit_group",
-        json!({ "group": { "id": 1, "name": "Drums", "tracks": [{ "track": kick }, { "track": hats }] } }),
+        json!({ "group": { "id": 1, "name": "Drums", "tracks": [{ "track": kick, "classes": ["Kick"] }, { "track": hats }] } }),
     );
     let marked = mcp.must("edit_mark_kinds", json!({ "group": 1 }));
     assert_eq!(marked["editing"].as_array().map(Vec::len), Some(2), "{marked}");

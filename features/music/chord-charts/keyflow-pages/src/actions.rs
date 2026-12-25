@@ -28,17 +28,22 @@ pub enum InputMode {
     Note,
     /// The pitch, then the duration.
     Duration,
+    /// Duration mode: a length chosen, then the key's degrees ([`crate::length_pad`]).
+    Degrees,
 }
 
 impl InputMode {
-    pub const ALL: [InputMode; 3] = [InputMode::Text, InputMode::Note, InputMode::Duration];
+    pub const ALL: [InputMode; 4] = [InputMode::Text, InputMode::Note, InputMode::Duration, InputMode::Degrees];
+    /// The ones with a button; the pitch first is on its key alone.
+    pub const SHOWN: [InputMode; 3] = [InputMode::Text, InputMode::Note, InputMode::Degrees];
 
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             InputMode::Text => "Text",
             InputMode::Note => "Note",
-            InputMode::Duration => "Duration",
+            InputMode::Duration => "Pitch first",
+            InputMode::Degrees => "Duration",
         }
     }
 
@@ -47,7 +52,7 @@ impl InputMode {
     pub fn mode(self) -> keyflow_lang::edit::Mode {
         match self {
             InputMode::Text => keyflow_lang::edit::Mode::Syntax,
-            InputMode::Note => keyflow_lang::edit::Mode::NoteName,
+            InputMode::Note | InputMode::Degrees => keyflow_lang::edit::Mode::NoteName,
             InputMode::Duration => keyflow_lang::edit::Mode::Duration,
         }
     }
@@ -727,6 +732,8 @@ impl Action {
     pub fn id(self) -> String {
         match self {
             Action::Space(space) => format!("space.{}", space.id()),
+            Action::Input(InputMode::Duration) => "input.duration".into(),
+            Action::Input(InputMode::Degrees) => "input.degrees".into(),
             Action::Input(mode) => format!("input.{}", mode.name().to_lowercase()),
             Action::Leave => "input.leave".into(),
             Action::Note(value) => format!("note.{}", value_name(value).0.to_lowercase()),
@@ -972,6 +979,7 @@ impl Action {
             Action::Input(InputMode::Text) => "Ctrl+T",
             Action::Input(InputMode::Note) => "N",
             Action::Input(InputMode::Duration) => "Shift+N",
+            Action::Input(InputMode::Degrees) => "Shift+M",
             Action::Leave => "Escape",
             Action::Note(value) => ["1", "2", "3", "4", "5", "6", "7"][usize::from(value_name(value).1 - 1)],
             Action::Dot => ".",
@@ -1150,8 +1158,9 @@ impl Action {
             Action::Input(InputMode::Text) => page(V::NoteInputViaSyntax),
             Action::Input(InputMode::Note) => page(V::NoteInputByName),
             Action::Input(InputMode::Duration) => page(V::NoteInputByDuration),
+            Action::Input(InputMode::Degrees) => Does::Own,
             Action::Leave => page(V::LeaveChartInput),
-            Action::Note(value) => page(V::ChartDigit {
+            Action::Note(value) => page(V::ChooseLength {
                 digit: value_name(value).1,
             }),
             Action::Dot => page(V::ToggleDot),
@@ -1297,6 +1306,7 @@ impl Action {
             ("s", false, false, true) => Some(Action::Articulate(Articulation::Staccato)),
             ("o", false, false, true) => Some(Action::Articulate(Articulation::Marcato)),
             ("r", false, false, _) => Some(Action::Repeat),
+            ("m", false, false, true) => Some(Action::Input(InputMode::Degrees)),
             ("z", true, false, false) => Some(Action::Undo),
             ("z", true, false, true) | ("y", true, false, false) => Some(Action::Redo),
             ("s", true, false, true) => Some(Action::SaveSnippet),

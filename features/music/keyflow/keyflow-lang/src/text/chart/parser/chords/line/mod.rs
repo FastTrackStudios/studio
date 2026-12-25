@@ -621,9 +621,9 @@ impl<'a> ChartParser<'a> {
 
             // Check for key change - should be ONLY a key signature (short token like "#G", "bBb")
             // Not a chord like "bbmaj7" or "g7"
-            let looks_like_key_sig = token_str.len() <= 3 && (token_str.starts_with('#') || token_str.starts_with('b'));
-
-            if looks_like_key_sig && let Ok(new_key) = Key::parse(token_str) {
+            if super::auto_duration::looks_like_key(token_str)
+                && let Ok(new_key) = Key::parse(token_str)
+            {
                 self.record_key_change(&st, new_key);
                 continue;
             }
@@ -635,7 +635,14 @@ impl<'a> ChartParser<'a> {
             // rest and space parsing below reads; the written text stays the
             // element's original token.
             let mut written_token = token_str.to_string();
-            let bare_rest_token = if matches!(*token_str, "r" | "s") {
+            // `N.C.` is a rest as long as the chord it stands in place of,
+            // with the words over it.
+            let no_chord = rests::no_chord(token_str);
+            let token_str = no_chord.as_deref().unwrap_or(token_str);
+            if no_chord.is_some() {
+                written_token = token_str.to_owned();
+            }
+            let bare_rest_token = if matches!(token_str, "r" | "s") {
                 let slashes = tokens_str.get(token_idx + 1).copied().filter(|t| {
                     let run = t.trim_end_matches('.');
                     !run.is_empty() && run.chars().all(|c| c == '/') && t.len() - run.len() <= 1
@@ -661,6 +668,9 @@ impl<'a> ChartParser<'a> {
             // Check for standalone rest token (r4, r8, r8t, r4t, r2, etc.)
             // These don't have a chord symbol but should be stored as rhythm elements
             if self.place_rest(&mut st, rest_token, &written_token) {
+                if no_chord.is_some() {
+                    Self::name_no_chord(&mut st);
+                }
                 continue;
             }
 

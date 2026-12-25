@@ -147,8 +147,11 @@ impl Context {
         let state = &mut self.input.state;
         match (place.state.mode.is_input(), mode.is_input()) {
             (true, true) => {
+                let by_degree = state.by_degree;
                 *state = InputState {
                     mode,
+                    by_degree,
+                    target: by_degree.map_or(place.state.target, |kind| kind.target()),
                     ..place.state.clone()
                 };
                 self.editing.selected = place.selected;
@@ -314,6 +317,35 @@ mod tests {
             page.show(text);
             assert_eq!(page.state(), *state, "{text}");
         }
+    }
+
+    #[test]
+    fn duration_mode_is_undone_key_by_key_and_stays_what_it_is_now() {
+        let mut page = Page::new("r1");
+        let on = |kind| chart::ChartViewAction::NoteInputByDegree { enters: kind };
+        crate::tools::run(&mut page.context.borrow_mut(), on(chart::Enters::Notes));
+        page.show(&page.text());
+        let mut was = vec![(page.text(), page.state())];
+        // Three degrees, up a step, sharp, down an octave, twice as long.
+        for name in ["1", "2", "3", "ArrowUp", "+", "w"] {
+            page.key(name);
+            assert_ne!(was.last().expect("one").0, page.text(), "{name} is an edit");
+            was.push((page.text(), page.state()));
+        }
+        assert!(page.text().contains("F#"), "{}", page.text());
+        for (text, state) in was[..was.len() - 1].iter().rev() {
+            page.show(text);
+            assert_eq!(page.state(), *state, "{text}");
+        }
+        for (text, state) in &was[1..] {
+            page.show(text);
+            assert_eq!(page.state(), *state, "{text}");
+        }
+        // Switched since: undo leaves the switch where it is.
+        crate::tools::run(&mut page.context.borrow_mut(), on(chart::Enters::Rhythms));
+        page.show(&was[2].0);
+        assert_eq!(page.state().by_degree, Some(keyflow_lang::edit::Kind::Rhythms));
+        assert_eq!(page.state().cursor, was[2].1.cursor);
     }
 
     #[test]

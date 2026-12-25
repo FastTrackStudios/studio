@@ -854,7 +854,7 @@ fn tied_as(event: &Event, values: Vec<Duration>, first: bool, last: bool) -> Vec
             let (starts, ends) = (first && i == 0, last && i + 1 == n);
             Event {
                 duration,
-                tie: event.pitch().is_some() && (!ends || event.tie),
+                tie: event.kind != EventKind::Rest && (!ends || event.tie),
                 marks: if starts { event.marks } else { 0 },
                 slur_start: starts && event.slur_start,
                 slur_stop: ends && event.slur_stop,
@@ -868,6 +868,9 @@ fn tied_as(event: &Event, values: Vec<Duration>, first: bool, last: bool) -> Vec
 /// Whether the note at `address` is tied and leads to none of its pitches.
 fn is_loose_tie(score: &Score, address: Address) -> bool {
     let event = at(score, address);
+    if event.kind == EventKind::Slash {
+        return event.tie && neighbour(score, address, true).is_none_or(|n| at(score, n).kind != EventKind::Slash);
+    }
     let next = neighbour(score, address, true).map(|n| at(score, n).notes()).unwrap_or_default();
     event.tie && !event.notes().iter().any(|p| next.iter().any(|n| n.midi() == p.midi()))
 }

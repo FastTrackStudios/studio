@@ -507,7 +507,8 @@ fn param(param: &ParamValue) -> String {
 
 fn data(values: &KindData) -> String {
     let mut data = Line::new();
-    for (name, value) in values {
+    // What a shared document says of a chart joined in it is its own, never a file's.
+    for (name, value) in values.iter().filter(|(name, _)| *name != midi_conventions::chart::MERGED) {
         data.field(
             &text(name),
             match value {

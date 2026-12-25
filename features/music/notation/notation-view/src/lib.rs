@@ -256,6 +256,11 @@ pub struct PageState {
     pub hovered: gesture::Selected,
     /// Whether the page was last pressed by a finger or a pencil.
     pub touched: bool,
+    /// The scale where the input is: what duration mode's degrees are.
+    pub scale: keyflow_lang::edit::Scale,
+    /// What the note in hand is called, in note input
+    /// ([`keyflow_lang::edit::InputState::hand_name`]).
+    pub hand: Option<String>,
 }
 
 /// The chart view's tools and what they work over, made once.
@@ -644,6 +649,14 @@ pub fn EngravedPage(
     let entering = input.is_input() && input != Mode::Syntax && touched();
     let wanted = aim.map_or_else(|| entering.then_some(touch::SPACE), |aim| aim.space);
     let unpinched = wanted.and_then(|space| touch::near_enough(&geometry, space)).unwrap_or(1.0);
+    // The bar notes go in and the one before it, together in the view.
+    let writing = input.is_input().then(|| modes::place(tools.context.borrow().input.state.cursor).0);
+    let unpinched = match (writing, pane().map(|(across, _)| across).or(width.map(f64::from))) {
+        (Some(bar), Some(across)) if unpinched > 1.0 => {
+            touch::two_bars_near(&geometry, bar, across).map_or(unpinched, |most| unpinched.min(most))
+        }
+        _ => unpinched,
+    };
     // How near it was pinched is kept until another chart is opened: that
     // one shows its whole line.
     let mut unpinch = pinched;
@@ -671,6 +684,8 @@ pub fn EngravedPage(
         hovered: tools.context.borrow().hovered,
         touched: touched() && lifted(),
         typing: tools.context.borrow().editing.typing.clone(),
+        scale: tools.context.borrow().scale(),
+        hand: tools.context.borrow().hand(),
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
@@ -958,14 +973,18 @@ pub fn EngravedPage(
         _ => None,
     }
     .map_or(0, |bar| (bar.w * near * 1.12) as i64);
+    let written = writing
+        .and_then(|bar| touch::being_written(&geometry, bar))
+        .map(|(left, right)| [left, right].map(|edge| (edge * near) as i64));
     // The view's own size too: a sheet that opens over the page's foot
     // (a phone's palette) must not leave the selection under it.
     let view_size = pane().map(|(width, height)| (width.round() as i64, height.round() as i64));
     let still = held_down.clone();
     let nearness = (near * 1000.0).round() as i64;
+    let page_wide = size.0.round() as i64;
     let had_near = use_hook(|| Rc::new(std::cell::Cell::new(1000_i64)));
     let pinching = hand.clone();
-    use_effect(use_reactive!(|(editing_at, view_size, nearness, behind)| {
+    use_effect(use_reactive!(|(editing_at, view_size, nearness, behind, written, page_wide)| {
         let _ = view_size;
         let was = had_near.replace(nearness);
         // The fingers hold the page: it goes where they do.
@@ -984,7 +1003,14 @@ pub fn EngravedPage(
             let near = nearness as f64 / 1000.0;
             let to = editing_at.map(|at| {
                 let [left, top, bottom] = at.map(|edge| edge as f64);
-                let across = if near > 1.0 {
+                // The page stands in the middle of a view wider than it is.
+                let beside = ((view.size.width - page_wide as f64) / 2.0).max(0.0);
+                let left = left + beside;
+                let whole = written
+                    .and_then(|[from, to]| touch::brought_whole((from as f64 + beside, to as f64 + beside), offset.x, view.size.width));
+                let across = if let (true, Some(whole)) = (near > 1.0, whole) {
+                    whole
+                } else if near > 1.0 {
                     touch::brought_across(left, offset.x, view.size.width, nearer, behind as f64)
                 } else {
                     0.0
@@ -1297,27 +1323,6 @@ pub fn EngravedPage(
                     {
                         pane.set(Some((size.width, size.height)));
                     }
-                },
-                // Measured as it's laid out, and again as the window is made
-                // full-screen or resized: asked twice a second (a resize
-                // isn't always told, headless or as a window manager places it).
-                onmounted: move |event: MountedEvent| {
-                    if !stand {
-                        return;
-                    }
-                    spawn(async move {
-                        loop {
-                            if let Ok(rect) = event.get_client_rect().await
-                                && rect.size.width > 0.0
-                                && rect.size.height > 0.0
-                                && pane.peek().is_none_or(|(w, h)| (w - rect.size.width).abs() >= 1.0 || (h - rect.size.height).abs() >= 1.0)
-                            {
-                                pane.set(Some((rect.size.width, rect.size.height)));
-                            }
-                            let wait = if pane.peek().is_none() { 50 } else { 500 };
-                            futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
-                        }
-                    });
                 },
             if let Some(width) = sidebar {
                 InputSidebar {
@@ -1712,8 +1717,12 @@ impl Hand {
 
 /// Whether what's between `top` and `bottom` is seen in a view `height` tall
 /// scrolled to `at`, with room over it for its chord symbols: less of it in
-/// a view that hasn't much (a phone on its side with a sheet open).
+/// a view that hasn't much (a phone on its side with a sheet open). A view
+/// not laid out yet stays where it is: it's asked again once it has a size.
 fn in_view((top, bottom): (f64, f64), at: f64, height: f64) -> bool {
+    if height < 1.0 {
+        return true;
+    }
     let spare = (height - (bottom - top)).max(0.0);
     top - (spare / 3.0).min(60.0) >= at && bottom + (spare / 3.0).min(40.0) <= at + height
 }

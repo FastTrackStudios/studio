@@ -23,6 +23,8 @@ use setlist_drive::{Library, Saved, doc_path};
 use setlist_files::FolderStore;
 use text_files::{InMemory as _, MemoryFiles};
 
+use crate::here::{Here, joined};
+
 /// The setlists over `D`, in memory.
 type Over<D> = Library<D, FolderStore<MemoryFiles>>;
 
@@ -47,6 +49,12 @@ pub trait Sets {
     /// Something changed here isn't on Drive yet.
     fn waits(&self) -> bool;
     fn watch(&self, changed: Box<dyn Fn()>) -> Vec<Subscription>;
+    /// `chart`, one of this device's own, put in `set`.
+    ///
+    /// # Errors
+    ///
+    /// Why it was refused, in words.
+    fn add_chart(&self, set: &SetlistId, chart: &Entry) -> Result<(), String>;
     /// # Errors
     ///
     /// The song has no project, or Drive has none for it.
@@ -62,6 +70,8 @@ pub type Reading = Pin<Box<dyn Future<Output = Result<Rc<dyn Sets>, String>>>>;
 pub struct Reads {
     read: Rc<dyn Fn() -> Reading>,
     left: Rc<dyn Fn() -> Pin<Box<dyn Future<Output = bool>>>>,
+    /// They play this device's charts: nobody is signed in.
+    own_charts: bool,
 }
 
 impl PartialEq for Reads {
@@ -71,8 +81,9 @@ impl PartialEq for Reads {
 }
 
 /// `org`'s setlists on `drive`; what isn't written there yet is kept on
-/// `device`, for `who`.
-pub fn reads<D, S>(drive: D, org: OrgId, device: S, who: Option<&str>) -> Reads
+/// `device`, for `who`. Sets made here with nobody signed in are taken into
+/// them, their charts `here`'s.
+pub fn reads<D, S>(drive: D, org: OrgId, device: S, who: Option<&str>, here: Here<S>) -> Reads
 where
     D: DriveAccess + Clone + 'static,
     S: Device + Clone + 'static,
@@ -82,23 +93,61 @@ where
         let (device, key) = (device.clone(), key.clone());
         move || -> Pin<Box<dyn Future<Output = bool>>> {
             let (device, key) = (device.clone(), key.clone());
-            Box::pin(async move { setlist_drive::on_device::left_something(&device, &key).await })
+            Box::pin(async move {
+                setlist_drive::on_device::left_something(&device, &key).await || setlist_drive::on_device::left_here(&device).await
+            })
         }
     };
     let read = move || -> Reading {
-        let (drive, org, device, key) = (drive.clone(), org.clone(), device.clone(), key.clone());
+        let (drive, org, device, key, here) = (drive.clone(), org.clone(), device.clone(), key.clone(), here.clone());
         Box::pin(async move {
             let opened = open(drive, org)
                 .await
                 .map_err(|why| format!("Your setlists couldn't be read: {why}"))?;
-            setlist_drive::on_device::keep(&opened, device, &key).await;
+            setlist_drive::on_device::keep(&opened, device.clone(), &key).await;
+            // What was made here before signing in is the account's now.
+            let charts = joined(crate::made_up(), here.charts().await);
+            setlist_drive::on_device::take_up(&opened, device, &|key| project_of(&charts, key)).await;
             Ok(Rc::new(opened) as Rc<dyn Sets>)
         })
     };
     Reads {
         read: Rc::new(read),
         left: Rc::new(waits),
+        own_charts: false,
     }
+}
+
+/// Nobody's setlists, kept on `device` alone until somebody signs in;
+/// `drive` isn't asked for anything.
+pub fn reads_here<D, S>(drive: D, device: S) -> Reads
+where
+    D: DriveAccess + Clone + 'static,
+    S: Device + Clone + 'static,
+{
+    let read = move || -> Reading {
+        let (drive, device) = (drive.clone(), device.clone());
+        Box::pin(async move {
+            let setlist_drive::Folders { songs, setlists } = setlist_drive::folders();
+            let store = FolderStore::over(setlist_files::Folders { songs, setlists }, MemoryFiles::new([]));
+            let empty: Over<D> = setlist_drive::empty(drive, OrgId("nobody".to_owned()), spawn, store);
+            setlist_drive::on_device::stay(&empty, device).await;
+            Ok(Rc::new(empty) as Rc<dyn Sets>)
+        })
+    };
+    Reads {
+        read: Rc::new(read),
+        left: Rc::new(|| Box::pin(async { false })),
+        own_charts: true,
+    }
+}
+
+/// The text of a project made from a copy of the chart `key`: an empty one
+/// when it's gone or doesn't lay out (the chart itself stays as it is).
+fn project_of(charts: &[Entry], key: &str) -> String {
+    let chart = charts.iter().find(|chart| chart.from == key);
+    let made = chart.and_then(|chart| keyflow_drive::new_song("Chart", |_| chart.text.clone(), |_| false).ok());
+    session_text::to_text(&made.map(|made| made.held.state).unwrap_or_default())
 }
 
 /// # Errors
@@ -128,6 +177,7 @@ fn wrong(saved: Result<Saved, DriveError>, kept: bool) -> Option<Wrong> {
             "Changed elsewhere first, and part of what you changed is no longer in the set".to_owned(),
             false,
         ),
+        Ok(_) if !kept => ("This browser keeps nothing: sign in to keep your setlists".to_owned(), false),
         Ok(saved) if saved.conflicts.is_empty() => return None,
         Ok(_) => (
             "Changed elsewhere first: the set is as it was left there. Make the edit again.".to_owned(),
@@ -177,7 +227,27 @@ impl<D: DriveAccess + Clone + 'static> Sets for Over<D> {
         setlist_drive::watch(self, || false, changed)
     }
 
+    fn add_chart(&self, set: &SetlistId, chart: &Entry) -> Result<(), String> {
+        let song = Library::add_chart(self, &chart.from, &chart.title)?;
+        let shelf = self.shelf();
+        let set = shelf.setlists.get(set).ok_or("That setlist is gone")?;
+        let placed = shelf.library.get(&song).ok_or("The chart isn't there")?;
+        Sets::change(self, vec![editing::add_song(set, &placed.song)])
+    }
+
     fn project(&self, open: &Open) -> Result<Entry, String> {
+        if let Some(from) = self.chart_of(&open.song) {
+            // This device's own: the window has it, as it is now; gone from
+            // there, there's nothing to read.
+            return Ok(Entry {
+                title: open.title.clone(),
+                from,
+                text: String::new(),
+                song: None,
+                snippet: false,
+                unread: true,
+            });
+        }
         let session = open.session.as_ref().ok_or_else(|| format!("{} has no project yet", open.title))?;
         let folder = setlist_drive::folders().songs.join(session.as_str());
         let named = |path: &Path| path.file_stem().is_some_and(|stem| Some(stem) == folder.file_name());
@@ -296,6 +366,14 @@ pub fn use_setlists(
         tries += 1;
     });
     let show = use_callback(move |_: SetlistId| refresh(()));
+    let add_chart = use_callback(move |(set, chart): (SetlistId, Entry)| {
+        let Some(sets) = sets.peek().clone() else { return };
+        if let Err(why) = sets.add_chart(&set, &chart) {
+            said.call(why);
+        }
+        refresh(());
+        tries += 1;
+    });
     // Read when they're first looked at, and at the next look if that failed;
     // looked at or not, when a page closed too soon left something to write.
     let mut reading = use_signal(|| false);
@@ -355,8 +433,8 @@ pub fn use_setlists(
         up,
         coming,
         act: reads.is_some().then_some(act),
-        // The account's charts are projects of the library already.
-        add_chart: None,
+        // An account's charts are projects of the library already.
+        add_chart: reads.as_ref().is_some_and(|reads| reads.own_charts).then_some(add_chart),
         show,
         projects,
         // A song of a set is on the account's Drive, as the library's are.
@@ -369,6 +447,14 @@ mod tests {
     use drive_access_fake::{FakeDrive, Network};
     use kept_drive_access::memory::Memory;
     use launcher_model::editing::{NewSet, Playing, add_song, make, open_entry};
+
+    use std::cell::Cell;
+
+    use headless_window::Headless;
+    use keyflow_pages::actions::SpaceId;
+    use keyflow_pages::state::Keyflow;
+    use keyflow_pages::supply::Supply;
+    use keyflow_pages::window::KeyflowWindow;
 
     use super::*;
 
@@ -625,6 +711,144 @@ mod tests {
         assert_eq!(entry(&last, &id, 0).notes, "slower");
     }
 
+    /// What `reads` reads.
+    fn sets(reads: &Reads) -> Rc<dyn Sets> {
+        pollster::block_on((reads.read)()).unwrap()
+    }
+
+    fn named(sets: &dyn Sets) -> Vec<(String, usize)> {
+        let shelf = sets.shelf();
+        shelf.setlists.setlists().map(|set| (set.name.clone(), set.entries.len())).collect()
+    }
+
+    /// A set called Tuesday that plays this device's chart `title`.
+    fn tuesday_of(sets: &dyn Sets, title: &str) {
+        let new = NewSet {
+            name: "Tuesday".to_owned(),
+            ..NewSet::default()
+        };
+        let (set, actions) = make(&sets.shelf().setlists, &new).unwrap();
+        sets.change(actions).unwrap();
+        sets.add_chart(&set, &chart(title)).unwrap();
+    }
+
+    fn chart(title: &str) -> Entry {
+        Entry {
+            title: title.to_owned(),
+            from: format!("{title}.kf"),
+            text: format!("{title}\n#C 90bpm 4/4\n\nVS 4\nC G Am F\n"),
+            song: None,
+            snippet: false,
+            unread: false,
+        }
+    }
+
+    /// The song `n` of the set called `name`, as pressing it opens it.
+    fn pressed(sets: &dyn Sets, name: &str, n: usize) -> Entry {
+        let shelf = sets.shelf();
+        let set = shelf.setlists.setlists().find(|set| set.name == name).unwrap();
+        let playing = Playing {
+            setlist: set.id.clone(),
+            entry: set.entries[n].id,
+        };
+        sets.project(&open_entry(&shelf, &playing).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_set_made_signed_out_stays_on_the_device_and_moves_once_to_the_account_that_signs_in() {
+        let (drive, device) = (drive(), Memory::default());
+        let account = || {
+            reads(
+                OnDevice::new(drive.clone(), device.clone()),
+                org(),
+                device.clone(),
+                Some("somebody"),
+                Here::new(device.clone()),
+            )
+        };
+        // The account has a Tuesday of its own, of two songs.
+        let there = read(&drive);
+        made(&there);
+        assert_eq!(save(&there), None);
+
+        let nobody = FakeDrive::new();
+        let here = || sets(&reads_here(nobody.clone(), device.clone()));
+        let page = here();
+        assert!(named(&*page).is_empty());
+        // A chart of this device's, called as a song of the account's is.
+        let mine = keyflow_pages::chart::OpenChart::new("Harbor", chart("Harbor").text);
+        let mine = keyflow_pages::chart::OpenChart {
+            from: "Harbor.kf".to_owned(),
+            ..mine
+        };
+        assert!(pollster::block_on(Here::new(device.clone()).put(&mine)));
+        tuesday_of(&*page, "Harbor");
+        drop(page);
+        let again = here();
+        assert_eq!(named(&*again), [("Tuesday".to_owned(), 1)], "a page opened again has it");
+        assert_eq!(pressed(&*again, "Tuesday", 0).from, "Harbor.kf", "the chart itself, not a copy");
+        drop(again);
+
+        // Signed in: beside the account's own, which is as it was.
+        assert!(pollster::block_on((account().left)()), "read at once, looked at or not");
+        let both = [("Tuesday".to_owned(), 2), ("Tuesday 2".to_owned(), 1)];
+        let in_account = sets(&account());
+        assert_eq!(named(&*in_account), both);
+        drop(in_account);
+        // Closed before it was written, and opened again: once, not twice.
+        let opened = pollster::block_on(async {
+            let opened = open(OnDevice::new(drive.clone(), device.clone()), org()).await.unwrap();
+            let key = setlist_drive::on_device::key(&org(), Some("somebody"));
+            setlist_drive::on_device::keep(&opened, device.clone(), &key).await;
+            setlist_drive::on_device::take_up(&opened, device.clone(), &|_| unreachable!("taken already")).await;
+            opened
+        });
+        assert_eq!(named(&opened), both);
+        assert_eq!(save(&opened), None);
+        drop(opened);
+        let there = read(&drive);
+        assert_eq!(named(&there), both, "on the account's Drive");
+        assert_eq!(
+            pressed(&there, "Tuesday", 0).from,
+            "Studio/Songs/Harbor/Harbor.session",
+            "theirs is theirs"
+        );
+        let project = pressed(&there, "Tuesday 2", 0).from;
+        assert_eq!(project, "Studio/Songs/Harbor 2/Harbor 2.session", "mine a project from a copy");
+        let text = pollster::block_on(drive.read(&org(), &DocPath::new(&project).unwrap())).unwrap();
+        let song = session_text::from_text(&String::from_utf8(text).unwrap()).unwrap();
+        assert_ne!(song, project::ProjectState::default(), "with the chart in it");
+        assert_eq!(named(&*sets(&account())), both);
+        assert!(named(&*here()).is_empty(), "and no more here");
+    }
+
+    #[test]
+    fn a_show_made_signed_out_never_takes_the_place_of_the_accounts() {
+        use setlist::{Event, EventId};
+        let (drive, device) = (drive(), Memory::default());
+        let show = |notes: &str| {
+            let mut event = Event::named("sunday", "Sunday");
+            event.notes = notes.to_owned();
+            SetlistAction::PutEvent { event }
+        };
+        let there = read(&drive);
+        there.change(show("theirs")).unwrap();
+        assert_eq!(save(&there), None);
+        let page = sets(&reads_here(FakeDrive::new(), device.clone()));
+        page.change(vec![show("made here")]).unwrap();
+        drop(page);
+        let account = sets(&reads(
+            OnDevice::new(drive.clone(), device.clone()),
+            org(),
+            device.clone(),
+            None,
+            Here::new(device),
+        ));
+        let shelf = account.shelf();
+        let notes: Vec<&str> = shelf.setlists.events().map(|event| event.notes.as_str()).collect();
+        assert_eq!(notes, ["theirs", "made here"], "beside it");
+    }
+
     #[test]
     fn two_pages_on_one_device_each_keep_their_own_changes() {
         let (drive, device) = (drive(), Memory::default());
@@ -735,5 +959,115 @@ mod tests {
         made(&here);
         assert_eq!(save(&here), None);
         assert_eq!(device.things.borrow().get("setlists/unread"), Some(&bytes));
+    }
+
+    thread_local! {
+        /// The device of the window under test: a page opened again has the same.
+        static DEVICE: Memory = Memory::default();
+        static ASKED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The window with nobody signed in, as the page opens it.
+    #[component]
+    fn Nobody() -> Element {
+        let mut state = use_signal(|| None::<Keyflow>);
+        let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == SpaceId::Setlists));
+        let sign_in = Offer {
+            label: "Sign in".to_owned(),
+            press: Rc::new(|| ASKED.set(ASKED.get() + 1)),
+        };
+        let reads = use_hook(|| reads_here(FakeDrive::new(), DEVICE.with(Memory::clone)));
+        let said = use_callback(|why: String| panic!("{why}"));
+        let sets = use_setlists(Some(reads), Some(sign_in), looked.into(), use_hook(today), said);
+        let supply = use_hook(|| Supply {
+            sets: Some(sets),
+            home_first: true,
+            ..Supply::default()
+        });
+        rsx! {
+            KeyflowWindow { title: "Keyflow", library: vec![chart("Loose")], open: None, supply, ready: move |keyflow| state.set(Some(keyflow)) }
+        }
+    }
+
+    struct Hand {
+        window: Headless,
+        now: f64,
+    }
+
+    impl Hand {
+        fn page(size: (u32, u32)) -> Hand {
+            let mut hand = Hand {
+                window: Headless::new(VirtualDom::new(Nobody), size, 0.0),
+                now: 0.0,
+            };
+            hand.settle();
+            // Drawn once: the window knows its size then.
+            let _ = hand.window.pixels();
+            hand.settle();
+            hand.picture(&format!("kept-here-home-{}", size.0));
+            hand
+        }
+
+        fn settle(&mut self) {
+            for _ in 0..12 {
+                self.now += 50.0;
+                self.window.settle(self.now);
+            }
+        }
+
+        fn has(&self, selector: &str) -> bool {
+            self.window.find(selector).is_some()
+        }
+
+        fn press(&mut self, selector: &str) {
+            // Charts are read off the window's thread: it comes when it comes.
+            let began = std::time::Instant::now();
+            while !self.has(selector) && began.elapsed().as_secs() < 10 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                self.settle();
+            }
+            let spot = self.window.middle(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+            self.window.down(spot, self.now);
+            self.window.up(spot, self.now + 40.0);
+            self.settle();
+        }
+
+        fn picture(&mut self, name: &str) {
+            if let Some(folder) = std::env::var_os("SETLIST_PICTURES") {
+                let to = Path::new(&folder).join(format!("{name}.png"));
+                headless_window::write_png(&to, &self.window.pixels()).expect("written");
+            }
+        }
+    }
+
+    #[test]
+    fn signed_out_a_set_of_this_devices_charts_is_made_opened_and_there_again() {
+        for (size, tab) in [((1280, 800), "[data-tab=Setlists]"), ((402, 860), "[data-phone-setlists]")] {
+            DEVICE.with(|device| device.things.borrow_mut().clear());
+            let mut hand = Hand::page(size);
+            hand.press(tab);
+            hand.press("[data-home-press=sign-in]");
+            assert_eq!(ASKED.take(), 1, "the way to an account is there too");
+            hand.press("[data-home-press=new-set]");
+            hand.press("[data-set-field=Title]");
+            for letter in "Friday".chars() {
+                hand.window.key(&letter.to_string(), hand.now);
+            }
+            hand.settle();
+            hand.press("[data-set-press=make]");
+            hand.press("[data-set-press=add-songs]");
+            hand.press("[data-set-add-chart=Loose]");
+            hand.picture(&format!("kept-here-{}", size.0));
+            drop(hand);
+
+            // The page closed, and opened again.
+            let mut hand = Hand::page(size);
+            hand.press(tab);
+            hand.picture(&format!("kept-here-again-{}", size.0));
+            hand.press("[data-home-setlist=Friday]");
+            hand.press("[data-home-song=Loose]");
+            assert!(!hand.has("[data-setlists-said]"), "its chart is open");
+            assert!(hand.has("[data-set-name]"), "from its set");
+        }
     }
 }
