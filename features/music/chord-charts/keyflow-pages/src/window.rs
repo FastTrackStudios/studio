@@ -402,6 +402,9 @@ fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
     if crate::menu::key_down(keyflow, &name) {
         return true;
     }
+    if keyflow.length_key(&event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt }) {
+        return true;
+    }
     // In a browser the keys it keeps have second ones (`Action::web_key`).
     let ran = (cfg!(target_arch = "wasm32") && keyflow.web_key_down(&event.code().to_string(), ctrl, alt, shift))
         || keyflow.key_down(&name, ctrl, alt, shift);
@@ -937,9 +940,11 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 40] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 42] = [
     ("N", "Note input: a letter is a note"),
-    ("M", "Note input by duration: a digit writes"),
+    ("M", "Pitch first: a digit writes the note"),
+    ("Shift+M", "Duration mode: 1 – 7 are the key's notes"),
+    ("Shift+1 – 7", "There, the length: 64th to whole"),
     ("A – G", "The note (H is B)"),
     ("Shift+A – G", "Added to the chord"),
     ("Ctrl+Shift+A – G", "Insert the note: the later ones move"),

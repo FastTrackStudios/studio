@@ -103,7 +103,8 @@ impl Touch {
             return None;
         }
         if !phone && !page.touched {
-            return None;
+            // Duration mode's keys are pressed with a mouse too.
+            return (entering && page.input.by_degree.is_some()).then_some(Pane::Duration);
         }
         match self.pane {
             _ if entering && page.input.by_degree.is_some() => Some(Pane::Duration),
