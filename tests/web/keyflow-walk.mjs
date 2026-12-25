@@ -103,8 +103,12 @@ const SPOT = (kind, at) => `(() => {
   const [one, x, y] = seen[${at} % seen.length];
   return { x, y, what: one.getAttribute("data-anchor") || one.getAttribute("aria-label") || one.title || one.textContent.slice(0, 40) };
 })()`;
-// The chart as drawn: everything on it and how wide each is.
-const DRAWN = `[...document.querySelectorAll("[data-anchor]")].map((one) => one.getAttribute("data-anchor") + "/" + Math.round(one.getBoundingClientRect().width)).join(" ")`;
+// The chart as drawn: everything on it, and what is written in how long it is
+// for its height, the same at any zoom.
+const DRAWN = `[...document.querySelectorAll("[data-anchor]")].map((one) => {
+  const [name, r] = [one.getAttribute("data-anchor"), one.getBoundingClientRect()];
+  return /^(chord|lyrics|text|dynamic)/.test(name) ? name + "/" + (r.width / r.height).toFixed(1) : name;
+}).join(" ")`;
 let undone = 0;
 const FOCUSED = `(() => { const on = document.activeElement; return !!on && on !== document.body && !!on.closest("[data-keyflow-window]"); })()`;
 

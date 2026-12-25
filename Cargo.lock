@@ -12282,6 +12282,7 @@ dependencies = [
  "architect",
  "audio-item",
  "chart",
+ "chart-document-text",
  "chord-chart-view",
  "dioxus",
  "drive-access",

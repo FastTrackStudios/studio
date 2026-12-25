@@ -1001,7 +1001,7 @@ impl Walker {
     }
 
     /// Each bar of the chart shown, as its text says it; none: it doesn't read.
-    fn bars(&self) -> Vec<(u32, String)> {
+    fn bars(&mut self) -> Vec<(u32, String)> {
         let keyflow = self.keyflow;
         let text = self.window.in_runtime(|| keyflow.chart.peek().text.clone());
         let places = chart_document_text::places(&text).unwrap_or_default();
@@ -1013,12 +1013,12 @@ impl Walker {
     }
 
     /// The one bar with exactly these words.
-    fn says_once(&self, words: &str) -> bool {
+    fn says_once(&mut self, words: &str) -> bool {
         self.bars().iter().filter(|(_, each)| each == words).count() == 1
     }
 
     /// What the bar selected says, and whether no other says the same.
-    fn selected_bar(&self) -> Option<(String, bool)> {
+    fn selected_bar(&mut self) -> Option<(String, bool)> {
         use notation_view::gesture::Selected;
         let keyflow = self.keyflow;
         let (Selected::Bar(bar) | Selected::Beat { bar, .. }) = self.window.in_runtime(|| keyflow.page.peek().selected) else {
