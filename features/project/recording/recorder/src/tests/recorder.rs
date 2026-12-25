@@ -508,7 +508,11 @@ fn a_take_at_another_speed_is_one_take_where_it_was_played() {
 fn a_pre_roll_from_where_it_plays_leaves_no_sliver() {
     let mut bench = Bench::new();
     let settings = RecordingSettings {
-        pre_roll: recording::PreRoll { on: true, measures: 0.25 },
+        pre_roll: recording::PreRoll {
+            on: true,
+            measures: 0.25,
+            count_in: false,
+        },
         ..RecordingSettings::default()
     };
     let start = bench.start(&settings, vec![vocal(0)], 2.0).unwrap();
