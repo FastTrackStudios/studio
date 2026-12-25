@@ -66,14 +66,17 @@ impl Players {
         }
         let here = self.current.borrow().position();
         let old = self.current.borrow().clone();
-        if here.playing {
+        // Another device's show plays on: only this one's way to hear it changes.
+        if here.playing && !old.is_remote() {
             let _ = old.act(&ShowAction::Pause);
         }
         if let Some(engine) = self.engine.borrow_mut().take() {
             engine.close();
         }
         let (next, engine) = (self.make)(mode);
-        carry(&here, next.as_ref());
+        if !next.is_remote() {
+            carry(&here, next.as_ref());
+        }
         *self.current.borrow_mut() = next;
         *self.engine.borrow_mut() = engine;
     }
@@ -137,6 +140,61 @@ mod tests {
 
     use super::*;
     use crate::show::ClockPlayer;
+
+    /// Another device's show, and what it was told.
+    #[derive(Default)]
+    struct Elsewhere {
+        clock: ClockPlayer,
+        told: Rc<RefCell<Vec<ShowAction>>>,
+    }
+
+    impl ShowPlayer for Elsewhere {
+        fn act(&self, action: &ShowAction) -> Result<(), ShowError> {
+            self.told.borrow_mut().push(action.clone());
+            self.clock.act(action)
+        }
+
+        fn position(&self) -> ShowPosition {
+            self.clock.position()
+        }
+
+        fn is_remote(&self) -> bool {
+            true
+        }
+    }
+
+    /// A phone that controls a show, set to hear it too and back, stopped
+    /// the band.
+    #[test]
+    fn a_device_changing_modes_leaves_the_show_it_controls_playing() {
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let telling = told.clone();
+        let mode = |mode| DeviceMode {
+            mode,
+            ..DeviceMode::default()
+        };
+        let players = Players::new(mode(Mode::Control), move |mode| {
+            let player: Rc<dyn ShowPlayer> = if mode.mode == Mode::Control {
+                Rc::new(Elsewhere {
+                    told: telling.clone(),
+                    ..Elsewhere::default()
+                })
+            } else {
+                Rc::new(ClockPlayer::default())
+            };
+            (player, None)
+        });
+        let song = SongOf {
+            setlist: "s".into(),
+            song: 1,
+        };
+        players.act(&ShowAction::PlayFrom { song, seconds: 30.0 }).unwrap();
+        told.borrow_mut().clear();
+        players.set_mode(mode(Mode::Follow));
+        assert!(players.position().playing, "heard here from where it is");
+        players.set_mode(mode(Mode::Control));
+        assert!(told.borrow().is_empty(), "{:?}", told.borrow());
+    }
 
     #[test]
     fn switching_modes_carries_the_set_over_and_settings_keep_the_player() {

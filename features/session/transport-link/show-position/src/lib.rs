@@ -196,6 +196,11 @@ pub trait ShowPlayer {
     /// The setlist was changed and the song open is its number `to` now:
     /// what plays goes on. Nothing for one that is told its position.
     fn renumbered(&self, _to: usize) {}
+    /// Whether what it's told goes to another device's show, which plays on
+    /// whatever this one does.
+    fn is_remote(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
