@@ -1111,6 +1111,15 @@ const IDLE_READ_EVERY: std::time::Duration = std::time::Duration::from_millis(25
 /// song's neighbours stay, the farthest go (read again when shown).
 const KEEP_READ: usize = 8;
 
+/// The place among `order`'s songs of the one read as `entry`; `read_at`
+/// when it wasn't said which that was.
+fn place_now(order: Option<&RunningOrder>, read_at: usize, entry: Option<setlist::EntryId>) -> Option<usize> {
+    match entry {
+        Some(entry) => order?.songs().iter().position(|row| row.entry == entry),
+        None => Some(read_at),
+    }
+}
+
 /// A song read (`launcher_home::loader`) taken in: its row given the key,
 /// tempo and length its `.song` didn't say, kept (the farthest from the
 /// song shown let go past [`KEEP_READ`], never it), and shown when Chart,
@@ -1126,7 +1135,12 @@ fn take_song(
     if order.peek().as_ref().is_none_or(|order| order.id != arrived.setlist) {
         return;
     }
-    let Arrived { song: n, read, .. } = arrived;
+    let Arrived { song: read_at, read, .. } = arrived;
+    // Where that song is now: the set may have been put in another order
+    // while it was read. Taken out: nothing to show.
+    let Some(n) = place_now(order.peek().as_ref(), read_at, read.entry) else {
+        return;
+    };
     let wanting = order.peek().as_ref().and_then(|order| {
         let row = order.rows.iter().position(|row| Some(row.entry) == read.entry)?;
         launcher_home::wants_chart(&order.rows[row]).then(|| (order.clone(), row))
