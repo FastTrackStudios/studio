@@ -101,15 +101,41 @@ impl Touch {
     }
 }
 
-/// Where the words are gone on with: the first bar without any; when all
-/// have, the first.
+/// The bar the words are gone on with: the first of the tune just entered at
+/// bar `entered`, back to where its words end; else the first of the tune
+/// without any; else the first bar without any, or the first. `tune` says of
+/// each bar, in order, whether it has notes of the melody.
 #[must_use]
-pub fn words_begin(page: &chart::ChartPage) -> Option<(u32, u32)> {
-    let bars = || page.sections.iter().flat_map(|section| &section.bars);
-    bars()
-        .find(|bar| bar.lyric.is_none() && bar.verses.is_empty() && bar.sung.is_empty())
-        .or_else(|| bars().next())
-        .map(|bar| (bar.number, 1))
+pub fn words_begin(page: &chart::ChartPage, tune: &[bool], entered: Option<u32>) -> Option<u32> {
+    let bars: Vec<_> = page.sections.iter().flat_map(|section| &section.bars).collect();
+    let bare = |n: usize| {
+        bars.get(n)
+            .is_some_and(|bar| bar.lyric.is_none() && bar.verses.is_empty() && bar.sung.is_empty())
+    };
+    let waits = |n: usize| bare(n) && tune.get(n).copied().unwrap_or_default();
+    // The cursor stands in the bar entered, or at the start of the next.
+    let at = entered.and_then(|number| bars.iter().position(|bar| bar.number == number));
+    let last = at.and_then(|n| [Some(n), n.checked_sub(1)].into_iter().flatten().find(|n| waits(*n)));
+    let first = last.map(|last| (0..=last).rev().take_while(|n| waits(*n)).last().unwrap_or(last));
+    first
+        .or_else(|| (0..bars.len()).find(|n| waits(*n)))
+        .or_else(|| (0..bars.len()).find(|n| bare(*n)))
+        .or(Some(0))
+        .and_then(|n| bars.get(n))
+        .map(|bar| bar.number)
+}
+
+/// Whether each bar of `text`, in order, has notes of the melody.
+fn tune(text: &str) -> Vec<bool> {
+    keyflow_lang::text::chart::read_document(text).map_or_else(
+        |_| Vec::new(),
+        |chart| {
+            keyflow_lang::edit::input::bars(&chart)
+                .iter()
+                .map(|bar| bar.melodies.iter().any(|melody| !melody.cue && !melody.notes.is_empty()))
+                .collect()
+        },
+    )
 }
 
 /// `symbol`'s quality with `pressed` put on, or taken off when it is on: a
@@ -328,14 +354,19 @@ impl Keyflow {
     /// Words typed: on what's selected, or going on where the chart has none
     /// yet when nothing is or notes were being put in.
     pub fn touch_words(self) {
-        let entering = self.page.peek().input.mode.is_input();
-        if entering {
+        let entered = {
+            let page = self.page.peek();
+            page.input.mode.is_input().then(|| page.input.cursor.bar as u32 + 1)
+        };
+        if entered.is_some() {
             self.choose_pane(Pane::Select);
         }
-        if (entering || self.chord_at().is_none())
-            && let Some((bar, beat)) = words_begin(&self.last_page.peek())
-        {
-            self.select(Selected::Beat { bar, beat });
+        if entered.is_some() || self.chord_at().is_none() {
+            let tune = tune(&self.chart.peek().text);
+            // The bar, not its first beat: its first word goes on its first note.
+            if let Some(bar) = words_begin(&self.last_page.peek(), &tune, entered) {
+                self.select(Selected::Bar(bar));
+            }
         }
         self.run(Action::Words);
     }
@@ -588,5 +619,28 @@ mod tests {
             None,
             "by mouse the toolbar does"
         );
+    }
+
+    #[test]
+    fn words_go_on_at_the_tune_just_entered() {
+        // An intro of chords, four bars of tune with words on the first, an empty bar.
+        let bar = |number, sung: bool| PageBar {
+            number,
+            lyric: sung.then(|| "Hold".to_owned()),
+            ..PageBar::default()
+        };
+        let page = ChartPage {
+            sections: vec![PageSection {
+                name: "Verse".into(),
+                bars: (1..=6).map(|n| bar(n, n == 2)).collect(),
+            }],
+            ..ChartPage::default()
+        };
+        let tune = [false, true, true, true, true, false];
+        assert_eq!(words_begin(&page, &tune, Some(5)), Some(3), "from where its words end");
+        assert_eq!(words_begin(&page, &tune, Some(6)), Some(3), "the cursor in the bar after it");
+        assert_eq!(words_begin(&page, &tune, None), Some(3), "not the intro");
+        assert_eq!(words_begin(&page, &[false; 6], None), Some(1), "no tune: a bar without words");
+        assert_eq!(words_begin(&ChartPage::default(), &[], None), None);
     }
 }

@@ -31,7 +31,7 @@ mod splash;
 mod window;
 
 pub use app::{MODE_BAR, ShownPlaying, SignalApp, SignalAppProps, starts_at};
-pub use host::{AutoNow, Began, HostRef, RigCard, RigNow, SignalHost, SongSection, Tick, Transport};
+pub use host::{AutoNow, Began, HostRef, RigCard, RigNow, SetsKept, SignalHost, SongSection, Tick, Transport};
 pub use mode::{Link, Mode};
 
 #[cfg(test)]

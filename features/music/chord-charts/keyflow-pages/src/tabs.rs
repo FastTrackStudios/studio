@@ -12,6 +12,7 @@ use crate::actions::SpaceId;
 use crate::chart::OpenChart;
 use crate::live::Live;
 use crate::state::{Entry, Keyflow};
+use crate::supply::Opening;
 
 /// What the chart on screen is remembered as, for this window.
 const ON_SCREEN: &str = "on-screen";
@@ -193,6 +194,10 @@ impl Keyflow {
     /// A song listed but not read is read first, with Home saying so, and
     /// opened when it has come.
     pub fn open(self, entry: &Entry) {
+        if matches!(*self.opening.peek(), Opening::Reading { .. }) {
+            let mut wanted = self.wanted;
+            wanted.set(Some(entry.clone()));
+        }
         if let Some(open) = self.tab_at(&entry.from) {
             return self.show_tab(open);
         }

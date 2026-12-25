@@ -93,6 +93,8 @@ pub struct Keyflow {
     pub transposing: Signal<bool>,
     /// Whether Home's Paste is open ([`crate::paste`]).
     pub pasting: Signal<bool>,
+    /// What is typed in that sheet, kept when it closes unasked.
+    pub(crate) paste_draft: Signal<String>,
     /// Where the chart's right-click menu is open, the window's px
     /// ([`crate::menu`]); none: it isn't.
     pub(crate) menu: Signal<Option<(f64, f64)>>,
@@ -192,6 +194,8 @@ pub struct Keyflow {
     pub supply: Signal<Option<Supply>>,
     /// A listed song being read to open, or one that couldn't be.
     pub opening: Signal<Opening>,
+    /// Asked for while another was being read: the last one, opened in its place.
+    pub(crate) wanted: Signal<Option<Entry>>,
     /// Whether the open chart's changes are kept (the app tells it as it writes).
     pub saving: Signal<Saving>,
     /// What the last Import did: Home says it ([`crate::import`]).
@@ -334,6 +338,7 @@ impl Keyflow {
             untouched: Signal::new(None),
             transposing: Signal::new(false),
             pasting: Signal::new(false),
+            paste_draft: Signal::new(String::new()),
             menu: Signal::new(None),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
@@ -376,6 +381,7 @@ impl Keyflow {
             saved,
             supply: Signal::new(supply),
             opening: Signal::new(Opening::Idle),
+            wanted: Signal::new(None),
             saving: Signal::new(Saving::Idle),
             imports: Signal::new(crate::import::Imports::default()),
             seen: Signal::new(live.as_ref().map_or(0, crate::live::Live::changed)),
@@ -1042,7 +1048,12 @@ impl Keyflow {
         let (from, to, at) = match self.page.peek().selected {
             _ if let Some([(from, beat), (to, _)]) = over => (from, to, u32::from(beat)),
             Selected::Beat { bar, beat } => (bar, bar, beat),
-            Selected::Bar(bar) => (bar, bar, 1),
+            // A mark selected is on its bar: the beat is the mark's.
+            Selected::Bar(bar) => (
+                bar,
+                bar,
+                self.page.peek().marked.as_ref().map_or(1, notation_view::marked::Marked::beat),
+            ),
             Selected::Bars { from, to } => (from.min(to), from.max(to), 1),
             Selected::Section(_) | Selected::Nothing => return Err("Select a bar to mark".to_owned()),
         };
@@ -1057,6 +1068,8 @@ impl Keyflow {
                 *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX);
                 if let Some([(_, first), (_, last)]) = over {
                     (*beat, *until) = (first, last);
+                } else {
+                    *beat = u8::try_from(at).unwrap_or(u8::MAX);
                 }
             }
             BarMark::Dynamic { beat, .. } | BarMark::ATempo { beat } => *beat = u8::try_from(at).unwrap_or(u8::MAX),
@@ -1671,11 +1684,14 @@ impl Keyflow {
                 && !*self.text_focused.peek()
                 && self.page.peek().selected.bar().is_some()
         };
-        if let Some(action) = Action::for_window_key(name, ctrl, alt, shift).filter(|action| !duplet(action) && !dynamic(action)) {
+        let on_chart = self.space() == SpaceId::Chart;
+        if let Some(action) = Action::for_window_key(name, ctrl, alt, shift)
+            .filter(|action| !duplet(action) && !dynamic(action) && (on_chart || action.off_the_chart()))
+        {
             self.run(action);
             return true;
         }
-        if self.space() != SpaceId::Chart {
+        if !on_chart {
             return false;
         }
         let held = notation_view::keys::Held { shift, ctrl, alt };
@@ -1801,6 +1817,7 @@ impl Keyflow {
     pub(crate) fn read_to_open(self, entry: Entry) {
         let mut opening = self.opening;
         let title = entry.title.clone();
+        let mut wanted = self.wanted;
         if matches!(*opening.peek(), Opening::Reading { .. }) {
             return;
         }
@@ -1819,13 +1836,22 @@ impl Keyflow {
         let reading = (reader.0)(&entry);
         // In the window's own scope: leaving Home doesn't stop it.
         dioxus::core::spawn_forever(async move {
-            match reading.await {
+            let read = reading.await;
+            if let Some(next) = wanted.take().filter(|next| next.from != entry.from) {
+                opening.set(Opening::Idle);
+                self.open(&next);
+                return;
+            }
+            match read {
                 // Not kept in the library: it stays listed, and opening it again reads what is kept now.
                 Ok(read) => {
                     opening.set(Opening::Idle);
                     self.open(&read);
                 }
-                Err(why) => opening.set(Opening::Failed { title, why }),
+                Err(why) => {
+                    self.not_coming();
+                    opening.set(Opening::Failed { title, why });
+                }
             }
         });
     }

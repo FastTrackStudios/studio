@@ -14,8 +14,12 @@ use futures_util::StreamExt as _;
 
 use crate::tree;
 
-/// How long a write waits for the tree to arrive from the node, ms.
+/// How long a write waits for the tree to arrive from the node, and then
+/// for the node to say it has the write, ms.
 const SYNC_WAIT_MS: u32 = 15_000;
+
+/// How long it's given where whether the node has it can't be told, ms.
+const UNSAID_WAIT_MS: u32 = 2_000;
 
 struct Subscriber {
     org: OrgId,
@@ -238,18 +242,58 @@ impl Live {
     }
 
     /// The file at `path` set to `size` bytes hashing to `hash` (its blob
-    /// already put), if it's still at `base`.
+    /// already put), if it's still at `base`: written once the node has it,
+    /// and has it as the file's version (another page's write may have come
+    /// first). One the node wasn't there to take is asked for again as it is:
+    /// the tree here has it already, and sends it on the next connection.
     pub async fn put(&self, org: &OrgId, path: &DocPath, size: u64, hash: &str, base: Option<&str>) -> Result<(), DriveError> {
         let (doc_id, doc) = self.synced(org).await?;
-        let now = js_sys::Date::now() as i64;
-        tree::put_file(&doc, path.as_str(), size, hash, base, now).map_err(|conflict| DriveError::Conflict {
-            path: path.0.clone(),
-            now: conflict.now,
-        })?;
-        self.drive.commit(&doc_id);
+        // Nothing is put in the tree while nobody is there to say what else changed.
+        if self.drive.status() != drive_client::Status::Online {
+            return Err(DriveError::Unreachable {
+                why: "no connection to Drive's /sync".to_owned(),
+            });
+        }
+        let at = || {
+            tree::resolve(&doc, path.as_str())
+                .filter(|found| !found.dir)
+                .map(|found| found.hash)
+        };
+        let conflict = |now| DriveError::Conflict { path: path.0.clone(), now };
+        if at().as_deref() != Some(hash) {
+            let now = js_sys::Date::now() as i64;
+            tree::put_file(&doc, path.as_str(), size, hash, base, now).map_err(|found| conflict(found.now))?;
+            self.drive.commit(&doc_id);
+        }
+        self.saved(&doc_id).await?;
         // This page's own subscribers hear it as any device's change.
         self.tell(&doc_id);
-        Ok(())
+        match at() {
+            Some(now) if now == hash => Ok(()),
+            now => Err(conflict(now)),
+        }
+    }
+
+    /// Every change made here to `doc_id` is on the node.
+    async fn saved(&self, doc_id: &str) -> Result<(), DriveError> {
+        let mut waited = 0;
+        loop {
+            match self.drive.state(doc_id) {
+                drive_client::DocState::Saved => return Ok(()),
+                drive_client::DocState::Refused(why) => return Err(DriveError::Unexpected { why }),
+                // This browser has no room for Drive's copy, and says that in
+                // place of whether the node has the change: given a moment.
+                drive_client::DocState::NotKept(_) if waited >= UNSAID_WAIT_MS => return Ok(()),
+                drive_client::DocState::Pending | drive_client::DocState::NotKept(_) => {}
+            }
+            if waited >= SYNC_WAIT_MS {
+                return Err(DriveError::Unreachable {
+                    why: "Drive hasn't said it has the change".to_owned(),
+                });
+            }
+            drive_client::sleep(50).await;
+            waited += 50;
+        }
     }
 
     /// A file's hash in the tree as this page holds it (none: not there).
