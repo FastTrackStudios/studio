@@ -3465,6 +3465,11 @@ mod live {
         assert_eq!(carried(had.len(), had, now), now.len());
         assert_eq!(carried(3, had, ""), 0);
         assert_eq!(carried(2, "♭♭\n", "♯\n"), 0, "never inside a letter");
+        // Writing at the end of the text, its line's ending put there by the song.
+        assert_eq!(carried(6, "BR 2\nD", "BR 2\nD\n"), 6, "still after the D");
+        assert_eq!(carried(8, "Bridge 2", "BR 2\n"), 4, "after the heading, as the song writes it");
+        assert_eq!(carried(1, "D", "D\nEm\n"), 1, "someone else's line comes after");
+        assert_eq!(carried(2, "D\n", "D\nEm\n"), 5, "on a new line: after theirs");
     }
 
     #[test]

@@ -582,6 +582,8 @@ pub(crate) fn lines_moved(from: &str, to: &str) -> Vec<Option<usize>> {
 }
 
 /// Where `caret` in `from` is once it says `to`: moved along by what changed before it.
+/// At the end of what's written on a line it stays there, whatever is put after the line
+/// (its ending, which a song's text always has, or lines of someone else's).
 pub(crate) fn carried(caret: usize, from: &str, to: &str) -> usize {
     let mut moved = caret;
     for hunk in hunks(from, to) {
@@ -590,8 +592,12 @@ pub(crate) fn carried(caret: usize, from: &str, to: &str) -> usize {
         }
         let (at, end, put) = splice(&from[hunk.at..hunk.end], hunk.put);
         let (at, end) = (hunk.at + at, hunk.at + end);
+        let ends_a_line = caret == end && caret > 0 && !from[..caret].ends_with('\n');
+        if ends_a_line && at == end && put.starts_with('\n') {
+            continue;
+        }
         if caret >= end {
-            moved = moved + put.len() - (end - at);
+            moved = moved + put.len() - (end - at) - usize::from(ends_a_line && put.ends_with('\n'));
         } else if caret > at {
             moved = moved - (caret - at) + (caret - at).min(put.len());
         }
