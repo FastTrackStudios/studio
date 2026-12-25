@@ -516,17 +516,20 @@ impl WebEngine {
     }
 
     fn change(&mut self, changes: &Changes<Role>) -> Result<(), GraphError> {
+        // One refused leaves the rest to be made: what can play, plays.
+        let mut refused: Option<GraphError> = None;
         for connection in &changes.disconnect {
-            self.graph.disconnect(
-                self.nodes[&connection.from],
-                connection.output,
-                self.nodes[&connection.to],
-                connection.input,
-            )?;
+            if let (Some(&from), Some(&to)) = (self.nodes.get(&connection.from), self.nodes.get(&connection.to))
+                && let Err(why) = self.graph.disconnect(from, connection.output, to, connection.input)
+            {
+                refused.get_or_insert(why);
+            }
         }
         for role in &changes.remove {
-            if let Some(node) = self.nodes.remove(role) {
-                self.graph.remove(node)?;
+            if let Some(node) = self.nodes.remove(role)
+                && let Err(why) = self.graph.remove(node)
+            {
+                refused.get_or_insert(why);
             }
             match *role {
                 Role::Effect(id) => {
@@ -549,18 +552,19 @@ impl WebEngine {
             }
         }
         for role in &changes.add {
-            let node = self.make(*role)?;
-            self.nodes.insert(*role, node);
+            match self.make(*role) {
+                Ok(node) => drop(self.nodes.insert(*role, node)),
+                Err(why) => drop(refused.get_or_insert(why)),
+            }
         }
         for connection in &changes.connect {
-            self.graph.connect(
-                self.nodes[&connection.from],
-                connection.output,
-                self.nodes[&connection.to],
-                connection.input,
-            )?;
+            if let (Some(&from), Some(&to)) = (self.nodes.get(&connection.from), self.nodes.get(&connection.to))
+                && let Err(why) = self.graph.connect(from, connection.output, to, connection.input)
+            {
+                refused.get_or_insert(why);
+            }
         }
-        Ok(())
+        refused.map_or(Ok(()), Err)
     }
 
     /// The processor for `role`, added to the graph: the desktop's
@@ -729,7 +733,8 @@ fn made_here(described: &Description<Role>, project: &ProjectState) -> Descripti
     filter_roles(described, made)
 }
 
-/// Its nodes that are `made`, and the connections between them. A keyboard's
+/// Its nodes that are `made`, and the connections between them, but a wide
+/// chain's lanes: the page's effects run over its first pair. A keyboard's
 /// come first: of events at one time the first connected's are first, and a
 /// note let go as the song starts mustn't end the song's own.
 fn filter_roles(described: &Description<Role>, made: impl Fn(&Role) -> bool) -> Description<Role> {
@@ -737,7 +742,12 @@ fn filter_roles(described: &Description<Role>, made: impl Fn(&Role) -> bool) -> 
     for role in described.nodes().iter().filter(|role| made(role)) {
         kept.node_ordered(*role);
     }
-    let mut connections: Vec<_> = described.connections().iter().filter(|c| made(&c.from) && made(&c.to)).collect();
+    let lane = |port: &str| project_graph::LANES.contains(&port);
+    let mut connections: Vec<_> = described
+        .connections()
+        .iter()
+        .filter(|c| made(&c.from) && made(&c.to) && !lane(c.output) && !lane(c.input))
+        .collect();
     connections.sort_by_key(|connection| !matches!(connection.from, Role::MidiInput(_)));
     for connection in connections {
         kept.connect_ordered(connection.from, connection.output, connection.to, connection.input);

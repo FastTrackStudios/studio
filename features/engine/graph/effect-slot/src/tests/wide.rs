@@ -232,6 +232,7 @@ fn its_sidechain_hears_the_channels_its_key_names() {
     near(heard(vec![(2, 0), (3, 0)], Some((2, 2))), [3.1, 4.2, 0.3, 0.4]);
     near(heard(Vec::new(), Some((3, 1))), [4.1, 4.2, 0.3, 0.4]);
     near(heard(vec![(2, 8), (3, 4)], Some((2, 2))), [4.1, 3.2, 0.3, 0.4]);
+    near(heard(vec![(2, 4), (3, 0)], Some((2, 1))), [3.1, 0.2, 0.3, 0.4]);
 }
 
 /// Bypassed, every channel of the chain passes through, whichever its pins
