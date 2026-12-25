@@ -505,11 +505,7 @@ fn a_press_beside_a_marker_pulls_its_note_on_every_mic() {
     };
     let project = song([mic(A, VOX, 10.0), mic(B, GTR, 9.5)]);
     let pull = |project: &ProjectState, from: f64, to: f64| {
-        let held = Grab::Pull {
-            item: A,
-            from,
-            note: from,
-        };
+        let held = Grab::Pull { item: A, from, note: from };
         let grab = on_seam(project, held, EDGE_PX / PPS);
         let landings = land::land(project, &Timeline::default(), grab, at(to, VOX), Held::NONE, &Bindings::default());
         let actions: Vec<ProjectAction> = landings.into_iter().flat_map(|landing| landing.actions).collect();
