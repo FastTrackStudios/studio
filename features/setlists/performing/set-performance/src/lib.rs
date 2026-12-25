@@ -522,11 +522,14 @@ impl<E: Engine> Performer<E> {
         Self::rolls_on(&inner, performance, performance.current).then(|| self.span_of(&inner, performance.current).end)
     }
 
-    /// The folder of the song after the current one, when it's here.
+    /// The folder of the song after the current one, when it's here: in the
+    /// setlist as it is now, as next finds it (a song added since it was
+    /// opened too).
     pub fn next_folder(&self) -> Option<std::path::PathBuf> {
-        let inner = self.lock();
-        let next = inner.stage.performance.as_ref()?.next()?;
-        match inner.resolved.as_ref()?.find(next)?.1 {
+        let performance = self.lock().stage.performance.clone()?;
+        let resolved = self.store.resolve(performance.setlist.clone()).ok()?;
+        let next = performance.follow(&resolved)?.next()?;
+        match resolved.find(next)?.1 {
             Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
             _ => None,
         }

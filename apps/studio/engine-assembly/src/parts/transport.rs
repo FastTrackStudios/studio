@@ -562,20 +562,22 @@ impl Engine {
         }
         let Some(set) = self.set() else { return };
         let state = self.transport.sent();
-        // Going round a part of the song (vamping its last section), it
-        // never ends; sent out past the loop, it does.
-        if state
-            .active_loop()
-            .is_some_and(|range| self.heading() < state.rate.seconds(range.end).0)
-        {
-            return;
-        }
         let Some(end) = set.performer.rolls_on_at().filter(|_| state.playing) else {
             return;
         };
+        // Going round a part of the song (vamping its last section), it
+        // never ends; sent out past the loop, or with another song's range
+        // that reaches past its end, it does.
+        if state.active_loop().is_some_and(|range| {
+            let round = state.rate.seconds(range.end).0;
+            self.heading() < round && round <= end + 0.001
+        }) {
+            return;
+        }
         let left = (end - self.heading()) / state.play_rate;
         if !(end > 0.0 && left <= ROLL_ON_AHEAD_SECONDS) {
             self.roll_refused.store(false, Ordering::Relaxed);
+            self.roll_waits.store(false, Ordering::Relaxed);
             return;
         }
         if self.roll_refused.load(Ordering::Relaxed) {
@@ -583,12 +585,16 @@ impl Engine {
         }
         // Not made ready, opening it takes away what plays: this song is
         // left to its end first.
-        let ready = set
-            .performer
-            .next_folder()
-            .is_none_or(|folder| self.mix.lock().unwrap_or_else(PoisonError::into_inner).is_ready(&folder));
-        if left > 0.0 && !ready {
-            return;
+        if left > 0.0 {
+            let ready = || {
+                set.performer
+                    .next_folder()
+                    .is_none_or(|folder| self.mix.lock().unwrap_or_else(PoisonError::into_inner).is_ready(&folder))
+            };
+            if self.roll_waits.load(Ordering::Relaxed) || !ready() {
+                self.roll_waits.store(true, Ordering::Relaxed);
+                return;
+            }
         }
         let frame = self.transport.now() + (left.max(0.0) * f64::from(self.config.rate.hz())).round() as u64;
         // A song that won't open is said and gone past, as next goes past it:

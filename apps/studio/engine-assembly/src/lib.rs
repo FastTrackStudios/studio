@@ -467,6 +467,8 @@ pub struct Engine {
     /// Nothing to roll on into at the end the playhead is near: not asked
     /// again until it's away from it ([`Engine::roll_on`]).
     pub(crate) roll_refused: std::sync::atomic::AtomicBool,
+    /// The next song isn't made ready: gone to at this one's end, not before.
+    pub(crate) roll_waits: std::sync::atomic::AtomicBool,
     /// The frame the next song lands on, the set having gone to it by
     /// itself ([`Engine::roll_on`]); `u64::MAX` while it's being opened.
     pub(crate) rolls_in_at: std::sync::atomic::AtomicU64,
@@ -1062,6 +1064,7 @@ fn start_shared(
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Arc::new(Mutex::new(None)),
         roll_refused: Default::default(),
+        roll_waits: Default::default(),
         rolls_in_at: Default::default(),
         levels_wait: Default::default(),
         absent_output: Mutex::new(None),
