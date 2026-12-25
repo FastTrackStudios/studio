@@ -361,7 +361,7 @@ fn a_change_made_elsewhere_meanwhile_is_merged() {
         chord: "Bm".into(),
     };
     theirs.apply(&chord).expect("applied");
-    pollster::block_on(other.write(&path, *theirs.song.expect("a song"), &mut |_| None)).expect("written");
+    pollster::block_on(other.write(&path, *theirs.song.expect("a song"), &mut |_, _| None)).expect("written");
     window.types("Em", "Am");
     window.until("both on Drive", |_| {
         on_drive(HARBOR).is_some_and(|text| text.contains("Am") && text.contains("Bm"))

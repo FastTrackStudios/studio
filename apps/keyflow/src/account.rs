@@ -348,7 +348,8 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         for chart in &resumed {
             unsaved.changed(&chart.from, chart.clone());
         }
-        let keeper = Keeper::new(account.clone(), self.keyflow, unsaved.clone(), unwritten.clone());
+        // No rooms yet: a song others have open is brought together when it's written.
+        let keeper = Keeper::new(account.clone(), self.keyflow, unsaved.clone(), unwritten.clone(), None);
         let marks = self.marks(&account, &who);
         let open = Open {
             drive,
@@ -526,7 +527,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
     /// the charts', and put away.
     #[cfg_attr(not(feature = "phone"), allow(dead_code))]
     pub fn behind(&self) {
-        self.keyflow.open_charts();
+        drop(self.keyflow.open_charts());
         self.put_away();
     }
 
@@ -587,7 +588,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
     /// What of the account isn't on Drive, once everything that can be has been sent.
     async fn unsent(&self, open: &Open<D, S>) -> Vec<Unsent> {
         // What's typed is the charts' first, and sent.
-        self.keyflow.open_charts();
+        drop(self.keyflow.open_charts());
         let songs: Vec<Entry> = {
             let library = self.keyflow.library.peek();
             library.iter().filter(|entry| is_theirs(&entry.from)).cloned().collect()
@@ -762,7 +763,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             Some(_) => Vec::new(),
             None => keyflow_drive::what_changed(&entry.text, &state, &title).lost,
         };
-        let saved = open.account.write(&path, state, &mut |_| None).await;
+        let saved = open.account.write(&path, state, &mut |_, _| None).await;
         let (path, title) = match saved.map_err(|why| why.to_string())? {
             keyflow_drive::Saved::Copied { path, title } => (path, title),
             _ => (path, title),
