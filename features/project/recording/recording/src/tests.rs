@@ -838,3 +838,32 @@ fn the_record_button_starts_and_stops_and_each_refusal_says_why() {
         Err(RecordingError::Backwards { from: 2.0, to: 1.0 })
     );
 }
+
+#[test]
+fn a_pass_has_one_name_on_the_tracks_recorded_together() {
+    let track = |names: &[&str]| {
+        let lanes = names.iter().zip(1..).map(|(name, id)| Lane::new(LaneId(id), *name));
+        Comping::from_parts(lanes, None, [], None)
+    };
+    let on = |lane: u64, end: f64| Item {
+        lane: Some(LaneId(lane)),
+        ..Item::new(ItemId(lane), TrackId(1), "audio", 0.0, end)
+    };
+    let (kick, snare) = (track(&["1", "C1"]), track(&["1", "2", "3"]));
+    let (kicks, snares) = ([on(1, 4.0)], [on(1, 4.0), on(2, 4.0), on(3, 9.0)]);
+    let both = [(&kick, &kicks[..]), (&snare, &snares[..])];
+    let names = |passes: &[(f64, f64)], policy| pass_lane_names(&both, passes, policy);
+    // A loop's passes over what's there: past every take of either.
+    assert_eq!(names(&[(1.0, 3.0), (1.0, 3.0)], LanePolicy::LowestFree), ["4", "5"]);
+    // After the first takes lane 1 is free on both.
+    assert_eq!(names(&[(5.0, 6.0), (5.0, 6.0)], LanePolicy::LowestFree), ["1", "2"]);
+    assert_eq!(names(&[(5.0, 6.0)], LanePolicy::AlwaysNew), ["4"]);
+
+    // Lane 2 is on the snare only: the kick gets one called that.
+    let placed = take_at(5.0, 1.0).place_on(ItemId(9), "audio", KindData::new(), &kick, &kicks, "2", LaneId(7));
+    let lane = Lane::new(LaneId(7), "2");
+    assert_eq!(placed.lane, Some(CompingAction::AddLane { lane, at: None }));
+    let placed = take_at(5.0, 1.0).place_on(ItemId(9), "audio", KindData::new(), &snare, &snares, "2", LaneId(7));
+    assert_eq!(placed.lane, None);
+    assert!(matches!(placed.item, ItemAction::AddItem { item } if item.lane == Some(LaneId(2))));
+}

@@ -10,21 +10,35 @@
 //! KEYFLOW_WALK_SECONDS=60 KEYFLOW_WALK_SEED=1000 \
 //!   cargo test -p keyflow-web-assembly --lib walk::a_random_walk -- --nocapture
 //! ```
+//!
+//! With `KEYFLOW_WALK_WIDE` set the window has all an app gives it, and a
+//! walk is one of four: anywhere with a MIDI keyboard and a printer, from
+//! New chart and back to it empty, two people on one chart, the setlists.
 
-use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Once, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
+use drive_access::{DocPath, DriveAccess as _, OrgId};
+use drive_access_fake::FakeDrive;
 use headless_window::{Headless, Modifiers};
-use keyflow_pages::actions::Action;
+use keyflow_pages::actions::{Action, SpaceId};
+use keyflow_pages::chart::OpenChart;
+use keyflow_pages::handout::{HandOut, Handed, Handing, HandsOut};
+use keyflow_pages::keyboard_in::MidiKeys;
 use keyflow_pages::playback::{Heard, Playback, Player};
 use keyflow_pages::state::{Entry, Keyflow, Opener};
-use keyflow_pages::supply::{MarksKept, Memory, Placer, Remembers, Supply};
+use keyflow_pages::supply::{MarksKept, Memory, Placer, Reader, Remembers, Supply};
 use keyflow_pages::window::KeyflowWindow;
+use launcher_model::editing::{NewSet, add_song, make};
+use project_document::ProjectDocument;
+
+use crate::sets::Sets;
 
 /// A step that takes longer has hung, as far as a person can tell.
 const SLOW: Duration = Duration::from_secs(2);
@@ -151,6 +165,20 @@ enum Step {
     Finger(bool),
     /// Left alone, so what waits comes due.
     Wait(u64),
+    /// Someone else's edit of the `at`th line of the chart, there after
+    /// `after` keys or moves of ours; `apart`: made before they had our last.
+    Theirs {
+        edit: String,
+        at: usize,
+        apart: bool,
+        after: u32,
+    },
+    /// Everything exchanged: both copies, the page and the Text panel say the same.
+    Together(u8),
+    /// Undone to the chart as it opened, and done again to what it was.
+    Back(u16),
+    /// What a MIDI keyboard says.
+    Midi(u8, u8, u8),
 }
 
 impl fmt::Display for Step {
@@ -166,6 +194,10 @@ impl fmt::Display for Step {
             Step::Wheel { at, lines, held } => write!(f, "wheel {at} {lines} {held}"),
             Step::Finger(finger) => write!(f, "finger {finger}"),
             Step::Wait(ms) => write!(f, "wait {ms}"),
+            Step::Theirs { edit, at, apart, after } => write!(f, "theirs {edit} {at} {apart} {after}"),
+            Step::Together(n) => write!(f, "together {n}"),
+            Step::Back(most) => write!(f, "back {most}"),
+            Step::Midi(status, note, value) => write!(f, "midi {status} {note} {value}"),
         }
     }
 }
@@ -212,6 +244,15 @@ impl Step {
             },
             "finger" => Step::Finger(rest.parse().ok()?),
             "wait" => Step::Wait(rest.parse().ok()?),
+            "theirs" => Step::Theirs {
+                edit: word()?.to_owned(),
+                at: word()?.parse().ok()?,
+                apart: word()?.parse().ok()?,
+                after: word()?.parse().ok()?,
+            },
+            "together" => Step::Together(rest.parse().ok()?),
+            "back" => Step::Back(rest.parse().ok()?),
+            "midi" => Step::Midi(word()?.parse().ok()?, word()?.parse().ok()?, word()?.parse().ok()?),
             _ => return None,
         })
     }
@@ -337,6 +378,102 @@ fn steps(seed: u64, count: usize) -> Vec<Step> {
     steps
 }
 
+/// What someone else does to a line of the chart: takes it out, writes one
+/// after it, writes another in its place, takes out all from it on, puts
+/// the first line's words elsewhere.
+const EDITS: [&str; 6] = ["cut", "add", "add", "change", "cut-on", "name"];
+
+/// A walk of its own kind by its seed: anywhere, as ever; from New chart and
+/// back; two people on one chart; the setlists. On the window with everything in it.
+fn wide(seed: u64, count: usize) -> Vec<Step> {
+    let mut dice = Dice(seed ^ 0xD1CE);
+    let theirs = |dice: &mut Dice| Step::Theirs {
+        edit: (*dice.one(&EDITS)).to_owned(),
+        at: dice.below(40),
+        apart: dice.below(3) == 0,
+        after: u32::try_from(dice.below(8)).unwrap_or(0),
+    };
+    let set = |dice: &mut Dice| Step::Press {
+        kind: "set".to_owned(),
+        at: dice.below(80),
+        held: 0,
+        times: 1,
+    };
+    let kind = seed % 4;
+    let mut wide = Vec::new();
+    let (width, height) = *dice.one(&SIZES);
+    if dice.below(2) == 0 || kind == 1 {
+        let (width, height) = if kind == 1 && dice.below(2) == 0 {
+            SIZES[1]
+        } else {
+            (width, height)
+        };
+        wide.push(Step::Size(width, height));
+        wide.push(Step::Finger(width < 1000));
+    }
+    match kind {
+        1 => wide.push(Step::Do(Action::NewChart.id())),
+        3 => wide.push(Step::Do(Action::Space(SpaceId::Setlists).id())),
+        _ => {}
+    }
+    for step in steps(seed, count) {
+        match (kind, dice.below(12)) {
+            (2, 0..=3) => wide.push(theirs(&mut dice)),
+            (2, 4) => wide.push(Step::Together(0)),
+            (3, 0..=5) => {
+                if dice.below(5) == 0 {
+                    wide.push(Step::Do(Action::Space(SpaceId::Setlists).id()));
+                }
+                wide.push(set(&mut dice));
+                if dice.below(3) == 0 {
+                    wide.push(Step::Type((*dice.one(&WORDS)).to_owned()));
+                }
+            }
+            (0, 0) => wide.push(Step::Do(
+                dice.one(&[
+                    Action::Print,
+                    Action::PrintParts,
+                    Action::SaveFile,
+                    Action::SaveAs(keyflow_export::Format::MusicXml),
+                    Action::SaveAs(keyflow_export::Format::Midi),
+                ])
+                .id(),
+            )),
+            (0..=2, 5..=6) => {
+                wide.push(Step::Key {
+                    key: "n".to_owned(),
+                    held: 0,
+                });
+                let first = u8::try_from(36 + dice.below(60)).unwrap_or(60);
+                for more in 0..=u8::try_from(dice.below(3)).unwrap_or(0) {
+                    wide.push(Step::Midi(0x90, first + more * 4, 90));
+                }
+                wide.push(Step::Wait(40));
+                if dice.below(4) > 0 {
+                    wide.push(Step::Midi(0xb0, 123, 0));
+                }
+            }
+            (1, 7) => wide.push(Step::Back(400)),
+            _ => {}
+        }
+        // On a new chart the walk stays on it.
+        let leaves = |id: &str| {
+            ["space.", "chart.new", "chart.next", "chart.previous", "chart.copy", "tab."]
+                .iter()
+                .any(|start| id.starts_with(start))
+        };
+        if !(kind == 1 && matches!(&step, Step::Do(id) if leaves(id))) {
+            wide.push(step);
+        }
+    }
+    match kind {
+        1 => wide.push(Step::Back(400)),
+        2 => wide.push(Step::Together(0)),
+        _ => {}
+    }
+    wide
+}
+
 /// What went wrong: the same fault has the same `key`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Fault {
@@ -348,6 +485,10 @@ struct Fault {
 
 /// Every panic since the last look, the engraving's threads' too: where, and what it said.
 static PANICS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// How often a walk went back to the chart as it opened, and how many of
+/// someone else's words came: that it did what it's for.
+static UNDONE: AtomicU32 = AtomicU32::new(0);
+static ARRIVED: AtomicU32 = AtomicU32::new(0);
 /// One walk at a time: a panic is that walk's.
 static WALKING: Mutex<()> = Mutex::new(());
 
@@ -458,13 +599,259 @@ fn library() -> Vec<Entry> {
 
 const ODD: &str = "Odd\n#Ebm 132bpm 7/8\n\nIN 1\nEbm\n\nVS 4\n|: Ebm7b5/Db // Cb :| x3\n!T5/8 'Gb. .Abm r8\n<< Bbm7 ; m{ Bb:48 Db:4 Eb:4. } >>\n% \\fermata\n\nCH 2 #F\ndyn ff\nF#maj7 % \n";
 
+/// One chart open here, and someone else's copy of it.
+struct Pair {
+    ours: Arc<architect::Traced<ProjectDocument>>,
+    theirs: ProjectDocument,
+    /// Its text as it opened.
+    opened: String,
+    song: bool,
+}
+
+/// What `document` says the chart is.
+fn text_in(document: &ProjectDocument, song: bool) -> String {
+    let state = document.state();
+    if song {
+        session_chart::open(&state)
+            .map(|chart| session_chart::text_of(&state, &chart))
+            .unwrap_or_default()
+    } else {
+        state.chart.text.unwrap_or_default()
+    }
+}
+
+impl Pair {
+    fn opened(ours: Arc<architect::Traced<ProjectDocument>>, song: bool) -> Pair {
+        let theirs = ProjectDocument::new(0x7E15);
+        theirs.import_all(&[ours.0.missing_from(&theirs.version())]);
+        let opened = text_in(&ours.0, song);
+        Pair {
+            ours,
+            theirs,
+            opened,
+            song,
+        }
+    }
+
+    fn hear_us(&self) {
+        self.theirs.import_all(&[self.ours.0.missing_from(&self.theirs.version())]);
+    }
+
+    fn hear_them(&self) {
+        self.ours.0.import_all(&[self.theirs.missing_from(&self.ours.0.version())]);
+    }
+
+    /// Their edit, as their own Keyflow makes it: what they wrote, if they did.
+    fn edit(&self, edit: &str, at: usize, n: u32) -> Option<String> {
+        let state = self.theirs.state();
+        let text = text_in(&self.theirs, self.song);
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        let at = at % lines.len().max(1);
+        let words = format!("\"their{n}\" Am");
+        // How many bars the section says it has, one fewer.
+        let shorter = |lines: &mut Vec<String>| {
+            let heading = lines[..at]
+                .iter_mut()
+                .rev()
+                .find_map(|line| Some((line.split_once(' ')?.1.parse::<u32>().ok()?, line)));
+            if let Some((bars, line)) = heading {
+                *line = line.replacen(&bars.to_string(), &bars.saturating_sub(1).to_string(), 1);
+            }
+        };
+        match edit {
+            "cut" if self.song && at < lines.len() => {
+                shorter(&mut lines);
+                lines.remove(at);
+            }
+            "add" if self.song && at < lines.len() => lines[at] = format!("\"their{n}\" {}", lines[at]),
+            "cut" if at < lines.len() => drop(lines.remove(at)),
+            "change" if at < lines.len() => lines[at].clone_from(&words),
+            "cut-on" => lines.truncate(at),
+            "name" if !lines.is_empty() => lines[0] = format!("Their {n}"),
+            _ => lines.insert((at + 1).min(lines.len()), words.clone()),
+        }
+        // A song writes the chord its own way, the cue as it is.
+        let words = format!("\"their{n}\"");
+        let text = lines.join("\n") + "\n";
+        let actions = if self.song {
+            let mut chart = OpenChart::of_song("Kept", state);
+            chart.type_text(text);
+            chart.take_actions()
+        } else if text.trim().is_empty() {
+            vec![project::ProjectAction::SongChart(song_chart::SongChartAction::ClearChart)]
+        } else {
+            vec![project::ProjectAction::SongChart(song_chart::SongChartAction::SetChart { text })]
+        };
+        let done = !actions.is_empty() && self.theirs.execute_all(&actions).is_ok();
+        (done && text_in(&self.theirs, self.song).contains(&words)).then_some(words)
+    }
+}
+
+/// What waits to happen while we're in the middle of something.
+struct Coming {
+    after: u32,
+    edit: String,
+    at: usize,
+    apart: bool,
+}
+
+/// A printer and a disk that take everything, or nothing.
+#[derive(Default)]
+struct Paper(Cell<u32>);
+
+impl Paper {
+    fn handing(&self) -> Handing {
+        self.0.set(self.0.get() + 1);
+        let n = self.0.get();
+        Box::pin(async move {
+            futures_util::future::ready(()).await;
+            match n % 3 {
+                0 => Handed::Not("Not saved: no room".to_owned()),
+                1 => Handed::Over,
+                _ => Handed::Done("Saved".to_owned()),
+            }
+        })
+    }
+}
+
+impl HandOut for Paper {
+    fn print(&self, _title: &str, pages: Vec<String>, _beside: &str) -> Handing {
+        assert!(pages.iter().all(|page| page.starts_with("<svg")), "a page that is none");
+        self.handing()
+    }
+    fn save(&self, name: &str, _kind: &str, _bytes: &[u8], _beside: &str) -> Handing {
+        assert!(!name.is_empty(), "a file with no name");
+        self.handing()
+    }
+}
+
+/// The account's Drive: two songs, a third with no project, and a set of them.
+fn drive() -> (FakeDrive, OrgId) {
+    let (drive, org) = (FakeDrive::new(), OrgId("band".to_owned()));
+    drive.add_org(org.clone());
+    let library = super::made_up();
+    let session = |n: usize| {
+        let text = library[n].text.clone();
+        let made = keyflow_drive::new_song("Set song", |_| text.clone(), |_| false).expect("a song");
+        session_text::to_text(&made.held.state)
+    };
+    for (path, text) in [
+        (
+            "Harbor/Harbor.song",
+            "version 1\nid harbor\ntitle Harbor\nsession \".\"\n".to_owned(),
+        ),
+        ("Harbor/Harbor.session", session(2)),
+        ("Boats/Boats.song", "version 1\nid boats\ntitle Boats\nsession \".\"\n".to_owned()),
+        ("Boats/Boats.session", session(1)),
+        ("Tide/Tide.song", "version 1\nid tide\ntitle Tide\nsession @none\n".to_owned()),
+    ] {
+        let path = DocPath::new(&format!("Studio/Songs/{path}")).expect("a path");
+        drive.put(&org, &path, text.into_bytes());
+    }
+    let sets = pollster::block_on(super::sets::open(drive.clone(), org.clone())).expect("the setlists");
+    let shelf = Sets::shelf(&sets);
+    let new = NewSet {
+        name: "Tuesday".to_owned(),
+        ..NewSet::default()
+    };
+    let (id, actions) = make(&shelf.setlists, &new).expect("a set");
+    Sets::change(&sets, actions).expect("made");
+    for placed in shelf.library.songs() {
+        let add = add_song(Sets::shelf(&sets).setlists.get(&id).expect("the set"), &placed.song);
+        Sets::change(&sets, vec![add]).expect("added");
+    }
+    Sets::keep(&sets, Box::new(|_| {}));
+    (drive, org)
+}
+
+thread_local! {
+    /// The charts opened, by where each is kept.
+    static PAIRS: RefCell<BTreeMap<String, Pair>> = RefCell::default();
+    /// Each chart as it was last kept.
+    static KEPT: RefCell<BTreeMap<String, Entry>> = RefCell::default();
+    static KEYBOARD: RefCell<Option<mpsc::Sender<Vec<u8>>>> = const { RefCell::new(None) };
+}
+
+/// From this chart's number on, the window has everything an app gives it:
+/// setlists, a MIDI keyboard, a printer, and charts read as they're opened.
+const FULL: usize = 100;
+
+/// The window as the web app opens it on an account, its Drive in memory.
+#[component]
+fn Whole(chart: usize) -> Element {
+    let (drive, org) = use_hook(drive);
+    let mut state = use_signal(|| None::<Keyflow>);
+    let refused = use_callback(move |why: String| {
+        if let Some(mut said) = state.peek().as_ref().map(|keyflow| keyflow.said) {
+            said.set(Some(why));
+        }
+    });
+    let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == SpaceId::Setlists));
+    let reads = use_hook(|| super::sets::reads(drive.clone(), org.clone(), kept_drive_access::memory::Memory::default(), None));
+    let today = use_hook(super::sets::today);
+    let sets = super::sets::use_setlists(Some(reads), None, looked.into(), today, refused);
+    let supply = use_hook(|| {
+        let (says, played) = mpsc::channel();
+        KEYBOARD.with(|keyboard| keyboard.replace(Some(says)));
+        let read = move |entry: &Entry| -> keyflow_pages::supply::Reading {
+            let kept = KEPT.with(|kept| kept.borrow().get(&entry.from).cloned());
+            let (entry, drive, org) = (entry.clone(), drive.clone(), org.clone());
+            Box::pin(async move {
+                if let Some(kept) = kept {
+                    return Ok(kept);
+                }
+                let path = DocPath::new(&entry.from).ok_or("no path")?;
+                let read = drive.read(&org, &path).await.map_err(|why| why.to_string())?;
+                let text = String::from_utf8(read).map_err(|why| why.to_string())?;
+                let song = session_text::from_text(&text).map_err(|why| why.to_string())?;
+                let text = session_chart::open(&song)
+                    .map(|chart| session_chart::text_of(&song, &chart))
+                    .unwrap_or_default();
+                Ok(Entry {
+                    text,
+                    song: Some(Box::new(song)),
+                    unread: false,
+                    ..entry
+                })
+            })
+        };
+        Supply {
+            sets: Some(sets),
+            read: Some(Reader(Rc::new(read))),
+            hand_out: Some(HandsOut(Rc::<Paper>::default())),
+            keyboard: Some(MidiKeys(Rc::new(played))),
+            ..bare_supply()
+        }
+    });
+    let saved = |chart: OpenChart| {
+        let entry = Entry {
+            title: chart.title,
+            from: chart.from.clone(),
+            text: chart.text,
+            song: chart.song,
+            snippet: chart.snippet,
+            unread: false,
+        };
+        KEPT.with(|kept| kept.borrow_mut().insert(chart.from, entry));
+    };
+    rsx! {
+        Window { chart, supply, saved, ready: move |keyflow| state.set(Some(keyflow)) }
+    }
+}
+
 #[component]
 fn Root(chart: usize) -> Element {
-    let library = use_hook(library);
-    let open = library[chart % library.len()].clone();
-    let player = use_hook(|| Player(Rc::<Silent>::default()));
-    // As a browser keeps a new chart: beside the others, numbered when its name is taken.
-    let supply = use_hook(|| Supply {
+    if chart >= FULL {
+        rsx! { Whole { chart: chart - FULL } }
+    } else {
+        let supply = use_hook(bare_supply);
+        rsx! { Window { chart, supply, saved: |_| {}, ready: |_| {} } }
+    }
+}
+
+/// As a browser keeps a new chart: beside the others, numbered when its name is taken.
+fn bare_supply() -> Supply {
+    Supply {
         place: Some(Placer(Rc::new(|library: &[Entry], name: &str| {
             let title = format!("{name} {}", library.len());
             Ok(Entry {
@@ -479,8 +866,22 @@ fn Root(chart: usize) -> Element {
         marks: Some(MarksKept(Rc::new(|_: &str, marks| Box::pin(async move { Ok(marks) })))),
         memory: Some(Memory(Rc::<Chosen>::default())),
         ..Supply::default()
+    }
+}
+
+#[component]
+fn Window(chart: usize, supply: Supply, saved: EventHandler<OpenChart>, ready: EventHandler<Keyflow>) -> Element {
+    let library = use_hook(library);
+    let open = library[chart % library.len()].clone();
+    let player = use_hook(|| Player(Rc::<Silent>::default()));
+    let opener = use_hook(|| {
+        Opener(Rc::new(|entry: &Entry, _| {
+            let (live, document) = super::live::held(entry)?;
+            let pair = Pair::opened(document, entry.song.is_some());
+            PAIRS.with(|pairs| pairs.borrow_mut().insert(entry.from.clone(), pair));
+            Ok(live)
+        }))
     });
-    let opener = use_hook(|| Opener(Rc::new(super::live::live)));
     rsx! {
         KeyflowWindow {
             title: "Keyflow",
@@ -489,8 +890,11 @@ fn Root(chart: usize) -> Element {
             opener,
             player,
             supply,
-            saved: |_| {},
-            ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))),
+            saved,
+            ready: move |keyflow| {
+                OPENED.with(|opened| opened.set(Some(keyflow)));
+                ready.call(keyflow);
+            },
         }
     }
 }
@@ -504,7 +908,12 @@ struct Walker {
     keyflow: Keyflow,
     now: f64,
     /// What the pointer was put on, step by step.
-    on: std::cell::RefCell<Vec<String>>,
+    on: RefCell<Vec<String>>,
+    coming: Vec<Coming>,
+    /// How many edits someone else made.
+    theirs: u32,
+    /// What isn't as it should be: its kind, and what.
+    wrong: Option<(&'static str, String)>,
 }
 
 impl Walker {
@@ -520,7 +929,10 @@ impl Walker {
             window,
             keyflow,
             now: 0.0,
-            on: std::cell::RefCell::default(),
+            on: RefCell::default(),
+            coming: Vec::new(),
+            theirs: 0,
+            wrong: None,
         }
     }
 
@@ -545,6 +957,12 @@ impl Walker {
                     named if named.starts_with('=') => {
                         element.text == named[1..] || element.attrs.iter().any(|(_, value)| value == &named[1..])
                     }
+                    // What the setlists' pages have to press.
+                    "set" => element.attrs.iter().any(|(name, _)| {
+                        ["data-home-", "data-set-", "data-place"]
+                            .iter()
+                            .any(|start| name.starts_with(start))
+                    }),
                     // The palette's cells, a keypad's keys, a menu's rows, any button.
                     "beside" => {
                         element.tag == "button"
@@ -562,9 +980,132 @@ impl Walker {
         Some(middle(on.shown))
     }
 
+    /// A key or a move of ours is next: someone else's edit may come before it.
     fn tick(&mut self) -> f64 {
         self.now += 20.0;
+        for coming in &mut self.coming {
+            coming.after = coming.after.saturating_sub(1);
+        }
+        while let Some(due) = self.coming.iter().position(|coming| coming.after == 0) {
+            let coming = self.coming.remove(due);
+            self.arrive(&coming);
+        }
         self.now
+    }
+
+    /// `run` on the pair of the chart shown.
+    fn pair<T>(&mut self, run: impl FnOnce(&Pair) -> T) -> Option<T> {
+        let keyflow = self.keyflow;
+        let from = self.window.in_runtime(|| keyflow.chart.peek().from.clone());
+        PAIRS.with(|pairs| pairs.borrow().get(&from).map(run))
+    }
+
+    /// Someone else's edit made, and here.
+    fn arrive(&mut self, coming: &Coming) {
+        self.theirs += 1;
+        let n = self.theirs;
+        let wrote = self
+            .pair(|pair| {
+                if !coming.apart {
+                    pair.hear_us();
+                }
+                let wrote = pair.edit(&coming.edit, coming.at, n);
+                pair.hear_them();
+                wrote
+            })
+            .flatten();
+        let keyflow = self.keyflow;
+        // As the window does at its own pace, 20 times a second.
+        self.window.in_runtime(|| keyflow.follow_arrived());
+        ARRIVED.fetch_add(u32::from(wrote.is_some()), Ordering::Relaxed);
+        if let Some(wrote) = wrote
+            && let Some(text) = self.pair(|pair| text_in(&pair.ours.0, pair.song))
+            && !text.contains(&wrote)
+        {
+            self.wrong
+                .get_or_insert(("lost", format!("what they wrote is gone as it came: {wrote}\n{text}")));
+        }
+    }
+
+    /// Everything exchanged, both ways: the two copies, the page and the Text panel agree.
+    fn together(&mut self) {
+        for coming in std::mem::take(&mut self.coming) {
+            self.arrive(&coming);
+        }
+        let keyflow = self.keyflow;
+        self.window.in_runtime(|| {
+            keyflow.flush_typed();
+            keyflow.follow_arrived();
+        });
+        for _ in 0..3 {
+            let now = self.tick();
+            self.window.settle(now);
+        }
+        let both = self.pair(|pair| {
+            pair.hear_us();
+            pair.hear_them();
+            (text_in(&pair.ours.0, pair.song), text_in(&pair.theirs, pair.song))
+        });
+        let Some((ours, theirs)) = both else { return };
+        let (shown, unread, typed) = self.window.in_runtime(|| {
+            keyflow.follow_arrived();
+            let chart = keyflow.chart.peek();
+            (chart.text.clone(), chart.untaken.is_some(), keyflow.editor.peek().doc.to_string())
+        });
+        let wrong = &mut self.wrong;
+        let mut apart = |what: &str, one: &str, other: &str| {
+            if one != other {
+                wrong.get_or_insert(("apart", format!("{what}:\n--- one\n{one}\n--- the other\n{other}")));
+            }
+        };
+        apart("ours and theirs", &ours, &theirs);
+        if !unread {
+            apart("the document and the chart", &ours, &shown);
+        }
+        // A panel not shown follows when it is.
+        if self.window.find("[data-panel=text]").is_some() {
+            apart("the chart and the Text panel", &shown, &typed);
+        }
+    }
+
+    /// Undone as far as it goes, at most `most` steps, then done again.
+    fn back(&mut self, most: u16) {
+        let keyflow = self.keyflow;
+        let (pen, unread) = self
+            .window
+            .in_runtime(|| (keyflow.pen.peek().is_some(), keyflow.chart.peek().untaken.is_some()));
+        if pen || unread {
+            return;
+        }
+        let mut run = |action: Action| {
+            for _ in 0..most {
+                let text = self.window.in_runtime(|| {
+                    let mut said = keyflow.said;
+                    said.set(None);
+                    keyflow.run(action);
+                    let refused = said.peek().is_some();
+                    refused.then(|| keyflow.chart.peek().text.clone())
+                });
+                if text.is_some() {
+                    return text;
+                }
+            }
+            None
+        };
+        // Anything undone already is done again first.
+        let Some(was) = run(Action::Redo) else { return };
+        let Some(first) = run(Action::Undo) else { return };
+        let Some(again) = run(Action::Redo) else { return };
+        let Some(opened) = self.pair(|pair| pair.opened.clone()) else {
+            return;
+        };
+        UNDONE.fetch_add(1, Ordering::Relaxed);
+        // With someone else on it, it goes back to theirs.
+        if self.theirs == 0 && first != opened {
+            self.wrong = Some(("undo", format!("undone, it is\n{first}\n--- it opened as\n{opened}")));
+        } else if again != was {
+            self.wrong = Some(("redo", format!("done again, it is\n{again}\n--- it was\n{was}")));
+        }
     }
 
     fn key(&mut self, key: &str, held: Held) {
@@ -642,6 +1183,25 @@ impl Walker {
             }
             Step::Finger(finger) => self.window.by_finger(*finger),
             Step::Wait(ms) => std::thread::sleep(Duration::from_millis(*ms)),
+            Step::Theirs { edit, at, apart, after } => {
+                let coming = Coming {
+                    after: *after,
+                    edit: edit.clone(),
+                    at: *at,
+                    apart: *apart,
+                };
+                if *after == 0 {
+                    self.arrive(&coming);
+                } else {
+                    self.coming.push(coming);
+                }
+            }
+            Step::Together(_) => self.together(),
+            Step::Back(most) => self.back(*most),
+            Step::Midi(status, note, value) => {
+                // No keyboard in this window: nothing heard.
+                let _ = KEYBOARD.with(|keyboard| keyboard.borrow().as_ref().map(|says| says.send(vec![*status, *note, *value])));
+            }
         }
         // The page drawn on its own thread comes in, and the frame is made.
         std::thread::sleep(Duration::from_millis(2));
@@ -721,12 +1281,15 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
                 let fault = |key: String, said: String| Some(Fault { key, said, at });
                 let fault = if let Some((place, said)) = panics().into_iter().next() {
                     fault(place, said)
+                } else if let Some((kind, said)) = walker.wrong.take() {
+                    fault(kind.to_owned(), format!("{step}: {said}"))
                 } else if took
                     > SLOW
-                        + if let Step::Wait(ms) = step {
-                            Duration::from_millis(*ms)
-                        } else {
-                            Duration::ZERO
+                        + match step {
+                            Step::Wait(ms) => Duration::from_millis(*ms),
+                            // Hundreds of steps, there and back.
+                            Step::Back(_) => HUNG,
+                            _ => Duration::ZERO,
                         }
                 {
                     fault("slow".to_owned(), format!("{step} took {took:?}"))
@@ -844,7 +1407,7 @@ fn the_steps_in_a_file() {
 
 #[test]
 fn a_step_is_read_as_it_is_written() {
-    for step in steps(7, 400) {
+    for step in [1, 2, 3, 4].into_iter().flat_map(|seed| wide(seed, 200)) {
         assert_eq!(Step::read(&step.to_string()), Some(step));
     }
 }
@@ -861,8 +1424,9 @@ fn a_random_walk_finds_no_fault() {
     let until = Instant::now() + Duration::from_secs(seconds.unwrap_or(0));
     let (mut found, mut walked) = (BTreeSet::new(), 0);
     loop {
-        let chart = usize::try_from(seed).unwrap_or(0);
-        let steps = steps(seed, count);
+        let full = std::env::var_os("KEYFLOW_WALK_WIDE").is_some();
+        let chart = usize::try_from(seed).unwrap_or(0) % 7 + if full { FULL } else { 0 };
+        let steps = if full { wide(seed, count) } else { steps(seed, count) };
         walked += steps.len();
         if let Some(fault) = walk(chart, &steps)
             // Slow once is the computer; slow twice in the same place is Keyflow.
@@ -883,7 +1447,11 @@ fn a_random_walk_finds_no_fault() {
             break;
         }
     }
-    println!("walked {walked} steps, to seed {seed}: {} faults", found.len());
+    let (undone, arrived) = (UNDONE.load(Ordering::Relaxed), ARRIVED.load(Ordering::Relaxed));
+    println!(
+        "walked {walked} steps, to seed {seed}: {} faults ({undone} times back, {arrived} edits arrived)",
+        found.len()
+    );
     assert!(found.is_empty(), "{found:?}");
 }
 
@@ -930,4 +1498,81 @@ fn an_accented_letter_typed_for_a_chord() {
         1,
         "size 390 844\ntype N.C.\npress section 59 1 1\nkey 1 k\ntype é\npress beat 43 0 1",
     );
+}
+
+/// Typed in the Text panel while two edits of someone else's come, before it and after it.
+#[test]
+fn what_someone_else_writes_while_text_is_typed_is_kept() {
+    typed_while_they_write(0);
+}
+
+/// A song's chart is written whole: never as it had been before theirs.
+#[test]
+fn what_someone_else_writes_in_a_song_while_text_is_typed_is_kept() {
+    typed_while_they_write(6);
+}
+
+#[track_caller]
+fn typed_while_they_write(chart: usize) {
+    let _alone = WALKING.lock().unwrap_or_else(PoisonError::into_inner);
+    let typed = std::thread::Builder::new()
+        .name("walk::typed".to_owned())
+        .stack_size(16 << 20)
+        .spawn(move || {
+            let mut walker = Walker::new(chart);
+            let keyflow = walker.keyflow;
+            let mine = walker.window.in_runtime(|| {
+                let had = keyflow.chart.peek().text.clone();
+                let mine = had.replacen("5sus", "4", 1);
+                assert_ne!(mine, had, "a line to type in");
+                let mut editor = keyflow.editor;
+                editor.set(chord_chart_view::view::editor_state::EditorState::new(mine.clone()));
+                keyflow.type_in(mine.clone());
+                mine
+            });
+            // Within the song's second section; after everything of the chart alone.
+            let last = if chart == 6 { 28 } else { mine.lines().count() - 1 };
+            let wrote = walker
+                .pair(|pair| {
+                    // The first bar's line, and one after ours.
+                    let wrote = [pair.edit("add", 6, 1), pair.edit("add", last, 2)];
+                    pair.hear_them();
+                    wrote
+                })
+                .expect("its document");
+            walker.together();
+            assert_eq!(walker.wrong, None);
+            let text = walker.window.in_runtime(|| keyflow.chart.peek().text.clone());
+            for words in wrote {
+                let words = words.expect("their edit reads");
+                assert!(text.contains(&words), "chart {chart}: {words} is lost:\n{text}");
+            }
+            let suspended = |text: &str| text.matches("5sus").count();
+            assert_eq!(suspended(&text), suspended(&mine), "chart {chart}: what was typed is lost:\n{text}");
+        });
+    typed.expect("a thread").join().expect("nothing lost");
+}
+
+/// The set, the sheet or the row pressed went with its page, the keyboard with it.
+#[test]
+fn the_setlists_keep_the_keyboard() {
+    replay(100, "size 844 390\ndo space.setlists\npress beside 3 0 1");
+    replay(101, "do space.setlists\npress beside 2 0 1");
+    replay(
+        104,
+        "do space.setlists\npress set 59 0 1\npress set 74 0 1\npress beside 3 0 1\npress set 50 0 1",
+    );
+    replay(101, "do space.setlists\npress set 63 0 1");
+}
+
+/// Chords, notes and words written on a new chart, all undone to the empty
+/// chart and done again, on a phone and a desktop.
+#[test]
+fn a_new_chart_is_undone_to_nothing_and_done_again() {
+    let written = "do chart.new\npress beat 0 0 1\nkey 1 k\ntype Dm\nkey 0 Enter\npress beat 5 0 1\nkey 1 k\ntype G7\nkey 0 Enter\n\
+        press beat 9 0 1\nkey 0 n\ntype c4\nkey 0 Escape\ndo chart.add-bar\n";
+    let before = UNDONE.load(Ordering::Relaxed);
+    replay(100, &format!("{written}back 400"));
+    replay(100, &format!("size 390 844\nfinger true\n{written}back 400"));
+    assert!(UNDONE.load(Ordering::Relaxed) >= before + 2, "both went back");
 }

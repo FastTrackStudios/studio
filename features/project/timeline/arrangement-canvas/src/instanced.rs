@@ -1535,6 +1535,13 @@ impl Instanced {
             clip: f4(clip),
             ..Instance::default()
         });
+        let pin = crate::wave::pin_ink(peniko::Color::new(color)).components;
+        // As the waveform is placed: `cut` seconds in at the slot's left.
+        for x in crate::wave::pins_shown(&**wave, slot.width() / scale, (placed.cut, placed.zoom)) {
+            for part in crate::wave::pin_at(slot, x * scale, scale) {
+                self.fill_rect(part, pin, clip);
+            }
+        }
     }
 
     /// `wave` in `slot` (target pixels), cut to `clip`, in `color`: a chunk

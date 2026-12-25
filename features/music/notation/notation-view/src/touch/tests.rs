@@ -333,3 +333,14 @@ fn the_page_comes_no_nearer_than_shows_two_bars_of_the_line() {
         }
     }
 }
+
+#[test]
+fn a_page_let_go_of_is_seen_from_its_top_again() {
+    // Near, scrolled past its title: the whole line back, and the title.
+    assert!(gone_back(60.0, 500.0, 2.0, 1.0).abs() < 0.01);
+    assert!(gone_back(300.0, 390.0, 2.0, 1.0) >= 0.0);
+    // Far down a long one: about the middle of what was seen.
+    assert!((gone_back(4000.0, 500.0, 2.0, 1.0) - 1875.0).abs() < 0.01);
+    // Nearer: from the corner it was at.
+    assert!((gone_back(60.0, 500.0, 1.0, 2.0) - 60.0).abs() < 0.01);
+}

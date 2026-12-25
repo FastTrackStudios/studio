@@ -14,5 +14,6 @@ audio-session.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6.2"
 objc2-avf-audio = { version = "0.3.2", features = ["AVAudioSession", "AVAudioSessionTypes"] }
-objc2-foundation = { version = "0.3.2", features = ["NSError", "NSString"] }
+objc2-foundation = { version = "0.3.2", features = ["block2", "NSDictionary", "NSError", "NSNotification", "NSOperation", "NSString", "NSValue"] }

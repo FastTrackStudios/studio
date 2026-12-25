@@ -162,6 +162,7 @@ fn Root() -> Element {
             show,
             projects: Projects(Rc::new(project)),
             read: Some(crate::supply::Reader(Rc::new(slowly))),
+            sign_in: None,
         }),
         home_first: true,
         ..Supply::default()
@@ -482,4 +483,52 @@ fn a_chart_that_is_no_song_yet_is_offered_with_the_songs() {
     let sets = person.does(|keyflow| keyflow.setlists().unwrap());
     assert!(person.does(|_| sets.shelf.peek().setlists.get(&set).is_some()));
     assert!(!person.has("[data-set-add-chart=Loose]"), "not asked for twice");
+}
+
+thread_local! {
+    static SIGNED_IN: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The window with nobody signed in: no setlists, and the way to them.
+#[component]
+fn SignedOut() -> Element {
+    let sets = Setlists {
+        home: use_signal(Launcher::default),
+        shelf: use_signal(Shelf::default),
+        at: use_signal(start),
+        order: use_signal(|| None),
+        up: use_signal(|| None),
+        coming: use_signal(|| None),
+        act: None,
+        add_chart: None,
+        show: use_callback(|_| {}),
+        projects: use_hook(|| Projects(Rc::new(|_| Err("none".to_owned())))),
+        read: None,
+        sign_in: Some(use_callback(|()| SIGNED_IN.set(SIGNED_IN.get() + 1))),
+    };
+    let supply = use_hook(|| Supply {
+        sets: Some(sets),
+        home_first: true,
+        ..Supply::default()
+    });
+    rsx! {
+        KeyflowWindow { title: "Keyflow", library: vec![loose("Loose", ".kf")], open: None, supply, ready: |_| {} }
+    }
+}
+
+#[test]
+fn signed_out_setlists_is_where_it_is_signed_in_and_signs_in() {
+    for (size, tab, name) in [(LAPTOP, "[data-tab=Setlists]", "laptop"), (PHONE, "[data-phone-setlists]", "phone")] {
+        SIGNED_IN.set(0);
+        let mut person = Person {
+            window: Headless::new(VirtualDom::new(SignedOut), size, 0.0),
+            at: 0.0,
+        };
+        person.look();
+        person.press(tab);
+        person.picture(&format!("{name}-signed-out"));
+        assert!(!person.has("[data-home-press=new-set]"), "{name}: nothing to keep one in");
+        person.press("[data-home-press=sign-in]");
+        assert_eq!(SIGNED_IN.get(), 1, "{name}");
+    }
 }

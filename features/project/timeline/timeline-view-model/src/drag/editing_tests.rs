@@ -495,3 +495,120 @@ fn a_reversed_item_is_pulled_out_at_its_end_as_far_as_its_content_goes() {
     assert_eq!(span(&after(&song, &none, (at(4.0, VOX), at(9.0, VOX)), Held::NONE), A), (2.0, 4.5));
     assert_eq!(span(&after(&song, &none, (at(2.0, VOX), at(0.5, VOX)), Held::NONE), A), (0.5, 4.0));
 }
+
+#[test]
+fn a_press_beside_a_marker_pulls_its_note_on_every_mic() {
+    let mic = |id, track, position: f64| Item {
+        offset: position - 5.0,
+        group: Some(1),
+        ..audio(id, track, position, 8.0)
+    };
+    let project = song([mic(A, VOX, 10.0), mic(B, GTR, 9.5)]);
+    let pull = |project: &ProjectState, from: f64, to: f64| {
+        let held = Grab::Pull { item: A, from, note: from };
+        let grab = on_seam(project, held, EDGE_PX / PPS);
+        let landings = land::land(project, &Timeline::default(), grab, at(to, VOX), Held::NONE, &Bindings::default());
+        let actions: Vec<ProjectAction> = landings.into_iter().flat_map(|landing| landing.actions).collect();
+        project.apply_all(&actions).expect("one step")
+    };
+    let places = |project: &ProjectState, id: ItemId| -> Vec<f64> {
+        let item = project.items.get(id).unwrap();
+        item.stretch_markers.iter().map(|marker| item.position + marker.position).collect()
+    };
+    let once = pull(&project, 12.0, 12.05);
+    // Three pixels beside it.
+    let twice = pull(&once, 12.08, 12.10);
+    for id in [A, B] {
+        let places = places(&twice, id);
+        assert_eq!(places.len(), 3, "no second marker: {places:?}");
+        assert!((places[1] - 12.07).abs() < 1e-9, "by as much as the pointer: {places:?}");
+    }
+}
+
+/// The vocal: take A from 0 to 10, and punch B over it from 4 to 6, comped.
+fn punched() -> ProjectState {
+    let owner = Owner::Track(VOX);
+    let lane = |n| CompingAction::AddLane {
+        lane: Lane::new(LaneId(n), "take"),
+        at: None,
+    };
+    let comp = CompId(1);
+    let area = |start, end, n| CompingAction::AddCompArea {
+        comp,
+        area: Area::new(start, end, LaneId(n)),
+    };
+    let name = String::from("Comp");
+    let lanes = [
+        lane(1),
+        lane(2),
+        CompingAction::CreateComp { id: comp, name },
+        area(0.0, 4.0, 1),
+        area(4.0, 6.0, 2),
+        area(6.0, 10.0, 1),
+        CompingAction::SetActiveComp { id: Some(comp) },
+    ];
+    let lanes: Vec<ProjectAction> = lanes.into_iter().map(|action| LaneAction { owner, action }.into()).collect();
+    let on = |n, item: Item| Item {
+        lane: Some(LaneId(n)),
+        ..item
+    };
+    let items = [on(1, audio(A, VOX, 0.0, 10.0)), on(2, audio(B, VOX, 4.0, 2.0))];
+    let items: Vec<ProjectAction> = items.into_iter().map(|item| ItemAction::AddItem { item }.into()).collect();
+    song([]).apply_all(&lanes).unwrap().apply_all(&items).unwrap()
+}
+
+fn heard_areas(song: &ProjectState) -> Vec<(f64, f64, u64)> {
+    let comping = song.comping(Owner::Track(VOX));
+    comping.comps()[0]
+        .areas
+        .iter()
+        .map(|area| (area.start, area.end, area.lane.0))
+        .collect()
+}
+
+#[test]
+fn a_take_dragged_along_is_still_heard_and_dragged_to_another_track_plays_there() {
+    let song = punched();
+    let b = song.items.get(B).unwrap();
+    let landed = |to| {
+        let actions: Vec<ProjectAction> = land::moved(&song, &[b], to, false)
+            .into_iter()
+            .flat_map(|landing| landing.actions)
+            .collect();
+        song.apply_all(&actions).expect("the contracts take it")
+    };
+    let along = landed((7.0, VOX));
+    assert_eq!(heard_areas(&along), [(0.0, 7.0, 1), (7.0, 9.0, 2), (9.0, 10.0, 1)]);
+    let over = landed((4.0, GTR));
+    let there = over.items.get(B).unwrap();
+    assert_eq!((there.track, there.lane, there.position), (GTR, None, 4.0));
+    assert_eq!(heard_areas(&over), [(0.0, 10.0, 1)], "the take under it plays again");
+}
+
+#[test]
+fn a_razored_piece_of_a_punch_is_heard_where_it_is_put() {
+    let song = punched();
+    let mut razored = Timeline::default();
+    razored.presence.razor = vec![RazorArea {
+        track: VOX,
+        range: Range { start: 1.0, end: 2.0 },
+    }];
+    let edits = move_razor(&song, &razored, 20.0, false);
+    let Some(Edit::Together(actions)) = edits.first() else {
+        panic!("one step: {edits:?}")
+    };
+    let after = song.apply_all(actions).unwrap();
+    let expected = [(0.0, 1.0, 1), (2.0, 4.0, 1), (4.0, 6.0, 2), (6.0, 10.0, 1), (21.0, 22.0, 1)];
+    assert_eq!(heard_areas(&after), expected, "the rest of the take plays on");
+    let mut razored = Timeline::default();
+    razored.presence.razor = vec![RazorArea {
+        track: VOX,
+        range: Range { start: 4.5, end: 5.5 },
+    }];
+    let edits = move_razor(&song, &razored, 10.0, true);
+    let Some(Edit::Together(actions)) = edits.first() else {
+        panic!("one step: {edits:?}")
+    };
+    let after = song.apply_all(actions).unwrap();
+    assert!(heard_areas(&after).contains(&(14.5, 15.5, 2)), "{:?}", heard_areas(&after));
+}

@@ -66,8 +66,7 @@ item.workspace = true
 # What of a song the chart made: its items by their role.
 midi-conventions.workspace = true
 midi-item.workspace = true
-# The reference recordings played along: a song's reference tracks' audio items.
-song-base.workspace = true
+# The recording a chart names, and a song's own: audio items.
 audio-item.workspace = true
 track.workspace = true
 # The playhead read at the screen's pace while the chart plays.

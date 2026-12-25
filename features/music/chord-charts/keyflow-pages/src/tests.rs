@@ -1028,8 +1028,9 @@ mod window {
         // As playback voices it: what the chart's item has at that bar.
         let voiced = {
             let chart = crate::chart::OpenChart::new("Heard", text_of(&mut window));
-            let item = crate::playback::heard(&chart).expect("heard").item;
-            let notes = midi_item::MidiItem::of(&item).expect("MIDI").notes;
+            let song = crate::playback::heard(&chart).expect("heard").song;
+            let written = chart_editing::chart_item(&song).and_then(midi_item::MidiItem::of).expect("MIDI");
+            let notes = chart_playback::voiced(&written, chart_playback::Plays::All).notes;
             let bar = 4 * midi_item::TICKS_PER_QUARTER;
             let at_bar_two = notes
                 .values()
@@ -1950,11 +1951,12 @@ mod import {
         let (mut window, keyflow) = window(None);
         window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
         let mut at = 20.0;
+        let began = std::time::Instant::now();
         while window.in_runtime(|| keyflow.page.peek().status.is_empty()) || !drawn(&window, "[data-opening=title]") {
-            std::thread::yield_now();
+            std::thread::sleep(std::time::Duration::from_millis(5));
             at += 10.0;
             window.settle(at);
-            assert!(at < 60_000.0, "the page is drawn");
+            assert!(began.elapsed().as_secs() < 10, "the page is drawn");
         }
         assert!(drawn(&window, "[data-untitled]"), "a quiet Untitled where the title goes");
         assert!(drawn(&window, "[data-opening=tempo]") && drawn(&window, "[data-opening=meter]") && drawn(&window, "[data-opening=key]"));
@@ -2192,6 +2194,42 @@ mod import {
         window.in_runtime(|| keyflow.new_chart()).expect("made");
         let from = window.in_runtime(|| keyflow.chart.peek().from.clone());
         assert_eq!(from, "/charts/untitled.kf");
+    }
+
+    #[test]
+    fn a_chart_with_no_document_says_so_as_it_opens_and_while_its_shown() {
+        thread_local!(static WIDTH: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
+        #[component]
+        fn Refused() -> Element {
+            let entry = Entry {
+                title: "Steady".into(),
+                from: "/charts/steady.kf".into(),
+                text: super::CHART.into(),
+                song: None,
+                snippet: false,
+                unread: false,
+            };
+            let opener = use_hook(|| crate::state::Opener(std::rc::Rc::new(|_: &Entry, _| Err("out of memory".to_owned()))));
+            let (width, height) = WIDTH.with(std::cell::Cell::get);
+            rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry), opener, size: Some((f64::from(width), f64::from(height))), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+        }
+        for size in [(402, 874), (1440, 900)] {
+            WIDTH.with(|width| width.set(size));
+            let mut window = Headless::new(VirtualDom::new(Refused), size, 0.0);
+            window.settle(10.0);
+            window.settle(20.0);
+            let drawn = |window: &Headless| headless_window::find_in(&window.tree(), "[data-document-note]", size).is_some();
+            assert!(drawn(&window), "{size:?}: from the start");
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            for action in [crate::actions::Action::NewChart, crate::actions::Action::Undo] {
+                window.in_runtime(|| keyflow.run(action));
+                window.settle(30.0);
+                window.settle(40.0);
+                assert!(drawn(&window), "{size:?}: after {action:?}");
+            }
+            let said = window.in_runtime(|| keyflow.said.peek().clone()).expect("why it can't be undone");
+            assert!(said.contains("out of memory"), "{said}");
+        }
     }
 
     #[test]
@@ -2841,7 +2879,7 @@ fn a_snippets_file_is_its_name_in_words_numbered_when_taken() {
 }
 
 mod live {
-    use crate::live::rebase;
+    use crate::live::{carried, rebase};
 
     #[test]
     fn my_typing_is_made_again_after_their_edit_earlier_in_the_text() {
@@ -2883,6 +2921,31 @@ mod live {
     #[test]
     fn characters_beyond_ascii_split_on_their_boundaries() {
         assert_eq!(rebase("F♯ G", "F♯ G A", "F♯m G"), "F♯m G A");
+    }
+
+    #[test]
+    fn a_chart_transposed_by_someone_else_keeps_my_line_and_every_other_of_theirs() {
+        let base = "#G\nVS 4\nG\nC\nD\nEm\n";
+        let theirs = "#A\nVS 4\nA\nD\nE\nF#m\n";
+        let mine = "#G\nVS 4\nG\nC G\nD\nEm\nC\n";
+        assert_eq!(rebase(base, mine, theirs), "#A\nVS 4\nA\nD G\nE\nF#m\nC\n");
+    }
+
+    #[test]
+    fn a_line_each_at_one_place_are_both_there_and_one_taken_out_stays_out() {
+        assert_eq!(rebase("A\nB\n", "A\nmine\nB\n", "A\ntheirs\nB\n"), "A\ntheirs\nmine\nB\n");
+        assert_eq!(rebase("A\nB\nC\nD\n", "A\nC\nD\n", "A\nB\nC\n"), "A\nC\n");
+        assert_eq!(rebase("A\nB\n", "", "A\nB\nC\n"), "C\n");
+    }
+
+    #[test]
+    fn the_caret_stays_by_its_letter_whatever_changed_around_it() {
+        let (had, now) = ("G\nC\nD\n", "Gsus\nC\nDm7\n");
+        assert_eq!(carried(3, had, now), 6, "after the C, one line longer before it");
+        assert_eq!(carried(0, had, now), 0);
+        assert_eq!(carried(had.len(), had, now), now.len());
+        assert_eq!(carried(3, had, ""), 0);
+        assert_eq!(carried(2, "♭♭\n", "♯\n"), 0, "never inside a letter");
     }
 }
 
@@ -3339,13 +3402,13 @@ fn a_rit_is_played_slower_and_slower_until_a_tempo() {
     let chart = OpenChart::new("Slow", "Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n");
     let heard = crate::playback::heard(&chart).expect("it plays");
     let ends = 2.0 + 8.0 * 60.0 / 90.0;
-    let at = |seconds: f64| heard.tempo.tempo_at(Seconds(seconds));
+    let at = |seconds: f64| heard.song.tempo.tempo_at(Seconds(seconds));
     assert_eq!((at(1.0), at(ends + 1.0)), (120.0, 120.0), "before it, and a tempo after");
     assert!(at(3.0) > at(4.0) && at(4.0) > at(6.0) && at(6.0) > 60.0);
     // Each bar's chord is struck where the chart draws its barline.
     let page = chart.page().expect("a page");
     for (n, bar) in page.bars().enumerate() {
-        let beats = heard.tempo.beats_at(Seconds(bar.plays[0].0)).0;
+        let beats = heard.song.tempo.beats_at(Seconds(bar.plays[0].0)).0;
         assert!((beats - 4.0 * n as f64).abs() < 1e-3, "bar {}: {beats}", n + 1);
     }
 }

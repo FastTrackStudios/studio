@@ -996,6 +996,19 @@ pub fn brought_whole(bars: (f64, f64), at: f64, width: f64) -> Option<f64> {
     (least <= most).then(|| at.clamp(least, most).max(0.0))
 }
 
+/// Where a view `view` long, scrolled to `at`, goes with nothing to show as
+/// the page goes from as near as `was` to `near`: from its corner nearer,
+/// about its middle back.
+#[must_use]
+pub fn gone_back(at: f64, view: f64, was: f64, near: f64) -> f64 {
+    let half = view / 2.0;
+    if near > was {
+        at
+    } else {
+        ((at + half) * near / was - half).max(0.0)
+    }
+}
+
 /// The page taken to `to` (none: about where it is) as near as `near` from
 /// as near as `was`, smoothly, as a browser does it. It is already laid out
 /// and scrolled where it goes: what moves is only how it's drawn, from where
