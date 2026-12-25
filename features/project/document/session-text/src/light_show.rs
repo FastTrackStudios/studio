@@ -50,9 +50,11 @@ pub fn chosen(text: &str) -> (Option<String>, String) {
     (name, rest)
 }
 
-/// `text` with a `light-show` line naming `name`, after its `version` line.
+/// `text` with a `light-show` line naming `name`, after its `version` line,
+/// in place of the one it has.
 #[must_use]
 pub fn choosing(text: &str, name: &str) -> String {
+    let (_, text) = chosen(text);
     let line = format!("{LINE} {}\n", crate::write::quoted(name));
     let mut out = String::with_capacity(text.len() + line.len());
     let mut put = false;

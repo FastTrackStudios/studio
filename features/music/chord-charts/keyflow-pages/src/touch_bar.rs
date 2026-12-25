@@ -102,6 +102,8 @@ pub(crate) fn Key(
     };
     // A long word is smaller, to stay in its key.
     let font = match says.chars().count() {
+        // The modes on a phone's side.
+        _ if wide > 1.0 && wide < 1.1 => 12,
         _ if wide > 1.0 => 14,
         0..=3 if strong => 18,
         0..=4 => 15,
@@ -238,7 +240,7 @@ fn told(keyflow: Keyflow, pane: Pane) -> (String, String, bool) {
     let input = &keyflow.page.read().input;
     let put = input.mode.is_input() && input.selected.is_some_and(|at| at != input.cursor);
     if pane == Pane::Notes && put && !input.rest {
-        return (main, format!("{} put", crate::piano::named(input.pitch.midi())), false);
+        return (main, format!("{} put", input.pitch.name()), false);
     }
     (main, sub, false)
 }
@@ -262,6 +264,10 @@ fn placed(status: &str) -> (String, String) {
     (main, words.join(", "))
 }
 
+/// How wide what's told is on a phone's side, in keys: with it the chords'
+/// keys and the modes are two rows on the narrowest phone made now.
+pub(crate) const TOLD_SIDEWAYS: f64 = 2.4;
+
 /// Where the editing is, between the keys that move it.
 #[component]
 fn Told(pane: Pane) -> Element {
@@ -272,7 +278,7 @@ fn Told(pane: Pane) -> Element {
     let size = if wrong { 13 } else { 15 };
     // Why it wasn't done has both lines.
     let wraps = if wrong { "normal" } else { "nowrap" };
-    let least = if keyflow.sideways() { SIDE * 3.6 } else { 0.0 };
+    let least = if keyflow.sideways() { SIDE * TOLD_SIDEWAYS } else { 0.0 };
     rsx! {
         div {
             "data-touch-told": if wrong { "wrong" } else { "here" },
@@ -319,12 +325,14 @@ fn TouchBar(pane: Pane) -> Element {
             keyflow.touch_does(V::StepChart { by });
         }
     };
+    // On its side the modes end the second row, never start a third.
+    let mode = if sideways { 1.05 } else { 1.2 };
     let panes = rsx! {
         for each in Pane::ALL {
-            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: 1.2, onpress: move |()| keyflow.choose_pane(each) }
+            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: mode, onpress: move |()| keyflow.choose_pane(each) }
             // Words are typed on the phone's own keyboard, in the keys' place.
             if each == Pane::Notes {
-                Key { mark: "pane-Words", says: "Words", lit: false, plain: true, wide: 1.2, onpress: move |()| keyflow.touch_words() }
+                Key { mark: "pane-Words", says: "Words", lit: false, plain: true, wide: mode, onpress: move |()| keyflow.touch_words() }
             }
         }
         match pane {
@@ -358,10 +366,10 @@ fn TouchBar(pane: Pane) -> Element {
                     Told { pane }
                     Key { mark: "on", says: "On", lit: false, plain: true, repeats: true, icon: ON, onpress: step(1) }
                     Key { mark: "erase", says: "Delete", lit: false, plain: true, repeats: true, icon: ERASE, onpress: move |()| {
-                        if pane == Pane::Chords {
-                            keyflow.take_chord();
-                        } else {
-                            keyflow.touch_does(V::ChartDelete);
+                        match pane {
+                            Pane::Chords => keyflow.take_chord(),
+                            Pane::Marks => keyflow.take_mark(),
+                            Pane::Select | Pane::Notes => keyflow.touch_does(V::ChartDelete),
                         }
                     } }
                     Key { mark: "undo", says: "Undo", lit: false, plain: true, icon: navigation::UNDO, onpress: move |()| keyflow.run(Action::Undo) }

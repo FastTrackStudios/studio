@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use setlist::{EntryId, SetlistAction, SetlistError, SetlistId, SetlistStore};
+use setlist::{Details, EntryId, Piece, SetlistAction, SetlistError, SetlistId, SetlistStore};
 use text_files::{Files as _, InMemory};
 
 /// One action done here, and what it did.
@@ -20,6 +20,10 @@ struct Made {
     /// The files it changed and that aren't written yet, each as it was
     /// after ([`mark`]).
     files: BTreeMap<PathBuf, u64>,
+    /// What the entry it's about was: another device may have taken that one
+    /// out and given its number to another.
+    #[serde(default)]
+    about: Option<String>,
 }
 
 /// The actions not on Drive yet, in the order they were done.
@@ -40,9 +44,14 @@ impl Waiting {
     ///
     /// The store refused it: nothing changed.
     pub(crate) fn act<S: InMemory + SetlistStore>(&mut self, store: &S, action: SetlistAction) -> Result<(), SetlistError> {
-        let made = done(store, action)?;
+        let made = done(store, parted(store, action))?;
         self.made.extend((!made.files.is_empty()).then_some(made));
         Ok(())
+    }
+
+    /// `other`'s after these.
+    pub(crate) fn join(&mut self, other: Waiting) {
+        self.made.extend(other.made);
     }
 
     /// `path` is on Drive with `text`: what was done up to it no longer waits.
@@ -70,6 +79,10 @@ impl Waiting {
         let mut lost = 0;
         for was in again {
             let action = renumbered(was.action, &called);
+            if was.about.is_some() && about(store, &action) != was.about {
+                lost += 1;
+                continue;
+            }
             let set = subject(&action).map(|(set, _)| set);
             match done(store, action) {
                 Ok(now) => {
@@ -127,14 +140,49 @@ fn done<S: InMemory + SetlistStore>(store: &S, action: SetlistAction) -> Result<
         SetlistAction::AddEntry { setlist, .. } | SetlistAction::AddReferenceSong { setlist, .. } => Some(setlist.clone()),
         _ => None,
     };
-    let before = texts();
+    let (before, about) = (texts(), about(store, &action));
     store.execute(action.clone())?;
     let files = texts().into_iter().filter(|(path, now)| before.get(path) != Some(now)).collect();
     Ok(Made {
         action,
         added: adds.and_then(|set| last(&set)),
         files,
+        about,
     })
+}
+
+/// What the entry `action` is about is now: its song, or what it's called.
+fn about<S: SetlistStore>(store: &S, action: &SetlistAction) -> Option<String> {
+    let (set, entry) = subject(action)?;
+    let sets = store.setlists();
+    Some(match &sets.get(&set)?.entry(entry?)?.piece {
+        Piece::Song { song, .. } => song.0.clone(),
+        other => other.title(),
+    })
+}
+
+/// `action`, said as only what it changes: done again, it leaves what
+/// another device changed of the rest.
+fn parted<S: SetlistStore>(store: &S, action: SetlistAction) -> SetlistAction {
+    let now = |set: &SetlistId| store.setlists().get(set).map(|set| set.details.clone());
+    match action {
+        SetlistAction::SetDetails { setlist, details } => match now(&setlist) {
+            Some(from) => SetlistAction::ChangeDetails {
+                setlist,
+                from,
+                to: details,
+            },
+            None => SetlistAction::SetDetails { setlist, details },
+        },
+        SetlistAction::SetLineup { setlist, lineup } => match now(&setlist) {
+            Some(from) => {
+                let to = Details { lineup, ..from.clone() };
+                SetlistAction::ChangeDetails { setlist, from, to }
+            }
+            None => SetlistAction::SetLineup { setlist, lineup },
+        },
+        other => other,
+    }
 }
 
 /// The set `action` is about, and the entry.

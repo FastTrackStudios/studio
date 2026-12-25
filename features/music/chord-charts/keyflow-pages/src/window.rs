@@ -56,7 +56,7 @@ pub fn KeyflowWindow(
 ) -> Element {
     let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone(), opener.clone(), supply.clone()));
     crate::keyboard_in::use_keyboard(keyflow);
-    crate::setlists::use_leaving(keyflow);
+    crate::setlists::use_arriving(keyflow);
     // The shared document, read at the screen's pace: someone else's edit
     // (or the song arriving) followed, who's here heard, a typing burst
     // ended by a pause.
@@ -82,13 +82,13 @@ pub fn KeyflowWindow(
             });
         }
     });
-    // With no page to have the keyboard (Home), the window has it: what had
+    // With no page to have the keyboard (Home, the setlists), the window has it: what had
     // it is gone with the page, or with the field just closed.
     let mut frame = use_signal(|| None::<std::rc::Rc<MountedData>>);
     use_effect(move || {
         let _asked = keyflow.keys_asked.read();
         let field = keyflow.naming.read().is_some() || *keyflow.transposing.read();
-        if keyflow.space() == SpaceId::Home
+        if keyflow.space() != SpaceId::Chart
             && !field
             && let Some(frame) = frame.read().clone()
         {
@@ -721,6 +721,7 @@ fn ChartCentre() -> Element {
                 playhead,
                 paged: keyflow.page_height(),
                 whole_pages: only,
+                unbroken: keyflow.touch_pane().is_some(),
                 // The window's status bar says it all: a strip over the page
                 // only to name the part the chart is shown for.
                 quiet: only || (keyflow.phone() && keyflow.touch_pane().is_some()) || (!keyflow.phone() && shown_for.titled(&chart.title) == chart.title),

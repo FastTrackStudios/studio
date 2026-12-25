@@ -28,6 +28,11 @@ const TODAY: Date = Date {
 };
 
 thread_local! {
+    /// Songs are read before they open, each when the test says ([`Person::read`]).
+    static SLOW: Cell<bool> = const { Cell::new(false) };
+    static READING: std::cell::RefCell<Vec<futures_channel::oneshot::Sender<bool>>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The chart asked to be put in a set, and which.
+    static ADDED: Cell<Option<(SetlistId, String)>> = const { Cell::new(None) };
     static OPENED: Cell<Option<Keyflow>> = const { Cell::new(None) };
 }
 
@@ -80,8 +85,35 @@ fn project(open: &editing::Open) -> Result<Entry, String> {
         text: format!("{}\n#C 120bpm 4/4\n\nVS 4\nC | Am | F | G\n", open.title),
         song: None,
         snippet: false,
-        unread: false,
+        unread: SLOW.get(),
     })
+}
+
+fn slowly(entry: &Entry) -> crate::supply::Reading {
+    let (tell, told) = futures_channel::oneshot::channel();
+    READING.with_borrow_mut(|reading| reading.push(tell));
+    let entry = Entry {
+        unread: false,
+        ..entry.clone()
+    };
+    Box::pin(async move {
+        match told.await {
+            Ok(true) => Ok(entry),
+            _ => Err("the disk is out".to_owned()),
+        }
+    })
+}
+
+/// A chart in a file of its own.
+fn loose(title: &str, kind: &str) -> Entry {
+    Entry {
+        title: title.to_owned(),
+        from: format!("/charts/{title}{kind}"),
+        text: format!("{title}\n#C 120bpm 4/4\n\nVS 4\nC | Am | F | G\n"),
+        song: None,
+        snippet: kind != ".kf",
+        unread: false,
+    }
 }
 
 #[component]
@@ -93,7 +125,7 @@ fn Root() -> Element {
         use_signal(|| shelf_of(&store)),
     );
     let (at, mut order) = (use_signal(start), use_signal(|| None));
-    let (up, leaving) = (use_signal(|| None), use_signal(|| None));
+    let (up, coming) = (use_signal(|| None), use_signal(|| None));
     let show = use_callback({
         let store = store.clone();
         move |set: SetlistId| {
@@ -116,6 +148,7 @@ fn Root() -> Element {
         shelf.set(after);
         home.set(editing::listed(&shelf_of(&store), "/songs", TODAY));
     });
+    let add_chart = use_callback(|(set, entry): (SetlistId, Entry)| ADDED.set(Some((set, entry.from))));
     let supply = use_hook(|| Supply {
         sets: Some(Setlists {
             home,
@@ -123,11 +156,12 @@ fn Root() -> Element {
             at,
             order,
             up,
-            leaving,
+            coming,
             act: Some(act),
+            add_chart: Some(add_chart),
             show,
             projects: Projects(Rc::new(project)),
-            read: None,
+            read: Some(crate::supply::Reader(Rc::new(slowly))),
         }),
         home_first: true,
         ..Supply::default()
@@ -135,7 +169,7 @@ fn Root() -> Element {
     rsx! {
         KeyflowWindow {
             title: "Keyflow",
-            library: vec![],
+            library: vec![loose("Loose", ".kf"), loose("Tide", ".kf"), loose("Riff", ".snippet.kf")],
             open: None,
             supply,
             ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))),
@@ -173,6 +207,10 @@ impl Person {
         self.at += 30.0;
         self.window.up(spot, self.at);
         self.look();
+    }
+
+    fn has(&self, selector: &str) -> bool {
+        self.window.find(selector).is_some()
     }
 
     /// The set's first page, opened from where the window starts.
@@ -277,6 +315,36 @@ fn the_setlists_wear_keyflows_colours_each_time_they_are_shown() {
     assert!(first == again, "the rail changed its look");
 }
 
+/// The chart is out of sight there: a field's cut, paste and undo are its own.
+#[test]
+fn keys_on_the_setlists_page_leave_the_open_chart_alone() {
+    let mut person = Person::at_the_set(LAPTOP);
+    person.press("[data-home-song=Harbor]");
+    person.does(|keyflow| keyflow.select(notation_view::gesture::Selected::Bar(2)));
+    person.look();
+    let text = |person: &mut Person| person.does(|keyflow| keyflow.chart.peek().text.clone());
+    let had = text(&mut person);
+    person.press("[data-set-name]");
+    for (key, ctrl, shift) in [
+        ("x", true, false),
+        ("v", true, false),
+        ("z", true, false),
+        ("ArrowUp", true, true),
+        ("r", false, false),
+    ] {
+        assert!(
+            !person.does(|keyflow| keyflow.key_down(key, ctrl, false, shift)),
+            "{key} is the field's"
+        );
+        person.look();
+    }
+    assert_eq!(text(&mut person), had);
+    assert!(
+        person.does(|keyflow| keyflow.key_down("2", true, false, false)),
+        "back to the chart"
+    );
+}
+
 #[test]
 fn a_song_with_no_project_says_so_and_nothing_opens() {
     let mut person = Person::at_the_set(LAPTOP);
@@ -337,4 +405,81 @@ fn a_window_with_no_setlists_offers_none() {
     );
     window.settle(100.0);
     assert!(window.middle("[data-tab=Setlists]").is_none());
+}
+
+/// The song being read has come (or can't be read).
+fn read(person: &mut Person, comes: bool) {
+    let next = READING.with_borrow_mut(|reading| reading.remove(0));
+    assert!(next.send(comes).is_ok());
+    person.look();
+    person.look();
+}
+
+#[test]
+fn next_pressed_twice_while_a_song_is_read_ends_on_the_last_one_asked_for() {
+    SLOW.set(true);
+    let mut person = Person::at_the_set(LAPTOP);
+    person.press("[data-home-song=Harbor]");
+    assert!(
+        person.has("[data-setlists-said] [data-opening-song=reading]"),
+        "it says it's opening it"
+    );
+    // Asked for from the song on its way, though none is up yet.
+    person.does(|keyflow| keyflow.run(crate::actions::Action::NextSong));
+    assert_eq!(person.open().1, None);
+    read(&mut person, true);
+    read(&mut person, true);
+    assert_eq!(person.open(), (vec!["Tide".to_owned()], Some((2, 3))));
+}
+
+#[test]
+fn a_song_that_cannot_be_read_leaves_the_set_where_it_was_and_says_so() {
+    SLOW.set(true);
+    let mut person = Person::at_the_set(LAPTOP);
+    person.press("[data-home-song=Harbor]");
+    read(&mut person, true);
+    assert_eq!(person.open().1, Some((1, 3)));
+    person.press("[data-set-name]");
+    person.press("[data-home-song=Tide]");
+    read(&mut person, false);
+    assert!(person.has("[data-setlists-said] [data-opening-song=failed]"));
+    person.picture("laptop-refused");
+    assert_eq!(person.open(), (vec!["Harbor".to_owned()], Some((1, 3))), "still the one up");
+}
+
+#[test]
+fn the_strip_says_the_key_the_set_plays_a_song_in() {
+    let mut person = Person::at_the_set(LAPTOP);
+    person.press("[data-home-song=Harbor]");
+    assert!(!person.has("[data-set-plays-in]"));
+    person.does(|keyflow| {
+        let sets = keyflow.setlists().unwrap();
+        let set = sets.shelf.peek().setlists.setlists().next().unwrap().clone();
+        let key = setlist::SetlistAction::SetEntryKey {
+            setlist: set.id.clone(),
+            entry: set.entries[0].id,
+            key: Some(song_key::Key::minor(9)),
+        };
+        sets.act.unwrap().call(Change {
+            actions: vec![key],
+            then: None,
+        });
+    });
+    person.look();
+    assert!(person.has("[data-set-plays-in]"));
+}
+
+#[test]
+fn a_chart_that_is_no_song_yet_is_offered_with_the_songs() {
+    let mut person = Person::at_the_set(LAPTOP);
+    person.press("[data-home-press=add-songs]");
+    assert!(!person.has("[data-set-add-chart=Tide]"), "the library has that song");
+    assert!(!person.has("[data-set-add-chart=Riff]"), "a few bars are no song");
+    person.picture("laptop-add-chart");
+    person.press("[data-set-add-chart=Loose]");
+    let (set, from) = ADDED.take().expect("asked for");
+    assert_eq!(from, "/charts/Loose.kf");
+    let sets = person.does(|keyflow| keyflow.setlists().unwrap());
+    assert!(person.does(|_| sets.shelf.peek().setlists.get(&set).is_some()));
+    assert!(!person.has("[data-set-add-chart=Loose]"), "not asked for twice");
 }
