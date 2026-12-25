@@ -531,7 +531,7 @@ fn another_show_picked_leaves_the_one_before_with_what_was_changed_in_it() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("Song");
     let session = saved(&folder);
-    let named = |name: &str| [show::ShowAction::RenameShow { name: name.into() }.into()];
+    let named = |name: &str| -> [ProjectAction; 1] { [show::ShowAction::RenameShow { name: name.into() }.into()] };
     session.choose_light_show("Club").unwrap();
     session.choose_light_show("Theatre").unwrap();
     session.execute_all(&named("Dark")).unwrap();
