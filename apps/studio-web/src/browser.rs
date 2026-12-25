@@ -30,6 +30,28 @@ pub async fn config() -> Option<web_page::Config> {
     web_page::config(app()).await
 }
 
+/// The page kept, for when it opens with no network: a service worker
+/// (`apps/studio-web/web/service-worker.js`) at the root of the app's own
+/// domain, told what this page is made of (all of it was fetched before the
+/// worker was there to see it). Not for Studio, which has no domain to itself.
+pub fn keep_page() {
+    if app().is_empty() {
+        document::eval(KEEP_PAGE);
+    }
+}
+
+const KEEP_PAGE: &str = r#"
+    if (!("serviceWorker" in navigator)) return;
+    try {
+        await navigator.serviceWorker.register("/service-worker.js");
+        const { active } = await navigator.serviceWorker.ready;
+        const parts = performance.getEntriesByType("resource").map((entry) => entry.name);
+        active.postMessage({ parts });
+    } catch (why) {
+        console.warn("The app won't open without a network: " + why);
+    }
+"#;
+
 /// `url`'s body as text when it answers well (the demo's status), else none.
 pub async fn get_text(url: &str) -> Option<String> {
     #[cfg(target_arch = "wasm32")]

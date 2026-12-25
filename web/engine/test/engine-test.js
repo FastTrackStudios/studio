@@ -96,6 +96,53 @@ Object.assign(window.tests, {
   },
 });
 
+Object.assign(window.tests, {
+  /**
+   * A recording at another rate than the engine's, as the decoder gives it:
+   * a 10 kHz tone is that tone still, across the seam of two chunks.
+   */
+  async rates() {
+    const worst = {};
+    for (const [from, to] of [[44100, 48000], [48000, 44100], [96000, 44100]]) {
+      const url = URL.createObjectURL(new Blob([tone(10000, from)]));
+      const worker = new Worker(new URL('../dist/decoder-worker.js', location.href), { type: 'module' });
+      worker.postMessage({ type: 'init', access: { kind: 'urls', urls: { 'tone.wav': url } }, rate: to });
+      const chunk = (n) => new Promise((done, fail) => {
+        worker.onmessage = ({ data }) => (data.type === 'chunk' ? done(data.samples) : fail(new Error(data.why)));
+        worker.postMessage({ type: 'chunk', id: 'tone.wav', chunk: n });
+      });
+      const heard = [...await chunk(0), ...await chunk(1)];
+      worker.terminate();
+      URL.revokeObjectURL(url);
+      // Past its first frames, where the tone starts from nothing.
+      worst[`${from} to ${to}`] = heard.reduce((most, s, k) => (k < 200 ? most : Math.max(most, Math.abs(s - 0.5 * Math.sin((2 * Math.PI * 10000 * k) / to)))), 0);
+    }
+    log(`rates: ${JSON.stringify(worst)}`);
+    return { ok: Object.values(worst).every((off) => off < 1e-4), worst };
+  },
+});
+
+/** Two seconds of a tone, half full scale: a mono WAV of 32-bit floats. */
+function tone(hz, rate) {
+  const frames = 2 * rate;
+  const view = new DataView(new ArrayBuffer(44 + 4 * frames));
+  const text = (at, word) => [...word].forEach((letter, k) => view.setUint8(at + k, letter.charCodeAt(0)));
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + 4 * frames, true);
+  text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 3, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, 4 * rate, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 32, true);
+  text(36, 'data');
+  view.setUint32(40, 4 * frames, true);
+  for (let k = 0; k < frames; k++) view.setFloat32(44 + 4 * k, 0.5 * Math.sin((2 * Math.PI * hz * k) / rate), true);
+  return view.buffer;
+}
+
 async function nulls(media) {
     const { project, reference } = await session();
     const frames = reference.length / 2;

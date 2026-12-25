@@ -14,8 +14,8 @@
 // `media-decoder.wasm` (the desktop's decoder, fetched for the first such
 // file), which decodes the frames a chunk asks for and holds a packet: never
 // a whole recording. A file at another rate than the engine's is resampled
-// linearly, each chunk with the frames either side of it, so chunks join
-// without a seam.
+// by a windowed sinc (flat to 20 kHz, what it adds 80 dB down), each chunk with
+// the frames either side of it, so chunks join without a seam.
 
 export const CHUNK = 16384;
 
@@ -238,23 +238,71 @@ async function chunk(id, n) {
   const first = n * CHUNK;
   const frames = Math.max(0, Math.min(CHUNK, file.frames - first));
   if (file.sourceRate === rate) return file.source(first, first + frames);
-  // Another rate: the source frames this chunk spans, one either side.
-  const ratio = file.sourceRate / rate;
-  const from = Math.max(0, Math.floor(first * ratio) - 1);
-  const until = Math.min(file.sourceFrames, Math.ceil((first + frames) * ratio) + 2);
+  // Another rate: the source frames this chunk spans, and the filter's reach either side.
+  const { up, down, reach, taps } = filterOf(file.sourceRate);
+  const from = Math.max(0, Math.floor((first * down) / up) - reach);
+  const until = Math.min(file.sourceFrames, Math.ceil(((first + frames) * down) / up) + reach + 1);
+  const { channels } = file;
   const source = await file.source(from, until);
-  const out = new Float32Array(frames * file.channels);
-  const last = until - from - 1;
+  const out = new Float32Array(frames * channels);
+  const width = 2 * reach;
   for (let k = 0; k < frames; k++) {
-    const x = (first + k) * ratio - from;
-    const i = Math.min(Math.floor(x), last);
-    const j = Math.min(i + 1, last);
-    const t = x - i;
-    for (let c = 0; c < file.channels; c++) {
-      out[k * file.channels + c] = source[i * file.channels + c] * (1 - t) + source[j * file.channels + c] * t;
+    // Whole numbers, so an hour in is as exact as the start.
+    const at = (first + k) * down;
+    const row = (at % up) * width;
+    const start = Math.floor(at / up) - reach + 1 - from;
+    const low = Math.max(0, -start);
+    const high = Math.min(width, until - from - start);
+    for (let c = 0; c < channels; c++) {
+      let sum = 0;
+      for (let t = low; t < high; t++) sum += source[(start + t) * channels + c] * taps[row + t];
+      out[k * channels + c] = sum;
     }
   }
   return out;
+}
+
+const filters = new Map();
+
+/**
+ * The filter from `sourceRate` to the engine's: `up` rows, one for each place
+ * between two source frames an engine frame falls on, of `2 * reach` taps.
+ */
+function filterOf(sourceRate) {
+  const key = `${sourceRate}>${rate}`;
+  if (filters.has(key)) return filters.get(key);
+  let [a, b] = [sourceRate, rate];
+  while (b) [a, b] = [b, a % b];
+  const up = rate / a;
+  const down = sourceRate / a;
+  // To a lower rate it cuts at that one's half, and is as much longer.
+  const cut = Math.min(1, up / down);
+  const reach = Math.ceil(32 / cut);
+  const width = 2 * reach;
+  const taps = new Float32Array(up * width);
+  const edge = bessel(9);
+  for (let row = 0; row < up; row++) {
+    let sum = 0;
+    for (let t = 0; t < width; t++) {
+      const x = t - reach + 1 - row / up;
+      const sinc = x === 0 ? 1 : Math.sin(Math.PI * cut * x) / (Math.PI * cut * x);
+      const window = bessel(9 * Math.sqrt(Math.max(0, 1 - (x / reach) ** 2))) / edge;
+      sum += taps[row * width + t] = sinc * window;
+    }
+    // A steady level stays that level, whichever row.
+    for (let t = 0; t < width; t++) taps[row * width + t] /= sum;
+  }
+  const filter = { up, down, reach, taps };
+  filters.set(key, filter);
+  return filter;
+}
+
+/** The modified Bessel function I0, a Kaiser window's shape. */
+function bessel(x) {
+  let term = 1;
+  let sum = 1;
+  for (let k = 1; term > sum * 1e-12; k++) sum += term *= (x / (2 * k)) ** 2;
+  return sum;
 }
 
 self.onmessage = async (event) => {

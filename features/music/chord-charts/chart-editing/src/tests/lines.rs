@@ -856,3 +856,34 @@ fn a_chart_named_by_a_fraction_keeps_its_name() {
     assert_eq!(named, "24/7\n#C 120bpm 4/4\n\nVS 2\nC\nF\n");
     assert_eq!(crate::header_of(&named).title, "24/7");
 }
+
+#[test]
+fn a_chart_named_as_music_is_written_has_its_name_in_quotes() {
+    let set = |text: &str, field, value: &str| {
+        edited(
+            text,
+            ChartAction::SetHeader {
+                field,
+                value: value.into(),
+            },
+        )
+    };
+    let chart = "Fire\n#C 120bpm 4/4\n\nVS 2\nC\nF\n";
+    for name in ["Chorus", "7/8", "; Hush", "Intro 4"] {
+        let named = set(chart, HeaderField::Title, name);
+        assert_eq!(named, chart.replace("Fire", &format!("\"{name}\"")));
+        assert_eq!(crate::header_of(&named).title, name);
+        assert_eq!(
+            crate::retitled(&named, "Blaze").as_deref(),
+            Ok(chart.replace("Fire", "Blaze").as_str())
+        );
+        let subtitled = set(&named, HeaderField::Subtitle, "live");
+        let read = crate::header_of(&subtitled);
+        assert_eq!((read.title, read.subtitle), (name.to_owned(), "live".to_owned()));
+    }
+    let brackets = "(I Can't Get No) Satisfaction";
+    assert_eq!(set(chart, HeaderField::Title, brackets), chart.replace("Fire", brackets));
+    // One no line has named yet, too.
+    let named = set("#C 4/4\n\nVS 1\nC\n", HeaderField::Title, "Bridge");
+    assert_eq!(named, "\"Bridge\"\n#C 4/4\n\nVS 1\nC\n");
+}

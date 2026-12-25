@@ -297,6 +297,44 @@ fn the_page_held_near_goes_along_only_when_the_place_leaves_the_middle() {
 }
 
 #[test]
+fn the_bar_written_and_the_one_before_it_are_seen_whole() {
+    // Seen already: the page stays under the finger.
+    assert_eq!(brought_whole((40.0, 380.0), 10.0, 393.0), Some(10.0));
+    // The next bar begun: as far as shows it, the one before still there.
+    assert_eq!(brought_whole((210.0, 550.0), 10.0, 393.0), Some(165.0));
+    // Gone back to: as far as shows the one before.
+    assert_eq!(brought_whole((40.0, 380.0), 300.0, 393.0), Some(32.0));
+    assert_eq!(brought_whole((4.0, 200.0), 300.0, 393.0), Some(0.0), "never before the page");
+    assert_eq!(brought_whole((0.0, 500.0), 0.0, 393.0), None, "wider than the view");
+}
+
+#[test]
+fn the_page_comes_no_nearer_than_shows_two_bars_of_the_line() {
+    let run = "C m{ C:416 D E F G A B C:5 B:4 A G F E D C D }";
+    let texts = [
+        "New - Test\n#C 120bpm 4/4\n\nVS 4\nC F G C\n".to_owned(),
+        format!("Full - Test\n#C 100bpm 4/4\n\nVS 8\nC {run} G C\nF {run} {run} G\n"),
+    ];
+    for text in &texts {
+        for width in [375.0, 393.0, 430.0, 852.0] {
+            let geometry = crate::engraving::engrave(text, 1, crate::engraving::Room::strip(width, 500.0))
+                .unwrap()
+                .geometry;
+            for bar in 1..=geometry.of_kind("bar").count() as u32 {
+                let near = near_enough(&geometry, 11.0)
+                    .unwrap_or(1.0)
+                    .min(two_bars_near(&geometry, bar, width).unwrap());
+                assert!(near >= 1.0);
+                let (left, right) = being_written(&geometry, bar).unwrap();
+                let bars = (left * near, right * near);
+                let at = brought_whole(bars, 0.0, width).unwrap_or_else(|| panic!("bar {bar} at {width}, {near}: {bars:?}"));
+                assert!(bars.0 >= at && bars.1 <= at + width, "bar {bar} at {width}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_page_let_go_of_is_seen_from_its_top_again() {
     // Near, scrolled past its title: the whole line back, and the title.
     assert!(gone_back(60.0, 500.0, 2.0, 1.0).abs() < 0.01);

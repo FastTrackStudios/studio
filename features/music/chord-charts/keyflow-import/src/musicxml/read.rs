@@ -180,11 +180,17 @@ pub(super) fn part(part: Node) -> Part {
         written_key: (0, false),
         simile: false,
         simile_run: None,
+        late: None,
+        other_staves: Vec::new(),
         open_wedges: BTreeMap::new(),
     };
     for measure in part.children().filter(|node| node.has_tag_name("measure")) {
         reader.measure(measure);
     }
+    if reader.late.take().is_some() {
+        reader.lose("Chord symbols after the last beat of a bar");
+    }
+    reader.settle_staves();
     reader.close_wedges();
     reader.out
 }
@@ -205,6 +211,11 @@ struct Reader {
     simile: bool,
     /// The bars of the sign over the bars now, and the next of them.
     simile_run: Option<(usize, usize)>,
+    /// A chord symbol after the last beat of the bar before.
+    late: Option<Symbol>,
+    /// The chord symbols of the other staves, by bar: the part's own when the
+    /// first staff has none.
+    other_staves: Vec<(usize, Ticks, Symbol)>,
     /// By number: the bar it began in, and its place in that bar's list.
     open_wedges: BTreeMap<String, (usize, usize)>,
 }
@@ -266,7 +277,14 @@ impl Reader {
         bar.simile = self.simile;
         bar.simile_run = self.simile_run;
         self.simile_run = self.simile_run.map(|(bars, at)| (bars, (at + 1) % bars));
-        bar.length = if reached > 0 { reached } else { bar_length(self.meter) };
+        let full = bar_length(self.meter);
+        bar.length = match reached {
+            0 => full,
+            // Nines and elevens don't go into the clock: a bar of them is still full.
+            near if (near - full).abs() <= QUARTER / 128 => full,
+            other => other,
+        };
+        self.place_harmonies(&mut bar, &voices);
         for (name, mut notes) in voices {
             notes.sort_by_key(|note| note.start);
             let notes = end_to_end(notes, bar.length);
@@ -277,6 +295,48 @@ impl Reader {
             }
         }
         self.out.bars.push(bar);
+    }
+
+    /// The bar's chords each at a place of its own inside it.
+    fn place_harmonies(&mut self, bar: &mut Bar, voices: &[(String, Vec<Note>)]) {
+        // One at the end of the bar before is the first of this one.
+        let late: Vec<(Ticks, Symbol)> = bar.harmonies.extract_if(.., |(at, _)| *at >= bar.length).collect();
+        if let Some(symbol) = self.late.take() {
+            if bar.harmonies.iter().any(|(at, _)| *at == 0) {
+                self.lose("Chord symbols after the last beat of a bar");
+            } else {
+                bar.harmonies.insert(0, (0, symbol));
+            }
+        }
+        for (nth, (_, symbol)) in late.into_iter().rev().enumerate() {
+            if nth == 0 {
+                self.late = Some(symbol);
+            } else {
+                self.lose("Chord symbols after the last beat of a bar");
+            }
+        }
+        bar.harmonies.sort_by_key(|(at, _)| *at);
+        bar.harmonies.dedup_by(|two, one| two.0 == one.0 && two.1.text == one.1.text);
+        // Several over one note share it, as they're heard.
+        let mut first = 0;
+        while first < bar.harmonies.len() {
+            let at = bar.harmonies[first].0;
+            let here = bar.harmonies[first..].iter().take_while(|(place, _)| *place == at).count();
+            if here > 1 {
+                let next = bar.harmonies.get(first + here).map_or(bar.length, |(place, _)| *place);
+                let note = voices
+                    .iter()
+                    .flat_map(|(_, notes)| notes)
+                    .filter(|note| note.start == at && !note.stemless)
+                    .map(|note| note.end)
+                    .max();
+                let until = note.map_or(next, |end| end.min(next));
+                for (nth, (place, _)) in bar.harmonies[first..first + here].iter_mut().enumerate() {
+                    *place = at + (until - at) * nth as Ticks / here as Ticks;
+                }
+            }
+            first += here;
+        }
     }
 
     fn attributes(&mut self, node: Node, bar: &mut Bar) {
@@ -432,6 +492,7 @@ impl Reader {
         let notes = &mut voices[place].1;
         if has("chord")
             && let Some(last) = notes.last_mut()
+            && last.start == start
         {
             if let (Head::Pitches(all), Head::Pitches(one)) = (&mut last.head, head) {
                 all.extend(one);
@@ -501,18 +562,45 @@ impl Reader {
     }
 
     fn harmony(&mut self, node: Node, at: Ticks, bar: &mut Bar) {
-        if number_in::<u8>(node, "staff").is_some_and(|staff| staff > 1) {
-            return;
-        }
+        let other = number_in::<u8>(node, "staff").is_some_and(|staff| staff > 1);
         match Symbol::read(node, self.sounding_key().1) {
             Some(symbol) => {
                 let at = (at + self.offset(node)).max(0);
                 if !symbol.whole {
                     self.lose("Parts of chord symbols Keyflow has no spelling for");
                 }
-                bar.harmonies.push((at, symbol));
+                if other {
+                    self.other_staves.push((self.out.bars.len(), at, symbol));
+                } else {
+                    bar.harmonies.push((at, symbol));
+                }
             }
             None => self.lose("Chord symbols with no root"),
+        }
+    }
+
+    /// The other staves' chords, where the first has none in the whole part.
+    fn settle_staves(&mut self) {
+        let others = std::mem::take(&mut self.other_staves);
+        if self.out.bars.iter().all(|bar| bar.harmonies.is_empty()) {
+            for (bar, at, symbol) in others {
+                if let Some(bar) = self.out.bars.get_mut(bar)
+                    && at < bar.length
+                {
+                    bar.harmonies.push((at, symbol));
+                    bar.harmonies.sort_by_key(|(at, _)| *at);
+                    bar.harmonies.dedup_by_key(|(at, _)| *at);
+                }
+            }
+        } else {
+            let own = |(bar, at, symbol): &(usize, Ticks, Symbol)| {
+                let mut said = self.out.bars.get(*bar).into_iter().flat_map(|bar| &bar.harmonies);
+                said.any(|(place, own)| place == at && own.text == symbol.text)
+            };
+            let lost = others.iter().filter(|other| !own(other)).count();
+            for _ in 0..lost {
+                self.lose("Chord symbols over the part's other staves");
+            }
         }
     }
 

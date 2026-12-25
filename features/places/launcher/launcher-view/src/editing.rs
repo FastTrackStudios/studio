@@ -65,10 +65,16 @@ pub fn use_sign_in() -> Option<SignIn> {
 
 /// Why there are no setlists here, and the way to them.
 #[component]
-pub fn AskSignIn(sign_in: SignIn) -> Element {
+pub fn AskSignIn(
+    sign_in: SignIn,
+    /// Under some that are here already: a row.
+    #[props(default)]
+    slim: bool,
+) -> Element {
     rsx! {
-        div { class: "ln-empty", "data-sign-in": "",
-            p { "Sign in to keep your setlists." }
+        div { class: if slim { "ln-empty slim" } else { "ln-empty" }, "data-sign-in": "",
+            // Made and kept here all the same, where it can be.
+            p { if use_editing().is_some() { "Setlists made here stay on this device. Sign in to have them everywhere." } else { "Sign in to keep your setlists." } }
             button { class: "ln-signin", "data-home-press": "sign-in", onclick: move |_| sign_in.0.call(()), "Sign in" }
         }
     }

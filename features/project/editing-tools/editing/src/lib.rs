@@ -285,7 +285,8 @@ impl Zone {
 }
 
 /// What a [`EditingAction::EditZone`] changes: each given replaces what
-/// was there (old `ZONES_EDIT`).
+/// was there (old `ZONES_EDIT`). A found zone becomes a hand's
+/// ([`ZoneOrigin::Manual`]) unless `origin` says otherwise.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct ZoneChange {
@@ -508,6 +509,14 @@ impl EditGroup {
     #[must_use]
     pub fn zone(&self, id: ZoneId) -> Option<&Zone> {
         self.zones.iter().find(|z| z.id == id)
+    }
+
+    /// The zone that says how `at` (recorded time) is edited: a protect zone
+    /// before any other over it, whichever is the longer.
+    #[must_use]
+    pub fn zone_over(&self, at: f64) -> Option<&Zone> {
+        let over = || self.zones.iter().filter(|z| z.holds() && z.start <= at && at < z.end);
+        over().find(|z| z.kind == ZoneKind::Protect).or_else(|| over().next())
     }
 
     /// The tracks that are a source for `class`.
@@ -1048,8 +1057,13 @@ impl Editing {
                 let group = next.group_mut(*id)?;
                 for event in ids {
                     let gone = group.event_mut(event)?;
-                    // One a detector heard stays gone when it hears it again.
-                    let heard = gone.found_at.or((gone.origin != Origin::Manual).then_some(gone.at));
+                    // One a detector heard stays gone when it hears it again;
+                    // one a hand added was never heard.
+                    let heard = if gone.origin == Origin::Manual {
+                        gone.found_at.filter(|_| gone.heard != Heard::Unknown)
+                    } else {
+                        Some(gone.found_at.unwrap_or(gone.at))
+                    };
                     let refused = heard.map(|at| Refused {
                         class: gone.class.clone(),
                         at,
@@ -1071,9 +1085,7 @@ impl Editing {
                 let e = group.event_mut(event)?;
                 let at = to.from(e.at);
                 check_time(at)?;
-                if e.origin != Origin::Manual {
-                    e.found_at.get_or_insert(e.at);
-                }
+                e.found_at.get_or_insert(e.at);
                 e.at = at;
                 e.origin = Origin::Manual;
                 group.sort();
@@ -1141,7 +1153,9 @@ impl Editing {
                 }
                 let group = next.group_mut(*id)?;
                 let covered = |e: &Event| span.is_none_or(|s| s.contains(e.at)) && (classes.is_empty() || classes.contains(&e.class));
-                group.events.retain(|e| !(e.replaceable() && covered(e)));
+                let (gone, stay) = group.events.drain(..).partition(|e| e.replaceable() && covered(e));
+                let gone: Vec<Event> = gone;
+                group.events = stay;
                 for event in events {
                     if !covered(event) {
                         continue;
@@ -1160,7 +1174,8 @@ impl Editing {
                     if group.event(&event.id).is_some() {
                         return Err(EditingError::EventExists { id: event.id.clone() });
                     }
-                    group.events.push(event.clone());
+                    let was = gone.iter().find(|was| was.is_heard_at(&event.class, event.at));
+                    group.events.push(was.map_or_else(|| event.clone(), |was| event.heard_again(was)));
                 }
                 let ids: BTreeSet<EventId> = group.events.iter().map(|e| e.id.clone()).collect();
                 for e in &mut group.events {
@@ -1196,9 +1211,9 @@ impl Editing {
                     .find(|z| z.id == *zone)
                     .ok_or(EditingError::NoSuchZone { id: *zone })?;
                 let mut changed = at.clone();
-                if let Some(origin) = change.origin {
-                    changed.origin = origin;
-                }
+                // A found zone a hand has changed is the hand's: the next
+                // search leaves it.
+                changed.origin = change.origin.unwrap_or(if at.decided() { at.origin } else { ZoneOrigin::Manual });
                 if let Some(kind) = change.kind {
                     changed.kind = kind;
                 }

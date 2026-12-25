@@ -47,6 +47,7 @@ use group::{Group, Groups};
 use item::{Fade, Item, ItemId, KindData, KindValue};
 use loro::{ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
 use marker::{Marker, Marks, Region};
+use midi_conventions::chart;
 use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
 use mixer::{Look, MidiPort, Strip, TrackPorts};
 use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry, Undo};
@@ -484,6 +485,25 @@ impl LoroProject {
         self.doc.oplog_vv().encode()
     }
 
+    /// Whether this copy has all that a copy at `their_version` has; bytes
+    /// that aren't a version, it hasn't.
+    pub fn includes(&self, their_version: &[u8]) -> bool {
+        VersionVector::decode(their_version).is_ok_and(|theirs| self.doc.oplog_vv().includes_vv(&theirs))
+    }
+
+    /// All that was ever done here, as text that is the same wherever the
+    /// same was done. The bytes of a change aren't: a map in it is written in
+    /// whatever order it happened to be held.
+    pub fn history(&self) -> String {
+        let all = self
+            .doc
+            .export_json_updates(&VersionVector::default(), &self.doc.oplog_vv())
+            .expect("our own history");
+        let mut text = String::new();
+        by_name(&serde_json::to_value(&all).expect("our own history serializes"), &mut text);
+        text
+    }
+
     /// What this copy has that a copy at `their_version` lacks.
     pub fn missing_from(&self, their_version: &[u8]) -> Vec<u8> {
         let theirs = VersionVector::decode(their_version).unwrap_or_default();
@@ -614,6 +634,30 @@ fn nothing_to(history: HistoryAction) -> ProjectError {
         HistoryAction::Undo => ProjectRefusal::NothingToUndo,
         HistoryAction::Redo => ProjectRefusal::NothingToRedo,
     })
+}
+
+/// `value` as JSON, each object's fields by name.
+fn by_name(value: &serde_json::Value, text: &mut String) {
+    match value {
+        serde_json::Value::Array(values) => {
+            text.push('[');
+            for value in values {
+                by_name(value, text);
+                text.push(',');
+            }
+            text.push(']');
+        }
+        serde_json::Value::Object(fields) => {
+            text.push('{');
+            for (name, value) in fields.iter().collect::<BTreeMap<_, _>>() {
+                text.push_str(&format!("{name:?}:"));
+                by_name(value, text);
+                text.push(',');
+            }
+            text.push('}');
+        }
+        plain => text.push_str(&plain.to_string()),
+    }
 }
 
 fn changes_since(doc: &LoroDoc, version: &VersionVector) -> Vec<u8> {
@@ -2038,10 +2082,7 @@ fn read_items(doc: &LoroDoc) -> Vec<Item> {
 fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
     let LoroValue::Map(fields) = fields else { return None };
     let data = match fields.get(DATA) {
-        Some(LoroValue::Map(data)) => data
-            .iter()
-            .filter_map(|(name, value)| Some((name.clone(), kind_value(value)?)))
-            .collect(),
+        Some(LoroValue::Map(data)) => kind_data(data),
         _ => KindData::new(),
     };
     Some(Item {
@@ -2086,6 +2127,79 @@ fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
 /// `None` when it's missing or a merge left it unreadable.
 fn field<T: DeserializeOwned>(fields: &loro::LoroMapValue, name: &str) -> Option<T> {
     read_record(fields.get(name)?)
+}
+
+/// An item's data: its chart's words put together, and said to be
+/// [`MERGED`](chart::MERGED) when they and its MIDI aren't what anyone wrote.
+fn kind_data(data: &loro::LoroMapValue) -> KindData {
+    let mut read: KindData = data
+        .iter()
+        .filter(|(name, _)| *name != CHART_WRITTEN)
+        .filter_map(|(name, value)| Some((name.clone(), kind_value(value)?)))
+        .collect();
+    if let Some(LoroValue::List(words)) = data.get(chart::SOURCE) {
+        let text: String = words
+            .iter()
+            .filter_map(|word| match word {
+                LoroValue::String(word) => Some(word.as_str()),
+                _ => None,
+            })
+            .collect();
+        read.insert(chart::SOURCE.into(), KindValue::Text(text));
+        if data.get(CHART_WRITTEN) != Some(&written(&read)) {
+            read.insert(chart::MERGED.into(), KindValue::Flag(true));
+        }
+    }
+    read
+}
+
+/// Beside a chart's words: a number for the item's data as someone last wrote
+/// it, all of it. Another once two people's writing has been joined.
+const CHART_WRITTEN: &str = "chart:written";
+
+fn written(data: &KindData) -> LoroValue {
+    let number = data
+        .iter()
+        .flat_map(|(name, value)| {
+            let value = match value {
+                KindValue::Flag(flag) => vec![u8::from(*flag)],
+                KindValue::Number(number) => number.to_bits().to_le_bytes().to_vec(),
+                KindValue::Text(text) => text.clone().into_bytes(),
+            };
+            name.bytes().chain([0]).chain(value).chain([0])
+        })
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    LoroValue::I64(number.cast_signed())
+}
+
+/// A chart's text kept word by word, so two people writing in two places of
+/// it both keep their change, and in one place one of them does.
+fn write_words(data: &LoroMap, text: &str) -> LoroResult<()> {
+    let list = match data
+        .get(chart::SOURCE)
+        .and_then(|value| value.into_container().ok()?.into_movable_list().ok())
+    {
+        Some(list) => list,
+        None => data.insert_container(chart::SOURCE, LoroMovableList::new())?,
+    };
+    let old: Vec<String> = list
+        .to_vec()
+        .into_iter()
+        .map(|word| word.into_string().map(|word| word.to_string()).unwrap_or_default())
+        .collect();
+    for change in word_merge::changes(&old, &word_merge::words(text)).into_iter().rev() {
+        let both = change.at.len().min(change.new.len());
+        if change.at.len() > both {
+            list.delete(change.at.start + both, change.at.len() - both)?;
+        }
+        for (n, word) in change.new.iter().enumerate().skip(both) {
+            list.insert(change.at.start + n, *word)?;
+        }
+        for (n, word) in change.new[..both].iter().enumerate() {
+            list.set(change.at.start + n, *word)?;
+        }
+    }
+    Ok(())
 }
 
 fn kind_value(value: &LoroValue) -> Option<KindValue> {
@@ -2411,14 +2525,25 @@ fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Lo
         };
         let old = was.map(|was| &was.data);
         for (name, value) in &item.data {
-            if old.is_none_or(|old| old.get(name) != Some(value)) {
-                data.insert(name, loro_value(value))?;
+            if old.is_some_and(|old| old.get(name) == Some(value)) || name == chart::MERGED {
+                continue;
             }
+            match value {
+                KindValue::Text(text) if name == chart::SOURCE => write_words(&data, text)?,
+                _ => data.insert(name, loro_value(value))?,
+            }
+        }
+        // The chart written whole, its MIDI with its words.
+        if matches!(item.data.get(chart::SOURCE), Some(KindValue::Text(_)))
+            && !item.data.contains_key(chart::MERGED)
+            && old != Some(&item.data)
+        {
+            data.insert(CHART_WRITTEN, written(&item.data))?;
         }
         for name in old
             .into_iter()
             .flat_map(|old| old.keys())
-            .filter(|name| !item.data.contains_key(*name))
+            .filter(|name| !item.data.contains_key(*name) && *name != chart::MERGED)
         {
             data.delete(name)?;
         }

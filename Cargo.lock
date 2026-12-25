@@ -5617,8 +5617,10 @@ name = "crash-report"
 version = "26.12.3"
 dependencies = [
  "objc2-foundation 0.3.2",
+ "telemetry",
  "tempfile",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -7462,6 +7464,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "drive-carrier"
+version = "26.12.3"
+dependencies = [
+ "base64 0.22.1",
+ "carrier",
+ "carrier-conformance",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "drive-client"
 version = "0.1.0"
 source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
@@ -8250,6 +8263,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "unicode-bidi",
  "usvg 0.45.1",
  "uuid",
  "vello",
@@ -12198,6 +12212,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyflow-live-assembly"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "carrier",
+ "chart",
+ "drive-carrier",
+ "drive-client",
+ "futures-util",
+ "keyflow-drive",
+ "keyflow-pages",
+ "project",
+ "project-document",
+ "session",
+ "session-chart",
+ "session-host",
+ "session-text",
+ "song-room",
+ "sync",
+ "tokio",
+]
+
+[[package]]
 name = "keyflow-lsp"
 version = "26.12.3"
 dependencies = [
@@ -12238,6 +12275,7 @@ dependencies = [
  "keyflow-lang",
  "launcher-model",
  "launcher-view",
+ "loro-project",
  "marker",
  "midi-conventions",
  "midi-item",
@@ -12246,6 +12284,7 @@ dependencies = [
  "project",
  "session",
  "session-chart",
+ "session-text",
  "setlist",
  "setlist-fake",
  "song",
@@ -12267,12 +12306,14 @@ dependencies = [
  "annotations",
  "architect",
  "audio-item",
+ "carrier",
  "chart",
  "chart-playback",
  "chord-chart-view",
  "dioxus",
  "drive-access",
  "drive-access-fake",
+ "drive-carrier",
  "futures-util",
  "headless-window",
  "item",
@@ -12281,6 +12322,7 @@ dependencies = [
  "keyflow-drive",
  "keyflow-export",
  "keyflow-import",
+ "keyflow-live-assembly",
  "keyflow-pages",
  "launcher-model",
  "launcher-view",
@@ -13508,6 +13550,7 @@ dependencies = [
  "item",
  "loro",
  "marker",
+ "midi-conventions",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -13525,6 +13568,7 @@ dependencies = [
  "timebase",
  "tracing",
  "track",
+ "word-merge",
 ]
 
 [[package]]
@@ -20260,6 +20304,7 @@ dependencies = [
  "chart-editing",
  "item",
  "marker",
+ "midi-conventions",
  "project",
  "session-text",
  "song-chart",
@@ -20267,6 +20312,7 @@ dependencies = [
  "tempo-map",
  "thiserror 2.0.21",
  "track",
+ "word-merge",
 ]
 
 [[package]]
@@ -20375,6 +20421,7 @@ dependencies = [
  "light-safety",
  "lighting-item",
  "marker",
+ "midi-conventions",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -21963,6 +22010,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "song-room"
+version = "26.12.3"
+dependencies = [
+ "carrier",
+ "chart-editing",
+ "item",
+ "midi-conventions",
+ "project",
+ "serde",
+ "serde_json",
+ "session-chart",
+ "session-text",
+ "sync",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "song-structure"
 version = "26.12.3"
 dependencies = [
@@ -23160,6 +23225,7 @@ dependencies = [
  "futures-channel",
  "futures-timer",
  "futures-util",
+ "headless-window",
  "ignition-arrangement",
  "ignition-pages",
  "item",
@@ -28995,6 +29061,10 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
 ]
+
+[[package]]
+name = "word-merge"
+version = "26.12.3"
 
 [[package]]
 name = "workspace"

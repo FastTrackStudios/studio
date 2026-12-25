@@ -15,8 +15,8 @@
 
 use std::borrow::Cow;
 
-use chart::{Articulation, ChartViewAction as A, Push};
-use keyflow_lang::edit::{Mode, Op, Value};
+use chart::{Articulation, ChartViewAction as A, Enters, Push};
+use keyflow_lang::edit::{Kind, Mode, Op, Value};
 
 /// Keys held with a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -106,7 +106,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
     };
     match (c, ctrl, alt) {
         ('n', false, false) => Some(A::NoteInputByName),
-        ('N' | 'm' | 'M', false, false) => Some(A::NoteInputByDuration),
+        ('N' | 'm', false, false) => Some(A::NoteInputByDuration),
         // Shift held too: Ctrl+I is the window's.
         ('I', true, false) => Some(A::ToggleRepitch),
         ('r' | 'R', false, false) => Some(A::RepeatNote),
@@ -208,6 +208,19 @@ pub const BACK: &str = "Back";
 /// Shift+Tab in a field: the bar before this one.
 pub const BACK_A_BAR: &str = "BackABar";
 
+/// What `action` is while duration mode enters `kind`, where its keys mean
+/// something of its own: a digit is a degree (of a rhythm, a length still),
+/// the arrows go along the scale, and - and + are half steps.
+#[must_use]
+pub fn by_degree(action: A, kind: Kind) -> A {
+    match action {
+        A::ChartDigit { digit } if kind != Kind::Rhythms => A::EnterDegree { degree: digit, octave: 0 },
+        A::StepPitch { up } => A::StepDiatonic { up },
+        A::SetAccidental { by } if by != 0 => A::StepPitch { up: by > 0 },
+        other => other,
+    }
+}
+
 /// What `action` is in the note input modes, in `mode`; None when it isn't
 /// theirs there (Normal mode's own: the selection's). Into and out of the
 /// modes, and a chord's quality, are in any mode.
@@ -219,6 +232,11 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::NoteInputByName => Some(toggled(Mode::NoteName)),
         A::NoteInputByDuration => Some(toggled(Mode::Duration)),
         A::NoteInputViaSyntax => Some(toggled(Mode::Syntax)),
+        A::NoteInputByDegree { enters } => Some(Op::ByDegree(match enters {
+            Enters::Notes => Kind::Notes,
+            Enters::Chords => Kind::Chords,
+            Enters::Rhythms => Kind::Rhythms,
+        })),
         A::StepQuality { up } => Some(Op::Quality(up)),
         _ if !input => None,
         A::LeaveChartInput => Some(Op::Escape),
@@ -232,7 +250,8 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::RepeatNote => Some(Op::Repeat),
         A::ToggleRepitch => Some(Op::Repitch),
         A::RespellNote => Some(Op::Respell),
-        A::ChartDigit { digit } => Value::from_key(digit).map(Op::Duration),
+        A::ChartDigit { digit } | A::ChooseLength { digit } => Value::from_key(digit).map(Op::Duration),
+        A::EnterDegree { degree, octave } => Some(Op::Degree { degree, octave }),
         A::SetVoice { voice } => (1..=4).contains(&voice).then(|| Op::Voice(voice - 1)),
         A::AddInterval { interval } => Some(Op::Interval(interval)),
         A::MakeTuplet { notes } => (2..=9).contains(&notes).then_some(Op::Tuplet(notes)),

@@ -135,6 +135,7 @@ pub fn KeyflowWindow(
             let mut playhead = keyflow.playhead;
             let mut note = keyflow.note;
             if *playhead.peek() < 0.0 {
+                keyflow.play_run_on();
                 if said.is_some() && *note.peek() == said {
                     note.set(None);
                 }
@@ -157,7 +158,9 @@ pub fn KeyflowWindow(
             match player.0.position() {
                 Some(at) => {
                     playhead.set(at);
-                    keyflow.stop_at_the_end(at);
+                    if !keyflow.runs_on(at) {
+                        keyflow.stop_at_the_end(at);
+                    }
                 }
                 // Stopped by itself (the end, the device): where it stopped is
                 // kept, and why is still said.
@@ -400,6 +403,9 @@ fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
         notation_view::keys::named(&pressed, &event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt })
     };
     if crate::menu::key_down(keyflow, &name) {
+        return true;
+    }
+    if keyflow.length_key(&event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt }) {
         return true;
     }
     // In a browser the keys it keeps have second ones (`Action::web_key`).
@@ -681,7 +687,7 @@ fn ChartCentre() -> Element {
             });
         }
         let mut refused = None;
-        keyflow.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
+        keyflow.change(|chart| refused = chart.apply_all(&actions).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     });
     let execute = use_callback(move |action: ChartAction| execute_all.call(vec![action]));
@@ -937,9 +943,11 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 40] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 42] = [
     ("N", "Note input: a letter is a note"),
-    ("M", "Note input by duration: a digit writes"),
+    ("M", "Pitch first: a digit writes the note"),
+    ("Shift+M", "Duration mode: 1 – 7 are the key's notes"),
+    ("Shift+1 – 7", "There, the length: 64th to whole"),
     ("A – G", "The note (H is B)"),
     ("Shift+A – G", "Added to the chord"),
     ("Ctrl+Shift+A – G", "Insert the note: the later ones move"),

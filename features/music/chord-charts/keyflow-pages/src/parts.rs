@@ -239,7 +239,7 @@ fn Toolbar() -> Element {
     rsx! {
         div { "data-toolbar": "keyflow", style: "display:flex; align-items:center; gap:8px; width:100%; min-width:0; color:{INK};",
             ToolPill {
-                for each in InputMode::ALL {
+                for each in InputMode::SHOWN {
                     Tool { key: "{each.name()}", action: Action::Input(each), label: each.name(), lit: lit(Action::Input(each)), wide: true }
                 }
             }
