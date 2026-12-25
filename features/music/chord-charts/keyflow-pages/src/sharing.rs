@@ -11,6 +11,7 @@ use app_frame::look::{DIM, FAINT, INK, RIM};
 use dioxus::prelude::*;
 
 use crate::state::Keyflow;
+use crate::supply::Copier;
 
 /// A link to a chart.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub type Answer<T> = Pin<Box<dyn Future<Output = Result<T, String>>>>;
 
 /// Makes and keeps the links to charts (the app's). `from`: where the chart is kept.
 pub trait Links {
+    /// Whether a chart kept there is one links can be made to: a device's own isn't.
+    fn holds(&self, from: &str) -> bool;
     /// Whether links can be made here: until it's known that they can,
     /// nothing is said of them.
     fn are_offered(&self) -> Pin<Box<dyn Future<Output = bool>>>;
@@ -73,7 +76,7 @@ pub fn ShareChoice() -> Element {
         links.set(Vec::new());
         copied.set(None);
         let Some(Sharing(by)) = sharing() else { return };
-        if from.is_empty() {
+        if !by.holds(&from) {
             return;
         }
         spawn(async move {
@@ -103,12 +106,16 @@ pub fn ShareChoice() -> Element {
         div { style: "font-size:{size}px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Share" }
     };
     let Some(Sharing(by)) = sharing() else { return rsx! {} };
-    if !offered() {
+    if !offered() || !by.holds(&from()) {
         return rsx! {};
     }
     let copy = move |link: &Link| {
         let id = link.id.clone();
-        crate::clipboard::copy(&link.address, move |done| copied.set(done.then_some(id)));
+        let mut then = move |done: bool| copied.set(done.then_some(id));
+        match keyflow.supply.peek().as_ref().and_then(|supply| supply.copy.clone()) {
+            Some(Copier(copy)) => then(copy(&link.address)),
+            None => crate::clipboard::copy(&link.address, then),
+        }
     };
     let make = {
         let by = by.clone();

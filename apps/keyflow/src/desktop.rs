@@ -399,6 +399,8 @@ fn window() -> Element {
             pick: Some(keyflow_pages::supply::Picker(std::rc::Rc::new(crate::phone::ios::pick))),
             alone: cfg!(target_os = "ios"),
             #[cfg(target_os = "ios")]
+            copy: Some(keyflow_pages::supply::Copier(std::rc::Rc::new(crate::phone::ios::copy))),
+            #[cfg(target_os = "ios")]
             paste_button: Some(keyflow_pages::supply::PasteButton(std::rc::Rc::new(
                 crate::phone::ios::paste_button,
             ))),

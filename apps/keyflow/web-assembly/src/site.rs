@@ -343,19 +343,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
     let account = Account::new(drive.clone(), org.clone());
     let sets = crate::sets::reads(drive.clone(), org.clone(), unwritten.device().clone(), who.as_deref());
     let person = who.clone().unwrap_or_default();
-    let by = crate::sharing::ByLink {
-        drive: web.clone(),
-        org: org.clone(),
-        who: person.clone(),
-        home: crate::place::home(),
-        meets: Rc::new({
-            let web = web.clone();
-            move || {
-                let web = web.clone();
-                Box::pin(async move { web.meets_guests().await })
-            }
-        }),
-    };
+    let sharing = crate::sharing::over(&web, &org, &person);
     let rooms = Rooms::new(web, org.clone(), &person, account.clone());
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
     let listed = account.songs(|_| {}).await;
@@ -392,7 +380,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         unsaved.changed(&chart.from.clone(), chart);
     }
     let mut supply = library::supply(&account, &unsaved, Banner { text: said, offer });
-    supply.sharing = Some(keyflow_pages::sharing::Sharing(Rc::new(by)));
+    supply.sharing = Some(sharing);
     supply.whose = Some(format!("{}/{person}", org.0));
     let marks = crate::marks::kept(marks_device(), Some((account.clone(), person.clone())));
     supply.marks = Some(marks.clone());

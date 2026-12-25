@@ -139,6 +139,7 @@ pub fn open(keyflow: Keyflow, app: App) {
     let place = Place {
         drive: || WebDrive::new(DRIVE, None),
         rooms: |drive, org, who, account| Some(Rooms::new(drive.clone(), org.clone(), who, account.clone())),
+        sharing: |drive, org, who| Some(crate::sharing::over(drive, org, who)),
         leave: |drive: &WebDrive, orgs: &[OrgId]| drive.leave(orgs),
         kept: Folder::new(folder.join("kept"), sign_in::signed_in),
         unsent: Folder::new(folder.join("unsent"), sign_in::signed_in),
