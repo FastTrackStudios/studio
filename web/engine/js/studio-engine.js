@@ -450,16 +450,24 @@ export class StudioEngine {
  *   in   {type: 'position', seconds, at_micros, playing, rate}   the leader's transport
  * The engine's clock is the audio context's, so a ping is stamped with
  * `context.currentTime`. Pings go every `every` ms (10 Hz: the estimator's
- * window is about 3 s).
+ * window is about 3 s). A connection that drops is made again, `again` ms
+ * later, until the link is closed; the engine goes on as last told meanwhile.
  */
 export class ShowLink {
-  constructor(engine, url, { every = 100 } = {}) {
+  constructor(engine, url, { every = 100, again = 1000 } = {}) {
     this.engine = engine;
     engine.link?.close();
     engine.link = this;
+    this.join(url, again);
+    this.timer = setInterval(() => this.ping(), every);
+  }
+
+  join(url, again) {
     this.socket = new WebSocket(url);
     this.socket.onmessage = (event) => this.heard(JSON.parse(event.data));
-    this.timer = setInterval(() => this.ping(), every);
+    this.socket.onclose = () => {
+      if (!this.closed) this.waiting = setTimeout(() => this.join(url, again), again);
+    };
   }
 
   /**
@@ -496,7 +504,9 @@ export class ShowLink {
   }
 
   close() {
+    this.closed = true;
     clearInterval(this.timer);
+    clearTimeout(this.waiting);
     this.socket.close();
     if (this.engine.link === this) this.engine.link = null;
     return this.engine.command({ follow: null });
