@@ -455,11 +455,12 @@ fn use_phone_page(first: Tab) -> (Signal<Tab>, Callback<Tab>) {
         let mut page = use_signal(named);
         let gone = use_callback(move |()| page.set(named()));
         let runtime = dioxus::core::Runtime::current();
+        // Until this page goes: a set's rig is one of the pages gone back from.
         use_hook(move || {
-            bar::on_gone(move |_| {
+            std::rc::Rc::new(bar::on_gone(move |_| {
                 let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
                 gone.call(());
-            });
+            }))
         });
         let pick = use_callback(move |to: Tab| {
             if to != *page.peek() {

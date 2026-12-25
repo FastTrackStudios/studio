@@ -453,10 +453,10 @@ pub fn Studio(ready: Ready) -> Element {
         });
         let runtime = dioxus::core::Runtime::current();
         use_hook(move || {
-            bar::on_gone(move |n| {
+            std::rc::Rc::new(bar::on_gone(move |n| {
                 let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
                 gone.call(n);
-            });
+            }))
         });
     }
     // Over the rig's own page: shown when its foot asks for the setlists,

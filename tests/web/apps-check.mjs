@@ -300,8 +300,11 @@ async function run() {
     const fetched = () => js(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((path) => path.includes("/engine/"))`);
     for (const mode of ["", "&mode=control"]) {
       await page("Page.navigate", { url: `${origin}/setlists/Sunday%20Morning?fixture&song=2${mode}` });
-      const ready = await until(`!!document.querySelector("[data-home-press=play-song]")`, 60000);
-      check(`${tag}${mode}: the set has its Play`, ready === true);
+      await until(`!!document.querySelector("[data-home-press=open-view]")`, 60000);
+      await js(`document.querySelector("[data-home-press=open-view]").click()`);
+      const ready = await until(`!!document.querySelector("[data-home-press=play-song]")`, 10000);
+      check(`${tag}${mode}: the rig in a set has the song's Play`, ready === true);
+      if (!mode) await shot(`${tag.replace(" ", "-")}-set`);
       check(`${tag}${mode}: nothing of the sound is fetched before Play`, (await fetched()).length === 0);
       const play = () => page("Runtime.evaluate", { expression: `document.querySelector("[data-home-press=play-song]").click()`, userGesture: true });
       await play();
@@ -317,6 +320,10 @@ async function run() {
       check(`${tag}: Pause silences it`, (await until(`globalThis.ear() === 0`, 5000)) === true);
       await play();
       check(`${tag}: Play again is heard again`, (await until(`globalThis.ear() > 0.001`, 8000)) === true);
+      await js(`history.back()`);
+      const left = await until(`!!document.querySelector("[data-home-press=open-view]")`, 5000);
+      await wait(500);
+      check(`${tag}: the browser's Back leaves the rig, and the app is still there`, left === true && !(await js(`document.body.innerText.includes("couldn't open")`)));
     }
     await page("Page.removeScriptToEvaluateOnNewDocument", { identifier });
   };
