@@ -42,16 +42,16 @@ Cmaj7/// Dm7///
     // Should have 8 chords total (2 actual + 6 space)
     assert_eq!(all_chords.len(), 8);
 
-    // Dm7 (second chord) should be at position 0.3.0
-    assert_eq!(all_chords[1].position.total_duration.measure, 0);
-    assert_eq!(all_chords[1].position.total_duration.beat, 3);
+    // Dm7 (second chord) starts its own bar, though the one before it is a
+    // beat short.
+    assert_eq!(all_chords[1].position.total_duration.measure, 1);
+    assert_eq!(all_chords[1].position.total_duration.beat, 0);
 
-    // Last space chord should be at position 6.2.0
-    // (after 2 measures of 3-beat chords = 1.2.0, then 5 more full measures)
+    // The last space chord starts the eighth bar.
     let last_space = all_chords.last().unwrap();
     assert_eq!(last_space.full_symbol, "s");
-    assert_eq!(last_space.position.total_duration.measure, 6);
-    assert_eq!(last_space.position.total_duration.beat, 2);
+    assert_eq!(last_space.position.total_duration.measure, 7);
+    assert_eq!(last_space.position.total_duration.beat, 0);
 }
 
 #[test]
@@ -83,10 +83,8 @@ Em7/// Fmaj7///
         .next()
         .expect("Chorus should have chords");
 
-    // First chorus chord should be at measure 7.2.0
-    // (after verse ends: 2 chord measures + 6 space measures = 1.2.0 + 6 measures = 7.2.0)
-    assert_eq!(chorus_first_chord.position.total_duration.measure, 7);
-    assert_eq!(chorus_first_chord.position.total_duration.beat, 2);
+    assert_eq!(chorus_first_chord.position.total_duration.measure, 8);
+    assert_eq!(chorus_first_chord.position.total_duration.beat, 0);
     assert_eq!(chorus_first_chord.position.total_duration.subdivision, 0);
 }
 
@@ -106,8 +104,8 @@ Cmaj7/// Dm7/// Em7/// Fmaj7///
     let section = &chart.sections[0];
     assert_eq!(section.measures().len(), 4);
 
-    // Each chord is 3 beats (///) in 4/4 time
-    // Positions should be: 0.0.0, 0.3.0, 1.2.0, 2.1.0
+    // Each chord is 3 beats (///) in 4/4 time, in a bar of its own: each
+    // starts its bar.
     let chords: Vec<_> = section.measures().iter().flat_map(|m| &m.chords).collect();
 
     assert_eq!(chords.len(), 4);
@@ -117,17 +115,10 @@ Cmaj7/// Dm7/// Em7/// Fmaj7///
     assert_eq!(chords[0].position.total_duration.beat, 0);
     assert_eq!(chords[0].position.total_duration.subdivision, 0);
 
-    // Second chord at 3 beats
-    assert_eq!(chords[1].position.total_duration.measure, 0);
-    assert_eq!(chords[1].position.total_duration.beat, 3);
-
-    // Third chord at 1 measure + 2 beats (1.2.0)
-    assert_eq!(chords[2].position.total_duration.measure, 1);
-    assert_eq!(chords[2].position.total_duration.beat, 2);
-
-    // Fourth chord at 2 measures + 1 beat (2.1.0)
-    assert_eq!(chords[3].position.total_duration.measure, 2);
-    assert_eq!(chords[3].position.total_duration.beat, 1);
+    for (bar, chord) in (0..).zip(&chords) {
+        assert_eq!(chord.position.total_duration.measure, bar);
+        assert_eq!(chord.position.total_duration.beat, 0);
+    }
 }
 
 #[test]
@@ -148,25 +139,15 @@ Cmaj7/// Dm7/// 6/8 Em7/. Fmaj7/.
 
     assert_eq!(chords.len(), 4);
 
-    // First two chords in 4/4 time (3 beats each = ///)
-    assert_eq!(chords[0].position.total_duration.measure, 0);
-    assert_eq!(chords[0].position.total_duration.beat, 0);
-
-    assert_eq!(chords[1].position.total_duration.measure, 0);
-    assert_eq!(chords[1].position.total_duration.beat, 3);
-
-    // After time sig change to 6/8
-    // Previous chords filled: 3 + 3 = 6 beats = 1 measure + 2 beats in 4/4
-    // So Em7 starts at 1.2.0
-    assert_eq!(chords[2].position.total_duration.measure, 1);
-    assert_eq!(chords[2].position.total_duration.beat, 2);
-
-    // Fmaj7/. starts after Em7/.
-    // /. (dotted slash) = 1.5 beats in the parser's interpretation
-    // So Fmaj7 is at 1.2 + 1.5 = 1.3.500 (measure 1, beat 3, subdivision 500)
-    assert_eq!(chords[3].position.total_duration.measure, 1);
-    assert_eq!(chords[3].position.total_duration.beat, 3);
-    assert_eq!(chords[3].position.total_duration.subdivision, 500);
+    // Each starts its bar, the 6/8 bar's second a dotted slash later.
+    let places: Vec<_> = chords
+        .iter()
+        .map(|chord| {
+            let at = &chord.position.total_duration;
+            (at.measure, at.beat, at.subdivision)
+        })
+        .collect();
+    assert_eq!(places, [(0, 0, 0), (1, 0, 0), (2, 0, 0), (2, 1, 500)]);
 }
 
 #[test]
@@ -195,9 +176,9 @@ Cmaj7/// @keys "here" Dm7/// Em7///
     assert!(!cue_measure.chords.is_empty());
     let chord_position = &cue_measure.chords[0].position;
 
-    // Cue should be at position 0.3.0 (after first chord which is 3 beats)
-    assert_eq!(chord_position.total_duration.measure, 0);
-    assert_eq!(chord_position.total_duration.beat, 3);
+    // The second bar's first beat, though the first is a beat short.
+    assert_eq!(chord_position.total_duration.measure, 1);
+    assert_eq!(chord_position.total_duration.beat, 0);
     assert_eq!(chord_position.total_duration.subdivision, 0);
 }
 
@@ -223,21 +204,20 @@ Em7/// Fmaj7///
     let verse_chords: Vec<_> = chart.sections[0].measures().iter().flat_map(|m| &m.chords).collect();
 
     assert_eq!(verse_chords[0].position.total_duration.measure, 0);
-    assert_eq!(verse_chords[1].position.total_duration.measure, 0);
-    assert_eq!(verse_chords[1].position.total_duration.beat, 3);
+    assert_eq!(verse_chords[1].position.total_duration.measure, 1);
+    assert_eq!(verse_chords[1].position.total_duration.beat, 0);
 
-    // Chorus chords should continue from where verse left off
-    // Verse has 4 measures declared, with 2 chords + 2 spaces
-    // Verse ends at 3.2.0, so chorus starts at 3.2.0
+    // The verse is 4 measures (2 chords and 2 spaces), so the chorus starts
+    // at the fifth.
     let chorus_chords: Vec<_> = chart.sections[1].measures().iter().flat_map(|m| &m.chords).collect();
 
     // First chorus chord starts where verse ended
-    assert_eq!(chorus_chords[0].position.total_duration.measure, 3);
-    assert_eq!(chorus_chords[0].position.total_duration.beat, 2);
+    assert_eq!(chorus_chords[0].position.total_duration.measure, 4);
+    assert_eq!(chorus_chords[0].position.total_duration.beat, 0);
 
     // Second chorus chord
-    assert_eq!(chorus_chords[1].position.total_duration.measure, 4);
-    assert_eq!(chorus_chords[1].position.total_duration.beat, 1);
+    assert_eq!(chorus_chords[1].position.total_duration.measure, 5);
+    assert_eq!(chorus_chords[1].position.total_duration.beat, 0);
 }
 
 #[test]
@@ -275,4 +255,44 @@ Cmaj7//// 'Dm7////
         // Check that position is non-negative
         assert!(pos.measure >= 0 && pos.beat >= 0 && pos.subdivision >= 0);
     }
+}
+
+/// Where each chord of `lines` sounds, as `bar.beat.thousandths`.
+fn places(lines: &str) -> Vec<String> {
+    let chart = crate::parse(&format!("T\n#C 100bpm 4/4\n\nVS\n{lines}\n")).unwrap();
+    let chords = chart.sections.iter().flat_map(|s| s.measures()).flat_map(|m| &m.chords);
+    chords
+        .map(|chord| {
+            let at = &chord.position.total_duration;
+            format!("{} {}.{}.{}", chord.full_symbol, at.measure, at.beat, at.subdivision)
+        })
+        .collect()
+}
+
+#[test]
+fn a_bar_that_is_not_full_moves_no_chord_after_it() {
+    assert_eq!(places("C | F_2 G_4 | Am"), ["C 0.0.0", "F 1.0.0", "G 1.2.0", "Am 2.0.0"]);
+    assert_eq!(places("C | m{ C:42 D:42 } | G"), ["C 0.0.0", "G 2.0.0"]);
+}
+
+#[test]
+fn a_push_sounds_at_the_end_of_the_bar_before() {
+    assert_eq!(places("C | F | !T3/4 'G | Am"), ["C 0.0.0", "F 1.0.0", "G 1.2.500", "Am 3.0.0"]);
+    assert_eq!(places("!T1/4 pickup C\n'Am | F"), ["C 0.0.0", "Am 0.3.500", "F 2.0.0"]);
+}
+
+/// A push is as long as it is in its own bar, whatever meter the section
+/// opens in.
+#[test]
+fn a_push_after_a_pickup_keeps_its_length() {
+    let chart = crate::parse("T\n#C 100bpm 4/4\n\nVS\n!T1/4 pickup C\n'Am | F\n").unwrap();
+    let bars = chart.sections[0].measures();
+    let lasts = |bar: usize| {
+        (
+            bars[bar].chords[0].duration.measure,
+            bars[bar].chords[0].duration.beat,
+            bars[bar].chords[0].duration.subdivision,
+        )
+    };
+    assert_eq!((lasts(1), lasts(2)), ((0, 3, 500), (1, 0, 0)));
 }

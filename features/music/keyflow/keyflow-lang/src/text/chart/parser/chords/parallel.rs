@@ -5,8 +5,9 @@ use crate::text::chart::melody::Melody;
 use crate::text::chart::notations::{BarlineStyle, RepeatMark};
 use crate::text::chart::parser::ChartParser;
 use crate::text::chart::parser::helpers::RepeatCount;
-use crate::text::chart::types::Measure;
+use crate::text::chart::types::{Measure, RhythmElement};
 use crate::text::chord::ChordRhythm;
+use crate::text::parsing::TextSpan;
 use crate::text::sections::SectionType;
 use crate::text::time::{MusicalDuration, TimeSignature, TimeSignatureExt};
 
@@ -86,6 +87,7 @@ impl<'a> ChartParser<'a> {
         default_melody_octave: Option<u8>,
     ) -> Result<Vec<Measure>, String> {
         let separated = Self::separate_parallel_blocks(line);
+        let rewritten = separated != line;
         let line = separated.as_str();
         let trimmed_line = line.trim();
         if trimmed_line.starts_with("<<") && trimmed_line.ends_with(">>") && Self::top_level_blocks(trimmed_line) == 1 {
@@ -122,14 +124,16 @@ impl<'a> ChartParser<'a> {
             let keys_before = self.key_changes.len();
 
             if trimmed.starts_with("<<") && trimmed.ends_with(">>") {
-                measures.push(self.parse_parallel_measure(
+                let mut block = self.parse_parallel_measure(
                     trimmed,
                     section_type,
                     measure_offset,
                     default_chord_length.clone(),
                     default_melody_duration.clone(),
                     default_melody_octave,
-                )?);
+                )?;
+                block.source_span = Some(TextSpan::with_location(measure_offset, trimmed.len(), 0, 0));
+                measures.push(block);
             } else {
                 // Handing a bar that still holds a block back to the line
                 // parser would land here again, forever.
@@ -162,10 +166,18 @@ impl<'a> ChartParser<'a> {
                 self.carried_measure = carried;
                 self.carried_bars = carried_bars;
                 self.in_parallel_part = false;
-                // One bar, or the bars of a sign that repeats several.
+                // Every bar the cell holds (`F % | << … >>`), without the
+                // empty ones a line is filled up with.
                 let mut read = parsed?;
-                let bars = read.iter().take_while(|bar| bar.simile_run.is_some()).count().max(1);
-                read.truncate(bars);
+                let holds = |bar: &Measure| {
+                    let sounds = |element: &RhythmElement| match element {
+                        RhythmElement::Chord(chord) => chord.full_symbol != "s",
+                        RhythmElement::Rest(_) => true,
+                        RhythmElement::Space(_) => false,
+                    };
+                    bar.simile_run.is_some() || !bar.melodies.is_empty() || bar.rhythm_elements.iter().any(sounds)
+                };
+                read.truncate(read.iter().rposition(holds).map_or(1, |last| last + 1));
                 measures.append(&mut read);
             }
             // A tempo or a key written in this bar was placed as if the line began here.
@@ -183,6 +195,12 @@ impl<'a> ChartParser<'a> {
             && let Some(last) = measures.last_mut()
         {
             last.repeat_count = count;
+        }
+        // Places in a line rewritten above are not places in the one written.
+        if rewritten {
+            for bar in &mut measures {
+                bar.source_span = None;
+            }
         }
 
         Ok(measures)

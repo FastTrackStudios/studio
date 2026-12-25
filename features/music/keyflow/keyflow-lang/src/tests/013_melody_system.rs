@@ -369,6 +369,14 @@ fn notes_between_barlines_are_in_their_own_bar() {
     // Beside the chord they are played over, as before.
     assert_eq!(bars_of(&format!("C | D {notes} | D"), 3), says(&[("C", 0), ("D", 3), ("D", 0)]));
     assert_eq!(bars_of(&format!("|: C | {notes} | D :|"), 3), says(&[("C", 0), ("", 3), ("D", 0)]));
+    // The last before a repeat sign, and before a `%`.
+    assert_eq!(bars_of(&format!("|: C | {notes} :|"), 2), says(&[("C", 0), ("", 3)]));
+    assert_eq!(
+        bars_of(&format!("C | {notes} % | D"), 4),
+        says(&[("C", 0), ("", 3), ("", 3), ("D", 0)])
+    );
+    // After a rest that begins the bar.
+    assert_eq!(bars_of("C | r2 m{ D:44 E:44 } | D", 3), says(&[("C", 0), ("", 2), ("D", 0)]));
 }
 
 #[test]
@@ -391,4 +399,64 @@ fn a_section_played_again_in_another_key_keeps_its_chords_and_notes() {
         notes,
         [("A".to_owned(), Some(4)), ("G#".to_owned(), Some(4)), ("C#".to_owned(), Some(5))]
     );
+}
+
+/// The verse `line` in G, played again under A: its chords as they are
+/// shown, and its melodies.
+fn again_in_a(line: &str, bars: usize) -> (Vec<String>, Vec<String>) {
+    let text = format!("T\n#G 72bpm 4/4 treble\n\nVS {bars}\n{line}\n\nCH 1 #A\nA\n\nVS\n");
+    let chart = crate::text::chart::parse_chart(&text).expect("it reads");
+    let again = chart.sections.last().expect("the verse again").measures();
+    let shown = |chord: &crate::text::chart::types::ChordInstance| chord.display_override.clone().unwrap_or(chord.full_symbol.clone());
+    (
+        again.iter().flat_map(|bar| &bar.chords).map(shown).collect(),
+        again.iter().flat_map(|bar| &bar.melodies).map(ToString::to_string).collect(),
+    )
+}
+
+#[test]
+fn what_a_section_played_again_in_another_key_shows() {
+    // Bars left blank stay blank, a bass shown alone is the new bass, and a
+    // chord held under a figure isn't printed again.
+    assert_eq!(again_in_a("G | C", 4).0, ["A", "D", "s", "s"]);
+    assert_eq!(again_in_a("G // /B //", 1).0, ["A", "/C#"]);
+    let held = again_in_a("G 4-3 ///", 2).0;
+    assert!(held.contains(&String::new()), "{held:?}");
+    // Grace notes move with their note, notes with no octave stay beside the
+    // one before, and degrees say the same in every key.
+    let notes = |line: &str| again_in_a(line, 1).1.concat();
+    assert!(
+        notes("m{ G:42-grace:F#4 A:42 }").contains("A:42-grace:G#4"),
+        "{}",
+        notes("m{ G:42-grace:F#4 A:42 }")
+    );
+    assert!(notes("m{ F_2 G_2 }").contains("G:42 A:42"), "{}", notes("m{ F_2 G_2 }"));
+    assert!(notes("m{ 1:42 5:42 }").contains("1:4_2 5:4_2"), "{}", notes("m{ 1:42 5:42 }"));
+}
+
+#[test]
+fn a_cell_of_two_bars_gives_each_its_own_text() {
+    let texts = |line: &str| {
+        let text = format!("T\n#D 72bpm 4/4 treble\n\nVS\n{line}\n");
+        let chart = crate::text::chart::parse_chart(&text).expect("it reads");
+        let bars = chart.sections.iter().flat_map(|section| section.measures());
+        bars.map(|bar| {
+            bar.source_span
+                .map_or("", |span| &text[span.start..span.start + span.len])
+                .to_owned()
+        })
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(texts("C % | G"), ["C", "%", "G"]);
+    assert_eq!(texts("C // G // Am | F"), ["C // G //", "Am", "F"]);
+    assert_eq!(texts("C m{ D:41 } G m{ E:41 } | F"), ["C m{ D:41 }", "G m{ E:41 }", "F"]);
+    // Beside a block, where the bars after a cell's first were dropped.
+    let block = "<< C // F // ; m{ D:51 } >>";
+    assert_eq!(
+        texts(&format!("F // Bb // C // F // | {block} | F")),
+        ["F // Bb //", "C // F //", block, "F"]
+    );
+    assert_eq!(texts(&format!("C | Dm % | {block}")), ["C", "Dm", "%", block]);
+    // Text at a bar's end is that bar's: it opens no other.
+    assert_eq!(texts("C \"hey\" | G"), ["C \"hey\"", "G"]);
 }

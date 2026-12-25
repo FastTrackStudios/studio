@@ -916,6 +916,11 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
             b'>' if bytes.get(i + 1) == Some(&b'>') => {
                 depth = (depth - 1).max(0);
                 i += 1;
+                // Two blocks side by side are two bars, a barline or not.
+                if depth == 0 && body[i + 1..].trim_start_matches([' ', '\t']).starts_with("<<") {
+                    push(start, i + 1, &mut cells);
+                    start = i + 1;
+                }
             }
             b'"' => {
                 let line = body[i + 1..].split('\n').next().unwrap_or_default();

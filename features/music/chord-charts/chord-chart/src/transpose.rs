@@ -25,6 +25,7 @@
 //! Known-good anchor (a test): to sound **B** using **G** shapes, capo = **4**
 //! (`G + 4 = B`).
 
+use crate::chart::melody::grace_pitches;
 use crate::chart::types::{KeyChange, Measure, RhythmElement};
 use crate::chart::{Chart, ChordInstance};
 use crate::chord::{Chord, ChordQuality, SuspendedType};
@@ -216,9 +217,20 @@ pub(crate) fn measure_in_key(measure: &Measure, from: &Key, to: &Key, by: i8) ->
         notation: NotationSystem::AsWritten,
     };
     let moved = |chord: &mut ChordInstance| {
-        if !chord.root.is_key_relative() {
-            rewrite_chord(chord, &ctx);
+        // A bar with nothing in it holds a placeholder (`s`), not a chord.
+        let blank = matches!(chord.full_symbol.as_str(), "" | "s" | "r");
+        if blank || chord.root.is_key_relative() {
+            return;
         }
+        let shown = chord.display_override.take();
+        rewrite_chord(chord, &ctx);
+        // A chord shown by its bass alone (`/E`) shows the new one; one not
+        // shown at all still isn't.
+        chord.display_override = shown.map(|shown| match &chord.parsed.bass {
+            Some(bass) if shown.starts_with('/') => format!("/{bass}"),
+            _ if shown.is_empty() => shown,
+            _ => chord.full_symbol.clone(),
+        });
     };
     let mut measure = measure.clone();
     measure.chords.iter_mut().for_each(moved);
@@ -228,7 +240,9 @@ pub(crate) fn measure_in_key(measure: &Measure, from: &Key, to: &Key, by: i8) ->
         }
     }
     let sing = |pitch: &mut String, octave: &mut Option<u8>| {
-        let Some(note) = MusicalNote::from_string(pitch) else { return };
+        let Some(note) = MusicalNote::from_string(pitch.trim_end_matches('n')) else {
+            return;
+        };
         let semitone = (note.semitone + ctx.letters_delta) % 12;
         let new = spell_by_interval(&note, &ctx, semitone).unwrap_or_else(|| spell_in_key(to, semitone));
         // An octave is counted from its C, whatever the note's accidental.
@@ -242,10 +256,26 @@ pub(crate) fn measure_in_key(measure: &Measure, from: &Key, to: &Key, by: i8) ->
         }
         *pitch = new.name;
     };
-    for note in measure.melodies.iter_mut().flat_map(|melody| &mut melody.notes) {
-        sing(&mut note.pitch, &mut note.octave);
-        for (pitch, octave) in &mut note.extra_pitches {
-            sing(pitch, octave);
+    for melody in &mut measure.melodies {
+        // A note with no octave takes it from the one before: it is known
+        // where the melody is written, not where it is moved to.
+        if melody.notes.iter().any(|note| note.scale_degree.is_none()) {
+            melody.resolve_absolute_octaves();
+        }
+        for note in melody.notes.iter_mut().filter(|note| note.scale_degree.is_none()) {
+            sing(&mut note.pitch, &mut note.octave);
+            for (pitch, octave) in &mut note.extra_pitches {
+                sing(pitch, octave);
+            }
+            for mark in &mut note.articulations {
+                let Some(graces) = grace_pitches(mark) else { continue };
+                let graces = graces.into_iter().map(|(mut pitch, octave)| {
+                    let mut octave = Some(octave);
+                    sing(&mut pitch, &mut octave);
+                    format!("{pitch}{}", octave.unwrap_or(0))
+                });
+                *mark = format!("grace:{}", graces.collect::<Vec<_>>().join("."));
+            }
         }
     }
     measure

@@ -44,7 +44,8 @@ impl LineState {
     /// nothing opened another, that is the bar before; after a barline it
     /// never is (`C | m{ … }`).
     fn sing(&mut self, melody: Melody) {
-        let filled = self.current_measure.chords.is_empty() && !self.measure_was_created_by_separator;
+        let empty = self.current_measure.chords.is_empty() && self.current_measure.rhythm_elements.is_empty();
+        let filled = empty && !self.measure_was_created_by_separator;
         match self.measures.last_mut().filter(|_| filled) {
             Some(last) => last.melodies.push(melody),
             None => self.current_measure.melodies.push(melody),
@@ -92,7 +93,13 @@ impl<'a> ChartParser<'a> {
                 && !line_to_parse.contains("|:")
                 && !line_to_parse.contains(":|"))
         {
-            // Its bars' text is found by its cells (`bar_cells`), not here.
+            // Its bars' text is found by its cells (`bar_cells`), not here,
+            // but when a cell holds more bars than one.
+            let written = line_to_parse == as_written;
+            let own = |bars: Vec<Measure>| {
+                let more = written && crate::text::chart::parser::bar_cells(as_written).len() < bars.len();
+                if more { bars } else { without_spans(bars) }
+            };
             return self
                 .parse_parallel_chord_line(
                     &line_to_parse,
@@ -104,7 +111,7 @@ impl<'a> ChartParser<'a> {
                     default_melody_duration,
                     default_melody_octave,
                 )
-                .map(without_spans);
+                .map(own);
         }
 
         if default_chord_length.is_some() && line_to_parse.contains('|') {
@@ -874,7 +881,9 @@ impl<'a> ChartParser<'a> {
         // as written; a bar a token spilled into has none of its own.
         // A line with barlines is read by its cells instead
         // (`tag_line_spans`): a token's bar there is what the barlines say.
-        if line_to_parse == as_written && !as_written.contains('|') {
+        // Not when a cell holds more bars than one (`C % | G`).
+        let cells = || crate::text::chart::parser::bar_cells(as_written).len();
+        if line_to_parse == as_written && (!as_written.contains('|') || cells() < st.measures.len()) {
             let spans = bar_spans(&marks, &tokens_str, &original_token_spans, st.measures.len());
             for (measure, (span, why, own)) in st.measures.iter_mut().zip(spans) {
                 measure.source_span = span.map(|(start, len)| TextSpan::with_location(start, len, 0, 0));
@@ -966,6 +975,7 @@ fn bar_spans(
     // The bar a run of such tokens went back to: the bar after it, which
     // the next of them would otherwise open on.
     let mut carried: Option<usize> = None;
+    let mut in_melody = false;
     for (index, ((mark, token), span)) in marks.iter().zip(tokens).zip(spans).enumerate() {
         let is_barline = !token.is_empty() && token.chars().all(|c| matches!(c, '|' | ':'));
         if is_barline {
@@ -1005,14 +1015,19 @@ fn bar_spans(
             spilled[mark.after] = true;
         }
         let mut own = mark.before;
+        in_melody |= token.starts_with("m{");
+        let sung = in_melody || token.starts_with('$');
+        in_melody &= !token.ends_with('}');
         // What goes on with the chord before it (its slashes, `G ////`; a
-        // tie, `Dm_8 ~`; a command, `\fermata`, `!STOP`) is that chord's bar's, even
+        // tie, `Dm_8 ~`; a command, `\fermata`, `!STOP`; the notes sung over
+        // it, `C m{ … }`) is that chord's bar's, even
         // when the chord filled the bar and so opened the next one: a token
         // that put nothing in the bar it opened on, after one that ended a
         // bar exactly.
         let continues = token.chars().all(|c| matches!(c, '/' | '.'))
             || *token == "~"
             || token.starts_with('\\')
+            || sung
             || chord_chart::chart::commands::Command::parse_stop_token(token).is_some();
         let added_nothing = mark.after == mark.before && mark.beats_after < 0.001;
         let ended_bar = index

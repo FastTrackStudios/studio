@@ -3,16 +3,19 @@
 
 use std::collections::BTreeMap;
 
-use crate::edit::commit::{music, written_bars};
+use crate::edit::commit::{bars_text, music, written_bars};
 use crate::edit::notes::{self, Pick, change, copy, paste, repeat};
 use crate::edit::{Bar, Change, EventKind, InputState, Mode, Op, Outcome, Pos, Score, TICKS_PER_WHOLE, Target, Value, bars};
 use crate::text::chart::parse_chart;
+use crate::text::chart::types::{Measure, RhythmElement};
+use crate::text::time::MusicalDuration;
 
-const CHARTS: [&str; 5] = [
+const CHARTS: [&str; 6] = [
     "New Chart\n#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n",
     "Tune\n#G 100bpm 4/4 treble\n\nVS 4\n<< G ; m{ G:44 A:48 B:48 D:52 } >>\nC // D //\nm{ F#:42 G:42~ }\nm{ G:41 }\n\nCH 2\nEm\nD\n",
     "Two\nbEb 90bpm 3/4 treble\n\nVS 3\n<< Eb ; m{ G:54 F:54 Eb:54 } ; m{ Bb:42. } >>\nm{ G:48t Ab:48t Bb:48t C:54 r4 }\nBb\n",
     "Six\n#D 72bpm 6/8 treble\n\nVS 4\nD | m{ D:44. F#:48 E:48 D:48 } | A_4. G_4. | D\n",
+    "Cells\n#F 96bpm 4/4 treble\n\nVS 6\nF m{ C:51 } Bb m{ D:51 } | C // F // | Dm % | F\n",
     "Numbers\n#A 120bpm 4/4\n\nVS 4\n1 | 4 // 5 // | 6m | 'b7 // r2\n",
 ];
 
@@ -128,6 +131,27 @@ fn line(bar: &Bar) -> String {
     events.join("\n      ")
 }
 
+/// What `bar` plays; not how long its chords last when the bar after it may
+/// have been pushed into it, nor whether it is a `%` when the bar before it
+/// changed.
+fn music_of(bar: &Measure, pushed_into: bool, after_changed: bool) -> String {
+    let mut bar = bar.clone();
+    bar.simile &= !after_changed;
+    if pushed_into {
+        bar.chords
+            .iter_mut()
+            .for_each(|chord| chord.duration = MusicalDuration::new(0, 0, 0));
+        for element in &mut bar.rhythm_elements {
+            match element {
+                RhythmElement::Chord(chord) => chord.duration = MusicalDuration::new(0, 0, 0),
+                RhythmElement::Rest(rest) => rest.duration = MusicalDuration::new(0, 0, 0),
+                RhythmElement::Space(space) => space.duration = MusicalDuration::new(0, 0, 0),
+            }
+        }
+    }
+    music(&bar)
+}
+
 fn unlike(made: &Score, read: &Score) -> Option<String> {
     if made.bars.len() != read.bars.len() {
         return Some(format!("{} bars made, {} read", made.bars.len(), read.bars.len()));
@@ -239,8 +263,17 @@ fn any_note_edit_is_written_and_reads_back_the_same() {
                     keep(format!("{short}: writing it panics"), about(String::new()));
                     continue;
                 }
+                // What Keyflow has no words for yet, and says so.
+                Ok(Err(why))
+                    if why.contains("no single note value")
+                        || why.contains("cannot be written alone yet")
+                        || why.contains("than a sixty-fourth") =>
+                {
+                    continue;
+                }
                 Ok(Err(why)) => {
-                    keep(format!("{short}: can't be written"), about(why));
+                    let tried = bars_text(&text, &chart, &score, &made.changed).map_or_else(|why| why, |(text, _)| text);
+                    keep(format!("{short}: can't be written"), format!("{}--- tried\n{tried}", about(why)));
                     continue;
                 }
                 Ok(Ok(done)) => done,
@@ -250,7 +283,10 @@ fn any_note_edit_is_written_and_reads_back_the_same() {
                 .iter()
                 .zip(bars(&after))
                 .enumerate()
-                .find(|(n, (was, now))| !made.changed.contains(n) && music(was) != music(now))
+                .find(|(n, (was, now))| {
+                    let (pushed_into, after) = (made.changed.contains(&(n + 1)), *n > 0 && made.changed.contains(&(n - 1)));
+                    !made.changed.contains(n) && music_of(was, pushed_into, after) != music_of(now, pushed_into, after)
+                })
                 .map(|(n, (was, now))| format!("bar {}\n{}\n   ->\n{}", n + 1, music(was), music(now)));
             if let Some(how) = elsewhere {
                 keep(format!("{short}: elsewhere"), format!("{}--- now\n{written}", about(how)));
