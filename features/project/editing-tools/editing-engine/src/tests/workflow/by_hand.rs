@@ -915,3 +915,186 @@ fn written_notes_cut_in_two_are_each_played_once_after_the_next_edit() {
     assert_eq!(moved.len(), notes.len());
     assert_ne!(moved, notes, "its own notes go with the hits");
 }
+
+/// `from..to` of every mic with the `by` seconds later part of its
+/// recording pasted in its place, as a good fill is over a bad one.
+fn pasted_over(engine: &EditingEngine, song: &Song, (from, to): (f64, f64), by: f64) -> Song {
+    let mut song = taken_out(engine, song, (from, to), Vec::new());
+    let g = group(&song);
+    let mut next = song.items.all().iter().map(|item| item.id.0).max().unwrap() + 1;
+    for track in &g.tracks {
+        let mut item = Item {
+            lane: track.lanes.map(|lanes| lanes.edit),
+            ..song.source_items(track)[0].clone()
+        };
+        item.id = ItemId(next);
+        item.cut_to(from + by, to + by);
+        item.position = from;
+        next += 1;
+        change(&mut song, ItemAction::AddItem { item });
+    }
+    song
+}
+
+/// Bars replaced by a hand stay what they are when the strokes round them,
+/// or the whole song, are moved: not the stroke before drawn on over them,
+/// nor a refusal because there is too far to draw it.
+#[test]
+fn bars_pasted_over_others_stay_when_the_kit_is_moved_again() {
+    for (from, to) in [(2.95, 3.95), (2.95, 5.45)] {
+        let (song, _, _, engine) = prepared();
+        let song = pasted_over(&engine, &song, (from, to), 2.5);
+        let (quantized, outcome, _) = run(&engine, &song, quantize(16));
+        assert!(outcome.report.moved > 4, "{:?}", outcome.report);
+        assert!(
+            outcome.report.notes.iter().any(|note| note.starts_with("laid there by hand")),
+            "{:?}",
+            outcome.report.notes
+        );
+        let before = moved(&engine, &quantized, &stroke(&quantized, 2.5), 8.0);
+        for track in &group(&song).tracks {
+            for at in [from + 0.1, (from + to) / 2.0, to - 0.1] {
+                let (was, now) = (slice_at(&song, track, at), slice_at(&before, track, at));
+                assert_eq!(
+                    (was.id, was.content_time(at)),
+                    (now.id, now.content_time(at)),
+                    "track {}",
+                    track.track.0
+                );
+            }
+        }
+    }
+}
+
+/// A take swiped into a quantized kit: a second recording of it, its strokes
+/// between the first's lines, on a lane of its own.
+fn with_a_take_swiped_in((from, to): (f64, f64)) -> (Song, EditingEngine) {
+    use comping::{Area, CompId, CompingAction, Lane, LaneId};
+    let Kit { song, media, .. } = kit();
+    let mut second: Vec<(&'static str, Vec<f32>)> = Vec::new();
+    for (name, hz, level) in [("kick 2.wav", 60.0, 0.8), ("snare 2.wav", 200.0, 0.05), ("over 2.wav", 60.0, 0.3)] {
+        let mut samples = silence(9.0, 40);
+        for (n, at) in [3.26, 3.76, 4.27, 4.73].into_iter().enumerate() {
+            strike(&mut samples, at, hz, level, 0.2, 70 + n as u64);
+        }
+        second.push((name, samples));
+    }
+    let names: Vec<&str> = second.iter().map(|(name, _)| *name).collect();
+    let engine = EditingEngine::new(Memory::beside(&media, &["kick.wav", "snare.wav", "overheads.wav"], second));
+    let find = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: false,
+        settings: editing::DetectPatch::default(),
+    };
+    let set_up = EditRequest::SetUpLanes {
+        group: GROUP,
+        reset: false,
+    };
+    let (song, ..) = run(&engine, &song, find);
+    let (song, ..) = run(&engine, &song, set_up);
+    let (mut song, ..) = run(&engine, &song, quantize(16));
+    // A stroke of the old take locked: it is no stroke of the new one's.
+    let old = stroke(&song, 3.5);
+    let lock = EditingAction::MarkEvents {
+        id: GROUP,
+        ids: vec![old],
+        mark: editing::EventMark {
+            locked: Some(true),
+            ..editing::EventMark::default()
+        },
+    };
+    song.editing = song.editing.apply(&lock).unwrap();
+    for (n, (track, name)) in (0_u64..).zip(group(&song).tracks.iter().zip(names)) {
+        let edit = track.lanes.unwrap().edit;
+        let (lane, comp) = (LaneId(50), CompId(1));
+        let mut item = audio_item(900 + n, track.track.0, name, 9.0);
+        item.lane = Some(lane);
+        change(&mut song, ItemAction::AddItem { item });
+        let comping = song.lanes.entry(track.track).or_default();
+        for action in [
+            CompingAction::AddLane {
+                lane: Lane::new(lane, "Take 2"),
+                at: None,
+            },
+            CompingAction::CreateComp {
+                id: comp,
+                name: "Comp".into(),
+            },
+            CompingAction::CompWholeLane {
+                comp,
+                lane: edit,
+                start: 0.0,
+                end: 9.0,
+            },
+            CompingAction::AddCompArea {
+                comp,
+                area: Area::new(from, to, lane),
+            },
+        ] {
+            *comping = comping.apply(&action).unwrap();
+        }
+    }
+    (song, engine)
+}
+
+/// Quantized again, the take is on the grid with the rest: its strokes are
+/// found and moved, the old take's are gone from there, and every mic plays
+/// its Edit lane.
+#[test]
+fn a_take_swiped_into_a_quantized_kit_is_quantized_with_it() {
+    let (song, engine) = with_a_take_swiped_in((3.1, 4.9));
+    let (quantized, outcome, _) = run(&engine, &song, quantize(16));
+    let g = group(&quantized);
+    let mut kicks: Vec<f64> = g
+        .events
+        .iter()
+        .filter(|event| event.class.0 == "Kick" && (3.1..4.9).contains(&event.at))
+        .map(|event| quantized.plays(&g, event).expect("plays"))
+        .collect();
+    kicks.sort_by(f64::total_cmp);
+    let lines = [3.25, 3.75, 4.25, 4.75];
+    assert_eq!(kicks.len(), lines.len(), "{kicks:?}");
+    for (kick, line) in kicks.iter().zip(lines) {
+        assert!((kick - line).abs() < 0.004, "{kicks:?}");
+    }
+    assert!(
+        g.events.iter().all(|event| !event.locked || !(3.1..4.9).contains(&event.at)),
+        "the old take's locked stroke went with it"
+    );
+    for track in &g.tracks {
+        let lanes = track.lanes.unwrap();
+        assert_eq!(quantized.lanes[&track.track].active(), Some(comping::Choice::Lane(lanes.edit)));
+        assert_eq!(editing::service::source_of(&slice_at(&quantized, track, 4.0)).map(|file| file.contains('2')), Some(true));
+        assert_eq!(editing::service::source_of(&slice_at(&quantized, track, 6.0)).map(|file| file.contains('2')), Some(false));
+        // Its own recordings are as they were.
+        let take = |song: &Song| song.on_lane(track.track, Some(comping::LaneId(50)));
+        assert_eq!(take(&quantized), take(&song));
+    }
+    assert!(outcome.report.notes.iter().any(|note| note.starts_with("comped since it was cut")));
+}
+
+/// An older comp chosen again has nothing of the edit: the edit stays as it
+/// is, and what is quantized is said not to be heard.
+#[test]
+fn an_older_comp_chosen_again_leaves_the_edit_alone_and_says_so() {
+    let (mut song, engine) = with_a_take_swiped_in((3.1, 4.9));
+    for track in &group(&song).tracks {
+        let whole = CompingAction::CompWholeLane {
+            comp: comping::CompId(1),
+            lane: comping::LaneId(50),
+            start: 0.0,
+            end: 9.0,
+        };
+        let comping = song.lanes.get_mut(&track.track).unwrap();
+        *comping = comping.apply(&whole).unwrap();
+    }
+    let (after, outcome, _) = run(&engine, &song, quantize(8));
+    assert_eq!(after.lanes, song.lanes);
+    assert!(
+        outcome.report.notes.iter().any(|note| note.contains("plays comp Comp, not its edit")),
+        "{:?}",
+        outcome.report.notes
+    );
+}

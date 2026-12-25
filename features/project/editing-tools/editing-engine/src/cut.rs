@@ -386,13 +386,12 @@ pub fn cut_with(
     // What goes: deleted now, and (on top of what plays now) what an
     // earlier edit deleted, which stays out.
     let mut gone: Vec<(f64, bool)> = solution.moments.iter().filter(|m| m.deleted).map(|m| (m.recorded, false)).collect();
-    if base == Base::Now {
-        gone.extend(
-            deleted_before(song, group, edit, &tracks, &hits_now)
-                .into_iter()
-                .map(|at| (at, true)),
-        );
-    }
+    let silenced = if base == Base::Now {
+        silenced(song, group, edit, &tracks, &hits_now)
+    } else {
+        Silenced::default()
+    };
+    gone.extend(silenced.deleted.iter().map(|at| (*at, true)));
     gone.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut refused: Vec<(f64, RequestError)> = Vec::new();
     for (recorded, before) in gone {
@@ -417,18 +416,30 @@ pub fn cut_with(
     let joins = Joins { crossfade: xfade };
     let guide = guide(&tracks).map_or_else(Vec::new, |(track, lanes)| song.on_lane(track.track, Some(lanes.source)));
     let mut items = Vec::new();
-    for (track, lanes) in &tracks {
-        let lanes = TrackLanes {
+    let lanes: Vec<TrackLanes> = tracks
+        .iter()
+        .map(|(track, lanes)| TrackLanes {
             track: track.track,
             edit_lane: lanes.edit,
             edit: song.on_lane(track.track, Some(lanes.edit)),
             source: song.on_lane(track.track, Some(lanes.source)),
             guide: guide.clone(),
-        };
+        })
+        .collect();
+    // What a hand laid over strokes of the kit stays, on every mic.
+    let mut kept: Vec<(f64, f64)> = Vec::new();
+    if !silenced.replaced.is_empty() {
+        let by_hand = lanes
+            .iter()
+            .flat_map(|lanes| slicing_dsp::render::laid_by_hand(lanes, &now, span, joins));
+        kept.extend(by_hand.filter(|(from, to)| silenced.replaced.iter().any(|at| from <= at && at < to)));
+        report.notes.extend(left_by_hand(&kept));
+    }
+    for lanes in &lanes {
         let new_id = &mut || ids.take();
         items.extend(match base {
-            Base::Now => slicing_dsp::render::render_changed(&lanes, &now, &pieces, span, joins, new_id),
-            Base::Recorded => slicing_dsp::render::render(&lanes, &pieces, span, joins, new_id),
+            Base::Now => slicing_dsp::render::render_changed(lanes, &now, &pieces, span, joins, &kept, new_id),
+            Base::Recorded => slicing_dsp::render::render(lanes, &pieces, span, joins, new_id),
         });
     }
     report.pieces = pieces.len() as u32;
@@ -445,6 +456,22 @@ pub fn cut_with(
     })
 }
 
+/// What is said of the stretches `kept` as a hand laid them: once each, for
+/// all the mics.
+fn left_by_hand(kept: &[(f64, f64)]) -> Option<String> {
+    let mut places: Vec<(f64, f64)> = kept.to_vec();
+    places.sort_by(|a, b| a.0.total_cmp(&b.0));
+    places.dedup_by(|next, before| {
+        let same = next.0 <= before.1;
+        if same {
+            before.1 = before.1.max(next.1);
+        }
+        same
+    });
+    let places: Vec<String> = places.iter().map(|(from, to)| format!("{from:.2} to {to:.2} s")).collect();
+    (!places.is_empty()).then(|| format!("laid there by hand, left as it is: {}", places.join(", ")))
+}
+
 /// How far what was recorded at `at` plays from there: as the hit before it
 /// does (the first, before any). `hits` by `at`.
 fn shift_at(hits: &[Hit], at: f64) -> f64 {
@@ -452,21 +479,58 @@ fn shift_at(hits: &[Hit], at: f64) -> f64 {
     hits.get(after.saturating_sub(1)).map_or(0.0, |h| h.shift)
 }
 
-/// Where the strokes an earlier edit deleted were recorded: the slice before
-/// each was drawn on over it. One that plays nowhere because its stretch was
-/// taken out (every track silent there) is none of them: nothing is drawn
-/// over a silence a hand made.
-fn deleted_before(song: &Song, group: &EditGroup, edit: &Edit, tracks: &[(&GroupTrack, EditLanes)], hits_now: &[Hit]) -> Vec<f64> {
+/// Where the strokes that play nowhere now were recorded, or would play.
+#[derive(Default)]
+struct Silenced {
+    /// Recorded: an earlier edit deleted them, the slice before each drawn
+    /// on over it.
+    deleted: Vec<f64>,
+    /// On the timeline: a hand laid something else over them.
+    replaced: Vec<f64>,
+}
+
+/// Which strokes play nowhere, and why. One whose stretch was taken out
+/// (every track silent there) is neither: nothing is drawn over a silence a
+/// hand made.
+fn silenced(song: &Song, group: &EditGroup, edit: &Edit, tracks: &[(&GroupTrack, EditLanes)], hits_now: &[Hit]) -> Silenced {
+    /// How far what is drawn on may be from where the strokes say, s.
+    const LEEWAY: f64 = 0.050;
     let playing = song.playing(group);
-    let lanes: Vec<Vec<item::Item>> = tracks.iter().map(|(t, lanes)| song.on_lane(t.track, Some(lanes.edit))).collect();
-    let sounds = |at: f64| lanes.iter().flatten().any(|item| item.position <= at && at < item.end());
-    group
+    let mut out = Silenced::default();
+    let gone = group
         .events
         .iter()
         .filter(|e| !edit.remove.contains(&e.id.0) && playing.plays(e).is_none())
         .map(|e| e.at)
-        .filter(|at| sounds(at + shift_at(hits_now, *at)))
-        .collect()
+        .collect::<Vec<f64>>();
+    if gone.is_empty() {
+        return out;
+    }
+    let lanes: Vec<(Vec<item::Item>, Vec<item::Item>)> = tracks
+        .iter()
+        .map(|(t, lanes)| (song.on_lane(t.track, Some(lanes.edit)), song.on_lane(t.track, Some(lanes.source))))
+        .collect();
+    for recorded in gone {
+        let at = recorded + shift_at(hits_now, recorded);
+        let before = hits_now[..hits_now.partition_point(|h| h.at < recorded)].last().map_or(0.0, |h| h.at);
+        let (mut sounds, mut drawn_on) = (false, false);
+        for (edit, source) in &lanes {
+            for slice in edit.iter().filter(|item| item.position <= at && at < item.end()) {
+                sounds = true;
+                // The stretch of the recording from the stroke before to it.
+                drawn_on |= source.iter().any(|item| {
+                    let (from, to) = (item.content_time(before) - LEEWAY, item.content_time(recorded) + LEEWAY);
+                    source_of(item) == source_of(slice) && (from..to).contains(&slice.content_time(at))
+                });
+            }
+        }
+        if drawn_on {
+            out.deleted.push(recorded);
+        } else if sounds {
+            out.replaced.push(at);
+        }
+    }
+    out
 }
 
 /// The strokes with no cut of their own (their marker removed: a false

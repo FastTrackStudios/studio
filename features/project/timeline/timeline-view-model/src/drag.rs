@@ -1932,7 +1932,7 @@ mod tests {
         use editing::{EditGroup, EditGroupId, EditLanes, EditingAction, GroupTrack, Preset};
         let mut actions = Vec::new();
         let mut group = EditGroup::new(EditGroupId(1), "Drums", Preset::plain());
-        for (n, track) in [(0, GUITAR), (1, BASS)] {
+        for (n, track) in [(0_u64, GUITAR), (1, BASS)] {
             let on = |action| {
                 ProjectAction::from(LaneAction {
                     owner: Owner::Track(track),
@@ -1966,8 +1966,8 @@ mod tests {
             item(50, TAKE_2, 0.0, 20.0);
             // The second mic's cut goes on a little longer.
             let last = 20.0 + n as f64;
-            for (n, (start, end)) in (0..).zip([(0.0, 5.01), (5.0, 10.01), (10.0, last)]) {
-                item(60 + n, EDIT, start, end);
+            for (id, (start, end)) in (60..).zip([(0.0, 5.01), (5.0, 10.01), (10.0, last)]) {
+                item(id, EDIT, start, end);
             }
             actions.extend([
                 on(CompingAction::AddCompArea {
@@ -2056,9 +2056,15 @@ mod tests {
         let now = crate::commands::Now {
             project: &kit,
             timeline: &timeline,
-            ..crate::commands::Now::default()
+            playing: false,
+            looping: false,
+            metronome: false,
+            playhead: 0.0,
+            loop_range: None,
+            held: &[],
+            held_from: None,
         };
-        let asked = crate::commands::resolve(crate::Command::SwapCompArea { back: false }, &now);
+        let asked = crate::commands::resolve(crate::bindings::Command::SwapCompArea { back: false }, &now);
         let [crate::commands::Asked::Edit(Edit::Together(actions))] = &asked[..] else {
             panic!("one step: {asked:?}")
         };
@@ -2107,7 +2113,7 @@ mod tests {
             .apply(
                 &ItemAction::SlipItem {
                     id: ItemId(902),
-                    offset: 0.02,
+                    by: 0.02,
                 }
                 .into(),
             )

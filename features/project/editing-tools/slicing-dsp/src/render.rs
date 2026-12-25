@@ -36,6 +36,9 @@ const HOLE: f64 = 0.001;
 /// The most of a recording two slices side by side leave out between them,
 /// seconds.
 const SKIPPED: f64 = 1.0;
+/// Further than this from what was laid somewhere, another part of the
+/// recording plays there, not the same one nudged, seconds.
+const ELSEWHERE: f64 = 0.050;
 /// The fade beside a hole, seconds.
 const HOLE_FADE: f64 = 0.002;
 
@@ -171,33 +174,26 @@ fn laid(
 /// `pieces` instead: only where the two differ ([`changed`]). Every slice
 /// elsewhere is left as it is, whatever a hand did to it, and one the change
 /// reaches keeps its mute, its gain, its pitch and its id. What a hand took out of the
-/// lane isn't brought back by a piece that moves over it.
+/// lane isn't brought back by a piece that moves over it, and nothing is
+/// changed inside `kept`: stretches a hand laid something else in
+/// ([`laid_by_hand`]).
 pub fn render_changed(
     lanes: &TrackLanes,
     was: &[Piece],
     pieces: &[Piece],
     span: (f64, f64),
     joins: Joins,
+    kept: &[(f64, f64)],
     new_id: &mut dyn FnMut() -> ItemId,
 ) -> Vec<ItemAction> {
-    let changes = changed(was, pieces, joins.crossfade);
+    let changes: Vec<(f64, f64)> = changed(was, pieces, joins.crossfade)
+        .into_iter()
+        .flat_map(|change| kept.iter().fold(vec![change], |left, kept| less(left, *kept)))
+        .collect();
     if changes.is_empty() {
         return Vec::new();
     }
-    let lay = |pieces: &[Piece]| -> Vec<Item> {
-        let mut items: Vec<Item> = laid(lanes, pieces, span, joins, &mut || ItemId(0))
-            .into_iter()
-            .filter_map(|action| {
-                if let ItemAction::AddItem { item } = action {
-                    Some(item)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        items.sort_by(|a, b| a.position.total_cmp(&b.position));
-        items
-    };
+    let lay = |pieces: &[Piece]| laid_out(lanes, pieces, span, joins);
     let gone = taken_out(&lay(was), &lanes.edit);
     let new = lay(pieces);
     let mut first = 0;
@@ -233,6 +229,51 @@ pub fn render_changed(
     }
     done.extend(ahead);
     written(&lanes.edit, &done, new_id)
+}
+
+/// `pieces` as the slices they are on the lane, in order.
+fn laid_out(lanes: &TrackLanes, pieces: &[Piece], span: (f64, f64), joins: Joins) -> Vec<Item> {
+    let mut items: Vec<Item> = laid(lanes, pieces, span, joins, &mut || ItemId(0))
+        .into_iter()
+        .filter_map(|action| {
+            if let ItemAction::AddItem { item } = action {
+                Some(item)
+            } else {
+                None
+            }
+        })
+        .collect();
+    items.sort_by(|a, b| a.position.total_cmp(&b.position));
+    items
+}
+
+/// The stretches of the track's edit lane that play another part of the
+/// recording, or another one, than the layout `was` it was cut by: bars
+/// pasted there, a fill replaced. In order, those that touch as one, each
+/// inside its slices' fades.
+pub fn laid_by_hand(lanes: &TrackLanes, was: &[Piece], span: (f64, f64), joins: Joins) -> Vec<(f64, f64)> {
+    let laid = laid_out(lanes, was, span, joins);
+    let as_laid = |slice: &Item, at: f64| {
+        let begun = laid.partition_point(|item| item.position <= at);
+        laid[..begun]
+            .iter()
+            .rev()
+            .take(4)
+            .filter(|item| at < item.end() && source_of(item) == source_of(slice))
+            .any(|item| (item.content_time(at) - slice.content_time(at)).abs() < ELSEWHERE)
+    };
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for slice in &lanes.edit {
+        if as_laid(slice, f64::midpoint(slice.position, slice.end())) {
+            continue;
+        }
+        let (from, to) = (slice.position + slice.fade_in.seconds, slice.end() - slice.fade_out.seconds);
+        match out.last_mut() {
+            Some((_, till)) if from - *till <= NEAR => *till = till.max(to),
+            _ => out.push((from, to)),
+        }
+    }
+    out
 }
 
 /// A piece as it sounds: from where to where, crossfades with it.

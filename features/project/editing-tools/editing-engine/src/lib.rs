@@ -41,6 +41,7 @@ pub mod judge;
 pub mod lines;
 pub mod pattern;
 pub mod quantize;
+mod taken_in;
 pub mod written;
 
 use std::{
@@ -162,12 +163,19 @@ fn unheard_edits(song: &Song, group: &EditGroup) -> Vec<String> {
     let other = |t: &editing::GroupTrack| {
         let lanes = t.lanes?;
         let comping = song.lanes.get(&t.track)?;
-        let comping::Choice::Lane(playing) = comping.active()? else {
-            return None;
-        };
-        let lane = comping.lane(playing).filter(|_| playing != lanes.edit && playing != lanes.source)?;
         let name = song.tracks.get(t.track).map_or("a mic", |t| t.name.as_str());
-        Some(format!("{name} plays lane {}, not its edit: this isn't heard there", lane.name))
+        let playing = match comping.active()? {
+            comping::Choice::Lane(playing) if playing == lanes.edit || playing == lanes.source => return None,
+            comping::Choice::Lane(playing) => format!("lane {}", comping.lane(playing)?.name),
+            comping::Choice::Comp(id) => {
+                let comp = comping.comp(id)?;
+                if comp.areas.iter().any(|area| area.lane == lanes.edit) {
+                    return None;
+                }
+                format!("comp {}", comp.name)
+            }
+        };
+        Some(format!("{name} plays {playing}, not its edit: this isn't heard there"))
     };
     group.tracks.iter().filter_map(other).collect()
 }
@@ -239,6 +247,31 @@ fn timed(report: &mut editing::Report, stage: &str, since: Instant) {
 }
 
 impl EditingEngine {
+    /// The takes comped into the edit since it was cut made part of it, and
+    /// their hits found, for `request` to hear and move with the rest: what
+    /// that takes, and the song after. None when there are none, or
+    /// `request` is of hits it names.
+    fn with_takes_in(&self, song: &Song, request: &EditRequest) -> Result<Option<(EditOutcome, Song)>, RequestError> {
+        let hears = matches!(
+            request,
+            EditRequest::Detect { .. } | EditRequest::QuantizeEvents { .. } | EditRequest::Requantize { .. }
+        );
+        // The request says so itself when its group isn't there.
+        let Some(group) = song.group(request.group()).ok().filter(|_| hears) else {
+            return Ok(None);
+        };
+        let Some(taken_in::TakenIn { mut outcome, spans }) = taken_in::taken_in(song, group)? else {
+            return Ok(None);
+        };
+        let mut song = song.after(&outcome)?;
+        for span in spans {
+            let found = self.detect(&song, song.group(request.group())?, Some(span), &[], &editing::DetectPatch::default())?;
+            song = song.after(&found)?;
+            outcome.editing.extend(found.editing);
+        }
+        Ok(Some((outcome, song)))
+    }
+
     /// Detect, as [`EditRequest::Detect`] asks.
     fn detect(
         &self,
@@ -979,7 +1012,17 @@ impl Editor for EditingEngine {
         let label = format!("Editing: {}", serde_name(&request));
         let mut work = Work::start(self.jobs.as_ref(), label, 2);
         work.step()?;
-        self.work(&song, &request, &mut work)
+        let Some((mut outcome, song)) = self.with_takes_in(&song, &request)? else {
+            return self.work(&song, &request, &mut work);
+        };
+        let done = self.work(&song, &request, &mut work)?;
+        outcome.comping.extend(done.comping);
+        outcome.items.extend(done.items);
+        outcome.editing.extend(done.editing);
+        let notes = std::mem::take(&mut outcome.report.notes);
+        outcome.report = done.report;
+        outcome.report.notes.splice(0..0, notes);
+        Ok(outcome)
     }
 
     fn read(&self, song: Song, query: EditQuery) -> Result<EditAnswer, RequestError> {
@@ -1064,6 +1107,7 @@ impl Editor for EditingEngine {
                 } else {
                     song
                 };
+                let song = self.with_takes_in(&song, &request)?.map_or(song, |(_, song)| song);
                 let outcome = self.edit(song.clone(), (*request).clone())?;
                 let group = song.group(request.group()).cloned()?;
                 let (place, patch) = judge::terms(&request);

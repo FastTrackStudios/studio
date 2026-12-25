@@ -702,6 +702,10 @@ pub enum EditingAction {
     AddEvent { id: EditGroupId, event: Event },
     /// Forget events: their markers go, their sound stays.
     RemoveEditEvents { id: EditGroupId, ids: Vec<EventId> },
+    /// Forget all that is known of what was recorded in `spans`: another
+    /// recording is there now. Every event marked there goes, a hand's too,
+    /// with what was refused and accepted there, and none is refused for it.
+    ForgetEvents { id: EditGroupId, spans: Vec<Span> },
     /// Move an event's recorded time; it becomes hand-placed.
     MoveEvent { id: EditGroupId, event: EventId, to: Shift },
     /// Set what is known about some events.
@@ -775,6 +779,7 @@ impl EditingAction {
             | EditingAction::RenameEvents { id, .. }
             | EditingAction::ReplaceFound { id, .. }
             | EditingAction::SetPlaced { id, .. }
+            | EditingAction::ForgetEvents { id, .. }
             | EditingAction::AddZone { id, .. }
             | EditingAction::EditZone { id, .. }
             | EditingAction::RemoveZone { id, .. }
@@ -1147,6 +1152,20 @@ impl Editing {
                     if e.ride.as_ref().is_some_and(|r| ids.contains(&r.leader)) {
                         e.ride = None;
                     }
+                }
+            }
+            EditingAction::ForgetEvents { id, spans } => {
+                for span in spans {
+                    check_span(span.from, span.to)?;
+                }
+                let inside = |at: f64| spans.iter().any(|span| span.contains(at));
+                let group = next.group_mut(*id)?;
+                group.events.retain(|event| !inside(event.at));
+                group.refused.retain(|refused| !inside(refused.at));
+                group.accepted.retain(|place| !inside(place.at));
+                let left: BTreeSet<EventId> = group.events.iter().map(|event| event.id.clone()).collect();
+                for event in &mut group.events {
+                    event.ride.take_if(|ride| !left.contains(&ride.leader));
                 }
             }
             EditingAction::MoveEvent { id, event, to } => {

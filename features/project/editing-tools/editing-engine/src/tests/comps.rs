@@ -101,6 +101,30 @@ fn the_tight_loud_take_ranks_first_for_its_phrase() {
     assert!(stretches[0].takes.iter().any(|t| t.current && t.take.0 == "1"), "take 1 plays now");
 }
 
+/// A kick in a folder of its own inside the kit's is one of the kit's mics.
+#[test]
+fn a_mic_in_a_folder_inside_the_kits_is_comped_with_it() {
+    let (mut song, media) = song();
+    let within = |id, name: &str, parent| Track {
+        parent: Some(TrackId(parent)),
+        ..Track::new(TrackId(id), name)
+    };
+    song.tracks = Tracks::from_tracks([Track::new(TrackId(8), "Drums"), within(9, "Kick", 8), within(1, "Kick In", 9)]);
+    let proposed = EditingEngine::new(media)
+        .analyse_comps(
+            &song,
+            Some(TrackId(8)),
+            None,
+            &CompAnalysisAction::ProposeBestComp {
+                stretches: Vec::new(),
+                phrase_bars: 4.0,
+                auto: false,
+            },
+        )
+        .unwrap();
+    assert!(!proposed.actions.is_empty() && proposed.actions.iter().all(|(track, _)| *track == TrackId(1)));
+}
+
 #[test]
 fn the_proposal_picks_each_phrase_s_take_cuts_between_hits_and_flattens_to_it() {
     let (song, media) = song();
