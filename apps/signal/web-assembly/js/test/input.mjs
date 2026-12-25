@@ -85,6 +85,38 @@ const tests = {
     assert.equal(rig.input, playing);
     assert.equal(playing.to, rig.node);
   },
+  async 'the default input is remembered as the device it was'() {
+    const groups = [{ ...LAPTOP, groupId: 'a' }, { ...INTERFACE, groupId: 'b' }];
+    const DEFAULT = { kind: 'audioinput', deviceId: 'default', label: 'Default - MiniFuse 4', groupId: 'b' };
+    const { rig, plug } = browser([DEFAULT, ...groups]);
+    rig.choice.input = null;
+    await rig.useInput();
+    assert.equal(rig.choice.input.deviceId, 'usb');
+    // One remembered as the default, before.
+    rig.choice.input = { deviceId: 'default', label: 'Default - MiniFuse 4', channel: 0 };
+    rig.stream.track.readyState = 'ended';
+    plug([{ ...DEFAULT, label: 'Default - Built-in Microphone', groupId: 'a' }, groups[0]]);
+    await settled();
+    assert.equal(rig.input, null, 'the laptop is not the interface');
+  },
+  async 'two channels picked in a hurry: one input, the last'() {
+    const { rig } = browser([LAPTOP, INTERFACE]);
+    await rig.useInput();
+    const made = [];
+    const make = rig.ctx.createMediaStreamSource;
+    rig.ctx.createMediaStreamSource = (stream) => (made.push(make(stream)), made.at(-1));
+    await Promise.all([rig.useInput({ deviceId: 'usb', channel: 0 }), rig.useInput({ deviceId: 'usb', channel: 1 })]);
+    assert.equal(made.filter((node) => node.to).length, 1);
+    assert.equal(rig.choice.input.channel, 1);
+  },
+  async 'an input listed a moment after the first change'() {
+    const { rig, plug } = browser([LAPTOP]);
+    await rig.useInput();
+    plug([LAPTOP]);
+    plug([LAPTOP, INTERFACE]);
+    await settled();
+    assert.equal(rig.input.stream.device.deviceId, 'usb');
+  },
   async 'another input: what was measured is not its'() {
     const { rig } = browser([LAPTOP, INTERFACE]);
     await rig.useInput();

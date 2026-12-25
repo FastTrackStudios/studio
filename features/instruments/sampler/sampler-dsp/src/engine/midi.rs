@@ -745,6 +745,16 @@ impl SampleEngine {
         ms_to_frames_f(crate::spec::lerp_table(by_held, held_ms), self.sample_rate)
     }
 
+    /// The release of a note the sustain pedal lets go of, where it is now.
+    fn pedal_release_length(&self) -> f32 {
+        let floor = if self.own_release {
+            1
+        } else {
+            ms_to_frames(self.patch.spec.performance.sustain_noteoff_ms, self.sample_rate)
+        };
+        self.pedal_release_frames().max(floor).max(1) as f32
+    }
+
     /// A tempo-synced length's take and stretch (`TimedLengthSpec`).
     fn timed_take(&self, artic: &str) -> Option<(Name, f64)> {
         let t = self.patch.spec.articulation(artic)?.timed_length.clone()?;
@@ -4024,18 +4034,19 @@ impl SampleEngine {
                 // On its way up past the middle: what it let go of on the way
                 // is damped as much as it is now.
                 if !was_held && value < was_at {
-                    let floor = if self.own_release {
-                        0
-                    } else {
-                        ms_to_frames(self.patch.spec.performance.sustain_noteoff_ms, self.sample_rate)
-                    };
-                    let at = |value| self.pedal_release_frames_at(value).max(floor).max(1) as f32;
-                    let ratio = at(value) / at(was_at);
-                    self.voices.quicken_pedal_releases(ratio);
+                    self.voices.quicken_pedal_releases(self.pedal_release_length());
                 }
 
                 if was_held && !self.cc64_held {
                     let release_frames = self.pedal_release_frames();
+                    // Lengths by how long a key was held are the pack's own,
+                    // wherever the pedal is.
+                    let by_held = !self.own_release
+                        && self
+                            .patch
+                            .spec
+                            .articulation(&self.articulation)
+                            .is_some_and(|a| !a.release_ms_by_held.is_empty());
                     // Pedal released — release only notes that received note-off
                     // while the pedal was down. Notes still physically held have
                     // no deferred note-off entry and must keep sounding.
@@ -4071,6 +4082,9 @@ impl SampleEngine {
                             }
                         }
                         if ended {
+                            if !by_held {
+                                self.voices.released_by_pedal(note, self.pedal_release_length());
+                            }
                             continue;
                         }
                         self.held_notes.remove(&note);
@@ -4086,15 +4100,8 @@ impl SampleEngine {
                         } else {
                             self.do_note_off_with_release_frames(note, velocity, release_frames);
                         }
-                        // Their lengths by how long they were held are the
-                        // pack's own, wherever the pedal is.
-                        let by_held = self
-                            .patch
-                            .spec
-                            .articulation(&self.articulation)
-                            .is_some_and(|a| !a.release_ms_by_held.is_empty());
-                        if self.own_release || !by_held {
-                            self.voices.released_by_pedal(note);
+                        if !by_held {
+                            self.voices.released_by_pedal(note, self.pedal_release_length());
                         }
                     }
                 }

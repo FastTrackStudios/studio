@@ -410,8 +410,8 @@ pub struct Voice {
     /// (`cut_release`); 0 = none.
     release_cut: usize,
     /// It was let go of by the sustain pedal part of the way up, which may
-    /// come up further.
-    pedal_release: bool,
+    /// come up further: the release length it has by where the pedal was.
+    pedal_release: Option<f32>,
     /// `release_k` while a NOTE-OFF release runs; retire/steal fades leave it
     /// 0 (linear), as Kontakt's script fades are.
     release_k_active: f32,
@@ -1091,7 +1091,7 @@ impl Voice {
             level: 1.0,
             release_k: 0.0,
             release_cut: 0,
-            pedal_release: false,
+            pedal_release: None,
             release_k_active: 0.0,
             flex2: None,
             pitch_env: None,
@@ -1187,7 +1187,7 @@ impl Voice {
             level: 1.0,
             release_k: 0.0,
             release_cut: 0,
-            pedal_release: false,
+            pedal_release: None,
             release_k_active: 0.0,
             flex2: None,
             pitch_env: None,
@@ -1630,15 +1630,17 @@ impl Voice {
         }
     }
 
-    /// The rest of a release the pedal began, over `ratio` of its length,
-    /// going on from the level it's at.
-    fn quicken_pedal_release(&mut self, ratio: f32) {
+    /// The rest of a release the pedal began, as long as it would be of
+    /// `frames` in all, going on from the level it's at; never longer.
+    fn quicken_pedal_release(&mut self, frames: f32) {
         let VoiceState::Releasing { frames_remaining } = self.state else {
             return;
         };
-        if !self.pedal_release || self.amp_bp.is_some() || !(0.0..1.0).contains(&ratio) {
+        let Some(was) = self.pedal_release.filter(|was| frames < *was && self.amp_bp.is_none()) else {
             return;
-        }
+        };
+        self.pedal_release = Some(frames);
+        let ratio = frames / was;
         let shorter = |frames: usize| ((frames as f32 * ratio) as usize).max(1);
         self.release_frames = shorter(self.release_frames);
         if self.release_cut > 0 {
@@ -2030,7 +2032,7 @@ impl Voice {
                 if matches!(self.state, VoiceState::Releasing { .. }) {
                     self.state = VoiceState::Playing;
                     self.release_cut = 0;
-                    self.pedal_release = false;
+                    self.pedal_release = None;
                 }
             }
         }
@@ -3183,20 +3185,21 @@ impl VoicePool {
         }
     }
 
-    /// `note`'s releasing voices are the sustain pedal's doing.
-    pub fn released_by_pedal(&mut self, note: u8) {
+    /// `note`'s releasing voices are the sustain pedal's doing, `frames` long
+    /// where it is.
+    pub fn released_by_pedal(&mut self, note: u8, frames: f32) {
         for v in &mut self.voices {
             if v.note == note && matches!(v.state, VoiceState::Releasing { .. }) && !matches!(v.kind, VoiceKind::Release | VoiceKind::Short)
             {
-                v.pedal_release = true;
+                v.pedal_release = Some(frames);
             }
         }
     }
 
-    /// The pedal came up further: the releases it began, `ratio` as long.
-    pub fn quicken_pedal_releases(&mut self, ratio: f32) {
+    /// The pedal came up further: the releases it began, `frames` long there.
+    pub fn quicken_pedal_releases(&mut self, frames: f32) {
         for v in &mut self.voices {
-            v.quicken_pedal_release(ratio);
+            v.quicken_pedal_release(frames);
         }
     }
 

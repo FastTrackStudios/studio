@@ -250,7 +250,7 @@ fn a_patch_programmed_in_the_second_tag_is_the_second_tags() {
         state.bases = vec![(EntryId(1), read)];
         state.heard = Some(Heard {
             entry: EntryId(1),
-            section: Some("Tag".into()),
+            section: Some(("Tag".into(), 1)),
             seconds: 18.0,
         });
     }
