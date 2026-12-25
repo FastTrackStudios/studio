@@ -234,7 +234,7 @@ fn a_faders_level_is_typed_over_it() {
         button: Button::Left,
         clicks: 2,
     };
-    let (steps, ran) = gesture(&mut window, &screen, vec![double]);
+    let (steps, ran) = gesture(&mut window, &screen, vec![double.clone()]);
     assert!(
         ran.contains("type_volume") || window.find("[data-strip-entry]").is_some(),
         "the field opened: {steps:?}"
@@ -255,6 +255,17 @@ fn a_faders_level_is_typed_over_it() {
     window.settle(600.0);
     let db = 20.0 * gain(&cody).log10();
     assert!((db + 6.0).abs() < 0.01, "set to -6 dB: {db}");
+    assert!(window.find("[data-strip-entry]").is_none(), "and the field gone");
+    // Typed, then something else pressed instead of Enter: it's set too.
+    let _ = gesture(&mut window, &screen, vec![double]);
+    window.settle(1_000.0);
+    for key in ["Backspace", "Backspace", "Backspace", "Backspace", "-", "1", "2"] {
+        window.key(key, 1_100.0);
+    }
+    let _ = gesture(&mut window, &screen, vec![press("[data-title-button=progress]", 1), release()]);
+    window.settle(1_400.0);
+    let db = 20.0 * gain(&cody).log10();
+    assert!((db + 12.0).abs() < 0.01, "set to -12 dB: {db}");
     assert!(window.find("[data-strip-entry]").is_none(), "and the field gone");
 }
 

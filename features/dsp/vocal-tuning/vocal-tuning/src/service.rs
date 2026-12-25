@@ -75,6 +75,9 @@ pub struct Listed {
 /// A pitch as sung, every `hop` seconds of the recording from its start.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Curve {
+    /// The recording it's of: the one the item plays as it's asked.
+    #[serde(default)]
+    pub source: String,
     pub hop: f64,
     /// MIDI note numbers; 0 where nothing's sung.
     pub pitch: Vec<f32>,

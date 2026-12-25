@@ -375,7 +375,8 @@ fn fill(pattern: &str, words: &Words) -> String {
 /// The files `request` makes of `song`, in order: one per region for
 /// [`Range::EachRegion`], times one per track for [`Source::Stems`]; each
 /// with its span (the tail added) and what's heard. Two that would get
-/// the same name get `-2`, `-3`… Refused when it can't be made.
+/// the same name (on a disk that has one name for `Kick` and `kick` too)
+/// get `-2`, `-3`… Refused when it can't be made.
 pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, RenderError> {
     check(request)?;
     let start = song_start(song.marks);
@@ -480,11 +481,11 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
             };
             let mut path = place(&name);
             let mut n = 2;
-            while taken.contains(&path) {
+            while taken.contains(&path.to_lowercase()) {
                 path = place(&format!("{name}-{n}"));
                 n += 1;
             }
-            taken.insert(path.clone());
+            taken.insert(path.to_lowercase());
             out.push(PlannedFile {
                 path,
                 from: *from,
@@ -702,6 +703,8 @@ pub enum RenderError {
     EmptyName,
     #[error("renders go in a folder beside the song")]
     FolderOutside,
+    #[error("{path} is a sound file the song plays: give the render another name or folder")]
+    OverMedia { path: String },
     #[error("there's no time selection")]
     NoTimeSelection,
     #[error("there's no marker or region {}", mark.0)]

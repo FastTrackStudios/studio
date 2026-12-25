@@ -148,16 +148,17 @@ impl TakeTuner {
             .map(|id| take_of(items, *id).map(|(source, tuning)| (*id, source, tuning)))
             .collect::<Result<Vec<_>, _>>()?;
         let wanted = takes.into_iter().filter(|(_, _, tuning)| again || tuning.is_none());
-        let (mut heard, mut silent) = (Vec::new(), None);
+        let (mut heard, mut without) = (Vec::new(), None);
         for (id, source, _) in wanted {
-            match self.heard(&source)?.notes() {
-                notes if notes.is_empty() => silent = silent.or(Some(id)),
-                notes => heard.push(TuningAction::SetTunedNotes { id, notes }),
+            match self.heard(&source).map(|heard| heard.notes()) {
+                Ok(notes) if notes.is_empty() => without = without.or(Some(TunerError::NothingSung { id })),
+                Ok(notes) => heard.push(TuningAction::SetTunedNotes { id, notes }),
+                Err(why) => without = without.or(Some(why)),
             }
         }
-        // One silent take among others is no reason to leave the others.
-        match silent {
-            Some(id) if heard.is_empty() => Err(TunerError::NothingSung { id }),
+        // One silent or missing take among others is no reason to leave the others.
+        match without {
+            Some(why) if heard.is_empty() => Err(why),
             _ => Ok(heard),
         }
     }
@@ -261,9 +262,11 @@ impl Tuner for TakeTuner {
                 self.measure(&source, &tuning)
             }
             TuningQuery::GetSungCurve { id } => {
-                let heard = self.heard(&take_of(&items, id)?.0)?;
+                let source = take_of(&items, id)?.0;
+                let heard = self.heard(&source)?;
                 let pitch = heard.curve.iter().map(|pitch| if pitch.is_nan() { 0.0 } else { *pitch }).collect();
                 Ok(TuningAnswer::Curve(Curve {
+                    source: source.0,
                     hop: CURVE_HOP,
                     pitch,
                     loudness: heard.loudness.clone(),
@@ -409,7 +412,7 @@ impl Shared {
             .jobs
             .as_ref()
             .map(|jobs| (jobs, jobs.start(format!("Listening to {}", name(source)), 0, false)));
-        let heard = Recording::read(&self.media, file.as_ref().unwrap_or(source))
+        let heard = Recording::to_hear(&self.media, file.as_ref().unwrap_or(source))
             .map(|recording| Heard::listen(&recording.voice(), f64::from(recording.rate)));
         if let Some((jobs, id)) = job {
             jobs.finish(id);

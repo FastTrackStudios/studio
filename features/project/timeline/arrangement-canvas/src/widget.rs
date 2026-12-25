@@ -217,9 +217,9 @@ impl blitz_dom::Widget for Widget {
         if self.layer != Layer::Lanes {
             return Vec::new();
         }
-        let selected = self.selected.as_ref().map(crate::Selected::now).unwrap_or_default();
+        let selected = self.selected.clone().unwrap_or_default();
         self.wanted(self.size.get()).map_or_else(Vec::new, |(lanes, camera)| {
-            crate::accessible::accessible(&lanes, &camera, &selected)
+            crate::accessible::accessible(&lanes, &camera, &selected.now())
         })
     }
 
