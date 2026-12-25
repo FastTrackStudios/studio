@@ -13,7 +13,7 @@ fn sent(node: &mut LetGo, room: u32) -> Vec<[u8; 3]> {
     let block = Block {
         start: 0,
         frames: 64,
-        rate: SampleRate::HZ_48000,
+        rate: SampleRate::constant(48_000),
     };
     let mut outputs: Vec<PortBuffer> = node
         .ports()
