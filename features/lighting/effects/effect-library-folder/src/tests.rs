@@ -97,3 +97,52 @@ fn a_file_that_never_loaded_is_listed_with_its_error() {
 mod conformance;
 mod frame_allocations;
 mod show;
+
+/// A write that fails (here, as a full disk's does, before the file is
+/// whole) leaves the effect as it was.
+#[test]
+fn an_effect_that_cant_be_written_stays_as_it_was() {
+    let folder = scratch("full-disk");
+    let library = FolderLibrary::new(&folder);
+    let source = |dim: &str| {
+        format!(
+            "return {{ family = 'intensity', about = 'a pulse — tests', phaser = {{ speed = {{ beats = 1 }}, steps = {{ {{ Dimmer = {dim} }}, {{ Dimmer = 0 }} }} }} }}"
+        )
+    };
+    let write = |source: String| A::UpdateEffectFile {
+        name: "own pulse".into(),
+        source,
+    };
+    library
+        .execute(&A::CreateEffectFile {
+            name: "own pulse".into(),
+            source: source("1"),
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    std::fs::create_dir(folder.join("own-pulse.part")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(library.execute(&write(source("0.5"))).is_err());
+    assert_eq!(std::fs::read_to_string(folder.join("own-pulse.luau")).ok(), Some(source("1")));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// One written by hand with a slip in it doesn't load, so its name looks
+/// free: what is made by that name doesn't take its text away.
+#[test]
+fn an_effect_that_doesnt_load_is_kept_when_its_name_is_used() {
+    let folder = scratch("kept-aside");
+    let library = FolderLibrary::new(&folder);
+    std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
+    let slip = "return { family = 'beam', my long evening's work";
+    std::fs::write(folder.join("own-beam.luau"), slip).unwrap_or_else(|e| panic!("{e}"));
+    library
+        .execute(&A::CreateEffectFile {
+            name: "own beam".into(),
+            source: "return { family = 'beam', about = 'new — tests', frame = function() return { Zoom = 1 } end }".into(),
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        std::fs::read_to_string(folder.join("own-beam.luau.unread-1")).ok().as_deref(),
+        Some(slip)
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}

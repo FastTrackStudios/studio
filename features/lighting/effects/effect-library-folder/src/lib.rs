@@ -173,7 +173,21 @@ impl FolderLibrary {
             });
         }
         std::fs::create_dir_all(&self.folder).map_err(storage)?;
-        lighting_data::replace(&self.folder.join(file_of(name)), source).map_err(storage)?;
+        let file = self.folder.join(file_of(name));
+        // One here that doesn't load, edited by hand, is someone's work: kept beside.
+        let is_loaded = |there: &[u8]| Some(there) == library.source(name).map(str::as_bytes);
+        match std::fs::read(&file) {
+            Ok(there) if !is_loaded(&there) => {
+                let aside = (1..)
+                    .map(|n| self.folder.join(format!("{}.unread-{n}", file_of(name))))
+                    .find(|aside| !aside.exists())
+                    .expect("a free name");
+                std::fs::write(aside, there).map_err(storage)?;
+            }
+            Err(why) if why.kind() != std::io::ErrorKind::NotFound => return Err(storage(why)),
+            _ => {}
+        }
+        lighting_data::replace(&file, source).map_err(storage)?;
         library.load(name, source);
         self.read(library, name, presets)
     }

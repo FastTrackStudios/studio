@@ -1028,21 +1028,21 @@ impl Mix {
         // Reference mode is the references alone: no click.
         self.metronome
             .silence(self.following || self.hearing == setlist::Hearing::Reference);
-        let mut master = automate::master_settings(project);
+        let mut master = strips::master_settings(project);
         master.silent |= self.following || (self.hearing.is_reference() && !self.monitor.on);
-        self.master.follow(master, automate::master_lanes(project));
+        self.master.follow(master, strips::master_lanes(project));
         self.follow_inputs(project);
         for (id, fader) in &mut self.faders {
-            fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
+            fader.follow(strips::track_settings(project, *id), strips::track_lanes(project, *id));
         }
         for (id, fader) in &mut self.pre_faders {
-            fader.follow(automate::PRE_FX, automate::pre_fx_lanes(project, *id));
+            fader.follow(strips::PRE_FX, strips::pre_fx_lanes(project, *id));
         }
         for (id, trim) in &mut self.trims {
-            trim.follow(automate::trim_settings(project, *id), strip_fader::Lanes::default());
+            trim.follow(strips::trim_settings(project, *id), strip_fader::Lanes::default());
         }
         for (id, send) in &mut self.sends {
-            send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
+            send.follow(strips::send_settings(project, *id), strips::send_lanes(project, *id));
         }
         let effects_span = tracing::info_span!("mix.effects", effects = self.effects.len()).entered();
         for (id, node) in &mut self.effects {
@@ -1124,7 +1124,7 @@ impl Mix {
         if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
-        let envelopes = automate::item_envelopes(project);
+        let envelopes = strips::item_envelopes(project);
         let song = Song {
             tempo: &project.tempo,
             timebases: &project.timebases,
@@ -1380,7 +1380,7 @@ impl Mix {
                 outputs: part.outputs(),
             })
             .collect();
-        let envelopes = automate::item_envelopes(project);
+        let envelopes = strips::item_envelopes(project);
         let tune = Song {
             tempo: &project.tempo,
             timebases: &project.timebases,
@@ -1451,7 +1451,7 @@ impl Mix {
                 outputs: part.outputs(),
             })
             .collect();
-        let envelopes = automate::item_envelopes(project);
+        let envelopes = strips::item_envelopes(project);
         let tune = Song {
             tempo: &project.tempo,
             timebases: &project.timebases,
@@ -1491,7 +1491,7 @@ impl Mix {
     /// graph stays as it is: with no block run, only so many changes to it
     /// may wait ([`GraphError::Busy`]), and one more left the song unheard.
     fn forget_items(&self, project: &ProjectState) {
-        let envelopes = automate::item_envelopes(project);
+        let envelopes = strips::item_envelopes(project);
         let nothing = Song {
             tempo: &project.tempo,
             timebases: &project.timebases,
@@ -1834,12 +1834,12 @@ impl Mix {
                 self.graph.add(processor)
             }
             Role::PreFx(track) => {
-                let (fader, processor) = StripFader::new(automate::PRE_FX, self.rate);
+                let (fader, processor) = StripFader::new(strips::PRE_FX, self.rate);
                 self.pre_faders.insert(track, Fader::new(fader));
                 self.graph.add(processor)
             }
             Role::Trim(track) => {
-                let (trim, processor) = StripFader::new(automate::trim_settings(project, track), self.rate);
+                let (trim, processor) = StripFader::new(strips::trim_settings(project, track), self.rate);
                 self.trims.insert(track, Fader::new(trim));
                 self.graph.add(processor)
             }
@@ -1849,7 +1849,7 @@ impl Mix {
                 self.graph.add(processor)
             }
             Role::Send(send) => {
-                let (fader, processor) = StripFader::new(automate::send_settings(project, send), self.rate);
+                let (fader, processor) = StripFader::new(strips::send_settings(project, send), self.rate);
                 self.sends.insert(send, Fader::new(fader));
                 self.graph.add(processor)
             }

@@ -937,3 +937,18 @@ fn a_guest_coming_and_going_keeps_nobody_from_saving() {
     let room = &table.people[member].room;
     assert!(room.is_settled() && room.keeps());
 }
+
+/// One member after another, each gone as the next comes, for a minute.
+#[test]
+fn newcomers_without_end_keep_nobody_from_deciding() {
+    let mut table = Table::new(0, 0);
+    let first = table.opens(&song(), true);
+    let mut settled = 0;
+    for _ in 0..60 {
+        let next = table.opens(&song(), true);
+        table.after(1_000);
+        settled += u32::from(table.people[first].room.is_settled());
+        table.network.cut(table.peer(next));
+    }
+    assert!(settled > 30, "settled {settled} seconds of 60");
+}

@@ -52,9 +52,9 @@ struct Symbol {
 }
 
 /// Whether `text`, in a line of words, is a chord symbol: every character of it
-/// accounted for, and not a word that happens to be one (`Go`, `Do`, `Ah`).
+/// accounted for, and not a word that happens to be one (`Go`, `Do`, `Ah`, `Emma`).
 pub(crate) fn is_chord(text: &str) -> bool {
-    let word = note(text).is_some_and(|(_, rest)| matches!(rest, "o" | "h"));
+    let word = note(text).is_some_and(|(_, rest)| matches!(rest, "o" | "h" | "mma" | "oma"));
     !word && Symbol::read(text).is_some()
 }
 

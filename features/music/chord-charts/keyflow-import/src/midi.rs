@@ -48,6 +48,8 @@ struct Read {
     title: Option<String>,
     tracks: Vec<Track>,
     drum_notes: usize,
+    /// Notes nothing lets go.
+    unended: usize,
     /// Microseconds a quarter.
     tempos: Vec<(u64, u32)>,
     meters: Vec<(u64, (u8, u8))>,
@@ -69,7 +71,8 @@ pub(crate) fn import(stem: &str, bytes: &[u8]) -> Result<Imported, Refused> {
         .tracks
         .iter()
         .flat_map(|track| &track.notes)
-        .map(|note| note.to)
+        // A note let go a little late doesn't make a bar; one struck in it does.
+        .map(|note| note.to.saturating_sub(read.quarter / 4).max(note.from + 1))
         .max()
         .ok_or_else(|| unreadable("it has no notes to read chords from".to_owned()))?;
     let grid = Grid::of(&read, end).map_err(unreadable)?;
@@ -122,6 +125,9 @@ pub(crate) fn import(stem: &str, bytes: &[u8]) -> Result<Imported, Refused> {
         plural(played, "track"),
         if read.drum_notes > 0 { " and the drums" } else { "" }
     ));
+    if read.unended > 0 {
+        losses.push(format!("{} the file never lets go", plural(read.unended, "note")));
+    }
     if read.lyrics > 0 {
         losses.push(format!("The words ({} in the file)", plural(read.lyrics, "syllable")));
     }
@@ -180,7 +186,11 @@ fn whole(bytes: &[u8]) -> Result<(), &'static str> {
     while found < tracks {
         let length = number(at.checked_add(4).ok_or(CUT)?).ok_or(CUT)?;
         found += usize::from(&bytes[at..at + 4] == b"MTrk");
-        at = at.checked_add(8 + length).filter(|end| *end <= bytes.len()).ok_or(CUT)?;
+        at = at
+            .checked_add(8)
+            .and_then(|at| at.checked_add(length))
+            .filter(|end| *end <= bytes.len())
+            .ok_or(CUT)?;
     }
     Ok(())
 }
@@ -194,6 +204,22 @@ impl Track {
     fn is_for(&self, words: &[&str]) -> bool {
         let name = self.name.to_lowercase();
         words.iter().any(|word| name.contains(word))
+    }
+
+    /// Whether its name, which may be the song's, is one of `words`: `Drums` and
+    /// `Drumkit`, but not `Little Drummer Boy`.
+    fn is_called(&self, words: &[&str]) -> bool {
+        let name = self.name.to_lowercase();
+        let all: Vec<&str> = name.split(|c: char| !c.is_alphabetic()).filter(|word| !word.is_empty()).collect();
+        words.iter().any(|word| match all.as_slice() {
+            [one] => one.starts_with(word),
+            all => all.iter().any(|one| one == word || one.strip_suffix('s') == Some(*word)),
+        })
+    }
+
+    /// Whether its notes are struck together, more than a tune's now and then are.
+    fn has_chords(&self) -> bool {
+        self.notes.windows(2).filter(|two| two[0].from == two[1].from).count() * 20 > self.notes.len()
     }
 }
 
@@ -220,12 +246,16 @@ impl Read {
                 .filter(|word| !word.is_empty());
             text.collect::<Vec<_>>().join(" ")
         };
+        // Each track's last notes, when nothing lets them go; and when the file's last note is struck.
+        let mut hanging: Vec<(usize, bool, Note)> = Vec::new();
+        let mut last = 0;
         for (nth, events) in smf.tracks.iter().enumerate() {
             let mut now = 0u64;
             let mut track = Track::default();
             let mut drums: Vec<Note> = Vec::new();
             // Each channel's key: when it went down.
             let mut down: Vec<[Option<u64>; 128]> = vec![[None; 128]; 16];
+            let mut struck = 0;
             for event in events {
                 now += u64::from(event.delta.as_int());
                 match event.kind {
@@ -259,19 +289,60 @@ impl Read {
                             into.push(note);
                         }
                         *since = on.then_some(now);
+                        if on {
+                            struck = now;
+                        }
                     }
                     _ => {}
                 }
             }
+            for (channel, keys) in down.iter().enumerate() {
+                for (key, from) in keys.iter().enumerate() {
+                    let Some(from) = *from else { continue };
+                    // Nothing lets it go. One others were struck after was
+                    // forgotten: how long it was meant to be isn't known.
+                    if from + read.quarter / 4 < struck || from == now {
+                        read.unended += 1;
+                        continue;
+                    }
+                    // A bar at most: a file may end long after its music.
+                    let to = now.min(from + read.quarter * 4);
+                    let note = Note {
+                        pitch: key as u8,
+                        from,
+                        to,
+                    };
+                    hanging.push((nth, channel == usize::from(DRUMS), note));
+                }
+            }
+            last = last.max(struck);
             if nth == 0 {
                 read.title = Some(track.name.clone()).filter(|name| !name.is_empty());
             }
-            if track.is_for(&["drum", "perc", "click", "metronome"]) {
-                drums.append(&mut track.notes);
-            }
             read.drum_notes += drums.len();
-            track.notes.sort_by_key(|note| (note.from, note.pitch));
             read.tracks.push(track);
+        }
+        for (track, is_drum, note) in hanging {
+            if note.to < last {
+                read.unended += 1;
+            } else if is_drum {
+                read.drum_notes += 1;
+            } else {
+                read.tracks[track].notes.push(note);
+            }
+        }
+        for track in &mut read.tracks {
+            track.notes.sort_by_key(|note| (note.from, note.pitch));
+        }
+        // The only track's name is often the song's.
+        let sole = read.tracks.iter().filter(|track| !track.notes.is_empty()).count() == 1;
+        let drums = ["drum", "perc", "click", "metronome", "percussion", "drumkit", "drumset"];
+        for track in &mut read.tracks {
+            let is_drums = if sole { track.is_called(&drums) } else { track.is_for(&drums) };
+            if is_drums {
+                read.drum_notes += track.notes.len();
+                track.notes.clear();
+            }
         }
         read.tempos.sort_by_key(|(at, _)| *at);
         read.meters.sort_by_key(|(at, _)| *at);
@@ -285,7 +356,7 @@ impl Read {
         if read
             .tracks
             .first()
-            .is_some_and(|track| !track.notes.is_empty() && track.is_for(&part))
+            .is_some_and(|track| !track.notes.is_empty() && track.is_called(&part))
         {
             read.title = None;
         }
@@ -323,8 +394,6 @@ impl Grid {
         let mut from = 0;
         let mut meters = read.meters.iter().peekable();
         let mut meter = (4, 4);
-        // A note let go a little late doesn't make a bar.
-        let end = end.saturating_sub(read.quarter / 4).max(1);
         while from < end {
             while let Some((_, next)) = meters.next_if(|(at, _)| *at <= from) {
                 meter = *next;
@@ -423,8 +492,11 @@ fn sections(read: &Read, grid: &Grid, bars: &mut [Bar], losses: &mut Vec<String>
 /// The track with the tune, if one is named for it, and the other pitched ones.
 fn parts(read: &Read) -> (Option<&Track>, Vec<&Track>) {
     let pitched: Vec<&Track> = read.tracks.iter().filter(|track| !track.notes.is_empty()).collect();
+    let sole = pitched.len() == 1;
     let tune = pitched
         .iter()
+        // `Lead Sheet`, all of it on one track, has the chords in it.
+        .filter(|track| !(sole && track.has_chords()))
         .find(|track| track.is_for(&["melody", "vocal", "vox", "voice", "lead"]) && !track.is_for(&["chord", "back"]))
         .copied();
     let others = pitched

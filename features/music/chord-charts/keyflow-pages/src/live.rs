@@ -43,7 +43,13 @@ pub struct Live {
     pub place: Arc<Places>,
     /// Why no one else can join it, when they should be able to: said on the page.
     pub unshared: Option<String>,
+    /// Why nothing can be changed here just now, when nothing can (someone
+    /// let in only to look): asked at each edit, which is refused with it.
+    pub barred: Arc<Bars>,
 }
+
+/// Tells why a chart can't be changed, when it can't.
+pub type Bars = dyn Fn() -> Option<String> + Send + Sync;
 
 /// Takes a document to the place its chart is kept at from now on: whoever
 /// opens the chart there joins it. False: another document is there already.
@@ -164,6 +170,7 @@ impl Live {
             keep: Arc::new(()),
             place: Arc::new(|_, _| true),
             unshared: None,
+            barred: Arc::new(|| None),
         }
     }
 
@@ -582,6 +589,8 @@ pub(crate) fn lines_moved(from: &str, to: &str) -> Vec<Option<usize>> {
 }
 
 /// Where `caret` in `from` is once it says `to`: moved along by what changed before it.
+/// At the end of what's written on a line it stays there, whatever is put after the line
+/// (its ending, which a song's text always has, or lines of someone else's).
 pub(crate) fn carried(caret: usize, from: &str, to: &str) -> usize {
     let mut moved = caret;
     for hunk in hunks(from, to) {
@@ -590,8 +599,12 @@ pub(crate) fn carried(caret: usize, from: &str, to: &str) -> usize {
         }
         let (at, end, put) = splice(&from[hunk.at..hunk.end], hunk.put);
         let (at, end) = (hunk.at + at, hunk.at + end);
+        let ends_a_line = caret == end && caret > 0 && !from[..caret].ends_with('\n');
+        if ends_a_line && at == end && put.starts_with('\n') {
+            continue;
+        }
         if caret >= end {
-            moved = moved + put.len() - (end - at);
+            moved = moved + put.len() - (end - at) - usize::from(ends_a_line && put.ends_with('\n'));
         } else if caret > at {
             moved = moved - (caret - at) + (caret - at).min(put.len());
         }

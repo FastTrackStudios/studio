@@ -278,3 +278,21 @@ fn someone_let_in_by_a_link_goes_by_no_other_name() {
     );
     assert!(matches!(said.last(), Some(Event::Received { bytes, .. }) if bytes == b"here"));
 }
+
+/// One connection that says it is device after device.
+#[test]
+fn a_room_holds_only_so_many_devices() {
+    let carrier = DriveCarrier::new(PeerId(1));
+    carrier.online();
+    carrier.heard(7, &frame(PeerId(1_000_000), b"first"));
+    for made_up in 2..1_000 {
+        carrier.heard(8, &frame(PeerId(made_up * 1_000_000), b"here"));
+    }
+    assert_eq!(carrier.peers().len(), 128);
+    carrier.receive();
+    carrier.heard(7, &frame(PeerId(1_000_000), b"again"));
+    assert_eq!(carrier.receive().len(), 1, "who is in is still heard");
+    carrier.left(8);
+    carrier.heard(9, &frame(PeerId(5_000_000_000), b"here"));
+    assert_eq!(carrier.peers().len(), 2, "there is room once they have gone");
+}

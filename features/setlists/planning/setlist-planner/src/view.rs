@@ -328,11 +328,11 @@ fn OrderRow(
     let entry = row.entry;
     let mut key_text = use_signal(|| row.key.clone());
     let mut notes_text = use_signal(|| row.notes.clone());
-    // What the store says wins over what was typed once it changes.
-    use_effect(use_reactive!(|row| {
-        key_text.set(row.key.clone());
-        notes_text.set(row.notes.clone());
-    }));
+    // What the store says wins over what was typed once that changes, and not
+    // when something else of the row does.
+    let (key, notes) = (row.key.clone(), row.notes.clone());
+    use_effect(use_reactive!(|key| key_text.set(key)));
+    use_effect(use_reactive!(|notes| notes_text.set(notes)));
     let mut said = said;
     if row.what != RowKind::Song {
         return rsx! {

@@ -46,6 +46,8 @@ pub const ORG: &str = "org";
 /// Where new people's and teams' files go, in the setlists' folder.
 pub const PEOPLE_FOLDER: &str = "People";
 pub const TEAMS_FOLDER: &str = "Teams";
+/// What a published revision that doesn't read is kept as, when its number is published again.
+const UNREAD: &str = "setlist.unread";
 /// Each setlist's published revisions, as sent:
 /// `Published/<setlist id>/<revision>.setlist`. Not setlists of their own.
 pub const PUBLISHED_FOLDER: &str = "Published";
@@ -615,6 +617,12 @@ impl<F: Files> FolderStore<F> {
                     continue;
                 }
                 let path = root.join(&setlist.id.0).join(format!("{}.{SETLIST}", published.revision));
+                // One there that didn't read is what was sent once: kept beside.
+                if self.files.exists(&path) {
+                    let folder = path.parent().unwrap_or(&root);
+                    let aside = self.free_file(folder, &published.revision.to_string(), UNREAD, &[]);
+                    self.files.copy(&path, &aside).map_err(files_error(&aside))?;
+                }
                 write_file(&self.files, &path, &text::setlist_to_text(one))?;
             }
         }
