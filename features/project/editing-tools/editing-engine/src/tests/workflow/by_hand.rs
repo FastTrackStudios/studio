@@ -264,3 +264,384 @@ fn a_placed_stroke_detected_again_is_kept_where_the_hand_put_it() {
     let plays_now = plays(&again, &id);
     assert!((plays_now - to).abs() < 1e-6, "put at {to}, plays at {plays_now}");
 }
+
+/// Where `id` was recorded.
+fn recorded(song: &Song, id: &editing::EventId) -> f64 {
+    group(song).event(id).unwrap().at
+}
+
+fn edited(song: &Song, action: EditingAction) -> Song {
+    Song {
+        editing: song.editing.apply(&action).unwrap_or_else(|why| panic!("{action:?}: {why}")),
+        ..song.clone()
+    }
+}
+
+fn zone(id: u64, kind: editing::ZoneKind, (start, end): (f64, f64)) -> EditingAction {
+    EditingAction::AddZone {
+        id: GROUP,
+        zone: editing::Zone {
+            id: editing::ZoneId(id),
+            kind,
+            start,
+            end,
+            grid: None,
+            origin: editing::ZoneOrigin::Manual,
+            note: String::new(),
+        },
+    }
+}
+
+/// Started again on sixteenths, hand placements kept.
+fn again() -> EditRequest {
+    EditRequest::Requantize {
+        group: GROUP,
+        plan: Some(vec![editing::PlanStep {
+            place: Where::everywhere(),
+            settings: Patch {
+                grid: Some(16),
+                target: Some(Target::Grid),
+                strength: Some(1.0),
+                tolerance_ms: Some(0.5),
+                ..Patch::default()
+            },
+            lock: None,
+        }]),
+        keep_manual: true,
+    }
+}
+
+#[test]
+fn a_marker_moved_into_what_the_cut_left_out_keeps_its_stroke() {
+    let (song, engine) = on_the_grid();
+    // Played 11 ms early beside one 3 ms late: 14 ms of the recording before
+    // its slice play nowhere.
+    let id = stroke(&song, 3.0);
+    let (at, line) = (recorded(&song, &id), plays(&song, &id));
+    let nowhere = (0..40)
+        .map(|ms| -f64::from(ms) / 1000.0)
+        .find(|by| song.plays_all(&group(&song), at + by, &ClassLabel::new("Kick")).is_empty())
+        .expect("some of it plays nowhere");
+    let moved = edited(
+        &song,
+        EditingAction::MoveEvent {
+            id: GROUP,
+            event: id.clone(),
+            to: editing::Shift::By { ms: nowhere * 1000.0 },
+        },
+    );
+    assert!(
+        (plays(&moved, &id) - (line + nowhere)).abs() < 1e-6,
+        "as far before its line as it was moved"
+    );
+    let (once_more, ..) = run(&engine, &moved, quantize(16));
+    let g = group(&once_more);
+    let attack = once_more.plays_all(&g, at, &ClassLabel::new("Kick"));
+    assert!(
+        matches!(attack[..], [one] if (one - (line - nowhere)).abs() < 0.002),
+        "its marker on the line, its attack after: {attack:?}"
+    );
+    for track in &g.tracks {
+        assert_eq!(
+            sounding(&once_more, track, (line - 0.4, line + 0.4)),
+            2,
+            "track {}: cut as the others are",
+            track.track.0
+        );
+    }
+}
+
+#[test]
+fn starting_again_keeps_a_place_set_by_hand_whatever_is_over_it() {
+    let (song, engine) = on_the_grid();
+    let id = stroke(&song, 3.0);
+    let placed = moved(&engine, &song, &id, 25.0);
+    let to = plays(&placed, &id);
+    for kind in [editing::ZoneKind::Protect, editing::ZoneKind::Fill] {
+        let held = edited(&placed, zone(1, kind, (2.9, 3.2)));
+        assert!((plays(&run(&engine, &held, again()).0, &id) - to).abs() < 1e-6, "{kind:?}");
+    }
+    // A louder stroke of another class with it: the one placed leads.
+    let mut louder = group(&placed).event(&id).unwrap().clone();
+    louder.id = editing::EventId("Snare@with".into());
+    louder.class = ClassLabel::new("Snare");
+    louder.placed = None;
+    louder.peak_db += 6.0;
+    let with = edited(&placed, EditingAction::AddEvent { id: GROUP, event: louder });
+    assert!((plays(&run(&engine, &with, again()).0, &id) - to).abs() < 1e-6);
+}
+
+#[test]
+fn a_quantize_leaves_what_is_locked_and_what_a_hand_placed() {
+    let (song, engine) = on_the_grid();
+    let (locked, placed) = (stroke(&song, 3.0), stroke(&song, 5.0));
+    let mut by_hand = moved(&engine, &song, &locked, 12.0);
+    by_hand = moved(&engine, &by_hand, &placed, 12.0);
+    by_hand = edited(
+        &by_hand,
+        EditingAction::MarkEvents {
+            id: GROUP,
+            ids: vec![locked.clone()],
+            mark: editing::EventMark {
+                approve: Some(true),
+                ..editing::EventMark::default()
+            },
+        },
+    );
+    let there = [&locked, &placed].map(|id| plays(&by_hand, id));
+    let (whole, outcome, _) = run(&engine, &by_hand, quantize(16));
+    assert_eq!([&locked, &placed].map(|id| plays(&whole, id)), there);
+    assert!(
+        outcome.report.notes.iter().any(|note| note.starts_with("2 hits locked")),
+        "{:?}",
+        outcome.report.notes
+    );
+    // Picked out, the one placed goes to its line; the locked one never.
+    let EditRequest::QuantizeEvents { group, settings, .. } = quantize(16) else {
+        unreachable!()
+    };
+    let picked = EditRequest::QuantizeEvents {
+        group,
+        place: Where::span(2.0, 6.0),
+        settings,
+        lock: None,
+        plan: Vec::new(),
+    };
+    let (picked, ..) = run(&engine, &by_hand, picked);
+    assert!((plays(&picked, &locked) - there[0]).abs() < 1e-6);
+    assert!((plays(&picked, &placed) - 5.0).abs() < 0.002);
+}
+
+#[test]
+fn a_protect_zone_holds_inside_a_longer_one() {
+    let (song, _, _, engine) = prepared();
+    let mut song = edited(&song, zone(1, editing::ZoneKind::Fill, (2.0, 5.0)));
+    song = edited(&song, zone(2, editing::ZoneKind::Protect, (2.8, 3.2)));
+    let inside = stroke(&song, 3.0);
+    let (after, ..) = run(&engine, &song, quantize(16));
+    assert!((plays(&after, &inside) - recorded(&song, &inside)).abs() < 1e-6, "left as played");
+}
+
+#[test]
+fn a_stroke_that_cant_be_placed_says_so_and_is_not_marked_placed() {
+    let (song, engine) = on_the_grid();
+    let (leader, rider) = (stroke(&song, 3.0), stroke(&song, 3.5));
+    let riding = edited(
+        &song,
+        EditingAction::MarkEvents {
+            id: GROUP,
+            ids: vec![rider.clone()],
+            mark: editing::EventMark {
+                ride: Some(editing::Ride {
+                    leader,
+                    kind: editing::RideKind::Pair,
+                }),
+                ..editing::EventMark::default()
+            },
+        },
+    );
+    let place = |ids: Vec<editing::EventId>| EditRequest::Place {
+        group: GROUP,
+        ids,
+        to: editing::Shift::By { ms: 10.0 },
+        snap: false,
+    };
+    let refused = engine.edit(riding.clone(), place(vec![rider.clone()]));
+    assert!(matches!(refused, Err(editing::RequestError::Refused { .. })), "{refused:?}");
+    let gone = stroke(&riding, 5.0);
+    let delete = EditRequest::Delete {
+        group: GROUP,
+        ids: vec![gone.clone()],
+    };
+    let (deleted, ..) = run(&engine, &riding, delete);
+    let refused = engine.edit(deleted.clone(), place(vec![gone.clone()]));
+    assert!(matches!(refused, Err(editing::RequestError::Refused { .. })), "{refused:?}");
+    // With one that can be: that one goes, the others said.
+    let free = stroke(&deleted, 6.0);
+    let (after, outcome, _) = run(&engine, &deleted, place(vec![rider.clone(), gone.clone(), free.clone()]));
+    let placed: Vec<_> = group(&after)
+        .events
+        .iter()
+        .filter(|e| e.placed.is_some())
+        .map(|e| e.id.clone())
+        .collect();
+    assert_eq!(placed, [free]);
+    assert_eq!(
+        outcome
+            .report
+            .notes
+            .iter()
+            .filter(|note| note.contains("left") || note.contains("goes"))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn what_was_pasted_past_the_recording_outlives_the_next_quantize() {
+    let (mut song, engine) = on_the_grid();
+    let mut next = 10_000;
+    for track in &group(&song).tracks {
+        for item in song.edit_items(track).into_iter().filter(|i| i.position > 2.9 && i.end() < 5.1) {
+            next += 1;
+            let copy = Item {
+                id: ItemId(next),
+                position: item.position + 7.0,
+                ..item
+            };
+            change(&mut song, ItemAction::AddItem { item: copy });
+        }
+    }
+    assert!(next > 10_003, "something to paste");
+    let pasted = |song: &Song| -> Vec<Item> { song.items.all().iter().filter(|i| i.position > 9.0).cloned().collect() };
+    let last = stroke(&song, 7.5);
+    let after = moved(&engine, &song, &last, 15.0);
+    assert_eq!(pasted(&after), pasted(&song));
+    assert_eq!(
+        pasted(&run(&engine, &after, again()).0).len(),
+        0,
+        "started again, only the recording is there"
+    );
+}
+
+#[test]
+fn a_mic_that_rings_on_after_the_others_keeps_its_ending() {
+    let Kit { mut song, media, .. } = kit();
+    let engine = EditingEngine::new(media);
+    for id in [1, 2] {
+        let short = ItemAction::TrimItem {
+            id: ItemId(id),
+            start: 0.0,
+            end: 8.2,
+        };
+        change(&mut song, short);
+    }
+    let detect = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: false,
+        settings: editing::DetectPatch::default(),
+    };
+    let (song, ..) = run(&engine, &song, detect);
+    let lanes = EditRequest::SetUpLanes {
+        group: GROUP,
+        reset: false,
+    };
+    let (song, ..) = run(&engine, &song, lanes);
+    let (song, ..) = run(&engine, &song, quantize(16));
+    let g = group(&song);
+    let heard_to = |track: &GroupTrack| {
+        let last = song
+            .edit_items(track)
+            .into_iter()
+            .max_by(|a, b| a.end().total_cmp(&b.end()))
+            .unwrap();
+        last.content_time(last.end())
+    };
+    assert!(heard_to(&g.tracks[0]) < 8.25, "the kick has no more");
+    assert!(heard_to(&g.tracks[2]) > 8.95, "the overhead to its end: {}", heard_to(&g.tracks[2]));
+}
+
+#[test]
+fn a_mic_joining_a_kit_is_cut_as_the_one_that_holds_the_most() {
+    let (song, _, _, engine) = prepared();
+    // The snare was only recorded for the first three seconds, and is first.
+    let Kit { song: plain, .. } = kit();
+    let mut short = Song {
+        editing: song.editing.clone(),
+        ..plain
+    };
+    change(
+        &mut short,
+        ItemAction::TrimItem {
+            id: ItemId(2),
+            start: 0.0,
+            end: 3.2,
+        },
+    );
+    let with = |tracks: Vec<GroupTrack>| EditingAction::SetGroupTracks { id: GROUP, tracks };
+    let [kick, snare, overhead] = group(&short)
+        .tracks
+        .try_into()
+        .map(|t: [GroupTrack; 3]| t.map(|t| GroupTrack { lanes: None, ..t }))
+        .unwrap();
+    let lanes = || EditRequest::SetUpLanes {
+        group: GROUP,
+        reset: false,
+    };
+    let two = edited(&short, with(vec![snare, kick]));
+    let (two, ..) = run(&engine, &two, lanes());
+    let (two, ..) = run(&engine, &two, quantize(16));
+    let mut tracks = group(&two).tracks;
+    tracks.push(overhead);
+    let (three, ..) = run(&engine, &edited(&two, with(tracks)), lanes());
+    let g = group(&three);
+    let places = |track: &GroupTrack| -> Vec<(f64, f64)> { three.edit_items(track).iter().map(|i| (i.position, i.offset)).collect() };
+    let (kick, joined) = (places(&g.tracks[1]), places(&g.tracks[2]));
+    assert_eq!(kick.len(), joined.len());
+    for (a, b) in kick.iter().zip(&joined) {
+        assert!((a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6, "{a:?} {b:?}");
+    }
+}
+
+#[test]
+fn hits_written_again_without_the_ones_deleted() {
+    let (song, engine) = on_the_grid();
+    let write = |classes: Vec<ClassLabel>| EditRequest::EventsToNotes {
+        group: GROUP,
+        track: TrackId(4),
+        classes,
+    };
+    let notes = |song: &Song| {
+        song.items
+            .on(TrackId(4))
+            .map(|i| midi_item::MidiItem::of(i).unwrap().notes.len())
+            .sum::<usize>()
+    };
+    let (written, ..) = run(&engine, &song, write(Vec::new()));
+    assert_eq!(notes(&written), 14);
+    let delete = EditRequest::Delete {
+        group: GROUP,
+        ids: vec![stroke(&written, 5.0)],
+    };
+    let (deleted, ..) = run(&engine, &written, delete);
+    let (again, ..) = run(&engine, &deleted, write(Vec::new()));
+    assert_eq!(notes(&again), 13, "the one deleted has no note");
+    // Every snare hit gone: its old notes go too, the kicks stay.
+    let snares = group(&again)
+        .events
+        .iter()
+        .filter(|e| e.class.0 == "Snare")
+        .map(|e| e.id.clone())
+        .collect();
+    let bare = edited(&again, EditingAction::RemoveEditEvents { id: GROUP, ids: snares });
+    let (bare, ..) = run(&engine, &bare, write(vec![ClassLabel::new("Snare")]));
+    assert_eq!(notes(&bare), 6);
+}
+
+#[test]
+fn a_mic_whose_recording_is_missing_is_named_and_the_rest_is_heard() {
+    let (song, _, _, _) = prepared();
+    let (close_kick, overhead) = (silence(9.0, 1), silence(9.0, 3));
+    let engine = EditingEngine::new(Memory::with([("kick.wav", close_kick), ("overheads.wav", overhead)]));
+    let detect = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: false,
+        settings: editing::DetectPatch::default(),
+    };
+    let (after, outcome, _) = run(&engine, &song, detect);
+    let of = |song: &Song, class: &str| group(song).events.iter().filter(|e| e.class.0 == class).count();
+    assert!(
+        outcome.report.notes.iter().any(|note| note.starts_with("Snare Top wasn't heard")),
+        "{:?}",
+        outcome.report.notes
+    );
+    assert_eq!(
+        (of(&after, "Kick"), of(&after, "Snare")),
+        (0, 7),
+        "the kick heard anew, the snare's hits kept"
+    );
+}

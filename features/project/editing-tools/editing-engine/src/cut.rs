@@ -22,13 +22,14 @@
 //! Also here: a stretch put back as recorded, a stretch taken out, and a
 //! group's lanes set up.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use comping::{Choice, CompingAction, Lane, LaneId};
 use editing::{
     EditGroup, EditLanes, EditOutcome, EditingAction, GroupTrack, Report, RequestError, Settings, Song, Span,
     placement::{Cut, Fill, Hit, Piece},
     render::{Joins, TrackLanes, Warp},
+    service::source_of,
 };
 use item::{ItemAction, ItemId};
 use slip_dsp::solve::{self, Edit, Limits, Stroke};
@@ -97,14 +98,39 @@ fn cut_tracks(group: &EditGroup) -> Vec<(&GroupTrack, EditLanes)> {
     group.tracks.iter().filter_map(|t| Some((t, t.lanes?))).collect()
 }
 
-/// The stretch every track's lanes cover, together.
+/// The slices of an edit lane that lay the recording out: all but a copy, a
+/// stretch of recording that a slice before it plays already (one pasted
+/// past the end, say), which no cut is to lay over.
+fn laying(slices: Vec<item::Item>) -> Vec<item::Item> {
+    let plays = |i: &item::Item| {
+        let (a, b) = (i.content_time(i.position), i.content_time(i.end()));
+        (a.min(b), a.max(b))
+    };
+    let mut played: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
+    slices
+        .into_iter()
+        .filter(|slice| {
+            let Some(file) = source_of(slice) else { return true };
+            let (from, to) = plays(slice);
+            let before = played.entry(file.to_string()).or_default();
+            let again: f64 = before.iter().map(|(a, b)| (b.min(to) - a.max(from)).max(0.0)).sum();
+            before.push((from, to));
+            again <= (to - from) / 2.0
+        })
+        .collect()
+}
+
+/// The stretch every track's lanes cover, together, copies aside.
 fn whole(song: &Song, tracks: &[(&GroupTrack, EditLanes)]) -> Option<(f64, f64)> {
     tracks
         .iter()
         .flat_map(|(t, lanes)| {
-            song.on_lane(t.track, Some(lanes.source))
-                .into_iter()
-                .chain(song.on_lane(t.track, Some(lanes.edit)))
+            let source = song.on_lane(t.track, Some(lanes.source));
+            // Only a slice past the recording's end can carry it further.
+            let end = source.iter().map(item::Item::end).fold(0.0, f64::max);
+            let edit = song.on_lane(t.track, Some(lanes.edit));
+            let further = edit.iter().any(|i| i.end() > end);
+            source.into_iter().chain(if further { laying(edit) } else { edit })
         })
         .map(|i| (i.position, i.end()))
         .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
@@ -322,9 +348,14 @@ pub fn cut_with(
             .collect(),
     );
     let reference = tracks.iter().find(|(t, _)| t.reference).or(tracks.first());
-    let takes = reference.map_or_else(Vec::new, |(t, lanes)| {
+    let mut takes = reference.map_or_else(Vec::new, |(t, lanes)| {
         slicing_dsp::takes::takes_of(&song.on_lane(t.track, Some(lanes.source)))
     });
+    // The last stroke rings for as long as any mic holds it.
+    if let Some(last) = takes.iter_mut().max_by(|a, b| a.to.total_cmp(&b.to)) {
+        let sources = tracks.iter().flat_map(|(t, lanes)| song.on_lane(t.track, Some(lanes.source)));
+        last.to = sources.map(|i| i.end()).fold(last.to, f64::max);
+    }
     let fill = Fill {
         crossfade: xfade,
         stretch_only: stretching,
@@ -641,11 +672,14 @@ impl AsCut {
     fn of(song: &Song, group: &EditGroup) -> Option<AsCut> {
         let tracks = cut_tracks(group);
         let on = |track: &GroupTrack, lane| song.on_lane(track.track, Some(lane));
-        // Any mic with something on its lanes says it for all.
+        // The mic that holds the most of the song says it for all: one
+        // recorded for a verse knows nothing of how the rest was cut.
+        let held = |whole: &[item::Item]| whole.iter().map(|i| i.length).sum::<f64>();
         let (slices, whole) = tracks
             .iter()
             .map(|(track, lanes)| (on(track, lanes.edit), on(track, lanes.source)))
-            .find(|(slices, whole)| !slices.is_empty() && !whole.is_empty())?;
+            .filter(|(slices, whole)| !slices.is_empty() && !whole.is_empty())
+            .reduce(|most, next| if held(&next.1) > held(&most.1) + 1e-3 { next } else { most })?;
         let guide = guide(&tracks).map_or_else(|| whole.clone(), |(track, lanes)| on(track, lanes.source));
         Some(AsCut { slices, whole, guide })
     }

@@ -5,7 +5,7 @@
 //! [`Edit::Engine`]; a proposal it answers with is applied as comp areas.
 
 use comping::{AUTO_COMP, Area, BestCompChoice, Choice, CompId, CompingAction};
-use editing::{EditGroupId, EditRequest, EditingAction};
+use editing::{EditGroup, EditGroupId, EditRequest, EditingAction};
 use project::{
     ProjectAction, ProjectState,
     lanes::{LaneAction, Owner},
@@ -59,48 +59,69 @@ pub fn inside(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
         .collect()
 }
 
-/// The edit group of `folder`'s tracks: the one already made, or a new one
-/// (a kit's, each track's class read from its name and folders).
-fn group(project: &ProjectState, folder: TrackId) -> (EditGroupId, Option<EngineAsk>) {
+/// The edit groups of `folder`'s tracks: those already made, or a new one
+/// (a kit's, each track's class read from its name and folders). A track of
+/// audio put in the folder since is taken into the group its neighbours are
+/// in: cut without it, it would play beside the others out of step.
+fn groups(project: &ProjectState, folder: TrackId) -> (Vec<EditGroupId>, Vec<EngineAsk>) {
     let tracks = inside(project, folder);
-    if let Some(found) = project
-        .editing
-        .groups()
+    let all = project.editing.groups();
+    let found: Vec<&EditGroup> = all
         .iter()
-        .find(|group| group.tracks.iter().any(|track| tracks.contains(&track.track)))
-    {
-        return (found.id, None);
-    }
-    let id = EditGroupId(project.editing.groups().iter().map(|group| group.id.0).max().unwrap_or(0) + 1);
-    let holds = |track| project.items.on(track).next().is_some();
-    let made = edit_classes_dsp::kit::group_of_folder(id, edit_classes_dsp::presets::drums(), &project.tracks, folder, &holds);
-    (id, Some(EngineAsk::Editing(EditingAction::AddEditGroup { group: made })))
+        .filter(|group| group.tracks.iter().any(|track| tracks.contains(&track.track)))
+        .collect();
+    let of_folder =
+        |id, preset, holds: &dyn Fn(TrackId) -> bool| edit_classes_dsp::kit::group_of_folder(id, preset, &project.tracks, folder, holds);
+    let Some(first) = found.first() else {
+        let id = EditGroupId(all.iter().map(|group| group.id.0).max().unwrap_or(0) + 1);
+        let holds = |track| project.items.on(track).next().is_some();
+        let made = of_folder(id, edit_classes_dsp::presets::drums(), &holds);
+        return (vec![id], vec![EngineAsk::Editing(EditingAction::AddEditGroup { group: made })]);
+    };
+    let parent = |track| project.tracks.get(track).and_then(|track| track.parent);
+    let beside = |group: &EditGroup, track| group.tracks.iter().any(|member| parent(member.track) == parent(track));
+    let new = |track| all.iter().all(|group| !group.has(track)) && project.items.on(track).any(|item| item.kind == audio_item::KIND);
+    let joined = found.iter().filter_map(|group| {
+        let theirs = |track| found.iter().find(|group| beside(group, track)).unwrap_or(first).id == group.id;
+        let joining = of_folder(group.id, group.preset.clone(), &|track| new(track) && theirs(track)).tracks;
+        (!joining.is_empty()).then(|| {
+            EngineAsk::Editing(EditingAction::SetGroupTracks {
+                id: group.id,
+                tracks: group.tracks.iter().cloned().chain(joining).collect(),
+            })
+        })
+    });
+    (found.iter().map(|group| group.id).collect(), joined.collect())
 }
 
 /// The hits button on `folder`: its tracks made an edit group if they
 /// aren't one, then every hit found.
 pub fn hits(project: &ProjectState, folder: TrackId) -> Edit {
-    let (id, made) = group(project, folder);
-    let detect: EditRequest =
-        serde_json::from_value(serde_json::json!({"action": "detect", "group": id.0})).expect("detect reads with its defaults");
-    Edit::Engine(made.into_iter().chain([EngineAsk::Edit(detect)]).collect())
+    let (ids, made) = groups(project, folder);
+    let detect = |id: EditGroupId| -> EditRequest {
+        serde_json::from_value(serde_json::json!({"action": "detect", "group": id.0})).expect("detect reads with its defaults")
+    };
+    Edit::Engine(
+        made.into_iter()
+            .chain(ids.into_iter().map(|id| EngineAsk::Edit(detect(id))))
+            .collect(),
+    )
 }
 
 /// `q` on `folder`'s hits: every one moved to its line, sixteenths unless
 /// the group's settings say otherwise.
 pub fn quantise(project: &ProjectState, folder: TrackId) -> Edit {
-    let (id, made) = group(project, folder);
-    let quantise: EditRequest =
-        serde_json::from_value(serde_json::json!({"action": "quantize_events", "group": id.0, "settings": {"grid": 16}}))
-            .expect("quantize_events reads with a grid");
-    // Quantising cuts an edit lane: each track's source and edit lanes set
-    // up first (kept as they are where they already are).
-    let lanes = EditRequest::SetUpLanes { group: id, reset: false };
-    Edit::Engine(
-        made.into_iter()
-            .chain([EngineAsk::Edit(lanes), EngineAsk::Edit(quantise)])
-            .collect(),
-    )
+    let (ids, made) = groups(project, folder);
+    let asks = ids.into_iter().flat_map(|id| {
+        let quantise: EditRequest =
+            serde_json::from_value(serde_json::json!({"action": "quantize_events", "group": id.0, "settings": {"grid": 16}}))
+                .expect("quantize_events reads with a grid");
+        // Quantising cuts an edit lane: each track's source and edit lanes set
+        // up first (kept as they are where they already are).
+        let lanes = EditRequest::SetUpLanes { group: id, reset: false };
+        [EngineAsk::Edit(lanes), EngineAsk::Edit(quantise)]
+    });
+    Edit::Engine(made.into_iter().chain(asks).collect())
 }
 
 /// The best-comp button on `folder`: the engine asked which take is best
@@ -214,6 +235,58 @@ mod tests {
             "the folder's tracks"
         );
         assert_eq!(*detect, group.id);
+    }
+
+    /// Two kits in one folder, and a mic put beside the first one's since.
+    #[test]
+    fn a_folder_of_several_groups_is_quantised_whole_with_what_joined_it() {
+        let member = |id| editing::GroupTrack::new(TrackId(id), []);
+        let group = |id, track| {
+            ProjectAction::from(EditingAction::AddEditGroup {
+                group: EditGroup {
+                    tracks: vec![member(track)],
+                    ..EditGroup::new(EditGroupId(id), "Kit", editing::Preset::plain())
+                },
+            })
+        };
+        let folder = |id, parent: u64, name: &str| {
+            ProjectAction::from(TrackAction::AddTrack {
+                track: Track {
+                    parent: Some(TrackId(parent)),
+                    ..Track::new(TrackId(id), name)
+                },
+            })
+        };
+        let audio = |id| {
+            ProjectAction::from(ItemAction::AddItem {
+                item: Item::new(ItemId(id), TrackId(id), "audio", 0.0, 8.0),
+            })
+        };
+        let more = [folder(5, 1, "Percussion"), folder(6, 5, "Shaker"), folder(7, 5, "Tambourine")];
+        let mut actions = more.to_vec();
+        actions.extend([audio(6), audio(7), group(1, 2), group(2, 6)]);
+        let project = kit().apply_all(&actions).unwrap();
+        let Edit::Engine(asks) = quantise(&project, TrackId(1)) else {
+            panic!("the engine's")
+        };
+        let joined: Vec<(u64, Vec<u64>)> = asks
+            .iter()
+            .filter_map(|ask| match ask {
+                EngineAsk::Editing(EditingAction::SetGroupTracks { id, tracks }) => {
+                    Some((id.0, tracks.iter().map(|track| track.track.0).collect()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(joined, [(1, vec![2, 3]), (2, vec![6, 7])], "each beside its own");
+        let quantised: Vec<u64> = asks
+            .iter()
+            .filter_map(|ask| match ask {
+                EngineAsk::Edit(EditRequest::QuantizeEvents { group, .. }) => Some(group.0),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(quantised, [1, 2]);
     }
 
     #[test]

@@ -261,8 +261,9 @@ pub enum EditRequest {
         apply: bool,
     },
     /// Cut every track a lead before each event and move them together so
-    /// each event lands on its target, seams crossfaded. Old `QUANTIZE`,
-    /// `EDIT_QUANTIZE`.
+    /// each event lands on its target, seams crossfaded. A locked event
+    /// (approved) stays where it plays, and one a hand placed does unless a
+    /// span asked for holds it. Old `QUANTIZE`, `EDIT_QUANTIZE`.
     QuantizeEvents {
         group: EditGroupId,
         #[serde(default, rename = "where")]

@@ -10,10 +10,15 @@
 
 use std::collections::BTreeMap;
 
-use editing::{ClassLabel, EditGroup, Fills, PlanStep, RequestError, Settings, Song, Span, Target, Where, ZoneKind, settings::Patch};
+use editing::{
+    ClassLabel, EditGroup, Event, Fills, Origin, PlanStep, RequestError, Settings, Song, Span, Target, Where, ZoneKind, settings::Patch,
+};
 use slip_dsp::solve::Stroke;
 
-use crate::lines::{Lines, step, straight};
+use crate::{
+    cut::Base,
+    lines::{Lines, step, straight},
+};
 use time::{Beats, Seconds};
 
 /// Events this close as they play are one moment (the solve's merge), s.
@@ -25,9 +30,21 @@ pub struct Asked<'a> {
     pub patch: &'a Patch,
     pub lock: Option<&'a ClassLabel>,
     pub plan: &'a [PlanStep],
+    /// What it is laid over.
+    pub base: Base,
     /// Hand placements put back where the hand put them.
     pub keep_manual: bool,
     pub lines: &'a Lines,
+}
+
+impl Asked<'_> {
+    /// Whether `event` stays where it plays: locked, or put there by a hand
+    /// and only reached because the whole song or a section is (a stretch
+    /// picked out is quantized with what a hand placed in it).
+    #[must_use]
+    pub fn leaves(&self, event: &Event) -> bool {
+        self.base == Base::Now && (event.origin == Origin::Approved || (event.placed.is_some() && self.place.spans.is_empty()))
+    }
 }
 
 /// What a quantize comes to: event id → where it should play, and what a
@@ -87,8 +104,22 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
         targets: BTreeMap::new(),
         notes: Vec::new(),
     };
-    let event = |id: &str| group.events.iter().find(|e| e.id.0 == id);
+    let by_id: BTreeMap<&str, &Event> = group.events.iter().map(|e| (e.id.0.as_str(), e)).collect();
+    let event = |id: &str| by_id.get(id).copied();
+    let mut left = 0;
     for moment in moments {
+        // Started again, what a hand placed goes back there whatever is over
+        // it, and what was struck with it goes along.
+        let by_hand = moment
+            .iter()
+            .filter(|_| asked.keep_manual)
+            .filter_map(|s| Some((*s, event(&s.id)?.placed?)))
+            .max_by(|(a, _), (b, _)| a.peak_db.total_cmp(&b.peak_db));
+        if let Some((lead, placed)) = by_hand {
+            let by = placed - lead.now;
+            out.targets.extend(moment.iter().map(|s| (s.id.clone(), s.now + by)));
+            continue;
+        }
         let lead_class = moment
             .iter()
             .find(|s| lock_lines.contains_key(&s.id))
@@ -107,19 +138,22 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
             None if everywhere || inside(&spans, at) => base.clone(),
             None => continue,
         };
-        let zone = group.zones.iter().find(|z| z.holds() && z.start <= at && at < z.end);
+        let zone = group.zone_over(at);
         let in_fill = zone.is_some_and(|z| z.kind == ZoneKind::Fill);
         match (zone.map(|z| z.kind), settings.fills) {
             (Some(ZoneKind::Protect), _) | (Some(ZoneKind::Fill), Fills::Skip) => continue,
             (_, Fills::Only) if !in_fill => continue,
             _ => {}
         }
+        if moment.iter().filter_map(|s| event(&s.id)).any(|e| asked.leaves(e)) {
+            left += moment.len();
+            continue;
+        }
         let grid = zone
             .filter(|z| z.kind == ZoneKind::Grid)
             .and_then(|z| z.grid)
             .unwrap_or(settings.grid);
         let line = |s: &Stroke| event(&s.id).and_then(|e| asked.lines.of(song, &settings, grid, e));
-        let hand = event(&lead.id).and_then(|e| e.placed).filter(|_| asked.keep_manual);
         let pattern = asked.lines.pattern(&settings);
         let in_slot = |s: &Stroke| event(&s.id).is_some_and(|e| pattern.is_some_and(|p| p.line(e).is_some()));
         // What says where the moment goes: to the groove, a slot; else a line.
@@ -127,7 +161,7 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
         // The loudest may have no line of its own (it rides a quieter drum
         // struck with it, has no written note, or is in no slot): the
         // loudest that has.
-        let lead = if hand.is_some() || lock_lines.contains_key(&lead.id) || leads(lead) {
+        let lead = if lock_lines.contains_key(&lead.id) || leads(lead) {
             lead
         } else {
             moment
@@ -138,9 +172,7 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
                 .unwrap_or(lead)
         };
         let at = lead.recorded;
-        let goes = if let Some(placed) = hand {
-            placed
-        } else if let Some(locked) = lock_lines.get(&lead.id) {
+        let goes = if let Some(locked) = lock_lines.get(&lead.id) {
             *locked
         } else {
             let Some(line) = line(lead) else {
@@ -169,13 +201,17 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
             }
             at + settings.strength.clamp(0.0, 1.0) * (line - at)
         };
-        if (goes - lead.now).abs() * 1000.0 <= settings.tolerance_ms && hand.is_none() {
+        if (goes - lead.now).abs() * 1000.0 <= settings.tolerance_ms {
             continue;
         }
         let by = goes - lead.now;
         for s in &moment {
             out.targets.insert(s.id.clone(), s.now + by);
         }
+    }
+    if left > 0 {
+        out.notes
+            .push(format!("{left} hits locked or placed by hand: left where they play"));
     }
     Ok(out)
 }
