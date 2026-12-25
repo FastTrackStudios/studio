@@ -218,10 +218,6 @@ impl ProjectState {
             | ItemAction::SetItemLane { .. } => true,
             _ => false,
         };
-        let was = match action {
-            ItemAction::TrimItem { id, .. } | ItemAction::SetRate { id, .. } => self.items.get(*id).map(|item| (item.position, item.rate)),
-            _ => None,
-        };
         self.items.apply_in_place(action)?;
         match action {
             ItemAction::AddItem { item } => self.check_item_lanes(item.id)?,
@@ -243,35 +239,7 @@ impl ProjectState {
         for id in item_ids(action) {
             self.items.update_one(id, |item| pinned(item, None, timebases, tempo));
         }
-        // What rides on the item stays on its sound.
-        match action {
-            ItemAction::TrimItem { id, start, .. } => {
-                if let Some((position, _)) = was {
-                    self.recount(*id, start - position, 1.0);
-                }
-            }
-            ItemAction::SetRate { id, rate } => {
-                if let Some((_, was)) = was {
-                    self.recount(*id, 0.0, was / rate);
-                }
-            }
-            _ => {}
-        }
         Ok(())
-    }
-
-    /// The envelopes on `item` and its takes, whose times count from its
-    /// start, once that is `later` and its sound `scale` times as long.
-    fn recount(&mut self, item: item::ItemId, later: f64, scale: f64) {
-        use parameters::Holder;
-        if later == 0.0 && scale == 1.0 {
-            return;
-        }
-        self.automation.recount(
-            later,
-            scale,
-            |address| matches!(address.holder, Holder::Item(id) | Holder::Take { item: id, .. } if id == item.0),
-        );
     }
 
     /// Several items taken out, what hung on them let go of once.
@@ -401,10 +369,6 @@ impl ProjectState {
                     .automation
                     .clone()
                     .retimed(&self.tempo, &next.tempo, |envelope| self.keeps_beats(envelope));
-                for item in self.items.all() {
-                    let longer = next.items.get(item.id).map_or(1.0, |now| item.rate / now.rate);
-                    next.recount(item.id, 0.0, longer);
-                }
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
@@ -644,7 +608,7 @@ impl ProjectState {
     fn keeps_beats(&self, envelope: &automation::Envelope) -> bool {
         use parameters::Holder;
         let timebase = match (envelope.target.holder, self.mode_owner(&envelope.target)) {
-            // Counted from the item's start: they go with the item.
+            // Counted from the item's start, which moves by itself.
             (Holder::Item(_) | Holder::Take { .. }, _) => return false,
             (_, Some(automation::ModeOwner::Track(track))) => self.timebases.resolve(None, track),
             _ => self.timebases.project,
