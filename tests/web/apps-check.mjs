@@ -1,6 +1,6 @@
 // The three apps' web builds in headless Chrome (docs/apps.md, "Web"): each
 // bundle served at the root of an origin of its own (as the deploy's subdomains
-// are: the app is at `/`, and its home's address is `/home`), opened on the made-up library at a
+// are: the app is at `/home`; `/`, its landing page, is tests/web/landing-check.mjs's), opened on the made-up library at a
 // phone's and a desktop's width. Each lands on a set's Overview; Open goes
 // into its view; every tab of the view shows its page; Back returns to the
 // Overview. Ignition is its view alone (docs/apps.md, "No launchers"): its own
@@ -17,8 +17,8 @@
 //
 // With APPS_LIVE the apps are the deployed sites, not local bundles: the same
 // walk through the made-up library (`?fixture`), plus what only a deploy has:
-// the app at `/`, `/index.html`, `/home` and every other path that isn't a file
-// (`/setlists/<id>`, `/auth/callback`), one page and no redirect, real 404s
+// the landing page at `/` and `/index.html`, the app at `/home` and every other path
+// that isn't a file (`/setlists/<id>`, `/auth/callback`), no redirect, real 404s
 // for files that aren't there (`/assets`, `/stage`, `/engine`, `/signal`,
 // `/_site`), the headers (COOP/COEP, `.wasm`), config.json, and Sign in going
 // to the issuer with this app's own `/auth/callback` and the issuer's answer
@@ -264,12 +264,12 @@ async function run() {
   // The browser's Back goes back a page, a reload stays on it, and Back still
   // works after one. `shows(tab)`: `tab` is the page showing; the view's tabs
   // have just been pressed in order.
-  const historyWalk = async (app, tag, shows) => {
-    const [first, second] = app.view.slice(-3);
+  const historyWalk = async (app, tag, shows, views = app.view) => {
+    const [first, second] = views.slice(-3);
     const here = (tab) => until(`(${shows(tab)}) && location.pathname`, 30000);
     await js(`history.back()`);
     const back = await here(second);
-    check(`${tag}: the browser's Back goes from ${app.view.at(-1)} to ${second}`, !!back, back ?? (await js(`location.href`)));
+    check(`${tag}: the browser's Back goes from ${views.at(-1)} to ${second}`, !!back, back ?? (await js(`location.href`)));
     await page("Page.reload", {});
     await wait(500);
     const again = await here(second);
@@ -395,18 +395,18 @@ async function run() {
     const tag = `${app.name} live`;
     const html = (response) => /text\/html/.test(response.headers.get("content-type") ?? "");
     const isolated = (response) => response.headers.get("cross-origin-opener-policy") === "same-origin" && response.headers.get("cross-origin-embedder-policy") === "require-corp";
-    // The app: `/`, `/index.html`, its home and its deep links are one page,
-    // answered where they're asked (no redirect), whatever the path.
+    // `/` is the landing page; the app, its home and its deep links, is one page.
+    // Each is answered where it's asked (no redirect), whatever the path.
     const root = await fetch(origin + "/", { redirect: "manual" });
     const rootText = await root.text();
-    // The app's own page starts its bundle; a landing in front of it wouldn't.
+    // The app's own page starts its bundle; its landing page has nothing of it.
     const startsApp = /<script[^>]+src=["'][^"']*\/assets\/[^"']+\.js["']/;
-    check(`${tag}: / is the app (200, html, not a redirect)`, root.status === 200 && html(root) && /<title>/.test(rootText) && startsApp.test(rootText), `${root.status} ${root.headers.get("content-type")}`);
+    check(`${tag}: / is the landing page (200, html, not a redirect)`, root.status === 200 && html(root) && rootText.includes('href="/_site/site.css"') && !startsApp.test(rootText), `${root.status} ${root.headers.get("content-type")}`);
     const index = await fetch(origin + "/index.html", { redirect: "manual" });
     check(`${tag}: /index.html is the same page`, index.status === 200 && (await index.text()) === rootText, String(index.status));
     const home = await fetch(origin + "/home", { redirect: "manual" });
     const homeText = await home.text();
-    check(`${tag}: /home is the same page`, home.status === 200 && html(home) && homeText === rootText, `${home.status} ${home.headers.get("content-type")}`);
+    check(`${tag}: /home is the app`, home.status === 200 && html(home) && startsApp.test(homeText), `${home.status} ${home.headers.get("content-type")}`);
     check(`${tag}: COOP/COEP on / and /home`, isolated(root) && isolated(home), `${root.headers.get("cross-origin-opener-policy")} / ${root.headers.get("cross-origin-embedder-policy")}`);
     for (const path of ["/auth/callback?code=x&state=y", "/setlists/some-id", "/setlists/some-id/lyrics", "/s/some-org/some-token", "/any/other/path"]) {
       const response = await fetch(origin + path);
@@ -483,6 +483,12 @@ async function run() {
       check(`${tag}: ${tab} has the transport`, here === true);
       await small(tab, ".ln-transport button");
       await wait(800);
+      if (tab === "Lyrics") {
+        const [foot, transport] = await js(`[document.querySelector("[data-home-lyrics]").getBoundingClientRect().bottom, document.querySelector(".ln-transport").getBoundingClientRect().top]`);
+        check(`${tag}: the lyrics reach down to the transport`, foot <= transport && transport - foot < 40, `${Math.round(foot)} of ${Math.round(transport)} px`);
+        const gone = await until(`(() => { const note = document.querySelector("[data-note]"); return !note || getComputedStyle(note).visibility === "hidden"; })()`, 8000);
+        check(`${tag}: the note leaves the page's name`, gone === true);
+      }
       await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
     }
     await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === "Overview")?.click()`);
@@ -632,7 +638,14 @@ async function run() {
           check(`${tag}: Unload stops it`, (await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000)) === true);
         }
 
-        await historyWalk(app, tag, (tab) => `document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}`);
+        const chosen = (tab) => `document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}`;
+        // The thumb's walk went to and fro: its last pages again, in order.
+        if (views === app.touch) for (const tab of views.slice(-3)) {
+          await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
+          await until(chosen(tab), 10000);
+          await wait(300);
+        }
+        await historyWalk(app, tag, chosen, views);
 
         if (app.name === "session") {
           // The More sheet's Mixer opens the mixer and plays nothing; no entry of it is dead.
@@ -647,7 +660,7 @@ async function run() {
           };
           const entries = await more("Mixer");
           check(`${tag}: More has this app's pages only`, same(entries, ["Session", "Mixer", "Lighting visualizer", "Notes"]), (entries || []).join(" · "));
-          const mixer = await until(app.shows("Mixer"), 20000);
+          const mixer = await until(views === app.touch ? `!!document.querySelector("[data-session-touch=Mixer] [data-touch-strip]")` : app.shows("Mixer"), 20000);
           check(`${tag}: More's Mixer opens the mixer`, mixer === true && !(await js(`!!document.querySelector("[data-home-more-sheet]")`)));
         }
 

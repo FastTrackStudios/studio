@@ -19,6 +19,13 @@ keyflow-drive.workspace = true
 drive-access.workspace = true
 # A person's own marks over a chart, on the device and on Drive.
 annotations.workspace = true
+# The account's setlists on Drive, in the store every app keeps them by, on Studio's own pages.
+setlist.workspace = true
+setlist-files.workspace = true
+setlist-drive.workspace = true
+text-files.workspace = true
+launcher-model.workspace = true
+launcher-view.workspace = true
 # Drive over HTTP from the page, and its sign-in.
 web-drive-access.workspace = true
 # What was last read of Drive, kept on the device for when there is no network.
@@ -50,7 +57,7 @@ serde_json.workspace = true
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3.104"
-web-sys = { version = "0.3.104", features = ["Window", "Event", "BeforeUnloadEvent", "Location", "Document", "Element", "Storage"] }
+web-sys = { version = "0.3.104", features = ["Window", "Event", "BeforeUnloadEvent", "Location", "History", "Document", "Element", "Storage"] }
 
 [dev-dependencies]
 # The files whose imports are kept.

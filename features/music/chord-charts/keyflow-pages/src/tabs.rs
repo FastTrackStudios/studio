@@ -10,8 +10,9 @@ use project::Project as _;
 
 use crate::actions::SpaceId;
 use crate::chart::OpenChart;
-use crate::live::Live;
-use crate::state::{Entry, Keyflow};
+use crate::live::{Live, Start};
+use crate::state::{Entry, Keyflow, Opener};
+use crate::supply::Opening;
 
 /// What the chart on screen is remembered as, for this window.
 const ON_SCREEN: &str = "on-screen";
@@ -43,7 +44,7 @@ pub(crate) fn use_chart_after_reload(keyflow: Keyflow) {
     });
     let shown = use_memo(move || match keyflow.space() {
         SpaceId::Chart => keyflow.chart.read().from.clone(),
-        SpaceId::Home => String::new(),
+        SpaceId::Home | SpaceId::Setlists => String::new(),
     });
     use_effect(move || {
         let shown = shown();
@@ -62,6 +63,8 @@ pub struct TabId(u64);
 pub(crate) struct Parked {
     chart: OpenChart,
     live: Option<Live>,
+    /// Why it has no document, when it should.
+    without: Option<String>,
     /// The document's changes `chart` has been read at.
     seen: u64,
     last_page: chart::ChartPage,
@@ -73,14 +76,15 @@ pub(crate) struct Parked {
 }
 
 impl Parked {
-    /// `entry` just opened, `live` its document.
-    fn of(entry: &Entry, live: Option<Live>) -> Parked {
+    /// `entry` just opened, `live` its document, or why it has none.
+    fn of(entry: &Entry, (live, without): (Option<Live>, Option<String>)) -> Parked {
         // Counted first: a change arriving meanwhile is read again.
         let seen = live.as_ref().map_or(0, Live::changed);
         let chart = entry.opened_on(live.as_ref());
         Parked {
             seen,
             live,
+            without,
             last_page: chart.page().unwrap_or_default(),
             selected: Selected::Nothing,
             resume: 0.0,
@@ -100,7 +104,7 @@ impl Parked {
             snippet: false,
             unread: false,
         };
-        Parked::of(&nothing, None)
+        Parked::of(&nothing, (None, None))
     }
 }
 
@@ -193,6 +197,15 @@ impl Keyflow {
     /// A song listed but not read is read first, with Home saying so, and
     /// opened when it has come.
     pub fn open(self, entry: &Entry) {
+        self.open_as(entry, Start::Kept);
+    }
+
+    /// `entry` opened, a new chart or one kept already.
+    pub(crate) fn open_as(self, entry: &Entry, start: Start) {
+        if matches!(*self.opening.peek(), Opening::Reading { .. }) {
+            let mut wanted = self.wanted;
+            wanted.set(Some(entry.clone()));
+        }
         if let Some(open) = self.tab_at(&entry.from) {
             return self.show_tab(open);
         }
@@ -200,10 +213,15 @@ impl Keyflow {
             return self.read_to_open(entry.clone());
         }
         self.park();
-        let live = self.opener.peek().clone().and_then(|opener| (opener.0)(entry));
+        let live = Opener::open(self.opener.peek().as_ref(), entry, start);
         let mut tabs = self.tabs;
         tabs.write().add();
         self.take_up(Parked::of(entry, live));
+    }
+
+    /// The tab shown; none with no chart open.
+    pub(crate) fn shown_tab(self) -> Option<TabId> {
+        self.tabs.peek().shown
     }
 
     /// Tab `id`'s chart shown, as it was left.
@@ -239,7 +257,7 @@ impl Keyflow {
             let to = (isize::try_from(at).unwrap_or(0) + by).rem_euclid(count);
             tabs.all[usize::try_from(to).unwrap_or(0)].id
         };
-        if self.space() == SpaceId::Home {
+        if self.space() != SpaceId::Chart {
             self.go(SpaceId::Chart);
         } else {
             self.show_tab(next);
@@ -248,7 +266,7 @@ impl Keyflow {
 
     /// The tab shown closed (the close key). What it couldn't do, said.
     pub(crate) fn close_shown(self) -> Option<String> {
-        if self.space() == SpaceId::Home {
+        if self.space() != SpaceId::Chart {
             return Some("Home stays open: go to a chart to close it".to_owned());
         }
         // Read first: closing writes the tabs.
@@ -271,11 +289,13 @@ impl Keyflow {
             let closed = tabs.write().all.remove(at);
             if let Some(parked) = closed.parked {
                 self.list(&parked.chart);
+                self.left_untouched(&parked.chart.from);
             }
             return;
         }
         self.settle_down();
         self.list(&self.chart.peek().clone());
+        self.left_untouched(&self.chart.peek().from);
         let next = {
             let mut tabs = tabs.write();
             tabs.all.remove(at);
@@ -287,13 +307,11 @@ impl Keyflow {
             tabs.shown = next.as_ref().map(|(id, _)| *id);
             next
         };
-        let home = self.space() == SpaceId::Home;
+        let space = self.space();
         match next {
             Some((_, parked)) => {
                 self.take_up(parked);
-                if home {
-                    self.go(SpaceId::Home);
-                }
+                self.go(space);
             }
             None => {
                 self.take_up(Parked::none());
@@ -319,6 +337,7 @@ impl Keyflow {
         let parked = Parked {
             chart: self.chart.peek().clone(),
             live: self.live.peek().clone(),
+            without: self.without.peek().clone(),
             seen: *self.seen.peek(),
             last_page: self.last_page.peek().clone(),
             selected: self.page.peek().selected,
@@ -339,6 +358,7 @@ impl Keyflow {
         let Parked {
             chart,
             live,
+            without,
             seen,
             last_page,
             selected,
@@ -348,8 +368,11 @@ impl Keyflow {
         } = parked;
         self.seen.set(seen);
         self.live.set(live);
+        self.without.set(without);
         self.others.set(Vec::new());
         self.chart.set(chart);
+        self.touch.write().placed = false;
+        *self.charts_opened.write() += 1;
         self.typed.set(None);
         self.editor.set(editor);
         self.agreed.set(agreed);
@@ -406,6 +429,12 @@ impl Keyflow {
         let practised = practices.write().remove(from);
         if let Some(now) = practised {
             practices.write().insert(to.to_owned(), now);
+        }
+        // Its document goes along, with its history.
+        if let Some(live) = self.live_of(from)
+            && !live.keep_at(to)
+        {
+            tracing::warn!(keyflow.path = to, "keyflow: another document is open where the chart moved to");
         }
         let Some(id) = self.tab_at(from) else { return };
         let (mut tabs, mut chart) = (self.tabs, self.chart);

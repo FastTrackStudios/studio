@@ -261,13 +261,16 @@
 .content[data-form="phone"] .ln-setacts { display: flex; flex-wrap: nowrap; gap: 8px; margin-top: 12px; }
 .content[data-form="phone"] .ln-setacts .playset { flex: 1 1 0; min-width: 0; height: 44px; margin-left: 0; padding: 0 8px; justify-content: center; border-radius: 22px; font-size: 15px; }
 /* A tablet under a finger: the same, at a desktop's width. */
-@media (pointer: coarse) {
-  .content[data-form="desktop"] .joined .tool { width: 44px; height: 44px; border-radius: 22px; }
-  .content[data-form="desktop"] .ln-setacts { display: flex; gap: 8px; margin-top: 12px; }
-  .content[data-form="desktop"] .ln-setacts .playset { height: 44px; margin-left: 0; padding: 0 20px; border-radius: 22px; font-size: 15px; }
-  .ln-foot:not([data-foot-look="console"]) .ln-tr { width: 48px; height: 48px; border-radius: 24px; }
-  .ln-tabs .tab.fav span { font-size: 11px; }
-}
+.ln[data-home-finger="on"] .joined .tool { width: 44px; height: 44px; border-radius: 22px; }
+.ln[data-home-finger="on"] .content[data-form="desktop"] .ln-setacts { display: flex; gap: 8px; margin-top: 12px; }
+.ln[data-home-finger="on"] .content[data-form="desktop"] .ln-setacts .playset { height: 44px; margin-left: 0; padding: 0 20px; border-radius: 22px; font-size: 15px; }
+.ln[data-home-finger="on"] .ln-foot:not([data-foot-look="console"]) .ln-tr { width: 48px; height: 48px; border-radius: 24px; }
+.ln[data-home-finger="on"] .ln-tabs .tab.fav span { font-size: 11px; }
+/* Lyrics under a finger: the whole page down to the transport, to read from a stand. */
+.content .body.ln-songbody.ln-fills { display: flex; flex-direction: column; padding-bottom: 140px; }
+.content .body.ln-fills > .ln-page { flex: 1 1 0; min-height: 0; }
+.content .body.ln-fills .ln-chart { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.content .body.ln-fills [data-home-lyrics] { flex: 1 1 0; min-height: 0; height: auto !important; }
 
 /* The pill's sets, a dot each, under it at the window's very bottom (a
    phone: in the home indicator's band, --ln-dots-room deep). Not presses
@@ -353,6 +356,13 @@
 .ln-sets .mi.on .ic { color: #ffb02e; }
 .ln-sets .ln-sets-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ln-sets .mi .nt { flex: none; max-width: 45%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ln-setrow { display: flex; align-items: center; }
+.ln-setrow > .mi { flex: 1; min-width: 0; }
+.ln-setlook { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--ink-3); }
+.ln-setlook:active { background: var(--active); }
+/* A set's page over the show: all of a phone, the side of a laptop. */
+.ln-setover { position: absolute; top: 0; right: 0; bottom: 0; width: min(100%, 460px); z-index: 20; background: var(--desk); border-left: 1px solid var(--rule); }
+.ln-setover[data-form="phone"] { left: 0; width: auto; border-left: 0; }
 .ln-sets-none { margin: 4px 10px 12px; color: var(--ink-2); font-size: 14px; line-height: 1.45; }
 /* A phone's foot has no room for the name: the set button round, as Back was. */
 [data-home-width="phone"] .ln-setbtn { width: 54px; padding: 0; justify-content: center; }
@@ -366,3 +376,21 @@
 @media (max-height: 559px) {
   .ln-noset { flex-direction: row; padding: 4px 12px; }
 }
+
+/* Changing a set where it's shown: rows with their grip and their more
+   button, sections' heads the same, and the row a dragged one goes before
+   (old Studio's .erow.over). */
+.trow.roomy.show2.ln-edits { grid-template-columns: 22px 48px minmax(0, 1fr) auto 34px; gap: 10px; padding: 0 6px 0 4px; }
+.scard .trow.roomy.ln-edits + .trow.roomy.ln-edits::before { left: 94px; }
+.ln-edits .grip, .ssec .grip { width: 22px; align-self: stretch; cursor: grab; touch-action: none; }
+.ln-edits .dots3 { align-self: center; }
+.ln-chip { padding: 0; }
+.trow.ln-edits.picked { background: var(--surface-2); }
+.ssec.over, .trow.ln-edits.over { box-shadow: inset 0 3px 0 var(--accent); }
+.ssec.held, .trow.ln-edits.held { opacity: .45; }
+.ssec .ln-secname { flex: 1; text-align: left; font: inherit; color: inherit; min-height: 24px; }
+.ln-dragging { position: fixed; inset: 0; z-index: 30; cursor: grabbing; }
+button.trow.roomy.add { width: 100%; text-align: left; }
+.ln-setsheet { padding-bottom: calc(20px + var(--bottom)); }
+.ln-setsheet button:disabled { opacity: .45; }
+.edmove .secondary { white-space: nowrap; padding-left: 6px; padding-right: 6px; gap: 5px; }

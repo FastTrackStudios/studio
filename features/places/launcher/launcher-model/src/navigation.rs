@@ -463,6 +463,9 @@ pub enum App {
     /// it opens the other three. Its Launcher pages are a song's Chart and
     /// Lyrics with its reference (gig prep); no view of its own.
     FastTrackStudio,
+    /// Charts. Its Launcher pages are the setlists alone: a song of one
+    /// opens in Keyflow's own window ([`Does::OpenSong`](crate::Does)).
+    Keyflow,
 }
 
 impl App {
@@ -474,6 +477,7 @@ impl App {
             App::Ignition => "Ignition",
             App::Signal => "Signal",
             App::FastTrackStudio => "FastTrackStudio",
+            App::Keyflow => "Keyflow",
         }
     }
 
@@ -482,7 +486,7 @@ impl App {
     /// swipes between every set.
     pub fn view(self) -> Option<TabSet> {
         match self {
-            App::Studio | App::FastTrackStudio => None,
+            App::Studio | App::FastTrackStudio | App::Keyflow => None,
             App::Session => Some(TabSet::Session),
             App::Ignition => Some(TabSet::Ignition),
             App::Signal => Some(TabSet::Signal),
@@ -500,6 +504,8 @@ impl App {
             // Signal is the rig only: its Overview is the set's songs with
             // their rigs (Teams, Chart and Lyrics are Session's).
             (App::Signal, TabSet::Overview) => &[Tab::Overview],
+            // A set's songs; their charts are the window's own.
+            (App::Keyflow, TabSet::Overview) => &[Tab::Overview],
             _ => set.tabs(false),
         }
     }
@@ -512,6 +518,7 @@ impl App {
         match self {
             App::Ignition => tab == Tab::Overview || tab == Tab::More || tab.is_lights(),
             App::Signal => tab == Tab::Overview || tab.set() == Some(TabSet::Signal),
+            App::Keyflow => tab == Tab::Overview,
             App::Studio | App::Session | App::FastTrackStudio => tab.set().is_none_or(|set| self.has(set)),
         }
     }
@@ -524,7 +531,7 @@ impl App {
             // of them Signal's.
             App::Signal => &[],
             // Gig prep: the set's notes; no session, lights or rig pages.
-            App::FastTrackStudio => &[],
+            App::FastTrackStudio | App::Keyflow => &[],
             // The lights' own pages are Ignition's: Session shows the stage alone.
             App::Session => &[More::Session, More::Mixer, More::LightingVisualizer, More::Notes],
             App::Studio => &MORE,
@@ -542,6 +549,7 @@ impl App {
             App::Ignition => &[Place::Home, Place::Setlists, Place::LightShows],
             App::Signal => &[Place::Home, Place::Setlists, Place::Rig],
             App::FastTrackStudio => &[Place::Home, Place::Setlists],
+            App::Keyflow => &[Place::Setlists],
         }
     }
 
@@ -564,7 +572,7 @@ impl App {
         match self {
             App::Studio | App::Session => true,
             // Its projects are Drive projects, made on its own Home.
-            App::Ignition | App::Signal | App::FastTrackStudio => false,
+            App::Ignition | App::Signal | App::FastTrackStudio | App::Keyflow => false,
         }
     }
 
@@ -575,7 +583,7 @@ impl App {
             App::Session => matches!(set, TabSet::Overview | TabSet::Session),
             App::Ignition => matches!(set, TabSet::Overview | TabSet::Ignition),
             App::Signal => matches!(set, TabSet::Overview | TabSet::Signal),
-            App::FastTrackStudio => set == TabSet::Overview,
+            App::FastTrackStudio | App::Keyflow => set == TabSet::Overview,
         }
     }
 }
@@ -595,7 +603,7 @@ impl Where {
     pub fn within(self, app: App) -> Where {
         let mut at = Where { app, ..self };
         if !app.has_place(at.place) {
-            at.place = Place::Home;
+            at.place = app.places().first().copied().unwrap_or_default();
         }
         if at.stack.iter().any(|opened| matches!(opened, Opened::Realtime)) && !app.has(TabSet::Ignition) {
             at.stack.retain(|opened| !matches!(opened, Opened::Realtime));
@@ -890,6 +898,21 @@ impl Where {
     /// not only the song Home shows (Chart and Lyrics).
     pub fn drives_the_engine(&self) -> bool {
         self.app == App::Ignition && matches!(self.top(), Some(Opened::Setlist(_))) && self.tab().is_some_and(Tab::is_lights)
+    }
+
+    /// Whether coming here from `was` opens the song here: into the app's
+    /// own view (Session's arrangement and mixer, Ignition's lights), which
+    /// shows what the engine has; the same song pressed again there too. Its
+    /// other tabs, the song unchanged, and Chart and Lyrics, read from the
+    /// files, open nothing.
+    pub fn opens_from(&self, was: &Where) -> bool {
+        let views = |at: &Where| {
+            matches!(at.top(), Some(Opened::Setlist(_)))
+                && at
+                    .tab()
+                    .is_some_and(|tab| matches!(tab, Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Editor) || tab.is_lights())
+        };
+        views(self) && (was == self || !(views(was) && was.top() == self.top() && was.song == self.song))
     }
 
     /// The round button beside the pill: the tab's own; for what has none

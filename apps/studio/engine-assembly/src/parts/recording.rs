@@ -128,6 +128,13 @@ impl Engine {
                     .flat_map(|owned| owned.comping.lanes().iter().map(|lane| lane.id.0))
                     .max()
                     .unwrap_or(0);
+                let mut next_comp = state
+                    .compings
+                    .all()
+                    .iter()
+                    .flat_map(|owned| owned.comping.comps().iter().map(|comp| comp.id.0))
+                    .max()
+                    .unwrap_or(0);
                 let lanes = |track: TrackId| state.compings.get(Owner::Track(track)).cloned().unwrap_or_default();
                 let items = |track: TrackId| state.items.on(track).cloned().collect::<Vec<_>>();
                 // A MIDI device plugged in since the recording started.
@@ -147,6 +154,10 @@ impl Engine {
                     next_lane: &mut || {
                         next_lane += 1;
                         comping::LaneId(next_lane)
+                    },
+                    next_comp: &mut || {
+                        next_comp += 1;
+                        comping::CompId(next_comp)
                     },
                     ticks: &ticks,
                     midi_slot: &midi_slot,

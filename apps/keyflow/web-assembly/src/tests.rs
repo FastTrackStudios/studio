@@ -8,9 +8,20 @@ fn every_made_up_chart_reads_and_has_its_document() {
     assert_eq!(library.len(), library_bundle::MADE_UP.len());
     for entry in &library {
         assert!(entry.opened().page().is_ok_and(|page| !page.sections.is_empty()), "{}", entry.title);
-        let live = super::live::live(entry).expect("its document");
+        let live = super::live::live(entry, keyflow_pages::live::Start::Kept).expect("its document");
         let undone = live.project.execute(ProjectAction::History(HistoryAction::Undo));
         assert!(undone.is_err(), "{}: opening isn't a step to undo", entry.title);
+    }
+}
+
+#[test]
+fn the_app_is_at_editor_and_a_sign_in_keeps_its_own_address() {
+    use super::place::named;
+    for old in ["/", "/index.html", "/home", "/home/", "/editor/"] {
+        assert_eq!(named(old), Some("/editor"), "{old}");
+    }
+    for stays in ["/editor", "/auth/callback", "/s/band/token"] {
+        assert_eq!(named(stays), None, "{stays}");
     }
 }
 
@@ -116,14 +127,51 @@ mod account {
             session_text::to_text(song).contains("chart-sections"),
             "the chart is the typed document"
         );
-        assert!(first.text.starts_with("Untitled\n"));
+        assert!(first.text.starts_with("#C 120bpm 4/4\n"), "nobody has named it: {}", first.text);
         library.push(first);
         let second = (place.0)(&library, "Untitled").expect("placed");
         assert_eq!(second.title, "Untitled 2", "a name taken gets a number");
-        // Named: filed under its name, or the nearest a folder can have.
-        let named = (place.0)(&library, "North/South").expect("placed");
-        assert_eq!(named.from, "Studio/Songs/North-South/North-South.session");
-        assert!(named.text.starts_with("North/South\n"), "{}", named.text);
+    }
+
+    #[test]
+    fn a_chart_filed_before_it_was_named_says_its_title_and_one_never_named_has_none() {
+        let (_drive, account, library) = account();
+        let place = super::super::library::supply(&account, &Unsaved::default(), banner())
+            .place
+            .expect("it says where a new chart goes");
+        let entry = (place.0)(&library, "Untitled").expect("placed");
+        let path = DocPath::new(&entry.from).expect("a path");
+        let mut chart = entry.opened();
+        let write = |chart: &keyflow_pages::chart::OpenChart| {
+            let song = *chart.song.clone().expect("a song");
+            pollster::block_on(account.write(&path, song, &mut |_| None)).expect("written");
+        };
+        let set = |chart: &mut keyflow_pages::chart::OpenChart, action| chart.apply(&action).expect("applied");
+        set(
+            &mut chart,
+            chart::ChartAction::SetChord {
+                bar: 1,
+                beat: 1,
+                chord: "G".into(),
+            },
+        );
+        assert!(chart.text.starts_with("#C 120bpm 4/4\n"), "{}", chart.text);
+        write(&chart);
+        assert_eq!(pollster::block_on(account.title(&path)), None);
+        set(
+            &mut chart,
+            chart::ChartAction::SetHeader {
+                field: chart::HeaderField::Title,
+                value: "Quiet Harbor".into(),
+            },
+        );
+        write(&chart);
+        assert_eq!(
+            pollster::block_on(account.title(&path)).as_deref(),
+            Some("Quiet Harbor"),
+            "{}",
+            chart.text
+        );
     }
 
     const FIXTURES: &str = concat!(
@@ -249,6 +297,42 @@ mod account {
         let body: Body = Rc::new(Cell::new(Some(Box::new(body))));
         VirtualDom::new_with_props(root, Given(library, body, done.clone())).rebuild_in_place();
         assert!(done.get(), "it ran to its end");
+    }
+
+    /// `text` typed over the chart shown, its own undo step.
+    fn types(keyflow: Keyflow, text: &str) {
+        let mut editor = keyflow.editor;
+        editor.set(chord_chart_view::view::editor_state::EditorState::new(text.to_owned()));
+        keyflow.flush_typed();
+        keyflow.stop_typing();
+    }
+
+    #[test]
+    fn a_new_chart_is_one_document_from_the_first_press_named_and_kept() {
+        use keyflow_pages::actions::Action;
+        let (_drive, account, entries) = account();
+        in_a_window(Vec::new(), move |keyflow| {
+            let supply = super::super::library::supply(&account, &Unsaved::default(), banner());
+            let (mut supplied, mut library) = (keyflow.supply, keyflow.library);
+            supplied.set(Some(supply));
+            library.set(entries);
+            keyflow.run(Action::NewChart);
+            let document = keyflow.live.peek().clone().expect("before anything is entered");
+            assert_eq!(keyflow.document_note(), None);
+            let began = keyflow.chart.peek().text.clone();
+            let named = format!("Paper Boats\n{began}");
+            types(keyflow, &named);
+            keyflow.run(Action::Undo);
+            assert_eq!((keyflow.said.peek().clone(), keyflow.chart.peek().text.clone()), (None, began));
+            keyflow.run(Action::Redo);
+            assert_eq!(keyflow.chart.peek().text, named);
+            // Kept on Drive under another name: the same document still.
+            let from = keyflow.chart.peek().from.clone();
+            keyflow.moved(&from, "Studio/Songs/Paper Boats 2/Paper Boats 2.session");
+            keyflow.run(Action::Undo);
+            assert_eq!(keyflow.said.peek().clone(), None);
+            assert!(keyflow.live.peek().as_ref() == Some(&document), "never another");
+        });
     }
 
     fn read(account: &Account<FakeDrive>, unsaved: &Unsaved, entry: &Entry) -> Entry {
@@ -548,7 +632,7 @@ mod account {
                 snippet: false,
                 unread: false,
             };
-            let live = super::super::live::live(&entry).unwrap_or_else(|| panic!("{file}: no document"));
+            let live = super::super::live::live(&entry, keyflow_pages::live::Start::Kept).unwrap_or_else(|why| panic!("{file}: {why}"));
             assert!(
                 session_text::to_text(&live.project.latest().project) == session_text::to_text(&song),
                 "{file}"
@@ -641,11 +725,9 @@ mod playback {
         let midi = audio_item::AudioItem::new("x").item(ItemId(1), TrackId(1), 0.0, 8.0);
         let heard = Heard {
             item: midi.clone(),
-            tempo: tempo_map::TempoMap::default(),
             references: vec![reference("Studio/Songs/A/./Media/take.mp3")],
             count_in: Some((0.0, 2.4)),
-            click: false,
-            looped: None,
+            ..Heard::nothing()
         };
         let told = follow_of(&heard);
         assert_eq!(told.item, midi);

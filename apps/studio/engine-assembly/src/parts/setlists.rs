@@ -429,7 +429,7 @@ pub(crate) struct Song {
 }
 
 impl Cooking {
-    fn key(folder: &Path) -> std::path::PathBuf {
+    pub(crate) fn key(folder: &Path) -> std::path::PathBuf {
         folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf())
     }
 
@@ -727,7 +727,14 @@ impl set_performance::Engine for SetStage {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
         self.loading
             .session(folder, loading::Opening::SetlistSong, || self.session.open(folder))
-            .map_err(|why| why.to_string())?;
+            .map_err(|why| {
+                // The song open stays, its recordings where they were.
+                self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = None;
+                if let Some(open) = &outgoing {
+                    self.media.set_folder(open.to_string_lossy().into_owned());
+                }
+                why.to_string()
+            })?;
         if !self.prepare_set {
             // Only the songs in play kept: the files of those left behind
             // (the one before, once its players are gone) let go, and the

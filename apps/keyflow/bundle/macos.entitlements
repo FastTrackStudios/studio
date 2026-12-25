@@ -2,10 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- Developer-ID (direct download) entitlements for Keyflow: none. The
-       hardened runtime is on, because notarization requires it, and Keyflow
-       needs no hole in it: it makes no code at run time, loads no plug-ins
-       and records nothing (Session's, apps/session/bundle, needs all three).
-       No app-sandbox: charts are opened from anywhere. -->
+  <!-- Developer-ID (direct download) entitlements for Keyflow: Session's
+       (apps/session/bundle), whose engine plays its songs, less the audio
+       input: Keyflow records nothing. No app-sandbox: charts are opened from
+       anywhere.
+
+       allow-jit and allow-unsigned-executable-memory: phon-jit copies its
+       stencils into executable memory at run time; the hardened runtime
+       kills the process on the first serialize without them.
+       disable-library-validation: a song's own mix loads plug-ins not signed
+       by this team. -->
+  <key>com.apple.security.cs.allow-jit</key><true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+  <key>com.apple.security.cs.disable-library-validation</key><true/>
 </dict>
 </plist>

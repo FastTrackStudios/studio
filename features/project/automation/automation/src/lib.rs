@@ -764,39 +764,62 @@ impl Automation {
         Ok(())
     }
 
+    /// [`AutomationAction::AddEnvelope`], in place: refused, nothing changed.
+    pub fn add(&mut self, mut envelope: Envelope) -> Result<(), AutomationError> {
+        if self.get(envelope.id).is_some() {
+            return Err(AutomationError::EnvelopeExists { id: envelope.id });
+        }
+        if let Some(other) = self.on(&envelope.target) {
+            return Err(AutomationError::TargetTaken { id: other.id });
+        }
+        envelope.check()?;
+        if envelope.points.windows(2).any(|pair| pair[1].at < pair[0].at) {
+            return Err(AutomationError::OutOfOrder);
+        }
+        envelope.number_points();
+        // An importer's or an old script's per-envelope mode: off
+        // bypasses it; any other sets its track's mode, as loading
+        // an old save does (an owner the address doesn't name keeps
+        // its own).
+        match envelope.saved_mode.take() {
+            Some(Mode::Off) => envelope.bypassed = true,
+            Some(mode) => {
+                if let Some(owner) = mode_owner_of(&envelope.target) {
+                    self.modes.set(owner, mode);
+                }
+            }
+            None => {}
+        }
+        let at = self.envelopes.partition_point(|other| other.id < envelope.id);
+        self.envelopes.insert(at, envelope);
+        Ok(())
+    }
+
+    /// `envelope` in place of the one of its id, on the same parameter.
+    ///
+    /// # Errors
+    /// None of that id there, or points an envelope can't have.
+    pub fn replace(&mut self, mut envelope: Envelope) -> Result<(), AutomationError> {
+        envelope.check()?;
+        if envelope.points.windows(2).any(|pair| pair[1].at < pair[0].at) {
+            return Err(AutomationError::OutOfOrder);
+        }
+        envelope.number_points();
+        let id = envelope.id;
+        let was = self
+            .envelopes
+            .iter_mut()
+            .find(|was| was.id == id && was.target == envelope.target)
+            .ok_or(AutomationError::NoSuchEnvelope { id })?;
+        *was = envelope;
+        Ok(())
+    }
+
     /// The automation after `action`, or why it's refused.
     pub fn apply(&self, action: &AutomationAction) -> Result<Automation, AutomationError> {
         let mut next = self.clone();
         match action {
-            AutomationAction::AddEnvelope { envelope } => {
-                if self.get(envelope.id).is_some() {
-                    return Err(AutomationError::EnvelopeExists { id: envelope.id });
-                }
-                if let Some(other) = self.on(&envelope.target) {
-                    return Err(AutomationError::TargetTaken { id: other.id });
-                }
-                envelope.check()?;
-                if envelope.points.windows(2).any(|pair| pair[1].at < pair[0].at) {
-                    return Err(AutomationError::OutOfOrder);
-                }
-                let mut envelope = envelope.clone();
-                envelope.number_points();
-                // An importer's or an old script's per-envelope mode: off
-                // bypasses it; any other sets its track's mode, as loading
-                // an old save does (an owner the address doesn't name keeps
-                // its own).
-                match envelope.saved_mode.take() {
-                    Some(Mode::Off) => envelope.bypassed = true,
-                    Some(mode) => {
-                        if let Some(owner) = mode_owner_of(&envelope.target) {
-                            next.modes.set(owner, mode);
-                        }
-                    }
-                    None => {}
-                }
-                let at = next.envelopes.partition_point(|other| other.id < envelope.id);
-                next.envelopes.insert(at, envelope);
-            }
+            AutomationAction::AddEnvelope { envelope } => next.add(envelope.clone())?,
             AutomationAction::RemoveEnvelope { id } => {
                 next.envelope_mut(*id)?;
                 next.envelopes.retain(|envelope| envelope.id != *id);

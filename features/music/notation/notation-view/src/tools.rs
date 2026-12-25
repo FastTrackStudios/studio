@@ -336,7 +336,12 @@ fn field_key(context: &mut Context, key: &str) -> Option<ChartAction> {
         && key == "Enter"
         && let Some(model) = context.model.clone()
     {
-        let step = modes::retype(&model, &context.input, typing.text.trim());
+        let chord = typing.text.trim();
+        if !chord.is_empty() && !chart::is_chord(chord) {
+            context.said = Some(chart::ChartRefusal::NotAChord { chord: chord.to_owned() }.to_string());
+            return None;
+        }
+        let step = modes::retype(&model, &context.input, chord);
         context.editing.typing = None;
         return context.take(step);
     }
@@ -531,8 +536,6 @@ impl Tool for ChartTool {
             marks.push(mark("caret", "notation.caret", caret, vec![("typing".into(), Value::Flag(typing))]));
             if let Some(typed) = typed_of(&context.editing, &context.input) {
                 let replaced = context.editing.typing.as_ref().is_some_and(|typing| typing.selected);
-                // The caret where the next key goes.
-                let typed = if replaced { typed } else { format!("{typed}▏") };
                 let width = 60.0_f64.max(9.0 * typed.chars().count() as f64 + 24.0);
                 // A syllable is typed where it's sung, under the staff.
                 let caret = syllables::field_at(geometry, &context, caret).unwrap_or(caret);
@@ -834,12 +837,21 @@ fn caret_of(geometry: &Geometry, editing: &Editing, input: &NoteInput) -> Option
 }
 
 /// What is being typed: a chord, a key, words or a name in Normal mode,
-/// the syntax in the syntax mode.
-fn typed_of(editing: &Editing, input: &NoteInput) -> Option<String> {
+/// the syntax in the syntax mode, with the one caret where the next key goes (a word under the staff has it
+/// where it is in the word).
+pub(crate) fn typed_of(editing: &Editing, input: &NoteInput) -> Option<String> {
     match input.mode() {
-        keyflow_lang::edit::Mode::Syntax => Some(input.typed.clone()),
+        keyflow_lang::edit::Mode::Syntax => Some(format!("{}▏", input.typed)),
         mode if mode.is_input() => None,
-        _ => syllables::shown(editing).or_else(|| editing.typing.as_ref().map(|typed| typed.text.clone())),
+        _ => syllables::shown(editing).or_else(|| {
+            editing.typing.as_ref().map(|typed| {
+                if typed.selected {
+                    typed.text.clone()
+                } else {
+                    format!("{}▏", typed.text)
+                }
+            })
+        }),
     }
 }
 

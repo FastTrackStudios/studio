@@ -32,6 +32,7 @@ pub mod keyboard_in;
 pub mod link;
 pub mod live;
 pub mod look;
+mod mark_pad;
 pub mod menu;
 pub mod naming;
 pub mod navigation;
@@ -46,6 +47,7 @@ pub mod playback;
 pub mod practise;
 pub mod remote;
 pub mod retime;
+pub mod setlists;
 pub mod shown;
 pub mod state;
 pub mod strike;
@@ -61,3 +63,5 @@ pub mod window;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_setlists;

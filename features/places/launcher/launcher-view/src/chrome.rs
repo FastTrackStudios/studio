@@ -6,7 +6,9 @@
 use dioxus::prelude::*;
 use launcher_model::navigation::{App, More, Opened, Place, Round, Tab, TabSet, Where};
 use launcher_model::{Launcher, Press};
+use setlist::SetlistId;
 
+use crate::editing::{Sheet, use_editing, use_sheets};
 use crate::icons::{I, Icon};
 use crate::look;
 use crate::pieces::Bar;
@@ -65,12 +67,17 @@ pub fn more_icon(more: More) -> I {
     }
 }
 
+/// Whether a phone's bar has the drawer of places ([`crate::LauncherPage`]'s `places`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HasPlaces(pub bool);
+
 /// A place's bar: no title (the sidebar or the foot already says where
 /// this is); on a phone the drawer's button, and the place's `tools`. A
 /// desktop with no tools has no bar.
 #[component]
 pub fn PlaceBar(phone: bool, on_press: EventHandler<Press>, #[props(default)] tools: Option<Element>) -> Element {
-    match (phone, tools) {
+    let drawer = phone && try_use_context::<HasPlaces>().is_none_or(|HasPlaces(has)| has);
+    match (drawer, tools) {
         (true, tools) => rsx! {
             Bar { menu: EventHandler::new(move |()| on_press.call(Press::Drawer(true))), tools: tools.unwrap_or(VNode::empty()) }
         },
@@ -677,39 +684,73 @@ fn SetButton(open: SetOpen) -> Element {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetChoice {
     pub n: usize,
+    pub id: SetlistId,
     pub name: String,
     pub detail: String,
     pub open: bool,
 }
 
 /// The sets to load, up from the foot over a scrim that closes it: each
-/// setlist, and Realtime (no set). Loading only: planning sets is
-/// FastTrackStudio's.
+/// setlist, Realtime (no set), and a new set where one can be made.
 #[component]
-pub fn SetsSheet(choices: Vec<SetChoice>, realtime: bool, on_press: EventHandler<Press>, on_close: EventHandler<()>) -> Element {
+pub fn SetsSheet(
+    choices: Vec<SetChoice>,
+    realtime: bool,
+    on_press: EventHandler<Press>,
+    /// A set looked at, to be changed, with what's open left open.
+    on_look: EventHandler<SetlistId>,
+    on_close: EventHandler<()>,
+) -> Element {
     let press = move |press: Press| {
         on_close.call(());
         on_press.call(press);
     };
+    let sheets = use_sheets();
+    let edits = use_editing().is_some();
     rsx! {
         div { class: "scrim ln-scrim", onclick: move |_| on_close.call(()) }
         div { class: "bsheet ln-sheet ln-sets", "data-home-sets-sheet": "",
             div { class: "grab" }
             div { class: "bhead", b { "Load a setlist" } }
             if choices.is_empty() {
-                p { class: "ln-sets-none", "No setlists here yet. Plan one in FastTrackStudio; it shows here." }
+                p { class: "ln-sets-none", "No setlists here yet." }
             }
             for choice in choices {
+                div { key: "{choice.n}", class: "ln-setrow",
+                    button {
+                        class: if choice.open { "mi big on" } else { "mi big" },
+                        "data-home-set": "{choice.name}",
+                        aria_current: if choice.open { "true" } else { "false" },
+                        "data-home-set-on": if choice.open { "on" } else { "" },
+                        onclick: move |_| press(Press::Setlist(choice.n)),
+                        span { class: "ic", Icon { name: if choice.open { I::Check } else { I::Setlist }, size: 19 } }
+                        span { class: "ln-sets-name", "{choice.name}" }
+                        span { class: "nt", "{choice.detail}" }
+                    }
+                    if edits {
+                        button {
+                            class: "ln-setlook",
+                            aria_label: "Change {choice.name}",
+                            "data-home-set-look": "{choice.id.0}",
+                            onclick: move |_| {
+                                on_close.call(());
+                                on_look.call(choice.id.clone());
+                            },
+                            Icon { name: I::Pencil, size: 18 }
+                        }
+                    }
+                }
+            }
+            if edits {
                 button {
-                    key: "{choice.n}",
-                    class: if choice.open { "mi big on" } else { "mi big" },
-                    "data-home-set": "{choice.name}",
-                    aria_current: if choice.open { "true" } else { "false" },
-                    "data-home-set-on": if choice.open { "on" } else { "" },
-                    onclick: move |_| press(Press::Setlist(choice.n)),
-                    span { class: "ic", Icon { name: if choice.open { I::Check } else { I::Setlist }, size: 19 } }
-                    span { class: "ln-sets-name", "{choice.name}" }
-                    span { class: "nt", "{choice.detail}" }
+                    class: "mi big",
+                    "data-home-set": "new",
+                    onclick: move |_| {
+                        on_close.call(());
+                        sheets.open(Sheet::New { event: None, date: None });
+                    },
+                    span { class: "ic", Icon { name: I::Plus, size: 19 } }
+                    span { class: "ln-sets-name", "New set" }
                 }
             }
             button {

@@ -17,7 +17,7 @@ use app_frame::slots::{Layout, Slot, SlotAction};
 use app_shell::gestures::{Detent, Settle, sheet_settle};
 use app_shell::ui::FormFactor;
 
-use crate::actions::{Action, SpaceId};
+use crate::actions::Action;
 use crate::parts;
 
 /// A window shorter than this (logical px), and narrower than
@@ -45,6 +45,17 @@ pub const SHEET_LEAST: f64 = 170.0;
 pub const SHEET_LARGE: f64 = 0.92;
 /// The detents a sheet settles at when it's dragged.
 pub const DETENTS: [Detent; 2] = [Detent::Medium, Detent::Large];
+
+/// No phone held upright is this wide (the widest is 440), and none on its
+/// side is narrower.
+const ON_ITS_SIDE: f64 = 500.0;
+
+/// Whether a phone's window is held on its side. Not only wider than tall: an
+/// upright phone's is that too while the keyboard is up (402 by 384).
+#[must_use]
+pub fn on_its_side(width: f64, height: f64) -> bool {
+    width >= ON_ITS_SIDE && width > height
+}
 
 /// How the window is arranged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,7 +153,7 @@ pub fn sheet_after(open: Option<Sheet>, action: Action) -> Option<Sheet> {
             let wanted = Sheet::of(action);
             if open == wanted { None } else { wanted }
         }
-        Action::CloseSheet | Action::Space(SpaceId::Home | SpaceId::Chart) => None,
+        Action::CloseSheet | Action::Space(_) => None,
         _ => open,
     }
 }
@@ -160,6 +171,17 @@ pub fn sheet_height(detent: Detent, area: f64) -> f64 {
         Detent::Large => (area * SHEET_LARGE).max(SHEET_LEAST).min(area),
         Detent::Medium | Detent::Fit => (area * SHEET_SHARE).min(area - CHART_LEAST).max(SHEET_LEAST).min(area),
     }
+}
+
+/// Room a phone's keyboard leaves, px, too little to share between the chart
+/// and the text being typed: 344 on an iPhone 17 in Safari, 82 more on the
+/// tallest iPhone. With no keyboard up a tall phone has over 550.
+const SHORT: f64 = 440.0;
+
+/// Whether `area` is what a keyboard leaves of a phone's window.
+#[must_use]
+pub fn is_short(area: f64) -> bool {
+    area > 0.0 && area < SHORT
 }
 
 /// A sheet at `detent` pulled `dy` px down (up negative): its height under
@@ -291,9 +313,14 @@ pub fn chart_width(layout: &Layout, width: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::SpaceId;
 
     fn chart_layout() -> Layout {
-        parts::spaces()[1].layout
+        parts::spaces()
+            .into_iter()
+            .find(|space| space.id == SpaceId::Chart.id())
+            .expect("Chart")
+            .layout
     }
 
     /// A panel's action in a window `width` wide, as the window runs it.
@@ -336,6 +363,15 @@ mod tests {
         // A wide, short window is a laptop's with little height, not a phone's.
         assert_eq!(of(1440.0, 500.0), Arrangement::Docked);
         assert_eq!(Arrangement::of(None), Arrangement::Docked, "unmeasured: as a desktop's");
+    }
+
+    #[test]
+    fn a_phone_with_its_keyboard_up_is_still_upright() {
+        assert!(!on_its_side(402.0, 714.0));
+        assert!(!on_its_side(402.0, 384.0), "the keyboard up");
+        assert!(!on_its_side(440.0, 420.0), "the widest there is");
+        assert!(on_its_side(568.0, 320.0), "the narrowest on its side");
+        assert!(on_its_side(874.0, 402.0) && on_its_side(874.0, 190.0));
     }
 
     #[test]
@@ -410,6 +446,7 @@ mod tests {
     #[test]
     fn a_sheet_dragged_follows_the_finger_and_settles_as_the_shells_does() {
         let area = 700.0;
+        assert!(is_short(200.0) && is_short(344.0) && !is_short(area) && !is_short(0.0));
         let medium = sheet_height(Detent::Medium, area);
         assert_eq!(sheet_dragged(Detent::Medium, -100.0, area), medium + 100.0, "pulled up");
         assert_eq!(sheet_dragged(Detent::Medium, 100.0, area), medium - 100.0, "pushed down");

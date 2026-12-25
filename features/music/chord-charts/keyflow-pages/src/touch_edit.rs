@@ -8,8 +8,10 @@ use dioxus::prelude::*;
 use keyflow_lang::edit::{Mode, chords};
 use notation_view::PageState;
 use notation_view::gesture::Selected;
+use notation_view::touch::Aim;
 
 use crate::actions::{Action, SpaceId};
+use crate::chord_pad::{Pace, Wrote};
 use crate::state::Keyflow;
 
 /// What a finger's tap on the page does.
@@ -22,10 +24,12 @@ pub enum Pane {
     Notes,
     /// Selects the beat the chord pad writes on.
     Chords,
+    /// Selects what the next mark goes on.
+    Marks,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 3] = [Pane::Select, Pane::Notes, Pane::Chords];
+    pub const ALL: [Pane; 4] = [Pane::Select, Pane::Chords, Pane::Notes, Pane::Marks];
 
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -33,6 +37,7 @@ impl Pane {
             Pane::Select => "Select",
             Pane::Notes => "Notes",
             Pane::Chords => "Chords",
+            Pane::Marks => "Marks",
         }
     }
 }
@@ -47,6 +52,8 @@ pub enum Choices {
     Dynamics,
     /// What a bar is marked with: its feel, repeats and endings.
     Bar,
+    /// A section put in.
+    Section,
 }
 
 /// Editing by finger, as the window keeps it.
@@ -62,6 +69,14 @@ pub struct Touch {
     pub extends: bool,
     /// The next root is the bass.
     pub bass: bool,
+    /// How far on the next chord goes.
+    pub pace: Pace,
+    /// The chord just written, while it's the one being shaped.
+    pub wrote: Option<Wrote>,
+    /// Something was placed with this pane: the page is near from then on.
+    pub placed: bool,
+    /// The mode's other keys, in the place of its first ones.
+    pub rest: bool,
     /// The palette gives its room to the chart on a tablet: from the first
     /// finger on the page until it's asked for.
     pub clears: bool,
@@ -81,11 +96,48 @@ impl Touch {
         }
         match self.pane {
             _ if entering => Some(Pane::Notes),
-            Some(Pane::Chords) => Some(Pane::Chords),
+            Some(pane @ (Pane::Chords | Pane::Marks)) => Some(pane),
             Some(_) => Some(Pane::Select),
             None => (page.selected != Selected::Nothing).then_some(Pane::Select),
         }
     }
+}
+
+/// The bar the words are gone on with: the first of the tune just entered at
+/// bar `entered`, back to where its words end; else the first of the tune
+/// without any; else the first bar without any, or the first. `tune` says of
+/// each bar, in order, whether it has notes of the melody.
+#[must_use]
+pub fn words_begin(page: &chart::ChartPage, tune: &[bool], entered: Option<u32>) -> Option<u32> {
+    let bars: Vec<_> = page.sections.iter().flat_map(|section| &section.bars).collect();
+    let bare = |n: usize| {
+        bars.get(n)
+            .is_some_and(|bar| bar.lyric.is_none() && bar.verses.is_empty() && bar.sung.is_empty())
+    };
+    let waits = |n: usize| bare(n) && tune.get(n).copied().unwrap_or_default();
+    // The cursor stands in the bar entered, or at the start of the next.
+    let at = entered.and_then(|number| bars.iter().position(|bar| bar.number == number));
+    let last = at.and_then(|n| [Some(n), n.checked_sub(1)].into_iter().flatten().find(|n| waits(*n)));
+    let first = last.map(|last| (0..=last).rev().take_while(|n| waits(*n)).last().unwrap_or(last));
+    first
+        .or_else(|| (0..bars.len()).find(|n| waits(*n)))
+        .or_else(|| (0..bars.len()).find(|n| bare(*n)))
+        .or(Some(0))
+        .and_then(|n| bars.get(n))
+        .map(|bar| bar.number)
+}
+
+/// Whether each bar of `text`, in order, has notes of the melody.
+fn tune(text: &str) -> Vec<bool> {
+    keyflow_lang::text::chart::read_document(text).map_or_else(
+        |_| Vec::new(),
+        |chart| {
+            keyflow_lang::edit::input::bars(&chart)
+                .iter()
+                .map(|bar| bar.melodies.iter().any(|melody| !melody.cue && !melody.notes.is_empty()))
+                .collect()
+        },
+    )
 }
 
 /// `symbol`'s quality with `pressed` put on, or taken off when it is on: a
@@ -124,6 +176,8 @@ pub fn quality(now: &str, pressed: &str) -> String {
                 format!("m{pressed}")
             }
         }
+        // The seventh of the triad there is.
+        "7" if matches!(now, "m" | "dim") => format!("{now}7"),
         whole if whole == now => String::new(),
         whole => whole.to_owned(),
     }
@@ -238,6 +292,35 @@ impl Keyflow {
         (self.touch)().shown(self.phone(), &self.page.read())
     }
 
+    /// How the page is held for what the bar is for: the whole line across the
+    /// view as a chart opens, and once something is placed near enough for a
+    /// line of the staff to be hit with notes, for a beat with chords or words;
+    /// a selection is made on the page as it's read.
+    #[must_use]
+    pub fn touch_aim(&self) -> Aim {
+        let (pane, typing) = (self.touch_pane(), self.page.read().typing.is_some());
+        let space = match pane {
+            None => None,
+            Some(_) if typing => Some(8.0),
+            Some(Pane::Notes) => Some(11.0),
+            Some(Pane::Chords | Pane::Marks) => Some(8.0),
+            Some(Pane::Select) => None,
+        };
+        Aim {
+            space: space.filter(|_| (self.touch)().placed),
+            handles: pane.is_none() || (pane == Some(Pane::Select) && !typing),
+        }
+    }
+
+    /// The chart was changed in the window: by the bar's keys or on the page
+    /// under them, that's something placed.
+    pub(crate) fn touch_placed(mut self) {
+        let placing = matches!(self.touch_pane(), Some(Pane::Notes | Pane::Chords | Pane::Marks)) || self.page.peek().typing.is_some();
+        if placing && !self.touch.peek().placed {
+            self.touch.write().placed = true;
+        }
+    }
+
     /// The page touched by a finger where it was by mouse, or the other way.
     pub(crate) fn touch_began(mut self, before: bool, now: bool) {
         if before != now {
@@ -254,15 +337,45 @@ impl Keyflow {
                 choices: None,
                 bass: false,
                 extends: false,
+                rest: false,
+                wrote: None,
+                placed: false,
                 ..*touch
             }
         });
         self.sheet.set(None);
+        // Where the chart is gone on with, unless something is chosen.
+        if pane == Pane::Chords
+            && self.chord_at().is_none()
+            && let Some((bar, beat)) = crate::chord_pad::begins(&self.last_page.peek())
+        {
+            self.select(Selected::Beat { bar, beat });
+        }
         match pane {
             Pane::Notes if mode != Mode::NoteName => self.touch_does(ChartViewAction::NoteInputByName),
-            Pane::Select | Pane::Chords if mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
+            Pane::Select | Pane::Chords | Pane::Marks if mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
             _ => {}
         }
+    }
+
+    /// Words typed: on what's selected, or going on where the chart has none
+    /// yet when nothing is or notes were being put in.
+    pub fn touch_words(self) {
+        let entered = {
+            let page = self.page.peek();
+            page.input.mode.is_input().then(|| page.input.cursor.bar as u32 + 1)
+        };
+        if entered.is_some() {
+            self.choose_pane(Pane::Select);
+        }
+        if entered.is_some() || self.chord_at().is_none() {
+            let tune = tune(&self.chart.peek().text);
+            // The bar, not its first beat: its first word goes on its first note.
+            if let Some(bar) = words_begin(&self.last_page.peek(), &tune, entered) {
+                self.select(Selected::Bar(bar));
+            }
+        }
+        self.run(Action::Words);
     }
 
     /// Done editing: a phone's chart is alone again, a tablet's bar goes.
@@ -270,10 +383,11 @@ impl Keyflow {
         if self.page.peek().input.mode.is_input() {
             self.touch_does(ChartViewAction::LeaveChartInput);
         }
-        let Touch { piano, clears, .. } = *self.touch.peek();
+        let Touch { piano, clears, pace, .. } = *self.touch.peek();
         self.touch.set(Touch {
             piano,
             clears,
+            pace,
             ..Touch::default()
         });
         self.select(Selected::Nothing);
@@ -310,18 +424,6 @@ impl Keyflow {
         }
     }
 
-    /// `chord` written there.
-    pub fn write_chord(self, chord: String) {
-        let Some((bar, beat)) = self.chord_at() else {
-            let mut said = self.said;
-            said.set(Some("Tap a beat to put the chord there".to_owned()));
-            return;
-        };
-        if self.chart_done(vec![ChartAction::SetChord { bar, beat, chord }]).is_ok() {
-            self.select(Selected::Beat { bar, beat });
-        }
-    }
-
     /// The chord on one beat taken to another, as one step.
     ///
     /// # Errors
@@ -333,7 +435,7 @@ impl Keyflow {
     }
 
     /// `actions` done to the chart as one step, or none of them.
-    fn chart_done(self, actions: Vec<ChartAction>) -> Result<(), String> {
+    pub(crate) fn chart_done(self, actions: Vec<ChartAction>) -> Result<(), String> {
         if let Some(name) = (self.shown_for)().name() {
             return Err(format!("Shown for {name}: choose As written in Info to edit"));
         }
@@ -365,6 +467,8 @@ mod tests {
         let presses = |list: &[&str]| list.iter().fold(String::new(), |now, press| quality(&now, press));
         assert_eq!(presses(&["m"]), "m");
         assert_eq!(presses(&["m", "m"]), "");
+        assert_eq!(presses(&["m", "7"]), "m7");
+        assert_eq!(presses(&["dim", "7"]), "dim7");
         assert_eq!(presses(&["maj7", "9"]), "maj9");
         assert_eq!(presses(&["m7", "11", "11"]), "m7");
         assert_eq!(presses(&["7", "b9"]), "7b9");
@@ -374,8 +478,10 @@ mod tests {
         assert_eq!(presses(&["sus4", "9"]), "9sus4");
         assert_eq!([presses(&["m", "6"]), presses(&["m", "6", "6"])], ["m6", "m"].map(str::to_owned));
         let on = |now: &str| {
-            crate::chord_pad::EXTENSIONS
+            crate::chord_pad::MORE
                 .iter()
+                .chain([&("add9", "add9")])
+                .filter(|key| key.0 != "sus2")
                 .map(|key| key.0)
                 .filter(|key| is_on(now, key))
                 .collect::<Vec<_>>()
@@ -389,9 +495,18 @@ mod tests {
 
     #[test]
     fn every_chord_the_pad_makes_is_one_the_chart_reads() {
-        for whole in crate::chord_pad::QUALITIES.iter().map(|q| q.0).chain([""]) {
-            for over in crate::chord_pad::EXTENSIONS.iter().map(|q| q.0).chain([""]) {
-                let made = if over.is_empty() { whole.to_owned() } else { quality(whole, over) };
+        let all = || {
+            crate::chord_pad::QUALITIES
+                .iter()
+                .chain(&crate::chord_pad::MORE)
+                .map(|q| q.0)
+                .chain([""])
+        };
+        for whole in all() {
+            for over in all() {
+                // As pressed: each over nothing, then over that.
+                let first = if whole.is_empty() { String::new() } else { quality("", whole) };
+                let made = if over.is_empty() { first } else { quality(&first, over) };
                 let chord = format!("Bb{made}/D");
                 let written = chart_editing::edit_text(
                     "S\n120bpm 4/4 #Bb\n\nVS 2\nBb | F\n",
@@ -500,11 +615,39 @@ mod tests {
         };
         assert_eq!(reading.shown(true, &picked), None);
         assert_eq!(editing.shown(true, &picked), Some(Pane::Select));
+        let marking = Touch {
+            pane: Some(Pane::Marks),
+            ..Touch::default()
+        };
+        assert_eq!(marking.shown(true, &picked), Some(Pane::Marks));
         assert_eq!(reading.shown(false, &picked), Some(Pane::Select));
         assert_eq!(
             reading.shown(false, &PageState { touched: false, ..picked }),
             None,
             "by mouse the toolbar does"
         );
+    }
+
+    #[test]
+    fn words_go_on_at_the_tune_just_entered() {
+        // An intro of chords, four bars of tune with words on the first, an empty bar.
+        let bar = |number, sung: bool| PageBar {
+            number,
+            lyric: sung.then(|| "Hold".to_owned()),
+            ..PageBar::default()
+        };
+        let page = ChartPage {
+            sections: vec![PageSection {
+                name: "Verse".into(),
+                bars: (1..=6).map(|n| bar(n, n == 2)).collect(),
+            }],
+            ..ChartPage::default()
+        };
+        let tune = [false, true, true, true, true, false];
+        assert_eq!(words_begin(&page, &tune, Some(5)), Some(3), "from where its words end");
+        assert_eq!(words_begin(&page, &tune, Some(6)), Some(3), "the cursor in the bar after it");
+        assert_eq!(words_begin(&page, &tune, None), Some(3), "not the intro");
+        assert_eq!(words_begin(&page, &[false; 6], None), Some(1), "no tune: a bar without words");
+        assert_eq!(words_begin(&ChartPage::default(), &[], None), None);
     }
 }

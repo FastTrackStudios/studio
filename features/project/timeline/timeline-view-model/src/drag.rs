@@ -868,15 +868,14 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
         {
             let (from, to) = (item.position.max(start), item.end().min(end));
             if copy {
-                let piece = Item {
+                let mut piece = Item {
                     id: fresh(),
-                    position: (from + by).max(0.0),
-                    length: to - from,
-                    offset: item.offset + (from - item.position) * item.rate,
                     fade_in: Default::default(),
                     fade_out: Default::default(),
                     ..item.clone()
                 };
+                piece.cut_to(from, to);
+                piece.position = (from + by).max(0.0);
                 actions.push(ItemAction::AddItem { item: piece }.into());
                 continue;
             }

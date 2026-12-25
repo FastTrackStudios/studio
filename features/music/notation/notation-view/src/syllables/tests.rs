@@ -107,6 +107,16 @@ fn space_goes_along_the_notes_then_the_beats() {
 }
 
 #[test]
+fn the_field_over_the_page_has_one_caret() {
+    let mut sheet = Sheet::new(SONG);
+    sheet.at(1, 1).keys("Si");
+    assert_eq!(
+        tools::typed_of(&sheet.context.editing, &sheet.context.input).as_deref(),
+        Some("Si▏")
+    );
+}
+
+#[test]
 fn a_hold_goes_over_the_next_note() {
     let mut sheet = Sheet::new(SONG);
     sheet.at(2, 1).keys("night__all ");

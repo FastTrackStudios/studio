@@ -15,6 +15,10 @@ kind = "ui"
 window = ["app-frame/window", "chord-chart-view/native"]
 
 [dependencies]
+# The setlists' pages every app shows, and what they show.
+launcher-view.workspace = true
+launcher-model.workspace = true
+setlist.workspace = true
 dioxus.workspace = true
 # The family's window: its slots, bars and transport.
 app-frame.workspace = true
@@ -56,6 +60,8 @@ chart-document-text.workspace = true
 # Hearing the chart: laid out as a song, its MIDI voiced for the piano.
 chart-apply.workspace = true
 chart-midi.workspace = true
+# What of a chart is played, the engine's word for it.
+chart-playback.workspace = true
 item.workspace = true
 # What of a song the chart made: its items by their role.
 midi-conventions.workspace = true
@@ -73,6 +79,8 @@ tracing.workspace = true
 arboard.workspace = true
 
 [dev-dependencies]
+# A song read when the test says it has come.
+futures-channel = { version = "0.3", default-features = false, features = ["std"] }
 # The Text panel as the window draws it (without this the editor waits for a
 # browser to draw its lines, and no test sees or types in the text).
 chord-chart-view = { workspace = true, default-features = false, features = ["native"] }
@@ -83,3 +91,7 @@ headless-window.workspace = true
 time.workspace = true
 # A song charted as Session charts one, for the tests.
 chart-apply.workspace = true
+# The setlists a test's window has.
+setlist-fake.workspace = true
+song.workspace = true
+song-key.workspace = true

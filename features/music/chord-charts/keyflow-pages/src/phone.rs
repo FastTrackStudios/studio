@@ -11,7 +11,7 @@
 //! Every button is an [`Action`] of the list, as the toolbar's and the
 //! palette's are.
 
-use app_frame::look::{DIM, FAINT, INK, RIM};
+use app_frame::look::{DIM, INK, RIM};
 use app_frame::slots::SlotAction;
 use app_frame::song::{NoteValue, shown_bpm, typed_bpm, typed_meter};
 use app_shell::gestures::{Detent, Settle};
@@ -56,7 +56,7 @@ impl Keyflow {
     /// Whether it's a phone held on its side: wide, and too low for rows of keys.
     #[must_use]
     pub fn sideways(&self) -> bool {
-        self.phone() && (*self.viewport.read()).is_some_and(|(width, height)| width > height)
+        self.phone() && (*self.viewport.read()).is_some_and(|(width, height)| arrangement::on_its_side(width, height))
     }
 
     /// Whether a phone shows the chart alone: no bar of the window's, its
@@ -136,6 +136,9 @@ impl Keyflow {
     pub(crate) fn show_panel(mut self, action: Action, slots: SlotAction) -> Option<String> {
         if self.phone() {
             // A panel is over the chart: from Home, the chart first.
+            if let Err(why) = self.some_chart() {
+                return Some(why);
+            }
             self.go(SpaceId::Chart);
             let open = *self.sheet.peek();
             self.sheet.set(arrangement::sheet_after(open, action));
@@ -279,15 +282,15 @@ fn Lead() -> Element {
     };
     rsx! {
         div { style: "display:flex; align-items:center; gap:2px; min-width:0;",
-            if let Some(back) = navigation::back(space) {
-                TopButton { mark: "back", action: back, icon: icons::ARROW_LEFT, label: "Back to Home" }
+            if let Some(back) = navigation::back(space, keyflow.in_set().is_some()) {
+                TopButton { mark: "back", action: back, icon: icons::ARROW_LEFT, label: format!("Back to {}", back.label()) }
             }
             span { "data-phone": "title", style: "min-width:0; padding:0 6px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{title}" }
         }
     }
 }
 
-/// The bar's actions: Undo and Redo, on a chart; on Home, Settings (where the
+/// The bar's actions: Undo and Redo, on a chart; on Home, Import, Paste and Settings (where the
 /// app has any).
 #[component]
 fn Actions() -> Element {
@@ -304,6 +307,8 @@ fn Actions() -> Element {
             }
         }
         if keyflow.space() == SpaceId::Home {
+            crate::import::ImportButton { touch: true }
+            crate::paste::PasteButton { touch: true }
             telemetry_view::SettingsButton { width: TOUCH, height: TOUCH }
         }
     }
@@ -374,7 +379,16 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
     let mut detent = use_signal(|| Detent::Medium);
     // Where the finger went down, and how far it's gone (down positive).
     let mut drag = use_signal(|| None::<(f64, f64)>);
+    // Typed in, with the keyboard up: the text has all the room there is.
+    let mut field_focused = use_signal(|| false);
+    let written = match sheet {
+        Sheet::Text => (keyflow.text_focused)(),
+        Sheet::Inspector => field_focused(),
+        Sheet::Palette => false,
+    };
+    let typing = written && arrangement::is_short(area);
     let height = match drag() {
+        None if typing => area,
         Some((_, dy)) => arrangement::sheet_dragged(detent(), dy, area),
         None => arrangement::sheet_height(detent(), area),
     };
@@ -383,8 +397,9 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
     } else {
         "height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)"
     };
-    // The input modes beside the title need a thumb's height.
-    let title_room = if sheet == Sheet::Palette { TOUCH } else { 0.0 };
+    // The input modes need a row, and stand beside the title in it. A sheet with
+    // nothing to put there has its handle alone: the lit tab under it is its name.
+    let titled = sheet == Sheet::Palette;
     let mut let_go = move |event: &PointerEvent| {
         let Some((from, _)) = drag.take() else { return };
         let dy = event.client_coordinates().y - from;
@@ -397,6 +412,7 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
         div {
             "data-sheet": "{sheet.part()}",
             "data-detent": "{detent_name(detent())}",
+            "data-typing": "{typing}",
             role: "dialog",
             style: "position:relative; z-index:2; flex:none; height:{height}px; box-sizing:border-box; display:flex; flex-direction:column; min-height:0; background:var(--as-surface); border-top:1px solid var(--as-border); \
                     border-radius:20px 20px 0 0; box-shadow:0 -16px 48px rgba(0, 0, 0, 0.5); transition:{transition}; overflow:hidden;",
@@ -412,19 +428,25 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
             div { style: "position:relative; flex:none;",
                 div {
                     "data-sheet-handle": "",
-                    style: "padding-top:6px; touch-action:none; cursor:grab;",
+                    aria_label: "{sheet.title()}",
+                    style: "padding-top:4px; min-height:24px; box-sizing:border-box; touch-action:none; cursor:grab;",
                     onpointerdown: move |event| {
                         event.stop_propagation();
                         drag.set(Some((event.client_coordinates().y, 0.0)));
                     },
-                    div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 8px;" }
-                    div { style: "display:flex; align-items:center; min-height:{title_room}px; padding:2px 16px 8px 16px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
+                    div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 7px;" }
+                    if titled {
+                        div { style: "display:flex; align-items:center; min-height:{TOUCH}px; padding:2px 16px 8px 16px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
+                    }
                 }
-                if sheet == Sheet::Palette {
+                if titled {
                     div { style: "position:absolute; right:16px; bottom:8px;", InputModes {} }
                 }
             }
-            div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
+            div {
+                style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
+                onfocusin: move |_| field_focused.set(true),
+                onfocusout: move |_| field_focused.set(false),
                 SheetPart { key: "{part.id}", part }
             }
         }
@@ -499,16 +521,21 @@ pub fn PhoneColumn(children: Element) -> Element {
     let mut area = use_signal(|| 0.0_f64);
     let sheet = (keyflow.sheet)().filter(|_| keyflow.space() == SpaceId::Chart);
     let only = keyflow.chart_only();
+    // Told when it starts and stops, not at every tick of the playhead.
+    let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
     // The room changed under the Text sheet (a keyboard came up): the
     // caret's line is brought into view, in a browser, where the editor's
     // text is the page's own to scroll.
     #[cfg(target_arch = "wasm32")]
     use_effect(move || {
-        let (_room, open) = (area(), (keyflow.sheet)());
+        let (_room, _typing, open) = (area(), (keyflow.text_focused)(), (keyflow.sheet)());
         if open == Some(Sheet::Text) {
+            // The sheet's height is animated: as it starts, and once it has settled.
             spawn(async move {
-                futures_timer::Delay::new(std::time::Duration::from_millis(80)).await;
-                let _ = document::eval(CARET_IN_VIEW).await;
+                for wait in [80, 280] {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
+                    let _ = document::eval(CARET_IN_VIEW).await;
+                }
             });
         }
     });
@@ -569,13 +596,20 @@ pub fn PhoneColumn(children: Element) -> Element {
                             div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
                         }
                     }
-                    if keyflow.space() == SpaceId::Chart && sheet.is_none() {
+                    if keyflow.space() == SpaceId::Chart && sheet.is_none() && keyflow.touch_pane().is_none() {
                         crate::notes::PhoneSaveNote {}
+                    }
+                    if keyflow.space() == SpaceId::Chart {
+                        crate::notes::DocumentNote {}
                     }
                     if keyflow.touch_pane().is_none() {
                         Said {}
                     }
                 }
+            }
+            // The way through its set, while it isn't playing.
+            if only && !playing() && keyflow.in_set().is_some() {
+                div { style: "flex:none; padding:0 8px; background:var(--as-bg); border-top:1px solid var(--as-border);", crate::setlists::SetStrip { touch: true } }
             }
             if only {
                 Transport {}
@@ -654,8 +688,8 @@ fn SongInput(
     let mut typed = use_signal(|| None::<String>);
     let shown = typed().unwrap_or_else(|| value.clone());
     rsx! {
-        div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
-            span { style: "flex:none; display:flex; align-items:center; gap:5px; width:70px; color:{DIM};",
+        div { style: "flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:4px; font-size:12px;",
+            span { style: "display:flex; align-items:center; gap:5px; height:16px; color:{DIM};",
                 "{label}"
                 if let Some(note) = note {
                     {note.drawn(DIM)}
@@ -664,10 +698,10 @@ fn SongInput(
             input {
                 "data-song": "{mark}",
                 r#type: "text",
-                inputmode: "text",
+                inputmode: if note.is_some() { "decimal" } else { "text" },
                 value: "{shown}",
                 placeholder: "{hint}",
-                style: "flex:1 1 0; min-width:0; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:16px;",
+                style: "width:100%; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:16px;",
                 oninput: move |event| typed.set(Some(event.value())),
                 onblur: move |_| {
                     if let Some(text) = typed.peek().clone() {
@@ -695,7 +729,7 @@ fn SongInput(
 }
 
 /// The song's tempo, meter and key, typed (a phone's Inspector has them: the
-/// control bar's display is dragged with a pointer).
+/// control bar's display is dragged with a pointer), side by side.
 #[component]
 pub fn SongFields() -> Element {
     let keyflow: Keyflow = use_context();
@@ -708,7 +742,7 @@ pub fn SongFields() -> Element {
     let note = NoteValue::counted_in(meter.0.into(), meter.1.into());
     let tempo = shown_bpm(page.tempo.unwrap_or(120.0), note);
     rsx! {
-        div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:0 0 8px;", "Song" }
+        div { style: "display:flex; gap:10px;",
         SongInput {
             mark: "tempo",
             label: "Tempo",
@@ -716,7 +750,8 @@ pub fn SongFields() -> Element {
             value: format!("{tempo:.0}"),
             hint: "beats a minute",
             ontake: move |text: String| {
-                if let Some(bpm) = typed_bpm(&text, note) {
+                // A phone's number keys have the comma where that is the decimal mark.
+                if let Some(bpm) = typed_bpm(&text.replace(',', "."), note) {
                     keyflow.set_header(Some(bpm), None);
                 }
             },
@@ -742,6 +777,7 @@ pub fn SongFields() -> Element {
                     keyflow.set_key(text.trim().to_owned());
                 }
             },
+        }
         }
     }
 }

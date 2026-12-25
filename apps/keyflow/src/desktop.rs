@@ -25,15 +25,20 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use dioxus::prelude::*;
+use keyflow_desktop_assembly::live::{Between, Person};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::handout::HandsOut;
+use keyflow_pages::live::{Live, Start};
 use keyflow_pages::playback::Player;
 use keyflow_pages::state::Entry;
 use keyflow_pages::supply::{Saving, Supply};
 use keyflow_pages::window::KeyflowWindow;
+use project::Project as _;
 
 /// The desktop's `main`.
 pub fn main() -> ExitCode {
+    #[cfg(feature = "phone")]
+    crate::phone::prepare();
     // First, so everything after it is traced.
     let _telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
         Ok(telemetry) => telemetry,
@@ -42,6 +47,8 @@ pub fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(feature = "phone")]
+    crate::phone::started(_telemetry.exporting(), || _telemetry.flush());
     let words: Vec<String> = std::env::args().skip(1).collect();
     if words.first().is_some_and(|first| first == "do") {
         return remote::send(&words[1..]);
@@ -52,13 +59,12 @@ pub fn main() -> ExitCode {
     {
         asked = std::env::split_paths(&charts).collect();
     }
-    let home = if asked.is_empty() {
-        own_folder(dirs::document_dir(), dirs::home_dir())
-    } else {
-        None
-    };
+    let home = asked.is_empty().then(home_folder).flatten();
     asked.extend(home.clone());
     let (library, open) = library(&asked);
+    // iOS looks the scene delegate up by Info.plist's name.
+    #[cfg(target_os = "ios")]
+    crate::phone::ios::register();
     let control = std::env::var("KEYFLOW_CONTROL").unwrap_or_else(|_| format!("keyflow-{}", std::process::id()));
     *LAUNCH.lock().expect("main sets it before the window opens") = Some((library, open, control.clone(), home));
     tracing::info!(keyflow.control = %app_shell_native::shot::socket_path(&control).display(), "keyflow: window");
@@ -69,6 +75,8 @@ pub fn main() -> ExitCode {
         control: Some(control),
         top_bar: app_frame_strip(),
         lights_left: 7.0,
+        // A phone's window has no buttons of its own to draw.
+        system_decorations: cfg!(target_os = "ios"),
         ..app_shell_native::Config::default()
     };
     app_shell_native::launch(window, popout, config);
@@ -97,10 +105,20 @@ static SAVER: Saver = Saver::new();
 // layout:allow(static) the library and the chart to open, handed from `main` to the window, taken once
 static LAUNCH: std::sync::Mutex<Option<Launch>> = std::sync::Mutex::new(None);
 
+/// Where charts are kept when none are named: a phone's app has its own
+/// Documents, a computer's [`own_folder`].
+fn home_folder() -> Option<PathBuf> {
+    #[cfg(feature = "phone")]
+    return Some(crate::phone::charts());
+    #[cfg(not(feature = "phone"))]
+    own_folder(dirs::document_dir(), dirs::home_dir())
+}
+
 /// The folder of charts Keyflow keeps when it's opened with nothing named:
 /// `Keyflow` in the Documents folder (`Documents` in the home folder where
 /// the desktop names none), made when it isn't there. None: it can't be had,
 /// said in the log.
+#[cfg_attr(feature = "phone", allow(dead_code))]
 fn own_folder(documents: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     let folder = documents.or_else(|| home.map(|home| home.join("Documents")))?.join("Keyflow");
     match std::fs::create_dir_all(&folder) {
@@ -171,7 +189,7 @@ fn entry(path: &Path) -> Option<Entry> {
             }
         },
         Ok(text) => Some(Entry {
-            title: title_of(&text).unwrap_or_else(stem),
+            title: title_of(&text).unwrap_or_else(|| called(&stem())),
             from: path.display().to_string(),
             text,
             song: None,
@@ -186,8 +204,21 @@ fn entry(path: &Path) -> Option<Entry> {
     }
 }
 
-/// A chart's title: its first line, before the artist (` - `) and a subtitle (` (`).
+/// What a chart nobody has named is called, by its file's name: `untitled-2`
+/// is `Untitled 2`, as the window that made it says.
+fn called(stem: &str) -> String {
+    let spaced = stem.replacen("untitled", keyflow_pages::naming::UNNAMED, 1).replace('-', " ");
+    if keyflow_pages::naming::is_unnamed(&spaced) {
+        spaced
+    } else {
+        stem.to_owned()
+    }
+}
+
+/// A chart's title: its first line, before the artist (` - `) and a subtitle (` (`);
+/// none where nobody has named it.
 fn title_of(text: &str) -> Option<String> {
+    keyflow_pages::naming::title_in(text)?;
     let first = text
         .lines()
         .map(str::trim)
@@ -263,27 +294,52 @@ fn window() -> Element {
             }
         });
     });
-    // The piano on the sound card: opened once, with the window.
-    let player = use_hook(|| {
-        let pack = keyflow_desktop_assembly::piano_pack();
-        Player(std::rc::Rc::new(keyflow_desktop_assembly::piano(&pack)))
-    });
+    // The engine on the sound card: opened once, with the window.
+    let engine = use_hook(|| std::rc::Rc::new(crate::player::EnginePlayer::open(keyflow_desktop_assembly::piano_pack())));
+    let player = use_hook(|| Player(engine.clone()));
     // Each chart's shared document, as it's opened: hosted here, or joined
     // when Session or another Keyflow has it open.
     let opener = use_hook(|| {
-        let person = keyflow_desktop_assembly::live::Person::here();
-        keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry| live(entry, &person)))
+        let person = Person::here();
+        keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry, start| {
+            live(entry, start, &person, Between::here())
+        }))
     });
+    // The setlists every Studio app reads, on Studio's own pages.
+    let refused = use_callback(move |why: String| {
+        let said = state.peek().as_ref().map(|keyflow| keyflow.said);
+        if let Some(mut said) = said {
+            said.set(Some(why));
+        }
+    });
+    let folders = use_hook(|| {
+        #[cfg(feature = "phone")]
+        return crate::sets::Folders::within(&crate::phone::charts());
+        #[cfg(not(feature = "phone"))]
+        crate::sets::folders(
+            &|name| std::env::var(name).ok(),
+            dirs::data_dir(),
+            dirs::config_dir(),
+            dirs::home_dir(),
+        )
+    });
+    let sets = crate::sets::use_setlists(folders, refused);
+    #[cfg(feature = "phone")]
+    let phone_sets = sets.clone();
     // The person's own marks, in a file beside each chart: read and written off the window's thread.
     let supply = use_hook(move || {
-        let who = keyflow_desktop_assembly::live::Person::here().name;
+        let who = Person::here().name;
         let marks = keyflow_pages::supply::MarksKept(std::rc::Rc::new(move |from: &str, mine| {
             let (chart, who) = (PathBuf::from(from), who.clone());
             let (tell, told) = futures_channel::oneshot::channel();
             std::thread::spawn(move || tell.send(crate::marks::keep(&chart, &who, &mine)));
             Box::pin(async move { told.await.unwrap_or_else(|_| Err("the writing stopped".to_owned())) })
         }));
+        #[cfg(not(target_os = "ios"))]
         let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Files));
+        // iOS's share sheet: print it, save it to Files, send it.
+        #[cfg(target_os = "ios")]
+        let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Shared(crate::phone::ios::share)));
         Supply {
             marks: Some(marks),
             memory: Some(keyflow_pages::supply::Memory(std::rc::Rc::new(
@@ -292,42 +348,141 @@ fn window() -> Element {
             folder,
             hand_out: Some(hand_out),
             keyboard: Some(keyflow_desktop_assembly::keyboards()),
+            sets,
+            // iOS's own picker: Blitz has no file input there.
+            #[cfg(target_os = "ios")]
+            pick: Some(keyflow_pages::supply::Picker(std::rc::Rc::new(crate::phone::ios::pick))),
+            alone: cfg!(target_os = "ios"),
+            #[cfg(target_os = "ios")]
+            paste_button: Some(keyflow_pages::supply::PasteButton(std::rc::Rc::new(
+                crate::phone::ios::paste_button,
+            ))),
             ..Default::default()
         }
     });
     // The first-run telemetry notice and Settings, over the window.
     let telemetry = telemetry_view::use_telemetry();
+    #[cfg(feature = "phone")]
+    let covered = use_phone(state, engine, phone_sets);
+    #[cfg(not(feature = "phone"))]
+    let covered = 0.0;
     rsx! {
+        // The page's own ground, which runs under a phone's status bar and home indicator.
+        if cfg!(feature = "phone") {
+            style { "html, body {{ background: #0D0E10; }}" }
+        }
+        // What the visitor sees of the page: all of it, less a phone's keyboard.
+        div { style: "position:absolute; top:0; left:0; right:0; bottom:{covered}px; overflow:hidden;",
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| state.set(Some(keyflow)) }
+        }
         telemetry_view::SettingsSheet { telemetry }
         // Clear of the status line.
         telemetry_view::TelemetryNotice { telemetry, foot: 38.0 }
     }
 }
 
-/// `entry`'s shared document: a song's its song's, a chart alone's its
-/// own, made from what was read from its file. None: it couldn't be had
-/// (edited here alone, said in the log).
-fn live(entry: &Entry, person: &keyflow_desktop_assembly::live::Person) -> Option<keyflow_pages::live::Live> {
-    if entry.from.is_empty() {
-        return None;
+/// A phone's window: joined to iOS's scene, the files handed to the app
+/// opened in it; what its on-screen keyboard covers of its foot, logical px.
+#[cfg(feature = "phone")]
+fn use_phone(
+    state: Signal<Option<keyflow_pages::state::Keyflow>>,
+    engine: std::rc::Rc<crate::player::EnginePlayer>,
+    sets: Option<keyflow_pages::setlists::Setlists>,
+) -> f64 {
+    use futures_util::StreamExt;
+    #[cfg(target_os = "ios")]
+    {
+        let handle = dioxus_native::use_raw_window_handle();
+        use_hook(move || {
+            if let dioxus_native::winit::raw_window_handle::RawWindowHandle::UiKit(view) = handle {
+                crate::phone::ios::window_created(view.ui_view);
+            }
+        });
     }
-    let path = Path::new(&entry.from);
-    let folder = keyflow_desktop_assembly::live::host_folder(path, entry.song.is_some());
-    let seed = || match &entry.song {
-        Some(song) => session_text::import(&session_text::to_text(song), &project::ProjectState::default()).unwrap_or_default(),
-        None if entry.text.trim().is_empty() => Vec::new(),
-        None => vec![project::ProjectAction::SongChart(song_chart::SongChartAction::SetChart {
-            text: entry.text.clone(),
-        })],
-    };
-    match keyflow_desktop_assembly::live::live_here(path, &folder, seed, person) {
-        Ok(live) => Some(live),
-        Err(why) => {
-            tracing::warn!(keyflow.path = %entry.from, %why, "keyflow: the chart has no shared document");
-            None
+    use_future(move || async move {
+        let Some(mut arrivals) = crate::phone::arrivals() else { return };
+        while let Some(files) = arrivals.next().await {
+            // The window hands its state over as it's first drawn.
+            let keyflow = loop {
+                if let Some(keyflow) = *state.peek() {
+                    break keyflow;
+                }
+                futures_timer::Delay::new(std::time::Duration::from_millis(20)).await;
+            };
+            let library = keyflow.library.peek().clone();
+            let listed: Vec<String> = library.iter().map(|entry| entry.from.clone()).collect();
+            let (here, from_outside): (Vec<_>, Vec<_>) = files
+                .into_iter()
+                .map(|file| (crate::phone::already_here(&file.path, &listed), file))
+                .partition(|(here, _)| here.is_some());
+            if let Some(entry) = here
+                .into_iter()
+                .find_map(|(from, _)| library.iter().find(|entry| Some(&entry.from) == from.as_ref()).cloned())
+            {
+                keyflow.open(&entry);
+            }
+            keyflow.import_read(from_outside.into_iter().map(|(_, file)| (file.name, file.read)).collect());
         }
+    });
+    use_future(move || async move {
+        let Some(mut pastes) = crate::phone::pastes() else { return };
+        while let Some(text) = pastes.next().await {
+            let keyflow = *state.peek();
+            if let Some(keyflow) = keyflow {
+                keyflow.brought(&text);
+            }
+        }
+    });
+    use_future(move || {
+        let (engine, sets) = (engine.clone(), sets.clone());
+        async move {
+            let Some(mut fronts) = crate::phone::fronts() else { return };
+            while let Some(front) = fronts.next().await {
+                engine.front(front);
+                // The Files app may have put setlists and projects in meanwhile.
+                if let Some(sets) = sets.as_ref().filter(|_| front) {
+                    crate::sets::again(sets);
+                }
+            }
+        }
+    });
+    let mut covered = use_signal(|| 0.0);
+    use_future(move || async move {
+        let Some(mut keyboards) = crate::phone::keyboards() else { return };
+        while let Some(covers) = keyboards.next().await {
+            covered.set(covers);
+        }
+    });
+    covered()
+}
+
+/// `entry`'s document, shared as `between` says: a song's its song's, a
+/// chart alone's its own, made from what was read from its file.
+///
+/// # Errors
+///
+/// It can't be had, in words: the page says so.
+fn live(entry: &Entry, start: Start, person: &Person, between: Between) -> Result<Live, String> {
+    let seed = || match &entry.song {
+        Some(song) => session_text::import(&session_text::to_text(song), &project::ProjectState::default()).map_err(|why| why.to_string()),
+        None if entry.text.trim().is_empty() => Ok(Vec::new()),
+        None => Ok(vec![project::ProjectAction::SongChart(song_chart::SongChartAction::SetChart {
+            text: entry.text.clone(),
+        })]),
+    };
+    let live = keyflow_desktop_assembly::live::document(Path::new(&entry.from), entry.song.is_some(), start, &seed, person, between);
+    // What's edited is what's saved: a document that doesn't hold the whole
+    // song is no document of it (as on the web).
+    let live = live.and_then(|live| match &entry.song {
+        Some(song) if between == Between::NoOne && session_text::to_text(&live.project.latest().project) != session_text::to_text(song) => {
+            Err("its document doesn't hold the whole song".to_owned())
+        }
+        _ => Ok(live),
+    });
+    if let Err(why) = &live {
+        tracing::warn!(keyflow.path = %entry.from, %why, "keyflow: the chart has no document");
     }
+    live
 }
 
 fn popout(_: app_shell::WindowId) -> Element {
@@ -336,7 +491,144 @@ fn popout(_: app_shell::WindowId) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{library, own_folder};
+    use std::cell::Cell;
+    use std::path::Path;
+    use std::rc::Rc;
+
+    use dioxus::prelude::*;
+    use keyflow_desktop_assembly::live::{Between, Person};
+    use keyflow_pages::actions::Action;
+    use keyflow_pages::chart::OpenChart;
+    use keyflow_pages::state::{Entry, Keyflow, Opener};
+    use keyflow_pages::supply::Supply;
+
+    use super::{library, live, own_folder};
+
+    /// `body` with the state of a window whose charts are `folder`'s, each
+    /// change written to its file, its documents shared as `between` says.
+    fn in_a_window(folder: &Path, between: Between, body: impl FnOnce(Keyflow) + 'static) {
+        type Body = Rc<Cell<Option<Box<dyn FnOnce(Keyflow)>>>>;
+        #[derive(Clone)]
+        struct Given(std::path::PathBuf, Between, Body, Rc<Cell<bool>>);
+        fn root(given: Given) -> Element {
+            use_hook(|| {
+                let person = Person { name: "Ann".into() };
+                let between = given.1;
+                let opener = Opener(Rc::new(move |entry: &Entry, start| live(entry, start, &person, between)));
+                let saved = EventHandler::new(|chart: OpenChart| std::fs::write(&chart.from, &chart.text).expect("written"));
+                let supply = Supply {
+                    folder: Some(given.0.clone()),
+                    ..Supply::default()
+                };
+                let (charts, _) = library(std::slice::from_ref(&given.0));
+                let keyflow = Keyflow::new(charts, None, Some(saved), None, Some(opener), Some(supply));
+                (given.2.take().expect("run once"))(keyflow);
+                given.3.set(true);
+            });
+            rsx! {}
+        }
+        let done = Rc::new(Cell::new(false));
+        let body: Body = Rc::new(Cell::new(Some(Box::new(body))));
+        VirtualDom::new_with_props(root, Given(folder.to_owned(), between, body, done.clone())).rebuild_in_place();
+        assert!(done.get(), "it ran to its end");
+    }
+
+    /// The first `was` in the chart's text typed over with `now`, one step.
+    fn types(keyflow: Keyflow, was: &str, now: &str) {
+        let mut editor = keyflow.editor;
+        let text = keyflow.chart.peek().text.replacen(was, now, 1);
+        // The editor the window has, on the new text.
+        editor.with_mut(|editor| editor.doc = text.as_str().into());
+        keyflow.flush_typed();
+        keyflow.stop_typing();
+    }
+
+    fn text(keyflow: Keyflow) -> String {
+        keyflow.chart.peek().text.clone()
+    }
+
+    /// Every step of a chart's life on one document, undone and done again.
+    fn a_new_charts_life(between: Between) {
+        let dir = tempfile::tempdir().expect("a folder");
+        let folder = dir.path().to_owned();
+        in_a_window(dir.path(), between, move |keyflow| {
+            let run = |action: Action| {
+                keyflow.run(action);
+                keyflow.said.peek().clone()
+            };
+            // The Chart tab with no chart open is a new one, with its document.
+            assert_eq!(run(Action::Space(keyflow_pages::actions::SpaceId::Chart)), None);
+            let document = keyflow.live.peek().clone().expect("before anything is entered");
+            assert_eq!(keyflow.document_note(), None);
+            let first = folder.join("untitled.kf");
+            assert!(!first.exists(), "and before there is a file");
+            let began = text(keyflow);
+            assert!(run(Action::Undo).is_some(), "nothing to undo yet");
+            assert_eq!(text(keyflow), began);
+
+            // Someone's file is there by the time it's entered in: it goes to the next name.
+            std::fs::write(&first, "Theirs\n#C 4/4\n\nVS 1\nF\n").expect("written");
+            types(keyflow, "r1", "G");
+            let kept = folder.join("untitled-2.kf");
+            assert_eq!(keyflow.chart.peek().from, kept.display().to_string());
+            let entered = text(keyflow);
+            assert_eq!(std::fs::read_to_string(&kept).expect("saved"), entered);
+            assert_eq!(run(Action::Undo), None);
+            assert_eq!(text(keyflow), began);
+            assert_eq!(run(Action::Redo), None);
+            assert_eq!(text(keyflow), entered);
+
+            // Named, and undone past the name.
+            types(keyflow, "#C", "Paper Boats\n#C");
+            let named = text(keyflow);
+            assert!(named.starts_with("Paper Boats"), "{named}");
+            for was in [&entered, &began] {
+                assert_eq!(run(Action::Undo), None);
+                assert_eq!(&text(keyflow), was);
+            }
+            for now in [&entered, &named] {
+                assert_eq!(run(Action::Redo), None);
+                assert_eq!(&text(keyflow), now);
+            }
+            assert_eq!(std::fs::read_to_string(&kept).expect("saved"), named);
+            assert!(keyflow.live.peek().as_ref() == Some(&document), "one document all along");
+
+            // Their chart, where ours began: its own, not ours.
+            let (charts, _) = library(std::slice::from_ref(&folder));
+            let open = |path: &Path| {
+                let entry = charts.iter().find(|entry| Path::new(&entry.from) == path).expect("listed");
+                keyflow.open(entry);
+            };
+            open(&first);
+            assert!(text(keyflow).starts_with("Theirs"));
+            assert!(keyflow.live.peek().as_ref().is_some_and(|theirs| *theirs != document));
+
+            // Ours closed and opened again from its file: edited, undone and done again.
+            open(&kept);
+            assert!(keyflow.live.peek().as_ref() == Some(&document), "shown again, with its history");
+            assert_eq!(run(Action::CloseTab), None);
+            drop(document);
+            open(&kept);
+            assert_eq!((text(keyflow), keyflow.document_note()), (named.clone(), None));
+            types(keyflow, "r1", "Em");
+            let again = text(keyflow);
+            assert_eq!(run(Action::Undo), None);
+            assert_eq!(text(keyflow), named);
+            assert_eq!(run(Action::Redo), None);
+            assert_eq!(text(keyflow), again);
+            assert_eq!(std::fs::read_to_string(&kept).expect("saved"), again);
+        });
+    }
+
+    #[test]
+    fn a_new_chart_is_one_document_all_its_life_on_a_computer() {
+        a_new_charts_life(Between::Programs);
+    }
+
+    #[test]
+    fn a_new_chart_is_one_document_all_its_life_on_an_iphone() {
+        a_new_charts_life(Between::NoOne);
+    }
 
     #[test]
     fn opened_with_nothing_named_it_keeps_a_folder_in_documents() {

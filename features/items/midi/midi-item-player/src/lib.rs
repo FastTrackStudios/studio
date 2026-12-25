@@ -176,17 +176,43 @@ fn schedule_with(
     schedule
 }
 
-/// `item`'s content into `schedule`.
-fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Song<'_>, rate: SampleRate) {
-    // MIDI counts in beats: content stored with a time ruler (as an import
-    // may leave it) is the project's beats.
-    let placed = Placed {
+/// Where `item` is. MIDI counts in beats: content stored with a time ruler
+/// (as an import may leave it) is the project's beats.
+fn placed(item: &Item, song: &Song<'_>) -> Placed {
+    Placed {
         ruler: match item.ruler {
             Ruler::Time => Ruler::Project,
             ruler => ruler,
         },
         ..song.placed(item)
+    }
+}
+
+/// `piece`, cut from `whole` by the seconds, playing the notes `whole` plays
+/// there: the beats between are not the same number of seconds where the
+/// tempo changed.
+#[must_use]
+pub fn piece_of(whole: &Item, piece: Item, song: &Song<'_>) -> Item {
+    if (piece.position, piece.end()) == (whole.position, whole.end()) {
+        return piece;
+    }
+    // Its take's offset, before it was cut.
+    let uncut = Item {
+        offset: piece.offset - (piece.position - whole.position) * whole.rate,
+        ..whole.clone()
     };
+    let part = placed(&uncut, song).part(song.tempo, piece.position, piece.end());
+    Item {
+        offset: part.offset,
+        rate: part.rate,
+        beats: part.beats,
+        ..piece
+    }
+}
+
+/// `item`'s content into `schedule`.
+fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Song<'_>, rate: SampleRate) {
+    let placed = placed(item, song);
     let tempo = song.tempo;
     let frame = |seconds: Seconds| rate.samples(seconds).0;
     let (first, end) = (frame(Seconds(item.position)), frame(Seconds(item.end())));

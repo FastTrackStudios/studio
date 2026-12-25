@@ -33,6 +33,15 @@ impl Keyflow {
         }
     }
 
+    /// `text` from the system's own paste button, over the dialog: a chart, brought in.
+    pub fn brought(self, text: &str) {
+        let mut pasting = self.pasting;
+        if *pasting.peek() && !text.trim().is_empty() {
+            pasting.set(false);
+            self.paste(text);
+        }
+    }
+
     /// `text` pasted in a browser, outside any field: a chart's on Home, nothing elsewhere.
     pub fn pasted(self, text: &str) {
         if self.space() == SpaceId::Home && self.naming.peek().is_none() && !*self.pasting.peek() {
@@ -60,21 +69,17 @@ pub fn Listens() -> Element {
 /// Paste, beside Import.
 #[component]
 pub fn PasteButton(
-    /// Big enough for a thumb (a phone's Home).
+    /// Big enough for a thumb (a phone's top bar, on Home).
     #[props(default)]
     touch: bool,
 ) -> Element {
     let keyflow: Keyflow = use_context();
-    let size = if touch {
-        "height:44px; padding:0 16px; border-radius:22px; font-size:14px; font-weight:600;"
-    } else {
-        "margin-right:8px; padding:4px 10px; border-radius:6px; font-size:12px;"
-    };
+    let look = crate::home::button_look(touch);
     rsx! {
         button {
             "data-action": "chart.paste",
             title: "Paste a chord sheet or an iReal Pro link",
-            style: "{size} border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-family:inherit; cursor:pointer;",
+            style: "{look} font-family:inherit; cursor:pointer;",
             onclick: move |_| keyflow.open_paste(),
             "Paste"
         }
@@ -92,17 +97,70 @@ pub fn Paste() -> Element {
     }
 }
 
+/// How wide the system's paste button is, px.
+const SYSTEM_PASTE: f64 = 104.0;
+
+/// Where the system's own paste button goes, if this app has one: it's laid
+/// over this empty place, and moves when the window turns.
+#[component]
+fn SystemPaste(height: f64) -> Element {
+    let keyflow: Keyflow = use_context();
+    let button = keyflow.supply.peek().as_ref().and_then(|supply| supply.paste_button.clone());
+    let mut place = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let shown = button.clone();
+    use_effect(move || {
+        let _turned = (keyflow.viewport)();
+        let (Some(at), Some(button)) = (place(), shown.clone()) else {
+            return;
+        };
+        spawn(async move {
+            // Measured once the page is laid out as it now is; busy until then.
+            for _ in 0..20 {
+                futures_timer::Delay::new(std::time::Duration::from_millis(50)).await;
+                if let Ok(rect) = at.get_client_rect().await {
+                    return (button.0)(Some([rect.origin.x, rect.origin.y, rect.size.width, rect.size.height]));
+                }
+            }
+        });
+    });
+    let gone = button.clone();
+    use_drop(move || {
+        if let Some(button) = gone {
+            (button.0)(None);
+        }
+    });
+    if button.is_none() {
+        return rsx! {};
+    }
+    rsx! {
+        div {
+            "data-system-paste": "",
+            style: "flex:none; width:{SYSTEM_PASTE}px; height:{height}px;",
+            onmounted: move |event: MountedEvent| place.set(Some(event.data())),
+        }
+    }
+}
+
 #[component]
 fn Field() -> Element {
     let keyflow: Keyflow = use_context();
     let mut pasting = keyflow.pasting;
-    let mut typed = use_signal(String::new);
+    // Kept if the sheet closes unasked (a stray key, a press beside it).
+    let mut typed = keyflow.paste_draft;
+    let mut field = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let mut bring = move || {
         let text = typed.peek().clone();
         if text.trim().is_empty() {
+            // Nothing to bring in yet: it's still typed there.
+            if let Some(field) = field.peek().clone() {
+                spawn(async move {
+                    let _ = field.set_focus(true).await;
+                });
+            }
             return;
         }
         pasting.set(false);
+        typed.set(String::new());
         keyflow.paste(&text);
     };
     // 16 px on a phone, or Safari zooms the page to the field.
@@ -118,16 +176,20 @@ fn Field() -> Element {
                 aria_label: "Paste a chart",
                 style: "width:100%; max-width:560px; max-height:100%; display:flex; flex-direction:column; gap:12px; box-sizing:border-box; padding:18px; border-radius:16px; background:#1D1E22; border:1px solid {RIM}; color:{INK};",
                 onclick: move |event| event.stop_propagation(),
-                div { style: "flex:none; font-size:17px; font-weight:700;", "Paste a chart" }
+                div { style: "flex:none; min-height:{height}px; display:flex; align-items:center; justify-content:space-between; font-size:17px; font-weight:700;",
+                    "Paste a chart"
+                    SystemPaste { height }
+                }
                 textarea {
                     "data-paste-input": "",
                     aria_label: "A chord sheet or an iReal Pro link",
-                    placeholder: "A chord sheet or an iReal Pro link",
+                    placeholder: "Chord sheet or iReal Pro link",
                     spellcheck: "false",
                     autocomplete: "off",
                     value: "{typed}",
                     style: "flex:0 1 auto; width:100%; height:280px; min-height:60px; box-sizing:border-box; padding:10px 12px; border-radius:10px; border:1px solid {ACCENT}; outline:none; resize:none; background:#0D0E10; color:inherit; font:{font}px ui-monospace, monospace; white-space:pre; overflow:auto;",
                     onmounted: move |event: MountedEvent| async move {
+                        field.set(Some(event.data()));
                         let _ = event.set_focus(true).await;
                     },
                     oninput: move |event| typed.set(event.value()),
@@ -146,12 +208,16 @@ fn Field() -> Element {
                     button {
                         "data-paste-cancel": "",
                         style: "{button} border:1px solid {RIM}; background:transparent; color:{DIM};",
-                        onclick: move |_| pasting.set(false),
+                        onclick: move |_| {
+                            typed.set(String::new());
+                            pasting.set(false);
+                        },
                         "Cancel"
                     }
                     button {
                         "data-paste-import": "",
-                        style: "{button} border:none; background:{ACCENT}; color:#ffffff;",
+                        disabled: typed.read().trim().is_empty(),
+                        style: if typed.read().trim().is_empty() { "{button} border:none; background:{RIM}; color:{DIM};" } else { "{button} border:none; background:{ACCENT}; color:#ffffff;" },
                         onclick: move |_| bring(),
                         "Import"
                     }

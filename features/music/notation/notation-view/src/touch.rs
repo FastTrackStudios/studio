@@ -30,7 +30,16 @@ const STEP: f64 = 9.0;
 /// How near zoom comes and goes.
 pub const ZOOM: (f64, f64) = (1.0, 5.0);
 /// A staff space wide enough to aim at, on screen.
-const SPACE: f64 = 9.0;
+pub const SPACE: f64 = 9.0;
+
+/// How the page is held while it's edited by finger.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Aim {
+    /// A staff space, on screen, at least. None: the whole line, as it's read.
+    pub space: Option<f64>,
+    /// Whether what's selected has its two handles.
+    pub handles: bool,
+}
 
 /// What the fingers just said.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -791,12 +800,40 @@ pub fn handle_at(handles: Option<[Rect; 2]>, at: Point, zoom: f64) -> Option<End
 /// How far a handle's knob stands off its staff, on screen.
 pub const KNOB: f64 = 12.0;
 
-/// How near to go for notes to be put by finger: a staff space of
-/// [`SPACE`] on screen. None when they're that big.
+/// How near to go for a staff space to be `wanted` on screen. None when it
+/// is that big.
 #[must_use]
-pub fn near_enough(geometry: &Geometry) -> Option<f64> {
+pub fn near_enough(geometry: &Geometry, wanted: f64) -> Option<f64> {
     let space = geometry.of_kind("bar").next()?.rect.h / 4.0;
-    (space > 0.0 && space < SPACE * 0.9).then(|| (SPACE / space).clamp(ZOOM.0, ZOOM.1))
+    (space > 0.0 && space < wanted * 0.9).then(|| (wanted / space).clamp(ZOOM.0, ZOOM.1))
+}
+
+/// Where bar `bar`'s last beat for which `at` holds is drawn, on its staff;
+/// a bar with none drawn, the bar.
+fn drawn_at(geometry: &Geometry, bar: u32, at: impl Fn(&Anchor) -> bool) -> Option<Rect> {
+    let staff = gesture::rect_of(geometry, Selected::Bar(bar))?;
+    let drawn = geometry
+        .of_kind("beat")
+        .filter(|anchor| anchor.num("bar") as u32 == bar && at(anchor))
+        .map(|anchor| anchor.rect)
+        .max_by(|a, b| a.x.total_cmp(&b.x));
+    Some(drawn.map_or(staff, |drawn| Rect {
+        y: staff.y,
+        h: staff.h,
+        ..drawn
+    }))
+}
+
+/// Beat `beat` of bar `bar` on its staff.
+#[must_use]
+pub fn beat_at(geometry: &Geometry, bar: u32, beat: u32) -> Option<Rect> {
+    drawn_at(geometry, bar, |anchor| anchor.num("beat") < f64::from(beat.max(1)) + 0.01)
+}
+
+/// The place `tick` (as published) into bar `bar` on its staff.
+#[must_use]
+pub fn tick_at(geometry: &Geometry, bar: u32, tick: i32) -> Option<Rect> {
+    drawn_at(geometry, bar, |anchor| anchor.num("tick") <= f64::from(tick) + 0.5)
 }
 
 /// `midi` as bar `bar`'s key spells it.
@@ -827,21 +864,22 @@ pub fn play(context: &mut Context, midi: i32, joined: bool) -> Option<ChartActio
     let plain = pitch.alter == model.score.key_alter(bar, pitch.letter);
     let step = modes::edit(&model, &context.input, move |state, score| {
         state.target = Target::Notes;
-        let had = state.selected.filter(|_| joined);
-        if let Some(at) = had {
+        // Only a note is joined: over a rest the key enters its own.
+        let had = state.selected.filter(|_| joined).and_then(|at| {
+            let pick = keyflow_lang::edit::notes::drawn(score, at, state.voice, None)?;
+            let event = keyflow_lang::edit::notes::event_of(score, pick)?;
+            (!event.notes().is_empty()).then_some((at, event.duration))
+        });
+        if let Some((at, length)) = had {
             let (cursor, duration) = (state.cursor, state.duration);
             // Joined whatever the next note's length is.
-            if let Some(event) = keyflow_lang::edit::notes::drawn(score, at, state.voice, None)
-                .and_then(|pick| keyflow_lang::edit::notes::event_of(score, pick))
-            {
-                state.duration = event.duration;
-            }
+            state.duration = length;
             state.accidental = Some(pitch.alter);
             let out = state.put(score, at, pitch.step(), Put::Add);
             (state.cursor, state.duration) = (cursor, duration);
             return out;
         }
-        state.accidental = (!plain || carries(score, state.cursor, pitch)).then_some(pitch.alter);
+        state.accidental = (!plain || state.carried(score, state.cursor, pitch.letter, pitch.octave) != pitch.alter).then_some(pitch.alter);
         if state.repitch {
             return state.apply(score, keyflow_lang::edit::Op::Letter(pitch.letter));
         }
@@ -849,17 +887,6 @@ pub fn play(context: &mut Context, midi: i32, joined: bool) -> Option<ChartActio
         state.put(score, state.cursor, pitch.step(), Put::Replace)
     });
     context.take(step)
-}
-
-/// Whether an accidental earlier in the bar changes `pitch`'s line.
-fn carries(score: &Score, at: Pos, pitch: Pitch) -> bool {
-    let Some(bar) = score.bars.get(at.bar) else { return false };
-    bar.events
-        .iter()
-        .zip(bar.starts())
-        .filter(|(_, start)| *start < at.tick)
-        .flat_map(|(event, _)| event.notes())
-        .any(|had| had.step() == pitch.step() && had.alter != pitch.alter)
 }
 
 /// Where the fingers of `event` are in the window, the one that came first first.
@@ -915,15 +942,57 @@ pub fn without_keys(status: &str) -> String {
     status.split(" · ").filter(keys).collect::<Vec<_>>().join(" · ")
 }
 
-/// Where a view `width` wide scrolled to `at` goes across to show what
-/// starts at `left`, and some way before and after it.
+/// How far across a view `width` wide, scrolled to `at`, goes to show what
+/// starts at `left`: nowhere while that is well within it (a
+/// page that went along with every note would take the next one from under
+/// the finger), else to have it a little left of the middle, what comes
+/// next in sight; there too when the page has just come `nearer`. `behind`:
+/// how much before it stays in sight, as far as leaves room after it.
 #[must_use]
-pub fn brought_across(left: f64, at: f64, width: f64) -> f64 {
-    if left >= at + 8.0 && left <= at + width * 0.7 {
-        at
-    } else {
-        (left - width * 0.15).max(0.0)
-    }
+pub fn brought_across(left: f64, at: f64, width: f64, nearer: bool, behind: f64) -> f64 {
+    let within = left >= at + width * 0.12 && left <= at + width * 0.72;
+    let before = behind.clamp(width * 0.4, width * 0.62);
+    if within && !nearer { at } else { (left - before).max(0.0) }
+}
+
+/// The page taken to `to` (none: about where it is) as near as `near` from
+/// as near as `was`, smoothly, as a browser does it. It is already laid out
+/// and scrolled where it goes: what moves is only how it's drawn, from where
+/// it was, so a press on the way finds what it will be on.
+#[must_use]
+pub fn glide(to: Option<(f64, f64)>, was: f64, near: f64) -> String {
+    let to = to.map_or_else(|| "null".to_owned(), |(x, y)| format!("[{x:.1}, {y:.1}]"));
+    format!(
+        "
+    const box = [...document.querySelectorAll('[data-engraved-scroll]')].find((e) => e.clientWidth > 0);
+    const page = box?.querySelector('[data-engraved-sheets]');
+    if (!page) return;
+    const was = {was:.3}, near = {near:.3};
+    // Where it was before the page was drawn at its new size, which may have
+    // moved it: kept from the last time it was seen to scroll.
+    const at = box.seenAt ?? [box.scrollLeft, box.scrollTop];
+    if (!box.seenAt) box.addEventListener('scroll', () => {{ box.seenAt = [box.scrollLeft, box.scrollTop]; }}, {{ passive: true }});
+    let from = [0, 0, was];
+    const going = page.getAnimations?.().find((one) => one.id === 'glide');
+    if (going) {{
+        const drawn = new DOMMatrix(getComputedStyle(page).transform);
+        from = [drawn.e, drawn.f, drawn.a];
+        going.cancel();
+    }}
+    const half = [box.clientWidth / 2, box.clientHeight / 2];
+    // With nothing to go to: from the page's corner nearer, about its middle back.
+    const to = {to} ?? (near > was ? at : at.map((edge, i) => (edge + half[i]) * near / was - half[i]));
+    box.scrollTo(to[0], to[1]);
+    const now = box.seenAt = [box.scrollLeft, box.scrollTop];
+    const by = [0, 1].map((i) => from[i] + now[i] - at[i]);
+    if (!page.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (Math.abs(by[0]) + Math.abs(by[1]) < 1 && from[2] === near) return;
+    page.animate(
+        [{{ transform: `translate(${{by[0]}}px, ${{by[1]}}px) scale(${{from[2]}})` }}, {{ transform: `translate(0px, 0px) scale(${{near}})` }}],
+        {{ id: 'glide', duration: from[2] === near ? 200 : 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }},
+    );
+"
+    )
 }
 
 #[cfg(test)]

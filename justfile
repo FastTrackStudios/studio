@@ -689,6 +689,7 @@ web-app-session:
     rm -rf target/dx/session/release/web/public
     cd apps/session && dx bundle --platform web -p session-app --bin session --release
     just engine-into target/dx/session/release/web/public/engine
+    just landing-into session target/dx/session/release/web/public
 
 # Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
 # track audio, so no engine.
@@ -696,6 +697,7 @@ web-app-ignition:
     rm -rf target/dx/ignition/release/web/public
     cd apps/ignition && dx bundle --platform web -p ignition --release
     just stage-into target/dx/ignition/release/web/public/stage stage
+    just landing-into ignition target/dx/ignition/release/web/public
 
 # Ignition's web page while working on it, hot-reloaded, on every interface
 # (port 8082): the stage's page beside it in apps/ignition/public/stage.
@@ -712,6 +714,7 @@ web-app-signal:
     rm -rf target/dx/signal/release/web/public
     cd apps/signal && dx bundle --platform web -p signal-app --bin signal --release
     just signal-into target/dx/signal/release/web/public/signal
+    just landing-into signal target/dx/signal/release/web/public
 
 # Signal's desktop window under dx serve, hot-patched (docs/dev/hot-patch.md,
 # "Signal"): `just serve signal`. Its web build live: `just signal-serve`.
@@ -760,7 +763,33 @@ web-app-keyflow:
     rm -rf target/dx/keyflow/release/web/public
     cd apps/keyflow && dx bundle --platform web -p keyflow-app --bin keyflow --release
     just keyflow-engine-into target/dx/keyflow/release/web/public/engine ../assets
-    cp apps/keyflow/web/service-worker.js target/dx/keyflow/release/web/public/
+    cp apps/keyflow/web/* target/dx/keyflow/release/web/public/
+    just landing-into keyflow target/dx/keyflow/release/web/public
+
+# An app's landing page into its web bundle, as `landing/`: index.html and its files side
+# by side. The server gives them as `/` and `/_site/`, never as /landing (docs/web/landing.md).
+landing-into app public:
+    cd web/site && bun src/build.ts
+    rm -rf "{{public}}/landing" && mkdir "{{public}}/landing"
+    cp web/site/dist/{{app}}/*.* web/site/dist/{{app}}/_site/* "{{public}}/landing/"
+
+# The charts Keyflow's landing page types (web/site), engraved again by the app's
+# engraver: after the charts in the example, or the engraving, changed.
+keyflow-landing-frames:
+    cargo run -p notation-view --example landing_frames -- target/landing-frames.json
+    gzip -9 -n -c target/landing-frames.json > web/site/keyflow/frames.json.gz
+
+# The landing pages in web/site/dist, a folder a domain.
+landing:
+    cd web/site && bun src/build.ts
+
+# The pictures of Ignition and Signal on their landing pages, taken again of the apps as deployed.
+landing-shots:
+    node tests/web/landing-shots.mjs 'https://{app}.fasttrackstudio.app'
+
+# The landing pages, and Keyflow's with its app on one origin, in headless Chrome (after `just web-app-keyflow`).
+landing-check:
+    node tests/web/landing-check.mjs target/dx/keyflow/release/web/public
 
 # Keyflow's sound into `out`: the worklet's module and scripts (web/engine, built
 # for wasm), and the piano, the Salamander Grand `.signalpack`, with its CC-BY

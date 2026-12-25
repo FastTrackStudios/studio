@@ -10,8 +10,9 @@ use drive_access::{
 };
 
 pub use drive_access_fake::FakeDrive;
-pub use setlist_files::{Files, Folders, MemoryFiles};
+pub use setlist_files::Folders;
 pub use signal_rig_link::{Command as RigCommand, Dialled, LinkedRig, RigDial, RigState as LinkedRigState, builtin_parameters};
+use text_files::MemoryFiles;
 /// Live mode's link to a machine's rig: the dial the screen polls, and the
 /// carrier and socket under it (`web-carrier`), kept by the page.
 #[cfg(target_arch = "wasm32")]
@@ -70,6 +71,16 @@ impl RigLink {
 }
 pub use web_drive_access::{Crowd, Heard, WebDrive, sign_in};
 
+/// Where this browser keeps the setlist changes Drive doesn't have yet.
+#[cfg(target_arch = "wasm32")]
+#[must_use]
+pub fn unwritten_here() -> kept_drive_access::browser::Browser {
+    kept_drive_access::browser::Browser {
+        name: "studio-unwritten",
+        left: || false,
+    }
+}
+
 /// The setlist store the page runs: the org's folders, in memory.
 pub type Store = setlist_files::FolderStore<MemoryFiles>;
 
@@ -126,6 +137,10 @@ impl DriveAccess for AnyDrive {
 
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
         either!(self, drive => drive.read(org, path).await)
+    }
+
+    fn hash_of(&self, bytes: &[u8]) -> String {
+        either!(self, drive => drive.hash_of(bytes))
     }
 
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {
@@ -189,7 +204,64 @@ impl DriveAccess for AnyDrive {
 mod tests {
     mod conformance;
 
+    use std::pin::Pin;
+    use std::rc::Rc;
+
+    use drive_access_fake::Network;
+    use kept_drive_access::memory::Memory;
+    use setlist::SetlistStore as _;
+    use setlist_conformance::everywhere;
+
     use super::*;
+
+    fn now(work: Pin<Box<dyn Future<Output = ()>>>) {
+        pollster::block_on(work);
+    }
+
+    /// Studio's page over `drive`, what it changes kept on `device`.
+    fn page(drive: &FakeDrive, device: &Memory) -> setlist_drive::Library<AnyDrive, Store> {
+        pollster::block_on(async {
+            let (drive, org) = (AnyDrive::Fake(drive.clone()), OrgId("band".into()));
+            let key = setlist_drive::on_device::key(&org, Some("ana"));
+            let library = setlist_drive::open(drive, org, Rc::new(|_| {}), now, |folders, files| {
+                let setlist_drive::Folders { songs, setlists } = folders;
+                store(Folders { songs, setlists }, files)
+            })
+            .await
+            .unwrap();
+            setlist_drive::on_device::keep(&library, device.clone(), &key).await;
+            library
+        })
+    }
+
+    #[test]
+    fn a_set_changed_with_no_network_and_the_page_closed_is_written_by_the_next() {
+        let (drive, device) = (FakeDrive::new(), Memory::default());
+        let org = OrgId("band".into());
+        drive.add_org(org.clone());
+        let file = DocPath::new(&format!("Studio/Setlists/{}", everywhere::FILE)).unwrap();
+        drive.put(&org, &file, everywhere::TEXT.as_bytes().to_vec());
+        let songs = |library: &setlist_drive::Library<AnyDrive, Store>| {
+            let id = setlist::SetlistId(everywhere::ID.into());
+            library.store.setlists().get(&id).unwrap().entries.len()
+        };
+        let here = page(&drive, &device);
+        assert_eq!((songs(&here), here.waits()), (2, false));
+        drive.network(Network::Down);
+        here.change(setlist::SetlistAction::RemoveEntry {
+            setlist: setlist::SetlistId(everywhere::ID.into()),
+            entry: setlist::EntryId(1),
+        })
+        .unwrap();
+        assert!(pollster::block_on(setlist_drive::save(&here)).is_err());
+        assert!(here.is_kept(), "the page may be closed");
+        drop(here);
+        drive.network(Network::Up);
+        let next = page(&drive, &device);
+        assert_eq!((songs(&next), next.waits()), (1, true), "done here again");
+        pollster::block_on(setlist_drive::save(&next)).unwrap();
+        assert_eq!(songs(&page(&drive, &Memory::default())), 1, "and on Drive");
+    }
 
     #[test]
     fn either_drive_is_reached_through_the_one_type() {

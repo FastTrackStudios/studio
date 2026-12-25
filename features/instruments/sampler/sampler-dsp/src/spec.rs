@@ -2287,7 +2287,8 @@ fn zone_from_sfz(group: &HashMap<String, String>, region: &HashMap<String, Strin
     let key = sfz_u8(group, region, "key");
     let key_min = key.or_else(|| sfz_u8(group, region, "lokey")).unwrap_or(0);
     let key_max = key.or_else(|| sfz_u8(group, region, "hikey")).unwrap_or(127);
-    let root_key = sfz_u8(group, region, "pitch_keycenter").or(key).unwrap_or(key_min);
+    // With none given a sample is of middle C: SFZ's own default, whatever keys it's on.
+    let root_key = sfz_u8(group, region, "pitch_keycenter").or(key).unwrap_or(60);
     let transpose = sfz_f32(group, region, "transpose").unwrap_or(0.0) * 100.0;
     let tune = sfz_f32(group, region, "tune").unwrap_or(0.0);
     let seq_position = sfz_u32(group, region, "seq_position").unwrap_or(1);
@@ -5328,6 +5329,19 @@ mod tests {
         assert_eq!(sus_env.as_slice(), AMP_ENV_SUSTAIN);
         assert_eq!(spec.articulation("Leg").unwrap().amp_env.as_slice(), AMP_ENV_LEGATO);
         assert_eq!(spec.articulation("NVrel").unwrap().amp_env.as_slice(), AMP_ENV_RELEASE);
+    }
+
+    #[test]
+    fn an_sfz_sample_with_no_key_centre_is_of_middle_c() {
+        let root = |region: &str| {
+            LibrarySpec::from_sfz(&format!("<region> sample=C4v3.wav {region}"))
+                .expect("parse sfz")
+                .zones[0]
+                .root_key
+        };
+        assert_eq!(root("lokey=59 hikey=61"), 60, "not the lowest key it's on");
+        assert_eq!(root("lokey=56 hikey=58 pitch_keycenter=57"), 57);
+        assert_eq!(root("key=48"), 48);
     }
 
     #[test]

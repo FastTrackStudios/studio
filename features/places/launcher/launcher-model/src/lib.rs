@@ -18,6 +18,7 @@ pub mod busk;
 pub mod console;
 pub mod desk;
 pub mod device_mode;
+pub mod editing;
 pub mod gesture;
 pub mod ignition;
 pub mod library_looks;
@@ -36,6 +37,8 @@ mod tests;
 mod tests_apps;
 #[cfg(test)]
 mod tests_console;
+#[cfg(test)]
+mod tests_editing;
 #[cfg(test)]
 mod tests_library;
 #[cfg(test)]
@@ -827,7 +830,7 @@ pub fn colour_hue(colour: u32) -> u32 {
     (h * 60.0).round() as u32 % 360
 }
 
-fn item_words(kind: setlist::ItemKind) -> &'static str {
+pub fn item_words(kind: setlist::ItemKind) -> &'static str {
     match kind {
         setlist::ItemKind::Break => "Break",
         setlist::ItemKind::Reading => "Reading",
@@ -1402,6 +1405,13 @@ pub enum Press {
     Recent(usize),
     /// The setlist card at this place in the list.
     Setlist(usize),
+    /// The setlist card at `set`, opened on its song `song` (its place
+    /// among the set's songs) in one press: the set isn't opened on its
+    /// first song on the way.
+    SetlistAt {
+        set: usize,
+        song: usize,
+    },
     /// The show at this place in [`Launcher::shows`].
     Show(usize),
     /// The session at this place in Sessions' list.
@@ -1468,6 +1478,9 @@ pub enum Does {
         on: Option<More>,
         full: bool,
     },
+    /// Open this song of the setlist: its Session project, in the app's own
+    /// window (an app whose view isn't a Launcher page: Keyflow).
+    OpenSong { setlist: SetlistId, entry: EntryId },
     /// Listen to the setlist from this song or its first: each song's
     /// reference alone (else its whole session), played through, Home
     /// staying `then` (the song's chart) and following the song playing.
@@ -1522,6 +1535,20 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         },
         _ => Does::Nothing,
     };
+    // The app's own window has the song: pressed, or the set's first.
+    if at.app == navigation::App::Keyflow {
+        let song = match pressed {
+            Press::Song(entry) => songs.iter().find(|row| row.entry == entry),
+            Press::Primary | Press::OpenSet | Press::OpenView => songs.iter().find(|row| row.what.is_here()),
+            _ => None,
+        };
+        if let (Some(setlist), Some(row)) = (&setlist, song) {
+            return Does::OpenSong {
+                setlist: setlist.clone(),
+                entry: row.entry,
+            };
+        }
+    }
     match pressed {
         Press::NewProject => Does::NewProject,
         // A set loaded: the project is looked at, not opened over it; its
@@ -1537,6 +1564,10 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
             .setlists
             .get(n)
             .map_or(Does::Nothing, |card| Does::Go(at.push(Opened::Setlist(card.id.clone())))),
+        Press::SetlistAt { set, song } => home.setlists.get(set).map_or(Does::Nothing, |card| {
+            let at = at.push(Opened::Setlist(card.id.clone())).open_view();
+            Does::Go(Where { song, ..at })
+        }),
         Press::Show(n) => home
             .shows
             .get(n)

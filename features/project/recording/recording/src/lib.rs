@@ -54,8 +54,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
+mod punch;
 mod recorder;
 
+pub use self::punch::{Laned, PUNCH_CROSSFADE, Recorded, laned, new_comp_name, plays_after};
 pub use self::recorder::{Recorder, RecorderAction, RecorderContext, RecorderStep, recorder_action_schema};
 
 /// What recording does with time.
@@ -779,10 +781,14 @@ pub fn choose_take_lane<L: Copy + PartialEq>(
 }
 
 /// Whether a lane's name says it isn't a take lane: a comp's (`C1`, `C2`…,
-/// `COMP`) or the drum editor's (`EDIT`), as REAPER files name them.
+/// `COMP`) or the drum editor's (`EDIT`), as REAPER files name them, or
+/// the recording an edit is cut from (`Source`, `Takes`).
 pub fn names_a_comp_or_edit(name: &str) -> bool {
     let name = name.trim();
-    if name.eq_ignore_ascii_case("comp") || name.eq_ignore_ascii_case("edit") {
+    if ["comp", "edit", "source", "takes"]
+        .iter()
+        .any(|kept| name.eq_ignore_ascii_case(kept))
+    {
         return true;
     }
     let mut chars = name.chars();

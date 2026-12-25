@@ -423,7 +423,9 @@ fn act(screen: &Screen, does: Does) {
             PROJECT,
         ),
         Does::AddPeople => (Err("Not yet: adding people to a set's team".to_owned()), PROJECT),
-        Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::StepSong(_) | Does::Nothing => return,
+        Does::Go(_) | Does::OpenSong { .. } | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::StepSong(_) | Does::Nothing => {
+            return;
+        }
     };
     match done {
         Ok(()) => recall(screen, on),
@@ -449,29 +451,36 @@ fn loaded_now(screen: &Screen, hub: &Hub) -> Loaded {
     }
 }
 
-/// Song `entry` of setlist `setlist` looked at on Home's chart and lyrics:
-/// browsing, so the loaded set is never replaced
+/// Song `entry` of setlist `setlist` come to on Home. `opens`: in the app's
+/// own view, so it's opened, unless something plays
+/// ([`launcher_model::loaded::open`]). Else looked at on the chart and
+/// lyrics: browsing, so the loaded set is never replaced
 /// ([`launcher_model::loaded::browse`]). Nothing loaded: the set opened on
 /// it (heard by its references, unless it's heard so already); the loaded
 /// set, stopped: gone to it; else read from its file.
-fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId) {
+fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId, opens: bool) {
     let Some(hub) = screen.platform.hub.clone() else { return };
     let now = (screen.platform.now_ms)();
     let mut hub = hub.borrow_mut();
     let loaded = loaded_now(screen, &hub);
-    if let Err(why) = browse_song(&mut hub, &loaded, setlist, entry, now) {
+    let to = if opens {
+        launcher_model::loaded::open(&loaded, screen.transport.peek().playing, setlist, entry)
+    } else {
+        launcher_model::loaded::browse(&loaded, setlist, entry)
+    };
+    if let Err(why) = come_to_song(&mut hub, to, setlist, now) {
         let mut refused = screen.refused;
         refused.set(Some(why));
     }
 }
 
-/// [`load_for_home`]'s engine side, `loaded` what's loaded now.
+/// [`load_for_home`]'s engine side: `to` what the rule says to do.
 ///
 /// # Errors
 ///
 /// The performer's refusal (the words).
-pub fn browse_song(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, entry: EntryId, now_ms: f64) -> Result<(), String> {
-    match launcher_model::loaded::browse(loaded, setlist, entry) {
+pub fn come_to_song(hub: &mut Hub, to: Browse, setlist: &SetlistId, now_ms: f64) -> Result<(), String> {
+    match to {
         Browse::Read | Browse::Live => Ok(()),
         Browse::GoTo(entry) => hub
             .perform_apart(PerformAction::GoToSong { entry }, now_ms)
@@ -671,6 +680,7 @@ pub fn LauncherPanel() -> Element {
         }
     };
     let mut listed = use_signal(read.clone());
+    let listing = read.clone();
     // In this process's app (Ignition: the Overview and the lights' sets
     // alone), kept on every move (`go`).
     // As the app has it from the first frame: Ignition on its lighting view.
@@ -726,8 +736,18 @@ pub fn LauncherPanel() -> Element {
     crate::phone::link::use_lights_link(crate::phone::library_root());
     let loader = use_hook(|| std::rc::Rc::new(SongLoader::start(std::sync::Arc::new(launcher_home::files::Disk))));
     let mut reads = use_signal(std::collections::HashMap::<usize, SongRead>::new);
+    let editing = crate::set_editing::use_keeping(
+        &screen,
+        crate::set_editing::Shown {
+            order,
+            at,
+            reads,
+            chart,
+            song,
+        },
+    );
     let go = {
-        let (screen, loader) = (screen.clone(), loader.clone());
+        let (screen, loader, editing) = (screen.clone(), loader.clone(), editing.clone());
         move |next: Where| {
             let was = at.peek().clone();
             // As this app has it: a place, tab or Realtime of another's opens Home or the first tab.
@@ -800,6 +820,10 @@ pub fn LauncherPanel() -> Element {
             if next.top().is_none() {
                 listed.set(read());
             }
+            // The songs and setlists there are now, to change.
+            if was.top() != next.top() || editing.unread() {
+                editing.read();
+            }
             // A song's chart or lyrics: its set loaded there, as the session shows it.
             // Every Ignition tab plays the open song's show (its desk, rig
             // and addresses), so each loads it, not only the first.
@@ -810,23 +834,42 @@ pub fn LauncherPanel() -> Element {
                 && let Some(row) = order.songs().get(next.song)
                 && row.what.is_here()
             {
-                load_for_home(&screen, &order.id, row.entry);
+                load_for_home(&screen, &order.id, row.entry, next.opens_from(&was));
             }
             at.set(next);
         }
     };
     // The songs as they're read: kept, their rows filled in, and the one
     // Chart, Lyrics or Ignition waits on shown.
+    // A change to the setlists, once it's kept: what shows is as it is now.
     use_future({
-        let loader = loader.clone();
+        let (loader, editing, go) = (loader.clone(), editing.clone(), go.clone());
+        let listing = listing.clone();
         move || {
-            let loader = loader.clone();
+            let (loader, editing, mut go, listing) = (loader.clone(), editing.clone(), go.clone(), listing.clone());
             async move {
                 loop {
                     for arrived in loader.arrived() {
                         take_song(arrived, order, reads, chart, song, &at.peek());
                     }
-                    let every = if loader.busy() { READ_EVERY } else { IDLE_READ_EVERY };
+                    if let Some(next) = editing.arrived(&loader) {
+                        go(next);
+                    } else if editing.wrote() {
+                        // On a set's page the sidebar and Ignition's sheet
+                        // still list the sets: those alone, no file read.
+                        let on_a_set = matches!(at.peek().top(), Some(Opened::Setlist(_)));
+                        let now = if on_a_set {
+                            editing.relisted(listed.peek().clone())
+                        } else {
+                            listing()
+                        };
+                        listed.set(now);
+                    }
+                    let every = if loader.busy() || editing.busy() {
+                        READ_EVERY
+                    } else {
+                        IDLE_READ_EVERY
+                    };
                     futures_timer::Delay::new(every).await;
                 }
             }
@@ -1083,6 +1126,15 @@ const IDLE_READ_EVERY: std::time::Duration = std::time::Duration::from_millis(25
 /// song's neighbours stay, the farthest go (read again when shown).
 const KEEP_READ: usize = 8;
 
+/// The place among `order`'s songs of the one read as `entry`; `read_at`
+/// when it wasn't said which that was.
+fn place_now(order: Option<&RunningOrder>, read_at: usize, entry: Option<setlist::EntryId>) -> Option<usize> {
+    match entry {
+        Some(entry) => order?.songs().iter().position(|row| row.entry == entry),
+        None => Some(read_at),
+    }
+}
+
 /// A song read (`launcher_home::loader`) taken in: its row given the key,
 /// tempo and length its `.song` didn't say, kept (the farthest from the
 /// song shown let go past [`KEEP_READ`], never it), and shown when Chart,
@@ -1098,7 +1150,12 @@ fn take_song(
     if order.peek().as_ref().is_none_or(|order| order.id != arrived.setlist) {
         return;
     }
-    let Arrived { song: n, read, .. } = arrived;
+    let Arrived { song: read_at, read, .. } = arrived;
+    // Where that song is now: the set may have been put in another order
+    // while it was read. Taken out: nothing to show.
+    let Some(n) = place_now(order.peek().as_ref(), read_at, read.entry) else {
+        return;
+    };
     let wanting = order.peek().as_ref().and_then(|order| {
         let row = order.rows.iter().position(|row| Some(row.entry) == read.entry)?;
         launcher_home::wants_chart(&order.rows[row]).then(|| (order.clone(), row))
@@ -1170,7 +1227,23 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, window: f64, live: bool
         }
         (_, PhonePage::Launcher | PhonePage::Chart | PhonePage::Lyrics | PhonePage::Lights(_) | PhonePage::None) => {}
     }
-    let Some(read) = read else { return rsx! {} };
+    let Some(read) = read else {
+        return match tab {
+            // A set with no songs yet: Ignition's page all the same, its
+            // Home the way to change the set.
+            Some(tab) if tab.is_lights() => rsx! {
+                IgnitionHere {
+                    tab,
+                    shows: launcher_model::ignition::Shows::default(),
+                    feed: rsx! {
+                        div { class: "gn-no-stage", "data-home-stage": "none", "No songs" }
+                    },
+                    wide,
+                }
+            },
+            _ => rsx! {},
+        };
+    };
     let words = |why: &str| {
         rsx! {
             div { "data-home-sheet-none": "", style: "width:{width}px; height:420px; display:flex; align-items:center; justify-content:center; text-align:center; background:#0d0e11; border-radius:8px; color:#9aa0aa; font:14px system-ui, sans-serif; padding:24px; box-sizing:border-box;", "{why}" }

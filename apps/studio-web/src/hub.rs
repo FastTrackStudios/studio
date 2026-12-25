@@ -188,25 +188,30 @@ pub fn Hub(ready: Ready) -> Element {
         let (library, reread) = (library.clone(), reread.clone());
         move || Rc::new(crate::library::watch(&library, reread))
     });
+    let save = {
+        let (library, runtime) = (library.clone(), runtime.clone());
+        move || {
+            let (kept, runtime) = (library.clone(), runtime.clone());
+            crate::library::save_soon(&library, move |saved| {
+                let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
+                let mut said = said;
+                said.set(crate::set_editing::wrong(saved, kept.is_kept()));
+            });
+        }
+    };
+    // What a page closed too soon left.
+    use_hook(|| {
+        if ready.writes && library.waits() {
+            save();
+        }
+    });
     let act = {
         let (library, store) = (library.clone(), store.clone());
-        move |action: SetlistAction| match store.execute(action) {
+        move |action: SetlistAction| match library.change(action) {
             Ok(()) => {
                 said.set(None);
                 setlists.set(store.setlists());
-                let runtime = runtime.clone();
-                crate::library::save_soon(&library, move |saved| {
-                    let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
-                    let mut said = said;
-                    match saved {
-                        Ok(saved) if saved.conflicts.is_empty() => {}
-                        Ok(saved) => said.set(Some(format!(
-                            "{} changed elsewhere first: it's shown as it is now.",
-                            saved.conflicts.len()
-                        ))),
-                        Err(why) => said.set(Some(format!("Not saved: {why}"))),
-                    }
-                });
+                save();
             }
             Err(why) => said.set(Some(why.to_string())),
         }

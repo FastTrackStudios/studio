@@ -51,6 +51,11 @@ pub fn SongView(
     /// in place of the sections strip when given.
     #[props(default)]
     progress: Option<Element>,
+    /// The page is as tall as the room down to the transport: lyrics under
+    /// a finger, to read from a stand. (Said by a class: the app's own
+    /// renderer has no `:has`.)
+    #[props(default)]
+    fills: bool,
 ) -> Element {
     let Some(song) = song else {
         return rsx! {
@@ -67,7 +72,7 @@ pub fn SongView(
     rsx! {
         Page {
             Bar { back: back(on_press), title: song.title.clone() }
-            div { class: "body ln-songbody",
+            div { class: if fills { "body ln-songbody ln-fills" } else { "body ln-songbody" },
                 div { class: "ln-page ln-song",
                     if let Some(progress) = progress {
                         div { class: "ln-progress", "data-home-progress": "app", {progress} }

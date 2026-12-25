@@ -497,7 +497,7 @@ page (keyflow_web_assembly::playback::WebPiano, a `Playback`)
    │  follow(json), media landed a second at a time, play/stop/mix
    ▼  (a MessagePort)
 /engine/keyflow-processor.js (AudioWorklet) ── keyflow-web-engine.<hash>.wasm
-      apps/keyflow/web-engine-assembly: chain.rs (the desktop's, by #[path]):
+      apps/keyflow/web-engine-assembly: chain.rs:
       transport-engine → midi-item-player → sampler-engine (the piano)
                        + audio-item-player (the recording), mixed
 ```
@@ -505,9 +505,9 @@ page (keyflow_web_assembly::playback::WebPiano, a `Playback`)
 - **Crates.** `keyflow-playback` (library): `Follow`, the wire form of what is
   heard. `keyflow-web-engine-assembly` (assembly): `KeyflowEngine`, which the
   worklet drives through a plain C ABI (`abi.rs`, no wasm-bindgen glue: text
-  is the page's to encode, the report a pointer to 7 numbers). The desktop's
-  `Chain` is the same source file, so the two can't drift: a native test renders
-  both for the same `Heard` and compares samples.
+  is the page's to encode, the report a pointer to 7 numbers). The desktop
+  plays through Session's engine instead: a native test there renders the same
+  chart on both and compares samples.
 - **Build.** `web/engine/build.sh --module keyflow` makes
   `dist/keyflow-web-engine.wasm` (3.9 MB; Studio's module is unchanged and
   still the default). `just keyflow-engine-into <dir> [<hashed dir>]` puts it,
@@ -516,10 +516,14 @@ page (keyflow_web_assembly::playback::WebPiano, a `Playback`)
   those immutable and everything of `/engine` `no-store`.
 - **The piano** is Salamander Grand, CC-BY 3.0 (`THIRD_PARTY.md`), a
   `.signalpack` from `$KEYFLOW_PIANO` or the content folder, copied under its
-  hash, never committed. The browser sampler leaves most of a pack to decoder
-  workers; Keyflow has none, so `install_piano` decodes every key's samples
-  itself (88 keys × the pack's layers, about a second, on the audio thread, at
-  load only).
+  hash, never committed. It stays compressed in the worklet (14 MB): decoded
+  whole it was 300 MB, enough for a phone to close the page. `follow` decodes
+  the samples the chart's notes play before they are played, `strike` the one
+  it strikes, and the keys often played (C2 to C6) follow one at a time while
+  nothing sounds; all held as 16-bit, at most about 60 MB over many songs. Some
+  milliseconds each, on the audio thread, so the page holds a press of Play
+  until the chart is in and the clock steady. A two-page chart: 28 samples,
+  30 MB; the module's memory 65 to 76 MB, where it was 337.
 - **Recordings** are fetched by signed URL, decoded by the page
   (`decodeAudioData`) and landed whole in the worklet's memory; the module's
   imports are only what wasm-bindgen's glue declares (the sampler's graph names

@@ -498,3 +498,19 @@ fn a_long_rest_is_one_line_of_its_first_bar() {
     let again = written(&read);
     assert!(again.ends_with("VS 6\nC\n\"Drums\" R1*4\nG\n"), "{again}");
 }
+
+#[test]
+fn a_chart_nobody_has_named_begins_with_its_key_line() {
+    let read = bound("#G 92bpm 3/4\n\nVS 1\nG\n");
+    let header = &read.document.header;
+    assert_eq!(
+        (header.title.as_str(), header.key.as_deref(), header.tempo, header.meter),
+        ("", Some("G"), Some(92.0), (3, 4))
+    );
+    assert!(written(&read).starts_with("#G 92bpm 3/4\n"), "{}", written(&read));
+    // A letter alone is a song's name, and so is a fraction no meter is.
+    for name in ["A", "24/7"] {
+        let header = bound(&format!("{name}\n#G 92bpm 3/4\n\nVS 1\nG\n")).document.header;
+        assert_eq!((header.title.as_str(), header.meter), (name, (3, 4)));
+    }
+}

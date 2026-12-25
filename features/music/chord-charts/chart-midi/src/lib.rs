@@ -78,6 +78,9 @@ pub mod names {
     pub const VERSE: &str = "keyflow.verse";
     /// On a chord's root note: its rhythm as written (`//`, `_4.`, `` for a bar).
     pub const RHYTHM: &str = "keyflow.rhythm";
+    /// On the root note of a slash chord whose bass is a number (`5/7`): the
+    /// pitch class it is in the key, for its symbol doesn't name it.
+    pub const BASS: &str = "keyflow.bass";
     /// On a chord's root note: pushed or pulled, as written (`'`, `''`, `'t`, `'_4`).
     pub const PUSH: &str = "keyflow.push";
     pub const PULL: &str = "keyflow.pull";
@@ -628,7 +631,7 @@ fn write_pass(
             let first = item.notes.len() as u64;
             write_chord(item, chord, key, region, (start, end - start, velocity), 0);
             if let Some(notation) = item.notation.get_mut(&NoteId(first)) {
-                notation.retain(|n| n.kind == NotationKind::Articulation || n.name == names::RHYTHM);
+                notation.retain(|n| n.kind == NotationKind::Articulation || [names::RHYTHM, names::BASS].contains(&n.name.as_str()));
                 notation.insert(0, Notation::custom(names::PASS, [bar.pass.to_string()]));
             }
         }
@@ -674,7 +677,12 @@ fn write_chord(
             },
         );
         if n == 0 {
-            item.notation.insert(id, chord_notation(chord, nth));
+            let mut notation = chord_notation(chord, nth);
+            let numbered = chord.parsed.bass.as_ref().filter(|bass| bass.resolved_note().is_none());
+            if let Some(bass) = numbered.and_then(|bass| bass.resolve(key)) {
+                notation.push(Notation::custom(names::BASS, [(bass.semitone % 12).to_string()]));
+            }
+            item.notation.insert(id, notation);
         }
     }
     add(item, start, convention::symbol(start, &chord.full_symbol).body);

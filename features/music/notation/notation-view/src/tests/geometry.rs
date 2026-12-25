@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::engraving::{Room, engrave};
+use crate::engraving::{Engraved, Room, engrave};
 use chart::{ChartPage, SlotKind};
 use tempo_map::{TempoMap, TimeSignature};
 use tool::Point;
@@ -227,6 +227,84 @@ fn a_phone_s_chart_has_as_many_bars_a_line_as_the_page() {
 }
 
 #[test]
+fn the_whole_first_line_is_across_every_view() {
+    let run = "C m{ C:416 D E F G A B C:5 B:4 A G F E D C D }";
+    let texts = [
+        ("new", "#C 120bpm 4/4\n\nVS 4\nr1 r1 r1 r1\n".to_owned()),
+        (
+            "long",
+            format!("Long - Test\n#C 100bpm 4/4\n\nVS 8\n{run} {run} {run} {run}\nF#m7b5 Bbmaj9/D Ebsus4 Abmaj7#11\n"),
+        ),
+    ];
+    for (name, text) in &texts {
+        for (width, height) in [
+            (320.0, 568.0),
+            (375.0, 667.0),
+            (393.0, 852.0),
+            (430.0, 932.0),
+            (852.0, 393.0),
+            (820.0, 1180.0),
+            (1024.0, 768.0),
+        ] {
+            let (view, margin) = Room::for_view(width);
+            let phone = crate::engraving::COLUMN_MARGIN;
+            for (room, margin) in [
+                (view, margin),
+                (Room::paged(width, height), phone),
+                (Room::strip(width, height), phone),
+            ] {
+                let engraved = engrave(text, 1, room).unwrap();
+                let bars: Vec<_> = engraved.geometry.of_kind("bar").map(|bar| bar.rect).collect();
+                let top = bars[0].y;
+                let right = bars
+                    .iter()
+                    .filter(|bar| (bar.y - top).abs() < 2.0)
+                    .map(|bar| bar.x + bar.w)
+                    .fold(0.0, f64::max);
+                assert!(right + 2.0 * margin <= width + 1.0, "{name} at {width}, {room:?}: ends at {right}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_phone_s_staff_is_as_large_as_four_bars_a_line_let_it_be() {
+    let staff = |text: &str| {
+        engrave(text, 1, Room::for_view(402.0).0)
+            .unwrap()
+            .geometry
+            .of_kind("bar")
+            .next()
+            .unwrap()
+            .rect
+            .h
+    };
+    for (name, text) in fixtures() {
+        let staff = staff(&text);
+        assert!((21.0..24.0).contains(&staff), "{name}: {staff} px");
+    }
+    // Bars too full for it keep the line they are on, in a smaller staff.
+    let run = "C m{ C:416 D E F G A B C:5 B:4 A G F E D C D }";
+    let dense = format!("Dense - Test\n#C 100bpm 4/4\n\nVS 4\n{run} {run} {run} {run}\n");
+    let (close, wide) = (
+        engrave(&dense, 1, Room::for_view(402.0).0).unwrap(),
+        engrave(
+            &dense,
+            1,
+            Room::Reflow {
+                width: crate::engraving::READING_WIDTH,
+            },
+        )
+        .unwrap(),
+    );
+    let lines = |engraved: &crate::engraving::Engraved| {
+        let tops: std::collections::BTreeSet<i64> = engraved.geometry.of_kind("bar").map(|bar| bar.rect.y.round() as i64).collect();
+        tops.len()
+    };
+    assert_eq!(lines(&close), lines(&wide));
+}
+
+#[test]
 fn a_phone_s_pages_fit_the_screen_and_hold_every_bar_whole() {
     use crate::engraving::{COLUMN_GAP, NEXT_PAGE_SHOWS};
     let (width, height) = (390.0, 690.0);
@@ -236,9 +314,15 @@ fn a_phone_s_pages_fit_the_screen_and_hold_every_bar_whole() {
         .flat_map(|fixture| [(fixture.clone(), (width, height)), (fixture, (844.0, 293.0))])
     {
         let engraved = engrave(&text, 1, Room::paged(width, height)).unwrap();
-        for page in &engraved.pages {
+        for (n, page) in engraved.pages.iter().enumerate() {
+            // The last has no page after it to show the start of.
+            let after = if n + 1 == engraved.pages.len() {
+                0.0
+            } else {
+                COLUMN_GAP + NEXT_PAGE_SHOWS
+            };
             assert!(
-                page.width <= width && page.height + COLUMN_GAP + NEXT_PAGE_SHOWS <= height,
+                page.width <= width && page.height + after <= height,
                 "{name}: {} by {}",
                 page.width,
                 page.height
@@ -269,6 +353,26 @@ fn a_phone_s_pages_fit_the_screen_and_hold_every_bar_whole() {
         }
     }
     assert!(engrave(&fixtures()[0].1, 1, Room::paged(width, height)).unwrap().pages.len() > 1);
+}
+
+/// Edited, a phone's column is one sheet, as large as its pages were: no
+/// page's end between two lines, and paper down to the view's end.
+#[test]
+fn a_column_being_edited_has_no_page_s_end_in_it() {
+    let (width, height) = (390.0, 690.0);
+    for (name, text) in fixtures() {
+        let paged = engrave(&text, 1, Room::paged(width, height)).unwrap();
+        let strip = engrave(&text, 1, Room::strip(width, height)).unwrap();
+        assert_eq!(strip.pages.len(), 1, "{name}");
+        let sizes = |engraved: &Engraved| -> Vec<(f64, f64)> {
+            let bars = engraved.geometry.of_kind("bar");
+            bars.map(|bar| (bar.rect.w.round(), bar.rect.h.round())).collect()
+        };
+        assert_eq!(sizes(&strip), sizes(&paged), "{name}: every bar the size it was");
+        let last = |engraved: &Engraved| engraved.geometry.of_kind("bar").map(|bar| bar.rect.y).fold(0.0, f64::max);
+        assert!(last(&strip) <= last(&paged) + 0.5, "{name}: no line further down");
+        assert!(strip.pages[0].height > height - 12.0, "{name}: paper to the view's end");
+    }
 }
 
 #[test]

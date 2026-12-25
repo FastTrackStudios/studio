@@ -207,11 +207,6 @@ fn fitted((fade_in, fade_out): (f64, f64), length: f64) -> (f64, f64) {
     (fade_in * share, fade_out * share)
 }
 
-/// How many seconds of the timeline `item` has before its start.
-fn before_it(item: &Item) -> f64 {
-    item.takes.iter().map(|take| take.offset).fold(item.offset, f64::min) / item.rate
-}
-
 fn most(items: &[&Item], of: impl Fn(&Item) -> f64) -> f64 {
     items.iter().map(|item| of(item)).fold(f64::NEG_INFINITY, f64::max)
 }
@@ -364,10 +359,14 @@ fn trimmed(items: &[&Item], edge: ItemEdge, to: f64) -> Vec<Landing> {
     let by = match edge {
         ItemEdge::Start => within(
             asked,
-            -least(items, |item| item.position.min(before_it(item))),
+            -least(items, |item| item.position.min(item.room().0)),
             least(items, |item| item.length - SHORTEST),
         ),
-        ItemEdge::End => within(asked, most(items, |item| SHORTEST - item.length), f64::INFINITY),
+        ItemEdge::End => within(
+            asked,
+            most(items, |item| SHORTEST - item.length),
+            least(items, |item| item.room().1),
+        ),
     };
     if by == 0.0 {
         return Vec::new();
@@ -484,7 +483,7 @@ fn shaped(items: &[&Item], edge: ItemEdge, shape: (item::FadeShape, f64)) -> Vec
 
 /// `items`' content slipped `by` seconds under them, as far as all have it.
 fn slipped(items: &[&Item], by: f64) -> Vec<Landing> {
-    let by = by.max(-least(items, before_it));
+    let by = by.max(-least(items, |item| item.room().0.min(item.room().1)));
     if by == 0.0 {
         return Vec::new();
     }
@@ -521,11 +520,11 @@ fn rolled(pairs: &[(&Item, &Item)], join: &Join, by: f64) -> Vec<Landing> {
     let (mut low, mut high) = (f64::NEG_INFINITY, f64::INFINITY);
     for (before, after) in pairs {
         let overlap = (before.end() - after.position).max(0.0);
-        let earliest = -after.position.min(before_it(after));
+        let earliest = -after.position.min(after.room().0);
         let (from, to) = match join.part {
             Part::Middle => (
                 earliest.max((before.fade_in.seconds + before.fade_out.seconds).max(SHORTEST) - before.length),
-                after.length - (after.fade_in.seconds + after.fade_out.seconds).max(SHORTEST),
+                (after.length - (after.fade_in.seconds + after.fade_out.seconds).max(SHORTEST)).min(before.room().1),
             ),
             Part::Start => (
                 earliest.max(overlap - before.length + before.fade_in.seconds),
@@ -533,7 +532,7 @@ fn rolled(pairs: &[(&Item, &Item)], join: &Join, by: f64) -> Vec<Landing> {
             ),
             Part::End => (
                 (-overlap).max(SHORTEST - before.length + before.fade_in.seconds),
-                after.length - after.fade_out.seconds - overlap,
+                (after.length - after.fade_out.seconds - overlap).min(before.room().1),
             ),
         };
         (low, high) = (low.max(from), high.min(to));

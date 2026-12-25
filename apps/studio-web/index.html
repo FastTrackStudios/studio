@@ -10,6 +10,14 @@
         <meta name="theme-color" content="#0D0E10">
         <style>
             body { margin: 0; background: #0D0E10; font-family: system-ui, sans-serif; }
+            /* An app's window never moves: only what is inside it scrolls. Safari moves
+               a page with nothing to scroll all the same (its bar coming and going,
+               pull to refresh, a pinch), so the page takes no pan of its own. Not the
+               hub (.fts), which is a page that scrolls. */
+            html:not(:has(#main .fts)), html:not(:has(#main .fts)) body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-text-size-adjust: 100%; }
+            /* The keyboard up, the window is what is over it: the tabs would take a row of that. */
+            body[data-typing] .as-tabrow { display: none !important; }
+            @media print { html:not(:has(#main .fts)), html:not(:has(#main .fts)) body { position: static; overflow: visible; } }
             #arriving { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; color: #E5E7EB; font: 600 22px system-ui, sans-serif; text-align: center; }
             #main:not(:empty) ~ #arriving { display: none; }
             #arriving i { width: 160px; height: 3px; border-radius: 2px; overflow: hidden; background: #2E3036; }
@@ -35,6 +43,75 @@
                 const [bar, said, again] = document.querySelectorAll("#arriving > :not(span)");
                 bar.hidden = true; said.hidden = again.hidden = false;
             }, true);
+        </script>
+        <script>
+            // The other half of the window that never moves (the style above): Safari
+            // hands a drag nothing in the window can scroll to the page, and to the
+            // glass while the keyboard is up. Such a drag, and a pinch, stop here; an
+            // app's own drags and zoom hear of them as before.
+            {
+                const hub = () => document.querySelector("#main .fts");
+                let from, held, tapped, rolled = 0;
+                const scrolls = (e, axis) => {
+                    for (; e && e !== document.body; e = e.parentElement) {
+                        if (e.matches("input[type=range]")) return true;
+                        const over = axis === "y" ? e.scrollHeight - e.clientHeight : e.scrollWidth - e.clientWidth;
+                        if (over > 0 && /auto|scroll/.test(getComputedStyle(e)[axis === "y" ? "overflowY" : "overflowX"])) return true;
+                    }
+                    return false;
+                };
+                // A finger's drag: held for good once it's clear that nothing goes its way.
+                // Where only one way scrolls it has to go far enough to tell which it is.
+                addEventListener("touchstart", (event) => { from = event.touches[0]; held = undefined; tapped = performance.now() - rolled > 100; }, { passive: true, capture: true });
+                addEventListener("scroll", () => { rolled = performance.now(); }, { passive: true, capture: true });
+                addEventListener("touchmove", (event) => {
+                    const to = event.touches[0], x = Math.abs(to.clientX - from.clientX), y = Math.abs(to.clientY - from.clientY);
+                    if (Math.max(x, y) > 10) tapped = false;
+                    if (!event.cancelable || hub()) return;
+                    if (event.touches.length > 1) return event.preventDefault();
+                    if (held === undefined) {
+                        // The caret and a selection's ends are dragged too: those are the field's.
+                        const typing = document.activeElement?.matches(FIELD) && document.activeElement.contains(event.target);
+                        const across = scrolls(event.target, "x"), along = scrolls(event.target, "y");
+                        if (typing || !getSelection().isCollapsed || (across && along)) held = false;
+                        else if (!across && !along) held = true;
+                        else if (Math.max(x, y) >= 8) held = x > y ? !across : !along;
+                    }
+                    if (held) event.preventDefault();
+                }, { passive: false, capture: true });
+                // A field taking the focus, Safari slides the page to it unless told not
+                // to: so it's told, a finger's tap too, and the field is brought into
+                // sight below, inside the window.
+                const FIELD = "input, textarea, [contenteditable]", finger = matchMedia("(pointer: coarse)"), focus = HTMLElement.prototype.focus;
+                HTMLElement.prototype.focus = function (how) { focus.call(this, finger.matches && !hub() ? { ...how, preventScroll: true } : how); };
+                // Not an editor's text: the keyboard moves the page before Safari sends
+                // the tap's press, which then lands beside the text and takes the focus
+                // away. There the press itself brings it, and says where the caret goes.
+                addEventListener("touchend", (event) => {
+                    const field = tapped && event.target.closest?.("input, textarea");
+                    if (field && field !== document.activeElement) field.focus();
+                }, { passive: true, capture: true });
+                // The keyboard up, the window is what it leaves: the body holds what is
+                // fixed in it (its transform), as tall as what is seen.
+                const seen = window.visualViewport, body = document.body.style;
+                const fit = () => {
+                    if (!seen || hub()) return;
+                    const typing = document.activeElement?.matches(FIELD);
+                    const up = typing && seen.scale === 1 && document.documentElement.clientHeight - seen.height > 100;
+                    document.body.toggleAttribute("data-typing", !!up);
+                    if (scrollY || seen.offsetTop) scrollTo(0, 0);
+                    if (body.height === (up ? `${seen.height}px` : "")) return;
+                    body.height = up ? `${seen.height}px` : "";
+                    body.bottom = up ? "auto" : "";
+                    body.transform = up ? "translateZ(0)" : "";
+                    // Once at once, and once when a sheet round it has settled at its new height.
+                    if (up) for (const later of [20, 360]) setTimeout(() => { const field = document.activeElement; if (field?.matches("input, textarea")) field.scrollIntoView({ block: "nearest" }); }, later);
+                };
+                for (const what of ["resize", "scroll"]) seen?.addEventListener(what, fit);
+                addEventListener("scroll", fit);
+                addEventListener("focusout", () => setTimeout(fit));
+                addEventListener("gesturestart", (event) => { if (!hub()) event.preventDefault(); }, { passive: false });
+            }
         </script>
     </body>
 </html>

@@ -58,8 +58,6 @@ plugin-sandbox.workspace = true
 vst3-host.workspace = true
 # Audio Units (macOS; empty elsewhere).
 au-host.workspace = true
-# REAPER's JSFX, run by ysfx on EEL2 in the engine.
-jsfx-host.workspace = true
 plugin-scan.workspace = true
 plugin-host.workspace = true
 plugin-audio.workspace = true
@@ -82,6 +80,8 @@ drum-trigger-engine.workspace = true
 synth-engine.workspace = true
 synth-dsp.workspace = true
 sampler-engine.workspace = true
+# An instrument that didn't load is said in the log.
+tracing.workspace = true
 sampler-bank.workspace = true
 nam-engine.workspace = true
 amp-sim-engine.workspace = true
@@ -133,6 +133,11 @@ audio-session-none.workspace = true
 
 [target.'cfg(target_os = "ios")'.dependencies]
 audio-session-ios.workspace = true
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+# REAPER's JSFX, run by ysfx on EEL2 in the engine. EEL2 writes machine code
+# as it runs, which iOS stops an app for.
+jsfx-host.workspace = true
 
 [dev-dependencies]
 # The built-ins' ports, checked (tests/effects.rs).

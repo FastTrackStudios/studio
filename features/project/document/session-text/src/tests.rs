@@ -1196,6 +1196,12 @@ fn light_type(a: u8, b: u8, c: u8, alias: String) -> fixture::FixtureType {
             Mode {
                 channels,
                 rest: vec![(6, 0)],
+                strobes: vec![fixture::StrobeRange {
+                    from: 10,
+                    to: 250,
+                    hz: Some((1.0, 20.0)),
+                    falling: false,
+                }],
             },
         );
     }
@@ -3895,6 +3901,8 @@ fn a_light_show_file_takes_the_lighting_and_joining_gives_the_song_back() {
     assert_eq!(from_text(&joined).expect("the joined song reads"), lit);
     let named = choosing(&song_text, "Recital 2026");
     assert!(named.contains("\nlight-show \"Recital 2026\"\n"));
+    // Another chosen takes its line's place: a second line is no session text.
+    assert_eq!(choosing(&choosing(&song_text, "Rehearsal"), "Recital 2026"), named);
     assert_eq!(chosen(&named), (Some("Recital 2026".to_string()), song_text));
 }
 
@@ -4086,4 +4094,42 @@ fn a_typed_chart_changed_in_the_text_is_imported_as_its_action() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(from_text(&cleared).is_err(), "sections with no header before them are refused");
+}
+
+#[test]
+fn an_item_that_plays_backwards_is_cut_at_either_end_by_its_text() {
+    let whole = Item {
+        offset: 2.0,
+        rate: 2.0,
+        reversed: true,
+        ..Item::new(ItemId(1), TrackId(1), "audio", 4.0, 3.0)
+    };
+    let holding = |item: Item| ProjectState::from_parts([track::Track::new(TrackId(1), "Vox")], [item]);
+    let from = holding(whole.clone());
+    for (position, length, offset) in [
+        (4.0, 2.0, 4.0),
+        (5.0, 2.0, 2.0),
+        (4.5, 1.0, 5.0),
+        (4.0, 4.0, 0.0),
+        (9.0, 1.0, 3.0),
+        (4.0, 4.0, 2.0),
+        (0.0, 9.0, 2.0),
+    ] {
+        let to = holding(Item {
+            position,
+            length,
+            offset,
+            ..whole.clone()
+        });
+        let edits = crate::diff::changes(&from, &to);
+        // In place: taken out and put in again, what hangs on it would go.
+        let anew = |edit: &ProjectAction| {
+            matches!(
+                edit,
+                ProjectAction::Item(ItemAction::RemoveItem { .. } | ItemAction::AddItem { .. })
+            )
+        };
+        assert!(!edits.iter().any(anew), "to {position}, {length} s, from {offset}: {edits:?}");
+        assert_eq!(from.apply_all(&edits).as_ref(), Ok(&to), "to {position}, {length} s, from {offset}");
+    }
 }

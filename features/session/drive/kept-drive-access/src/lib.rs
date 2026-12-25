@@ -22,28 +22,12 @@ use std::cell::Cell;
 use std::pin::pin;
 use std::rc::Rc;
 
+pub use drive_access::device::{Claim, Device};
 use drive_access::{
-    ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink,
+    ByteRange, Comment, DocPath, DriveAccess, DriveError, Entry, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink,
     ShareRequest, Shared, SignedUrl, Subscription,
 };
 use futures_util::future::{Either, select};
-
-/// Where things are kept, by key. A device that can't keep something doesn't:
-/// it is then not there the next time.
-#[allow(async_fn_in_trait, reason = "used generically, on one thread")]
-pub trait Device {
-    async fn get(&self, key: &str) -> Option<Vec<u8>>;
-    async fn put(&self, key: &str, bytes: Vec<u8>);
-    async fn remove(&self, key: &str);
-    /// Everything kept goes.
-    async fn clear(&self);
-    /// Returns when Drive has been waited for long enough, given that what it
-    /// was asked is kept here.
-    async fn patience(&self);
-    /// Whether whoever was signed in here has signed out (and is not only
-    /// taken for a stranger while their sign-in can't be renewed).
-    fn left(&self) -> bool;
-}
 
 /// Drive `D`, what's read of it kept on `S`. Clones share both.
 #[derive(Debug, Clone)]
@@ -91,7 +75,7 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
         }
         match self.drive.read(org, path).await {
             Ok(bytes) => {
-                self.keep_file(org, path, Some(hash), bytes).await;
+                self.keep_file(org, path, bytes).await;
                 true
             }
             Err(_) => false,
@@ -142,15 +126,14 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
         String::from_utf8(self.device.get(&version_key(org, path)).await?).ok()
     }
 
-    /// `bytes` kept as `path` at `hash`. With no hash known, it isn't kept:
-    /// nothing could be told of what changed since.
-    async fn keep_file(&self, org: &OrgId, path: &DocPath, hash: Option<&str>, bytes: Vec<u8>) {
+    /// `bytes` kept as `path`, at the version they are.
+    async fn keep_file(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>) {
+        let hash = self.drive.hash_of(&bytes);
         // The version last, and gone while the bytes change: a page closed
         // half way leaves bytes no folder names, never bytes under another's version.
         self.device.remove(&version_key(org, path)).await;
-        if let Some(hash) = hash {
-            self.device.put(&file_key(org, path), bytes).await;
-            self.device.put(&version_key(org, path), hash.as_bytes().to_vec()).await;
+        if self.device.put(&file_key(org, path), bytes).await {
+            self.device.put(&version_key(org, path), hash.into_bytes()).await;
         }
     }
 
@@ -159,11 +142,42 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
         self.device.remove(&file_key(org, path)).await;
     }
 
-    /// What `path`'s folder said its version was when last listed.
-    async fn listed(&self, org: &OrgId, path: &DocPath) -> Option<String> {
-        let folder = path.as_str().rsplit_once('/').and_then(|(folder, _)| DocPath::new(folder));
-        let listing: Listing = self.kept(&folder_key(org, folder.as_ref())).await?;
-        listing.entries.into_iter().find(|entry| entry.path == *path)?.hash
+    /// `path`, just written, named in its folder as kept here, so it is
+    /// listed with no network too. The folders made for it are kept as well;
+    /// one that was there and never listed isn't, for what else is in it
+    /// isn't known.
+    async fn name_in_folder(&self, org: &OrgId, path: &DocPath, size: u64, hash: &str) {
+        let mut child = Entry {
+            path: path.clone(),
+            dir: false,
+            size,
+            hash: Some(hash.to_owned()),
+        };
+        let mut made = Vec::new();
+        loop {
+            let folder = child.path.as_str().rsplit_once('/').and_then(|(folder, _)| DocPath::new(folder));
+            let key = folder_key(org, folder.as_ref());
+            if let Some(mut listing) = self.kept::<Listing>(&key).await {
+                match listing.entries.iter_mut().find(|entry| entry.path == child.path) {
+                    Some(_) if child.dir => return,
+                    Some(entry) => *entry = child,
+                    None => listing.entries.push(child),
+                }
+                made.push((key, listing));
+                break;
+            }
+            made.push((key, Listing { entries: vec![child] }));
+            let Some(path) = folder else { return };
+            child = Entry {
+                path,
+                dir: true,
+                size: 0,
+                hash: None,
+            };
+        }
+        for (key, listing) in &made {
+            self.put(key, listing).await;
+        }
     }
 }
 
@@ -236,7 +250,8 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
                     for gone in before.entries.iter().filter(|old| !old.dir) {
                         self.forget_file(org, &gone.path).await;
                     }
-                    self.device.remove(&key).await;
+                    // Kept as empty: what's written there later is named in it.
+                    self.put(&key, &Listing::default()).await;
                 }
                 Err(why)
             }
@@ -244,12 +259,10 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
     }
 
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
-        // Its version as listed before it is read: what's read may be newer, never older.
-        let listed = self.listed(org, path).await;
         let version = version_key(org, path);
         match self.answer(&version, self.drive.read(org, path)).await {
             Ok(bytes) => {
-                self.keep_file(org, path, listed.as_deref(), bytes.clone()).await;
+                self.keep_file(org, path, bytes.clone()).await;
                 Ok(bytes)
             }
             Err(Instead::Kept(_)) => {
@@ -270,8 +283,14 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
     async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {
         let hash = self.drive.write(org, path, bytes.clone(), base).await?;
         self.away.set(false);
-        self.keep_file(org, path, Some(&hash), bytes).await;
+        let size = bytes.len() as u64;
+        self.keep_file(org, path, bytes).await;
+        self.name_in_folder(org, path, size, &hash).await;
         Ok(hash)
+    }
+
+    fn hash_of(&self, bytes: &[u8]) -> String {
+        self.drive.hash_of(bytes)
     }
 
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {

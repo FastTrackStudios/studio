@@ -1,0 +1,394 @@
+/* Keyflow's landing page: the sheet of the site Keyflow had (FastTrackStudios/keyflow,
+   apps/web/assets/site.css), the parts this page uses, in the colours of today's Keyflow
+   (features/ui/app-shell/app-frame/src/look.rs). */
+
+@font-face { font-family: "Geist"; src: url("/_site/Geist-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("/_site/GeistMono-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+:root {
+  color-scheme: dark;
+  --bg: #0d0e10;
+  --surface: #141518;
+  --ink: #e5e7eb;
+  --ink-soft: #8b9099;
+  --line: #2a2c31;
+  --accent: #8b5cf6;
+  --accent-fill: #7c3aed;
+  --accent-ink: #ffffff;
+  --accent-far: #c4b5fd;
+  --code-bg: #1d1e22;
+  --shell-max: 138rem;
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  --syn-meta: #7dd3fc;
+  --syn-section: #34d399;
+  --syn-quality: #fbbf24;
+  --syn-bass: #a78bfa;
+  --syn-rhythm: #9ca3af;
+  --syn-push: #fb923c;
+  --syn-sep: #4b5563;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  line-height: 1.6;
+}
+
+.kf-shell { display: flex; flex-direction: column; min-height: 100vh; }
+
+.kf-alpha-banner {
+  padding: 0.45rem 1rem;
+  text-align: center;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: #d4a957;
+  background: color-mix(in oklab, #d4a957 12%, transparent);
+  border-bottom: 1px solid color-mix(in oklab, #d4a957 30%, transparent);
+}
+
+.kf-shell { display: flex; flex-direction: column; min-height: 100vh; }
+
+.kf-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 0.9rem max(clamp(1rem, 4vw, 3rem), calc((100% - var(--shell-max)) / 2));
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.kf-wordmark {
+  font-weight: 600;
+  font-size: 1.05rem;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.kf-nav { display: flex; gap: 1.75rem; }
+
+.kf-nav a {
+  color: var(--ink-soft);
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  transition: color 120ms ease;
+}
+
+.kf-nav a:hover { color: var(--ink); }
+.kf-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+@media (max-width: 40rem) {
+  .kf-nav { gap: 0.9rem; }
+  .kf-nav a { white-space: nowrap; font-size: 0.7rem; }
+  .kf-header { gap: 0.75rem; }
+  .kf-wordmark span { font-size: 0.95rem; }
+}
+
+.kf-wordmark { display: inline-flex; align-items: center; gap: 0.5rem; }
+.kf-wordmark-icon { width: 1.5em; height: 1.5em; border-radius: 0.34em; display: block; }
+
+.kf-main { flex: 1; padding: clamp(1.5rem, 4vw, 3rem); }
+
+.kf-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: clamp(1.5rem, 4vw, 4rem);
+  align-items: center;
+  max-width: 74rem;
+  margin: 0 auto;
+  min-height: calc(100vh - 16rem);
+}
+
+@media (max-width: 68rem) {
+  .kf-hero { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+}
+
+.kf-hero-copy { max-width: 36rem; }
+
+.kf-display {
+  font-family: var(--font-sans);
+  font-weight: 620;
+  font-size: clamp(2.2rem, 4.4vw, 3.4rem);
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+  text-wrap: balance;
+  margin: 0;
+}
+
+.kf-accel {
+  color: var(--accent);
+}
+
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .kf-accel {
+    background-image: linear-gradient(
+      100deg,
+      var(--accent) 0%,
+      var(--accent-far) 50%,
+      var(--accent) 100%
+    );
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: kf-accel-sweep 5s linear infinite;
+  }
+}
+
+@keyframes kf-accel-sweep {
+  from { background-position: 0 0; }
+  to { background-position: 200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kf-accel { animation: none; }
+}
+
+.kf-flow {
+  margin: 1.9rem 0 0;
+  max-width: 24rem;
+}
+
+.kf-flow-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+    overflow: visible;
+}
+
+.kf-flow-node {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  fill: var(--ink-soft);
+}
+
+.kf-flow-node-out {
+  font-weight: 640;
+  fill: var(--ink);
+}
+
+.kf-flow-edge {
+  fill: none;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+
+.kf-flow-edge-strong { stroke: var(--accent); }
+.kf-flow-edge-soft { stroke: var(--ink-soft); opacity: 0.55; }
+.kf-flow-head-strong { fill: var(--accent); }
+.kf-flow-head-soft { fill: var(--ink-soft); opacity: 0.55; }
+
+.kf-cta { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 2.25rem 0 0; }
+
+.kf-button {
+  display: inline-block;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 550;
+  text-decoration: none;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.kf-button:hover { border-color: var(--ink-soft); }
+
+.kf-select {
+  padding: 0.6rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 550;
+  transition: border-color 120ms ease;
+}
+
+.kf-select:hover { border-color: var(--ink-soft); }
+.kf-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.kf-button-primary {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--accent-ink);
+}
+
+.kf-button-primary:hover { filter: brightness(1.08); }
+
+.kf-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.kf-note { font-size: 0.85rem; color: var(--ink-soft); margin: 1.4rem 0 0; }
+
+.kf-window {
+  --demo-height: 32rem;
+    --source-width: 16rem;
+  --page-width: 22rem;
+
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.kf-window-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--code-bg);
+}
+
+.kf-window-name {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.kf-window-tag {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #34d399;
+}
+
+.kf-window-body {
+  display: grid;
+  grid-template-columns: var(--source-width) var(--page-width);
+  height: var(--demo-height);
+}
+
+.kf-window-body > * { min-height: 0; }
+
+.kf-window-body .kf-source {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: auto;
+  font-size: 0.82rem;
+}
+
+.kf-window-body .kf-chart {
+  height: 100%;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.kf-window-body .kf-chart-page { width: 100%; height: auto; }
+
+@media (max-width: 68rem) {
+  .kf-window { --demo-height: 28rem; }
+  .kf-window-body { grid-template-columns: minmax(0, 1fr) var(--page-width); }
+}
+
+@media (max-width: 40rem) {
+  .kf-window { --demo-height: 26rem; }
+  .kf-window-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 8rem minmax(0, 1fr);
+  }
+  .kf-window-body .kf-chart { border-left: 0; border-top: 1px solid var(--line); }
+}
+
+.kf-chart { width: 100%; min-width: 0; background: #ffffff; }
+.kf-chart svg { display: block; width: 100%; height: auto; }
+.kf-source { margin: 0; padding: 0.85rem 1rem; font-family: var(--font-mono); line-height: 1.5; white-space: pre; }
+
+/* Below the rules it changes: a media query adds no weight of its own. */
+@media (min-width: 100rem) {
+  .kf-hero { max-width: 88rem; gap: 5rem; }
+  .kf-display { font-size: 3.6rem; }
+  .kf-window { --demo-height: 38rem; --source-width: 20rem; --page-width: 26rem; }
+}
+
+@media (min-width: 128rem) {
+  .kf-hero { max-width: 104rem; }
+  .kf-hero-copy { max-width: 44rem; }
+  .kf-display { font-size: 4rem; }
+  .kf-flow { max-width: 27rem; }
+  .kf-window { --demo-height: 44rem; --source-width: 24rem; --page-width: 30rem; }
+}
+
+@media (min-width: 170rem) {
+    .kf-hero { max-width: 116rem; }
+  .kf-display { font-size: 4.5rem; }
+  .kf-flow { max-width: 30rem; }
+    .kf-hero-copy .kf-note { font-size: 0.95rem; }
+  .kf-window { --demo-height: 52rem; --source-width: 28rem; --page-width: 36rem; }
+}
+
+@media (min-width: 200rem) {
+  .kf-hero { max-width: 138rem; gap: 6rem; }
+  .kf-hero-copy { max-width: 52rem; }
+  .kf-display { font-size: 5.25rem; }
+  .kf-flow { max-width: 34rem; }
+  .kf-hero-copy .kf-note { font-size: 1.05rem; }
+  .kf-window {
+    --demo-height: min(68rem, calc(100vh - 20rem));
+    --source-width: 34rem;
+    --page-width: min(46rem, calc((100vh - 20rem) / 1.414));
+  }
+}
+
+.kf-source .kf-title { color: var(--ink); font-weight: 600; }
+.kf-source .kf-artist { color: var(--ink-soft); }
+
+.kf-source .kf-tempo,
+.kf-source .kf-time-sig,
+.kf-source .kf-key,
+.kf-source .kf-tempo-arrow { color: var(--syn-meta); }
+
+.kf-source .kf-section { color: var(--syn-section); font-weight: 600; }
+.kf-source .kf-measure-count,
+.kf-source .kf-section-comment,
+.kf-source .kf-section-bracket { color: var(--ink-soft); }
+
+.kf-source .kf-root,
+.kf-source .kf-degree,
+.kf-source .kf-roman { color: var(--ink); }
+.kf-source .kf-accidental { color: var(--ink); }
+
+.kf-source .kf-quality,
+.kf-source .kf-extension,
+.kf-source .kf-modifier { color: var(--syn-quality); }
+
+.kf-source .kf-bass,
+.kf-source .kf-bass-slash { color: var(--syn-bass); }
+
+.kf-source .kf-slash-rhythm,
+.kf-source .kf-duration,
+.kf-source .kf-dot,
+.kf-source .kf-triplet { color: var(--syn-rhythm); }
+
+.kf-source .kf-push,
+.kf-source .kf-pull { color: var(--syn-push); }
+
+.kf-source .kf-rest { color: var(--ink-soft); font-style: italic; }
+.kf-source .kf-measure-sep { color: var(--syn-sep); }
+.kf-source .kf-command { color: var(--syn-command); }
+
+/* The engraver's shadow under its sheet: here the window frames the page. */
+.kf-chart svg > rect[fill="#b4b4b4"] { display: none; }
