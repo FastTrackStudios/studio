@@ -9,6 +9,11 @@
 //! - items move whole, never cut: an item belongs to the section it
 //!   starts in, and everything starting at or after a changed point moves
 //!   by the time inserted there (or back by the time taken out);
+//! - what a comp plays of an item goes with the item, and so do the hits an
+//!   edit group (a drum kit) keeps, and its fills: with an item left where
+//!   it was, they stay there too. So a kit recorded in one take across the
+//!   change keeps its hits in it while its slices move: cut again, those no
+//!   hand has placed are back where they were;
 //! - automation points, markers, the other regions and the tempo map's
 //!   changes move the same way; an inserted section takes the tempo and
 //!   meter in force where it goes;
@@ -27,11 +32,14 @@
 mod layout;
 mod tempo;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use automation::{AutomationAction, Envelope, EnvelopeTime};
 use item::{Item, ItemAction, ItemId};
+use item_editing::{Landed, go_along, groups_as};
 use marker::{MarkId, MarkerAction, Region};
 use parameters::Holder;
-use project::{ProjectAction, ProjectState};
+use project::{ProjectAction, ProjectState, lanes::Owner};
 use tempo_map::{SAME_TIME, TempoAction, TempoMap};
 use time::{Beats, Seconds};
 use timebase::Timebase;
@@ -347,6 +355,7 @@ fn laid_out(project: &ProjectState, layout: &Layout, added: Option<Region>) -> P
     let tempo = tempo::rebuilt(&project.tempo, layout);
     let retimed = tempo != project.tempo;
     let items = Items::planned(project, layout, retimed);
+    let along = comps(project, &items.to).into_iter().chain(hits(project, &items.to));
     let mut actions = items.unpinned;
     if retimed {
         actions.push(ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
@@ -357,6 +366,8 @@ fn laid_out(project: &ProjectState, layout: &Layout, added: Option<Region>) -> P
     }
     actions.extend(items.moves);
     actions.extend(items.repinned);
+    // After the tempo map, which moves them with the items it moves.
+    actions.extend(along);
     actions.extend(markers(project, layout));
     actions.extend(regions(project, layout));
     let region = added.map(|region| {
@@ -379,6 +390,8 @@ struct Items {
     /// changes, so it stays where it is until it's moved.
     unpinned: Vec<ProjectAction>,
     moves: Vec<ProjectAction>,
+    /// Where each of those is then.
+    to: BTreeMap<ItemId, f64>,
     /// Their timebases back, their beats pinned again where they now are.
     repinned: Vec<ProjectAction>,
     needs_a_look: Vec<NeedsALook>,
@@ -398,6 +411,7 @@ impl Items {
                 Ok(None) => None,
                 Ok(Some(_)) if item.locked => Some("is locked, so it stays where it was".into()),
                 Ok(Some(position)) => {
+                    planned.to.insert(item.id, position);
                     planned.moves.push(ProjectAction::Item(ItemAction::MoveItem {
                         id: item.id,
                         track: item.track,
@@ -432,6 +446,41 @@ fn where_it_goes(item: &Item, layout: &Layout) -> Result<Option<f64>, String> {
     }
     let position = block.place(item.position);
     Ok(((position - item.position).abs() > SAME_TIME).then_some(position))
+}
+
+/// The areas of the tracks' comps gone along with the takes they play,
+/// which are at `to` now.
+fn comps(project: &ProjectState, to: &BTreeMap<ItemId, f64>) -> Vec<ProjectAction> {
+    let played = |item: &Item| {
+        let comping = project.compings.get(Owner::Track(item.track));
+        item.lane.is_some_and(|lane| comping.is_some_and(|comping| comping.uses(lane)))
+    };
+    let landed: Vec<Landed> = to
+        .iter()
+        .filter_map(|(id, position)| Some((project.items.get(*id)?, *position)))
+        .filter(|(item, _)| played(item))
+        .map(|(item, position)| Landed::moved(item, &Item { position, ..item.clone() }))
+        .collect();
+    go_along(project, &landed)
+}
+
+/// What the edit groups keep (the hits found, where a hand put them, the
+/// fills) gone along with the items it was found in, which are at `to` now.
+fn hits(project: &ProjectState, to: &BTreeMap<ItemId, f64>) -> Vec<ProjectAction> {
+    let tracks: BTreeSet<_> = to.keys().filter_map(|id| Some(project.items.get(*id)?.track)).collect();
+    let mut moved = project.clone();
+    moved.items.update(|item| {
+        let position = *to.get(&item.id)?;
+        Some(Item { position, ..item.clone() })
+    });
+    let editing = moved.edits_moved(&project.items);
+    let changed: Vec<_> = editing
+        .groups()
+        .iter()
+        .filter(|group| group.tracks.iter().any(|member| tracks.contains(&member.track)))
+        .map(|group| (group.id, group.clone()))
+        .collect();
+    groups_as(project, &changed)
 }
 
 /// Each marker moved, or removed with the span it was in.

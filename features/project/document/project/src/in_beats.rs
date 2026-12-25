@@ -79,6 +79,26 @@ impl InBeats<'_> {
         moved
     }
 
+    /// What a second of `item`'s content counts as once it is at `position`
+    /// ([`InBeats::moved`]).
+    pub(crate) fn scale(&self, item: &Item, position: f64) -> f64 {
+        if counts_beats(item) {
+            self.bpm_at(item.position) / self.bpm_at(position)
+        } else {
+            1.0
+        }
+    }
+
+    /// How much later in its content `part`, cut from `whole`, counts what it
+    /// plays ([`InBeats::part`]).
+    pub(crate) fn recounted_by(&self, whole: &Item, part: &Item) -> f64 {
+        if counts_beats(whole) {
+            part.offset - (whole.offset + (part.position - whole.position) * whole.rate)
+        } else {
+            0.0
+        }
+    }
+
     /// `action` on `items` by the item contract's rule, what is counted in
     /// beats still playing what it did.
     ///
@@ -149,8 +169,7 @@ impl InBeats<'_> {
         for id in [Some(id), second].into_iter().flatten() {
             let Some(item) = items.get(id) else { continue };
             let next = self.recut(whole, item).ok_or(ItemError::BeforeItsContent { id })?;
-            let seconds = whole.offset + (item.position - whole.position) * whole.rate;
-            let by = next.offset - seconds;
+            let by = self.recounted_by(whole, &next);
             recounted.push(Recounted { id, scale: 1.0, by });
             items.update_one(id, |_| Some(next));
         }

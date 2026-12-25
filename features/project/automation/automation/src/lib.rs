@@ -328,6 +328,26 @@ fn saved_target<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Add
     })
 }
 
+/// JSON's keys are text. Read into something first, as an envelope inside a
+/// flattened or tagged value is, a key is still text when it's a point's id.
+fn saved_authors<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<PointId, Author>, D::Error> {
+    #[derive(PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+    #[serde(untagged)]
+    enum Key {
+        Number(u64),
+        Text(String),
+    }
+    let saved = BTreeMap::<Key, Author>::deserialize(deserializer)?;
+    let numbered = saved.into_iter().map(|(key, author)| match key {
+        Key::Number(id) => Ok((PointId(id), author)),
+        Key::Text(id) => id
+            .parse()
+            .map(|id| (PointId(id), author))
+            .map_err(<D::Error as serde::de::Error>::custom),
+    });
+    numbered.collect()
+}
+
 /// A point's id within its envelope: stable through moves, so two people,
 /// an agent and a lane drag all name the same point. Made by the envelope
 /// (one more than the highest it has held), never reused while it lives.
@@ -407,7 +427,7 @@ pub struct Envelope {
     /// Who wrote each point that isn't the user's (a plug-in, a leveler,
     /// an agent, a by-section move): what a re-level or a plug-in's rewrite
     /// replaces, and what the user's own edits are kept from.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "saved_authors")]
     pub authors: BTreeMap<PointId, Author>,
     /// The mode an envelope was saved with before modes were the track's:
     /// read only, folded into its track's mode by

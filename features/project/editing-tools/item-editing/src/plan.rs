@@ -15,7 +15,7 @@ use project::{InBeats, ProjectState, lanes::Owner};
 use track::TrackId;
 
 use crate::edited::{SHORTEST, gain_of};
-use crate::{ArrangeError, ArrangeRequest, Edited, FOUND, FOUND_GAIN, On, Outcome, from_db, reached};
+use crate::{ArrangeError, ArrangeRequest, Edited, FOUND, FOUND_GAIN, On, Outcome, Piece, from_db, reached};
 use crate::{Landed, carried, comped, go_along, kits, rides::Rides};
 
 type Done = Result<(), ArrangeError>;
@@ -185,11 +185,12 @@ fn slip(project: &ProjectState, to: &mut Edited, on: &On, by: f64) -> Done {
     Ok(())
 }
 
-/// What `on` holds, as items of its own: cut to its stretch of time.
+/// What `on` holds, as items of its own: cut to its stretch of time, each
+/// with what it has outside itself there.
 ///
 /// # Errors
 /// As [`reached`].
-pub fn pieces(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeError> {
+pub fn pieces(project: &ProjectState, on: &On) -> Result<Vec<Piece>, ArrangeError> {
     let (from, to) = on.span();
     let mut cropped = Edited::new(project);
     let items = reached(project, on)?;
@@ -199,11 +200,16 @@ pub fn pieces(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeError
             cropped.trim(item.id, start, end)?;
         }
     }
-    Ok(items.iter().filter_map(|item| cropped.item(item.id)).collect())
+    let piece = |item: Item| Piece {
+        own: project.own_of(&item),
+        item,
+    };
+    Ok(items.iter().filter_map(|item| cropped.item(item.id)).map(piece).collect())
 }
 
-fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track: Option<TrackId>) -> Done {
-    let Some(first) = items.iter().map(|item| item.position).reduce(f64::min) else {
+fn paste(project: &ProjectState, to: &mut Edited, pieces: &[Piece], at: f64, track: Option<TrackId>) -> Done {
+    let items = || pieces.iter().map(|piece| &piece.item);
+    let Some(first) = items().map(|item| item.position).reduce(f64::min) else {
         return Err(ArrangeError::NothingThere);
     };
     let by = finite("a place", at)?.max(0.0) - first;
@@ -213,11 +219,11 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
         None => 0,
         Some(track) => {
             let onto = row(track).ok_or(ArrangeError::NoSuchTrack { id: track })? as i64;
-            onto - items.iter().filter_map(|item| row(item.track)).min().map_or(onto, |top| top as i64)
+            onto - items().filter_map(|item| row(item.track)).min().map_or(onto, |top| top as i64)
         }
     };
     let mut groups: BTreeMap<u32, u32> = BTreeMap::new();
-    for item in items {
+    for Piece { item, own } in pieces {
         let landed = row(item.track)
             .and_then(|row| usize::try_from(row as i64 + down).ok())
             .and_then(|row| order.get(row))
@@ -238,7 +244,7 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
             locked: false,
             ..project.in_beats().moved(item, item.position + by)
         };
-        to.landed.push(Landed::copied(item, &landed));
+        to.landed.push(Landed::copied(project, item, &landed, own.clone()));
         to.make(ItemAction::AddItem { item: landed })?;
         to.report.made.push(id);
     }
@@ -281,20 +287,20 @@ fn playing_lane(project: &ProjectState, track: TrackId, at: f64) -> Option<LaneI
 }
 
 fn duplicate(project: &ProjectState, to: &mut Edited, on: &On, times: u32) -> Done {
-    let items = pieces(project, on)?;
+    let pieces = pieces(project, on)?;
     if !(1..=1_000).contains(&times) {
         return Err(ArrangeError::OutOfRange {
             what: String::from("how many times"),
             value: f64::from(times),
         });
     }
-    let start = items.iter().map(|item| item.position).fold(f64::INFINITY, f64::min);
-    let end = items.iter().map(Item::end).fold(0.0, f64::max);
+    let earliest = pieces.iter().map(|piece| piece.item.position).fold(f64::INFINITY, f64::min);
+    let latest = pieces.iter().map(|piece| piece.item.end()).fold(0.0, f64::max);
     // A stretch of time copied is as long as the stretch, quiet ends and all.
-    let (start, end) = (on.from.unwrap_or(start), on.to.unwrap_or(end));
-    let first = items.iter().map(|item| item.position).fold(f64::INFINITY, f64::min) - start;
+    let (start, end) = (on.from.unwrap_or(earliest), on.to.unwrap_or(latest));
+    let first = earliest - start;
     for n in 1..=times {
-        paste(project, to, &items, start + first + (end - start) * f64::from(n), None)?;
+        paste(project, to, &pieces, start + first + (end - start) * f64::from(n), None)?;
     }
     Ok(())
 }

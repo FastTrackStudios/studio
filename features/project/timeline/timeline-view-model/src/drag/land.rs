@@ -312,8 +312,14 @@ pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, T
         })
         .collect();
     let faded = crossfades(project, &landed);
-    let went = if copy { Landed::copied } else { Landed::moved };
-    let landed: Vec<Landed> = items.iter().zip(&landed).map(|(was, now)| went(was, now)).collect();
+    let went = |(was, now): (&&Item, &Item)| {
+        if copy {
+            Landed::copied(project, was, now, project.own_of(was))
+        } else {
+            Landed::moved(was, now)
+        }
+    };
+    let landed: Vec<Landed> = items.iter().zip(&landed).map(went).collect();
     if let Some(last) = landings.last_mut() {
         last.actions.extend(faded.into_iter().map(ProjectAction::from));
         last.actions.extend(go_along(project, &landed));

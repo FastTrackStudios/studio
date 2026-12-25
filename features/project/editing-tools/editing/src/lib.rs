@@ -422,6 +422,20 @@ impl EditGroup {
     /// event, what was accepted). What was in a stretch that went goes.
     #[must_use]
     pub fn retimed(&self, recorded: impl Fn(f64) -> Moment, played: impl Fn(f64) -> Moment) -> EditGroup {
+        // A stretch lasts from where its start is now to where its end is.
+        self.rearranged(&recorded, played, |from, to| alloc::vec![(recorded(from).at(), recorded(to).at())])
+    }
+
+    /// [`EditGroup::retimed`], the song perhaps in another order: `stretch`
+    /// is where the parts of a recorded stretch are now, by time. Each part
+    /// of a zone after the first is a zone of its own.
+    #[must_use]
+    pub fn rearranged(
+        &self,
+        recorded: impl Fn(f64) -> Moment,
+        played: impl Fn(f64) -> Moment,
+        stretch: impl Fn(f64, f64) -> Vec<(f64, f64)>,
+    ) -> EditGroup {
         let events: Vec<Event> = self
             .events
             .iter()
@@ -437,25 +451,31 @@ impl EditGroup {
         let left: BTreeSet<&EventId> = events.iter().map(|event| &event.id).collect();
         let stays = |ride: &Ride| left.contains(&ride.leader);
         let rides: Vec<Option<Ride>> = events.iter().map(|event| event.ride.clone().filter(stays)).collect();
-        // A stretch lasts from where its start is now to where its end is.
-        let span = |from: f64, to: f64| {
-            let (from, to) = (recorded(from).at(), recorded(to).at());
-            (to - from >= events::SAME_STROKE).then_some((from, to))
+        let parts = |from: f64, to: f64| {
+            let parts = stretch(from, to).into_iter();
+            parts.filter(|(from, to)| to - from >= events::SAME_STROKE)
         };
+        let mut zones: Vec<Zone> = Vec::new();
+        let mut last = self.zones.iter().map(|zone| zone.id.0).max().unwrap_or(0);
+        for zone in &self.zones {
+            for (n, (start, end)) in parts(zone.start, zone.end).enumerate() {
+                let id = if n == 0 {
+                    zone.id
+                } else {
+                    last += 1;
+                    ZoneId(last)
+                };
+                zones.push(Zone {
+                    id,
+                    start,
+                    end,
+                    ..zone.clone()
+                });
+            }
+        }
         let mut next = EditGroup {
             events: events.into_iter().zip(rides).map(|(event, ride)| Event { ride, ..event }).collect(),
-            zones: self
-                .zones
-                .iter()
-                .filter_map(|zone| {
-                    let (start, end) = span(zone.start, zone.end)?;
-                    Some(Zone {
-                        start,
-                        end,
-                        ..zone.clone()
-                    })
-                })
-                .collect(),
+            zones,
             refused: self
                 .refused
                 .iter()
@@ -486,7 +506,7 @@ impl EditGroup {
                         .place
                         .spans
                         .iter()
-                        .filter_map(|was| span(was.from, was.to).map(|(from, to)| Span { from, to }))
+                        .flat_map(|was| parts(was.from, was.to).map(|(from, to)| Span { from, to }))
                         .collect();
                     // With no stretch left it would mean the whole song.
                     (!had || !step.place.is_everywhere()).then_some(step)

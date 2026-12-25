@@ -1039,8 +1039,8 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
             let position = (from + by).max(0.0);
             let now = project.in_beats().moved(&was, position);
             if copy {
-                landed.push(Landed::copied(&was, &now));
                 let piece = Item { id: fresh(), ..now };
+                landed.push(Landed::copied(project, &was, &piece, project.own_of(&was)));
                 actions.push(ItemAction::AddItem { item: piece }.into());
                 continue;
             }

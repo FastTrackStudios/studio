@@ -561,6 +561,106 @@ fn what_ends_where_a_stretch_starts_stays() {
 
 // ── a track with a comp ─────────────────────────────────────────────────
 
+/// What an item has outside itself: its rides, and the comp of its takes.
+mod own {
+    use alloc::collections::BTreeMap;
+
+    use automation::{Author, Envelope, EnvelopeId, PointId, Target};
+    use comping::{Area, Choice, Comp, CompId, Comping};
+    use curve::Point;
+    use project::ItemsOwn;
+
+    use super::*;
+    use crate::Piece;
+
+    /// Two takes of its own, a stretch of each.
+    fn takes() -> Comping {
+        let comp = Comp {
+            areas: vec![Area::new(0.0, 3.0, LaneId(5)), Area::new(3.0, 8.0, LaneId(6))],
+            ..Comp::new(CompId(1), "Comp")
+        };
+        let lanes = [Lane::new(LaneId(5), "1"), Lane::new(LaneId(6), "2")];
+        Comping::from_parts(lanes, None, [comp], Some(Choice::Comp(CompId(1))))
+    }
+
+    /// Item 1, from 2 to 10 s, its volume ridden from nothing to full by a
+    /// leveler.
+    fn ridden() -> ProjectState {
+        let ride = Envelope {
+            points: vec![Point::new(0.0, 0.0), Point::new(8.0, 1.0)],
+            point_ids: vec![PointId(1), PointId(2)],
+            authors: BTreeMap::from([(PointId(2), Author::Leveler)]),
+            ..Envelope::new(EnvelopeId(1), Target::ItemVolume(ItemId(1)))
+        };
+        let own = ItemsOwn {
+            comping: takes(),
+            rides: vec![ride],
+        };
+        let project = with([piece(1, AMP, 2.0, 8.0, 0.0)]);
+        project.apply_all(&project.giving(&[(ItemId(1), &own)])).unwrap()
+    }
+
+    /// The item that starts at `at`, how loud it is `into` it, and its takes.
+    fn heard(project: &ProjectState, at: f64, into: f64) -> (f64, Comping) {
+        let item = project.items.all().iter().find(|item| item.position == at).expect("an item there");
+        let ride = project.automation.on(&Target::ItemVolume(item.id).address()).expect("its ride");
+        (curve::value_at(&ride.points, into).unwrap(), project.comping(Owner::Item(item.id)))
+    }
+
+    #[test]
+    fn copies_keep_the_rides_and_the_comp_of_their_takes() {
+        let (twice, _) = after(&ridden(), &R::DuplicateItems { on: on(&[1]), times: 2 });
+        for at in [2.0, 10.0, 18.0] {
+            assert_eq!(heard(&twice, at, 2.0), (0.25, takes()), "the one at {at}");
+        }
+    }
+
+    #[test]
+    fn a_copied_stretch_of_an_item_keeps_the_part_of_the_ride_over_it() {
+        let stretch = On {
+            from: Some(4.0),
+            to: Some(6.0),
+            ..on(&[1])
+        };
+        let copy = R::CopyItems {
+            on: stretch,
+            to: 20.0,
+            track: None,
+        };
+        let (copied, _) = after(&ridden(), &copy);
+        assert_eq!(heard(&copied, 20.0, 0.0), (0.25, takes()));
+        assert_eq!(heard(&copied, 20.0, 2.0), (0.5, takes()));
+    }
+
+    #[test]
+    fn what_was_cut_keeps_its_rides_and_its_comp_pasted_here_or_in_another_song() {
+        let held = pieces(&ridden(), &on(&[1])).unwrap();
+        let cut = R::RemoveItems {
+            on: on(&[1]),
+            close: false,
+        };
+        let (without, _) = after(&ridden(), &cut);
+        let paste = R::PasteItems {
+            items: held,
+            to: 5.0,
+            track: None,
+        };
+        for project in [without, song()] {
+            assert_eq!(heard(&after(&project, &paste).0, 5.0, 4.0), (0.5, takes()));
+        }
+    }
+
+    #[test]
+    fn a_piece_is_written_as_the_item_it_is_and_read_with_or_without_its_own() {
+        let whole = pieces(&ridden(), &on(&[1])).unwrap().remove(0);
+        assert_eq!(whole.own.rides[0].author_of(PointId(2)), Author::Leveler);
+        let written = serde_json::to_string(&whole).unwrap();
+        assert_eq!(serde_json::from_str::<Piece>(&written).unwrap(), whole);
+        let plain = serde_json::to_string(&whole.item).unwrap();
+        assert_eq!(serde_json::from_str::<Piece>(&plain).unwrap(), Piece::from(whole.item));
+    }
+}
+
 mod comps {
     use comping::{Area, Choice, Comp, CompId, Comping};
 
@@ -639,7 +739,7 @@ mod comps {
             to: 2.0,
             track: Some(AMP),
         };
-        let (pasted, _) = after(&punched(), &paste(vec![piece(90, DI, 0.0, 1.0, 0.0)]));
+        let (pasted, _) = after(&punched(), &paste(vec![piece(90, DI, 0.0, 1.0, 0.0).into()]));
         assert_eq!(
             areas(&pasted),
             [(-1.0, 2.0, 1), (2.0, 3.0, 1), (3.0, 4.0, 1), (4.0, 6.0, 2), (6.0, 11.0, 1)]
@@ -652,7 +752,7 @@ mod comps {
                 close: false,
             },
         );
-        let (back, _) = after(&without, &paste(vec![cut]));
+        let (back, _) = after(&without, &paste(vec![cut.into()]));
         assert_eq!(areas(&back), [(-1.0, 2.0, 1), (2.0, 4.0, 2), (4.0, 11.0, 1)]);
     }
 

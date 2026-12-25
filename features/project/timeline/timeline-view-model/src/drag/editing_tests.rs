@@ -721,3 +721,46 @@ fn a_razored_piece_of_a_punch_is_heard_where_it_is_put() {
     let after = song.apply_all(actions).unwrap();
     assert!(heard_areas(&after).contains(&(14.5, 15.5, 2)), "{:?}", heard_areas(&after));
 }
+
+/// `song` with item A's volume ridden from nothing to full over its second.
+fn ridden(song: &ProjectState) -> ProjectState {
+    let ride = automation::Envelope {
+        points: vec![curve::Point::new(0.0, 0.0), curve::Point::new(1.0, 1.0)],
+        ..automation::Envelope::new(automation::EnvelopeId(1), automation::Target::ItemVolume(A))
+    };
+    song.apply(&automation::AutomationAction::AddEnvelope { envelope: ride }.into())
+        .expect("A is there")
+}
+
+/// How loud the item that starts at `at` on the first track is `into` it.
+fn loud(song: &ProjectState, at: f64, into: f64) -> f64 {
+    let there = |item: &&Item| item.track == VOX && (item.position - at).abs() < 1e-9;
+    let item = song.items.all().iter().find(there).expect("an item there");
+    let target = automation::Target::ItemVolume(item.id).address();
+    let ride = song.automation.on(&target).expect("its ride");
+    curve::value_at(&ride.points, into).expect("points")
+}
+
+#[test]
+fn items_alt_dragged_and_razored_pieces_copied_keep_their_rides() {
+    let song = ridden(&song([audio(A, VOX, 2.0, 1.0), audio(C, GTR, 2.0, 1.0)]));
+    for selected in [&[A][..], &[A, C]] {
+        let copied = after(&song, &selecting(selected), (at(2.5, VOX), at(6.5, VOX)), Held::ALT);
+        assert_eq!([loud(&copied, 2.0, 0.5), loud(&copied, 6.0, 0.5)], [0.5, 0.5]);
+    }
+    let mut razored = Timeline::default();
+    razored.presence.razor = vec![RazorArea {
+        track: VOX,
+        range: Range { start: 2.25, end: 2.75 },
+    }];
+    let edits = move_razor(&song, &razored, 10.0, true);
+    let Some(Edit::Together(actions)) = edits.first() else {
+        panic!("one step: {edits:?}")
+    };
+    let copied = song.apply_all(actions).unwrap();
+    let levels = [loud(&copied, 12.25, 0.0), loud(&copied, 12.25, 0.5)];
+    assert!(
+        levels.iter().zip([0.25, 0.75]).all(|(is, was)| (is - was).abs() < 1e-9),
+        "{levels:?}"
+    );
+}

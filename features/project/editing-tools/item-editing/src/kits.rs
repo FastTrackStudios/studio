@@ -278,7 +278,8 @@ pub fn earlier(group: &EditGroup, gone: &[Gone], item: &Item) -> f64 {
 
 /// Every group of `changed` in place of the one it was. All are taken out
 /// and put back, so they stay in their order.
-fn put(project: &ProjectState, changed: &[(EditGroupId, EditGroup)]) -> Vec<ProjectAction> {
+#[must_use]
+pub fn groups_as(project: &ProjectState, changed: &[(EditGroupId, EditGroup)]) -> Vec<ProjectAction> {
     let groups = project.editing.groups();
     let now = |was: &EditGroup| {
         changed
@@ -315,7 +316,7 @@ pub fn closed(project: &ProjectState, gone: &[(&EditGroup, Vec<Gone>)]) -> Vec<P
             (group.id, group.retimed(|at| to(at, false), |at| to(at, true)))
         })
         .collect();
-    put(project, &changed)
+    groups_as(project, &changed)
 }
 
 /// What the groups keep, `seconds` put in at each one's seam.
@@ -327,5 +328,5 @@ pub fn opened(project: &ProjectState, seams: &[(&EditGroup, Seam)], seconds: f64
             (group.id, group.retimed(|at| to(at, seam.recorded), |at| to(at, seam.played)))
         })
         .collect();
-    put(project, &changed)
+    groups_as(project, &changed)
 }
