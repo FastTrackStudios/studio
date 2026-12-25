@@ -34,6 +34,7 @@ pub mod length_pad;
 pub mod link;
 pub mod live;
 pub mod look;
+pub mod made_here;
 mod mark_pad;
 pub mod menu;
 pub mod naming;

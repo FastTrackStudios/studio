@@ -2071,7 +2071,7 @@ async function typedOver(origin) {
 // The account's song shared by a link: made in Info, opened by somebody with no
 // account in a browser of their own, edited on both sides, and taken back. The
 // node has to know links' guests (its /orgs says `meets`); one that doesn't
-// makes the page say so, which is checked instead.
+// has none offered, which is checked instead.
 async function sharing(root, node) {
   const site = await accountSite(root, node);
   const at = (what) => `sharing: ${what}`;
@@ -2096,7 +2096,7 @@ async function sharing(root, node) {
     await ann.click('[data-library-chart="Harbor Lights"]');
     check(at("the song opens engraved"), await ann.until(ann.engraved));
     if (!knows) {
-      check(at("a Drive that can't yet says so"), await ann.until(`document.querySelector("[data-share-cannot]")?.textContent.includes("can't share")`));
+      check(at("a Drive that can't yet has no links offered"), !(await showsInfo(ann)));
       await ann.shot("not-yet");
       return;
     }

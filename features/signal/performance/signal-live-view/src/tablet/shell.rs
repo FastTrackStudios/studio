@@ -475,16 +475,6 @@ fn foot_title(label: &str) -> String {
     super::with_keys(label, command)
 }
 
-/// Setup's foot button, at the right edge.
-#[component]
-pub fn SetupButton(on: bool, onclick: EventHandler<MouseEvent>) -> Element {
-    rsx! {
-        FootButton { label: "Setup", on, pin: false, onclick: move |e| onclick.call(e),
-            Gear { colour: ink(on) }
-        }
-    }
-}
-
 /// Toggles that share one place, side by side in a well: one of them on
 /// at a time.
 #[component]
@@ -492,52 +482,6 @@ pub fn Group(children: Element) -> Element {
     rsx! {
         div { style: "display: flex; align-items: stretch; gap: 2px; margin: 3px 4px; padding: 2px; border-radius: 10px; background: rgba(255,255,255,0.04);", {children} }
     }
-}
-
-/// A gear: teeth around a hub.
-#[component]
-pub fn Gear(colour: &'static str) -> Element {
-    let teeth = 8;
-    let points: String = (0..teeth * 4)
-        .map(|i| {
-            let a = (f64::from(i) / f64::from(teeth * 4)) * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
-            let r = if i % 4 == 1 || i % 4 == 2 { 7.6 } else { 5.9 };
-            format!("{:.2},{:.2}", 9.0 + r * a.cos(), 9.0 + r * a.sin())
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    rsx! {
-        polygon { points: "{points}", fill: "none", stroke: colour, stroke_width: "1.4", stroke_linejoin: "round" }
-        circle { cx: "9", cy: "9", r: "2.4", fill: "none", stroke: colour, stroke_width: "1.4" }
-    }
-}
-
-// ── Setup ──────────────────────────────────────────────────────────────────
-
-/// Setup's first cell: back to the app's instruments, when the app has a
-/// menu to go back to.
-#[component]
-pub fn InstrumentsBack() -> Element {
-    let Some(host) = try_use_context::<PhoneHost>() else {
-        return rsx! {};
-    };
-    rsx! {
-        button {
-            "aria-label": "Back to the instruments",
-            style: "height: 100%; min-width: {HIT}px; display: flex; align-items: center; gap: 8px; padding: 0 18px; border: none; border-right: 1px solid {RULE}; background: transparent; color: {INK_2}; font-size: 15px; font-weight: 650; font-family: {FONT}; cursor: pointer;",
-            onclick: move |_| host.on_home.call(()),
-            svg { width: "9", height: "15", view_box: "0 0 9 15",
-                path { d: "M7.5 1.5 1.5 7.5l6 6", fill: "none", stroke: INK_2, stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round" }
-            }
-            "Instruments"
-        }
-    }
-}
-
-/// Whether the app provides the way back (Setup's header makes room).
-#[must_use]
-pub fn has_host() -> bool {
-    try_use_context::<PhoneHost>().is_some()
 }
 
 /// A pressed button sinks a little and lightens — over its own background,

@@ -498,8 +498,8 @@ link allows, and each of the chart's own devices holds them to it.
   people has it open; a view link never does (`Live::barred`).
 - Removed in Info, a link's guests are put out within seconds and it opens nothing.
 - It needs a Drive that says `"meets": true` (in `/orgs`, and in a link's
-  `/grant`). On an older one Info says it can't be done yet, and a link shows the
-  chart as last saved.
+  `/grant`). On an older one Info has no Share, and a link shows the
+  chart as last saved and says so.
 - A chart moved or renamed on Drive is another file: its links open nothing.
 - **Check:** `PARTS=sharing tests/web/keyflow-drive.sh <public dir>`, and
   `cargo test -p keyflow-web-assembly guests_by_link -- --ignored` with

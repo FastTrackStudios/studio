@@ -37,6 +37,10 @@ struct State {
     links: BTreeMap<ShareLink, ShareInfo>,
     /// Ids, tokens and creation times, in order (no clock, no randomness).
     minted: i64,
+    /// Who is signed in; none: `someone`.
+    who: Option<String>,
+    /// Files nobody here may write.
+    read_only: BTreeSet<DocPath>,
 }
 
 impl State {
@@ -146,6 +150,20 @@ impl FakeDrive {
         FakeDrive::default()
     }
 
+    /// `who` is signed in from now on.
+    pub fn sign_in_as(&self, who: &str) {
+        self.state.borrow_mut().who = Some(who.to_owned());
+    }
+
+    /// Whether `path` may only be read here.
+    pub fn read_only(&self, path: &DocPath, is_read_only: bool) {
+        let mut state = self.state.borrow_mut();
+        match is_read_only {
+            true => state.read_only.insert(path.clone()),
+            false => state.read_only.remove(path),
+        };
+    }
+
     /// `org`, signed in to.
     pub fn add_org(&self, org: OrgId) {
         let mut state = self.state.borrow_mut();
@@ -239,7 +257,7 @@ impl DriveAccess for FakeDrive {
         let orgs = self.state.borrow().orgs.clone();
         Ok(Session {
             signed_in: true,
-            who: Some("someone".into()),
+            who: Some(self.state.borrow().who.clone().unwrap_or_else(|| "someone".into())),
             default: orgs.first().cloned(),
             orgs,
             sign_in: None,
@@ -362,7 +380,7 @@ impl DriveAccess for FakeDrive {
         self.reached().await?;
         let now = {
             let state = self.state.borrow();
-            if !state.orgs.contains(org) {
+            if !state.orgs.contains(org) || state.read_only.contains(path) {
                 return Err(DriveError::Denied);
             }
             state.files.get(&(org.clone(), path.clone())).map(|bytes| hash_of(bytes))

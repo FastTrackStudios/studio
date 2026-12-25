@@ -11,9 +11,6 @@ use keyflow_pages::sharing::{Answer, Link, Links};
 
 use crate::place;
 
-/// What's said where Drive doesn't let a link's holder work on a chart yet.
-pub const NOT_YET: &str = "Your Drive can't share a chart by link yet. It will be here once Drive is updated.";
-
 /// `org`'s charts on `drive`, shared by links to the app at `home`, made as `who`.
 pub struct ByLink<D> {
     pub drive: D,
@@ -59,15 +56,15 @@ impl<D: DriveAccess + Clone> ByLink<D> {
 }
 
 impl<D: DriveAccess + Clone + 'static> Links for ByLink<D> {
+    fn are_offered(&self) -> Pin<Box<dyn Future<Output = bool>>> {
+        let asked = (self.meets)();
+        Box::pin(async move { asked.await == Some(true) })
+    }
+
     fn made(&self, from: &str) -> Answer<Vec<Link>> {
         let (this, path) = (self.again(), path_of(from));
         Box::pin(async move {
             let path = path?;
-            match (this.meets)().await {
-                Some(true) => {}
-                Some(false) => return Err(NOT_YET.to_owned()),
-                None => return Err(said(DriveError::Unreachable { why: String::new() })),
-            }
             let projects = this.drive.projects(&this.org).await.map_err(said)?;
             let mut shares = Vec::new();
             for project in projects.iter().filter(|project| has(project, &path)) {
@@ -236,16 +233,13 @@ mod tests {
     }
 
     #[test]
-    fn a_drive_that_knows_no_guests_says_so_and_one_not_asked_isnt_blamed() {
-        for (meets, why) in [
-            (Some(false), NOT_YET),
-            (None, "No connection: a link can be made once there is one"),
-        ] {
+    fn links_are_offered_only_where_drive_lets_a_guest_in() {
+        for (meets, offered) in [(Some(true), true), (Some(false), false), (None, false)] {
             let links = ByLink {
                 meets: Rc::new(move || Box::pin(async move { meets })),
                 ..by_link(&drive())
             };
-            assert_eq!(pollster::block_on(links.made(AT)), Err(why.to_owned()));
+            assert_eq!(pollster::block_on(links.are_offered()), offered);
         }
     }
 

@@ -709,3 +709,13 @@ fn a_chord_struck_alone_has_its_own_bass() {
         assert_eq!(piano::chord_at(&midi, 0).first().map(|pitch| pitch % 12), Some(4), "{body}");
     }
 }
+
+#[test]
+fn a_melody_that_comes_back_after_a_gap_waits_for_it() {
+    let (_, back, text) = round_trip("Song - Band\n#C 90bpm 4/4\n\nVS 1\nC_1 m{ C:44 } m{ cue G:44 } m{ E:42 }\n");
+    let midi = write(&back, &written_bars(&back));
+    let tune = midi.notes.values().filter(|note| note.channel >= MELODY_CHANNEL);
+    let mut notes: Vec<_> = tune.map(|note| (note.start, note.pitch)).collect();
+    notes.sort_unstable();
+    assert_eq!(notes, [(0, 60), (960, 67), (1920, 64)], "{text}");
+}

@@ -345,6 +345,18 @@ pub trait DriveAccess {
     /// A file, whole.
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError>;
 
+    /// A file, whole and Drive's own, however long it takes: never a copy the
+    /// device had kept in its place.
+    async fn read_through(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
+        self.read(org, path).await
+    }
+
+    /// How many answers so far were what the device had kept, given in place
+    /// of Drive's: the same before and after some calls, they are all Drive's own.
+    fn stood_in(&self) -> usize {
+        0
+    }
+
     /// The hash a file that is `bytes` is listed with: what was read is of
     /// that version, whatever a listing asked for earlier or later says.
     fn hash_of(&self, bytes: &[u8]) -> String;

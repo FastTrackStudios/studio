@@ -51,6 +51,16 @@ impl Unread {
 }
 
 impl Keyflow {
+    /// What the chart kept at `from` is remembered as: a song of an account
+    /// with whose it is, a file of this device by its path alone.
+    fn remembered_as(self, from: &str) -> String {
+        let supply = self.supply.peek();
+        match supply.as_ref().and_then(|supply| supply.whose.as_ref()) {
+            Some(whose) if !std::path::Path::new(from).is_absolute() => format!("{whose} {from}"),
+            _ => from.to_owned(),
+        }
+    }
+
     /// `chart`'s typed text remembered while the song hasn't taken it, and
     /// forgotten once it has (`was`: it hadn't, a moment ago).
     pub(crate) fn remember_unread(self, chart: &OpenChart, was: bool) {
@@ -60,15 +70,16 @@ impl Keyflow {
         if chart.from.is_empty() {
             return;
         }
+        let whose = self.remembered_as(&chart.from);
         match &chart.untaken {
             Some(had) => {
                 let unread = Unread {
                     had: had.clone(),
                     typed: chart.text.clone(),
                 };
-                memory.0.set(&place(&chart.from), &unread.written(&chart.from));
+                memory.0.set(&place(&whose), &unread.written(&whose));
             }
-            None if was => memory.0.set(&place(&chart.from), ""),
+            None if was => memory.0.set(&place(&whose), ""),
             None => {}
         }
     }
@@ -84,10 +95,16 @@ impl Keyflow {
             (chart.from.clone(), chart.text.clone())
         };
         let memory = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone());
-        let kept = memory.and_then(|memory| memory.0.get(&place(&from)));
-        let Some(Unread { had, typed }) = kept.and_then(|kept| Unread::read(&from, &kept)) else {
+        let whose = self.remembered_as(&from);
+        let kept_as = |whose: &str| Unread::read(whose, &memory.as_ref()?.0.get(&place(whose))?);
+        // Kept before it was with whose it is: theirs when the song is the one it was typed over.
+        let unnamed = || kept_as(&from).filter(|unread| unread.had == text);
+        let Some(Unread { had, typed }) = kept_as(&whose).or_else(unnamed) else {
             return;
         };
+        if let Some(memory) = memory.as_ref().filter(|_| whose != from) {
+            memory.0.set(&place(&from), "");
+        }
         self.change_as(true, |chart| chart.type_text(crate::live::rebase(&had, &typed, &text)));
         self.text_follows();
         self.remember_unread(&self.chart.peek().clone(), true);
@@ -98,14 +115,16 @@ impl Keyflow {
     #[must_use]
     pub fn typed_unread(self, from: &str) -> Option<String> {
         let memory = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone())?;
-        Some(Unread::read(from, &memory.0.get(&place(from))?)?.typed)
+        let whose = self.remembered_as(from);
+        Some(Unread::read(&whose, &memory.0.get(&place(&whose))?)?.typed)
     }
 
     /// Nothing is remembered of the chart kept at `from` any more.
     pub fn forget_typed(self, from: &str) {
         let memory = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone());
-        if let Some(memory) = memory.filter(|memory| memory.0.get(&place(from)).is_some_and(|kept| !kept.is_empty())) {
-            memory.0.set(&place(from), "");
+        let at = place(&self.remembered_as(from));
+        if let Some(memory) = memory.filter(|memory| memory.0.get(&at).is_some_and(|kept| !kept.is_empty())) {
+            memory.0.set(&at, "");
         }
     }
 
@@ -114,6 +133,7 @@ impl Keyflow {
         let Some(memory) = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone()) else {
             return;
         };
+        let (from, to) = (&self.remembered_as(from), &self.remembered_as(to));
         if let Some(unread) = memory.0.get(&place(from)).and_then(|kept| Unread::read(from, &kept)) {
             memory.0.set(&place(to), &unread.written(to));
             memory.0.set(&place(from), "");
@@ -202,6 +222,23 @@ mod tests {
             assert!(keyflow.chart.peek().untaken.is_none());
         });
         assert_eq!(DEVICE.with(|device| device.get(&place(FROM))).as_deref(), Some(""));
+    }
+
+    /// Two people's songs of one name are at one place: what one typed isn't
+    /// the other's to see. A chart of the device is whose device it is.
+    #[test]
+    fn a_song_of_an_account_is_remembered_with_whose_it_is() {
+        let (mut window, keyflow) = window();
+        window.in_runtime(|| {
+            let song = "Studio/Songs/Steady/Steady.session";
+            let as_whom = |whose: Option<&str>, from: &str| {
+                let mut supply = keyflow.supply;
+                supply.write().as_mut().expect("supplied").whose = whose.map(str::to_owned);
+                keyflow.remembered_as(from)
+            };
+            assert_ne!(as_whom(Some("band/ann"), song), as_whom(Some("band/bob"), song));
+            assert_eq!(as_whom(Some("band/ann"), FROM), as_whom(None, FROM));
+        });
     }
 
     #[test]

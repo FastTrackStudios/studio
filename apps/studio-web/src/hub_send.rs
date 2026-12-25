@@ -1,7 +1,7 @@
 //! Send: a set sent to its musicians as Drive share links (docs/web.md,
 //! "Drive"). The set's project is the Drive project naming its document
 //! (`studio:setlist:<id>`), made the first time; its parts are the set's
-//! file, its songs' folders and its people's files, set again before each
+//! file and its songs' folders, set again before each
 //! link so a song added since is in it. Each link is for one person (their
 //! part) or the whole band, view only, downloads on.
 
@@ -24,15 +24,8 @@ fn parts(library: &Library, setlist: &Setlist) -> Vec<DocPath> {
     let songs = model_songs(setlist)
         .filter_map(|song| loaded.song_files.get(&song)?.parent().and_then(library::doc_path))
         .map(|path| path.as_str().to_owned());
-    let people = setlist
-        .details
-        .lineup
-        .people()
-        .into_iter()
-        .filter_map(|person| loaded.person_files.get(person).and_then(|path| library::doc_path(path)))
-        .map(|path| path.as_str().to_owned());
     let Some(file) = file else { return Vec::new() };
-    model::share_parts(file.as_str(), songs, people)
+    model::share_parts(file.as_str(), songs)
         .iter()
         .filter_map(|path| DocPath::new(path))
         .collect()
@@ -154,7 +147,17 @@ pub fn Send(
                     return;
                 }
                 let listed = match project_of(&library, &setlist).await {
-                    Ok(Some(project)) => sent_of(&library, &project, &origin()).await,
+                    Ok(Some(project)) => {
+                        // What the links open, as it is now: those made before the
+                        // set's people were taken out of it open them no more.
+                        let parts = parts(&library, &setlist);
+                        if !parts.is_empty()
+                            && let Err(why) = library.drive.set_parts(&library.org, &project, &parts).await
+                        {
+                            said.set(Some(format!("What the links open couldn't be brought up to date: {why}")));
+                        }
+                        sent_of(&library, &project, &origin()).await
+                    }
                     Ok(None) => Ok(Vec::new()),
                     Err(why) => Err(why),
                 };

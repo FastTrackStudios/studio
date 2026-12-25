@@ -96,6 +96,7 @@ impl Before {
         let now = key(text);
         text.clone_into(&mut self.text);
         let was = std::mem::replace(&mut self.key, now);
+        context.follow(text);
         match self.from.take() {
             Some(from) => self.remember((was, from), (now, Place::of(context)), true),
             None => match self.back_to(now) {
@@ -242,6 +243,29 @@ impl Context {
         }
         self.said = None;
         self.settle(text);
+    }
+
+    /// `text` is the chart now, whoever wrote it: what's selected is what it
+    /// has there. A bar selected (the one that moved up where one was taken
+    /// out, the empty one put in) has its own notes picked, not those of the
+    /// bar that had its number.
+    fn follow(&mut self, text: &str) {
+        if self.input.mode().is_input() || self.model.as_ref().is_none_or(|model| model.text != text) {
+            return;
+        }
+        // The last bar taken out: the last there is now.
+        let last = crate::gesture::numbers(&self.page).last().copied().unwrap_or(u32::MAX);
+        match &mut self.editing.selected {
+            Selected::Bar(bar) => *bar = last.min(*bar),
+            Selected::Bars { from, to } => (*from, *to) = (last.min(*from), last.min(*to)),
+            Selected::Beat { bar, .. } if *bar > last => self.editing.selected = Selected::Bar(last),
+            _ => {}
+        }
+        match self.editing.selected {
+            // With a mark selected, no notes are.
+            Selected::Bar(_) | Selected::Bars { .. } if self.marked().is_none() => self.pick_bars(),
+            _ => self.settle(text),
+        }
     }
 
     /// The notes selected held to those `text` has.
@@ -465,5 +489,28 @@ mod tests {
         assert_eq!((before.changes.len(), before.done), (MOST, MOST));
         before.shown(&mut context, "Another", "0", 0);
         assert!(before.changes.is_empty());
+    }
+
+    #[test]
+    fn a_bar_selected_has_its_own_notes_picked_once_the_one_before_it_is_gone() {
+        let shown = |context: &mut Context, before: &mut Before, text: &str, edits: u64| {
+            context.page = chart_editing::page_of(text, &tempo_map::TempoMap::default(), "").expect("a page");
+            context.model = Some(Rc::new(Model::read(text).expect("the chart reads")));
+            before.shown(context, "song", text, edits);
+        };
+        let text = |bars: &str| format!("T\n#C 100bpm 4/4\n\nVS {}\n{bars}\n", bars.split(" | ").count());
+        let (mut context, mut before) = (Context::default(), Before::default());
+        shown(&mut context, &mut before, &text("m{ C:42 D:42 } | m{ C:44 D:44 E:42 }"), 0);
+        context.editing.selected = Selected::Bar(1);
+        context.pick_bars();
+        shown(&mut context, &mut before, &text("m{ C:44 D:44 E:42 }"), 1);
+        assert_eq!(context.input.state.picks.len(), 3, "every note of the bar now there");
+        // And the last bar taken out: the last there is.
+        shown(&mut context, &mut before, &text("m{ C:44 D:44 E:42 } | m{ F:41 }"), 2);
+        context.editing.selected = Selected::Bar(2);
+        context.pick_bars();
+        shown(&mut context, &mut before, &text("m{ C:44 D:44 E:42 }"), 3);
+        assert_eq!(context.editing.selected, Selected::Bar(1));
+        assert_eq!(context.input.state.picks.len(), 3);
     }
 }

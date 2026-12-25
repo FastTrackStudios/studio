@@ -29,8 +29,10 @@ pub type Answer<T> = Pin<Box<dyn Future<Output = Result<T, String>>>>;
 
 /// Makes and keeps the links to charts (the app's). `from`: where the chart is kept.
 pub trait Links {
-    /// The links there are to the chart, the newest first; refused, and why,
-    /// where it can't be shared.
+    /// Whether links can be made here: until it's known that they can,
+    /// nothing is said of them.
+    fn are_offered(&self) -> Pin<Box<dyn Future<Output = bool>>>;
+    /// The links there are to the chart, the newest first.
     fn made(&self, from: &str) -> Answer<Vec<Link>>;
     /// A new one.
     fn make(&self, from: &str, title: &str, edits: bool) -> Answer<Link>;
@@ -63,26 +65,31 @@ pub fn ShareChoice() -> Element {
     let mut links = use_signal(Vec::<Link>::new);
     let mut asking = use_signal(|| false);
     let mut copied = use_signal(|| None::<String>);
-    let mut cannot = use_signal(|| None::<String>);
+    let mut offered = use_signal(|| false);
     let mut said = keyflow.said;
     // Asked again for each chart: an answer that comes for the last one is passed over.
     use_effect(move || {
         let from = from();
         links.set(Vec::new());
         copied.set(None);
-        cannot.set(None);
         let Some(Sharing(by)) = sharing() else { return };
         if from.is_empty() {
             return;
         }
         spawn(async move {
+            let can = by.are_offered().await;
+            if *offered.peek() != can {
+                offered.set(can);
+            }
+            if !can {
+                return;
+            }
             let made = by.made(&from).await;
             if from != *keyflow.chart.peek().from {
                 return;
             }
-            match made {
-                Ok(made) => links.set(made),
-                Err(why) => cannot.set(Some(why)),
+            if let Ok(made) = made {
+                links.set(made);
             }
         });
     });
@@ -96,11 +103,8 @@ pub fn ShareChoice() -> Element {
         div { style: "font-size:{size}px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Share" }
     };
     let Some(Sharing(by)) = sharing() else { return rsx! {} };
-    if let Some(why) = cannot() {
-        return rsx! {
-            {heading}
-            div { "data-share-cannot": "", style: "font-size:12px; color:{DIM};", "{why}" }
-        };
+    if !offered() {
+        return rsx! {};
     }
     let copy = move |link: &Link| {
         let id = link.id.clone();
