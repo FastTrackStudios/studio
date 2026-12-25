@@ -689,7 +689,7 @@ fn a_piece_has_the_items_effects_and_a_copy_its_chosen_take() {
 }
 
 #[test]
-fn closing_gaps_keeps_a_crossfade_and_leaves_a_comp_alone() {
+fn closing_gaps_keeps_a_crossfade_and_takes_the_comp_along() {
     let project = with([
         piece(1, AMP, 0.0, 1.0, 0.0),
         piece(2, AMP, 3.0, 2.5, 0.0),
@@ -731,7 +731,11 @@ fn closing_gaps_keeps_a_crossfade_and_leaves_a_comp_alone() {
             }),
         ])
         .unwrap();
-    assert!(matches!(plan(&comped, &close), Err(ArrangeError::NothingToDo { .. })));
+    let (closed, _) = after(&comped, &close);
+    assert_eq!(places(&closed), [(1, 0.0, 1.0, 0.0), (1, 1.0, 1.0, 0.0)]);
+    let comping = closed.comping(Owner::Track(AMP));
+    let heard = |at: f64| comping.comps()[0].areas.iter().any(|area| area.start <= at && area.end > at);
+    assert!(heard(0.5) && heard(1.5), "both still play: {:?}", comping.comps()[0].areas);
 }
 
 #[test]
@@ -1008,6 +1012,25 @@ mod comps {
             "the take under it is whole: {outcome:?}"
         );
         assert_eq!(places(&quiet), [(1, 0.0, 10.0, 0.0), (1, 4.0, 0.5, 100.0), (1, 5.5, 0.5, 101.5)]);
+    }
+
+    #[test]
+    fn a_hidden_take_closed_up_is_two_groups_either_side_of_the_cut() {
+        let group = ItemAction::SetItemGroup {
+            id: ItemId(1),
+            group: Some(3),
+        };
+        let grouped = punched().apply(&group.into()).unwrap();
+        let bar = On {
+            from: Some(4.5),
+            to: Some(5.5),
+            ..all()
+        };
+        let (closed, _) = after(&grouped, &R::RemoveItems { on: bar, close: true });
+        let on_take = |item: &&Item| item.lane == Some(TAKE);
+        let groups: Vec<_> = closed.items.all().iter().filter(on_take).map(|item| item.group).collect();
+        assert_eq!(groups.len(), 2);
+        assert!(groups[0] != groups[1] && groups.iter().all(Option::is_some), "{groups:?}");
     }
 
     #[test]

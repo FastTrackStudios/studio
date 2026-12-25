@@ -274,6 +274,10 @@ fn starts_in(project: &ProjectState, held: &Item) -> Option<f64> {
     if whole.kind != held.kind || whole.data.get("source") != held.data.get("source") {
         return None;
     }
+    let there = || project.in_beats().part(whole, held.position, held.end());
+    if held.position >= whole.position && held.end() <= whole.end() && there().is_some_and(|there| there.offset == held.offset) {
+        return Some(held.position - whole.position);
+    }
     let cut = (held.offset - whole.offset) / whole.rate;
     // Backwards, what an item starts into its content is cut off its end.
     Some(if whole.reversed { whole.length - held.length - cut } else { cut })
@@ -340,7 +344,7 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
         return Err(nothing("that's no stretch of time to take out"));
     }
     if !close {
-        let gone = take_out(to, &items, span)?;
+        let gone = take_out(to, &items, span, &mut Groups::new())?;
         if gone.is_empty() {
             return Err(nothing("none of these is in that stretch"));
         }
@@ -396,14 +400,16 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     let kit_of = |item: &Item| kits.iter().find(|(group, _)| kits::is_on(group, item));
     let on_apart = |item: &Item| apart.iter().any(|group| kits::is_on(group, item));
     let rows: BTreeSet<Row> = items.iter().map(|item| (item.track, item.lane)).collect();
+    let on_comped = |item: &Item| item.lane.is_some() && comped.contains(&item.track);
     // Time goes from every lane, or a take that doesn't play would be late.
     let closes = |item: &Item| {
         rows.contains(&(item.track, item.lane))
-            || (item.lane.is_some() && comped.contains(&item.track))
+            || (on_comped(item) && !on_apart(item))
             || (asked && tracks.contains(&item.track) && !on_apart(item))
     };
     let loose: Vec<Item> = items.iter().filter(|item| kit_of(item).is_none()).cloned().collect();
-    let out = take_out(to, &loose, span)?;
+    let mut groups = Groups::new();
+    let out = take_out(to, &loose, span, &mut groups)?;
     if asked {
         taken = tracks.iter().map(|track| (*track, vec![span])).collect();
     } else {
@@ -419,12 +425,15 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
         }
     }
     let reached: BTreeSet<ItemId> = items.iter().map(|item| item.id).collect();
-    let hidden = |item: &Item| closes(item) && !rows.contains(&(item.track, item.lane)) && !reached.contains(&item.id);
+    let unreached = |item: &Item| {
+        let cut = asked || on_comped(item) || !rows.contains(&(item.track, item.lane));
+        cut && closes(item) && !reached.contains(&item.id)
+    };
     for item in project.items.all().iter().filter(|item| !item.locked) {
         let gone = if let Some((group, stretches)) = kit_of(item) {
-            kits::cut_out(to, &project.items, group, item, stretches)?
-        } else if hidden(item) {
-            cut_out(to, item, of(item.track))?
+            kits::cut_out(to, &project.items, group, item, stretches, &mut groups)?
+        } else if unreached(item) {
+            cut_out(to, item, of(item.track), &mut groups)?
         } else {
             continue;
         };
@@ -438,6 +447,10 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     to.carried.extend(kits::closed(project, &kits));
     to.carried.extend(comped::retimed(project, &comped, &let_go, |track, lane, at| {
         let of_track = || of(track).iter().map(|(start, end)| (*start, *end, end - start)).collect();
+        let stays = apart.iter().any(|group| kits::has_lane(group, track, lane)) && !rows.contains(&(track, Some(lane)));
+        if stays {
+            return at;
+        }
         closed_up(&kits::gone_on(&kits, (track, lane)).unwrap_or_else(of_track), at)
     }));
     let later: Vec<Item> = to.items.all().iter().filter(|item| !item.locked).cloned().collect();
@@ -471,9 +484,8 @@ type Taken = BTreeMap<TrackId, Vec<(f64, f64)>>;
 /// Take what's between `from` and `until` out of `items`, those across an
 /// end cut there: what went. An item that only reaches in by a rounding is
 /// beside the stretch, not in it, and stays.
-fn take_out(to: &mut Edited, items: &[Item], (from, until): (f64, f64)) -> Result<Vec<Item>, ArrangeError> {
+fn take_out(to: &mut Edited, items: &[Item], (from, until): (f64, f64), groups: &mut Groups) -> Result<Vec<Item>, ArrangeError> {
     let mut gone: Vec<Item> = Vec::new();
-    let mut groups = Groups::new();
     for item in items {
         let mut inside = item.id;
         if from > item.position + SHORTEST {
@@ -483,7 +495,7 @@ fn take_out(to: &mut Edited, items: &[Item], (from, until): (f64, f64)) -> Resul
             continue;
         }
         if let Some(later) = to.split(inside, until)? {
-            to.regroup(later, item.group, 0, &mut groups)?;
+            to.regroup(later, item.group, 0, groups)?;
         }
         gone.extend(to.item(inside));
     }
@@ -525,17 +537,20 @@ fn moves_up(item: &Item, (start, end): (f64, f64)) -> f64 {
 /// `item` cut at the ends of every stretch of `taken` (in order) in it: the
 /// pieces inside them, to be removed. Where it only fades in or out over an
 /// end it is left whole.
-fn cut_out(to: &mut Edited, item: &Item, taken: &[(f64, f64)]) -> Result<Vec<ItemId>, ArrangeError> {
+fn cut_out(to: &mut Edited, item: &Item, taken: &[(f64, f64)], groups: &mut Groups) -> Result<Vec<ItemId>, ArrangeError> {
     let mut out = Vec::new();
     let mut piece = item.id;
-    let over = |(from, until): &&(f64, f64)| {
+    let over = |(_, (from, until)): &(usize, &(f64, f64))| {
         item.end() > from + item.fade_out.seconds + SHORTEST && item.position < until - item.fade_in.seconds - SHORTEST
     };
-    for (from, until) in taken.iter().filter(over) {
+    for (n, (from, until)) in taken.iter().enumerate().filter(over) {
         let inside = to.split(piece, *from)?.unwrap_or(piece);
         out.push(inside);
         match to.split(inside, *until)? {
-            Some(later) => piece = later,
+            Some(later) => {
+                to.regroup(later, item.group, n, groups)?;
+                piece = later;
+            }
             None => break,
         }
     }

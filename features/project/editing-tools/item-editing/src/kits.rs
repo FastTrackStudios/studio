@@ -13,7 +13,7 @@ use item::{Item, ItemError, ItemId, Items};
 use project::{ProjectAction, ProjectState};
 use track::TrackId;
 
-use crate::{Edited, edited::SHORTEST};
+use crate::{Edited, Groups, edited::SHORTEST};
 
 /// How long before its hit a slice may start and still be the one that is
 /// meant by the hit's place (a bar line it was moved to), seconds.
@@ -85,6 +85,11 @@ fn is_edit(group: &EditGroup, track: TrackId, lane: LaneId) -> Option<bool> {
 /// Whether `item` is on either lane of `group`.
 pub fn is_on(group: &EditGroup, item: &Item) -> bool {
     on_edit(group, item).is_some()
+}
+
+/// Whether `lane` of `track` is either lane of `group`.
+pub fn has_lane(group: &EditGroup, track: TrackId, lane: LaneId) -> bool {
+    is_edit(group, track, lane).is_some()
 }
 
 /// Whether `item` is on the edit lane of `group`.
@@ -233,19 +238,27 @@ impl Gone {
 
 /// `item`, on a lane of `group`, cut at the ends of every stretch of `gone`
 /// (in order) in it: the pieces inside them, to be removed. `before` is
-/// what was there before any cut.
+/// what was there before any cut; `groups`, those the later pieces go in.
 ///
 /// # Errors
 /// What the item contract refuses.
-pub fn cut_out(to: &mut Edited, before: &Items, group: &EditGroup, item: &Item, gone: &[Gone]) -> Result<Vec<ItemId>, ItemError> {
+pub fn cut_out(
+    to: &mut Edited,
+    before: &Items,
+    group: &EditGroup,
+    item: &Item,
+    gone: &[Gone],
+    groups: &mut Groups,
+) -> Result<Vec<ItemId>, ItemError> {
     let edited = is_edited(group, item);
     let mut out = Vec::new();
     let mut piece = item.id;
     let over = |from: f64, until: f64| item.end() > from + SHORTEST && item.position < until - SHORTEST;
-    for (from, until, _) in gone
+    for (n, (from, until, _)) in gone
         .iter()
         .map(|stretch| stretch.on(edited))
-        .filter(|(from, until, _)| over(*from, *until))
+        .enumerate()
+        .filter(|(_, (from, until, _))| over(*from, *until))
     {
         if edited && only_fades(before, item, from) {
             continue;
@@ -256,7 +269,10 @@ pub fn cut_out(to: &mut Edited, before: &Items, group: &EditGroup, item: &Item, 
             break;
         }
         match to.split(inside, until)? {
-            Some(later) => piece = later,
+            Some(later) => {
+                to.regroup(later, item.group, n, groups)?;
+                piece = later;
+            }
             None => break,
         }
     }
