@@ -2768,6 +2768,78 @@ mod import {
         );
     }
 
+    /// Letters typed slower than the chart reads them stand together, also
+    /// after a press on the chart: the caret doesn't go to what it selects.
+    #[test]
+    fn a_phone_s_text_is_typed_where_its_caret_is() {
+        let (mut window, keyflow, mut at) = a_new_chart((402, 874));
+        let mut settle = |window: &mut Headless| {
+            at += 1_000.0;
+            window.in_runtime(|| keyflow.flush_typed());
+            window.settle_until_quiet(at, std::time::Duration::from_millis(60), std::time::Duration::from_secs(10));
+            at
+        };
+        window.in_runtime(|| keyflow.write_in(crate::turning::Way::Text));
+        settle(&mut window);
+        let text = "Song - Test\n#C 120bpm 4/4\n\nVS 4\nC F G C\n\nCH 4\nF G C F\n";
+        window.in_runtime(|| write_text(keyflow, text, 0));
+        settle(&mut window);
+        window.in_runtime(|| write_text(keyflow, text, text.find("\n#").expect("the title's end")));
+        for letter in ["a", "b"] {
+            let at = settle(&mut window);
+            window.key(letter, at);
+        }
+        settle(&mut window);
+        let typed = window.in_runtime(|| keyflow.editor.peek().doc.to_string());
+        assert_eq!(typed, text.replace("Test", "Testab"));
+        let bar = window.middle("[data-kind=beat][data-bar=6]").expect("on the page");
+        let at = settle(&mut window);
+        window.down(bar, at + 10.0);
+        window.up(bar, at + 40.0);
+        settle(&mut window);
+        let at = settle(&mut window);
+        assert!(
+            window.in_runtime(|| *keyflow.text_focused.peek()),
+            "the text has the keyboard again"
+        );
+        window.key("ArrowRight", at);
+        for letter in ["m", "7"] {
+            let at = settle(&mut window);
+            window.key(letter, at);
+        }
+        settle(&mut window);
+        let typed = window.in_runtime(|| keyflow.editor.peek().doc.to_string());
+        assert!(typed.contains("CH 4\nF G m7C F"), "after the bar pressed: {typed}");
+        // Its line is one of the four in view.
+        let caret = window.in_runtime(|| {
+            let buffer = keyflow.editor.peek();
+            buffer.doc.to_string()[..buffer.selection.primary().head].matches('\n').count()
+        });
+        let doc = window.document();
+        let scrolled = {
+            let doc = doc.borrow();
+            let root = doc
+                .query_selector("[data-text-lines] .editor-root")
+                .ok()
+                .flatten()
+                .expect("the editor");
+            doc.get_node(root).expect("drawn").scroll_offset().y
+        };
+        let line = caret as f64 * 24.0 - scrolled;
+        assert!((0.0..=72.5).contains(&line), "line {caret} is at {line} of 96, {scrolled} scrolled");
+        // Undo pressed by a finger: the text keeps the keyboard.
+        window.by_finger(true);
+        let undo = window.middle("[data-phone=undo]").expect("over the chart");
+        let at = settle(&mut window);
+        window.down(undo, at + 10.0);
+        window.up(undo, at + 40.0);
+        settle(&mut window);
+        assert!(window.in_runtime(|| *keyflow.text_focused.peek()), "and still typed in");
+        window.in_runtime(|| keyflow.touch_done());
+        settle(&mut window);
+        assert!(!window.in_runtime(|| *keyflow.text_focused.peek()), "the chart's again");
+    }
+
     /// The keys drawn, each with its place: left, top, width, height.
     fn keys_drawn(window: &mut Headless, size: (u32, u32)) -> Vec<(String, (f32, f32, f32, f32))> {
         ["Notes", "Chords", "Rhythms"]
