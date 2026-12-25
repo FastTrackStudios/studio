@@ -71,6 +71,10 @@ impl Adsr {
     /// current stage and level survive (a held note keeps sounding and
     /// takes the new times from here on).
     pub fn set_params(&mut self, sample_rate: f32, params: AdsrParams) {
+        if self.stage == Stage::Sustain && self.level != params.sustain {
+            // On to the new sustain at the decay's pace, up or down.
+            self.stage = Stage::Decay;
+        }
         self.params = params;
         self.set_sample_rate(sample_rate);
     }
@@ -150,6 +154,28 @@ impl Adsr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sustain turned under a held note is heard on it.
+    #[test]
+    fn a_held_note_goes_to_the_new_sustain() {
+        let sr = 48_000.0;
+        let mut params = AdsrParams {
+            sustain: 0.8,
+            decay_s: 0.05,
+            ..AdsrParams::default()
+        };
+        let mut env = Adsr::new(sr, params);
+        env.note_on();
+        (0..96_000).for_each(|_| _ = env.tick());
+        for sustain in [0.2, 0.6] {
+            let from = env.level;
+            params.sustain = sustain;
+            env.set_params(sr, params);
+            assert!((env.tick() - from).abs() < 0.001, "no step");
+            (0..96_000).for_each(|_| _ = env.tick());
+            assert!((env.tick() - sustain).abs() < 0.001);
+        }
+    }
 
     #[test]
     fn full_cycle_reaches_peak_sustain_and_silence() {
