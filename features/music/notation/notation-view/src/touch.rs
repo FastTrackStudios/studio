@@ -362,6 +362,20 @@ fn eased(dy: f64, space: f64, zoom: f64) -> f64 {
     dy * half / (half * zoom).max(STEP)
 }
 
+/// The chord symbol at `at` taken hold of, selected.
+fn chord_under(context: &mut Context, geometry: &Geometry, at: Point) -> Option<Held> {
+    let chord = geometry
+        .of_kind("chord")
+        .find(|chord| chord.num("bar") > 0.0 && away(&chord.rect, at) <= 0.0)?;
+    let from = (chord.num("bar") as u32, (chord.num("beat").floor() as u32).max(1));
+    context.editing = Editing {
+        selected: Selected::Beat { bar: from.0, beat: from.1 },
+        typing: None,
+    };
+    context.input.state.picks.clear();
+    Some(Held::Chord { from, to: from })
+}
+
 impl Held {
     /// What a finger resting at `at` begins (`reach`: how near it takes
     /// something, on the page).
@@ -370,6 +384,10 @@ impl Held {
         let model = context.model.clone()?;
         if context.input.mode() == Mode::Syntax || context.editing.typing.is_some() {
             return None;
+        }
+        // Chords entered: one held is taken elsewhere, as when none are.
+        if context.input.state.by_degree == Some(keyflow_lang::edit::Kind::Chords) {
+            return chord_under(context, geometry, aimed(geometry, at, reach));
         }
         if context.input.mode().is_input() {
             // The note entered last: held, it is moved, not joined.
@@ -388,7 +406,7 @@ impl Held {
                     carried: None,
                 });
             }
-            return context.shadow(geometry, at).map(|_| Held::Placing { from: at });
+            return context.rested(geometry, at).map(|_| Held::Placing { from: at });
         }
         let at = aimed(geometry, at, reach);
         if let Some((pick, _)) = picks::at(geometry, &model.score, at)
@@ -406,17 +424,8 @@ impl Held {
                 });
             }
         }
-        if let Some(chord) = geometry
-            .of_kind("chord")
-            .find(|chord| chord.num("bar") > 0.0 && away(&chord.rect, at) <= 0.0)
-        {
-            let from = (chord.num("bar") as u32, (chord.num("beat").floor() as u32).max(1));
-            context.editing = Editing {
-                selected: Selected::Beat { bar: from.0, beat: from.1 },
-                typing: None,
-            };
-            context.input.state.picks.clear();
-            return Some(Held::Chord { from, to: from });
+        if let Some(chord) = chord_under(context, geometry, at) {
+            return Some(chord);
         }
         // Something selected: to here from it. Nothing: from here.
         let pivot = pivot_of(context, End::First).or_else(|| {
@@ -519,8 +528,8 @@ impl Held {
     pub fn shadow(&self, context: &Context, geometry: &Geometry, by: Point, zoom: f64) -> Option<Shadow> {
         match self {
             Held::Placing { from } => {
-                let space = context.shadow(geometry, *from)?.space;
-                context.shadow(
+                let space = context.rested(geometry, *from)?.space;
+                context.rested(
                     geometry,
                     Point {
                         x: from.x + by.x / zoom,

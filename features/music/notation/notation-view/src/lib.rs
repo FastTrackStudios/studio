@@ -941,6 +941,7 @@ pub fn EngravedPage(
     let marked_up = ink::placed(&annotations, &page, &geometry);
     let marking = (page.clone(), geometry.clone());
     // What the chart opens with, pressed; not while notes are entered or the pen is out.
+    let chords = tools.context.borrow().input.state.by_degree == Some(keyflow_lang::edit::Kind::Chords);
     let openings = shown.as_ref().map(|shown| shown.engraved.openings.clone()).unwrap_or_default();
     let title_at = openings
         .iter()
@@ -948,7 +949,7 @@ pub fn EngravedPage(
         .map(|(_, rect)| *rect);
     let untitled = untitled.zip(title_at);
     let openings = onopening
-        .filter(|_| !input.is_input() && pen.is_none())
+        .filter(|_| (!input.is_input() || chords) && pen.is_none())
         .map(|told| (told, openings));
     // The bar playing and the beat sounding in it, lit in the playback
     // blue, and where the page scrolls to keep them in view.
