@@ -120,3 +120,178 @@ fn two_studios_share_one_project_over_loopback() {
     }
     assert_eq!(first.person.borrow().others().len(), 1, "each sees the other person");
 }
+
+// ── the songs change ────────────────────────────────────────────────────
+
+/// A studio as it runs: its engine shares its session or joined another's,
+/// and its window follows the engine from song to song.
+struct Running {
+    engine: Arc<Engine>,
+    hub: Hub,
+    person: Rc<RefCell<Studio>>,
+}
+
+impl Running {
+    /// `connect`s, sharing or joining, on `network`.
+    fn start(network: &carrier_fake::FakeNetwork, person: u64, connect: carrier::ConnectionAction) -> Running {
+        let engine = common::engine();
+        engine.set_session_network(Arc::new(network.clone()));
+        run_on(&engine, connect);
+        let invite = carrier::Invite::loopback(4100);
+        let author = common::author(person);
+        let join = {
+            let network = network.clone();
+            move |peer: u64| -> carrier::CarrierRef { Arc::new(network.join(carrier::PeerId(peer))) }
+        };
+        let copy = studio_assembly::copy(author.peer());
+        let parts = Parts {
+            project: copy.project,
+            shared: copy.shared,
+            carrier: join(author.peer()),
+            invite: invite.clone(),
+            transport: engine.transport.clone(),
+        };
+        let who = Who {
+            author,
+            name: format!("Person {person}"),
+            role: Role::Member,
+            device: DeviceKind::Desktop,
+        };
+        let person = Rc::new(RefCell::new(Studio::new(who, parts, 0.0)));
+        let mut hub = Hub::alone(engine.clone());
+        hub.add_window(person.clone(), studio_assembly::copy);
+        hub.rejoin_with(Box::new(move |peer| Ok((join(peer), invite.clone()))));
+        Running { engine, hub, person }
+    }
+
+    /// One frame, as the window's: the engine followed, then what arrived.
+    fn frame(&mut self) -> usize {
+        self.hub.follow(0.0);
+        let hub = self.hub.receive(0.0);
+        let person = self.person.borrow_mut().receive(0.0);
+        hub.frames + hub.joined.len() + person.frames + person.joined.len()
+    }
+
+    fn heartbeat(&mut self) {
+        self.hub.heartbeat(0.0);
+        self.person.borrow_mut().heartbeat(0.0);
+    }
+
+    /// The person adds a track in their window.
+    fn add(&self, id: u64, name: &str) {
+        common::run(
+            &self.person,
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(id), name),
+            },
+        )
+        .expect("a track");
+    }
+
+    fn tracks(&self) -> [Vec<String>; 2] {
+        [self.person.borrow().project(), self.engine.project.state()]
+            .map(|project| project.tracks.all().iter().map(|track| track.name.clone()).collect())
+    }
+}
+
+fn run_on(engine: &Engine, action: impl Into<actions::Action>) {
+    engine
+        .run(actions::Request {
+            by: Author::LOCAL,
+            action: action.into(),
+        })
+        .expect("the engine does it");
+}
+
+/// Frames for everyone until nothing arrives, then two heartbeats' worth.
+fn settle(studios: &mut [&mut Running]) {
+    for _ in 0..3 {
+        for round in 0.. {
+            assert!(round < 64, "frames still arriving after 64 rounds");
+            if studios.iter_mut().map(|studio| studio.frame()).sum::<usize>() == 0 {
+                break;
+            }
+        }
+        for studio in studios.iter_mut() {
+            studio.heartbeat();
+        }
+    }
+}
+
+/// Saving a song for the first time gives it a folder, not another
+/// document: the window keeps its copy and its undo. The same folder read
+/// again is another document: the window follows, and an edit it had just
+/// made is in the song.
+#[test]
+fn a_window_stays_through_a_first_save_and_follows_a_song_read_again() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let song = folder.path().join("Song");
+    let network = carrier_fake::FakeNetwork::new();
+    let mut studio = Running::start(&network, 1, carrier::ConnectionAction::Share);
+    settle(&mut [&mut studio]);
+    studio.add(1, "Drums");
+    settle(&mut [&mut studio]);
+    run_on(
+        &studio.engine,
+        project_file::ProjectFileAction::SaveSession {
+            to: Some(song.display().to_string()),
+        },
+    );
+    settle(&mut [&mut studio]);
+    assert!(!studio.hub.rejoined(), "the same song, saved");
+    studio.add(2, "Bass");
+    settle(&mut [&mut studio]);
+    assert_eq!(studio.tracks()[1], ["Drums", "Bass"], "the window is still heard");
+
+    studio.engine.open(&song).expect("opens again");
+    studio.add(3, "Keys");
+    settle(&mut [&mut studio]);
+    assert!(studio.hub.rejoined(), "another document: followed");
+    for tracks in studio.tracks() {
+        assert_eq!(tracks, ["Drums", "Bass", "Keys"]);
+    }
+}
+
+/// The host opens another song: the studio joined to it follows, window and
+/// engine, and the edit its person made just before is in the song it was
+/// made in, there when the host goes back.
+#[test]
+fn a_joined_studio_follows_the_host_to_another_song_and_loses_no_edit() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let (a, b) = (folder.path().join("A"), folder.path().join("B"));
+    let network = carrier_fake::FakeNetwork::new();
+    let mut host = Running::start(&network, 1, carrier::ConnectionAction::Share);
+    host.engine.new_session(&a).expect("a song");
+    settle(&mut [&mut host]);
+    host.add(1, "A1");
+    settle(&mut [&mut host]);
+    let mut guest = Running::start(
+        &network,
+        2,
+        carrier::ConnectionAction::Connect {
+            invite: carrier::Invite::loopback(4100),
+        },
+    );
+    settle(&mut [&mut host, &mut guest]);
+    for tracks in guest.tracks() {
+        assert_eq!(tracks, ["A1"], "joined");
+    }
+
+    host.engine.new_session(&b).expect("another song");
+    guest.add(2, "late");
+    settle(&mut [&mut host, &mut guest]);
+    host.add(1, "B1");
+    settle(&mut [&mut host, &mut guest]);
+    for tracks in host.tracks().into_iter().chain(guest.tracks()) {
+        assert_eq!(tracks, ["B1"], "everyone is on the next song, alone in it");
+    }
+    guest.add(2, "B2");
+    settle(&mut [&mut host, &mut guest]);
+    assert_eq!(host.tracks()[1], ["B1", "B2"], "and the guest's edits reach it");
+
+    host.engine.open(&a).expect("back");
+    settle(&mut [&mut host, &mut guest]);
+    for tracks in host.tracks().into_iter().chain(guest.tracks()) {
+        assert_eq!(tracks, ["A1", "late"]);
+    }
+}

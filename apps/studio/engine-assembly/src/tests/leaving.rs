@@ -354,6 +354,62 @@ fn a_session_joined_is_never_kept_as_ones_own() {
     assert_eq!(engine.untitled_home(), None);
 }
 
+/// Frames both ways until none is left, and the engines' own upkeep.
+fn meet(engines: &[&Engine]) {
+    for _ in 0..64 {
+        let mut frames = 0;
+        for engine in engines {
+            let host = engine.session_host();
+            host.heartbeat(0.0);
+            host.announce();
+            frames += host.receive(0.0).frames;
+            engine.link_tick(engine.midi_now_us());
+        }
+        if frames == 0 {
+            return;
+        }
+    }
+}
+
+/// Who shared the session is gone: what's done from then on is only here,
+/// so it's kept; what was done with them there is theirs.
+#[test]
+fn what_is_done_once_the_others_are_gone_is_kept() {
+    use carrier::ConnectionAction;
+    let root = tempfile::tempdir().unwrap();
+    let songs = root.path().join("Songs");
+    let (host, _) = keeping(&root.path().join("Theirs"));
+    let (guest, _) = keeping(&songs);
+    let network = Arc::new(carrier_fake::FakeNetwork::new());
+    for engine in [&host, &guest] {
+        engine.set_session_network(network.clone());
+    }
+    host.open(&project_file(root.path(), "First")).unwrap();
+    // Only looked at: theirs takes its place, and nothing is kept.
+    guest.open(&project_file(root.path(), "Looked at")).unwrap();
+    host.connect(&ConnectionAction::Share).unwrap();
+    guest
+        .connect(&ConnectionAction::Connect {
+            invite: carrier::Invite::loopback(4100),
+        })
+        .unwrap();
+    meet(&[&host, &guest]);
+    assert_eq!(names(&guest), ["First"]);
+    add(&guest, 2, "With them");
+    meet(&[&host, &guest]);
+    assert_eq!(names(&host), ["First", "With them"]);
+    assert!(!guest.is_unkept());
+
+    host.connect(&ConnectionAction::Disconnect).unwrap();
+    meet(&[&guest]);
+    assert!(!guest.is_unkept(), "a copy of theirs, and nothing of ours in it");
+    add(&guest, 3, "Alone");
+    assert!(guest.is_unkept());
+    guest.open(&project_file(root.path(), "Second")).unwrap();
+    assert_eq!(read(&songs.join("Untitled")), ["First", "With them", "Alone"]);
+    assert_eq!(std::fs::read_dir(&songs).unwrap().count(), 1);
+}
+
 /// Recorded into with no folder yet: it's given one first, so the takes and
 /// their log are in it from the start; and it's never moved meanwhile.
 #[test]
