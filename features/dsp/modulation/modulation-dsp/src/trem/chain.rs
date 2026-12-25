@@ -57,6 +57,9 @@ fn groove_warp(phase: f64, groove: f64) -> f64 {
 // Accent helpers
 // ---------------------------------------------------------------------------
 
+/// How long the accent takes from nothing to full.
+const ACCENT_SECONDS: f64 = 0.01;
+
 /// Compute the accent scaling factor for the current beat position.
 ///
 /// `accent` in -1..1:
@@ -110,6 +113,9 @@ pub struct TremChain {
     /// Accent. -1..1.
     /// Positive = emphasize downbeat, negative = de-emphasize downbeat.
     pub accent: f64,
+    /// The accent's scale as it plays: the next beat's comes over
+    /// [`ACCENT_SECONDS`], not in one sample. `None`: nothing played yet.
+    accent_now: Option<f64>,
     /// Dynamics envelope follower.
     pub dynamics: TremDynamics,
     /// Analog-style saturation (left channel).
@@ -167,6 +173,7 @@ impl TremChain {
             groove: 0.0,
             feel: 0.0,
             accent: 0.0,
+            accent_now: None,
             dynamics: TremDynamics::new(),
             analog_l: AnalogProcessor::new(),
             analog_r: AnalogProcessor::new(),
@@ -222,6 +229,7 @@ impl Processor for TremChain {
     fn reset(&mut self) {
         self.tremolo_l.reset();
         self.tremolo_r.reset();
+        self.accent_now = None;
         self.modulator.reset();
         self.dynamics.reset();
         self.analog_l.reset();
@@ -319,7 +327,10 @@ impl Processor for TremChain {
 
             // 4. Apply accent scaling based on beat position in bar
             let beat_in_bar = pos.rem_euclid(4.0); // Assume 4/4 time
-            let accent_l = accent_scale(beat_in_bar, self.accent);
+            let to = accent_scale(beat_in_bar, self.accent);
+            let step = 1.0 / (ACCENT_SECONDS * self.sample_rate);
+            let accent_l = self.accent_now.map_or(to, |now| to.clamp(now - step, now + step));
+            self.accent_now = Some(accent_l);
             let accent_r = accent_l; // Same accent on both channels
 
             // Scale the modulation depth by accent (push mod toward or away from center)
@@ -367,6 +378,25 @@ mod tests {
             tempo_bpm: 120.0,
             playing: true,
         }
+    }
+
+    #[test]
+    fn an_accented_beat_doesnt_click() {
+        let mut c = TremChain::new();
+        c.update(config());
+        c.accent = -1.0;
+        c.tremolo_l.depth = 1.0;
+        c.tremolo_r.depth = 1.0;
+        c.modulator.min = 1.0;
+        c.modulator.max = 1.0;
+        c.set_transport(playing_transport());
+        // Two beats and a bit at 120: the accent changes at the second.
+        let (mut l, mut r) = (vec![0.5; 60_000], vec![0.5; 60_000]);
+        c.process(&mut l, &mut r);
+        let (low, high) = l.iter().fold((f64::MAX, f64::MIN), |(low, high), s| (low.min(*s), high.max(*s)));
+        assert!(high - low > 0.1, "the accent is heard");
+        let step = l.windows(2).map(|two| (two[1] - two[0]).abs()).fold(0.0, f64::max);
+        assert!(step < 0.01, "{step} in one sample");
     }
 
     // --- Original tests (preserved) ---

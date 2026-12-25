@@ -62,12 +62,23 @@ pub fn detect_pitch(samples: &[f32], rate: f32, floor_hz: f32) -> Option<f32> {
     }
     let min_lag = (rate / 500.0).floor().max(2.0) as usize;
     let max_lag = ((rate / floor_hz).ceil() as usize).min(n / 2);
+    // The energy of the first `k` samples: what each lag's two stretches hold.
+    // Against the whole window's, longer lags would score less for being
+    // shorter, and a low string's peak lean sharp.
+    let mut energy = vec![0.0f64; n + 1];
+    for (i, s) in buf.iter().enumerate() {
+        energy[i + 1] = energy[i] + f64::from(s * s);
+    }
     let acf = |lag: usize| -> f32 {
+        let both = (energy[n - lag] * (energy[n] - energy[lag])).sqrt() as f32;
+        if both <= f32::EPSILON {
+            return 0.0;
+        }
         let mut ac = 0.0f32;
         for i in 0..(n - lag) {
             ac += buf[i] * buf[i + lag];
         }
-        ac / e0
+        ac / both
     };
     let mut best_lag = 0usize;
     let mut best = 0.0f32;
@@ -141,6 +152,20 @@ mod tests {
             assert!(reading.active, "{note}: no lock");
             assert_eq!(reading.note, note, "{hz} Hz read as {}", reading.note);
             assert!(reading.cents.abs() < 3.0, "{note}: {} cents", reading.cents);
+        }
+    }
+
+    /// A string rung down to little but its fundamental, at either rate.
+    #[test]
+    fn a_pure_low_string_reads_in_tune() {
+        for rate in [44_100.0f32, 48_000.0, 96_000.0] {
+            for hz in [41.203f32, 82.407, 110.0] {
+                let tone: Vec<f32> = (0..8_192)
+                    .map(|n| 0.3 * (std::f64::consts::TAU * f64::from(hz) * f64::from(n) / f64::from(rate)).sin() as f32)
+                    .collect();
+                let reading = read(&tone, rate, BASS_FLOOR_HZ);
+                assert!(reading.cents.abs() < 1.5, "{hz} Hz at {rate}: {} {}", reading.note, reading.cents);
+            }
         }
     }
 

@@ -54,8 +54,9 @@ impl Tremolo {
 
     pub fn update(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
-        self.lp.set(FilterType::Lowpass, self.crossover_freq, 0.707, sample_rate);
-        self.hp.set(FilterType::Highpass, self.crossover_freq, 0.707, sample_rate);
+        // Bands whose difference is flat: both at rest, the tremolo is through.
+        self.lp.set(FilterType::Lowpass, self.crossover_freq, 0.5, sample_rate);
+        self.hp.set(FilterType::Highpass, self.crossover_freq, 0.5, sample_rate);
     }
 
     /// Apply tremolo to a sample given the modulation value (0..1).
@@ -74,7 +75,9 @@ impl Tremolo {
             TremMode::Harmonic => {
                 let low = self.lp.tick(sample, ch);
                 let high = self.hp.tick(sample, ch);
-                low.mul_add(gain, high * gain_inv)
+                // The high band is half a turn from the low at the crossover:
+                // added as it is, the two cancel there.
+                low.mul_add(gain, -high * gain_inv)
             }
         }
     }
@@ -190,6 +193,21 @@ mod tests {
         let input = 0.75;
         let out = t.tick(input, 0.5, 0);
         assert!((out - input).abs() < 1e-10, "Zero depth should pass through: {out}");
+    }
+
+    #[test]
+    fn harmonic_tremolo_leaves_no_hole_at_its_crossover() {
+        for hz in [100.0, 800.0, 5_000.0] {
+            let mut t = Tremolo::new();
+            t.depth = 0.0;
+            t.mode = TremMode::Harmonic;
+            t.update(SR);
+            let out: Vec<f64> = (0..9_600)
+                .map(|n| t.tick((2.0 * PI * hz * f64::from(n) / SR).sin(), 0.5, 0))
+                .collect();
+            let peak = out[4_800..].iter().fold(0.0f64, |most, s| most.max(s.abs()));
+            assert!((peak - 1.0).abs() < 0.02, "{hz} Hz comes out at {peak}");
+        }
     }
 
     #[test]
