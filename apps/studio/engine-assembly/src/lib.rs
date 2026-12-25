@@ -51,6 +51,7 @@ mod taps;
 
 pub use parts::chart_piano::ChartPiano;
 pub(crate) use parts::devices::Device;
+pub use parts::devices::on_saved_output;
 pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
 pub use parts::hosting::EffectReport;
@@ -68,8 +69,8 @@ pub use parts::project::{WorkedOut, unless_compared, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
 pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, refuse_in_another_songs_folder, window_host};
-pub use parts::setlists::Readiness;
-pub(crate) use parts::setlists::Setlists;
+pub use parts::setlists::{HeardNow, Readiness, RolledOn};
+pub(crate) use parts::setlists::{Rolled, Setlists};
 pub use parts::songs::FoundSong;
 pub use parts::transport::Leader;
 pub(crate) use parts::transport::{Lead, LinkHost};
@@ -221,6 +222,9 @@ pub struct Config {
     /// The sound card's devices (a rig's interface), when not the system's
     /// defaults: chosen once at launch, so held for the process.
     pub sound_card: Option<&'static sound_card::Choice>,
+    /// A sound card that isn't there yet, or refuses, is waited for
+    /// ([`Engine::keep_device`]) instead of the engine not starting.
+    pub waits_for_card: bool,
     /// The transport on the first block: `None`, stopped at the start at
     /// [`bpm`](Self::bpm). The mixdown's copies start already playing from
     /// their render's start, so no play is started and nothing fades in
@@ -258,6 +262,7 @@ impl Default for Config {
             realtime_workers: None,
             buffer_guard: None,
             sound_card: None,
+            waits_for_card: false,
             transport: None,
             prepare_set: true,
             keep_beside_media: true,
@@ -318,12 +323,6 @@ pub fn action_schema() -> schemars::Schema {
 pub struct Engine {
     pub clock: ClockRef,
     pub transport: TransportRef,
-    /// The transport a person plays (a window, an agent): the engine's own,
-    /// or, Studio an outside player's remote, that player's (play, stop and
-    /// seek sent to it; the engine's moves as it's heard to). What follows
-    /// an outside player moves `transport`, never this, so nothing it does
-    /// is sent back.
-    pub played: TransportRef,
     pub project: ProjectRef,
     /// The same document as `project`, for what only a session does: its
     /// folder made, opened and saved, text imported.
@@ -470,13 +469,37 @@ pub struct Engine {
     /// the output): in memory until the app says where its config is.
     settings: Mutex<device_settings::DeviceSettingsStoreRef>,
     /// Where play started, for a stop that returns there.
-    play_started: Mutex<Option<f64>>,
+    play_started: Arc<Mutex<Option<f64>>>,
     /// A seek's pre-roll under way: the play it ends in, until it plays or
     /// another transport action takes it back.
     pub(crate) preroll: Arc<Mutex<parts::transport::Preroll>>,
     /// Where to land a setlist's song an outside player went to.
     pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
     pub(crate) land_on: Arc<Mutex<Option<u64>>>,
+    /// Nothing to roll on into at the end the playhead is near: not asked
+    /// again until it's away from it ([`Engine::roll_on`]).
+    pub(crate) roll_refused: std::sync::atomic::AtomicBool,
+    /// The next song isn't made ready: gone to at this one's end, not before.
+    pub(crate) roll_waits: std::sync::atomic::AtomicBool,
+    /// The frame the next song lands on, the set having gone to it by
+    /// itself ([`Engine::roll_on`]); `u64::MAX` while it's being opened.
+    pub(crate) rolls_in_at: std::sync::atomic::AtomicU64,
+    /// The entry an outside player went to that isn't here, and when it was asked for.
+    pub(crate) entry_refused: Mutex<Option<(u64, std::time::Instant)>>,
+    /// The last time the set went on by itself ([`Engine::rolled`]).
+    pub(crate) rolled: Mutex<Option<Rolled>>,
+    /// Whether that song's levels wait for it ([`Engine::roll_on`]).
+    pub(crate) levels_wait: std::sync::atomic::AtomicBool,
+    /// The open song's tempo, meter and click, the transport's too.
+    pub(crate) song_transport: Arc<song_transport::SongTransport>,
+    /// The output chosen last time, while it isn't there ([`Engine::keep_device`]).
+    /// And since when it's been there and refused.
+    pub(crate) absent_output: Mutex<Option<(audio_device::OutputChoice, Option<std::time::Instant>)>>,
+    /// When the sound card open went, while it's gone.
+    pub(crate) device_lost_at: Mutex<Option<std::time::Instant>>,
+    /// The device last looked at: how long the computer had been on and
+    /// awake then ([`Engine::keep_device`]).
+    pub(crate) looked_awake: Mutex<parts::devices::Awake>,
     /// Who started the recording under way: its stop by the post-roll is theirs.
     pub(crate) recording_by: Mutex<Option<parts::recording::RecordingBy>>,
     /// Takes a window is putting in its copy, till they're seen in this one.
@@ -557,6 +580,11 @@ pub fn start_with(config: Config, hosting: Option<Hosting>, built_ins: effects::
 /// and the buffers a processor runs another on.
 pub(crate) const EVENTS_PER_BLOCK: u32 = 64;
 
+thread_local! {
+    // layout:allow(static) whether this thread, a sound card's, asked to be real-time: a card opened again calls from another
+    static PROMOTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// [`start_hosting`] with a host another engine shares (the mixdown's
 /// copies of the song use the live engine's), and what it has heard of the
 /// song's takes.
@@ -635,7 +663,6 @@ fn start_shared(
         Output::Offline => "offline (no real-time thread)",
     })));
     let said = audio_priority.clone();
-    let mut asked = !promotes_itself;
     // Buffer Guard: the player of what's rendered ahead, and the thread
     // rendering it, over the graph's ahead pass.
     let guard = config.buffer_guard.map(|settings| {
@@ -657,7 +684,7 @@ fn start_shared(
         let ahead = guard::EngineAhead {
             pass: player.ahead_pass(workers),
             shared: shared.clone(),
-            transport: Arc::new(Traced(transport.clone())),
+            transport: transport.clone(),
             transport_slot: nodes[&Role::Transport].slot(),
             guard: settings.block as usize,
             rate: config.rate,
@@ -706,9 +733,9 @@ fn start_shared(
         None => (None, None),
     };
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
-        if !asked {
-            // Once, on the first block: the thread's own call.
-            asked = true;
+        if promotes_itself && !PROMOTED.replace(true) {
+            // Once a thread, on its first block: its own call. A card opened
+            // again runs this on another one.
             let promoted = realtime_thread::promote_current(realtime_thread::Role::Audio, period, None);
             *said.lock().unwrap_or_else(PoisonError::into_inner) = promoted.granted.to_string();
         }
@@ -760,6 +787,7 @@ fn start_shared(
         )),
     };
     match &mut device {
+        Device::SoundCard(card) if config.waits_for_card => card.open_or_wait(device_config, Box::new(callback))?,
         Device::SoundCard(card) => card.open(device_config, Box::new(callback))?,
         Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
         Device::Null(null) => null.open(device_config, Box::new(callback))?,
@@ -836,6 +864,7 @@ fn start_shared(
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         claimed: Default::default(),
+        claims: Default::default(),
         claimed_by: Default::default(),
         looping: None,
         live: Live {
@@ -844,6 +873,7 @@ fn start_shared(
             taps: BTreeMap::new(),
             recording: false,
             outs: BTreeMap::new(),
+            held: BTreeMap::new(),
         },
         lead: Lead::default(),
         kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, None, &keep_pitch, &tuner),
@@ -872,7 +902,13 @@ fn start_shared(
         open_song: None,
         swapped: std::collections::BTreeSet::new(),
         switching: false,
+        letting_go: Vec::new(),
+        levels_wait: false,
+        tried_again: Default::default(),
+        leaving: Vec::new(),
+        released: Vec::new(),
         lit_from: None,
+        lit_next: None,
         effect_library: None,
         effects_changed: 0,
         cooked_ahead: None,
@@ -957,8 +993,9 @@ fn start_shared(
         }
     });
     // The song's tempo is the transport's; its own click silences the metronome.
-    let song_transport = song_transport::SongTransport::new(transport.clone());
-    session.on_change(move |project| song_transport.follow(project));
+    let song_transport = Arc::new(song_transport::SongTransport::new(transport.clone()));
+    let follows = song_transport.clone();
+    session.on_change(move |project| follows.follow(project));
 
     let clock: ClockRef = Arc::new(Traced(system_clock::SystemClock::new()));
     let dmx = dmx_outlet::Target::default();
@@ -1049,13 +1086,7 @@ fn start_shared(
         effect_watch: Mutex::new(None),
         rendering,
         clock,
-        transport: heard.clone(),
-        // What a person plays: in remote mode, the outside player's.
-        played: Arc::new(parts::transport::Played {
-            inner: heard,
-            link: link.clone(),
-            project: project.clone(),
-        }),
+        transport: heard,
         project,
         session,
         editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()).with_jobs(jobs.clone()))),
@@ -1101,7 +1132,17 @@ fn start_shared(
         timelines: Mutex::default(),
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
-        play_started: Mutex::new(None),
+        play_started: Arc::new(Mutex::new(None)),
+        roll_refused: Default::default(),
+        roll_waits: Default::default(),
+        rolls_in_at: Default::default(),
+        entry_refused: Mutex::default(),
+        rolled: Mutex::default(),
+        levels_wait: Default::default(),
+        song_transport,
+        absent_output: Mutex::new(None),
+        device_lost_at: Mutex::new(None),
+        looked_awake: Mutex::default(),
         preroll: Arc::default(),
         switch_to: Arc::new(Mutex::new(None)),
         land_on: Arc::new(Mutex::new(None)),
@@ -1113,6 +1154,7 @@ fn start_shared(
         surfaces: Mutex::new(Hosted {
             host: surface_host::SurfaceHost::new(actions::is_action),
             heard: BTreeMap::new(),
+            plugged: BTreeMap::new(),
         }),
         link,
         changes: Mutex::new(changes::ChangeLog::default()),

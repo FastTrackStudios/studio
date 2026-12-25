@@ -20,10 +20,13 @@ export const CHUNK = 16384;
 /** How many failures are kept, to be looked at. */
 const FAILURES = 50;
 
-/** Media read by HTTP range requests under `base`. */
+/** How long a song waits for a file's description, or for sound on its way, before it comes in without (ms). */
+const WAITED = 5000;
+
 /** The engine's input channels (`INPUT_CHANNELS` in the crate). */
 export const INPUT_CHANNELS = 8;
 
+/** Media read by HTTP range requests under `base`. */
 export class HttpRangeMedia {
   constructor(base) {
     this.base = new URL(base, location.href).href;
@@ -43,24 +46,31 @@ export class HttpRangeMedia {
  * decoder workers need no token. `source(id)` turns an item's `source`
  * into the sign body: `{hash}` (a proxy in the media store, the default)
  * or `{location, path}`. The sign request carries the page's sign-in
- * (the `drive_token` cookie), or `token` as a bearer.
+ * (the `drive_token` cookie), or a bearer: what `fresh()` gives at the
+ * time (a sign-in runs out within a set), else `token`.
  */
 export class DriveMedia {
-  constructor({ api = '/studio/api', space, token = null, source = (id) => ({ hash: id }), ttl = 3600 } = {}) {
+  constructor({ api = '/studio/api', space, token = null, fresh = null, source = (id) => ({ hash: id }), ttl = 3600 } = {}) {
     this.api = new URL(api.endsWith('/') ? api : `${api}/`, location.href);
-    Object.assign(this, { space, token, source, ttl });
+    Object.assign(this, { space, token, fresh, source, ttl });
     this.urls = new Map();
   }
 
-  /** Sign every id not signed yet, or about to expire (within 5 min). */
+  /**
+   * Sign every id not signed yet, or about to expire (within 5 min). Those
+   * that could be are, though another is refused (thrown).
+   */
   async prepare(ids) {
     const now = Date.now() / 1000;
     const due = ids.filter((id) => !(this.urls.get(id)?.expires > now + 300));
-    await Promise.all(due.map(async (id) => {
+    if (!due.length) return;
+    const token = (await this.fresh?.()) ?? this.token;
+    const signed = await Promise.allSettled(due.map(async (id) => {
       const response = await fetch(new URL(`media/sign?space=${encodeURIComponent(this.space)}`, this.api), {
         method: 'POST',
+        signal: AbortSignal.timeout(WAITED),
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ ...this.source(id), ttl: this.ttl }),
       });
       if (!response.ok) throw new Error(`${id}: signing refused (${response.status})`);
@@ -68,6 +78,14 @@ export class DriveMedia {
       // Relative to the API base: `/m/TOKEN` → `{api}/m/TOKEN`.
       this.urls.set(id, { url: new URL(url.replace(/^\//, ''), this.api).href, expires: expires > 1e9 ? expires : now + expires });
     }));
+    const refused = signed.find((each) => each.status === 'rejected');
+    if (refused) throw refused.reason;
+  }
+
+  /** `id` signed anew: what it was read by may have run out. */
+  async renew(id) {
+    this.urls.delete(id);
+    await this.prepare([id]);
   }
 
   access() {
@@ -140,6 +158,7 @@ export class StudioEngine {
       return worker;
     });
     this.next = 0;
+    this.waited = WAITED;
     node.port.onmessage = (event) => this.fromEngine(event.data);
   }
 
@@ -180,7 +199,10 @@ export class StudioEngine {
         this.inFlight -= 1;
         this.again(m);
       } else {
-        this.described.get(m.id)?.reject(new Error(m.why));
+        const failed = this.described.get(m.id);
+        // Asked about again, it is probed again.
+        this.described.delete(m.id);
+        failed?.reject(new Error(m.why));
       }
     }
   }
@@ -270,21 +292,62 @@ export class StudioEngine {
     this.node.port.postMessage({ type: 'forget', id });
   }
 
-  /** Play `project` (a ProjectState as JSON): its media described first. */
+  /**
+   * Play `project` (a ProjectState as JSON): its media described first.
+   * Another loaded meanwhile, this one is let go. A file that can't be had
+   * now (the network gone for a moment) is heard once it can.
+   */
   async load(project) {
+    const mine = (this.loads = (this.loads ?? 0) + 1);
+    const ids = mediaOf(project);
     if (this.media.prepare) {
-      await this.media.prepare(mediaOf(project));
+      await this.media.prepare(ids).catch((why) => this.failures.push({ why: String(why) }));
       this.access();
     }
-    await Promise.all(mediaOf(project).map((id) => this.describe(id).catch((why) => this.failures.push({ id, why: String(why) }))));
-    await this.settled();
-    return this.command({ load: project });
+    const missing = [];
+    // One that says nothing holds up neither the others nor the next song.
+    await Promise.all(ids.map((id) => this.soon(this.describe(id)).catch((why) => {
+      this.failures.push({ id, why: String(why) });
+      missing.push(id);
+    })));
+    await this.soon(this.settled()).catch(() => {});
+    if (mine !== this.loads) throw new Error('another song was loaded');
+    const refused = await this.command({ load: project });
+    // The songs before let go of: a long set doesn't fill the memory.
+    if (!refused && mine === this.loads) [...this.described.keys()].filter((id) => !ids.includes(id)).forEach((id) => this.forget(id));
+    this.findLater(missing, mine);
+    return refused;
+  }
+
+  /** What `promise` comes to, unless that takes longer than `waited`. */
+  soon(promise) {
+    let late;
+    const over = new Promise((_, fail) => (late = setTimeout(() => fail(new Error('nothing came in time')), this.waited)));
+    return Promise.race([promise, over]).finally(() => clearTimeout(late));
+  }
+
+  /** The files `ids` of load `mine` looked for again and again, until each is found or another project is loaded. */
+  async findLater(ids, mine) {
+    for (let wait = 1000; ids.length; wait = Math.min(8000, wait * 2)) {
+      await new Promise((later) => setTimeout(later, wait));
+      if (mine !== this.loads || this.context.state === 'closed') return;
+      const looked = await Promise.all(ids.map(async (id) => {
+        try {
+          await this.media.renew?.(id);
+          await this.found(id);
+          return null;
+        } catch {
+          return id;
+        }
+      }));
+      ids = looked.filter((id) => id !== null);
+    }
   }
 
   /**
    * Fetch every chunk of every file described so far, and wait for them:
    * for a render offline, which runs faster than the network. A file keeps
-   * at most 32 chunks (about 10 s at 48 kHz); past that, its first go.
+   * at most 64 chunks (about 22 s at 48 kHz); past that, its first go.
    */
   async prefetch() {
     for (const [id, entry] of this.described) {
@@ -402,16 +465,24 @@ export class StudioEngine {
  *   in   {type: 'position', seconds, at_micros, playing, rate}   the leader's transport
  * The engine's clock is the audio context's, so a ping is stamped with
  * `context.currentTime`. Pings go every `every` ms (10 Hz: the estimator's
- * window is about 3 s).
+ * window is about 3 s). A connection that drops is made again, `again` ms
+ * later, until the link is closed; the engine goes on as last told meanwhile.
  */
 export class ShowLink {
-  constructor(engine, url, { every = 100 } = {}) {
+  constructor(engine, url, { every = 100, again = 1000 } = {}) {
     this.engine = engine;
     engine.link?.close();
     engine.link = this;
+    this.join(url, again);
+    this.timer = setInterval(() => this.ping(), every);
+  }
+
+  join(url, again) {
     this.socket = new WebSocket(url);
     this.socket.onmessage = (event) => this.heard(JSON.parse(event.data));
-    this.timer = setInterval(() => this.ping(), every);
+    this.socket.onclose = () => {
+      if (!this.closed) this.waiting = setTimeout(() => this.join(url, again), again);
+    };
   }
 
   /**
@@ -448,7 +519,9 @@ export class ShowLink {
   }
 
   close() {
+    this.closed = true;
     clearInterval(this.timer);
+    clearTimeout(this.waiting);
     this.socket.close();
     if (this.engine.link === this) this.engine.link = null;
     return this.engine.command({ follow: null });

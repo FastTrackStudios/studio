@@ -74,7 +74,6 @@ impl Choice {
 /// The first device of the default host whose name holds `part`, any case,
 /// spaces aside (a setup's "Galaxy32" is PipeWire's "Galaxy 32").
 fn named(part: &str, input: bool) -> Option<cpal::Device> {
-    let part = loose(part);
     let host = cpal::default_host();
     let monitors = host.id().name().eq_ignore_ascii_case("pipewire");
     let devices = if input {
@@ -82,22 +81,29 @@ fn named(part: &str, input: bool) -> Option<cpal::Device> {
     } else {
         host.output_devices().ok()?.collect()
     };
-    let matching: Vec<(cpal::DeviceDirection, cpal::Device)> = devices
+    let mut matching: Vec<(cpal::DeviceDirection, bool, cpal::Device)> = devices
         .into_iter()
         .filter_map(|device| {
-            device
-                .description()
-                .ok()
-                .filter(|about| loose(about.name()).contains(&part))
-                .map(|about| (about.direction(), device))
+            let about = device.description().ok()?;
+            let whole = is_whole(&about.to_string(), part);
+            (whole || matches_name(about.name(), part)).then(|| (about.direction(), whole, device))
         })
         .collect();
+    // The one called just that (as `device_names` lists it, with how it's
+    // connected) before one whose name only holds it.
+    matching.sort_by_key(|(_, whole, _)| !whole);
     let at = if input {
-        capturing(&matching.iter().map(|(direction, _)| *direction).collect::<Vec<_>>(), monitors)?
+        capturing(&matching.iter().map(|(direction, ..)| *direction).collect::<Vec<_>>(), monitors)?
     } else {
         0
     };
-    matching.into_iter().nth(at).map(|(_, device)| device)
+    matching.into_iter().nth(at).map(|(.., device)| device)
+}
+
+/// Whether `listed`, a device as [`device_names`] lists it, is what `part`
+/// says in full.
+fn is_whole(listed: &str, part: &str) -> bool {
+    loose(listed) == loose(part)
 }
 
 /// Which of the inputs an interface's name matched is its inputs: one that
@@ -153,8 +159,6 @@ pub struct SoundCard {
     config: Option<Config>,
     frames: Arc<AtomicU64>,
     xruns: Arc<AtomicU64>,
-    /// The device is gone (unplugged): the streams open on it play nothing.
-    lost: Arc<AtomicBool>,
     measured: Arc<Measured>,
     /// The input device's name and how many channels it has, once open
     /// (after the output: see [`SoundCard::open`]).
@@ -167,6 +171,60 @@ pub struct SoundCard {
     holder: Option<thread::JoinHandle<()>>,
     /// The engine's callback, kept while the card rests.
     resting: Option<Interleaver>,
+    /// The streams open now, each lost by its device or not: new ones for
+    /// every opening, so a stream closed says nothing of the next.
+    lost: Lost,
+    /// The input wanted, last looked for: when, and whether it was away.
+    input_looked: Option<(Instant, bool)>,
+    /// Opened again after its output was lost, its input not looked for since.
+    woke_without: bool,
+    /// Not opened since [`open_or_wait`](SoundCard::open_or_wait): a thread
+    /// calls the engine in time meanwhile.
+    stands_in: bool,
+}
+
+/// How often an input that's away is looked for: listing the devices asks
+/// the system about each.
+const INPUT_LOOKED_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Whether each stream's device has gone from under it.
+#[derive(Debug, Clone, Default)]
+struct Lost {
+    output: Arc<AtomicBool>,
+    input: Arc<AtomicBool>,
+    /// The input asked for that didn't open with the output.
+    no_input: Arc<AtomicBool>,
+}
+
+/// What a driver's error while running means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trouble {
+    /// The stream plays no more: it must be opened again.
+    Lost,
+    /// A buffer missed.
+    Glitch,
+    /// The stream goes on as it was (moved to the new default device).
+    Nothing,
+}
+
+fn trouble(kind: cpal::ErrorKind) -> Trouble {
+    use cpal::ErrorKind as K;
+    match kind {
+        K::DeviceNotAvailable | K::StreamInvalidated | K::HostUnavailable | K::UnsupportedConfig => Trouble::Lost,
+        K::DeviceChanged | K::RealtimeDenied => Trouble::Nothing,
+        _ => Trouble::Glitch,
+    }
+}
+
+/// What a stream's errors do: a lost stream said in `lost`, a glitch counted.
+fn on_error(lost: Arc<AtomicBool>, xruns: Arc<AtomicU64>) -> impl FnMut(cpal::Error) + Send + 'static {
+    move |why| match trouble(why.kind()) {
+        Trouble::Lost => lost.store(true, Relaxed),
+        Trouble::Glitch => {
+            xruns.fetch_add(1, Relaxed);
+        }
+        Trouble::Nothing => {}
+    }
 }
 
 impl SoundCard {
@@ -187,9 +245,69 @@ impl SoundCard {
         Self { live: true, ..self }
     }
 
+    /// Open it, or, its device not there or refusing, wait for it:
+    /// [lost](Self::lost) until [`wake`](Self::wake) opens it, the engine
+    /// called in time meanwhile and heard nowhere.
+    ///
+    /// # Errors
+    ///
+    /// Open already, or its thread didn't start.
+    pub fn open_or_wait(&mut self, config: Config, callback: Box<dyn Callback>) -> Result<(), DeviceError> {
+        let Err(why) = self.open(config, callback) else { return Ok(()) };
+        if why == DeviceError::AlreadyOpen {
+            return Err(why);
+        }
+        self.config = Some(config);
+        self.stands_in = true;
+        self.rest_lost()
+    }
+
+    /// Whether it has yet to open since [`open_or_wait`](Self::open_or_wait).
+    #[must_use]
+    pub fn stands_in(&self) -> bool {
+        self.stands_in
+    }
+
     /// The devices and buffer it opens.
     pub fn choice(&self) -> &Choice {
         &self.choice
+    }
+
+    /// Whether the output's device went from under it, or it rests since it
+    /// didn't open again: [`wake`](Self::wake) opens it when it's back.
+    #[must_use]
+    pub fn lost(&self) -> bool {
+        self.config.is_some() && self.lost.output.load(Relaxed)
+    }
+
+    /// Whether an input that went, or wasn't there when the output opened,
+    /// is there now: [`wake`](Self::wake) opens it. Said once each time it
+    /// comes, so one that's there and won't open isn't tried for ever.
+    /// Looked for every few seconds at most, however often it's asked.
+    pub fn input_is_back(&mut self) -> bool {
+        let went = self.lost.input.load(Relaxed);
+        if self.config.is_none() || !(went || self.lost.no_input.load(Relaxed)) {
+            self.input_looked = None;
+            return false;
+        }
+        if self.input_looked.is_some_and(|(at, _)| at.elapsed() < INPUT_LOOKED_EVERY) {
+            return false;
+        }
+        // Its own: the default in its place would be there at once, and the
+        // one waited for never opened.
+        let there = input_device(&self.choice, false).is_some();
+        // Opened again without it (an output on the same hub, back first):
+        // there already by the first look counts too.
+        let was_away = self.input_looked.map_or(self.woke_without, |(_, away)| away);
+        self.woke_without = false;
+        self.input_looked = Some((Instant::now(), !there));
+        there && (went || was_away)
+    }
+
+    /// Whether the output `choice` names is there to open.
+    #[must_use]
+    pub fn is_there(choice: &Choice) -> bool {
+        output_device(choice).is_some()
     }
 
     /// Close the streams and open them on `choice`, the engine's callback
@@ -208,7 +326,11 @@ impl SoundCard {
         };
         self.choice = before;
         let interleaver = self.take_back()?;
-        self.start(config, interleaver)?;
+        // The one before gone too (that's often why another is chosen): the
+        // engine is kept for whichever comes back.
+        if self.start(config, interleaver).is_err() {
+            self.rest_lost()?;
+        }
         Err(why)
     }
 
@@ -226,12 +348,78 @@ impl SoundCard {
     /// was. Refused, the card rests. Not open yet: nothing.
     pub fn wake(&mut self) -> Result<(), DeviceError> {
         let Some(config) = self.config else { return Ok(()) };
+        let lost = self.lost.output.load(Relaxed);
         let interleaver = self.stopped()?;
         if let Err(why) = self.start(config, interleaver) {
-            self.resting = Some(self.take_back()?);
+            self.rest_lost()?;
             return Err(why);
         }
+        if lost {
+            self.woke_without = true;
+            self.input_looked = None;
+        }
         Ok(())
+    }
+
+    /// Refused by its device: the engine's callback kept, and the card lost
+    /// until it opens.
+    fn rest_lost(&mut self) -> Result<(), DeviceError> {
+        let interleaver = self.take_back()?;
+        self.lost.output.store(true, Relaxed);
+        match self.config.filter(|_| self.stands_in) {
+            Some(config) => self.stand_in(config, interleaver),
+            None => {
+                self.resting = Some(interleaver);
+                Ok(())
+            }
+        }
+    }
+
+    /// `interleaver` filled in time on a thread of its own, heard nowhere,
+    /// until its streams are closed as a card's are.
+    fn stand_in(&mut self, config: Config, interleaver: Interleaver) -> Result<(), DeviceError> {
+        let (close, closed) = mpsc::channel::<()>();
+        let (back, from_thread) = mpsc::channel();
+        self.back = Some(from_thread);
+        let mut handback = Handback {
+            interleaver: Some(Interleaver {
+                inlet: None,
+                ..interleaver
+            }),
+            back,
+        };
+        let (block, rate) = (u64::from(config.block_frames.max(1)), u64::from(config.rate.hz().max(1)));
+        let every = std::time::Duration::from_nanos(block * 1_000_000_000 / rate);
+        let mut out = vec![0.0; usize::from(config.channels.max(1)) * block as usize];
+        let holder = thread::Builder::new().name("no sound card".into()).spawn(move || {
+            let started = Instant::now();
+            let mut played = 0;
+            while let Some(interleaver) = handback.interleaver.as_mut() {
+                let due = (started.elapsed().as_nanos() * u128::from(rate) / 1_000_000_000) as u64;
+                // The computer slept: what it slept through isn't played.
+                if due > played + rate {
+                    played = due;
+                }
+                while played + block <= due {
+                    let now = interleaver.due_nanos();
+                    interleaver.fill(&mut out, 0, now);
+                    played += block;
+                }
+                if closed.recv_timeout(every) != Err(mpsc::RecvTimeoutError::Timeout) {
+                    return;
+                }
+            }
+        });
+        match holder {
+            Ok(holder) => {
+                (self.holder, self.close) = (Some(holder), Some(close));
+                Ok(())
+            }
+            Err(why) => {
+                self.resting = Some(self.take_back()?);
+                Err(DeviceError::Driver(why.to_string()))
+            }
+        }
     }
 
     /// The engine's callback, the streams closed if they weren't.
@@ -278,10 +466,10 @@ impl SoundCard {
             interleaver: Some(interleaver.with_inlet(inlet)),
             back,
         };
-        let xruns = self.xruns.clone();
-        let input_xruns = self.xruns.clone();
-        self.lost.store(false, Relaxed);
-        let (lost, input_lost) = (self.lost.clone(), self.lost.clone());
+        self.lost = Lost::default();
+        let error = on_error(self.lost.output.clone(), self.xruns.clone());
+        let (input_lost, input_xruns) = (self.lost.input.clone(), self.xruns.clone());
+        let no_input = self.lost.no_input.clone();
         let choice = self.choice.clone();
         let output_at = usize::from(choice.output_at);
         let input_opened = self.input.clone();
@@ -314,10 +502,6 @@ impl SoundCard {
                         let Some(interleaver) = handback.interleaver.as_mut() else { return };
                         let (started, from) = *started.get_or_insert_with(|| (Instant::now(), interleaver.due_nanos()));
                         interleaver.fill(out, output_at, from + started.elapsed().as_nanos() as u64);
-                    };
-                    let error = move |why: cpal::Error| {
-                        xruns.fetch_add(1, Relaxed);
-                        lost.fetch_or(is_gone(&why), Relaxed);
                     };
                     let stream = device
                         .build_output_stream(wanted, data, error, None)
@@ -356,9 +540,9 @@ impl SoundCard {
                                 ring: Some(into_ring),
                                 back: ring_back.clone(),
                             };
-                            let counts = (input_xruns.clone(), input_lost.clone());
+                            let error = on_error(input_lost.clone(), input_xruns.clone());
                             let again = waits.len() + 1 < INPUT_WAITS.len();
-                            input = open_input(config, buffer, (&choice, again), lent, measured.clone(), counts).ok();
+                            input = open_input(config, buffer, (&choice, again), lent, measured.clone(), error).ok();
                             if let Some((_, name, channels)) = &input {
                                 *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
                                 break;
@@ -369,6 +553,7 @@ impl SoundCard {
                                 return;
                             }
                         }
+                        no_input.store(config.inputs > 0 && input.is_none(), Relaxed);
                         // Hold the streams until the sound card is dropped or
                         // reopened (its sender going away ends the wait, as an
                         // error). The output stream dropped hands the engine back.
@@ -389,6 +574,7 @@ impl SoundCard {
             .recv()
             .map_err(|_| DeviceError::Driver("the sound card's thread stopped".into()))??;
         self.close = Some(close);
+        self.stands_in = false;
         Ok(())
     }
 }
@@ -441,11 +627,11 @@ pub fn device_names() -> (Vec<String>, Vec<String>) {
 }
 
 impl SoundCard {
-    /// Whether the device has gone since it was opened (unplugged): it has
-    /// to be opened again once it's back.
+    /// Whether the output's device, and the input's, has gone since they were
+    /// opened (unplugged), to be read without the card: until it's opened again.
     #[must_use]
-    pub fn lost(&self) -> Arc<AtomicBool> {
-        self.lost.clone()
+    pub fn losses(&self) -> [Arc<AtomicBool>; 2] {
+        [self.lost.output.clone(), self.lost.input.clone()]
     }
 }
 
@@ -476,6 +662,7 @@ impl AudioDevice for SoundCard {
                 output_frames: self.measured.output.load(Relaxed),
             },
             input_dropped: self.measured.dropped.load(Relaxed),
+            lost: self.lost(),
         }
     }
 
@@ -504,14 +691,6 @@ fn frames_in(duration: std::time::Duration, rate: u32) -> u32 {
     u32::try_from(duration.as_nanos() * u128::from(rate) / 1_000_000_000).unwrap_or(u32::MAX)
 }
 
-/// Whether `why` ends the stream it came from: its device is gone.
-fn is_gone(why: &cpal::Error) -> bool {
-    matches!(
-        why.kind(),
-        cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated | cpal::ErrorKind::HostUnavailable
-    )
-}
-
 /// The default input device opened at the output's rate, pushing into
 /// `ring`; the stream, its name and its channel count.
 fn open_input(
@@ -520,7 +699,7 @@ fn open_input(
     (choice, again): (&Choice, bool),
     mut lent: Lent,
     measured: Arc<Measured>,
-    (xruns, lost): (Arc<AtomicU64>, Arc<AtomicBool>),
+    error: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<(cpal::Stream, String, u16), DeviceError> {
     let device = input_device(choice, again).ok_or(DeviceError::NoInput)?;
     let name = device.description().map_or_else(|_| "input".into(), |about| about.to_string());
@@ -552,10 +731,6 @@ fn open_input(
                 from,
             },
         );
-    };
-    let error = move |why: cpal::Error| {
-        xruns.fetch_add(1, Relaxed);
-        lost.fetch_or(is_gone(&why), Relaxed);
     };
     // The output's buffer when the device's range holds it, so the input
     // waits no longer than the output's own buffer; else the driver's.
@@ -890,6 +1065,71 @@ mod tests {
         assert!(matches_name("Galaxy32", "galaxy 32"));
         assert!(matches_name("Arturia MiniFuse 4", "MiniFuse 4"));
         assert!(!matches_name("Galaxy 32", "Galaxy 64"));
+        // As the settings list it, with how it's connected.
+        assert!(is_whole("Galaxy 32 via PCI", "Galaxy 32 via PCI"));
+        assert!(!is_whole("Galaxy 32 via PCI", "Galaxy 32"));
+    }
+
+    #[test]
+    fn a_stream_whose_device_goes_is_lost_and_a_missed_buffer_is_a_glitch() {
+        use cpal::ErrorKind as K;
+        let (lost, xruns) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+        let mut say = on_error(lost.clone(), xruns.clone());
+        say(cpal::Error::new(K::Xrun));
+        say(cpal::Error::new(K::DeviceChanged));
+        assert_eq!((lost.load(Relaxed), xruns.load(Relaxed)), (false, 1), "it plays on");
+        say(cpal::Error::new(K::DeviceNotAvailable));
+        assert_eq!((lost.load(Relaxed), xruns.load(Relaxed)), (true, 1));
+        assert_eq!(trouble(K::StreamInvalidated), Trouble::Lost, "the system changed its rate");
+    }
+
+    #[test]
+    fn a_card_refused_is_lost_with_the_engine_kept() {
+        let mut card = SoundCard::choosing(Choice {
+            output: "no device is called this".into(),
+            ..Choice::default()
+        });
+        assert!(!card.lost(), "not open is not lost");
+        card.config = Some(CONFIG);
+        card.resting = Some(Interleaver::new(CONFIG, ramp(Arc::default()), card.frames.clone()));
+        assert_eq!(card.wake(), Err(DeviceError::NoDevice));
+        assert!(card.lost() && card.status().lost);
+        assert_eq!(card.wake(), Err(DeviceError::NoDevice), "and tried again as often as asked");
+        assert!(card.resting.is_some());
+    }
+
+    #[test]
+    fn a_card_not_there_at_the_start_is_waited_for() {
+        let away = Choice {
+            output: "no device is called this".into(),
+            ..Choice::default()
+        };
+        let mut card = SoundCard::choosing(away.clone());
+        assert_eq!(card.open(CONFIG, ramp(Arc::default())), Err(DeviceError::NoDevice));
+        assert!(!card.lost(), "refused, and not waited for");
+        let mut card = SoundCard::choosing(away.clone());
+        let seen = Arc::default();
+        assert_eq!(card.open_or_wait(CONFIG, ramp(Arc::clone(&seen))), Ok(()));
+        assert!(card.lost() && card.stands_in() && card.status().config == Some(CONFIG));
+        // Time goes on without it, and on from there each time it's tried.
+        let plays_on = || {
+            let had = seen.lock().unwrap().len();
+            let end = Instant::now() + std::time::Duration::from_secs(10);
+            while seen.lock().unwrap().len() < had + 8 {
+                assert!(Instant::now() < end, "no blocks");
+                thread::yield_now();
+            }
+        };
+        plays_on();
+        assert_eq!(card.wake(), Err(DeviceError::NoDevice), "looked for as one that went");
+        plays_on();
+        assert_eq!(card.reopen(away), Err(DeviceError::NoDevice), "another chosen meanwhile");
+        plays_on();
+        assert!(card.lost() && card.stands_in());
+        assert_eq!(card.rest(), Ok(()));
+        let seen = seen.lock().unwrap();
+        assert!(seen.windows(2).all(|pair| pair[1].0 == pair[0].0 + u64::from(pair[0].1)));
+        assert!(seen.iter().all(|(_, _, late)| *late == 0));
     }
 
     /// Plays frame `n` of the clock as `n` on the left and `-n` on the

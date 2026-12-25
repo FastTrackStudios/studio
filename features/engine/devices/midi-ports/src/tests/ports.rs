@@ -334,3 +334,65 @@ fn an_input_that_is_on_is_heard_again_after_it_was_unplugged() {
     assert_eq!(rig.ports.arrived(), 2, "before and after");
     assert_eq!(rig.ports.input_slot(&keys), slot);
 }
+
+/// A listener hears its port again after it was unplugged, and after a
+/// cable knocked out and back between two listings.
+#[test]
+fn a_listener_hears_its_port_again_after_a_replug() {
+    let rig = Rig::with_clock(Clock::manual(0));
+    let pedal = rig.plug(PortInfo::input("", "Pedal"));
+    let (to, heard) = std::sync::mpsc::channel();
+    rig.ports.listen(&pedal, to).unwrap();
+    let heard = || heard.try_iter().map(|(_, bytes)| bytes).collect::<Vec<_>>();
+    rig.unplug(&pedal);
+    assert_eq!(rig.plug(PortInfo::input("", "Pedal")), pedal);
+    rig.play(&pedal, &[0xb0, 80, 127]);
+    assert_eq!(heard(), [vec![0xb0, 80, 127]], "unplugged and back");
+
+    let was = rig.ports.plugged_as(&pedal);
+    rig.made.lock().unwrap().clear();
+    let mut again = rig.computer.source("Device", "Pedal");
+    rig.ports.rescan().unwrap();
+    assert_ne!(rig.ports.plugged_as(&pedal), was);
+    again.send(&[0xb0, 81, 127]);
+    assert_eq!(heard(), [vec![0xb0, 81, 127]], "knocked out and back, never seen gone");
+}
+
+/// A clock followed from the box a surface or a pedal is on: each hears
+/// it, and one letting go leaves the other.
+#[test]
+fn everyone_listening_to_a_port_hears_it() {
+    let rig = Rig::with_clock(Clock::manual(0));
+    let port = rig.plug(PortInfo::input("", "Desk"));
+    let (to, surface) = std::sync::mpsc::channel();
+    rig.ports.listen(&port, to).unwrap();
+    let (to, clock) = std::sync::mpsc::channel();
+    rig.ports.listen(&port, to).unwrap();
+    rig.play(&port, &[0xf8]);
+    assert_eq!((surface.try_iter().count(), clock.try_iter().count()), (1, 1));
+    rig.ports.unlisten(&port);
+    drop(clock);
+    rig.play(&port, &[0x90, 94, 127]);
+    assert_eq!(surface.try_iter().count(), 1, "the surface still hears it");
+    rig.unplug(&port);
+    assert_eq!(rig.plug(PortInfo::input("", "Desk")), port);
+    rig.play(&port, &[0x90, 94, 127]);
+    assert_eq!(surface.try_iter().count(), 1, "and after a replug");
+}
+
+/// The same of an input that's on: the track hears the keyboard put back.
+#[test]
+fn an_input_knocked_out_and_back_between_two_listings_is_opened_again() {
+    let rig = Rig::new();
+    let keys = rig.plug(PortInfo::input("", "Keys"));
+    rig.execute(MidiDeviceAction::EnableInput {
+        port: keys.clone(),
+        enabled: true,
+    })
+    .unwrap();
+    rig.made.lock().unwrap().clear();
+    let mut again = rig.computer.source("Device", "Keys");
+    rig.ports.rescan().unwrap();
+    again.send(&[0x90, 60, 100]);
+    assert_eq!(rig.ports.arrived(), 1);
+}

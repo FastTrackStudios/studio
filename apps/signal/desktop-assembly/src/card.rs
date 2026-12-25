@@ -237,7 +237,7 @@ struct OpenCard {
     card: Mutex<SoundCard>,
     closed: AtomicBool,
     /// The device went away under it.
-    lost: Arc<AtomicBool>,
+    lost: [Arc<AtomicBool>; 2],
     name: String,
     setup: RigSetup,
 }
@@ -292,7 +292,7 @@ impl OpenCard {
         let open = OpenCard {
             rack,
             name: card.name(),
-            lost: card.lost(),
+            lost: card.losses(),
             card: Mutex::new(card),
             closed: AtomicBool::new(false),
             setup: setup.clone(),
@@ -302,7 +302,7 @@ impl OpenCard {
 
     /// Whether it plays nothing any more: closed, or its device is gone.
     fn is_closed(&self) -> bool {
-        self.closed.load(Relaxed) || self.lost.load(Relaxed)
+        self.closed.load(Relaxed) || self.lost.iter().any(|lost| lost.load(Relaxed))
     }
 
     /// Close it under the rigs still on it.
@@ -486,7 +486,7 @@ mod tests {
             rack,
             card: Mutex::default(),
             closed: AtomicBool::new(false),
-            lost: Arc::default(),
+            lost: Default::default(),
             name: String::new(),
             setup: RigSetup::default(),
         };
@@ -554,7 +554,7 @@ mod tests {
     fn a_card_whose_device_is_gone_is_closed_to_its_rigs_and_not_used_again() {
         let (card, _player) = unopened();
         let rig = CardRig::on(card.clone(), loaded(&gain()), Files::default()).expect("a seat");
-        card.lost.store(true, Relaxed);
+        card.lost[0].store(true, Relaxed);
         assert!(rig.closed());
         let shared = SharedCard::default();
         *shared.open.lock().expect("the card") = Arc::downgrade(&card);

@@ -1764,6 +1764,20 @@ pub trait ItemPlayer: Send + Sync {
     fn land(&self, seconds: f64) {
         let _ = seconds;
     }
+
+    /// The song is played round a loop that starts at `seconds`: what
+    /// [`land`](Self::land) reads there, kept for every pass until another
+    /// loop. Called after each [`follow`](Self::follow) while it loops.
+    fn land_loop(&self, seconds: f64) {
+        let _ = seconds;
+    }
+
+    /// The player is about to leave the graph, perhaps in the middle of its
+    /// song: a node to put where it was, that ends what it leaves sounding,
+    /// and whether it has. None for a kind that leaves nothing.
+    fn let_go(&self) -> Option<(Box<dyn Processor>, alloc::sync::Arc<core::sync::atomic::AtomicBool>)> {
+        None
+    }
 }
 
 /// Every kind the engine knows, each with its parts. Filled by the

@@ -67,8 +67,17 @@ pub(crate) fn read_json(socket: &mut Socket) -> Result<Value, String> {
 /// The next text frame as JSON, or `None` when the read timed out with
 /// nothing (a partly read frame is kept for the next read).
 pub(crate) fn next_json(socket: &mut Socket) -> Result<Option<Value>, String> {
+    next_heard(socket, &mut || {})
+}
+
+/// [`next_json`], `heard` told of every frame, a ping's answer too.
+pub(crate) fn next_heard(socket: &mut Socket, heard: &mut dyn FnMut()) -> Result<Option<Value>, String> {
     loop {
-        match socket.read() {
+        let read = socket.read();
+        if read.is_ok() {
+            heard();
+        }
+        match read {
             Ok(Message::Text(text)) => {
                 return serde_json::from_str(&text)
                     .map(Some)
@@ -82,6 +91,21 @@ pub(crate) fn next_json(socket: &mut Socket) -> Result<Option<Value>, String> {
             Err(why) => return Err(why.to_string()),
         }
     }
+}
+
+/// Whether the connection went while nothing was asked. What an answer given
+/// up on left is read away.
+fn dropped(socket: &mut Socket) -> bool {
+    set_timeout(socket, Some(Duration::from_millis(1)));
+    let gone = loop {
+        match next_json(socket) {
+            Ok(Some(_)) => {}
+            Ok(None) => break false,
+            Err(_) => break true,
+        }
+    };
+    set_timeout(socket, Some(ANSWER_WITHIN));
+    gone
 }
 
 impl RelayClient {
@@ -114,19 +138,26 @@ impl RelayClient {
     }
 
     /// One frame sent and its answer, on a connection made again once if
-    /// the old one dropped.
+    /// the old one dropped. A change that went out and wasn't answered isn't
+    /// sent again: it may be done (`next song`, twice).
     fn ask(&self, mut frame: Value) -> Result<Value, String> {
         let mut slot = self.socket.lock().unwrap_or_else(PoisonError::into_inner);
+        let reads = frame.get("request").is_none_or(|request| crate::effect_of(request) == "reads");
         for attempt in 0..2 {
+            if slot.as_mut().is_some_and(|(socket, _)| dropped(socket)) {
+                *slot = None;
+            }
             self.ensure(&mut slot)?;
             let (socket, next) = slot.as_mut().expect("ensured");
             *next += 1;
             let id = *next;
             frame["id"] = json!(id);
+            let mut sent = false;
             let asked = socket
                 .send(Message::text(frame.to_string()))
                 .map_err(|why| why.to_string())
                 .and_then(|()| {
+                    sent = true;
                     loop {
                         let answer = read_json(socket)?;
                         if answer["id"] == json!(id) {
@@ -136,6 +167,10 @@ impl RelayClient {
                 });
             match asked {
                 Ok(answer) => return Ok(answer),
+                Err(why) if sent && !reads => {
+                    *slot = None;
+                    return Err(format!("{}: {why}; it may have been done all the same", self.url));
+                }
                 Err(why) if attempt == 1 => return Err(format!("{}: {why}", self.url)),
                 Err(_) => *slot = None,
             }
@@ -181,8 +216,14 @@ impl RemoteSurface {
     }
 
     fn send(&self, request: Value) -> Result<Value, Fault> {
+        let reads = crate::effect_of(&request) == "reads";
         let reply = self.client.request(&self.device, request).map_err(|why| {
-            Fault::new(Class::Unavailable, format!("the relay didn't answer: {why}")).with_retry(Retry::Later { after_ms: 2000 })
+            let fault = Fault::new(Class::Unavailable, format!("the relay didn't answer: {why}"));
+            if reads {
+                fault.with_retry(Retry::Later { after_ms: 2000 })
+            } else {
+                fault
+            }
         })?;
         match reply.get("ok") {
             Some(ok) => Ok(ok.clone()),

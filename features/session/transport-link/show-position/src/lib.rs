@@ -98,6 +98,10 @@ pub enum ShowAction {
     Ended {
         length: f64,
         songs: usize,
+        /// How long ago, seconds, when nobody looked till now (a phone's
+        /// screen off): the next song is that far in.
+        #[serde(default)]
+        late: f64,
     },
 }
 
@@ -160,7 +164,7 @@ impl ShowPosition {
                 guide: *on,
                 ..self.clone()
             }),
-            ShowAction::Ended { length, songs } => {
+            ShowAction::Ended { length, songs, late } => {
                 let song = open()?;
                 match song.song + 1 < *songs {
                     true => Ok(ShowPosition {
@@ -168,7 +172,7 @@ impl ShowPosition {
                             song: song.song + 1,
                             ..song.clone()
                         }),
-                        ..here(0.0, self.playing)
+                        ..here(late.max(0.0), self.playing)
                     }),
                     false => Ok(here(length.max(0.0), false)),
                 }
@@ -189,6 +193,14 @@ pub trait ShowPlayer {
     /// The action is refused ([`ShowPosition::apply`]'s rule).
     fn act(&self, action: &ShowAction) -> Result<(), ShowError>;
     fn position(&self) -> ShowPosition;
+    /// The setlist was changed and the song open is its number `to` now:
+    /// what plays goes on. Nothing for one that is told its position.
+    fn renumbered(&self, _to: usize) {}
+    /// Whether what it's told goes to another device's show, which plays on
+    /// whatever this one does.
+    fn is_remote(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
@@ -234,7 +246,14 @@ mod tests {
             assert_eq!(none.apply(&action, 0.0), Err(ShowError::NothingOpen), "{action:?}");
         }
         assert_eq!(
-            none.apply(&ShowAction::Ended { length: 1.0, songs: 2 }, 0.0),
+            none.apply(
+                &ShowAction::Ended {
+                    length: 1.0,
+                    songs: 2,
+                    late: 0.0
+                },
+                0.0
+            ),
             Err(ShowError::NothingOpen)
         );
     }
@@ -286,13 +305,42 @@ mod tests {
 
     #[test]
     fn a_song_ending_rolls_on_to_the_next_and_the_last_stops_at_its_end() {
-        let ended = playing().apply(&ShowAction::Ended { length: 200.0, songs: 3 }, 5_000.0).unwrap();
+        let ended = playing()
+            .apply(
+                &ShowAction::Ended {
+                    length: 200.0,
+                    songs: 3,
+                    late: 0.0,
+                },
+                5_000.0,
+            )
+            .unwrap();
         assert_eq!((ended.song.clone(), ended.at(6_000.0), ended.playing), (Some(song(1)), 1.0, true));
+        let slept = playing()
+            .apply(
+                &ShowAction::Ended {
+                    length: 200.0,
+                    songs: 3,
+                    late: 60.0,
+                },
+                5_000.0,
+            )
+            .unwrap();
+        assert_eq!((slept.at(6_000.0), slept.song), (61.0, Some(song(1))));
         let last = ShowPosition {
             song: Some(song(2)),
             ..playing()
         };
-        let done = last.apply(&ShowAction::Ended { length: 200.0, songs: 3 }, 5_000.0).unwrap();
+        let done = last
+            .apply(
+                &ShowAction::Ended {
+                    length: 200.0,
+                    songs: 3,
+                    late: 0.0,
+                },
+                5_000.0,
+            )
+            .unwrap();
         assert_eq!((done.song.clone(), done.at(9_000.0), done.playing), (Some(song(2)), 200.0, false));
     }
 

@@ -1226,14 +1226,33 @@ impl SessionHistory {
     /// ([`prepare`](Self::prepare)) is swapped in, and the one it replaces
     /// kept ready in its place (as it is, edits and all), so going back is
     /// a swap too.
-    #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
     pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
+        self.open_with(folder, false)
+    }
+
+    /// [`open`](Self::open) for a set going on to its next song: one made
+    /// ready is played as it is though its text doesn't read now (its drive
+    /// away, half a sync), which is left alone and said when it's saved.
+    pub fn open_in_a_set(&self, folder: &Path) -> Result<Opened, SessionError> {
+        self.open_with(folder, true)
+    }
+
+    #[tracing::instrument(name = "open", skip(self), fields(folder = %folder.display()))]
+    fn open_with(&self, folder: &Path, as_ready: bool) -> Result<Opened, SessionError> {
         let key = Self::key(folder);
         let gone = self.let_go(&key, Folder::is_replaced);
         // Ready: what somebody else wrote in its text since comes in first,
         // or it stays ready as it is.
         let beside = self.prepared().get(&key).map(|ready| ready.doc.clone());
-        let taken = beside.map_or(Ok(None), |song| song.take_in_outside())?;
+        let taken = beside
+            .map_or(Ok(None), |song| song.take_in_outside())
+            .or_else(|why| match as_ready {
+                true => {
+                    tracing::warn!(%why, "its text doesn't read: played as it was made ready");
+                    Ok(None)
+                }
+                false => Err(why),
+            })?;
         let switching = self.shared.switching.lock().unwrap_or_else(PoisonError::into_inner);
         let ready = self.prepared().remove(&key);
         if let Some(ready) = ready {
@@ -1264,7 +1283,7 @@ impl SessionHistory {
         // Made ready while this waited for the reading: swapped in after all.
         if self.prepared().contains_key(&key) {
             drop(reading);
-            return self.open(folder);
+            return self.open_with(folder, as_ready);
         }
         // The song open, when it's this folder's: as it was before it's
         // written, so all of this is in the file read below.

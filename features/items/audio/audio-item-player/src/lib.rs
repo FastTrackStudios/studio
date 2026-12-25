@@ -1074,7 +1074,7 @@ struct Follower {
     /// tried again for every item that plays it at every edit (a session
     /// whose audio isn't on this machine asked for 25,000 files an edit,
     /// each failure told), only after [`RETRY_MISSING`].
-    missing: Mutex<HashMap<MediaId, std::time::Instant>>,
+    missing: Mutex<HashMap<MediaId, Missing>>,
     tuner: TunerRef,
     /// Each tuned item's take, and the fields it was made of: kept while
     /// they're the same, so an edit elsewhere works nothing out again.
@@ -1095,17 +1095,10 @@ impl Follower {
         let tuning = Tuning::from_data(&item.data).filter(Tuning::is_heard)?;
         self.tuner.take(AudioItem::from_data(&item.data)?.source, tuning, self.rate.hz())
     }
-}
 
-/// How long media that couldn't be opened is left before it's tried again
-/// (a file copied in afterwards plays from then).
-const RETRY_MISSING: std::time::Duration = std::time::Duration::from_secs(5);
-
-impl ItemPlayer for Follower {
-    /// Each streamed window's landing read for where a locate to `seconds`
-    /// lands: of its clips, the one under that point, else the next to
-    /// start; read from the file, on this (the control) side.
-    fn land(&self, seconds: f64) {
+    /// `read` for each streamed window, with how its file is opened and the
+    /// frame a player at `seconds` reads of it first.
+    fn land_each(&self, seconds: f64, read: impl Fn(&Window, &dyn Fn() -> Option<Box<dyn media::Frames>>, u64)) {
         let at = (seconds * f64::from(self.rate.hz())).round() as i64;
         let landings = self.landings.lock().unwrap_or_else(PoisonError::into_inner);
         let mut nearest: HashMap<usize, (i64, u64, &Landing)> = HashMap::new();
@@ -1124,17 +1117,58 @@ impl ItemPlayer for Follower {
             }
         }
         for (_, frame, landing) in nearest.into_values() {
-            let Ok(mut file) = self.media.read(landing.source.clone()) else {
-                continue;
+            let file = || {
+                if landing.window.opens_its_file() {
+                    landing.window.file()
+                } else {
+                    // The file's own frames: at another rate they aren't the
+                    // window's, and would play another place in it. It's
+                    // silent there till the reader comes, at the engine's rate.
+                    let file = self.media.read(landing.source.clone()).ok()?;
+                    (file.rate() == landing.window.info().rate).then_some(file)
+                }
             };
-            // The file's own frames: at another rate they aren't the
-            // window's, and would play another place in it. It's silent
-            // there till the reader comes, at the engine's rate.
-            if file.rate() != landing.window.info().rate {
-                continue;
-            }
-            landing.window.land(file.as_mut(), frame);
+            read(&landing.window, &file, frame);
         }
+    }
+}
+
+/// How long media that couldn't be opened is left before it's tried again
+/// (a file copied in afterwards plays from then).
+const RETRY_MISSING: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Media that couldn't be had, when it was asked for, and whether that's
+/// because it isn't here (not that it doesn't read).
+struct Missing {
+    tried: std::time::Instant,
+    not_here: bool,
+}
+
+impl ItemPlayer for Follower {
+    /// Each streamed window's landing read for where a locate to `seconds`
+    /// lands: of its clips, the one under that point, else the next to
+    /// start; read from the file, on this (the control) side.
+    fn land(&self, seconds: f64) {
+        self.land_each(seconds, |window, file, frame| {
+            if let Some(mut file) = file() {
+                window.land(file.as_mut(), frame);
+            }
+        });
+    }
+
+    /// The loop's start is come back to every pass, further back than a
+    /// window keeps: read once, for as long as it's looped.
+    fn land_loop(&self, seconds: f64) {
+        self.land_each(seconds, |window, file, frame| {
+            let sounds = window.way().looped || frame < window.info().frames;
+            if sounds
+                && !window.waits()
+                && !window.loops_from(frame)
+                && let Some(mut file) = file()
+            {
+                window.land_loop(file.as_mut(), frame);
+            }
+        });
     }
 
     /// Audio plays in seconds at rate 1, so the song's tempo isn't needed yet.
@@ -1157,7 +1191,12 @@ impl ItemPlayer for Follower {
             .borrow_mut()
             // Nothing to play: another song may be next, with a recording of
             // the same name that is there.
-            .retain(|_, tried: &mut std::time::Instant| !items.is_empty() && tried.elapsed() < RETRY_MISSING);
+            .retain(|source, missing: &mut Missing| {
+                !items.is_empty()
+                    && missing.tried.elapsed() < RETRY_MISSING
+                    // Come since: what this follow was called for.
+                    && !(missing.not_here && self.media.availability(source.clone()) != media::Availability::Offline)
+            });
         let mut clips: Vec<Clip> = items
             .iter()
             .filter_map(|item| {
@@ -1209,9 +1248,13 @@ impl ItemPlayer for Follower {
                             |kept: &HashMap<MediaId, Vec<Shared>>| kept.get(&source).and_then(|all| all.first()).map(Shared::window);
                         let mut window = first(&kept_shared.borrow());
                         if window.is_none() {
-                            let before = old_shared.borrow_mut().remove(&source);
-                            let opened: Option<Vec<Shared>> = match before {
-                                Some(before) => Some(before.into_iter().map(Shared::again).collect()),
+                            // One whose file was written over since is let go.
+                            let before = old_shared.borrow_mut().remove(&source).map(|before| {
+                                let kept = before.into_iter().filter(|one| !one.window().is_outdated());
+                                kept.map(Shared::again).collect::<Vec<Shared>>()
+                            });
+                            let opened: Option<Vec<Shared>> = match before.filter(|before| !before.is_empty()) {
+                                Some(before) => Some(before),
                                 None => self
                                     .media
                                     .stream(source.clone(), 0, media::Way::FORWARD)
@@ -1227,7 +1270,9 @@ impl ItemPlayer for Follower {
                         }
                     }
                     let window = match open.borrow_mut().remove(&item.id) {
-                        Some((id, at, window)) if id == source && at == from && window.way() == way => Some(window),
+                        Some((id, at, window)) if id == source && at == from && window.way() == way && !window.is_outdated() => {
+                            Some(window)
+                        }
                         _ => self.media.stream(source.clone(), from, way),
                     };
                     if let Some(window) = window {
@@ -1245,8 +1290,10 @@ impl ItemPlayer for Follower {
                             guide_loading.set(own.as_ref() != Some(&source));
                             None
                         }
-                        media::Loading::Failed { .. } => {
-                            missing.borrow_mut().insert(source, std::time::Instant::now());
+                        media::Loading::Failed { why } => {
+                            let not_here = matches!(why, media::MediaError::NotFound { .. });
+                            let tried = std::time::Instant::now();
+                            missing.borrow_mut().insert(source, Missing { tried, not_here });
                             None
                         }
                     }

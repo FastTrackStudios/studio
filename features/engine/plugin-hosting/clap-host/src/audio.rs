@@ -65,7 +65,13 @@ const RUNS: usize = 16;
 /// ([`plugin_audio::song_position`], the answer every format gives).
 fn transport_of(run: &Run, rate: f64) -> TransportEvent {
     let song = plugin_audio::song_position(run, rate);
-    let seconds_of = |quarters: f64| if song.tempo > 0.0 { quarters * 60.0 / song.tempo } else { 0.0 };
+    let seconds_of = |quarters: f64| {
+        if song.tempo > 0.0 {
+            (quarters - song.quarters_past) * 60.0 / song.tempo
+        } else {
+            0.0
+        }
+    };
     let mut flags = TransportFlags::HAS_TEMPO | TransportFlags::HAS_BEATS_TIMELINE | TransportFlags::HAS_SECONDS_TIMELINE;
     if song.playing {
         flags |= TransportFlags::IS_PLAYING;
@@ -683,6 +689,7 @@ mod transport_tests {
             position: time::Samples(position),
             playing,
             bpm,
+            quarters_past: 0.0,
             metronome: false,
             rate: 1.0,
             fraction: 0.0,

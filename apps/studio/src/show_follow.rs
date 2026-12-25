@@ -23,12 +23,12 @@ use carrier::PeerId;
 use session::Author;
 use setlist::{PerformAction, SetPerformer as _};
 // `::`: this module shares the contract's name.
-use ::show_follow::{Ask, Cue, Here};
+use ::show_follow::{Ask, Beside, Cue, Here};
 use follower::{ChaseRules, Chaser, Followed, Follower, Move, Sections, Span, SyncStatus};
 use project::Project as _;
 use show_link::ShowHost;
 use show_position::{ShowPosition, SongOf};
-use studio_engine::Engine;
+use studio_engine::{Engine, HeardNow, RolledOn};
 use transport::{Transport as _, TransportAction};
 
 /// How often each side looks.
@@ -59,19 +59,17 @@ fn clock() -> f64 {
     STARTED.get_or_init(Instant::now).elapsed().as_secs_f64() * 1_000.0
 }
 
-/// The engine's playhead, seconds, with what was sent to it applied.
-fn playhead(engine: &Engine) -> (f64, bool, f64) {
-    let state = engine.transport.sent();
-    let seconds = state.rate.seconds(state.position_at(engine.transport.now())).0;
-    // To the thousandth: a nudge smaller than that isn't sent.
-    (seconds, state.playing, (state.play_rate * 1_000.0).round() / 1_000.0)
-}
-
 /// Where the engine's set is, stamped `now`, with the section playing
 /// there by name (from `sections`, the song's as last read).
 fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
-    let performance = engine.performer().and_then(|performer| performer.performance());
-    let (seconds, playing, rate) = playhead(engine);
+    // The set gone on by itself, the song before is what's heard until the
+    // next comes in: never the next one's name with this one's place.
+    let HeardNow {
+        performance,
+        seconds,
+        playing,
+        plays_out,
+    } = engine.heard_now();
     let song = performance.as_ref().map(|performance| SongOf {
         setlist: performance.setlist.0.clone(),
         song: performance
@@ -81,7 +79,7 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
             .unwrap_or(0),
     });
     let entry = performance.map(|performance| performance.current.0);
-    let spans = sections.of(entry, now, || {
+    let read = || {
         let project = engine.project.state();
         song_base::sections(&project.marks)
             .into_iter()
@@ -91,7 +89,17 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
                 name: region.name.clone(),
             })
             .collect()
-    });
+    };
+    let spans = if plays_out {
+        sections.kept()
+    } else {
+        sections.of(entry, now, read)
+    };
+    let state = engine.transport.sent();
+    let looping = state
+        .active_loop()
+        .filter(|_| !plays_out)
+        .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0));
     Cue {
         entry,
         position: ShowPosition {
@@ -99,10 +107,14 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
             seconds,
             stamp: now,
             playing,
-            rate,
+            // Practised at 80 %, what follows runs at 80 % between two
+            // cues, not ahead and put back at each. To the thousandth: a
+            // nudge smaller than that isn't sent.
+            rate: (state.play_rate * 1_000.0).round() / 1_000.0,
             ..ShowPosition::default()
         },
         section: follower::section_at(spans, seconds).map(str::to_owned),
+        looping,
         nth: follower::nth_at(spans, seconds),
     }
 }
@@ -110,13 +122,13 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
 /// The coordinator's side: the link opened on `port` behind the pass kept
 /// at `pass_file` (minted there the first time), and a thread sending
 /// where the engine's set is for as long as the app runs. The Session app
-/// hosts it, its followers' presses done here (`obey`); Ignition following
-/// Live hosts it too, for Signal, and does none (Live leads: a press
-/// there would only be undone by Live's next word).
+/// hosts it, its followers' presses done here; Ignition hosts it too, for
+/// Signal. While Live leads none are done: a press would only be undone by
+/// Live's next word.
 ///
 /// # Errors
 /// The pass can't be kept or the port can't be had.
-pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16, obey: bool) -> Result<(), String> {
+pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16) -> Result<(), String> {
     let link =
         studio_assembly::lights_link(pass_file, port, show_link::HOST).map_err(|why| format!("the show link on port {port}: {why}"))?;
     eprintln!(
@@ -136,7 +148,7 @@ pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16, obey: bool) -> Res
             loop {
                 let now = clock();
                 for ask in host.poll(now) {
-                    if obey {
+                    if !engine.is_led() {
                         do_asked(&engine, ask);
                     } else {
                         tracing::info!(?ask, "show host: a follower's press, not done (Live leads)");
@@ -169,11 +181,12 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
         .map_err(|why| format!("following the session at {address}: {why}"))?;
     eprintln!("ignition: following the session at {address}");
     let (asks, asked) = mpsc::channel();
-    let joined = Arc::new(AtomicBool::new(false));
-    engine.set_leader(Some(Arc::new(SessionLeader {
+    let leader = Arc::new(SessionLeader {
         asks: Mutex::new(asks),
-        joined: joined.clone(),
-    })));
+        joined: AtomicBool::new(false),
+        by_hand: AtomicBool::new(false),
+    });
+    engine.set_leader(Some(leader.clone()));
     std::thread::Builder::new()
         .name("show follow".into())
         .spawn(move || {
@@ -188,8 +201,11 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
             };
             engine.chase(true);
             let mut chaser = Chaser::new(rules);
+            let mut set = SessionSet::default();
+            let mut round = None;
             let mut was = "waiting";
             let mut trouble = None;
+            let mut going = None;
             loop {
                 let now = clock();
                 link.poll(now);
@@ -202,8 +218,33 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                     trouble = now_trouble;
                 }
                 let status = link.sync(now, None);
-                joined.store(matches!(status, SyncStatus::Up { .. }), Ordering::Relaxed);
+                let followed = link.followed(now);
+                let led = match &followed {
+                    Some(followed) if !leader.by_hand() || matches!(status, SyncStatus::Up { .. }) => {
+                        STEERING.with(|on| on.set(true));
+                        let led = set.led(open_set(&engine).as_deref(), followed, now, |setlist, from| {
+                            open_as_led(&engine, setlist, from)
+                        });
+                        STEERING.with(|on| on.set(false));
+                        led
+                    }
+                    _ => true,
+                };
+                leader.stands(matches!(status, SyncStatus::Up { .. }) && led);
                 for ask in asked.try_iter() {
+                    let songs: Vec<u64> = engine
+                        .performer()
+                        .and_then(|performer| performer.performance())
+                        .map(|performance| performance.playable.iter().map(|entry| entry.0).collect())
+                        .unwrap_or_default();
+                    let entry = followed.as_ref().and_then(|followed| followed.entry);
+                    let ask = match ask {
+                        Ask::Seek { .. } => ask.pressed_in(meant_in(going, entry, now), &songs),
+                        _ => ask.pressed_in(entry, &songs),
+                    };
+                    if let Ask::GoToSong { entry: to, .. } = ask {
+                        going = Some(Going { from: entry, to, at: now });
+                    }
                     if !link.ask(ask) {
                         tracing::info!(?ask, "following the session: not joined, the press is nobody's");
                     }
@@ -213,9 +254,10 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                     eprintln!("ignition: the session link: {status:?} (following {})", link.source().label());
                     was = status.kind();
                 }
-                if let Some(followed) = link.followed(now) {
+                if let Some(followed) = followed.filter(|_| led && !leader.by_hand()) {
                     STEERING.with(|on| on.set(true));
-                    steer(&engine, &mut chaser, &followed, now);
+                    steer(&engine, &mut chaser, &followed, matches!(status, SyncStatus::Up { .. }), now);
+                    go_round(&engine, &mut round, &followed);
                     STEERING.with(|on| on.set(false));
                 }
                 std::thread::sleep(TICK);
@@ -239,13 +281,117 @@ pub fn pass(given: Option<String>, pass_file: Option<&Path>) -> Result<String, S
     studio_assembly::link_pass(file).map_err(|why| format!("the show link's pass in {}: {why}", file.display()))
 }
 
+/// The setlist open in `engine`, by its id.
+fn open_set(engine: &Engine) -> Option<String> {
+    let performance = engine.performer()?.performance()?;
+    Some(performance.setlist.0)
+}
+
+/// Session's setlist opened here at its song.
+fn open_as_led(engine: &Engine, setlist: &str, from: u64) -> Opened {
+    let action = Action::Perform(PerformAction::OpenSetlist {
+        setlist: setlist::SetlistId(setlist.to_owned()),
+        from: Some(setlist::EntryId(from)),
+    });
+    match engine.run(Request { by: Author::LOCAL, action }) {
+        Ok(_) => Opened::Yes,
+        Err(why) => {
+            tracing::warn!(setlist, from, ?why, "following the session: its setlist won't open here");
+            match why {
+                // The song's session was opened and refused, what played stopped.
+                actions::Refusal::Perform(setlist::PerformError::Stage { .. }) => Opened::Refused,
+                _ => Opened::NotHere,
+            }
+        }
+    }
+}
+
+/// How opening Session's setlist here went.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Opened {
+    Yes,
+    /// It, or its song, isn't on this device (yet): asking again costs nothing.
+    NotHere,
+    /// Its song doesn't open: trying stops what plays here, so it's tried
+    /// once for each song Session goes to.
+    Refused,
+}
+
+/// How long until a setlist that wouldn't open is tried again (its files
+/// may still be on their way), ms.
+const SET_AGAIN_MS: f64 = 10_000.0;
+
+/// Which setlist Session leads this device in: an entry is numbered within
+/// its set, so the same number in another set is another song.
+#[derive(Default)]
+struct SessionSet {
+    /// Session's setlist and song that wouldn't open here, when, and how.
+    refused: Option<(String, u64, f64, Opened)>,
+}
+
+impl SessionSet {
+    /// Whether what Session says is a place in what's open here (`ours`).
+    /// Its setlist is opened (`open`, whether it did) when another is, or
+    /// none. Not led, this device keeps what it's playing and its presses
+    /// are its own: Session has no setlist open (started again in the
+    /// middle of the show), or one that isn't here.
+    fn led(&mut self, ours: Option<&str>, followed: &Followed, now: f64, open: impl FnOnce(&str, u64) -> Opened) -> bool {
+        let (theirs, entry) = match (followed.setlist.as_deref(), followed.entry) {
+            (Some(theirs), Some(entry)) if ours != Some(theirs) => (theirs, entry),
+            // A project alone on both, or nothing said of the set.
+            (_, None) => return ours.is_none(),
+            _ => {
+                self.refused = None;
+                return true;
+            }
+        };
+        if self.refused.as_ref().is_some_and(|(set, song, at, how)| match how {
+            Opened::NotHere => set == theirs && *song == entry && now - at < SET_AGAIN_MS,
+            _ => set == theirs && *song == entry,
+        }) {
+            return false;
+        }
+        let opened = open(theirs, entry);
+        self.refused = (opened != Opened::Yes).then(|| (theirs.to_owned(), entry, now, opened));
+        opened == Opened::Yes
+    }
+}
+
+/// Both sets go on to their next song by themselves, a moment apart: this
+/// one, gone on (`rolled`), is left to it while the show plays the last
+/// moment of the song before, and until the next has come in here too. Gone
+/// back in that song (Session goes round its last section), it's followed.
+fn rolls_with(rolled: Option<RolledOn>, followed: &Followed) -> bool {
+    followed.playing
+        && rolled.is_some_and(|rolled| {
+            if followed.entry == Some(rolled.from.0) {
+                followed.seconds > rolled.end - 1.0
+            } else {
+                // `to` isn't known while it's opened here.
+                !rolled.landed && (followed.entry == Some(rolled.to.0) || rolled.to == rolled.from)
+            }
+        })
+}
+
 /// `engine` moved to where `followed` is, by `chaser`'s moves.
-fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, now: f64) {
-    let entry = engine
-        .performer()
-        .and_then(|performer| performer.performance())
-        .map(|performance| performance.current.0);
-    let (seconds, playing, _) = playhead(engine);
+///
+/// With the link down (not `up`) it's only the last word carried on: a set
+/// that has gone on here by itself isn't taken back to the song before.
+fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, up: bool, now: f64) {
+    if rolls_with(engine.rolled(), followed) {
+        return;
+    }
+    let HeardNow {
+        performance,
+        seconds,
+        playing,
+        ..
+    } = engine.heard_now();
+    let entry = performance.map(|performance| performance.current.0);
+    if !up && entry != followed.entry {
+        return;
+    }
+    chaser.plays_at(engine.transport.sent().play_rate);
     for step in chaser.moves(followed, Here { entry, seconds, playing }, now) {
         let action = match step {
             Move::GoToSong { entry } => Action::Perform(PerformAction::GoToSong {
@@ -262,6 +408,35 @@ fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, now: f64) {
     }
 }
 
+/// Session's loop taken up here: turned back on its own frame, and the set
+/// not gone on past it. One `refused` isn't tried again until it changes.
+fn go_round(engine: &Engine, refused: &mut Option<Option<(f64, f64)>>, followed: &Followed) {
+    let here = engine.heard_now();
+    let (entry, theirs) = (here.performance.map(|performance| performance.current.0), followed.looping);
+    if !followed.playing || !here.playing || entry != followed.entry || *refused == Some(theirs) {
+        return;
+    }
+    let state = engine.transport.sent();
+    let ours = state
+        .loop_range
+        .filter(|_| state.looping)
+        .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0));
+    let looping = |on| Action::Transport(TransportAction::SetLooping { on });
+    let actions = match (theirs, ours) {
+        (Some((start, end)), Some((from, to))) if (start - from).abs() < 0.001 && (end - to).abs() < 0.001 => return,
+        (Some((start, end)), _) => vec![Action::Transport(TransportAction::SetLoopRange { start, end }), looping(true)],
+        (None, Some(_)) => vec![looping(false)],
+        (None, None) => return,
+    };
+    *refused = None;
+    for action in actions {
+        if let Err(why) = engine.run(Request { by: Author::LOCAL, action }) {
+            tracing::warn!(?theirs, ?why, "following the session round its loop: refused");
+            *refused = Some(theirs);
+        }
+    }
+}
+
 thread_local! {
     // layout:allow(static) whether this thread is the follower steering its own engine (its moves aren't presses to send)
     static STEERING: Cell<bool> = const { Cell::new(false) };
@@ -272,12 +447,32 @@ thread_local! {
 /// steering, and not while unjoined: those are done at home.
 struct SessionLeader {
     asks: Mutex<mpsc::Sender<Ask>>,
-    joined: Arc<AtomicBool>,
+    joined: AtomicBool,
+    /// Pressed here with Session gone: this device is run by hand until
+    /// Session is back. Else it carries on from what it last heard, which
+    /// would put back every press.
+    by_hand: AtomicBool,
 }
 
 impl SessionLeader {
+    /// Whether Session is `joined` now.
+    fn stands(&self, joined: bool) {
+        self.joined.store(joined, Ordering::Relaxed);
+        if joined {
+            self.by_hand.store(false, Ordering::Relaxed);
+        }
+    }
+
+    fn by_hand(&self) -> bool {
+        self.by_hand.load(Ordering::Relaxed)
+    }
+
     fn send(&self, ask: Option<Ask>) -> Option<()> {
-        let ask = ask.filter(|_| !STEERING.with(Cell::get) && self.joined.load(Ordering::Relaxed))?;
+        let ask = ask.filter(|_| !STEERING.with(Cell::get))?;
+        if !self.joined.load(Ordering::Relaxed) {
+            self.by_hand.store(true, Ordering::Relaxed);
+            return None;
+        }
         // The follow thread gone (the app closing): the press is nobody's.
         let _ = self.asks.lock().unwrap_or_else(PoisonError::into_inner).send(ask);
         Some(())
@@ -290,6 +485,13 @@ impl studio_engine::Leader for SessionLeader {
     }
 
     fn perform(&self, action: &PerformAction) -> Option<Result<(), actions::Refusal>> {
+        // Another set chosen here with Session gone: not put back.
+        if matches!(action, PerformAction::OpenSetlist { .. } | PerformAction::CloseSetlist)
+            && !STEERING.with(Cell::get)
+            && !self.joined.load(Ordering::Relaxed)
+        {
+            self.by_hand.store(true, Ordering::Relaxed);
+        }
         self.send(ask_of_perform(action)).map(Ok)
     }
 }
@@ -299,7 +501,10 @@ fn ask_of_transport(action: &TransportAction) -> Option<Ask> {
     match action {
         TransportAction::Play => Some(Ask::Play),
         TransportAction::Stop => Some(Ask::Stop),
-        TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => Some(Ask::Seek { seconds: *seconds }),
+        TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => Some(Ask::Seek {
+            seconds: *seconds,
+            from: None,
+        }),
         // The engine's own (a block's locate, a seek let go of) and this
         // device's settings (tempo, loop, click, meter, rate).
         TransportAction::LocateOnBlock { .. }
@@ -316,7 +521,10 @@ fn ask_of_transport(action: &TransportAction) -> Option<Ask> {
 /// A setlist move as Session is asked it; anything else stays home.
 fn ask_of_perform(action: &PerformAction) -> Option<Ask> {
     match action {
-        PerformAction::GoToSong { entry } => Some(Ask::GoToSong { entry: entry.0 }),
+        PerformAction::GoToSong { entry } => Some(Ask::GoToSong {
+            entry: entry.0,
+            beside: None,
+        }),
         PerformAction::NextSong => Some(Ask::NextSong),
         PerformAction::PreviousSong => Some(Ask::PreviousSong),
         PerformAction::PlaySetlist => Some(Ask::Play),
@@ -329,13 +537,49 @@ fn ask_of_perform(action: &PerformAction) -> Option<Ask> {
     }
 }
 
+/// A song asked of Session, and the one followed as it was.
+#[derive(Clone, Copy)]
+struct Going {
+    from: Option<u64>,
+    to: u64,
+    at: f64,
+}
+
+/// The song a seek is meant in, following `entry`: the one just asked for,
+/// until Session is heard to have gone (or hasn't, a while on).
+fn meant_in(going: Option<Going>, entry: Option<u64>, now: f64) -> Option<u64> {
+    match going {
+        Some(going) if going.from == entry && now - going.at < follower::SONG_AGAIN_MS => Some(going.to),
+        _ => entry,
+    }
+}
+
 /// What a follower asked, done by Session's engine as its own press.
 fn do_asked(engine: &Engine, ask: Ask) {
+    if let Ask::GoToSong {
+        beside: Some(Beside { from, .. }),
+        ..
+    }
+    | Ask::Seek { from: Some(from), .. } = ask
+    {
+        let open = engine.performer().and_then(|performer| performer.performance());
+        if open.is_some_and(|open| open.current.0 != from) {
+            tracing::info!(?ask, "a follower's press: of a song left already");
+            return;
+        }
+    }
     let action = match ask {
+        Ask::GoToSong {
+            beside: Some(Beside { after, .. }),
+            ..
+        } => Action::Perform(match after {
+            true => PerformAction::NextSong,
+            false => PerformAction::PreviousSong,
+        }),
         Ask::Play => Action::Transport(TransportAction::Play),
         Ask::Stop => Action::Transport(TransportAction::Stop),
-        Ask::Seek { seconds } => Action::Transport(TransportAction::Seek { seconds }),
-        Ask::GoToSong { entry } => Action::Perform(PerformAction::GoToSong {
+        Ask::Seek { seconds, .. } => Action::Transport(TransportAction::Seek { seconds }),
+        Ask::GoToSong { entry, beside: None } => Action::Perform(PerformAction::GoToSong {
             entry: setlist::EntryId(entry),
         }),
         Ask::NextSong => Action::Perform(PerformAction::NextSong),
@@ -343,5 +587,127 @@ fn do_asked(engine: &Engine, ask: Ask) {
     };
     if let Err(why) = engine.run(Request { by: Author::LOCAL, action }) {
         tracing::warn!(?ask, ?why, "a follower's press: refused");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(setlist: Option<&str>, entry: Option<u64>) -> Followed {
+        Followed {
+            entry,
+            setlist: setlist.map(str::to_owned),
+            seconds: 0.0,
+            playing: true,
+            section: None,
+            nth: 1,
+            rate: 1.0,
+            looping: None,
+        }
+    }
+
+    #[test]
+    fn a_seek_right_after_another_song_is_meant_in_that_one() {
+        let going = Some(Going {
+            from: Some(4),
+            to: 5,
+            at: 0.0,
+        });
+        assert_eq!(meant_in(going, Some(4), 20.0), Some(5));
+        assert_eq!(meant_in(going, Some(5), 40.0), Some(5));
+        assert_eq!(meant_in(going, Some(6), 60.0), Some(6), "gone on since");
+        assert_eq!(meant_in(going, Some(4), 5_000.0), Some(4), "it never opened");
+        assert_eq!(meant_in(None, Some(4), 0.0), Some(4));
+    }
+
+    /// Both sets roll from song 3 into 4, a moment apart: neither undoes the
+    /// other's. Another song pressed, or a stop, is followed at once.
+    #[test]
+    fn a_set_rolling_on_with_session_s_is_left_to_it() {
+        let playing = |entry, seconds| Followed {
+            seconds,
+            ..at(Some("sunday"), Some(entry))
+        };
+        let on = RolledOn {
+            from: setlist::EntryId(3),
+            end: 200.0,
+            to: setlist::EntryId(4),
+            landed: false,
+        };
+        let rolled = Some(on);
+        let landed = Some(RolledOn { landed: true, ..on });
+        let opening = Some(RolledOn { to: on.from, ..on });
+        assert!(rolls_with(rolled, &playing(3, 199.6)), "gone on here first");
+        assert!(rolls_with(rolled, &playing(4, 0.1)), "there first");
+        assert!(rolls_with(opening, &playing(4, 0.1)), "there while it opens here");
+        assert!(rolls_with(landed, &playing(3, 201.5)), "its link gone quiet as it went on");
+        assert!(!rolls_with(landed, &playing(4, 0.1)), "in it together: kept in time");
+        assert!(!rolls_with(rolled, &playing(3, 180.0)), "round its last section again");
+        assert!(!rolls_with(rolled, &playing(7, 0.0)));
+        assert!(!rolls_with(None, &playing(4, 0.0)));
+        let stopped = Followed {
+            playing: false,
+            ..playing(3, 199.6)
+        };
+        assert!(!rolls_with(rolled, &stopped));
+    }
+
+    /// Entry 3 of another set is another song: Session's set is opened, and
+    /// until it can be, nothing here is steered by its numbers.
+    #[test]
+    fn session_leads_only_in_its_own_setlist() {
+        let mut set = SessionSet::default();
+        let never = |_: &str, _: u64| -> Opened { panic!("nothing to open") };
+        assert!(set.led(Some("sunday"), &at(Some("sunday"), Some(3)), 0.0, never));
+        let mut asked = None;
+        let monday = at(Some("monday"), Some(3));
+        assert!(set.led(Some("sunday"), &monday, 0.0, |setlist, entry| {
+            asked = Some((setlist.to_owned(), entry));
+            Opened::Yes
+        }));
+        assert_eq!(asked, Some(("monday".to_owned(), 3)));
+        // Not here: this device goes on as it was, and it's tried again later.
+        assert!(!set.led(Some("sunday"), &monday, 0.0, |_, _| Opened::NotHere));
+        assert!(!set.led(Some("sunday"), &monday, 100.0, never));
+        // Its next song may be.
+        assert!(set.led(Some("sunday"), &at(Some("monday"), Some(4)), 100.0, |_, _| Opened::Yes));
+        assert!(!set.led(Some("sunday"), &monday, 0.0, |_, _| Opened::NotHere));
+        assert!(set.led(Some("sunday"), &monday, SET_AGAIN_MS, |_, _| Opened::Yes));
+        // Its song won't open: trying again would stop what plays here.
+        assert!(!set.led(Some("sunday"), &monday, 0.0, |_, _| Opened::Refused));
+        assert!(!set.led(Some("sunday"), &monday, 10.0 * SET_AGAIN_MS, never));
+        assert!(set.led(Some("sunday"), &at(Some("monday"), Some(4)), 0.0, |_, _| Opened::Yes));
+        // Session started again with nothing open: the set here is this device's.
+        assert!(!set.led(Some("sunday"), &at(None, None), 0.0, never));
+        // A project alone on both: followed by its place.
+        assert!(set.led(None, &at(None, None), 0.0, never));
+    }
+
+    /// Session gone, a press here is done here and stays done: what was
+    /// last heard steers no more until Session is back.
+    #[test]
+    fn a_press_with_session_gone_runs_this_device_by_hand_until_it_is_back() {
+        let (asks, asked) = mpsc::channel();
+        let leader = SessionLeader {
+            asks: Mutex::new(asks),
+            joined: AtomicBool::new(false),
+            by_hand: AtomicBool::new(false),
+        };
+        leader.stands(true);
+        assert!(leader.send(Some(Ask::Stop)).is_some(), "joined: asked of Session");
+        leader.stands(false);
+        assert!(!leader.by_hand(), "it carries on by itself while nothing is pressed");
+        STEERING.with(|on| on.set(true));
+        assert!(leader.send(Some(Ask::Play)).is_none());
+        STEERING.with(|on| on.set(false));
+        assert!(!leader.by_hand(), "its own steering is no press");
+        assert!(leader.send(Some(Ask::Stop)).is_none(), "done here");
+        assert!(leader.by_hand());
+        leader.stands(false);
+        assert!(leader.by_hand());
+        leader.stands(true);
+        assert!(!leader.by_hand());
+        assert_eq!(asked.try_iter().count(), 1);
     }
 }

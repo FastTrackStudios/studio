@@ -552,6 +552,9 @@ pub fn come_to_song(hub: &mut Hub, to: Browse, setlist: &SetlistId, now_ms: f64)
             if transport::Transport::state(&**clock).playing {
                 transport::Transport::execute(&**clock, transport::TransportAction::Stop).map_err(|why| why.to_string())?;
             }
+            if crate::launch::product() == crate::launch::Product::Session {
+                return open_as_it_says(hub, setlist, entry, now_ms);
+            }
             open_heard_by_references(hub, setlist, Some(entry), now_ms, Box::new(|_, _| Ok(())))
         }
     }
@@ -584,6 +587,32 @@ pub fn play_from(
     }
 }
 
+/// Setlist `setlist` opened on `entry` to be performed: heard as it says,
+/// whatever was listened to before.
+///
+/// # Errors
+///
+/// The performer's refusal (the words).
+pub fn open_as_it_says(hub: &mut Hub, setlist: &SetlistId, entry: EntryId, now_ms: f64) -> Result<(), String> {
+    // Not when it's how every set is heard here (`--reference`).
+    if std::mem::take(&mut hub.listening) {
+        hub.engine().hear_next(Hearing::Stems);
+    }
+    let opened = setlist.clone();
+    hub.perform_apart_then(
+        PerformAction::OpenSetlist {
+            setlist: setlist.clone(),
+            from: Some(entry),
+        },
+        now_ms,
+        Box::new(move |_, _| {
+            crate::launch::last_set::remember(&opened.0);
+            Ok(())
+        }),
+    )
+    .map_err(|why| why.to_string())
+}
+
 /// Setlist `setlist` opened from `from`, heard by its references (unless
 /// it's heard so already): what replaces the loaded set. The engine opens
 /// it apart from the window's frames (a set of 18 songs held them 3.5 s),
@@ -596,13 +625,11 @@ fn open_heard_by_references(
     after: crate::opening::Then,
 ) -> Result<(), String> {
     let _span = tracing::info_span!("home.load_set", setlist = %setlist.0).entered();
-    let hearing = hub.engine().hearing();
-    let heard = if hearing.is_reference() {
-        Ok(())
-    } else {
-        hub.engine().hear(Hearing::Reference).map_err(|why| why.to_string())
-    };
-    heard?;
+    // Not kept by the set open now: it's played as it was next time.
+    if !hub.engine().hearing().is_reference() {
+        hub.engine().hear_next(Hearing::Reference);
+        hub.listening = true;
+    }
     let opened = setlist.clone();
     let then: crate::opening::Then = Box::new(move |hub, now_ms| {
         // Ignition's next plain start opens this one (`launch::last_set`).
@@ -631,6 +658,7 @@ fn hear_references(hub: &mut Hub, now_ms: f64) -> Result<(), String> {
     if hub.engine().hearing().is_reference() {
         Ok(())
     } else {
+        hub.listening = true;
         hub.perform(PerformAction::Hear { by: Hearing::Reference }, now_ms)
     }
 }
@@ -1866,6 +1894,9 @@ fn step_song(screen: &Screen, order: Option<&RunningOrder>, by: isize) -> bool {
 
 fn step_section(screen: &Screen, by: isize) {
     use crate::presses::{self, Press};
+    if screen.rolls_over() {
+        return;
+    }
     let project = screen.project.peek();
     let song = presses::Song {
         playing: screen.transport.peek().playing,

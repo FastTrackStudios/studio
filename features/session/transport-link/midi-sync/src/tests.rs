@@ -261,6 +261,7 @@ fn led(bpm: f64, beats: f64, blocks: u32) -> Vec<(u64, [u8; 3])> {
             beats: beats + start as f64 / 48_000.0 * bpm / 60.0,
             seconds: 0.0,
             bpm,
+            pace: 1.0,
             frames: 512,
             rate: 48_000,
         };
@@ -293,6 +294,7 @@ fn playing_from_elsewhere_sends_a_pointer_and_continue_and_a_locate_stops_first(
         beats,
         seconds: 0.0,
         bpm: 120.0,
+        pace: 1.0,
         frames: 512,
         rate: 48_000,
     };
@@ -347,6 +349,7 @@ fn mtc(seconds: f64, blocks: u32, speed: f64) -> Vec<(u64, [u8; 3])> {
             beats: 0.0,
             seconds: seconds + start as f64 / 48_000.0,
             bpm: 120.0,
+            pace: 1.0,
             frames: 480,
             rate: 48_000,
         };
@@ -386,6 +389,25 @@ fn quarters(from: u64, frames: u64, at_us: u64) -> Vec<(u64, [u8; 3])> {
         .into_iter()
         .map(|(at, bytes)| (at_us + at, bytes))
         .collect::<Vec<_>>()
+}
+
+/// Lost for ten seconds while the sender played on: its ticks heard again
+/// are ten seconds further, not where they stopped.
+#[test]
+fn a_clock_heard_again_after_it_was_lost_is_where_the_sender_got_to() {
+    let (mut follower, at) = clock(120.0, 48, |_| false);
+    let tick = tick_us(120.0);
+    let gone = (10_000_000.0 / tick).round() as u64;
+    // Something else of the cable's first: no clock, and no tick counted.
+    follower.message(at + 9_990_000, &[0xfe]);
+    for k in gone..gone + 48 {
+        follower.message(at + (k as f64 * tick) as u64, &[0xf8]);
+    }
+    let now = at + ((gone + 47) as f64 * tick) as u64;
+    let heard = follower.heard(now);
+    assert_eq!((heard.lock, heard.playing), (Lock::Locked, true));
+    let sent = 2.0 + (gone + 47) as f64 / 24.0;
+    assert!((heard.position.unwrap() - sent).abs() < 1.5 / 24.0, "{heard:?}, sent {sent}");
 }
 
 #[test]
@@ -632,4 +654,87 @@ fn a_small_gap_is_pulled_in_by_rate_and_only_a_large_one_seeks() {
     );
     assert_eq!(actions, [TransportAction::Seek { seconds: 20.0 }]);
     assert_eq!(by_rate.seeks(), 2);
+}
+
+/// From between two sixteenths (REAPER's cursor, a section off the grid):
+/// the pointer names the next, and the clock goes on as the song reaches it.
+#[test]
+fn a_clock_led_from_between_sixteenths_is_on_the_beat() {
+    let from = 31.9;
+    let out = led(123.0, from, 40);
+    assert_eq!(out[0], (0, [0xf2, 0, 1]), "sixteenth 128: beat 32");
+    let beat_32 = ((32.0 - from) * 60.0 / 123.0 * 48_000.0).round() as u64;
+    assert_eq!(out[1..3], [(beat_32, [0xfb, 0, 0]), (beat_32, [0xf8, 0, 0])]);
+    assert!(
+        led(120.0, 4.0 - 0.4 * 120.0 / 60.0 / 48_000.0, 1)[1] == (0, [0xfb, 0, 0]),
+        "a sample off is on it"
+    );
+}
+
+#[test]
+fn a_tempo_change_and_a_slower_play_speed_keep_the_clock_going() {
+    // Half speed, a tempo that steps: each block starts on the beat the last
+    // ended on, and nothing but ticks goes out.
+    let mut leader = ClockLeader::new();
+    let mut beats = 0.0;
+    let mut sent = Vec::new();
+    for n in 0..400 {
+        let run = Run {
+            playing: true,
+            beats,
+            seconds: 0.0,
+            bpm: if n < 200 { 120.0 } else { 90.0 },
+            pace: 0.5,
+            frames: 480,
+            rate: 48_000,
+        };
+        leader.block(&run, |_, bytes| sent.push(bytes[0]));
+        beats += 480.0 / 48_000.0 * run.pace * run.bpm / 60.0;
+    }
+    assert_eq!(sent.remove(0), 0xfa);
+    assert!(sent.iter().all(|status| *status == 0xf8), "{sent:x?}");
+    // Two seconds at 60 a minute, two at 45: 3.5 beats.
+    assert_eq!(sent.len(), 84);
+}
+
+/// Parked ten seconds, then played: the pause was no part of it running.
+#[test]
+fn timecode_started_after_a_pause_plays_from_there_not_the_pause_on() {
+    let mut follower = MtcFollower::new();
+    follower.message(0, &[0xf0, 0x7f, 0x7f, 0x01, 0x01, 1 << 5, 0, 5, 0, 0xf7]);
+    let parked = follower.heard(1_000).position.unwrap();
+    for (at, bytes) in quarters((parked * 25.0).round() as u64, 8, 10_000_000) {
+        follower.message(at, &bytes[..2]);
+        let heard = follower.heard(at);
+        if heard.playing {
+            let sent = parked + (at - 10_000_000) as f64 / 1e6;
+            assert!((heard.position.unwrap() - sent).abs() < 0.1, "{heard:?}, sent {sent}");
+        }
+    }
+    assert!(follower.heard(10_320_000).playing);
+}
+
+/// Timecode rolling five seconds ahead of the song: it waits at its start.
+#[test]
+fn timecode_ahead_of_the_song_s_start_is_waited_for_there() {
+    let rolling = Heard {
+        lock: Lock::Locked,
+        playing: true,
+        position: Some(-5.0),
+        rate: Some(1.0),
+        wrapped: false,
+        note: None,
+        quiet_us: Some(0),
+        late_us: None,
+    };
+    let ours = |playing, seconds| Ours { playing, seconds };
+    let follow = |to, ours| follow(&rolling, Some(to), ours, 0.04);
+    assert_eq!(follow(-5.0, ours(false, 0.0)), vec![]);
+    assert_eq!(
+        follow(-5.0, ours(true, 30.0)),
+        vec![TransportAction::Stop, TransportAction::Seek { seconds: 0.0 }]
+    );
+    assert_eq!(follow(0.01, ours(false, 0.0)), vec![TransportAction::Play]);
+    // Playing already, a hair ahead of it: no stop.
+    assert_eq!(follow(-0.01, ours(true, 0.0)), vec![]);
 }

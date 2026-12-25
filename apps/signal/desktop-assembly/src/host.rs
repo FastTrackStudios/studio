@@ -190,6 +190,9 @@ struct State {
     bases: Vec<(EntryId, BaseRead)>,
     /// The set open (its id), for its follow table and its entries' parts.
     set: Option<SetlistId>,
+    /// The followed show's set and song when its set was last asked to be
+    /// opened here.
+    led: Option<(String, u64)>,
     /// The tempo the synced delays play at, and why.
     tempo: Option<TempoNow>,
     /// The song whose own rig was opened last: once a song, so the player
@@ -376,6 +379,7 @@ impl Desktop {
                 auto: AutoPatches::default(),
                 bases: Vec::new(),
                 set: None,
+                led: None,
                 tempo: None,
                 brought: None,
                 session_rig: None,
@@ -903,6 +907,25 @@ fn patch_name(profile: Option<&Profile>, id: &str) -> String {
         .unwrap_or_else(|| id.to_owned())
 }
 
+/// Whether `show` plays another set than `open`.
+pub(crate) fn in_another_set(show: &follower::Followed, open: Option<&SetlistId>) -> bool {
+    show.setlist
+        .as_deref()
+        .is_some_and(|theirs| open.map(|open| open.0.as_str()) != Some(theirs))
+}
+
+/// The set of `show` to open here: once for each song it goes to, so another
+/// can be looked at meanwhile (`led`, the last asked for).
+pub(crate) fn set_to_open(show: &follower::Followed, led: &mut Option<(String, u64)>) -> Option<SetlistId> {
+    let now = (show.setlist.clone()?, show.entry?);
+    if led.as_ref() == Some(&now) {
+        return None;
+    }
+    let set = SetlistId(now.0.clone());
+    *led = Some(now);
+    Some(set)
+}
+
 /// The tempo of a followed show `seconds` into a song whose base is
 /// `base`, played at `rate`: the song's tempo map there, times the rate.
 fn followed_bpm(base: &SongBase, seconds: f64, rate: f64) -> f64 {
@@ -969,10 +992,11 @@ fn serve(pass_file: &Path, port: u16) -> Result<Served, String> {
         lan_carrier::Pass::load_or_mint(pass_file).map_err(|why| format!("the rig link's pass in {}: {why}", pass_file.display()))?;
     let relay = lan_carrier::Relay::start(std::net::SocketAddr::from(([0, 0, 0, 0], port)), pass.clone())
         .map_err(|why| format!("the rig link on port {port}: {why}"))?;
-    let own = lan_carrier::join(
-        std::net::SocketAddr::from(([127, 0, 0, 1], relay.addr().port())),
+    let own = lan_carrier::Link::open_joined(
+        &format!("127.0.0.1:{}", relay.addr().port()),
         signal_rig_link::RIG,
-        &pass,
+        pass.clone(),
+        std::time::Duration::from_secs(5),
     )
     .map_err(|why| format!("the rig link: {why}"))?;
     tracing::info!(port = relay.addr().port(), pass_file = %pass_file.display(), "signal: controllers reach the rig");
@@ -1406,6 +1430,12 @@ impl SignalHost for Desktop {
                     if Self::beside_a_show(&state) || matches!(state.links, Links::Controller { .. }) {
                         state.unplayed = true;
                         self.mark(&mut state);
+                    } else if matches!(state.links, Links::Device { follow: Some(_), .. })
+                        && state.led.as_ref().is_some_and(|(theirs, _)| *theirs == set.0)
+                    {
+                        state.unplayed = true;
+                        self.mark(&mut state);
+                        state.following = None;
                     } else {
                         self.cue_the_sets(&mut state);
                     }
@@ -1757,10 +1787,11 @@ impl SignalHost for Desktop {
             drop(state);
             return here && self.play_here(ask);
         };
+        let song = follow.show.entry();
         let went = follow.show.ask(match ask {
             signal_pages::Transport::Play { .. } => show_follow::Ask::Play,
             signal_pages::Transport::Stop => show_follow::Ask::Stop,
-            signal_pages::Transport::Seek(seconds) => show_follow::Ask::Seek { seconds },
+            signal_pages::Transport::Seek(seconds) => show_follow::Ask::Seek { seconds, from: song },
         });
         tracing::info!(?ask, went, "signal: the transport asked of the show");
         went
@@ -2207,14 +2238,24 @@ impl SignalHost for Desktop {
                 stopped = on.filter(|on| !on.playing);
                 wanted = on.filter(|on| on.playing).map(|on| follower::Followed {
                     entry: Some(on.entry.0),
+                    setlist: None,
                     seconds: on.seconds,
                     playing: on.playing,
                     section: None,
                     nth: 1,
                     rate: 1.0,
+                    looping: None,
                 });
             }
             (_, None) => {}
+        }
+        // Entries are numbered within their set: another's say nothing of
+        // the one open.
+        let mut set = None;
+        if let Some(show) = wanted.take_if(|show| in_another_set(show, state.set.as_ref())) {
+            transport = matches!(link, Link::Up { .. }).then_some(show.playing);
+            state.following = None;
+            set = set_to_open(&show, &mut state.led);
         }
         if left.is_some() {
             // The window follows the set again, as when it's cued.
@@ -2278,11 +2319,12 @@ impl SignalHost for Desktop {
         }
         self.keep_tempo(&mut state, said_entry, seconds, rate);
         if matches!(link, Link::Up { .. }) {
-            transport = Some(following.is_some_and(|(_, playing)| playing));
+            transport = transport.or(Some(following.is_some_and(|(_, playing)| playing)));
         }
         Tick {
             transport,
             rig_changed: std::mem::take(&mut state.changed),
+            set,
             link,
             following,
             source,

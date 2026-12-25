@@ -51,6 +51,7 @@ fn play(frames: usize, bpm: Option<f64>, then: Option<(usize, f64)>) -> Vec<f32>
                 position: Samples(start as i64 + i64::from(offset)),
                 playing: true,
                 bpm,
+                quarters_past: 0.0,
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,

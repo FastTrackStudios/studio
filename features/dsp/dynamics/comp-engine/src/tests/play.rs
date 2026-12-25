@@ -288,6 +288,7 @@ fn timeline_bpm_drives_musical_note_synced_release() {
             position: Samples(pos),
             playing: true,
             bpm,
+            quarters_past: 0.0,
             metronome: false,
             rate: 1.0,
             fraction: 0.0,

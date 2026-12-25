@@ -261,6 +261,9 @@ pub struct Studio {
     songs: u64,
     /// The project wasn't read yet when last pruned against: prune again.
     prune_behind: bool,
+    /// The loop range the transport had when this window came to its song:
+    /// a stretch of the song before, never this one's.
+    left_loop: Option<transport::LoopRange>,
     /// While a history step is open on this copy (an agent's batch, a
     /// script's run): the version it opened at, and when. Its steps are
     /// sent to everyone once, when it closes, so the engine takes the
@@ -543,6 +546,7 @@ impl Studio {
             shut_looked: None,
             songs: 0,
             prune_behind: false,
+            left_loop: None,
             grouped: None,
             dragging: false,
             named: history::History::default(),
@@ -579,6 +583,9 @@ impl Studio {
         self.project = parts.project;
         self.shared = parts.shared;
         self.transport = parts.transport;
+        // Stretches of the song before: Loop pressed in this one goes round its own bars.
+        self.left_loop = self.transport.state().loop_range;
+        self.timeline.presence.time_selection = None;
         self.gesture = None;
         self.shut_once.clear();
         self.shut_looked = None;
@@ -684,6 +691,13 @@ impl Studio {
 
     pub fn transport(&self) -> &TransportRef {
         &self.transport
+    }
+
+    /// The range Loop had in this song, seconds, if it had one here.
+    pub fn loop_range(&self) -> Option<(f64, f64)> {
+        let state = self.transport.state();
+        let range = state.loop_range.filter(|range| Some(*range) != self.left_loop)?;
+        Some((state.rate.seconds(range.start).0, state.rate.seconds(range.end).0))
     }
 
     /// Everyone else's devices, and what each is doing.
@@ -911,9 +925,18 @@ impl Studio {
             // Stopping while recording ends the recording, its takes in (the
             // engine's rule for its own stop, kept for the window's).
             Action::Transport(transport::TransportAction::Stop) if self.recording() => {
-                self.record(recording::RecorderAction::StopRecording, by)
+                let stopped = self.record(recording::RecorderAction::StopRecording, by);
+                // What still plays: a song gone on to, an outside player.
+                let _ = self.transport.execute(transport::TransportAction::Stop);
+                stopped
             }
-            Action::Transport(action) => Ok(self.transport.execute(action).map(|()| None)?),
+            Action::Transport(action) => {
+                // A range given here is this song's, the same seconds or not.
+                if matches!(action, transport::TransportAction::SetLoopRange { .. }) {
+                    self.left_loop = None;
+                }
+                Ok(self.transport.execute(action).map(|()| None)?)
+            }
             Action::Recorder(step) => self.record(step, by),
             // The window's own: not the project's, not sent to anyone.
             // A history step is this person's undo, so it's kept on this

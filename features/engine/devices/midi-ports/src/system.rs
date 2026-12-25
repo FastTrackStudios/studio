@@ -18,7 +18,7 @@ impl Driver for System {
         let named = |handle: String, full: Result<String, midir::PortInfoError>| {
             full.ok()
                 .and_then(|full| names.naming(&handle, &full, client))
-                .map(|naming| (handle, naming))
+                .map(|naming| (format!("{handle}{}", plugged_in(&handle)), naming))
         };
         let inputs = input
             .ports()
@@ -40,6 +40,32 @@ impl Driver for System {
             .collect();
         Ok(Listing { inputs, outputs })
     }
+}
+
+/// Which plugging-in of its card the ALSA port `handle` (`client:port`) is
+/// from, to tell it from the one before: a card plugged out and in again
+/// gets its numbers back, and what was connected to it hears nothing. A
+/// card's own clients are numbered from 16, four a card; other programs'
+/// have none.
+#[cfg(target_os = "linux")]
+fn plugged_in(handle: &str) -> String {
+    use std::os::unix::fs::MetadataExt as _;
+    handle
+        .split(':')
+        .next()
+        .and_then(|client| client.parse::<u32>().ok())
+        .filter(|client| (16..128).contains(client))
+        .and_then(|client| std::fs::symlink_metadata(format!("/sys/class/sound/card{}", (client - 16) / 4)).ok())
+        .map(|card| format!("@{}", card.ino()))
+        .unwrap_or_default()
+}
+
+/// Elsewhere a port is known by the system's own handle alone: one that
+/// gives a device plugged in again the same handle (Windows, in the same
+/// socket) has it opened again only when a listing saw it gone.
+#[cfg(not(target_os = "linux"))]
+fn plugged_in(_handle: &str) -> String {
+    String::new()
 }
 
 struct In(MidiInputPort);

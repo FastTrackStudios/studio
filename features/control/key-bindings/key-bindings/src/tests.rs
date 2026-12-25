@@ -761,3 +761,22 @@ fn page_up_and_page_down_are_keys_a_binding_can_name() {
         }]))
     );
 }
+
+#[test]
+fn a_held_key_repeats_a_step_and_never_a_start_a_stop_a_toggle_or_a_song() {
+    let repeats = |action: &str| binding("x", Context::Global, action).repeats();
+    for once in [
+        "command.play_stop",
+        "transport.stop",
+        "command.toggle_recording",
+        "command.midi_mute_notes",
+        "perform.next_song",
+        "perform.previous_song",
+        "command.new_project",
+    ] {
+        assert!(!repeats(once), "{once}");
+    }
+    for again in ["command.move_cursor_bars", "command.zoom_in", "command.step_track", "command.undo"] {
+        assert!(repeats(again), "{again}");
+    }
+}

@@ -524,6 +524,13 @@ impl ShowPlayer for EnginePlayer {
     }
 
     fn position(&self) -> ShowPosition {
+        #[cfg(target_arch = "wasm32")]
+        let cut_off = web::cut_off(&self.engine.borrow().context);
+        #[cfg(target_arch = "wasm32")]
+        if cut_off && self.hears != Hears::References && self.clock.position().playing {
+            // It doesn't burst out by itself minutes later: Play goes on.
+            let _ = self.act(&ShowAction::Pause);
+        }
         let kept = self.clock.position();
         #[cfg(target_arch = "wasm32")]
         if self.hears == Hears::References {
@@ -539,7 +546,7 @@ impl ShowPlayer for EnginePlayer {
             {
                 return ShowPosition {
                     seconds,
-                    playing,
+                    playing: playing && !cut_off,
                     stamp: now_ms(),
                     ..kept
                 };
@@ -552,6 +559,16 @@ impl ShowPlayer for EnginePlayer {
                 ..kept
             },
             None => kept,
+        }
+    }
+
+    fn renumbered(&self, to: usize) {
+        let was = self.clock.position().song;
+        self.clock.renumbered(to);
+        let mut engine = self.engine.borrow_mut();
+        // The session it holds is that song's still.
+        if engine.loaded.is_some() && engine.loaded == was {
+            engine.loaded = self.clock.position().song;
         }
     }
 }
@@ -688,13 +705,44 @@ mod web {
             .map_err(|_| "no AudioContext".to_owned())?;
         let options = Object::new();
         set(&options, "latencyHint", &"interactive".into());
-        Reflect::construct(&audio_context, &js_sys::Array::of1(&options)).map_err(words)
+        let context = Reflect::construct(&audio_context, &js_sys::Array::of1(&options)).map_err(words)?;
+        // Without it, a sound the browser takes waits for a press.
+        let _ = Function::new_with_args("context", GOES_ON).call1(&JsValue::NULL, &context);
+        Ok(context)
+    }
+
+    /// The browser takes a page's sound (a call, another app) and gives
+    /// nothing back unasked: asked for five seconds, then left until a press.
+    const GOES_ON: &str = "
+        let since = null;
+        const over = () => performance.now() - since > 5000;
+        const ask = () => {
+            if (since === null || over() || context.state === 'closed') return;
+            const resumed = context.resume();
+            if (resumed && resumed.catch) resumed.catch(() => {});
+            setTimeout(ask, 500);
+        };
+        context.addEventListener('statechange', () => {
+            if (context.state === 'running' || context.state === 'closed') since = null;
+            else if (since === null) { since = performance.now(); setTimeout(ask, 0); }
+        });
+        context.pressed = () => { if (since !== null) { since = performance.now(); ask(); } };
+        context.cutOff = () => since !== null && over();
+    ";
+
+    /// Whether the browser took the sound, too long ago for it to go on by itself.
+    pub fn cut_off(context: &Option<JsValue>) -> bool {
+        context
+            .as_ref()
+            .and_then(|context| call(context, "cutOff", &[]).ok())
+            .is_some_and(|cut| cut.is_truthy())
     }
 
     /// The context asked to sound, if there is one: it does when the browser lets it.
     pub fn resume(context: &Option<JsValue>) {
         if let Some(context) = context {
             let _ = call(context, "resume", &[]);
+            let _ = call(context, "pressed", &[]);
         }
     }
 
@@ -728,6 +776,14 @@ mod web {
                 });
                 set(&options, "source", source.as_ref());
                 source.forget();
+                let fresh = Closure::<dyn Fn() -> Promise>::new(|| {
+                    wasm_bindgen_futures::future_to_promise(async {
+                        let token = studio_web_assembly::sign_in::fresh_token(60_000.0).await;
+                        Ok(token.map_or(JsValue::NULL, JsValue::from))
+                    })
+                });
+                set(&options, "fresh", fresh.as_ref());
+                fresh.forget();
                 construct(&module, "DriveMedia", &[options.into()])?
             }
             Media::Plain(base) => construct(&module, "HttpRangeMedia", &[base.as_str().into()])?,
@@ -987,6 +1043,8 @@ mod web {
     /// The engine stopped and its context closed.
     pub fn close(js: &JsValue) {
         let _ = call(js, "stop", &[]);
+        // Its workers and its show link with it.
+        let _ = call(js, "close", &[]);
         if let Ok(context) = Reflect::get(js, &"context".into()) {
             let _ = call(&context, "close", &[]);
         }

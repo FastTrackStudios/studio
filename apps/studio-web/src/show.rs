@@ -38,16 +38,31 @@ impl ShowPlayer for ClockPlayer {
     fn position(&self) -> ShowPosition {
         self.at.borrow().clone()
     }
+
+    fn renumbered(&self, to: usize) {
+        if let Some(song) = &mut self.at.borrow_mut().song {
+            song.song = to;
+        }
+    }
 }
 
 /// Another device plays; this one follows it and sends it presses.
 pub struct RemotePlayer {
     at: Rc<RefCell<ShowPosition>>,
     #[cfg(target_arch = "wasm32")]
-    socket: web_sys::WebSocket,
+    url: String,
     #[cfg(target_arch = "wasm32")]
-    _heard: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MessageEvent)>,
+    socket: RefCell<web_sys::WebSocket>,
+    /// When it was last connected.
+    #[cfg(target_arch = "wasm32")]
+    tried: std::cell::Cell<f64>,
+    #[cfg(target_arch = "wasm32")]
+    heard: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MessageEvent)>,
 }
+
+/// How long after a connection was tried a closed one is made again, in ms.
+#[cfg(target_arch = "wasm32")]
+const AGAIN_AFTER: f64 = 1_000.0;
 
 impl RemotePlayer {
     /// Following the device at WebSocket `url`: each message a JSON
@@ -68,7 +83,38 @@ impl RemotePlayer {
             }
         });
         socket.set_onmessage(Some(heard.as_ref().unchecked_ref()));
-        Ok(RemotePlayer { at, socket, _heard: heard })
+        Ok(RemotePlayer {
+            at,
+            url: url.to_owned(),
+            socket: RefCell::new(socket),
+            tried: std::cell::Cell::new(now_ms()),
+            heard,
+        })
+    }
+
+    /// A connection that closed (the Wi-Fi gone, the device started again)
+    /// made again: asked on every frame.
+    #[cfg(target_arch = "wasm32")]
+    fn keep_connected(&self) {
+        use wasm_bindgen::JsCast as _;
+        let now = now_ms();
+        if self.socket.borrow().ready_state() != web_sys::WebSocket::CLOSED || now - self.tried.get() < AGAIN_AFTER {
+            return;
+        }
+        self.tried.set(now);
+        if let Ok(socket) = web_sys::WebSocket::new(&self.url) {
+            socket.set_onmessage(Some(self.heard.as_ref().unchecked_ref()));
+            *self.socket.borrow_mut() = socket;
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for RemotePlayer {
+    fn drop(&mut self) {
+        let socket = self.socket.borrow();
+        socket.set_onmessage(None);
+        let _ = socket.close();
     }
 }
 
@@ -87,13 +133,19 @@ impl ShowPlayer for RemotePlayer {
         self.at.borrow().apply(action, now_ms())?;
         #[cfg(target_arch = "wasm32")]
         if let Ok(text) = serde_json::to_string(action) {
-            let _ = self.socket.send_with_str(&text);
+            let _ = self.socket.borrow().send_with_str(&text);
         }
         Ok(())
     }
 
     fn position(&self) -> ShowPosition {
+        #[cfg(target_arch = "wasm32")]
+        self.keep_connected();
         self.at.borrow().clone()
+    }
+
+    fn is_remote(&self) -> bool {
+        true
     }
 }
 

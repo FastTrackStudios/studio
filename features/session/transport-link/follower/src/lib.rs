@@ -67,6 +67,8 @@ impl SyncStatus {
 pub struct Followed {
     /// The setlist entry of the song playing (the set file's id).
     pub entry: Option<u64>,
+    /// The setlist that entry is of (an entry is numbered within its set).
+    pub setlist: Option<String>,
     /// Seconds into that song's own timeline.
     pub seconds: f64,
     pub playing: bool,
@@ -76,6 +78,8 @@ pub struct Followed {
     pub nth: u32,
     /// The show's playback rate (1: as recorded; a tempo change moves it).
     pub rate: f64,
+    /// The part of the song it goes round, seconds, while it plays.
+    pub looping: Option<(f64, f64)>,
 }
 
 impl Followed {
@@ -136,12 +140,20 @@ impl Follower {
         let wanted = self.show.wanted(now)?;
         Some(Followed {
             entry: wanted.entry,
+            setlist: self.show.setlist().map(str::to_owned),
             seconds: wanted.seconds,
             playing: wanted.playing,
             section: self.show.section().map(str::to_owned),
             nth: self.show.cue().and_then(|cue| cue.nth).unwrap_or(1).max(1),
             rate: self.show.rate(),
+            looping: self.show.looping(),
         })
+    }
+
+    /// The setlist entry it last said it's in.
+    #[must_use]
+    pub fn entry(&self) -> Option<u64> {
+        self.show.cue()?.entry
     }
 
     /// A press here (play, stop, a seek, another song) asked of the
@@ -240,6 +252,11 @@ pub struct Sections {
 }
 
 impl Sections {
+    /// Those last read: of a song playing out, the next open already.
+    pub fn kept(&self) -> &[Span] {
+        &self.spans
+    }
+
     /// The sections of `entry` at `now` (ms): those kept, or `read()`'s.
     pub fn of(&mut self, entry: Option<u64>, now: f64, read: impl FnOnce() -> Vec<Span>) -> &[Span] {
         let fresh = self.read.is_some_and(|(kept, at)| kept == entry && now - at < SECTIONS_AGAIN_MS);
@@ -328,7 +345,15 @@ impl FollowClock {
         let rules = self.rules;
         let tempo_changed = self.rate.is_some_and(|rate| (rate - show.rate).abs() > rules.tempo_change);
         self.rate = Some(show.rate);
-        let gap = show.seconds - here.seconds;
+        let mut gap = show.seconds - here.seconds;
+        if let Some((start, end)) = show.looping {
+            // One of them round already, the other about to: that near.
+            let length = end - start;
+            let inside = |at: f64| (start..=end).contains(&at);
+            if inside(show.seconds) && inside(here.seconds) && gap.abs() > length / 2.0 {
+                gap -= length.copysign(gap);
+            }
+        }
         let jump = Chase::Jump {
             entry: show.entry,
             seconds: show.seconds,
@@ -385,7 +410,13 @@ pub struct Chaser {
     /// The rate last sent, and when.
     rate: (f64, f64),
     seeked: Option<f64>,
+    /// Another song was asked for, and isn't kept in time with yet.
+    opened: bool,
 }
+
+/// A song asked for that isn't open after this, ms, won't be: it isn't
+/// here.
+pub const SONG_REFUSED_MS: f64 = 500.0;
 
 impl Chaser {
     #[must_use]
@@ -395,7 +426,14 @@ impl Chaser {
             steering: Steering::default(),
             rate: (1.0, f64::NEG_INFINITY),
             seeked: None,
+            opened: false,
         }
+    }
+
+    /// The engine plays at `rate` now: another than was sent, set by hand,
+    /// is put back.
+    pub fn plays_at(&mut self, rate: f64) {
+        self.rate.0 = rate;
     }
 
     /// The moves the engine at `here` makes at `now` (ms) to be where
@@ -403,6 +441,14 @@ impl Chaser {
     pub fn moves(&mut self, show: &Followed, here: Here, now: f64) -> Vec<Move> {
         if show.entry != here.entry {
             // Another song: opened first, as the steering does.
+            self.opened = true;
+            let refused = self
+                .steering
+                .song_asked
+                .is_some_and(|(asked, at)| Some(asked) == show.entry && now - at >= SONG_REFUSED_MS);
+            // Not here: the song before never plays on in its place, nor
+            // once the show has stopped.
+            let stop = ((refused || (show.entry.is_some() && !show.playing)) && here.playing).then_some(Move::Stop);
             return self
                 .steering
                 .steps(here, show.wanted(), now)
@@ -411,9 +457,24 @@ impl Chaser {
                     Step::GoToSong { entry } => Some(Move::GoToSong { entry }),
                     _ => None,
                 })
+                .chain(stop)
                 .collect();
         }
+        self.steering.song_asked = None;
         let mut moves = Vec::new();
+        // Just opened, it's put in time at once: bent there, it would be out
+        // for the song's first seconds.
+        let late = show.seconds - here.seconds;
+        if std::mem::take(&mut self.opened)
+            && show.playing
+            && here.playing
+            && late.abs() > show_follow::SEEK_AFTER
+            && late.abs() <= self.clock.rules.jump_after
+        {
+            self.seeked = Some(now);
+            moves.push(Move::Seek { seconds: show.seconds });
+            return moves;
+        }
         match self.clock.chase(show, here) {
             Chase::Hold => {}
             Chase::Play { rate } => self.rate_to(rate, now, false, &mut moves),
@@ -436,6 +497,8 @@ impl Chaser {
     }
 
     fn rate_to(&mut self, rate: f64, now: f64, now_anyway: bool, moves: &mut Vec<Move>) {
+        // The transport's own limits: past them it plays on at the old rate.
+        let rate = rate.clamp(0.25, 4.0);
         let (sent, at) = self.rate;
         if (rate - sent).abs() > RATE_STEP && (now_anyway || now - at >= RATE_EVERY_MS) {
             self.rate = (rate, now);

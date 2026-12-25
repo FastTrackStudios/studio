@@ -37,6 +37,9 @@ struct Room {
     open: Option<(String, ProjectState)>,
     /// Where the transport is, and whether it plays.
     at: (f64, bool),
+    looping: bool,
+    /// Stop is pressed while a song opens.
+    stopped_opening: bool,
     log: Vec<String>,
     hearing: Hearing,
 }
@@ -62,7 +65,12 @@ impl Engine for FakeEngine {
             .cloned()
             .ok_or_else(|| format!("no session in {folder}"))?;
         room.log.push(format!("load {folder}"));
+        // The song left is kept as it was left.
+        if let Some((left, project)) = room.open.take() {
+            room.sessions.insert(left, project);
+        }
         room.open = Some((folder, project));
+        room.at.1 &= !room.stopped_opening;
         Ok(())
     }
 
@@ -98,6 +106,14 @@ impl Engine for FakeEngine {
         room.log.push("stop".into());
     }
 
+    fn playing(&self) -> bool {
+        self.room().at.1
+    }
+
+    fn leave_song(&self) {
+        self.room().looping = false;
+    }
+
     fn rate(&self) -> u32 {
         RATE
     }
@@ -105,6 +121,11 @@ impl Engine for FakeEngine {
     fn prepare(&self, folders: &[std::path::PathBuf]) {
         let folders: Vec<String> = folders.iter().map(|folder| folder.display().to_string()).collect();
         self.room().log.push(format!("prepare {}", folders.join(" ")));
+    }
+
+    fn prepare_more(&self, folders: &[std::path::PathBuf]) {
+        let folders: Vec<String> = folders.iter().map(|folder| folder.display().to_string()).collect();
+        self.room().log.push(format!("prepare more {}", folders.join(" ")));
     }
 
     fn hear(&self, by: Hearing) {
@@ -367,6 +388,17 @@ fn stopping_calls_off_the_hand_over_and_closing_closes() {
     assert_eq!(performer.perform(PerformAction::NextSong), Err(PerformError::NothingOpen));
 }
 
+/// The soundcheck song left playing from the transport (never the set's
+/// Play): the set opened over it doesn't come out of the speakers.
+#[test]
+fn a_set_opened_over_a_song_played_at_the_transport_waits_for_play() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    engine.room().at = (0.5, true);
+    open(&performer);
+    assert_eq!(engine.room().at, (0.0, false));
+}
+
 #[test]
 fn opening_a_setlist_that_isnt_there_is_refused() {
     let (performer, _) = sunday();
@@ -462,6 +494,196 @@ fn a_setlist_opened_while_the_engine_hears_references_is_heard_so() {
         "the launch flag's reference mode kept"
     );
     assert_eq!(engine.hearing(), Hearing::Reference);
+}
+
+#[test]
+fn a_song_come_back_to_is_in_its_own_key_where_the_set_names_none() {
+    let (performer, engine) = sunday();
+    let again = SetlistAction::AddEntry {
+        setlist: id(),
+        piece: Piece::song(SongId("two".into()), ""),
+        at: Some(4),
+    };
+    performer.store.execute(again).unwrap();
+    open(&performer);
+    let key = || engine.project().key.key().unwrap().root;
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!((loaded(&engine).as_str(), key()), ("/Two", 2), "as the set has it");
+    let three = performer.performance().unwrap().playable[3];
+    performer.perform(PerformAction::GoToSong { entry: three }).unwrap();
+    assert_eq!(loaded(&engine), "/Three");
+    performer.perform(PerformAction::PreviousSong).unwrap();
+    assert_eq!((loaded(&engine).as_str(), key()), ("/Two", 4), "its own, with another song between");
+}
+
+#[test]
+fn a_key_changed_in_the_set_reaches_the_song_open_unless_it_plays() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::NextSong).unwrap();
+    let key = || engine.project().key.key().unwrap().root;
+    let name = |key: Option<Key>| {
+        let entry = performer.performance().unwrap().current;
+        let setlist = id();
+        performer.store.execute(SetlistAction::SetEntryKey { setlist, entry, key }).unwrap();
+        performer.take_edits().unwrap();
+    };
+    assert_eq!(key(), 2, "as the set had it");
+    name(Some(Key::major(5)));
+    assert_eq!(key(), 5, "as the set has it now");
+    name(None);
+    assert_eq!(key(), 4, "the song's own again");
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    name(Some(Key::major(7)));
+    assert_eq!(key(), 4, "never while the band plays");
+    performer.perform(PerformAction::StopSetlist).unwrap();
+    assert!(performer.is_edited());
+    performer.take_edits().unwrap();
+    assert_eq!((key(), performer.is_edited()), (7, false));
+}
+
+#[test]
+fn a_set_deleted_while_it_plays_plays_on() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    performer.store.execute(SetlistAction::DeleteSetlist { setlist: id() }).unwrap();
+    assert_eq!(performer.next_folder(), Some("/Two".into()));
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(loaded(&engine), "/Two");
+}
+
+#[test]
+fn a_song_put_in_the_place_of_the_one_playing_is_next_and_made_ready() {
+    let (performer, engine) = sunday();
+    let song = Song::titled("New");
+    performer
+        .store
+        .change_library(LibraryAction::PutSong { song, folder: None })
+        .unwrap();
+    engine.room().sessions.insert("/New".into(), session(1.0, None));
+    open(&performer);
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    let playing = performer.performance().unwrap().current;
+    let edit = |action| {
+        performer.store.execute(action).unwrap();
+        performer.take_edits().unwrap();
+    };
+    edit(SetlistAction::RemoveEntry {
+        setlist: id(),
+        entry: playing,
+    });
+    edit(SetlistAction::AddEntry {
+        setlist: id(),
+        piece: Piece::song(SongId("new".into()), ""),
+        at: Some(1),
+    });
+    // Edited again, asked for once.
+    performer.take_edits().unwrap();
+    let readied = || engine.room().log.iter().filter(|line| *line == "prepare more /New").count();
+    assert_eq!((readied(), performer.is_edited()), (1, false));
+    assert_eq!(performer.next_folder(), Some("/New".into()));
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(loaded(&engine), "/New");
+}
+
+#[test]
+fn a_song_twice_in_two_keys_says_the_second_moves_it() {
+    let (performer, _) = sunday();
+    let again = |key| SetlistAction::AddEntry {
+        setlist: id(),
+        piece: Piece::Song {
+            song: SongId("three".into()),
+            title: String::new(),
+            artist: None,
+            arrangement: None,
+            key,
+            tempo: None,
+            part: None,
+            plan: setlist::SongPlan::default(),
+        },
+        at: None,
+    };
+    performer.store.execute(again(Some(Key::major(7)))).unwrap();
+    open(&performer);
+    assert!(!performer.next_moves_the_key(), "another session");
+    let three = performer.performance().unwrap().playable[2];
+    performer.perform(PerformAction::GoToSong { entry: three }).unwrap();
+    assert!(performer.next_moves_the_key());
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert!(!performer.next_moves_the_key(), "the last");
+}
+
+#[test]
+fn a_set_opened_again_after_another_project_loads_its_song() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::CloseSetlist).unwrap();
+    engine.load(Path::new("/Three")).unwrap();
+    open(&performer);
+    assert_eq!(loaded(&engine), "/One");
+}
+
+#[test]
+fn a_song_s_loop_ends_with_it() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    engine.room().looping = true;
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    assert!(engine.room().looping, "the same song: its loop stays");
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert!(!engine.room().looping);
+}
+
+#[test]
+fn next_after_the_transport_was_stopped_starts_nothing() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    engine.stop();
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!((loaded(&engine).as_str(), engine.playing()), ("/Two", false));
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    assert!(engine.playing(), "and the set plays again when asked");
+}
+
+#[test]
+fn next_goes_past_a_song_that_wont_open() {
+    let (performer, engine) = sunday();
+    engine.room().sessions.remove("/Two");
+    open(&performer);
+    assert!(matches!(
+        performer.perform(PerformAction::NextSong),
+        Err(PerformError::Stage { .. })
+    ));
+    assert_eq!(loaded(&engine), "/One", "said once, the song open stays");
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(loaded(&engine), "/Three");
+
+    // Opened again, its session there now: nothing is held against it.
+    performer.perform(PerformAction::PreviousSong).unwrap_err();
+    engine.room().sessions.insert("/Two".into(), session(1.0, None));
+    open(&performer);
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(loaded(&engine), "/Two");
+}
+
+#[test]
+fn with_the_song_playing_taken_out_next_is_the_one_after_it() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    let remove = |entry| {
+        performer
+            .store
+            .execute(SetlistAction::RemoveEntry { setlist: id(), entry })
+            .unwrap();
+    };
+    remove(EntryId(2));
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(loaded(&engine), "/Two", "not the one after that");
+    performer.perform(PerformAction::NextSong).unwrap();
+    remove(EntryId(5));
+    assert_eq!(performer.perform(PerformAction::NextSong), Err(PerformError::AtTheEnd));
 }
 
 // ── set playback's promises, kept by the performer ──────────────────────
@@ -647,3 +869,16 @@ fn the_performance_is_read_while_a_change_holds_the_performer() {
 }
 
 mod setlist_conformance;
+
+#[test]
+fn a_stop_pressed_while_the_next_song_opens_stays() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    engine.room().stopped_opening = true;
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert!(!engine.playing());
+    engine.room().stopped_opening = false;
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    assert!(engine.playing(), "Play again plays it");
+}

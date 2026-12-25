@@ -24,9 +24,11 @@ use media::{Availability, Decoded, Frames, MediaError, MediaId, MediaInfo, Shape
 use rubato::{FftFixedIn, Resampler};
 use time::SampleRate;
 
+mod coded;
 pub mod finding;
 mod loads;
 pub mod resampled;
+mod seen;
 pub mod stream;
 
 /// Which files a store reads while they play, and how.
@@ -34,6 +36,10 @@ pub mod stream;
 pub struct Streaming {
     /// WAV files at the engine's rate at least this long, frames.
     pub longer_than: u64,
+    /// Compressed files are held decoded, quick to jump about in, until
+    /// they come to this many bytes: from then on those as long are read as
+    /// they play too. A set's stems can come to more than the memory.
+    pub most_whole: u64,
     pub shape: Shape,
     /// How long the reader sleeps when nothing needed reading.
     pub rest: Duration,
@@ -50,6 +56,7 @@ impl Streaming {
         let hz = rate.hz();
         Streaming {
             longer_than: 30 * hz as u64,
+            most_whole: 3 << 30,
             shape: Shape::seconds(hz),
             rest: Duration::from_millis(2),
             waits: false,
@@ -83,12 +90,17 @@ pub struct FileStore {
     rate: u32,
     folder: Mutex<PathBuf>,
     loaded: loads::Held,
+    /// Of those, the ones of setlists before, not asked for since
+    /// ([`another_setlist`](Self::another_setlist)).
+    before: Mutex<std::collections::HashSet<PathBuf>>,
     /// Loads asked for with `load_later`, decoded on the store's loading
     /// threads ([`loads`]).
     loads: Arc<loads::Loads>,
     /// Streamed files made ready ([`FileStore::prepare`]): each one's
     /// window opened at its start, handed to whoever streams it from there.
-    ready: Mutex<HashMap<PathBuf, Arc<Window>>>,
+    ready: Arc<Mutex<HashMap<PathBuf, Arc<Window>>>>,
+    /// The windows opened on each file, for as long as they're played.
+    opened: Arc<Mutex<HashMap<PathBuf, Vec<std::sync::Weak<Window>>>>>,
     streaming: Option<Streaming>,
     /// Started with the first window.
     reader: Mutex<Option<stream::Reader>>,
@@ -96,13 +108,16 @@ pub struct FileStore {
     /// too short): played whole, never opened again to ask. A player asks
     /// for every item each time it follows an edit, and opening a file on
     /// a network or FUSE drive took seconds.
-    whole: Mutex<std::collections::HashSet<PathBuf>>,
+    /// With the memory each takes, bytes, known before it's loaded.
+    whole: Arc<Mutex<HashMap<PathBuf, u64>>>,
+    /// Compressed files read as they play ([`Streaming::most_whole`]).
+    coded: Mutex<std::collections::HashSet<PathBuf>>,
     /// Each file asked about, whether it's here ([`media::MediaStore::availability`]):
     /// looked at once, then kept fresh by a thread of its own every
     /// [`LOOK_AGAIN`], so asking never touches the disk again (a window
     /// asks for every item as it draws, and a look on a network or FUSE
     /// drive took seconds).
-    seen: Arc<Mutex<HashMap<PathBuf, bool>>>,
+    seen: Arc<Mutex<HashMap<PathBuf, seen::Seen>>>,
     /// Whether the thread keeping `seen` fresh has started.
     watching: std::sync::Once,
 }
@@ -118,12 +133,15 @@ impl FileStore {
             rate: rate.hz(),
             folder: Mutex::new(PathBuf::from(".")),
             loaded: Arc::new(Mutex::new(HashMap::new())),
+            before: Mutex::default(),
             loads: Arc::new(loads::Loads::default()),
-            ready: Mutex::new(HashMap::new()),
+            ready: Arc::default(),
+            opened: Arc::default(),
             streaming: None,
             reader: Mutex::new(None),
-            whole: Mutex::new(std::collections::HashSet::new()),
-            seen: Arc::new(Mutex::new(HashMap::new())),
+            whole: Arc::default(),
+            coded: Mutex::default(),
+            seen: Arc::default(),
             watching: std::sync::Once::new(),
         }
     }
@@ -159,39 +177,80 @@ impl FileStore {
 impl FileStore {
     /// The file `id` names, opened to stream at the store's rate, and its
     /// own rate, when it's streamed while it plays (streaming on, a WAV
-    /// longer than [`Streaming::longer_than`]; at another rate, resampled
-    /// as it's read, [`resampled::Resampled`]); `None`, and it's loaded
-    /// whole.
+    /// longer than [`Streaming::longer_than`], or another file as long once
+    /// [`Streaming::most_whole`] is held; at another rate, resampled as it's
+    /// read, [`resampled::Resampled`]); `None`, and it's loaded whole.
     fn streams(&self, id: &MediaId) -> Option<(Streaming, PathBuf, Box<dyn Frames>, u32)> {
         let streaming = self.streaming?;
         let path = self.path(id);
-        if self.whole.lock().unwrap_or_else(PoisonError::into_inner).contains(&path) {
+        if self.whole.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&path) {
             return None;
         }
         // A file that isn't there yet (recorded, synced) is asked about again.
         if !path.exists() {
             return None;
         }
-        let source = is_riff_wave(&path).then(|| stream::WavFrames::open(&path).ok()).flatten();
-        let at_rate = |source: &stream::WavFrames| source.frames() * u64::from(self.rate) / u64::from(source.rate().max(1));
-        let Some(source) = source.filter(|source| at_rate(source) >= streaming.longer_than) else {
-            self.whole.lock().unwrap_or_else(PoisonError::into_inner).insert(path);
-            return None;
-        };
-        let own_rate = source.rate();
-        let source: Box<dyn Frames> = if own_rate == self.rate {
-            Box::new(source)
-        } else {
-            match resampled::Resampled::new(source, self.rate) {
-                Ok(resampled) => Box::new(resampled),
-                Err(why) => {
+        let source = open_file(&path);
+        let at_rate = |source: &dyn Frames| source.frames() * u64::from(self.rate) / u64::from(source.rate().max(1));
+        // The memory it takes held whole.
+        let bytes = source
+            .as_deref()
+            .map_or(0, |source| at_rate(source) * source.channels() as u64 * size_of::<f32>() as u64);
+        let long = source.filter(|source| at_rate(source.as_ref()) >= streaming.longer_than);
+        let source = long.filter(|_| is_riff_wave(&path) || self.reads_as_it_plays(&path, streaming.most_whole));
+        let own_rate = source.as_ref().map(|source| source.rate());
+        let resampled = source.map(|source| at_rate_of(source, self.rate));
+        match (resampled, own_rate) {
+            (Some(Ok(source)), Some(own_rate)) => Some((streaming, path, source, own_rate)),
+            (why, _) => {
+                if let Some(Err(why)) = why {
                     tracing::warn!(path = %path.display(), %why, "can't stream it at the engine's rate: loaded whole");
-                    self.whole.lock().unwrap_or_else(PoisonError::into_inner).insert(path);
-                    return None;
                 }
+                self.whole.lock().unwrap_or_else(PoisonError::into_inner).insert(path, bytes);
+                None
             }
+        }
+    }
+
+    /// Whether the compressed file at `path` is read as it plays: once what's
+    /// held whole, or on its way, is `most_whole`; once it is, it stays so.
+    fn reads_as_it_plays(&self, path: &Path, most_whole: u64) -> bool {
+        let mut coded = self.coded.lock().unwrap_or_else(PoisonError::into_inner);
+        if coded.contains(path) {
+            return true;
+        }
+        let loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        if loaded.contains_key(path) {
+            return false;
+        }
+        // One that doesn't say how long it is counts once it's decoded.
+        let bytes = |(path, expected): (&PathBuf, &u64)| {
+            let held = loaded
+                .get(path)
+                .map_or(0, |held| held.frames() * usize::from(held.info.channels) * size_of::<f32>());
+            (*expected).max(held as u64)
         };
-        Some((streaming, path, source, own_rate))
+        let past = self
+            .whole
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(bytes)
+            .sum::<u64>()
+            >= most_whole;
+        if past {
+            coded.insert(path.to_path_buf());
+        }
+        past
+    }
+
+    /// The files just let go of aren't held any more: whether they're held
+    /// whole is asked again.
+    fn let_go(&self, gone: &[PathBuf]) {
+        let mut whole = self.whole.lock().unwrap_or_else(PoisonError::into_inner);
+        for path in gone {
+            whole.remove(path);
+        }
     }
 
     /// Make `id` ready to play, as playing it would: loaded whole when it
@@ -213,9 +272,38 @@ impl FileStore {
         self.load(id).map(|_| true)
     }
 
-    /// The windows made ready let go (another setlist made ready).
+    /// The windows made ready let go (the setlist made ready again).
     pub fn forget_prepared(&self) {
         self.ready.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
+    /// Another setlist is made ready: the files loaded whole go once it is,
+    /// those it hasn't ([`forget_before`](Self::forget_before)).
+    pub fn another_setlist(&self) {
+        let loaded: Vec<PathBuf> = self.loaded.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect();
+        self.before.lock().unwrap_or_else(PoisonError::into_inner).extend(loaded);
+    }
+
+    /// The files loaded whole for setlists before that this one never asked
+    /// for let go; one still playing stays until it's asked again. How many.
+    pub fn forget_before(&self) -> usize {
+        let before = std::mem::take(&mut *self.before.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut gone, mut playing) = (Vec::new(), Vec::new());
+        for path in before {
+            match loaded.get(&path).map(Arc::strong_count) {
+                Some(1) => {
+                    loaded.remove(&path);
+                    gone.push(path);
+                }
+                Some(_) => playing.push(path),
+                None => {}
+            }
+        }
+        drop(loaded);
+        self.let_go(&gone);
+        self.before.lock().unwrap_or_else(PoisonError::into_inner).extend(playing);
+        gone.len()
     }
 
     /// The files loaded whole that nothing plays now (the store alone holds
@@ -223,27 +311,43 @@ impl FileStore {
     /// one is left. How many.
     pub fn forget_unplayed(&self) -> usize {
         let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
-        let before = loaded.len();
-        loaded.retain(|_, decoded| Arc::strong_count(decoded) > 1);
-        before - loaded.len()
+        let mut gone = Vec::new();
+        loaded.retain(|path, decoded| {
+            let played = Arc::strong_count(decoded) > 1;
+            if !played {
+                gone.push(path.clone());
+            }
+            played
+        });
+        drop(loaded);
+        self.let_go(&gone);
+        gone.len()
     }
 
     /// `id`'s window opened at `from`, read by the reader from then on.
     fn open_window(&self, id: &MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
-        let (streaming, _, mut source, own_rate) = self.streams(id)?;
+        let (streaming, path, mut source, own_rate) = self.streams(id)?;
+        // Looked at from now on: written over, it's opened again.
+        self.here(&path);
         let info = MediaInfo {
             source_rate: own_rate,
             rate: self.rate,
             channels: u16::try_from(source.channels()).unwrap_or(u16::MAX),
             frames: source.frames(),
         };
-        let window = Window::open_way(info, source.as_mut(), from, streaming.shape, way);
+        let (file, rate) = (path.clone(), self.rate);
+        let window = Window::open_way(info, source.as_mut(), from, streaming.shape, way)
+            .landing_from(move || at_rate_of(open_file(&file)?, rate).ok());
         let window = Arc::new(if streaming.waits { window.waiting(rest_a_moment) } else { window });
         let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         if reader.is_none() {
             *reader = Some(stream::Reader::start(streaming.rest).ok()?);
         }
         reader.as_ref()?.add(window.clone(), source);
+        let mut opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        let windows = opened.entry(path).or_default();
+        windows.retain(|window| window.strong_count() > 0);
+        windows.push(Arc::downgrade(&window));
         Some(window)
     }
 
@@ -251,23 +355,43 @@ impl FileStore {
     /// looked at now only the first time it's asked about.
     fn here(&self, path: &Path) -> bool {
         if let Some(here) = self.seen.lock().unwrap_or_else(PoisonError::into_inner).get(path) {
-            return *here;
+            return here.here();
         }
-        let here = path.is_file();
+        let first = seen::Seen::first(path);
+        let here = first.here();
         self.seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(path.to_path_buf(), here);
+            .insert(path.to_path_buf(), first);
         self.watching.call_once(|| {
-            let seen = Arc::downgrade(&self.seen);
-            let started = std::thread::Builder::new()
-                .name("media-seen".into())
-                .spawn(move || look_again(&seen));
+            let watch = self.watch();
+            let started = std::thread::Builder::new().name("media-seen".into()).spawn(move || {
+                loop {
+                    std::thread::sleep(LOOK_AGAIN);
+                    if !watch.look() {
+                        return;
+                    }
+                }
+            });
             if let Err(why) = started {
                 tracing::warn!(%why, "no thread to look at media again: what's here is as first seen");
             }
         });
         here
+    }
+
+    /// What looks at the files asked about again.
+    fn watch(&self) -> seen::Watch {
+        seen::Watch {
+            seen: Arc::downgrade(&self.seen),
+            loaded: Arc::downgrade(&self.loaded),
+            ready: Arc::downgrade(&self.ready),
+            whole: Arc::downgrade(&self.whole),
+            opened: Arc::downgrade(&self.opened),
+            longer_than: self.streaming.map(|streaming| streaming.longer_than),
+            loads: Arc::downgrade(&self.loads),
+            rate: self.rate,
+        }
     }
 
     /// The windows its reader fills, and the memory they hold, bytes.
@@ -326,6 +450,7 @@ impl media::MediaStore for FileStore {
 
     fn audio(&self, id: MediaId) -> Option<Arc<Decoded>> {
         let path = self.path(&id);
+        self.before.lock().unwrap_or_else(PoisonError::into_inner).remove(&path);
         self.loaded.lock().unwrap_or_else(PoisonError::into_inner).get(&path).cloned()
     }
 
@@ -392,28 +517,53 @@ fn read(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
 }
 
 /// Whether the file starts as a WAV file does: `RIFF`, a length, `WAVE`.
-/// Every [`LOOK_AGAIN`], each file in `seen` looked at again, off the
-/// lock; until the store is gone.
-fn look_again(seen: &std::sync::Weak<Mutex<HashMap<PathBuf, bool>>>) {
-    loop {
-        std::thread::sleep(LOOK_AGAIN);
-        let Some(seen) = seen.upgrade() else { return };
-        let paths: Vec<PathBuf> = seen.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect();
-        let looked: Vec<(PathBuf, bool)> = paths
-            .into_iter()
-            .map(|path| {
-                let here = path.is_file();
-                (path, here)
-            })
-            .collect();
-        seen.lock().unwrap_or_else(PoisonError::into_inner).extend(looked);
-    }
-}
-
 fn is_riff_wave(path: &Path) -> bool {
     use std::io::Read;
     let mut head = [0; 12];
     std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head)).is_ok() && &head[..4] == b"RIFF" && &head[8..] == b"WAVE"
+}
+
+/// The file at `path`, read where it's asked, at its own rate.
+fn open_file(path: &Path) -> Option<Box<dyn Frames>> {
+    if is_riff_wave(path) {
+        return Some(Box::new(stream::WavFrames::open(path).ok()?));
+    }
+    Some(Box::new(coded::CodedFrames::open(path).ok()?))
+}
+
+/// `source`'s frames at `rate`.
+fn at_rate_of(source: Box<dyn Frames>, rate: u32) -> Result<Box<dyn Frames>, String> {
+    if source.rate() == rate {
+        return Ok(source);
+    }
+    Ok(Box::new(resampled::Resampled::new(source, rate)?))
+}
+
+/// What symphonia takes the file at `path` to be; delay and padding off
+/// when `gapless`.
+fn probe(path: &Path, gapless: bool) -> Result<Box<dyn symphonia::core::formats::FormatReader>, String> {
+    use symphonia::core::{formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint};
+    let file = std::fs::File::open(path).map_err(|why| why.to_string())?;
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+        hint.with_extension(extension);
+    }
+    let options = FormatOptions {
+        enable_gapless: gapless,
+        ..FormatOptions::default()
+    };
+    symphonia::default::get_probe()
+        .format(&hint, stream, &options, &MetadataOptions::default())
+        .map(|probed| probed.format)
+        .map_err(|why| why.to_string())
+}
+
+/// An MP3 whose header doesn't give its padding (LAME's does) has none to
+/// trim, and its length may be a guess from its first frames' size: wrong
+/// for a file of varying ones.
+fn length_is_a_guess(params: &symphonia::core::codecs::CodecParameters) -> bool {
+    params.codec == symphonia::core::codecs::CODEC_TYPE_MP3 && params.padding.is_none()
 }
 
 /// Any other file symphonia decodes (its content probed; the extension a
@@ -422,39 +572,14 @@ fn is_riff_wave(path: &Path) -> bool {
 fn read_other(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
     use symphonia::core::{
         audio::SampleBuffer,
-        codecs::{CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_VORBIS, DecoderOptions},
+        codecs::{CODEC_TYPE_NULL, CODEC_TYPE_VORBIS, DecoderOptions},
         errors::Error,
-        formats::{FormatOptions, FormatReader},
-        io::MediaSourceStream,
-        meta::MetadataOptions,
-        probe::Hint,
     };
-    let mut hint = Hint::new();
-    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
-        hint.with_extension(extension);
-    }
-    let open = |enable_gapless: bool| -> Result<Box<dyn FormatReader>, String> {
-        let file = std::fs::File::open(path).map_err(|why| why.to_string())?;
-        let stream = MediaSourceStream::new(Box::new(file), Default::default());
-        let options = FormatOptions {
-            enable_gapless,
-            ..FormatOptions::default()
-        };
-        symphonia::default::get_probe()
-            .format(&hint, stream, &options, &MetadataOptions::default())
-            .map(|probed| probed.format)
-            .map_err(|why| why.to_string())
-    };
-    let mut format = open(true)?;
-    // An MP3 whose header doesn't give its padding (LAME's does) has none to
-    // trim, and its length may be a guess from its first frames' size, which
-    // the reader would cut a file of varying ones to: read all of it.
-    let guessed = format
-        .tracks()
-        .iter()
-        .any(|track| track.codec_params.codec == CODEC_TYPE_MP3 && track.codec_params.padding.is_none());
-    if guessed {
-        format = open(false)?;
+    let mut format = probe(path, true)?;
+    // Its length may be a guess, which the reader would cut it to: read all
+    // of it.
+    if format.tracks().iter().any(|track| length_is_a_guess(&track.codec_params)) {
+        format = probe(path, false)?;
     }
     let track = format
         .tracks()

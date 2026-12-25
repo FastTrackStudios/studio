@@ -34,6 +34,9 @@ const HEARTBEAT_EVERY_MS: f64 = 500.0;
 
 /// The engine, on the carrier.
 pub struct Hub {
+    /// Home turned listening by the references on: a set opened to be
+    /// performed turns it off.
+    pub(crate) listening: bool,
     engine: Arc<Engine>,
     host: Host,
     /// The thread taking in what arrives for the engine, when it's apart
@@ -148,6 +151,7 @@ impl Hub {
             stages: BTreeMap::new(),
             routed: Vec::new(),
             opening: None,
+            listening: false,
         }
     }
 
@@ -290,8 +294,9 @@ impl Hub {
     }
 
     /// The setlists changed (edited on Home): what the bar shows of them is
-    /// read again.
+    /// read again, and the song open is as its set has it.
     pub fn sets_edited(&mut self) {
+        self.engine.set_edited();
         self.following.revision += 1;
     }
 
@@ -333,8 +338,9 @@ impl Hub {
         let started = std::time::Instant::now();
         self.sets.leave(self.position());
         let seek = match self.sets.before(action.clone()) {
-            crate::sets::Before::Perform(action) => {
-                self.engine.perform(action.clone()).map_err(actions::Refusal::Perform)?;
+            crate::sets::Before::Perform(step) => {
+                crate::sets::perform(&step, &action, |step| self.engine.perform(step)).map_err(actions::Refusal::Perform)?;
+                let action = step;
                 self.sets.after(&action, performer.performance().as_ref())
             }
             crate::sets::Before::CloseThenOpen(open) => {
@@ -342,11 +348,11 @@ impl Hub {
                     .perform(PerformAction::CloseSetlist)
                     .map_err(actions::Refusal::Perform)?;
                 self.sets.after(&PerformAction::CloseSetlist, None);
-                self.engine.perform(open.clone()).map_err(actions::Refusal::Perform)?;
+                crate::sets::perform(&open, &action, |step| self.engine.perform(step)).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&open, performer.performance().as_ref())
             }
         };
-        if let Some(seconds) = seek {
+        if let Some(seconds) = crate::sets::put_at(&action, seek) {
             use transport::Transport as _;
             if let Err(why) = self.engine.transport.execute(transport::TransportAction::Seek { seconds }) {
                 tracing::warn!(error = %why, "the song wasn't put back where it was left");
@@ -403,11 +409,11 @@ impl Hub {
             crate::sets::Before::CloseThenOpen(open) => vec![PerformAction::CloseSetlist, open],
         };
         let work = {
-            let steps = steps.clone();
+            let (steps, asked) = (steps.clone(), action.clone());
             move |engine: &Engine| {
                 steps
-                    .into_iter()
-                    .try_for_each(|step| engine.perform(step).map_err(|why| why.to_string()))
+                    .iter()
+                    .try_for_each(|step| crate::sets::perform(step, &asked, |step| engine.perform(step)).map_err(|why| why.to_string()))
             }
         };
         let then: crate::opening::Then = Box::new(move |hub: &mut Hub, now_ms: f64| {
@@ -418,7 +424,7 @@ impl Hub {
             for (n, step) in steps.iter().enumerate() {
                 seek = hub.sets.after(step, if n == last { performance.as_ref() } else { None });
             }
-            if let Some(seconds) = seek {
+            if let Some(seconds) = crate::sets::put_at(&action, seek) {
                 use transport::Transport as _;
                 if let Err(why) = hub.engine.transport.execute(transport::TransportAction::Seek { seconds }) {
                     tracing::warn!(error = %why, "the song wasn't put back where it was left");
@@ -505,7 +511,7 @@ impl Hub {
                             shared: fresh.shared,
                             carrier,
                             invite,
-                            transport: self.engine.played.clone(),
+                            transport: self.engine.played(),
                         },
                         now_ms,
                     );

@@ -51,6 +51,7 @@ fn cue(entry: setlist::EntryId, seconds: f64, now: f64) -> Cue {
             ..ShowPosition::default()
         },
         section: None,
+        looping: None,
         nth: None,
     }
 }
@@ -548,7 +549,11 @@ fn the_arrangements_cursor_is_the_followed_place_moving_not_the_section() {
         "nothing Signal has no use for"
     );
     let mut heard = Vec::new();
-    for (press, wanted) in [("play", Ask::Stop), ("section-forward", Ask::Seek { seconds: second.end })] {
+    let to_the_next = Ask::Seek {
+        seconds: second.end,
+        from: Some(one.0.0),
+    };
+    for (press, wanted) in [("play", Ask::Stop), ("section-forward", to_the_next)] {
         run.tap(&format!("[data-arrangement-press={press}]"));
         let until = std::time::Instant::now() + Duration::from_secs(3);
         while !heard.contains(&wanted) && std::time::Instant::now() < until {

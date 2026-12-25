@@ -130,6 +130,7 @@ impl Player {
             position: Samples(at),
             playing: true,
             bpm: 120.0,
+            quarters_past: 0.0,
             metronome: false,
             rate: 1.0,
             fraction: 0.0,
@@ -513,6 +514,30 @@ fn follow_with(store: &Arc<Store>, items: &[&Item]) -> AudioItemPlayerProcessor 
     let (follower, processor) = follower(store);
     follow(&follower, items);
     processor
+}
+
+/// Looped from 3 s to 8 s, further than a window keeps behind: every pass
+/// starts sounding at once, whatever the reader is doing.
+#[test]
+fn every_pass_of_a_long_loop_starts_at_once() {
+    use item::ItemPlayer as _;
+    let item = item();
+    let (follower, _processor) = follower(&counting_store());
+    follow(&follower, &[&item]);
+    follower.land_loop(3.0);
+    let window = follower.shared.lock().unwrap().values().next().unwrap()[0].window();
+    let mut scratch = Vec::new();
+    for pass in 0..3 {
+        // At the loop's end, the ring there.
+        window.want(7 * u64::from(HZ));
+        while window.fill(&mut Ramp { pause: Duration::ZERO }, &mut scratch, 4_800) > 0 {}
+        // 3 s is 2.5 s into the item, 2.75 s into its media.
+        let from = 132_000;
+        let reading = window
+            .read(from, from + u64::from(BLOCK) + 1)
+            .unwrap_or_else(|| panic!("pass {pass} is silent"));
+        assert_eq!(reading.sample(from + 7, 0), ramp(from + 7, 0));
+    }
 }
 
 /// The window each clip `processor` plays is read through.

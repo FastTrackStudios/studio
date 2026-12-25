@@ -149,6 +149,144 @@ impl Rig {
     }
 }
 
+/// The cable of a followed clock pulled and put back, and a clock chosen
+/// while its cable was out: both heard at the next look, with nothing
+/// chosen again.
+#[test]
+fn a_followed_clock_is_heard_again_when_its_cable_is_back() {
+    for out_when_chosen in [false, true] {
+        let computer = Computer::new();
+        let ports = Arc::new(computer.ports("studio follow tests", Clock::manual(0)).unwrap());
+        let engine = offline();
+        engine.open_midi(ports.clone());
+        let sender = computer.source("sender", "Clock");
+        let id = ports
+            .state()
+            .devices(Direction::Input)
+            .find(|port| port.name == "Clock")
+            .unwrap()
+            .id
+            .0
+            .clone();
+        let choose = || {
+            run(
+                &engine,
+                "transport_link.follow_clock",
+                json!({"source": {"kind": "midi_clock", "port": id}}),
+            )
+            .unwrap();
+        };
+        if !out_when_chosen {
+            choose();
+        }
+        drop(sender);
+        engine.keep_links();
+        if out_when_chosen {
+            choose();
+        }
+        let mut sender = computer.source("sender", "Clock");
+        engine.keep_links();
+        sender.send(&[0xfa]);
+        assert_eq!(ports.listened(), 1, "out when it was chosen: {out_when_chosen}");
+    }
+}
+
+/// Gear led by MIDI clock, its cable out and in mid-song (seen gone, or
+/// back before anyone looked): told where the song is and to go on.
+#[test]
+fn gear_led_by_clock_goes_on_when_its_cable_is_back() {
+    for seen_gone in [true, false] {
+        let clock = Clock::manual(0);
+        let computer = Computer::new();
+        let ports = Arc::new(computer.stepped("studio follow tests", clock.clone()).unwrap());
+        let engine = offline();
+        engine.open_midi(ports.clone());
+        let heard = Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let plug = || {
+            let heard = heard.clone();
+            computer.destination("drums", "Drums", move |bytes| heard.lock().unwrap().push(bytes[0]))
+        };
+        let drums = plug();
+        engine.keep_links();
+        let id = ports
+            .state()
+            .devices(Direction::Output)
+            .find(|port| port.name == "Drums")
+            .unwrap()
+            .id
+            .0
+            .clone();
+        run(
+            &engine,
+            "transport_link.lead_clock",
+            json!({"outputs": [{"kind": "midi_clock", "port": id}]}),
+        )
+        .unwrap();
+        engine.transport.execute(transport::TransportAction::Play).unwrap();
+        let mut blocks = 0;
+        let mut told = || {
+            // Half a beat: a sixteenth and more to come.
+            engine.render_into(12_000, &mut Vec::new()).unwrap();
+            blocks += 1;
+            clock.set(blocks * 1_000_000);
+            ports.send_due();
+            std::mem::take(&mut *heard.lock().unwrap())
+        };
+        assert_eq!(told()[..2], [0xfa, 0xf8]);
+        assert!(told().iter().all(|status| *status == 0xf8), "going on, only ticks");
+        drop(drums);
+        if seen_gone {
+            engine.keep_links();
+            told();
+        }
+        let _drums = plug();
+        engine.keep_links();
+        let back = told();
+        let start = back.iter().position(|status| *status == 0xf2).expect("told where the song is");
+        assert_eq!(back[start..start + 3], [0xf2, 0xfb, 0xf8], "seen gone: {seen_gone}, {back:x?}");
+        engine.keep_links();
+        assert!(told().iter().all(|status| *status == 0xf8), "told once");
+    }
+}
+
+/// A control surface plugged in again is sent all it shows, and heard.
+#[test]
+fn a_surface_plugged_in_again_shows_the_project_and_is_heard() {
+    let computer = Computer::new();
+    let ports = Arc::new(computer.ports("studio follow tests", Clock::manual(0)).unwrap());
+    let engine = offline();
+    engine.open_midi(ports.clone());
+    let plug = || (computer.source("Desk", "Desk"), computer.destination("Desk", "Desk", |_| ()));
+    let out = plug();
+    let id = |direction| {
+        ports
+            .state()
+            .devices(direction)
+            .find(|port| port.name == "Desk")
+            .unwrap()
+            .id
+            .0
+            .clone()
+    };
+    let desk = surface_host::mackie_control_profile("desk", Some(id(Direction::Input)), Some(id(Direction::Output)));
+    run(
+        &engine,
+        "control_surface.add_surface",
+        json!({"surface": serde_json::to_value(desk).unwrap()}),
+    )
+    .unwrap();
+    let first = engine.surface_feedback("desk");
+    assert!(!first.is_empty());
+    assert!(engine.surface_feedback("desk").is_empty(), "shown already");
+    drop(out);
+    engine.keep_links();
+    let (mut input, _output) = plug();
+    engine.keep_links();
+    assert_eq!(engine.surface_feedback("desk"), first, "all of it again");
+    input.send(&[0x90, 94, 127]);
+    assert_eq!(ports.listened(), 1);
+}
+
 // ── MIDI clock, pointer and the song note ────────────────────────────────
 
 /// 120 bpm for 100 beats, then 60. Song 1 at beats 0 to 40 of the
@@ -1356,6 +1494,152 @@ fn a_switch_lands_whole(engine: &Engine, root: &std::path::Path) {
     assert!(landed < 2.0, "song 2 comes in at its start, not song 1's place: its frame {landed}");
 }
 
+/// A set that rolls on, played on the null output: sent past a loop near
+/// its end, song 1 still ends and song 2 comes in; Next pressed while song
+/// 1's last moment plays is song 2, not the one after it. Song 1 is at its
+/// own level to its end, song 2's fader (at half) with song 2.
+#[test]
+fn next_pressed_as_a_song_rolls_over_skips_nothing() {
+    use setlist::{Details, PerformAction, Piece, SetlistAction, SetlistId, SetlistStore as _};
+    let root = tempfile::tempdir().unwrap();
+    let engine = null_output();
+    make_ramp_songs(&engine, root.path());
+    engine
+        .project
+        .execute_all(vec![
+            project::ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+                id: mixer::StripId::Track(track::TrackId(1)),
+                gain: 0.5,
+            }),
+            tempo_map::TempoAction::SetSongTempo { bpm: 90.0 }.into(),
+        ])
+        .unwrap();
+    engine.save().unwrap();
+    engine.open_setlists(library(root.path()));
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("show".into());
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Show".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    for n in [1, 2, 1] {
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(song::SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
+    }
+    engine.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    engine.perform(PerformAction::SetLive { on: true }).unwrap();
+    until_long("made ready", || engine.setlist_ready().unwrap().done);
+    let first = current(&engine);
+    run(&engine, "transport.set_metronome", json!({"on": false})).unwrap();
+    let point = render::Point::post_fader(track::TrackId(1));
+    engine.live_taps.open(&point, 4.0).unwrap();
+    run(&engine, "transport.play", json!({})).unwrap();
+    run(&engine, "transport.set_loop_range", json!({"start": 1.0, "end": 2.0})).unwrap();
+    run(&engine, "transport.set_looping", json!({"on": true})).unwrap();
+    // Pressed in the last moment of song 1, which the clock may beat a busy
+    // machine to: then from song 1's end again.
+    let (second, landing) = (0..10)
+        .find_map(|_| {
+            engine
+                .perform(PerformAction::GoToSong {
+                    entry: setlist::EntryId(first),
+                })
+                .unwrap();
+            // Its end is near before the jump out of the loop has landed.
+            run(&engine, "transport.seek", json!({"seconds": 9.1})).unwrap();
+            until_long("rolling on", || {
+                engine.link_tick(engine.midi_now_us());
+                current(&engine) != first
+            });
+            let second = current(&engine);
+            let landing = engine.transport.sent().locating?;
+            let bpm = engine.transport.sent().bpm;
+            let heard = engine.heard_now();
+            if heard.plays_out {
+                assert_eq!(heard.performance.unwrap().current.0, first, "the song still heard, with its place");
+                assert!(heard.seconds > 9.0, "{}", heard.seconds);
+                assert_eq!(bpm, 120.0, "song 1's tempo to its end");
+            }
+            assert_eq!(engine.rolled().map(|rolled| (rolled.from.0, rolled.to.0)), Some((first, second)));
+            run(&engine, "perform.next_song", json!({})).unwrap();
+            let after = current(&engine);
+            // The song coming in edited (as its key is, from the setlist).
+            run(&engine, "audio_item.set_item_gain", json!({"id": 1, "gain": 1.5})).unwrap();
+            (engine.transport.now() < landing.at).then(|| {
+                assert_eq!(after, second, "the song coming in, not the one after it");
+                (second, landing)
+            })
+        })
+        .expect("pressed in time once in ten");
+    until_long("song 2 in", || {
+        engine.link_tick(engine.midi_now_us());
+        engine.transport.now() > landing.at + 4_800
+    });
+    let heard = engine.live_taps.heard(&point, 0.8).expect("the tap");
+    let between = |low: f32, high: f32| heard.samples.iter().step_by(2).filter(|s| (low..high).contains(*s)).count();
+    assert!(between(0.44, 0.5) > 2_000, "song 2 at half, its item as edited before it landed");
+    assert!(between(0.12, 0.2) > 10_000, "song 1's end at its own level");
+    // The faders move as song 1 ends, a hundredth of a second and a block.
+    assert!(between(0.04, 0.1) < 2_400, "song 1 at song 2's level: {}", between(0.04, 0.1));
+    assert_eq!(current(&engine), second);
+    let heard = engine.heard_now();
+    assert_eq!((heard.performance.unwrap().current.0, heard.plays_out), (second, false));
+    assert_eq!(engine.transport.sent().bpm, 90.0, "song 2's tempo with it");
+    assert!(heard.seconds < 9.0, "in song 2: {}", heard.seconds);
+    run(&engine, "perform.next_song", json!({})).unwrap();
+    assert_ne!(current(&engine), second, "pressed in song 2, it goes on");
+    // A jump pressed in song 2's last moment is made in the song coming in,
+    // which comes in with it, there.
+    (0..10)
+        .find(|_| {
+            engine
+                .perform(PerformAction::GoToSong {
+                    entry: setlist::EntryId(second),
+                })
+                .unwrap();
+            run(&engine, "transport.seek", json!({"seconds": 9.1})).unwrap();
+            until_long("rolling on", || {
+                engine.link_tick(engine.midi_now_us());
+                current(&engine) != second
+            });
+            let Some(landing) = engine.transport.sent().locating else {
+                return false;
+            };
+            run(&engine, "transport.seek", json!({"seconds": 5.0})).unwrap();
+            engine.transport.now() < landing.at
+        })
+        .expect("pressed in time once in ten");
+    let place = |engine: &Engine| {
+        let state = engine.transport.state();
+        state.rate.seconds(state.position_at(engine.transport.now())).0
+    };
+    until_long("half a second on from the jump", || {
+        engine.link_tick(engine.midi_now_us());
+        (5.5..7.0).contains(&place(&engine))
+    });
+    assert_ne!(current(&engine), second);
+    let heard = engine.live_taps.heard(&point, 0.3).expect("the tap");
+    let left: Vec<f32> = heard.samples.iter().step_by(2).copied().collect();
+    assert!(left.iter().all(|s| *s < 0.29), "only the song come to is heard");
+    assert!(left.iter().any(|s| *s > 0.01), "and it is heard");
+    // Another song chosen as a jump's pre-roll waits: it plays.
+    run(&engine, "transport.seek", json!({"seconds": 2.0})).unwrap();
+    engine
+        .perform(PerformAction::GoToSong {
+            entry: setlist::EntryId(first),
+        })
+        .unwrap();
+    assert!(engine.transport.sent().playing, "the song gone to plays");
+}
+
 /// What an edit costs on Out Of The Black (its 275 lighting items), on the
 /// null output: a lighting item moved a hair and back, and a change to
 /// nothing lit (a strip's volume), each timed. On a copy of its session
@@ -1715,7 +1999,7 @@ impl Live {
 /// The engine following Live over OSC and controlling it, on a manual
 /// clock; what its follower must read.
 struct Remote {
-    engine: Engine,
+    engine: Arc<Engine>,
     clock: Clock,
     live: Live,
     expected: midi_sync::osc::OscFollower,
@@ -1812,7 +2096,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     )
     .unwrap();
     let mut rig = Remote {
-        engine,
+        engine: Arc::new(engine),
         clock,
         live,
         expected: midi_sync::osc::OscFollower::new(),
@@ -1835,7 +2119,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     rig.run(50);
     assert_eq!(current(&rig.engine), 2, "Live heard at song 2: Studio follows it there");
     rig.engine
-        .played
+        .played()
         .execute(transport::TransportAction::Seek { seconds: 4.0 })
         .unwrap();
     assert!(
@@ -1853,7 +2137,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     assert!(!rig.engine.following().asked, "Live heard there: confirmed");
     assert!(!rig.engine.transport.sent().playing);
 
-    rig.engine.played.execute(transport::TransportAction::Play).unwrap();
+    rig.engine.played().execute(transport::TransportAction::Play).unwrap();
     assert!(!rig.engine.transport.sent().playing, "not played here until Live plays");
     assert_eq!(rig.live.take(), Command::PlayAt { beats: 4_108.0 });
     rig.run(500);
@@ -1861,6 +2145,32 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     let error_ms = (heading(&rig.engine) - (rig.live.beats - 4_100.0) / 2.0) * 1_000.0;
     assert!(error_ms.abs() < 0.25, "playing with Live: {error_ms:.3} ms");
     assert!(rig.live.nothing_sent(), "following Live sent nothing back");
+
+    // A second with nothing from Live (the Wi-Fi gone): Studio plays on, at
+    // its own rate, and a press is done here, not sent to nobody.
+    let before = heading(&rig.engine);
+    for _ in 0..100 {
+        rig.at += 10_000;
+        rig.live.beats += 0.01 * 2.0;
+        rig.clock.set(rig.at);
+        rig.engine.render_into(480, &mut Vec::new()).unwrap();
+        rig.engine.link_tick(rig.at);
+    }
+    assert_eq!(rig.engine.following().lock, Some(Lock::Lost));
+    assert!(rig.engine.transport.sent().playing, "the song goes on");
+    assert!(
+        (heading(&rig.engine) - before - 1.0).abs() < 0.01,
+        "{before} to {}",
+        heading(&rig.engine)
+    );
+    assert_eq!(rig.engine.transport.sent().play_rate, 1.0);
+    rig.engine.played().execute(transport::TransportAction::Stop).unwrap();
+    assert!(!rig.engine.transport.sent().playing, "stopped by hand, here");
+    assert!(rig.live.nothing_sent());
+    rig.run(500);
+    assert!(rig.engine.transport.sent().playing, "Live heard again: with it again");
+    let error_ms = (heading(&rig.engine) - (rig.live.beats - 4_100.0) / 2.0) * 1_000.0;
+    assert!(error_ms.abs() < 0.25, "playing with Live again: {error_ms:.3} ms");
 
     // Live moves on its own: followed, nothing sent back.
     rig.live.beats = 4_120.0;
@@ -1881,9 +2191,9 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
             rig.engine.following().detached
         }
     );
-    rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
+    rig.engine.played().execute(transport::TransportAction::Stop).unwrap();
     rig.engine
-        .played
+        .played()
         .execute(transport::TransportAction::Seek { seconds: 1.0 })
         .unwrap();
     rig.run(200);
@@ -1895,6 +2205,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
         heading(&rig.engine)
     );
     assert_eq!(rig.engine.following().health(), transport_link::Health::Off);
+    assert_eq!(rig.engine.transport.sent().play_rate, 1.0, "at its own rate, not the pull's");
 
     // Attached again: where Live is, nothing pushed.
     run(&rig.engine, "transport_link.attach", json!({})).unwrap();
@@ -1930,7 +2241,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
     run(&engine, "transport_link.set_link_mode", json!({"mode": "remote", "port": port, "host": "127.0.0.1", "remote_port": live.command_port(), "password": transport_link::REMOTE_PASSWORD})).unwrap();
     let mut rig = Remote {
-        engine,
+        engine: Arc::new(engine),
         clock,
         live,
         expected: midi_sync::osc::OscFollower::new(),
@@ -1948,9 +2259,9 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
     run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "detached"})).unwrap();
     rig.run(10);
     assert_eq!(mode(&rig), transport_link::LinkMode::Detached);
-    rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
+    rig.engine.played().execute(transport::TransportAction::Stop).unwrap();
     rig.engine
-        .played
+        .played()
         .execute(transport::TransportAction::Seek { seconds: 1.0 })
         .unwrap();
     rig.run(200);
@@ -1982,7 +2293,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
     .unwrap();
     rig.run(10);
     assert_eq!(mode(&rig), transport_link::LinkMode::Remote);
-    rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
+    rig.engine.played().execute(transport::TransportAction::Stop).unwrap();
     assert_eq!(rig.live.take(), Command::Stop, "a command goes to Live");
 
     // Detached and back to remote: as it was, where Live is.
@@ -2036,7 +2347,7 @@ fn live_playing_from_one_song_into_the_next_is_followed_and_nothing_is_sent() {
     )
     .unwrap();
     let mut rig = Remote {
-        engine,
+        engine: Arc::new(engine),
         clock,
         live,
         expected: midi_sync::osc::OscFollower::new(),
@@ -2103,7 +2414,7 @@ fn the_follow_lines_up_what_is_heard_from_both() {
     let saved: Arrangement = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(saved.follow_offset_ms, 6.0, "saved with the follow table");
     let mut rig = Remote {
-        engine,
+        engine: Arc::new(engine),
         clock,
         live,
         expected: midi_sync::osc::OscFollower::new(),

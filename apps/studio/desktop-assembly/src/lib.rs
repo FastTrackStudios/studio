@@ -322,7 +322,8 @@ pub fn lights_link(pass_file: &Path, port: u16, me: PeerId) -> io::Result<Lights
     let pass = lan_carrier::Pass::load_or_mint(pass_file)?;
     let relay = lan_carrier::Relay::start(SocketAddr::from(([0, 0, 0, 0], port)), pass.clone())?;
     let port = relay.addr().port();
-    let own = lan_carrier::join(SocketAddr::from(([127, 0, 0, 1], port)), me, &pass).map_err(|why| io::Error::other(why.to_string()))?;
+    let own = lan_carrier::Link::open_joined(&format!("127.0.0.1:{port}"), me, pass.clone(), std::time::Duration::from_secs(5))
+        .map_err(|why| io::Error::other(why.to_string()))?;
     Ok(LightsLink {
         relay,
         carrier: Arc::new(Traced(own)),

@@ -14,7 +14,9 @@
 //! **Chasing.** Starting to play, a seek and a loop going round start every
 //! note under the new place on its first frame, at its own velocity, as
 //! REAPER does with "chase MIDI note-ons". An edit doesn't: a note muted and
-//! unmuted while the playhead is inside it waits for its next start.
+//! unmuted while the playhead is inside it waits for its next start. The
+//! patch, controllers, pedal and pitch bend are sent as they are there too,
+//! those that differ from what was last sent.
 //!
 //! **No note is left hanging.** The schedule ends every note at the item's
 //! end (and at the end of a looped item's content, each time round). The
@@ -31,14 +33,15 @@
 //! events no instrument is sent. A program change and channel pressure use
 //! two of the three bytes; the third is 0.
 //!
-//! **Not yet:** chasing controllers (a seek doesn't send the last value of
-//! each controller before it); a MIDI item's rate other than through its
+//! **Not yet:** a MIDI item's rate other than through its
 //! ruler (an item played at rate 2 plays its content twice as fast, as
 //! `Placed` says); pooled content.
 
 mod timeline;
 
 pub use crate::timeline::timeline;
+use std::sync::{Arc, atomic::AtomicBool};
+
 use item::{Item, ItemPlayer, KindPlayer, Song};
 use midi::{Midi, MidiEvent};
 use midi_item::{Body, Message, MidiItem, TICKS_PER_QUARTER};
@@ -122,6 +125,113 @@ impl Schedule {
             .iter()
             .any(|span| span.channel == channel && span.pitch == pitch && span.end >= at)
     }
+
+    /// The messages before `at`, the last first. Real-time safe.
+    fn back_from(&self, at: i64) -> impl Iterator<Item = [u8; 3]> {
+        let before = self.events.partition_point(|event| event.frame < at);
+        self.events[..before].iter().rev().map(|event| event.bytes)
+    }
+
+    /// Whether `channel`'s sustain pedal is down on `at`.
+    fn pedal_down(&self, channel: u8, at: i64) -> bool {
+        self.back_from(at)
+            .find(|bytes| bytes[..2] == [0xb0 | channel, SUSTAIN])
+            .is_some_and(|bytes| bytes[2] > 0)
+    }
+
+    /// How the messages before `at` leave the channels. Real-time safe;
+    /// costs what [`under`](Self::under) does.
+    fn left(&self, at: i64) -> Channels {
+        let mut left = Channels::UNSAID;
+        for [status, one, two] in self.back_from(at) {
+            let channel = usize::from(status & 0x0f);
+            let (said, value) = match status & 0xf0 {
+                0xb0 => (&mut left.controllers[channel][usize::from(one)], two),
+                0xc0 => (&mut left.programs[channel], one),
+                0xe0 if left.bends[channel].is_none() => {
+                    left.bends[channel] = Some([one, two]);
+                    continue;
+                }
+                _ => continue,
+            };
+            // Looking back, the first found is the last sent.
+            if *said == UNSAID {
+                *said = value;
+            }
+        }
+        left
+    }
+}
+
+/// No value: a message's are 0 to 127.
+const UNSAID: u8 = 0xff;
+
+/// What was last said on each channel: its controllers, program and bend.
+#[derive(Debug, Clone)]
+struct Channels {
+    controllers: [[u8; 128]; 16],
+    programs: [u8; 16],
+    bends: [Option<[u8; 2]>; 16],
+}
+
+impl Channels {
+    const UNSAID: Channels = Channels {
+        controllers: [[UNSAID; 128]; 16],
+        programs: [UNSAID; 16],
+        bends: [None; 16],
+    };
+
+    /// `bytes` was sent.
+    fn say(&mut self, bytes: [u8; 3]) {
+        let channel = usize::from(bytes[0] & 0x0f);
+        match bytes[0] & 0xf0 {
+            0xb0 => {
+                self.controllers[channel][usize::from(bytes[1])] = bytes[2];
+                // A bank is taken up by the program after it.
+                if matches!(bytes[1], 0 | 32) {
+                    self.programs[channel] = UNSAID;
+                }
+            }
+            0xc0 => self.programs[channel] = bytes[1],
+            0xe0 => self.bends[channel] = Some([bytes[1], bytes[2]]),
+            _ => {}
+        }
+    }
+
+    /// Send the controllers and programs that `said` has otherwise, a
+    /// channel's controllers before its program, as a bank is chosen first;
+    /// whether `send` had room for all of them. Real-time safe.
+    fn catch_up(&self, said: &mut Channels, mut send: impl FnMut([u8; 3]) -> bool) -> bool {
+        let mut say = |bytes, said: &mut Channels| {
+            let sent = send(bytes);
+            if sent {
+                said.say(bytes);
+            }
+            sent
+        };
+        for channel in 0..16_u8 {
+            let at = usize::from(channel);
+            for controller in (0..128_u8).filter(|controller| stays(*controller)) {
+                let value = self.controllers[at][usize::from(controller)];
+                let other = value != UNSAID && value != said.controllers[at][usize::from(controller)];
+                if other && !say([0xb0 | channel, controller, value], said) {
+                    return false;
+                }
+            }
+            let other = self.programs[at] != UNSAID && self.programs[at] != said.programs[at];
+            if other && !say([0xc0 | channel, self.programs[at], 0], said) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Whether `controller` is a value that stays: not one that acts as it's
+/// sent, or means something only after another (parameter numbers and their
+/// data, and the channel modes), nor the pedal, which has its own.
+fn stays(controller: u8) -> bool {
+    !matches!(controller, 6 | 38 | SUSTAIN | 96..=101 | 120..)
 }
 
 /// The order of messages on one frame.
@@ -165,15 +275,44 @@ fn schedule_with(
     mut content: impl FnMut(&Item) -> Option<std::sync::Arc<MidiItem>>,
 ) -> Schedule {
     let mut schedule = Schedule::default();
+    let mut left_down = Vec::new();
     for item in items.iter().filter(|item| !item.muted) {
         if let Some(content) = content(item) {
-            add_item(&mut schedule, item, &content, song, rate);
+            add_item(&mut schedule, item, &content, song, rate, &mut left_down);
         }
     }
+    lift_left_down(&mut schedule, items, rate, &left_down);
     schedule.events.sort_by_key(|event| (event.frame, rank(event.bytes)));
     schedule.notes.sort_by_key(|span| span.start);
     schedule.expressions.sort_by_key(|expression| expression.frame);
     schedule
+}
+
+/// The pedals `left_down` at their item's end (channel, frame) lifted: there,
+/// or, where other items go on (one cut in two holds it over the cut), where
+/// the last of them ends, unless one of them moves it first.
+fn lift_left_down(schedule: &mut Schedule, items: &[&Item], rate: SampleRate, left_down: &[(u8, i64)]) {
+    let frame = |seconds: f64| rate.samples(Seconds(seconds)).0;
+    let mut spans: Vec<(i64, i64)> = items
+        .iter()
+        .filter(|item| !item.muted)
+        .map(|item| (frame(item.position), frame(item.end())))
+        .collect();
+    spans.sort_unstable();
+    for &(channel, from) in left_down {
+        // A frame apart is a cut's rounding.
+        let over = spans
+            .iter()
+            .fold(from, |over, (start, end)| if *start <= over + 1 { over.max(*end) } else { over });
+        let pedal = [0xb0 | channel, SUSTAIN];
+        let moved = |event: &Timed| (from..over).contains(&event.frame) && event.bytes[..2] == pedal;
+        if !schedule.events.iter().any(moved) {
+            schedule.events.push(Timed {
+                frame: over,
+                bytes: [pedal[0], pedal[1], 0],
+            });
+        }
+    }
 }
 
 /// Where `item` is. MIDI counts in beats: content stored with a time ruler
@@ -210,8 +349,9 @@ pub fn piece_of(whole: &Item, piece: Item, song: &Song<'_>) -> Item {
     }
 }
 
-/// `item`'s content into `schedule`.
-fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Song<'_>, rate: SampleRate) {
+/// `item`'s content into `schedule`, and the pedals it has `left_down` at its
+/// end (channel, frame).
+fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Song<'_>, rate: SampleRate, left_down: &mut Vec<(u8, i64)>) {
     let placed = placed(item, song);
     let tempo = song.tempo;
     let frame = |seconds: Seconds| rate.samples(seconds).0;
@@ -299,6 +439,8 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
                 });
             }
         }
+        // Where each channel's sustain pedal was last moved, and to what.
+        let mut pedals = [(i64::MIN, 0_u8); 16];
         for event in content.events.values() {
             let Body::Channel { channel, message, .. } = event.body else {
                 continue;
@@ -307,9 +449,28 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
                 continue;
             }
             if let Some(frame) = at(base + event.at as f64).filter(|frame| (first..end).contains(frame)) {
+                let bytes = message_bytes(channel, message);
+                schedule.events.push(Timed { frame, bytes });
+                let pedal = &mut pedals[usize::from(channel & 0x0f)];
+                if bytes[..2] == [0xb0 | (channel & 0x0f), SUSTAIN] && frame >= pedal.0 {
+                    *pedal = (frame, bytes[2]);
+                }
+            }
+        }
+        // One left down is lifted where the notes it holds end: at the lap's
+        // end, or the item's.
+        let over = if lapping {
+            at(base + lap as f64).unwrap_or(end).min(end)
+        } else {
+            end
+        };
+        for (channel, _) in (0..16_u8).zip(pedals).filter(|(_, (_, value))| *value > 0) {
+            if over >= end {
+                left_down.push((channel, end));
+            } else {
                 schedule.events.push(Timed {
-                    frame,
-                    bytes: message_bytes(channel, message),
+                    frame: over,
+                    bytes: [0xb0 | channel, SUSTAIN, 0],
                 });
             }
         }
@@ -362,6 +523,74 @@ impl Sounding {
     }
 }
 
+/// A pitch bend of nothing, as it's sent.
+const STRAIGHT: [u8; 2] = [0, 0x40];
+
+/// The controllers and programs sent in one block after a jump: the rest of
+/// its room is for the notes, and what's left goes in the next.
+const CAUGHT_UP_AT_ONCE: usize = 32;
+
+/// The sustain pedal's controller.
+const SUSTAIN: u8 = 64;
+
+/// The channels `bent` as they are in `left`, or straight; whether there was
+/// room. Real-time safe.
+fn bend_to(left: &Channels, bent: &mut u16, out: &mut processor::Events<MidiEvent>, offset: u32) -> bool {
+    let mut all = true;
+    for (channel, bend) in (0..16_u8).zip(left.bends) {
+        let bend = bend.unwrap_or(STRAIGHT);
+        let bit = 1 << channel;
+        if bend == STRAIGHT && *bent & bit == 0 {
+            continue;
+        }
+        let bytes = [0xe0 | channel, bend[0], bend[1]];
+        if !out.push(MidiEvent { offset, bytes }) {
+            all = false;
+        } else if bend == STRAIGHT {
+            *bent &= !bit;
+        } else {
+            *bent |= bit;
+        }
+    }
+    all
+}
+
+/// Put down every pedal that's down in `left`. Real-time safe.
+fn press(left: &Channels, pedals: &mut u16, out: &mut processor::Events<MidiEvent>, offset: u32) {
+    for channel in 0..16_u8 {
+        let value = left.controllers[usize::from(channel)][usize::from(SUSTAIN)];
+        let down = value != UNSAID && value > 0;
+        let bytes = [0xb0 | channel, SUSTAIN, value];
+        if down && out.push(MidiEvent { offset, bytes }) {
+            *pedals |= 1 << channel;
+        }
+    }
+}
+
+/// `said` caught up with `left` on `offset`, as far as a block has room for;
+/// whether it was. Real-time safe.
+fn catch_up(left: &Channels, said: &mut Channels, out: &mut processor::Events<MidiEvent>, offset: u32) -> bool {
+    let mut room = CAUGHT_UP_AT_ONCE;
+    left.catch_up(said, |bytes| {
+        let sent = room > 0 && out.push(MidiEvent { offset, bytes });
+        room = room.saturating_sub(1);
+        sent
+    })
+}
+
+/// Lift every pedal in `pedals` on `offset`; one that doesn't fit in `out`
+/// stays down, to be lifted at the next chance. Whether all were.
+/// Real-time safe.
+fn lift(pedals: &mut u16, out: &mut processor::Events<MidiEvent>, offset: u32) -> bool {
+    for channel in 0..16_u8 {
+        let bytes = [0xb0 | channel, SUSTAIN, 0];
+        if *pedals & (1 << channel) != 0 && out.push(MidiEvent { offset, bytes }) {
+            *pedals &= !(1 << channel);
+        }
+    }
+    *pedals == 0
+}
+
 /// The MIDI items of one track, played.
 #[architect::processor(name = "midi items")]
 pub struct MidiItemPlayer {
@@ -375,6 +604,18 @@ pub struct MidiItemPlayer {
     /// The notes it has started and not ended.
     #[init(Sounding::default())]
     playing: Sounding,
+    /// The channels whose sustain pedal it has left down, a bit each.
+    #[init(0)]
+    pedals: u16,
+    /// The channels it has left bent, a bit each.
+    #[init(0)]
+    bent: u16,
+    /// What it last sent on each channel.
+    #[init(Channels::UNSAID)]
+    said: Channels,
+    /// Whether the channels aren't yet as they are where it jumped to.
+    #[init(false)]
+    behind: bool,
     /// The timeline frame the next run starts on if the playhead moves on
     /// without a jump; `None` while stopped.
     #[init(None)]
@@ -383,6 +624,11 @@ pub struct MidiItemPlayer {
     /// thing in the next.
     #[init(false)]
     owed: bool,
+    /// What it has sounding, for what ends it once this has left the graph.
+    #[init(Arc::default())]
+    held: Arc<held_notes::Shared>,
+    #[init(held_notes::Held::default())]
+    told: held_notes::Held,
     /// How many notes were sounding at the end of the last block.
     #[measure]
     pub sounding: u32,
@@ -407,13 +653,33 @@ impl Processor for MidiItemPlayerProcessor {
         let mut changed = self.schedule.updated();
         let schedule: &Schedule = self.schedule.read();
         let (playing, next, owed) = (&mut self.playing, &mut self.next, &mut self.owed);
+        let (pedals, bent, said) = (&mut self.pedals, &mut self.bent, &mut self.said);
+        let behind = &mut self.behind;
         self.follow.block(timeline, block.frames, |run| {
             // The first sample the run reaches (its position, at rate 1).
             let position = run.reach(0);
             let jumped = !run.playing || *next != Some(position);
+            // Started again, whoever plays may have moved the controllers.
+            if jumped && next.is_none() {
+                *said = Channels::UNSAID;
+            }
+            *behind = run.playing && (jumped || *behind);
+            let left = if run.playing && (jumped || changed || *owed || *behind) {
+                schedule.left(position)
+            } else {
+                Channels::UNSAID
+            };
             if jumped || *owed {
                 // Stopped, sought, gone round a loop: everything ends here…
-                *owed = !playing.release(out, run.offset, |_, _| false);
+                // (a pedal left down would ring what's ended for good)
+                *owed = !(playing.release(out, run.offset, |_, _| false) & lift(pedals, out, run.offset));
+                // …with the bends, pedals, patches and controllers of the new
+                // place…
+                *owed |= !bend_to(&left, bent, out, run.offset);
+                if *behind && jumped {
+                    press(&left, pedals, out, run.offset);
+                    *behind = !catch_up(&left, said, out, run.offset);
+                }
                 // …and, playing, every note under the playhead starts here.
                 if jumped && run.playing {
                     for span in schedule.under(position) {
@@ -424,6 +690,17 @@ impl Processor for MidiItemPlayerProcessor {
                 }
             } else if changed {
                 *owed = !playing.release(out, run.offset, |channel, pitch| schedule.holds(channel, pitch, position));
+                let mut up = (0..16_u8)
+                    .filter(|channel| *pedals & (1 << channel) != 0 && !schedule.pedal_down(*channel, position))
+                    .fold(0, |up, channel| up | 1 << channel);
+                *pedals &= !up;
+                *owed |= !lift(&mut up, out, run.offset);
+                // What found no room is still down.
+                *pedals |= up;
+                *owed |= !bend_to(&left, bent, out, run.offset);
+            }
+            if *behind && !jumped {
+                *behind = !catch_up(&left, said, out, run.offset);
             }
             changed = false;
             if !run.playing {
@@ -444,9 +721,14 @@ impl Processor for MidiItemPlayerProcessor {
                     continue; // already ended by a jump or an edit
                 }
                 if out.push(midi) {
+                    said.say(event.bytes);
                     match status {
                         0x90 => playing.note_on(channel, pitch),
                         0x80 => playing.note_off(channel, pitch),
+                        0xb0 if pitch == SUSTAIN && event.bytes[2] > 0 => *pedals |= 1 << channel,
+                        0xb0 if pitch == SUSTAIN => *pedals &= !(1 << channel),
+                        0xe0 if event.bytes[1..] == STRAIGHT => *bent &= !(1 << channel),
+                        0xe0 => *bent |= 1 << channel,
                         _ => {}
                     }
                 }
@@ -454,6 +736,15 @@ impl Processor for MidiItemPlayerProcessor {
             *next = Some(until);
         });
         self.sounding.set(self.playing.count());
+        let held = held_notes::Held {
+            notes: self.playing.0,
+            leaned: held_notes::LEANED_ON.map(|controller| if controller == SUSTAIN { self.pedals } else { 0 }),
+            bent: self.bent,
+        };
+        if held != self.told {
+            self.told = held;
+            self.held.store(&held);
+        }
     }
 }
 
@@ -483,11 +774,13 @@ impl KindPlayer for MidiItems {
 
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
         let (controller, processor) = MidiItemPlayer::pair();
+        let held = processor.held.clone();
         (
             Box::new(processor),
             Box::new(Follower {
                 controller,
                 rate: self.rate,
+                held,
                 decoded: std::sync::Mutex::default(),
             }),
         )
@@ -498,6 +791,7 @@ impl KindPlayer for MidiItems {
 struct Follower {
     controller: MidiItemPlayerController,
     rate: SampleRate,
+    held: Arc<held_notes::Shared>,
     /// Each item's content decoded, by its data's shared map (the copy kept
     /// so the address stays its own): decoded once a map, not on every
     /// follow (going to another song of a setlist and back decoded every
@@ -528,6 +822,11 @@ impl ItemPlayer for Follower {
         let schedule = schedule_with(items, song, self.rate, content);
         drop(decoded);
         self.controller.play(schedule);
+    }
+
+    fn let_go(&self) -> Option<(Box<dyn Processor>, Arc<AtomicBool>)> {
+        let (node, done) = held_notes::LetGo::new(self.held.clone());
+        Some((Box::new(node), done))
     }
 }
 

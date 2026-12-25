@@ -75,6 +75,17 @@ pub enum RecordMode {
 }
 
 impl RecordMode {
+    /// Where a recording started at `at` seconds begins to capture.
+    pub fn records_from(&self, at: f64) -> f64 {
+        match *self {
+            RecordMode::Normal => at,
+            RecordMode::Punch { start, .. } => start.max(at),
+            RecordMode::Loop { start, .. } => start,
+        }
+    }
+}
+
+impl RecordMode {
     fn range(&self) -> Option<(f64, f64)> {
         match *self {
             RecordMode::Normal => None,
@@ -489,12 +500,12 @@ impl InProgress {
         if armed.is_empty() {
             return Err(RecordingError::NothingArmed);
         }
-        let record_from = match settings.mode {
-            RecordMode::Normal => at,
-            RecordMode::Punch { end, .. } if at >= end => return Err(RecordingError::PunchPassed { at, end }),
-            RecordMode::Punch { start, .. } => start.max(at),
-            RecordMode::Loop { start, .. } => start,
-        };
+        if let RecordMode::Punch { end, .. } = settings.mode
+            && at >= end
+        {
+            return Err(RecordingError::PunchPassed { at, end });
+        }
+        let record_from = settings.mode.records_from(at);
         let pre_roll = settings.pre_roll.lead_measures() * measure_seconds;
         let stop_at = match (settings.mode, settings.post_roll.tail_measures()) {
             (RecordMode::Punch { end, .. }, Some(measures)) => Some(end + measures * measure_seconds),

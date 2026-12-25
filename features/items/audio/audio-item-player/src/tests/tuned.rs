@@ -98,6 +98,7 @@ fn play(processor: &mut dyn Processor, from: i64, until: i64, mut between: impl 
             position: Samples(at),
             playing: true,
             bpm: 120.0,
+            quarters_past: 0.0,
             metronome: false,
             rate: 1.0,
             fraction: 0.0,

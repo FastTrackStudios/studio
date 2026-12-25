@@ -211,6 +211,7 @@ fn at(beats: f64, tempo: f64) -> SongPosition {
         frame: (beats * 60.0 / tempo * 48_000.0) as i64,
         rate: 48_000.0,
         tempo,
+        quarters_past: 0.0,
         playing: true,
         meter: None,
         looping: None,

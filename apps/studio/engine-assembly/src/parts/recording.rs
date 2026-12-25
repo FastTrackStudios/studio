@@ -14,6 +14,24 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+/// How long a measure is over the `measures` (one at least) before
+/// `record_from`, seconds: the bars counted in, at their own tempo and
+/// meter. Near the song's start, at the tempo there.
+fn measure_before(tempo: &tempo_map::TempoMap, record_from: f64, measures: f64) -> f64 {
+    use time::{Beats, Seconds};
+    let measures = if measures > 0.0 { measures } else { 1.0 };
+    let before = Seconds((record_from - 1e-6).max(0.0));
+    let signature = tempo.signature_at(before);
+    let quarters = f64::from(signature.numerator) * 4.0 / f64::from(signature.denominator.max(1)) * measures;
+    let from = tempo.beats_at(Seconds(record_from)).0 - quarters;
+    let seconds = if from < 0.0 {
+        quarters * 60.0 / tempo.tempo_at(before)
+    } else {
+        record_from - tempo.seconds_at(Beats(from)).0
+    };
+    seconds / measures
+}
+
 impl Engine {
     /// [`run`](Self::run)'s recording actions (its arms, as they were).
     pub(crate) fn run_recording(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -84,11 +102,15 @@ impl Engine {
                     .and_then(SessionHistory::folder)
                     .unwrap_or_else(|| self.media_folder_now());
                 let compensation = self.compensation(into.recording.offset_frames);
+                let ended = self.recorder.failed() || self.recorder.is_cut();
                 let stopped = self.placing(&into, (&folder, compensation), |context| self.recorder.stop(context));
-                if !elsewhere {
+                // It had ended by itself (a full disk, a next song that didn't
+                // open): the band plays on.
+                if !elsewhere && !ended {
                     let _ = self.move_transport(TransportAction::Stop);
                 }
                 self.hear_while_recording(false, &state);
+                self.count_in(None);
                 self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
                 self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).take();
                 let done = stopped.map_err(recording::RecordingError::from)?;
@@ -111,6 +133,10 @@ impl Engine {
                 Ok(Some(answer_of(&done)))
             }
         }
+    }
+
+    fn count_in(&self, span: Option<(time::Seconds, time::Seconds)>) {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).metronome.count_in(span);
     }
 
     /// Start recording from a window with its own copy of the project, in
@@ -162,10 +188,8 @@ impl Engine {
             })
             .collect();
         inputs_there(&armed, self.input_names().len())?;
-        let signature = state.tempo.signature_at(time::Seconds(at));
-        let bar_beats = f64::from(signature.numerator) * 4.0 / f64::from(signature.denominator.max(1));
-        let beats = state.tempo.beats_at(time::Seconds(at));
-        let measure_seconds = state.tempo.seconds_at(time::Beats(beats.0 + bar_beats)).0 - at;
+        let record_from = state.recording.mode.records_from(at);
+        let measure_seconds = measure_before(&state.tempo, record_from, state.recording.pre_roll.lead_measures());
         let (folder, song) = (self.media_folder_now(), self.session.folder());
         let mut named: Vec<String> = audio_item::sources(state.items.all()).map(str::to_owned).collect();
         named.extend(self.names_brought());
@@ -184,6 +208,9 @@ impl Engine {
             })
             .map_err(recording::RecordingError::from)?;
         self.hear_while_recording(true, &state);
+        // The song's own click counts it in where it has one.
+        let counted = state.recording.pre_roll.count_in && start.play_from < record_from && !chart_playback::has_its_own_click(&state);
+        self.count_in(counted.then_some((time::Seconds(start.play_from), time::Seconds(record_from))));
         *self.recording_in.lock().unwrap_or_else(PoisonError::into_inner) = Some((song, self.session.which().0));
         *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner) = Some(RecordingBy { by, window, over_at: None });
         if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {
@@ -227,9 +254,14 @@ impl Engine {
         }
         let folder = self.media_folder_now();
         let compensation = self.compensation(project.recording.offset_frames);
+        let ended = self.recorder.failed();
         let stopped = self.placing(project, (&folder, compensation), |context| self.recorder.stop(context));
-        let _ = self.move_transport(TransportAction::Stop);
+        // A full disk ended it: the band plays on.
+        if !ended {
+            let _ = self.move_transport(TransportAction::Stop);
+        }
         self.hear_while_recording(false, &self.project.state());
+        self.count_in(None);
         self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
         let song = self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).take();
         let done = stopped.map_err(recording::RecordingError::from)?;
@@ -536,7 +568,7 @@ impl Engine {
 
     /// Stop the recording under way, as whoever started it; none when there
     /// is none (stopped by somebody else just now).
-    fn stop_if_recording(&self) -> Option<Result<Option<serde_json::Value>, recording::RecordingError>> {
+    pub(crate) fn stop_if_recording(&self) -> Option<Result<Option<serde_json::Value>, recording::RecordingError>> {
         let _step = self.recording_step();
         if !self.recorder.state().recording() {
             return None;
@@ -697,4 +729,24 @@ pub(crate) const RECORD_HEADROOM: f64 = 10.0;
 /// recorder names it; none while it isn't there, or no ports are open.
 fn midi_slot(ports: Option<&midi_ports::MidiPorts>, device: u8, port: Option<&mixer::MidiPort>) -> Option<u16> {
     crate::parts::midi::input_slot(ports?, device, port).and_then(|slot| u16::try_from(slot).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempo_map::{TempoMap, TempoPoint, TimeSignature};
+
+    /// Recorded from where the song goes from 120 to 60: the two bars
+    /// counted in are at 120.
+    #[test]
+    fn a_pre_roll_is_as_long_as_the_bars_before_it() {
+        let tempo = TempoMap::from_points(
+            120.0,
+            TimeSignature::COMMON,
+            [TempoPoint::new(0.0, 120.0), TempoPoint::new(8.0, 60.0)],
+        );
+        assert!((measure_before(&tempo, 8.0, 2.0) - 2.0).abs() < 1e-9);
+        assert!((measure_before(&tempo, 12.0, 1.0) - 4.0).abs() < 1e-9);
+        assert!((measure_before(&tempo, 1.0, 1.0) - 2.0).abs() < 1e-9, "past the start");
+    }
 }

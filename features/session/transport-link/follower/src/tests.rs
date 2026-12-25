@@ -26,6 +26,7 @@ fn cue(entry: u64, seconds: f64, stamp: f64, section: Option<&str>) -> Cue {
             ..ShowPosition::default()
         },
         section: section.map(str::to_owned),
+        looping: None,
         nth: None,
     }
 }
@@ -157,11 +158,13 @@ fn a_hosts_sections_are_read_again_on_another_song_and_after_a_while() {
 fn show(entry: u64, seconds: f64, playing: bool, rate: f64) -> Followed {
     Followed {
         entry: Some(entry),
+        setlist: None,
         seconds,
         playing,
         section: None,
         nth: 1,
         rate,
+        looping: None,
     }
 }
 
@@ -288,6 +291,79 @@ fn a_chaser_opens_the_song_then_seeks_plays_and_bends_its_rate_no_oftener_than_i
         vec![Move::Rate { rate: 1.0 }]
     );
     assert_eq!(chaser.moves(&at(21.5), here(2, 21.5, true), 3_300.0), vec![], "on it: nothing");
+}
+
+/// A rate set by hand, or by a song's opening, would leave it drifting out
+/// and jumping back for good.
+#[test]
+fn a_rate_set_on_the_engine_by_hand_is_put_back() {
+    let mut chaser = Chaser::new(ChaseRules::AUDIO);
+    let show = show(2, 20.0, true, 1.0);
+    chaser.plays_at(1.0);
+    assert_eq!(chaser.moves(&show, here(2, 20.0, true), 0.0), vec![]);
+    chaser.plays_at(0.5);
+    assert_eq!(chaser.moves(&show, here(2, 20.0, true), 100.0), vec![Move::Rate { rate: 1.0 }]);
+}
+
+/// Its set here lacks the song Session went to: what played stops, it
+/// never goes on under another song.
+#[test]
+fn a_song_that_is_not_here_leaves_silence_not_the_song_before() {
+    let mut chaser = Chaser::new(ChaseRules::LIGHTS);
+    let gone_to = show(2, 10.0, true, 1.0);
+    assert_eq!(chaser.moves(&gone_to, here(1, 60.0, true), 0.0), vec![Move::GoToSong { entry: 2 }]);
+    assert_eq!(chaser.moves(&gone_to, here(1, 60.1, true), 100.0), vec![], "it may still open");
+    assert_eq!(chaser.moves(&gone_to, here(1, 60.5, true), SONG_REFUSED_MS), vec![Move::Stop]);
+    assert_eq!(chaser.moves(&gone_to, here(1, 60.5, false), 600.0), vec![]);
+    // Asked for again: its files may have come.
+    assert_eq!(
+        chaser.moves(&gone_to, here(1, 60.5, false), SONG_AGAIN_MS),
+        vec![Move::GoToSong { entry: 2 }]
+    );
+    // Opened, left, and gone back to much later: asked for as if new.
+    chaser.moves(&gone_to, here(2, 10.0, true), 5_000.0);
+    assert_eq!(
+        chaser.moves(&gone_to, here(3, 1.0, true), 60_000.0),
+        vec![Move::GoToSong { entry: 2 }]
+    );
+}
+
+#[test]
+fn a_song_just_opened_is_put_in_time_at_once() {
+    let mut chaser = Chaser::new(ChaseRules::AUDIO);
+    chaser.moves(&show(2, 0.0, true, 1.0), here(1, 60.0, true), 0.0);
+    // Playing 100 ms late: too near to jump on a song it was in already.
+    assert_eq!(
+        chaser.moves(&show(2, 0.2, true, 1.0), here(2, 0.1, true), 200.0),
+        vec![Move::Seek { seconds: 0.2 }]
+    );
+    assert_eq!(
+        chaser.moves(&show(2, 0.5, true, 1.0), here(2, 0.4, true), 500.0),
+        vec![Move::Rate { rate: 1.01 }]
+    );
+}
+
+/// The one a moment ahead turns back first: they're a moment apart still.
+#[test]
+fn going_round_a_section_neither_jumps_as_the_other_turns_back() {
+    let mut clock = FollowClock::new(ChaseRules::LIGHTS);
+    let round = |seconds| Followed {
+        looping: Some((10.0, 20.0)),
+        ..show(2, seconds, true, 1.0)
+    };
+    assert_eq!(clock.chase(&round(19.99), here(2, 10.01, true)), Chase::Play { rate: 1.0 });
+    assert_eq!(clock.chase(&round(10.01), here(2, 19.99, true)), Chase::Play { rate: 1.0 });
+    assert!(matches!(clock.chase(&round(12.0), here(2, 19.0, true)), Chase::Jump { .. }));
+}
+
+/// Session stopped in a song that isn't here: the one before stops too.
+#[test]
+fn a_show_stopped_in_another_song_stops_what_plays_here() {
+    let mut chaser = Chaser::new(ChaseRules::LIGHTS);
+    assert_eq!(
+        chaser.moves(&show(2, 10.0, false, 1.0), here(1, 60.0, true), 0.0),
+        vec![Move::GoToSong { entry: 2 }, Move::Stop]
+    );
 }
 
 #[test]

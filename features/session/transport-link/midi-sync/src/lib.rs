@@ -169,9 +169,15 @@ impl ClockFollower {
     /// note is ignored.
     pub fn message(&mut self, at_us: u64, bytes: &[u8]) {
         self.notes.message(bytes, self.playing);
-        if self.heard_us.is_some_and(|heard| at_us.saturating_sub(heard) > LOST_AFTER_US) {
+        let clock = matches!(bytes.first(), Some(0xf2 | 0xf8 | 0xfa..=0xfc));
+        if clock && self.heard_us.is_some_and(|heard| at_us.saturating_sub(heard) > LOST_AFTER_US) {
             // Heard again after going quiet: locked again by a start,
-            // continue or pointer, or once it's steady.
+            // continue or pointer, or once it's steady. The one sending went
+            // on counting meanwhile: the gap is counted at the tempo it had.
+            if let (true, [0xf8, ..], Some((_, last)), Some(tick)) = (self.playing, bytes, self.window.back(), self.tick_us()) {
+                let missed = (at_us.saturating_sub(*last) as f64 / tick).round() as u64;
+                self.ticks += missed.saturating_sub(1);
+            }
             self.locked = false;
             self.window.clear();
         }
@@ -279,6 +285,9 @@ pub struct MtcFollower {
     heard_us: Option<u64>,
     /// A full frame came after the last quarter frame: parked there.
     parked: bool,
+    /// Running again from where it was parked: known to be going on with its
+    /// first frame, not its second.
+    unparked: bool,
     notes: SongNote,
 }
 
@@ -292,6 +301,14 @@ impl MtcFollower {
         // Parked by a full frame, the timecode is stopped.
         self.notes.message(bytes, !self.parked);
         if bytes.first() == Some(&0xf1) {
+            let quiet = self.heard_us.is_some_and(|heard| at_us.saturating_sub(heard) > LOST_AFTER_US);
+            if self.parked || quiet {
+                // Starting again: the pause was no part of it running.
+                self.last = None;
+                self.run = 0;
+                self.speed = None;
+                self.unparked = self.parked;
+            }
             self.heard_us = Some(at_us);
             self.parked = false;
         }
@@ -314,10 +331,11 @@ impl MtcFollower {
                 self.run += 1;
             }
             _ => {
-                self.run = 0;
+                self.run = u32::from(self.unparked);
                 self.speed = None;
             }
         }
+        self.unparked = false;
         self.last = Some((seconds, at_us));
     }
 
@@ -358,7 +376,8 @@ pub struct Ours {
 /// is `target` seconds (`None`: between songs, or not known). Seeking,
 /// nothing. Playing (riding a dropout too): a playhead off by more than
 /// `tolerance` seconds is moved and play starts; with no place, it stops
-/// and holds. Stopped or lost: it stops, at the place it stopped.
+/// and holds. Stopped or lost: it stops, at the place it stopped. Playing
+/// before our session's start: it waits there.
 pub fn follow(outside: &Heard, target: Option<f64>, ours: Ours, tolerance: f64) -> Vec<TransportAction> {
     let mut actions = Vec::new();
     if outside.lock == Lock::Seeking {
@@ -366,6 +385,14 @@ pub fn follow(outside: &Heard, target: Option<f64>, ours: Ours, tolerance: f64) 
     }
     let off = |to: f64| (to - ours.seconds).abs() > tolerance;
     match (outside.playing, target) {
+        (true, Some(to)) if to < 0.0 && (!ours.playing || off(to)) => {
+            if ours.playing {
+                actions.push(TransportAction::Stop);
+            }
+            if off(0.0) {
+                actions.push(TransportAction::Seek { seconds: 0.0 });
+            }
+        }
         (true, Some(to)) => {
             if off(to) {
                 actions.push(TransportAction::Seek { seconds: to });
@@ -408,6 +435,7 @@ pub fn follow_by_rate(outside: &Heard, target: Option<f64>, ours: Ours, drift: &
     match (outside.lock, outside.playing, target) {
         (Lock::Seeking, ..) => Vec::new(),
         (_, true, Some(to)) if ours.playing => match drift.pull(ours.seconds - to, now_us, 1.0) {
+            Pull::Seek if to < 0.0 => follow(outside, target, ours, STOPPED_TOLERANCE_SECONDS),
             Pull::Seek => vec![TransportAction::Seek { seconds: to }],
             Pull::Rate(rate) => vec![TransportAction::SetPlayRate { rate }],
             Pull::Hold => Vec::new(),
@@ -548,6 +576,8 @@ pub struct Run {
     pub beats: f64,
     pub seconds: f64,
     pub bpm: f64,
+    /// Seconds of the song a second: 1, or the speed it's played at.
+    pub pace: f64,
     pub frames: u32,
     pub rate: u32,
 }
@@ -555,11 +585,11 @@ pub struct Run {
 impl Run {
     /// Beats in the block.
     fn beats_long(&self) -> f64 {
-        f64::from(self.frames) / f64::from(self.rate) * self.bpm / 60.0
+        f64::from(self.frames) / f64::from(self.rate) * self.pace * self.bpm / 60.0
     }
 
     fn offset_of_beats(&self, beats: f64) -> u32 {
-        (((beats - self.beats) * 60.0 / self.bpm * f64::from(self.rate)).round() as u32).min(self.frames.saturating_sub(1))
+        (((beats - self.beats) * 60.0 / (self.bpm * self.pace) * f64::from(self.rate)).round() as u32).min(self.frames.saturating_sub(1))
     }
 }
 
@@ -570,11 +600,15 @@ pub struct ClockLeader {
     /// Where the last block ended, in beats: a block that starts elsewhere
     /// is a locate.
     until: Option<f64>,
+    /// The next tick, in 24ths of a beat from the top.
+    next: f64,
+    /// Told where it goes on (at [`next`](Self::next)), and not yet to go.
+    waiting: bool,
 }
 
-/// A position as a Song Position Pointer, in sixteenths.
-fn pointer(beats: f64) -> [u8; 3] {
-    let sixteenths = (beats.max(0.0) * 4.0).floor().min(16_383.0) as u16;
+/// A Song Position Pointer to a sixteenth.
+fn pointer(sixteenth: f64) -> [u8; 3] {
+    let sixteenths = sixteenth.clamp(0.0, 16_383.0) as u16;
     [0xf2, (sixteenths & 0x7f) as u8, (sixteenths >> 7) as u8]
 }
 
@@ -583,37 +617,46 @@ impl ClockLeader {
         ClockLeader::default()
     }
 
+    /// Whether the last block played.
+    pub fn playing(&self) -> bool {
+        self.playing
+    }
+
     /// The messages for one block, each with its frame of the block: a
     /// start (from the top) or a pointer and continue as play starts, a
     /// stop, a stop, pointer and continue on a locate while playing, and a
-    /// tick on every 24th of a beat while playing.
+    /// tick on every 24th of a beat while playing. A pointer names a
+    /// sixteenth, and the first tick after a continue is it: from between
+    /// two, what follows waits for the next.
     pub fn block(&mut self, run: &Run, mut out: impl FnMut(u32, [u8; 3])) {
-        let jumped = self.until.is_some_and(|until| (until - run.beats).abs() > 1e-6);
-        match (self.playing, run.playing) {
-            (false, true) if run.beats.abs() < 1e-9 => out(0, [0xfa, 0, 0]),
-            (false, true) => {
-                out(0, pointer(run.beats));
-                out(0, [0xfb, 0, 0]);
-            }
-            (true, false) => out(0, [0xfc, 0, 0]),
-            (true, true) if jumped => {
-                out(0, [0xfc, 0, 0]);
-                out(0, pointer(run.beats));
-                out(0, [0xfb, 0, 0]);
-            }
-            _ => {}
+        let sample = run.bpm * run.pace / 60.0 / f64::from(run.rate);
+        // Two samples off is a position rounded, not a locate.
+        let jumped = self.until.is_some_and(|until| (until - run.beats).abs() > 2.0 * sample);
+        let playing = std::mem::replace(&mut self.playing, run.playing);
+        if playing && (jumped || !run.playing) {
+            out(0, [0xfc, 0, 0]);
         }
-        self.playing = run.playing;
         if !run.playing {
             self.until = None;
             return;
         }
+        if jumped || !playing {
+            let sixteenth = ((run.beats - sample) * 4.0).ceil().max(0.0);
+            self.next = sixteenth * f64::from(PPQN) / 4.0;
+            self.waiting = true;
+            if sixteenth > 0.0 {
+                out(0, pointer(sixteenth));
+            }
+        }
         let end = run.beats + run.beats_long();
         let tick = 1.0 / f64::from(PPQN);
-        let mut k = (run.beats / tick - 1e-9).ceil();
-        while k * tick < end - 1e-9 {
-            out(run.offset_of_beats(k * tick), [0xf8, 0, 0]);
-            k += 1.0;
+        while self.next * tick < end - 1e-9 {
+            let offset = run.offset_of_beats(self.next * tick);
+            if std::mem::take(&mut self.waiting) {
+                out(offset, [if self.next > 0.0 { 0xfb } else { 0xfa }, 0, 0]);
+            }
+            out(offset, [0xf8, 0, 0]);
+            self.next += 1.0;
         }
         self.until = Some(end);
     }
@@ -664,14 +707,14 @@ impl MtcLeader {
         }
         let quarter = 1.0 / (rate.fps() * 4.0);
         let start = run.seconds - offset;
-        let end = start + f64::from(run.frames) / f64::from(run.rate);
+        let end = start + f64::from(run.frames) / f64::from(run.rate) * run.pace;
         let mut q = (start / quarter - 1e-9).ceil();
         while q * quarter < end - 1e-9 {
             let index = q as u64;
             let piece = (index % 8) as u8;
             // The frame the eight pieces spell is the one piece 0 started.
             let frame = timecode_at((index - u64::from(piece)) as f64 * quarter, rate);
-            let at = q * quarter - start;
+            let at = (q * quarter - start) / run.pace;
             out(
                 (at * f64::from(run.rate)).round().min(f64::from(run.frames - 1)) as u32,
                 quarter_frame(frame, piece),

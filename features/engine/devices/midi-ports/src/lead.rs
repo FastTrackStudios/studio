@@ -18,6 +18,9 @@ use crate::live::ToPort;
 pub struct Leading {
     /// The output slot MIDI beat clock goes to, if any.
     pub clock: Option<u16>,
+    /// Another number once the clock's port was plugged in again: what's
+    /// there now has heard nothing.
+    pub plugging: u32,
     /// The output slot MIDI Time Code goes to, if any.
     pub mtc: Option<u16>,
     pub frame_rate: FrameRate,
@@ -28,6 +31,7 @@ pub struct Leading {
 impl Leading {
     pub const NOWHERE: Leading = Leading {
         clock: None,
+        plugging: 0,
         mtc: None,
         frame_rate: FrameRate::Smpte30,
         offset: 0.0,
@@ -47,7 +51,13 @@ pub struct ClockOut {
     leading: Leading,
     clock: ClockLeader,
     mtc: MtcLeader,
+    /// A stretch's quarter frames, to leave between the clock's ticks: as
+    /// many as it was made to hold.
+    quarters: Vec<(u32, [u8; 3])>,
 }
+
+/// Quarter frames in a stretch: over half a second of them.
+const QUARTERS: usize = 64;
 
 /// A node sending into `to`, and where to tell it where to lead.
 pub fn clock_out(to: Producer<ToPort>, leading: Leading) -> (ClockOut, Producer<Leading>) {
@@ -59,6 +69,7 @@ pub fn clock_out(to: Producer<ToPort>, leading: Leading) -> (ClockOut, Producer<
             leading,
             clock: ClockLeader::new(),
             mtc: MtcLeader::new(),
+            quarters: Vec::with_capacity(QUARTERS),
         },
         tell,
     )
@@ -75,41 +86,69 @@ impl Processor for ClockOut {
         PORTS
     }
 
-    /// One block. Real-time safe. Positions in beats are the seconds at
-    /// the block's tempo (a tempo map's changes aren't integrated here).
+    /// One block. Real-time safe. Positions in beats go through
+    /// the song's tempo changes, as the click does.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, _: &mut Outputs<'_>) {
+        let to = &mut self.to;
+        let mut send = |slot, offset, bytes| {
+            let _ = to.push(ToPort {
+                slot,
+                event: MidiEvent { offset, bytes },
+            });
+        };
         while let Ok(leading) = self.changes.pop() {
-            self.leading = leading;
+            let was = std::mem::replace(&mut self.leading, leading);
+            if (was.clock, was.plugging) != (leading.clock, leading.plugging) {
+                // The gear left behind would wait for its next tick.
+                if let (Some(slot), true) = (was.clock, self.clock.playing()) {
+                    send(slot, 0, [0xfc, 0, 0]);
+                }
+                self.clock = ClockLeader::new();
+            }
         }
-        let Some(now) = inputs.get::<Timeline>(0).and_then(|timeline| timeline.iter().next().copied()) else {
-            return;
-        };
+        let Some(timeline) = inputs.get::<Timeline>(0) else { return };
         let rate = block.rate.hz();
-        let seconds = now.position.0 as f64 / f64::from(rate);
-        let run = Run {
-            playing: now.playing,
-            beats: seconds * now.bpm / 60.0,
-            seconds,
-            bpm: now.bpm,
-            frames: block.frames,
-            rate,
-        };
-        let (to, leading) = (&mut self.to, self.leading);
-        if let Some(slot) = leading.clock {
-            self.clock.block(&run, |offset, bytes| {
-                let _ = to.push(ToPort {
-                    slot,
-                    event: MidiEvent { offset, bytes },
+        let leading = self.leading;
+        // Each stretch of the block: a loop goes round inside one.
+        let mut stretches = timeline.iter().peekable();
+        while let Some(now) = stretches.next() {
+            let from = now.offset;
+            let until = stretches.peek().map_or(block.frames, |next| next.offset);
+            if until <= from {
+                continue;
+            }
+            let seconds = now.exact() / f64::from(rate);
+            let run = Run {
+                playing: now.playing,
+                beats: seconds * now.bpm / 60.0 + now.quarters_past,
+                seconds,
+                bpm: now.bpm,
+                pace: now.rate,
+                frames: until - from,
+                rate,
+            };
+            let quarters = &mut self.quarters;
+            quarters.clear();
+            if leading.mtc.is_some() {
+                self.mtc.block(&run, leading.frame_rate, leading.offset, |offset, bytes| {
+                    if quarters.len() < QUARTERS {
+                        quarters.push((offset, bytes));
+                    }
                 });
-            });
-        }
-        if let Some(slot) = leading.mtc {
-            self.mtc.block(&run, leading.frame_rate, leading.offset, |offset, bytes| {
-                let _ = to.push(ToPort {
-                    slot,
-                    event: MidiEvent { offset, bytes },
+            }
+            // Together in the order they leave: they're sent in turn.
+            let mut quarters = quarters.iter().copied().peekable();
+            if let Some(slot) = leading.clock {
+                self.clock.block(&run, |offset, bytes| {
+                    while let (Some(mtc), Some((at, quarter))) = (leading.mtc, quarters.next_if(|(at, _)| *at < offset)) {
+                        send(mtc, from + at, quarter);
+                    }
+                    send(slot, from + offset, bytes);
                 });
-            });
+            }
+            if let Some(mtc) = leading.mtc {
+                quarters.for_each(|(at, quarter)| send(mtc, from + at, quarter));
+            }
         }
     }
 }

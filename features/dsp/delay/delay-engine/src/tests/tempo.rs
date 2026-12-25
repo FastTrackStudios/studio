@@ -62,6 +62,7 @@ fn play_values(values: Values, frames: usize, clicks: &[usize], bpm: Option<f64>
                 position: Samples(start as i64 + i64::from(offset)),
                 playing: true,
                 bpm,
+                quarters_past: 0.0,
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,

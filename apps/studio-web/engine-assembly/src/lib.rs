@@ -516,6 +516,7 @@ impl WebEngine {
                 self.opens = None;
             }
         }
+        self.transport.follow(&project.tempo);
         self.master.follow(strips::master_settings(project), strips::master_lanes(project));
         for (id, fader) in &mut self.faders {
             fader.follow(strips::track_settings(project, *id), strips::track_lanes(project, *id));

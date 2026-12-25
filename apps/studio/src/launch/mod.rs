@@ -604,6 +604,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         _ => (None, args.to_vec()),
     };
     let mut options = Options::parse(&args)?;
+    // Whether what opens was chosen here, not asked for.
+    let mut chosen_here = false;
     // Session opens straight into its arrangement (docs/apps.md, "Session
     // opens into the DAW"): handed nothing, the latest session still here,
     // else a new empty one.
@@ -614,7 +616,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             .map_err(|why| format!("the configuration: {why}"))?;
         let places = launcher_home::Places::of(&config, crate::library::platform().data_dir.as_deref(), env);
         let latest = places.recents().list().first().map(|recent| PathBuf::from(&recent.path));
-        std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
+        if let Err(why) = std::fs::create_dir_all(&config.songs) {
+            eprintln!("session: the songs' folder isn't there ({}: {why})", config.songs.display());
+        }
+        chosen_here = true;
         instead_in = latest.is_some().then(|| config.songs.clone());
         options.path = Some(session_to_open(latest, || launcher_home::new_project_folder(&config.songs, None)));
     }
@@ -775,7 +780,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     // The MIDI ports open, and the surfaces and the transport link ticked,
     // for as long as the app runs.
-    let _devices = crate::devices::start(&engine);
+    let _devices = crate::devices::start(&engine, wanted);
     // Following Live, asked for: Studio Link told to send its transport
     // here, again every few seconds until it's heard (Live may open later).
     // Following the Session app instead, asked for: its song and place.
@@ -791,9 +796,6 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // The show link: where this app's set plays, for the apps that follow
     // it (Signal, on this machine or a phone). Session hosts it; so do
     // Ignition and Studio unless they follow another's (`--follow-session`).
-    // Following Live, Live leads: the followers' presses aren't done here.
-    // On its own clock this app leads, and does them.
-    let follows_live = options.follow_ableton.is_some() && options.follow_session.is_none();
     let hosts = match product() {
         Product::Session => true,
         Product::Ignition | Product::Studio => options.follow_session.is_none(),
@@ -804,14 +806,25 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         && env("STUDIO_SHOW_LINK").as_deref() != Some("0")
         && let Some(file) = crate::show_follow::pass_file(crate::library::platform().data_dir)
     {
-        let hosted = crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env), !follows_live);
+        let hosted = crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env));
         match hosted {
-            // Session's is its job; anyone else's is for Signal, and the
-            // lights never wait on it (another app may hold the port).
-            Err(why) if product() != Product::Session => {
-                eprintln!("{}: no show link for Signal ({why}); carrying on", product().name().to_lowercase())
+            // The show never waits on it: another app may hold the port.
+            Err(why) => {
+                eprintln!("{}: no show link ({why}); carrying on", product().name().to_lowercase());
+                // Session's is its job: taken once it's free.
+                if product() == Product::Session {
+                    let (engine, port) = (engine.clone(), crate::show_follow::port(env));
+                    std::thread::Builder::new()
+                        .name("show host waits".into())
+                        .spawn(move || {
+                            while crate::show_follow::host(engine.clone(), &file, port).is_err() {
+                                std::thread::sleep(std::time::Duration::from_secs(2));
+                            }
+                        })
+                        .map_err(|why| format!("a thread for the show link: {why}"))?;
+                }
             }
-            hosted => hosted?,
+            Ok(()) => {}
         }
     }
     // This process's own numbers: nobody else's person, device or engine
@@ -828,16 +841,24 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                     // Nobody asked for it: a new one is opened, and it says why.
                     (Err(why), Some(songs)) if not_opened.is_none() => {
                         let new = launcher_home::new_project_folder(songs, None);
-                        lock = match local.as_ref().map(|network| claim(network, &new, false)).transpose()? {
-                            Some(Claimed::Host(lock)) => Some(lock),
-                            _ => None,
-                        };
-                        open(&engine, &new, None)?;
-                        places.note(&new, launcher_home::unix_ms());
-                        options.path = Some(new.clone());
-                        folder = Some(new);
-                        not_opened = Some(why);
+                        let claimed = local.as_ref().map(|network| claim(network, &new, false)).transpose();
+                        match claimed.and_then(|claimed| open(&engine, &new, None).map(|()| claimed)) {
+                            Ok(claimed) => {
+                                lock = match claimed {
+                                    Some(Claimed::Host(lock)) => Some(lock),
+                                    _ => None,
+                                };
+                                places.note(&new, launcher_home::unix_ms());
+                                options.path = Some(new.clone());
+                                folder = Some(new);
+                                not_opened = Some(why);
+                            }
+                            // Not a new one either (the songs' folder away): the
+                            // app is there all the same.
+                            Err(none) => eprintln!("session: the last song didn't open ({why}), nor a new one ({none}): started with none"),
+                        }
                     }
+                    (Err(why), _) if chosen_here => eprintln!("session: the session didn't open ({why}): started with none"),
                     (opened, _) => opened?,
                 }
             }
@@ -893,7 +914,14 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             last_set::keep_folders(config.songs.clone(), config.setlists.clone());
         }
         for setlist in &options.setlists {
-            open_setlist(&mut hub.borrow_mut(), setlist)?;
+            match open_setlist(&mut hub.borrow_mut(), setlist) {
+                // The set it last had, gone since: the app is there all the same.
+                Err(why) if product() == Product::Ignition && !options.headless && !options.drive => {
+                    eprintln!("ignition: {why}");
+                    continue;
+                }
+                opened => opened?,
+            }
             last_set::remember(setlist);
             // Its outside player's table, when one was written beside it.
             if crate::follow_table::load(&engine, &config, setlist)? {
@@ -978,7 +1006,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 shared: copy.shared,
                 carrier: carrier(author.peer())?,
                 invite: invite.clone(),
-                transport: engine.played.clone(),
+                transport: engine.played(),
             };
             let who = Who {
                 author,
@@ -1208,11 +1236,26 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
 /// Link answers by sending its transport here), tried on a thread of its
 /// own every [`FOLLOW_AGAIN`] until Live is heard, so Ignition opened
 /// before Live still locks to it. Saying hello takes Live's link from any
-/// other Studio it was sending to.
+/// other Studio it was sending to, so after that it's said only when this
+/// computer's own address has changed (another network, a new lease): Live
+/// is sending to one that's nobody's.
 fn follow_ableton(engine: Arc<Engine>, host: String) {
     let spawned = std::thread::Builder::new().name("follow ableton".into()).spawn(move || {
         let mut said = false;
+        let mut told = None;
+        let at_first = engine.followed_source();
         loop {
+            // Another source followed since, by hand, is left alone.
+            let source = engine.followed_source();
+            let live = matches!(source, Some(transport_link::Source::Osc { .. }));
+            if source.is_some() && !live && source != at_first {
+                std::thread::sleep(FOLLOW_AGAIN);
+                continue;
+            }
+            if told.is_some() && !(live && hello_again(&engine.following(), told, || toward(&host))) {
+                std::thread::sleep(FOLLOW_AGAIN);
+                continue;
+            }
             // `host:port` names Studio Link's command port too (a test's Live).
             let mut call = serde_json::json!({ "action": "transport_link.connect_ableton", "host": host });
             if let Some((name, port)) = host
@@ -1230,7 +1273,10 @@ fn follow_ableton(engine: Arc<Engine>, host: String) {
             match engine.run(Request { by: Author::LOCAL, action }) {
                 Ok(_) => {
                     eprintln!("{}: following Ableton Live at {host}", product().name().to_lowercase());
-                    return;
+                    told = toward(&host);
+                    if told.is_none() {
+                        return;
+                    }
                 }
                 Err(why) if !said => {
                     said = true;
@@ -1248,6 +1294,38 @@ fn follow_ableton(engine: Arc<Engine>, host: String) {
     if let Err(why) = spawned {
         tracing::warn!(error = %why, "follow ableton: no thread to say hello from");
     }
+}
+
+/// This computer's address as `host` (a name or address, a port or none)
+/// sees it; nothing is sent.
+fn toward(host: &str) -> Option<std::net::IpAddr> {
+    use std::net::ToSocketAddrs as _;
+    let to = host
+        .to_socket_addrs()
+        .or_else(|_| (host, transport_link::COMMAND_PORT).to_socket_addrs())
+        .ok()?
+        .next()?;
+    let any: std::net::IpAddr = if to.is_ipv4() {
+        std::net::Ipv4Addr::UNSPECIFIED.into()
+    } else {
+        std::net::Ipv6Addr::UNSPECIFIED.into()
+    };
+    let socket = std::net::UdpSocket::bind((any, 0)).ok()?;
+    socket.connect(to).ok()?;
+    socket.local_addr().ok().map(|at| at.ip())
+}
+
+/// Whether Live, told to send to `told`, is to be told again: it's gone
+/// quiet, still followed, and this computer is at another address `now`.
+fn hello_again(
+    following: &transport_link::Following,
+    told: Option<std::net::IpAddr>,
+    now: impl FnOnce() -> Option<std::net::IpAddr>,
+) -> bool {
+    following.lock == Some(transport_link::Lock::Lost)
+        && following.role == transport_link::Role::Follow
+        && !following.detached
+        && now().is_some_and(|now| told != Some(now))
 }
 
 /// How often a launch that follows Live says hello again until heard.
@@ -1366,6 +1444,17 @@ fn runs_at_the_outputs_rate(product: Product, output: Output, on_interface: bool
     product == Product::Ignition && output == Output::SoundCard && !on_interface
 }
 
+/// The file this device's chosen output is kept in, for an engine on a sound card.
+fn saved_output(output: Output) -> Option<std::path::PathBuf> {
+    if output != Output::SoundCard {
+        return None;
+    }
+    let env = |name: &str| std::env::var(name).ok();
+    studio_config::load(&env, &crate::library::platform(), &crate::library::read_file)
+        .ok()?
+        .device_settings
+}
+
 /// The engine, on the sound card or offline (on the rig's `interface`,
 /// when Signal Live asked for one). Without a sound card it runs offline,
 /// and says so.
@@ -1416,7 +1505,24 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
         }
         _ => config,
     };
-    let started = crate::start_engine(config);
+    let started = crate::start_engine(config).or_else(|why| match saved_output(output) {
+        // The system's default won't open; the interface chosen here may.
+        Some(path) if interface.is_none() => match studio_engine::on_saved_output(config, &path) {
+            Some(config) => crate::start_engine(config),
+            None => Err(why),
+        },
+        _ => Err(why),
+    });
+    let started = started.or_else(|why| {
+        if output != Output::SoundCard {
+            return Err(why);
+        }
+        eprintln!("studio: no sound card ({why}): waiting for one");
+        crate::start_engine(Config {
+            waits_for_card: true,
+            ..config
+        })
+    });
     match (started, output) {
         (Ok(engine), _) => Ok(engine),
         (Err(why), Output::SoundCard) => {
@@ -1678,6 +1784,31 @@ fn until_next_tick(now: f64, hz: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Another Studio that Live was told to send to keeps it; a computer
+    /// back on the network at another address says where it is now.
+    #[test]
+    fn live_is_told_again_only_when_this_computer_has_moved() {
+        use transport_link::{Following, Lock, Role};
+        let (home, moved) = ("192.168.1.5".parse().ok(), "192.168.1.9".parse().ok());
+        let quiet = Following {
+            lock: Some(Lock::Lost),
+            role: Role::Follow,
+            ..Following::default()
+        };
+        assert!(hello_again(&quiet, home, || moved));
+        assert!(!hello_again(&quiet, home, || home), "told already");
+        assert!(!hello_again(&quiet, home, || None), "no network yet");
+        let heard = Following {
+            lock: Some(Lock::Locked),
+            ..quiet
+        };
+        assert!(!hello_again(&heard, home, || moved));
+        let detached = Following { detached: true, ..quiet };
+        assert!(!hello_again(&detached, home, || moved), "let go of by hand");
+        assert_eq!(toward("127.0.0.1"), "127.0.0.1".parse().ok());
+        assert_eq!(toward("127.0.0.1:9100"), "127.0.0.1".parse().ok());
+    }
 
     #[test]
     fn the_open_files_limit_is_raised_to_what_the_system_allows() {

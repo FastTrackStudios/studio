@@ -50,9 +50,9 @@ pub struct LoopRange {
     pub end: f64,
 }
 
-/// Where the song is on a block's first frame. Beats run at one tempo from
-/// the song's start (the engine's timeline has no tempo map yet); the
-/// meter and the loop are given when the caller knows them.
+/// Where the song is on a block's first frame. Beats run from the
+/// song's start through its tempo changes ([`quarters_past`](Self::quarters_past));
+/// the meter and the loop are given when the caller knows them.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct SongPosition {
     /// The block's first frame on the timeline, in samples.
@@ -61,6 +61,10 @@ pub struct SongPosition {
     pub rate: f64,
     /// Quarter notes a minute.
     pub tempo: f64,
+    /// What the song's tempo changes before here add to its beats, counted
+    /// at [`tempo`](Self::tempo): 0 in a song at one tempo.
+    #[serde(default)]
+    pub quarters_past: f64,
     pub playing: bool,
     #[serde(default)]
     pub meter: Option<Meter>,
@@ -75,10 +79,10 @@ impl SongPosition {
         if self.rate > 0.0 { self.frame as f64 / self.rate } else { 0.0 }
     }
 
-    /// Quarter notes from the song's start, at [`tempo`](Self::tempo).
+    /// Quarter notes from the song's start, through its tempo changes.
     #[must_use]
     pub fn beats(&self) -> f64 {
-        self.seconds() * self.tempo / 60.0
+        self.seconds() * self.tempo / 60.0 + self.quarters_past
     }
 
     /// The bar the block starts in, when the meter is known.

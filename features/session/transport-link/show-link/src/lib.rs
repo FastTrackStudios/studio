@@ -132,6 +132,7 @@ fn moved(last: &Cue, next: &Cue, now: f64) -> bool {
     let (a, b) = (&last.position, &next.position);
     last.entry != next.entry
         || last.section != next.section
+        || last.looping != next.looping
         || last.nth != next.nth
         || a.song != b.song
         || a.playing != b.playing
@@ -252,13 +253,17 @@ impl ShowLink {
 
     /// Where the coordinator's set is at `now` (this device's clock): the
     /// entry, the seconds into its song, and whether it plays. None until
-    /// a cue is heard.
+    /// a cue is heard, and, playing, until a ping is answered: a place
+    /// stamped on a clock not yet compared with ours is any place.
     #[must_use]
     pub fn wanted(&self, now: f64) -> Option<Wanted> {
         let cue = self.cue.as_ref()?;
+        if cue.position.playing && self.samples.is_empty() {
+            return None;
+        }
         Some(Wanted {
             entry: cue.entry,
-            seconds: cue.position.at(now + self.offset()),
+            seconds: cue.at(now + self.offset()),
             playing: cue.position.playing,
         })
     }
@@ -269,6 +274,19 @@ impl ShowLink {
     #[must_use]
     pub fn section(&self) -> Option<&str> {
         self.cue.as_ref()?.section.as_deref()
+    }
+
+    /// The setlist the coordinator's entry is of (none: it has none open).
+    #[must_use]
+    pub fn setlist(&self) -> Option<&str> {
+        Some(self.cue.as_ref()?.position.song.as_ref()?.setlist.as_str())
+    }
+
+    /// The part of the song the coordinator goes round, seconds: as of its
+    /// last cue, playing.
+    #[must_use]
+    pub fn looping(&self) -> Option<(f64, f64)> {
+        self.cue.as_ref().filter(|cue| cue.position.playing)?.looping
     }
 
     /// The playback rate the coordinator last said (1: as recorded).

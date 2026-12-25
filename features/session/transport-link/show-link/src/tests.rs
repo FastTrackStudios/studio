@@ -32,6 +32,7 @@ fn cue(entry: u64, seconds: f64, playing: bool, stamp: f64) -> Cue {
             ..ShowPosition::default()
         },
         section: None,
+        looping: None,
         nth: None,
     }
 }
@@ -40,11 +41,13 @@ fn cue(entry: u64, seconds: f64, playing: bool, stamp: f64) -> Cue {
 fn a_follower_hears_where_the_set_is_and_projects_it_on_its_own_clock() {
     let network = FakeNetwork::new();
     let (mut host, mut link) = pair(&network);
-    host.poll(0.0);
     assert_eq!(link.wanted(0.0), None, "nothing heard yet");
     assert_eq!(link.status(0.0), Status::Waiting);
+    link.poll(1_000.0);
+    host.poll(1_000.0);
     host.publish(cue(2, 10.0, true, 1_000.0), 1_000.0);
     assert!(link.poll(1_000.0), "the cue came");
+    assert_eq!(link.setlist(), Some("recital"));
     let wanted = link.wanted(1_500.0).expect("a cue");
     assert_eq!((wanted.entry, wanted.playing), (Some(2), true));
     assert!((wanted.seconds - 10.5).abs() < 1e-9, "half a second on: {wanted:?}");
@@ -99,6 +102,7 @@ fn the_host_sends_on_a_change_a_heartbeat_and_to_a_follower_that_came() {
 fn a_follower_that_loses_the_host_reads_lost_and_follows_on_from_the_last_cue() {
     let network = FakeNetwork::new();
     let (mut host, mut link) = pair(&network);
+    link.poll(0.0);
     host.poll(0.0);
     host.publish(cue(3, 60.0, true, 0.0), 0.0);
     link.poll(0.0);
@@ -116,10 +120,23 @@ fn a_followers_presses_go_to_the_host_in_order_and_nowhere_without_it() {
     let (mut host, mut link) = pair(&network);
     host.poll(0.0);
     link.poll(0.0);
-    assert!(link.ask(Ask::Seek { seconds: 42.5 }) && link.ask(Ask::Play) && link.ask(Ask::GoToSong { entry: 3 }));
+    assert!(
+        link.ask(Ask::Seek {
+            seconds: 42.5,
+            from: Some(2)
+        }) && link.ask(Ask::Play)
+            && link.ask(Ask::GoToSong { entry: 3, beside: None })
+    );
     assert_eq!(
         host.poll(10.0),
-        [Ask::Seek { seconds: 42.5 }, Ask::Play, Ask::GoToSong { entry: 3 }]
+        [
+            Ask::Seek {
+                seconds: 42.5,
+                from: Some(2)
+            },
+            Ask::Play,
+            Ask::GoToSong { entry: 3, beside: None }
+        ]
     );
     assert_eq!(host.poll(20.0), [], "each once");
     drop(host);
@@ -191,7 +208,27 @@ fn followers_and_hosts_from_before_sections_travelled_read_each_other() {
     let Ok(ToFollower::Cue(read)) = serde_json::from_slice::<ToFollower>(&old) else {
         panic!("a new follower reads it")
     };
-    assert_eq!((read.entry, read.section), (Some(4), None));
+    assert_eq!((read.entry, read.section, read.looping), (Some(4), None, None));
+}
+
+/// Session goes round a section: the follower turns back where it does, on
+/// the last word it had, not when the next one comes.
+#[test]
+fn a_loop_turns_back_on_time_on_the_follower() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    link.poll(0.0);
+    host.poll(0.0);
+    let round = Cue {
+        looping: Some((10.0, 20.0)),
+        ..cue(2, 19.5, true, 0.0)
+    };
+    host.publish(round, 0.0);
+    assert!(link.poll(0.0));
+    let at = |now| link.wanted(now).expect("a cue").seconds;
+    assert!((at(400.0) - 19.9).abs() < 1e-9);
+    assert!((at(600.0) - 10.1).abs() < 1e-9, "{}", at(600.0));
+    assert_eq!(link.looping(), Some((10.0, 20.0)));
 }
 
 /// The host's app started again: its clock starts over. Its first cue waits

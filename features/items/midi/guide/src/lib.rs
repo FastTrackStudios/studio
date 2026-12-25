@@ -18,8 +18,10 @@
 //! - **The click** ([`click_notes`], `guide/engine/midi.rs:233`): a note on
 //!   every beat of each tempo segment, a beat being the meter's own unit (an
 //!   eighth in 6/8, so six a bar), the bar's first accented; below 75 bpm
-//!   eighths between the beats too. The bar count starts again at each tempo
-//!   or meter change, as the old click did.
+//!   eighths between the beats too. Through tempo changes and ramps the
+//!   beats are the tempo map's ([`click_through`]); the bar count starts
+//!   again at a meter change only (the old click held a ramp at its first
+//!   tempo and started the bar again at every tempo point: off the song).
 //! - **The count** ([`schedule`], `guide/engine/schedule.rs:291`): one bar
 //!   counted into every section whose spoken name differs from the one
 //!   before ("1 2 3 4" ending on its downbeat), unless it would start before
@@ -38,8 +40,8 @@ pub mod sections;
 use item::{Item, ItemId};
 use midi_conventions::{Cue, Role, click, count, trigger_length};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER};
-use tempo_map::TempoMap;
-use time::Seconds;
+use tempo_map::{TempoMap, TempoShape};
+use time::{Beats, Seconds};
 use track::TrackId;
 
 pub use sections::{Section, Song, parse_name, song_of};
@@ -194,7 +196,68 @@ pub fn segments(tempo: &TempoMap, start: f64, end: f64) -> Vec<Segment> {
         out.insert(0, segment(start, tempo.tempo_at(Seconds(start))));
     }
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    // Of the points before `start`, the last is the tempo there.
+    let last = out.iter().rposition(|s| s.start <= start).unwrap_or(0);
+    out.drain(..last);
     out
+}
+
+/// Whether the tempo or the meter moves between `start` and `end`.
+fn changes(tempo: &TempoMap, start: f64, end: f64) -> bool {
+    let points = tempo.points();
+    let ramps = points
+        .windows(2)
+        .any(|pair| pair[0].shape != TempoShape::Hold && pair[0].bpm != pair[1].bpm && pair[0].at < end && pair[1].at > start);
+    ramps || segments(tempo, start, end).len() > 1
+}
+
+/// The click over `start..end` on a tempo that changes there: every beat
+/// where `tempo` puts it, the bars counted on from `start` and again from
+/// each meter change.
+pub fn click_through(tempo: &TempoMap, start: f64, end: f64, subdivision: Subdivision) -> Vec<GuideNote> {
+    let mut bars: Vec<f64> = tempo
+        .points()
+        .iter()
+        .filter(|point| point.signature.is_some() && point.at > start && point.at < end)
+        .map(|point| point.at)
+        .collect();
+    bars.insert(0, start);
+    bars.dedup();
+    let mut notes = Vec::new();
+    for (i, from) in bars.iter().copied().enumerate() {
+        let until = bars.get(i + 1).copied().unwrap_or(end);
+        let signature = tempo.signature_at(Seconds(from));
+        let (num, beat) = (u64::from(signature.numerator.max(1)), 4.0 / f64::from(signature.denominator.max(1)));
+        let origin = tempo.beats_at(Seconds(from)).0;
+        for index in 0u64.. {
+            let time = |part: f64| tempo.seconds_at(Beats(beat.mul_add(index as f64 + part, origin))).0;
+            let at = time(0.0);
+            // The nanosecond's grace of [`click_notes`].
+            if at >= until - 1e-9 {
+                break;
+            }
+            let downbeat = index % num == 0;
+            notes.push(GuideNote {
+                role: Role::Click,
+                at,
+                pitch: if downbeat { click::ACCENT } else { click::BEAT },
+                velocity: if downbeat { click::ACCENT_VELOCITY } else { click::VELOCITY },
+            });
+            let (per_beat, off) = subdivision.at(tempo.tempo_at(Seconds(at))).divisions();
+            notes.extend(
+                (1..per_beat)
+                    .map(|part| time(f64::from(part) / f64::from(per_beat)))
+                    .take_while(|at| *at < until - 1e-9)
+                    .map(|at| GuideNote {
+                        role: Role::Click,
+                        at,
+                        pitch: off,
+                        velocity: click::VELOCITY,
+                    }),
+            );
+        }
+    }
+    notes
 }
 
 /// The most clicks [`click_notes`] writes (seven hours of eighths at 120):
@@ -248,25 +311,78 @@ enum Spoken {
     Cue(Option<Cue>),
 }
 
-/// The song's tempo and meter as the cues are worked out at: where it starts
-/// (`schedule.rs:122` `GuideSongTiming`: one tempo a song).
+/// The tempo and meter the cues round one place are worked out at. A song at
+/// one tempo: that one, its float arithmetic as old Studio's
+/// (`schedule.rs:122` `GuideSongTiming`). Else the tempo map's, with the
+/// meter of the bar before the place: the one counted.
 #[derive(Debug, Clone, Copy)]
-struct Timing {
+struct Timing<'a> {
     bpm: f64,
     num: i32,
     den: i32,
+    /// The map, when the tempo or meter changes within the song.
+    map: Option<&'a TempoMap>,
 }
 
-impl Timing {
+impl<'a> Timing<'a> {
+    fn of(song: &Song, tempo: &'a TempoMap) -> Timing<'a> {
+        Timing {
+            map: changes(tempo, song.start, song.end).then_some(tempo),
+            ..Timing::at(tempo, song.start)
+        }
+    }
+
+    fn at(tempo: &TempoMap, at: f64) -> Timing<'_> {
+        let signature = tempo.signature_at(Seconds(at));
+        Timing {
+            bpm: tempo.tempo_at(Seconds(at)),
+            num: signature.numerator.max(1) as i32,
+            den: signature.denominator.max(1) as i32,
+            map: Some(tempo),
+        }
+    }
+
+    /// For what's counted and said into `place`. Into the song's own start:
+    /// at the tempo it starts at, whatever comes before it on the timeline.
+    fn into(self, song: &Song, place: f64) -> Timing<'a> {
+        match self.map {
+            Some(tempo) if place > song.start + 1e-6 => Timing::at(tempo, place - 1e-6),
+            _ => Timing { map: None, ..self },
+        }
+    }
+
     fn beat(&self) -> f64 {
         60.0 / self.bpm * 4.0 / f64::from(self.den)
     }
-    fn measure(&self) -> f64 {
-        self.beat() * f64::from(self.num)
+
+    /// How long the `bars` bars up to `place` are, seconds (past 0, at the
+    /// tempo here).
+    fn before(&self, place: f64, bars: f64) -> f64 {
+        let Some(tempo) = self.map else {
+            return bars * (self.beat() * f64::from(self.num));
+        };
+        let start = tempo.beats_at(Seconds(place)).0 - bars * self.measure_quarters();
+        if start < 0.0 {
+            place - start * 60.0 / self.bpm
+        } else {
+            place - tempo.seconds_at(Beats(start)).0
+        }
     }
+
+    /// Where the beat `beats` after `start` is, seconds.
+    fn after(&self, start: f64, beats: f64) -> f64 {
+        let Some(tempo) = self.map.filter(|_| start >= 0.0) else {
+            return beats.mul_add(self.beat(), start);
+        };
+        let quarters = beats * 4.0 / f64::from(self.den);
+        tempo.seconds_at(Beats(tempo.beats_at(Seconds(start)).0 + quarters)).0
+    }
+
     fn quarters(&self, seconds: f64) -> f64 {
-        seconds * self.bpm / 60.0
+        self.map
+            .map_or(seconds * self.bpm / 60.0, |tempo| tempo.beats_at(Seconds(seconds)).0)
     }
+
     fn measure_quarters(&self) -> f64 {
         f64::from(self.num) * 4.0 / f64::from(self.den)
     }
@@ -274,7 +390,7 @@ impl Timing {
 
 /// The counts of a count-in `total` bars long from `start` (`schedule.rs:499`
 /// `push_count_pattern`).
-fn count_pattern(out: &mut Vec<(f64, Spoken)>, start: f64, total: i32, timing: &Timing, options: &Options, final_only: bool) {
+fn count_pattern(out: &mut Vec<(f64, Spoken)>, start: f64, total: i32, timing: &Timing<'_>, options: &Options, final_only: bool) {
     let first = if final_only { total - 1 } else { 0 };
     for measure in first..total {
         let (pattern_measure, pattern_total) = if final_only { (0, 1) } else { (measure, total) };
@@ -291,9 +407,7 @@ fn count_pattern(out: &mut Vec<(f64, Spoken)>, start: f64, total: i32, timing: &
                 continue;
             };
             let Ok(number @ 1..=8) = u8::try_from(number) else { continue };
-            let at = f64::from(measure)
-                .mul_add(f64::from(timing.num), f64::from(beat - 1))
-                .mul_add(timing.beat(), start);
+            let at = timing.after(start, f64::from(measure).mul_add(f64::from(timing.num), f64::from(beat - 1)));
             if at >= 0.0 {
                 out.push((at, Spoken::Count(number)));
             }
@@ -303,9 +417,8 @@ fn count_pattern(out: &mut Vec<(f64, Spoken)>, start: f64, total: i32, timing: &
 
 /// Every count and cue of `song`, in time order (`schedule.rs:291`
 /// `CueSchedule::build`).
-fn schedule(song: &Song, timing: &Timing, options: &Options) -> Vec<(f64, Spoken)> {
+fn schedule(song: &Song, song_timing: Timing<'_>, options: &Options) -> Vec<(f64, Spoken)> {
     let mut out = Vec::new();
-    let measure = timing.measure();
     let first_musical = song
         .sections
         .iter()
@@ -314,18 +427,26 @@ fn schedule(song: &Song, timing: &Timing, options: &Options) -> Vec<(f64, Spoken
     for (i, section) in song.sections.iter().enumerate() {
         let name = section.spoken_name();
         let change = previous.as_deref() != Some(name.as_str());
+        let timing = &song_timing.into(song, section.start);
         let count_in = song.count_in.filter(|_| Some(i) == first_musical);
         // The count into it.
         if let Some(from) = count_in {
             let total = count_in::measures(timing.quarters(from), timing.quarters(section.start), timing.measure_quarters());
-            let start = f64::from(total).mul_add(-measure, section.start);
+            let start = section.start - timing.before(section.start, f64::from(total));
             count_pattern(&mut out, start, total, timing, options, options.count_final_measure_only);
-        } else if change && options.count_into_sections && section.start - measure >= 0.0 {
-            count_pattern(&mut out, section.start - measure, 1, timing, options, true);
+        } else if change && options.count_into_sections && section.start - timing.before(section.start, 1.0) >= 0.0 {
+            count_pattern(
+                &mut out,
+                section.start - timing.before(section.start, 1.0),
+                1,
+                timing,
+                options,
+                true,
+            );
         }
         // Its cue.
         if change {
-            let mut lead = options.speak_lead_measures * measure;
+            let mut lead = timing.before(section.start, options.speak_lead_measures);
             if let Some(from) = count_in {
                 lead = lead.min(section.start - from);
             }
@@ -334,7 +455,8 @@ fn schedule(song: &Song, timing: &Timing, options: &Options) -> Vec<(f64, Spoken
         previous = Some(name);
         // The count out, after the last section (`schedule.rs:461`).
         if options.count_out && i + 1 == song.sections.len() {
-            let start = song.end - 2.0 * measure;
+            let timing = &song_timing.into(song, song.end);
+            let start = song.end - timing.before(song.end, 2.0);
             count_pattern(&mut out, start, 2, timing, options, false);
             out.push((start.max(0.0), Spoken::Cue(Some(Cue::Ending))));
         }
@@ -348,16 +470,13 @@ fn schedule(song: &Song, timing: &Timing, options: &Options) -> Vec<(f64, Spoken
 pub fn notes(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<GuideNote> {
     let mut notes = Vec::new();
     if options.click {
-        notes.extend(click_notes(&segments(tempo, song.start, song.end), song.end, options.subdivision));
+        notes.extend(match changes(tempo, song.start, song.end) {
+            true => click_through(tempo, song.start, song.end, options.subdivision),
+            false => click_notes(&segments(tempo, song.start, song.end), song.end, options.subdivision),
+        });
     }
     if options.count || options.cues {
-        let signature = tempo.signature_at(Seconds(song.start));
-        let timing = Timing {
-            bpm: tempo.tempo_at(Seconds(song.start)),
-            num: signature.numerator.max(1) as i32,
-            den: signature.denominator.max(1) as i32,
-        };
-        for (at, spoken) in schedule(song, &timing, options) {
+        for (at, spoken) in schedule(song, Timing::of(song, tempo), options) {
             match spoken {
                 Spoken::Count(n) if options.count => notes.push(GuideNote {
                     role: Role::Count,

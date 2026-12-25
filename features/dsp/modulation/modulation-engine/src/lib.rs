@@ -290,7 +290,7 @@ impl Beats {
     /// on from the last run, or taken from the playhead where it jumped.
     fn start(&mut self, run: &Run, rate: f64) -> TransportInfo {
         if self.next != Some(run.position) {
-            self.count = run.position.0 as f64 * run.bpm / (60.0 * rate);
+            self.count = run.quarters(rate);
         }
         TransportInfo {
             position_qn: self.count,

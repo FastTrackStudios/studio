@@ -595,7 +595,8 @@ impl Engine {
             let Some(host) = mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else {
                 return;
             };
-            let instances: Vec<InstanceId> = mix.effects.values_mut().filter_map(|node| node.instance.take()).collect();
+            let mut instances = std::mem::take(&mut mix.released);
+            instances.extend(mix.effects.values_mut().filter_map(|node| node.instance.take()));
             (host, instances)
         };
         for instance in instances {
@@ -771,6 +772,8 @@ pub struct EffectReport {
 pub(crate) struct Hosted {
     pub(crate) host: surface_host::SurfaceHost,
     pub(crate) heard: BTreeMap<String, std::sync::mpsc::Receiver<(u64, Vec<u8>)>>,
+    /// The plugging-in of each one's output it was last sent to.
+    pub(crate) plugged: BTreeMap<String, String>,
 }
 
 /// How long a render waits for the plug-ins still being found: a scan of

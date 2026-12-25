@@ -193,6 +193,11 @@ pub async fn sleep(ms: u32) {
     web_page::sleep(ms).await;
 }
 
+/// How long a frame is waited for: a tab nobody sees gets none, and the set
+/// goes on in it.
+#[cfg(target_arch = "wasm32")]
+const UNSEEN: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// The next animation frame (a timer where there's none).
 pub async fn next_frame() {
     #[cfg(target_arch = "wasm32")]
@@ -209,7 +214,7 @@ pub async fn next_frame() {
                 // waited): the frame is cancelled with the closure, or the
                 // browser would call a closure already freed.
                 let _asked = Cancel(id);
-                let _ = frame.await;
+                let _ = futures_util::future::select(frame, futures_timer::Delay::new(UNSEEN)).await;
             }
             // No frames (a hidden tab): a timer.
             _ => futures_timer::Delay::new(std::time::Duration::from_millis(33)).await,
