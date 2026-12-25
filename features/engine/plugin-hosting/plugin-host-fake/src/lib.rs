@@ -131,6 +131,8 @@ struct Inner {
     instances: BTreeMap<InstanceId, Running>,
     health: BTreeMap<PluginId, Health>,
     next: u64,
+    /// How many more instances crash as they're made.
+    crash_as_made: u32,
 }
 
 /// The host. Locks only its own state; nothing waits.
@@ -166,6 +168,12 @@ impl FakeHost {
         let health = inner.health.get(&plugin).cloned().unwrap_or_default().after_crash(why);
         inner.health.insert(plugin, health);
         Ok(())
+    }
+
+    /// The next `times` instances crash as they're made; not counted in the
+    /// plug-in's health, as the sandbox doesn't.
+    pub fn crash_as_made(&self, times: u32) {
+        self.lock().crash_as_made = times;
     }
 
     /// A person moves `parameter` to `value` at the instance's own editor:
@@ -324,6 +332,12 @@ impl PluginHost for FakeHost {
             return Err(PluginError::Blocked {
                 id: id.to_string(),
                 why: why.clone(),
+            });
+        }
+        if inner.crash_as_made > 0 {
+            inner.crash_as_made -= 1;
+            return Err(PluginError::Crashed {
+                why: "it fell over".into(),
             });
         }
         inner.next += 1;

@@ -194,19 +194,44 @@ fn schedule_with(
     mut content: impl FnMut(&Item) -> Option<std::sync::Arc<MidiItem>>,
 ) -> Schedule {
     let mut schedule = Schedule::default();
+    let mut left_down = Vec::new();
     for item in items.iter().filter(|item| !item.muted) {
         if let Some(content) = content(item) {
-            // Cut in two under a pedal, it's down in both.
-            let goes_on = items
-                .iter()
-                .any(|other| !other.muted && other.id != item.id && other.position <= item.end() && other.end() > item.end());
-            add_item(&mut schedule, item, &content, song, rate, goes_on);
+            add_item(&mut schedule, item, &content, song, rate, &mut left_down);
         }
     }
+    lift_left_down(&mut schedule, items, rate, &left_down);
     schedule.events.sort_by_key(|event| (event.frame, rank(event.bytes)));
     schedule.notes.sort_by_key(|span| span.start);
     schedule.expressions.sort_by_key(|expression| expression.frame);
     schedule
+}
+
+/// The pedals `left_down` at their item's end (channel, frame) lifted: there,
+/// or, where other items go on (one cut in two holds it over the cut), where
+/// the last of them ends, unless one of them moves it first.
+fn lift_left_down(schedule: &mut Schedule, items: &[&Item], rate: SampleRate, left_down: &[(u8, i64)]) {
+    let frame = |seconds: f64| rate.samples(Seconds(seconds)).0;
+    let mut spans: Vec<(i64, i64)> = items
+        .iter()
+        .filter(|item| !item.muted)
+        .map(|item| (frame(item.position), frame(item.end())))
+        .collect();
+    spans.sort_unstable();
+    for &(channel, from) in left_down {
+        // A frame apart is a cut's rounding.
+        let over = spans
+            .iter()
+            .fold(from, |over, (start, end)| if *start <= over + 1 { over.max(*end) } else { over });
+        let pedal = [0xb0 | channel, SUSTAIN];
+        let moved = |event: &Timed| (from..over).contains(&event.frame) && event.bytes[..2] == pedal;
+        if !schedule.events.iter().any(moved) {
+            schedule.events.push(Timed {
+                frame: over,
+                bytes: [pedal[0], pedal[1], 0],
+            });
+        }
+    }
 }
 
 /// Where `item` is. MIDI counts in beats: content stored with a time ruler
@@ -243,8 +268,9 @@ pub fn piece_of(whole: &Item, piece: Item, song: &Song<'_>) -> Item {
     }
 }
 
-/// `item`'s content into `schedule`; whether another `goes_on` where it ends.
-fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Song<'_>, rate: SampleRate, goes_on: bool) {
+/// `item`'s content into `schedule`, and the pedals it has `left_down` at its
+/// end (channel, frame).
+fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Song<'_>, rate: SampleRate, left_down: &mut Vec<(u8, i64)>) {
     let placed = placed(item, song);
     let tempo = song.tempo;
     let frame = |seconds: Seconds| rate.samples(seconds).0;
@@ -358,7 +384,9 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
             end
         };
         for (channel, _) in (0..16_u8).zip(pedals).filter(|(_, (_, value))| *value > 0) {
-            if over < end || !goes_on {
+            if over >= end {
+                left_down.push((channel, end));
+            } else {
                 schedule.events.push(Timed {
                     frame: over,
                     bytes: [0xb0 | channel, SUSTAIN, 0],

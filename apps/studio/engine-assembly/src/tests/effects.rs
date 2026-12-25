@@ -1485,6 +1485,31 @@ fn a_plug_in_that_crashes_is_made_again_until_it_is_blocked() {
     assert_eq!(engine.effects_made(), made, "not tried for ever");
 }
 
+/// One that fell over as its song came in stayed silent until the song was
+/// opened again. It's made once more, not at every report for ever.
+#[test]
+fn a_plug_in_that_crashes_as_it_is_made_is_made_once_more() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    host.crash_as_made(1);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    assert!(matches!(statuses(&engine)[..], [EffectStatus::Unavailable { .. }]));
+    engine.report();
+    assert!(matches!(statuses(&engine)[..], [EffectStatus::Ready { .. }]));
+
+    let host = Arc::new(FakeHost::new());
+    let engine = self::engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    host.crash_as_made(9);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    engine.report();
+    let made = engine.effects_made();
+    engine.report();
+    assert!(matches!(statuses(&engine)[..], [EffectStatus::Unavailable { .. }]));
+    assert_eq!(engine.effects_made(), made, "not tried for ever");
+}
+
 /// Asking what a plug-in changed is a round trip to a sandboxed one's
 /// process, every few milliseconds: only an instance whose editor is open
 /// is asked (a mix's hundreds were, and a render's copy doubled them).

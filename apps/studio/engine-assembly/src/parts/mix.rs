@@ -139,6 +139,9 @@ pub(crate) struct Mix {
     /// out: the faders they share stay where that one has them until it
     /// has ended ([`Mix::levels_land`]).
     pub(crate) levels_wait: bool,
+    /// The effects whose plug-in crashed as it was made and was made once
+    /// more ([`Mix::make_crashed_again`]).
+    pub(crate) tried_again: std::collections::BTreeSet<Effect>,
     /// What the song playing out still uses, let go of as it ends.
     pub(crate) leaving: Vec<Leaving>,
     /// Plug-ins whose nodes are gone from the graph, to be let go of.
@@ -1355,13 +1358,15 @@ impl Mix {
     /// crashing is blocked by its host, and isn't made.
     pub(crate) fn make_crashed_again(&mut self, now: &BTreeMap<InstanceId, PluginSays>) -> bool {
         let mut any = false;
+        self.tried_again.retain(|id| self.effects.contains_key(id));
         // Not while a song is rolled into: the next report has them.
-        for node in self.effects.values_mut().filter(|_| !self.levels_wait) {
-            // Crashed since, or as its song came in.
+        for (id, node) in self.effects.iter_mut().filter(|_| !self.levels_wait) {
+            // Crashed since, or as its song came in: that one is tried once
+            // more, as its host doesn't count it towards blocking it.
             let crashed = match &node.status {
                 EffectStatus::Unavailable {
                     why: effect_making::Unmade::Host { error },
-                } => matches!(error, plugin_host::PluginError::Crashed { .. }),
+                } => matches!(error, plugin_host::PluginError::Crashed { .. }) && self.tried_again.insert(*id),
                 _ => node
                     .instance
                     .and_then(|instance| now.get(&instance))

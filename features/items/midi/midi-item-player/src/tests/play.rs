@@ -471,6 +471,14 @@ fn a_pedal_left_down_is_lifted_where_its_item_ends_or_is_muted() {
     let mut player = Player::new(512);
     player.follow(&[item.clone(), second], &constant());
     assert_eq!(lifts(player.run_to(96_000)), [72_000]);
+    // One after it that never moves it: where that ends.
+    let second = Item {
+        id: ItemId(2),
+        ..told(1.0, 0.5, &[])
+    };
+    let mut player = Player::new(512);
+    player.follow(&[item.clone(), second], &constant());
+    assert_eq!(lifts(player.run_to(96_000)), [72_000]);
     // Muted with it down.
     let mut player = Player::new(512);
     player.follow(std::slice::from_ref(&item), &constant());
