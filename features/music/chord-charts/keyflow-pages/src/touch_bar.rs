@@ -434,6 +434,11 @@ fn TouchBar(pane: Pane) -> Element {
     let in_frame = phone && !sideways;
     let step = move |by: i32| {
         move |()| {
+            // By how far the next chord goes, stopping on one off that.
+            if pane == Pane::Chords {
+                keyflow.step_chord(by);
+                return;
+            }
             touch.write().bass = false;
             keyflow.touch_does(V::StepChart { by });
         }
@@ -484,7 +489,7 @@ fn TouchBar(pane: Pane) -> Element {
                     Key { mark: "back", says: "Back", lit: false, plain: true, repeats: true, icon: BACK, onpress: step(-1) }
                     Told { pane }
                     Key { mark: "on", says: "On", lit: false, plain: true, repeats: true, icon: ON, onpress: step(1) }
-                    Key { mark: "erase", says: "Delete", lit: false, plain: true, repeats: true, icon: ERASE, onpress: move |()| {
+                    Key { mark: "erase", says: "Delete", lit: false, plain: true, repeats: pane == Pane::Notes, icon: ERASE, onpress: move |()| {
                         match pane {
                             Pane::Chords => keyflow.take_chord(),
                             Pane::Marks => keyflow.take_mark(),

@@ -74,6 +74,8 @@ pub struct Touch {
     pub extends: bool,
     /// The next root is the bass.
     pub bass: bool,
+    /// The bass was just chosen: a sign is put on it.
+    pub under: bool,
     /// How far on the next chord goes.
     pub pace: Pace,
     /// The chord just written, while it's the one being shaped.
@@ -169,6 +171,10 @@ pub fn quality(now: &str, pressed: &str) -> String {
         .into_iter()
         .find(|number| plain.contains(number) && !plain.contains("add"));
     match pressed {
+        // The added ninth made a ninth chord.
+        "9" | "11" | "13" if number.is_none() && plain.ends_with("add9") => format!("{}{pressed}", plain.trim_end_matches("add9")),
+        // Down to the seventh of the minor chord there is.
+        "7" if matches!(plain.as_str(), "m9" | "m11" | "m13") => "m7".to_owned(),
         "9" | "11" | "13" => match number {
             // The same again: the seventh it was over.
             Some(had) if had == pressed => now.replacen(had, "7", 1),
@@ -362,6 +368,7 @@ impl Keyflow {
                 qualities: None,
                 choices: None,
                 bass: false,
+                under: false,
                 extends: false,
                 rest: false,
                 wrote: None,
@@ -503,6 +510,11 @@ mod tests {
         assert_eq!(presses(&["7", "b9", "b9"]), "7");
         assert_eq!(presses(&["7", "b9", "13"]), "13b9");
         assert_eq!(presses(&["sus4", "9"]), "9sus4");
+        assert_eq!(
+            [presses(&["add9", "9"]), presses(&["m", "add9", "11"])],
+            ["9", "m11"].map(str::to_owned)
+        );
+        assert_eq!([presses(&["m7", "9", "7"]), presses(&["9", "7"])], ["m7", "7"].map(str::to_owned));
         assert_eq!([presses(&["m", "6"]), presses(&["m", "6", "6"])], ["m6", "m"].map(str::to_owned));
         let on = |now: &str| {
             crate::chord_pad::MORE

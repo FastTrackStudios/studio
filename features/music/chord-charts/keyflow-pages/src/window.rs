@@ -714,6 +714,13 @@ fn ChartCentre() -> Element {
             "data-slot-centre": "chart",
             style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
             onpointerdown: move |_| pressed.set(Some(keyflow.chart.peek().revision)),
+            // Chosen by hand, a place is that place: no longer the one after the chord just written.
+            onclick: move |_| {
+                let mut touch = keyflow.touch;
+                if touch.peek().wrote.is_some() {
+                    touch.write().wrote = None;
+                }
+            },
             EngravedPage {
                 width: keyflow.chart_room(),
                 text,

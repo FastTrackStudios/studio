@@ -694,8 +694,18 @@ impl Keyflow {
                     self.step_marks(action == Action::Undo);
                     None
                 }
-                Action::Undo => self.history(project::HistoryAction::Undo),
-                Action::Redo => self.history(project::HistoryAction::Redo),
+                Action::Undo | Action::Redo => {
+                    // The chord just written may be what's undone.
+                    let mut touch = self.touch;
+                    if touch.peek().wrote.is_some() {
+                        touch.write().wrote = None;
+                    }
+                    self.history(if action == Action::Undo {
+                        project::HistoryAction::Undo
+                    } else {
+                        project::HistoryAction::Redo
+                    })
+                }
                 _ => None,
             },
         };
@@ -862,10 +872,14 @@ impl Keyflow {
     /// A section of `kind` after the selected one (the last with none
     /// selected), of the palette's bar count, and selected: Enter names it.
     fn add_section(self, kind: crate::actions::SectionKind) -> Result<(), String> {
+        self.add_section_of(kind, *self.section_bars.peek())
+    }
+
+    /// [`Self::add_section`], `bars` long.
+    pub(crate) fn add_section_of(self, kind: crate::actions::SectionKind, bars: u32) -> Result<(), String> {
         let after = self
             .selected_section()
             .unwrap_or_else(|| u32::try_from(self.last_page.peek().sections.len()).unwrap_or(0));
-        let bars = *self.section_bars.peek();
         let mut refused = None;
         self.change(|chart| {
             refused = chart
