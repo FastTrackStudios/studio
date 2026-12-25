@@ -2031,11 +2031,7 @@ impl Keyflow {
             return None;
         }
         let caret = self.editor.peek().selection.primary().head;
-        let caret = if caret >= end {
-            caret + put.len() - (end - at)
-        } else {
-            caret.min(at + put.len())
-        };
+        let caret = crate::live::carried(caret, &had, &merged);
         let spec = TransactionSpec::new()
             .changes(Changes::replace(at..end, put))
             .selection(Selection::caret(caret))
@@ -2110,6 +2106,9 @@ impl Keyflow {
         if mine == base {
             return;
         }
+        // Someone else's edit that has come meanwhile is in the chart first: what's typed is
+        // made on it, never on the chart as it was before (a song is written whole).
+        self.take_arrived();
         let text = crate::live::rebase(&base, &mine, &self.chart.peek().text);
         self.agreed.set(mine);
         self.change_as(true, |chart| chart.type_text(text));
@@ -2211,13 +2210,22 @@ impl Keyflow {
     /// The document changed from elsewhere (someone else's edit, or the
     /// song arriving): the chart read again. True when it changed.
     pub fn follow_arrived(self) -> bool {
-        let Some(live) = self.live.peek().clone() else { return false };
-        if live.changed() == *self.seen.peek() {
+        if self.live.peek().as_ref().is_none_or(|live| live.changed() == *self.seen.peek()) {
             return false;
         }
-        // What's typed meets what arrived as the typing always has: made
-        // the chart's first, rebased over theirs.
+        let before = self.chart.peek().revision;
+        // What's typed meets what arrived: made the chart's over it.
         self.flush_typed();
+        self.take_arrived();
+        self.chart.peek().revision != before
+    }
+
+    /// What arrived read into the chart, what's typed and isn't the chart's yet left waiting.
+    fn take_arrived(self) {
+        let Some(live) = self.live.peek().clone() else { return };
+        if live.changed() == *self.seen.peek() {
+            return;
+        }
         let (before, unread) = {
             let chart = self.chart.peek();
             (chart.revision, chart.untaken.is_some())
@@ -2232,7 +2240,6 @@ impl Keyflow {
         if live.keeper.owed() || changed {
             self.save();
         }
-        changed
     }
 
     /// A key typed: the typing's undo step begun, or carried on.
