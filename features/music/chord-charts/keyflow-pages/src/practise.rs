@@ -144,7 +144,7 @@ pub fn PractisePill(#[props(default)] tall: bool) -> Element {
             keyflow.practise(|now| now.at(typed / 100.0));
         }
     };
-    let (height, wide, size) = if tall { (44, 48, 15) } else { (30, 24, 11) };
+    let (height, wide, size) = if tall { (50, 48, 15) } else { (30, 24, 11) };
     let changed = practice.speed != 1.0;
     let speed = if changed { "#ffffff" } else { DIM };
     let percent = (practice.speed * 100.0).round();
