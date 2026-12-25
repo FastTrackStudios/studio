@@ -200,7 +200,11 @@ impl Relay {
     pub fn takes_own_token(&self, kept: Option<&str>) -> bool {
         let host = self.url.split_once("://").map_or("", |(_, rest)| rest);
         let host = host.split(['/', '?', '#']).next().unwrap_or_default();
-        let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
+        // Only a port is left off: before an `@` stands a name, not where it is.
+        let name = match host.rsplit_once(':') {
+            Some((name, port)) if port.bytes().all(|digit| digit.is_ascii_digit()) => name,
+            _ => host,
+        };
         ["127.0.0.1", "localhost", "[::1]"].contains(&name) || kept == Some(&self.url)
     }
 
@@ -510,6 +514,8 @@ mod tests {
         let own = |url: &str, kept: Option<&str>| Relay::of(Some(url.to_owned()), None).unwrap().takes_own_token(kept);
         assert!(own("ws://127.0.0.1:8123/x", None) && own("ws://localhost", None));
         assert!(!own("wss://localhost.example/127.0.0.1", None) && !own("wss://127.0.0.1@example.com", None));
+        assert!(!own("wss://localhost:x@example.com/", None) && !own("wss://localhost:1@example.com", None));
+        assert!(own("ws://[::1]:8123/x", None) && own("ws://[::1]/x", None));
         assert!(own("wss://mine.example", Some("wss://mine.example")));
     }
 

@@ -167,7 +167,7 @@ fn session(tracks: &[(u32, &str)]) -> String {
 fn a_session_edited_here_and_elsewhere_keeps_both() {
     for heard in [true, false] {
         let drive = drive();
-        let file = PathBuf::from("Songs/Harbor/Harbor.session");
+        let file = folders().songs.join("Harbor/Harbor.session");
         let doc = at("Studio/Songs/Harbor/Harbor.session");
         let write = |tracks: &[(u32, &str)]| drive.put(&org(), &doc, session(tracks).into_bytes());
         write(&[(1, "-1dB"), (2, "-1dB")]);

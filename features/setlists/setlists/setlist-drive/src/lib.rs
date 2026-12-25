@@ -581,6 +581,11 @@ async fn reread<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D,
         let (both, certain) = session_text::together::texts(base.as_deref(), &here, &text);
         if !certain {
             library.keep_beside(&path, &text);
+            // Its lighting went into a show of its own there: what was changed in it here is in no other file.
+            let named = |text: &str| session_text::light_show::chosen(text).0.is_some();
+            if named(&text) && !named(&here) {
+                library.keep_beside(&path, &here);
+            }
         }
         now = both;
     }

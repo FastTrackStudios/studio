@@ -130,6 +130,7 @@ impl Saver {
         let song = path.extension().is_some_and(|ext| ext == "session");
         // As it was left here, a song's file still has the name of its light
         // show and others' changes this page doesn't.
+        let mut beside = None;
         let file = match there {
             Some(there) if song || last.is_none_or(|last| last.file.as_bytes() != there) => {
                 let base = last.map(|last| last.here.clone()).or_else(read);
@@ -139,20 +140,21 @@ impl Saver {
                     Err(_) => (here.clone(), false),
                 };
                 if !certain {
-                    keep_beside(path, &there)?;
+                    beside = keep_beside(path, &there)?;
                 }
                 file
             }
             _ => here.clone(),
         };
-        replace(path, &file)?;
+        // Not written: the file is still what the copy is of.
+        replace(path, &file).inspect_err(|_| _ = beside.map(std::fs::remove_file))?;
         written.insert(path.to_path_buf(), Written { ticket, here, file });
         Ok(true)
     }
 }
 
 /// What was in `path`'s file, in a copy beside it with a name of its own.
-fn keep_beside(path: &Path, there: &[u8]) -> std::io::Result<()> {
+fn keep_beside(path: &Path, there: &[u8]) -> std::io::Result<Option<PathBuf>> {
     // Not a chart by its ending: a folder's song is looked for by it.
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     for number in 1.. {
@@ -160,14 +162,16 @@ fn keep_beside(path: &Path, there: &[u8]) -> std::io::Result<()> {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&copy) {
             Ok(mut file) => {
                 tracing::warn!(keyflow.path = %path.display(), keyflow.copy = %copy.display(), "keyflow: changed by something else; that version is kept beside it");
-                file.write_all(there)?;
-                return file.sync_all();
+                file.write_all(there)
+                    .and_then(|()| file.sync_all())
+                    .inspect_err(|_| _ = std::fs::remove_file(&copy))?;
+                return Ok(Some(copy));
             }
             Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(why) => return Err(why),
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// `path`'s text made `text`, whole or not at all: written beside it, then

@@ -946,12 +946,15 @@ impl SessionHistory {
             }
             // Not a song's text: kept as it is beside the one saved now.
             Err(SessionError::Text { path, error }) => {
+                // Its show doesn't read: what else is new in the song wasn't taken in either.
                 let show = folder.show_file().filter(|show| shown(show) == path);
-                let unread = show.unwrap_or(file);
-                let name = unread.file_name().unwrap_or_default().to_string_lossy();
-                let aside = unread.with_file_name(format!("{name}.unread-{}", now_seconds()));
-                fs::copy(&unread, &aside).map_err(file_error(&aside))?;
-                tracing::warn!(session.text = path, session.aside = %aside.display(), %error, "the song's text was changed elsewhere and doesn't read; kept aside");
+                let song = (show.is_none() || folder.seen[0] != read).then_some(file);
+                for unread in [show, song].into_iter().flatten() {
+                    let name = unread.file_name().unwrap_or_default().to_string_lossy();
+                    let aside = unread.with_file_name(format!("{name}.unread-{}", now_seconds()));
+                    fs::copy(&unread, &aside).map_err(file_error(&aside))?;
+                    tracing::warn!(session.text = path, session.aside = %aside.display(), %error, "the song's text was changed elsewhere and doesn't read; kept aside");
+                }
                 Ok(false)
             }
             Err(why) => Err(why),

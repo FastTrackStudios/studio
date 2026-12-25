@@ -1,6 +1,6 @@
 //! A song's text changed in two places since they last agreed, put together.
 
-use project::ProjectState;
+use project::{ProjectAction, ProjectState};
 
 use crate::{from_text, import, light_show, to_text};
 
@@ -16,16 +16,22 @@ pub fn states(base: &ProjectState, here: &ProjectState, there: &ProjectState) ->
         return Some((there.clone(), true));
     }
     let changes = |song: &ProjectState| import(&to_text(song), base).ok();
-    let on_there = there.apply_all(&changes(here)?).ok()?;
+    let (ours, theirs) = (changes(here)?, changes(there)?);
+    // What both did (a write that got through unheard, a track both have) is done once.
+    let without = |mine: &[ProjectAction], others: &[ProjectAction]| -> Vec<ProjectAction> {
+        mine.iter().filter(|action| !others.contains(action)).cloned().collect()
+    };
+    let on_there = there.apply_all(&without(&ours, &theirs)).ok()?;
     // The other way round comes to the same: neither undid the other.
-    let certain = here.apply_all(&changes(there)?).is_ok_and(|on_here| on_here == on_there);
+    let certain = here.apply_all(&without(&theirs, &ours)).is_ok_and(|on_here| on_here == on_there);
     Some((on_there, certain))
 }
 
 /// [`states`] of a song's file: the text to write over `there`, and whether
 /// nothing of either is lost by it. What can't be put together (one doesn't
 /// read, no `base`) is `here`'s text. The light show `there` names stays
-/// named, its lighting in its own file; `here` and `base` may be with it.
+/// named, its lighting in its own file; `here` and `base` may be with it. What
+/// `here` changed in that lighting isn't in the text, and is then not certain.
 #[must_use]
 pub fn texts(base: Option<&str>, here: &str, there: &str) -> (String, bool) {
     let (named, there) = light_show::chosen(there);
@@ -43,9 +49,21 @@ pub fn texts(base: Option<&str>, here: &str, there: &str) -> (String, bool) {
     };
     let both = || states(&song(base?)?, &mine, &from_text(&there).ok()?);
     let (song, certain) = both().unwrap_or_else(|| (mine.clone(), false));
+    let certain = certain && (named.is_none() || base.is_some_and(|base| same_lighting(base, here)));
     let text = to_text(&song);
     match show {
         Some(name) => (light_show::choosing(&text, &name), certain),
         None => (text, certain),
     }
+}
+
+/// Whether the lighting in two of a song's texts is the same (the tempo it
+/// is timed by is the song's).
+fn same_lighting(before: &str, after: &str) -> bool {
+    let lighting = |text: &str| Some(light_show::split(&from_text(&light_show::chosen(text).1).ok()?).1);
+    let (Some(before), Some(after)) = (lighting(before), lighting(after)) else {
+        return false;
+    };
+    before == after
+        || import(&to_text(&after), &before).is_ok_and(|changes| changes.iter().all(|change| matches!(change, ProjectAction::Tempo(_))))
 }

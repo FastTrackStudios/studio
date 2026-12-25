@@ -491,3 +491,20 @@ fn a_newer_apps_song_is_never_saved_without_what_it_has_more() {
     assert!(matches!(SessionHistory::new(1).open(&folder), Err(SessionError::Text { .. })));
     assert_eq!(fs::read_to_string(&file).unwrap(), newer);
 }
+
+/// The song and its show both changed elsewhere, and the show doesn't read:
+/// both are still there after a save here.
+#[test]
+fn a_song_changed_with_a_show_that_doesnt_read_is_kept_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    session.choose_light_show("Club").unwrap();
+    let file = session.save().unwrap();
+    let theirs = fs::read_to_string(&file).unwrap().replace("name Bass", "name Tuba");
+    fs::write(&file, &theirs).unwrap();
+    fs::write(folder.join("Ignition/Club.ignition"), "half a sh").unwrap();
+    session.save().unwrap();
+    let kept = |folder: &std::path::Path, what: &str| files_in(folder).into_iter().any(|(_, bytes)| bytes == what.as_bytes());
+    assert!(kept(&folder, &theirs) && kept(&folder.join("Ignition"), "half a sh"));
+}
