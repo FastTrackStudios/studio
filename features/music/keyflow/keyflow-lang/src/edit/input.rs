@@ -2353,7 +2353,7 @@ impl InputState {
                 self.armed(self.pitch).name()
             ),
             Mode::Syntax => {
-                format!("Keyflow text · from {at} · `C / / / | Am7 / F G` · Enter: write it · Esc: done")
+                format!("Keyflow text · from {at} · `C /// | Am7 // F //` · Enter: write it · Esc: done")
             }
         }
     }

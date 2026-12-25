@@ -476,10 +476,11 @@ async function walk(origin, size) {
 
       // Note input is in the Palette's sheet: pressing Note lights it.
       await tapOn(tab("Palette"));
-      await tapOn('[data-phone="input"][data-action="input.note"]');
-      const litModes = await evaluate(`[...document.querySelectorAll('[data-phone="input"][data-lit="true"]')].map((e) => e.innerText).join(",")`);
-      check(at("an input mode pressed in the Palette's sheet is lit"), litModes === "Note", litModes);
-      await tapOn('[data-phone="input"][data-action="input.note"]');
+      const way = '[data-phone="input-modes"] [data-tool="way"]';
+      await tapOn(way);
+      const litModes = await evaluate(`(() => { const e = document.querySelector('${way}'); return e.dataset.lit + " " + e.innerText.trim(); })()`);
+      check(at("the way of writing pressed in the Palette's sheet is lit"), litModes === "true Notes", litModes);
+      await tapOn(tab("Chart")); await tapOn('[data-touch-key="pane-Select"]'); await tapOn(tab("Palette"));
       await tapOn(tab("Chart"));
 
       // The Text sheet and a keyboard: a window made shorter keeps the caret's line in view.
@@ -1504,7 +1505,7 @@ async function editing(root, node, put, elsewhere) {
     };
     await grab();
     await second("T", "KeyT");
-    check(at("keys: Alt+Shift+T is the Text input mode"), await ben.until(`document.querySelector('[data-tool="input.text"]')?.dataset.lit === "true"`));
+    check(at("keys: Alt+Shift+T is the Text input mode"), await ben.until(`(({ lit, now } = {}) => lit === "true" && now === "Text")(document.querySelector('[data-tool="way"]')?.dataset)`));
     // The text pane follows the page's selection and must not take the keyboard with it.
     check(at("keys: the page still has the keyboard"), await ben.evaluate(`document.activeElement?.hasAttribute("data-engraved-page")`), await ben.evaluate(`document.activeElement?.className`));
     await grab();

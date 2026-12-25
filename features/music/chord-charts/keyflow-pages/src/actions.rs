@@ -34,8 +34,6 @@ pub enum InputMode {
 
 impl InputMode {
     pub const ALL: [InputMode; 4] = [InputMode::Text, InputMode::Note, InputMode::Duration, InputMode::Degrees];
-    /// The ones with a button; the pitch first is on its key alone.
-    pub const SHOWN: [InputMode; 3] = [InputMode::Text, InputMode::Note, InputMode::Degrees];
 
     #[must_use]
     pub fn name(self) -> &'static str {
