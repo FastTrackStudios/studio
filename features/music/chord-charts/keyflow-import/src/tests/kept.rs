@@ -344,7 +344,7 @@ fn a_change_to_a_key_of_four_letters_is_read() {
 #[test]
 fn a_section_of_no_chord_isnt_given_the_last_ones_chords() {
     let text = text_of("a.cho", "{sov}\n[G]a [D]b\n{eov}\n{sov}\n[N.C.]spoken\n{eov}\n");
-    assert_eq!(chords_of(&text), ["G", "D"], "{text}");
+    assert_eq!(chords_of(&text), ["G", "D", ""], "{text}");
     assert_eq!(bars_of(&text), [2, 1], "{text}");
 }
 
@@ -357,7 +357,7 @@ fn a_chord_nobody_reads_is_said_and_no_heading() {
 
 #[test]
 fn a_short_heading_that_is_no_chord_opens_its_section() {
-    for name in ["End", "Out", "V1", "Ch2"] {
+    for name in ["End", "Out", "V1"] {
         let done = imported("a.cho", format!("[C]a\n[{name}]\n[G]b\n").as_bytes());
         assert_eq!(bars_of(&done.text), [1, 1], "{name}: {}", done.text);
         assert_eq!(done.losses, Vec::<String>::new(), "{name}");

@@ -514,3 +514,42 @@ fn a_chart_nobody_has_named_begins_with_its_key_line() {
         assert_eq!((header.title.as_str(), header.meter), (name, (3, 4)));
     }
 }
+
+/// What a chart says that its page doesn't: its header and its commands.
+fn said(text: &str) -> String {
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("reads");
+    let meta = &chart.metadata;
+    let commands: Vec<_> = chart
+        .sections
+        .iter()
+        .flat_map(|section| section.measures())
+        .flat_map(|bar| &bar.chords)
+        .map(|chord| (&chord.full_symbol, &chord.commands))
+        .collect();
+    format!(
+        "{:?} {:?} {:?} {:?} {:?} {:?} {commands:?}",
+        meta.title,
+        meta.subtitle,
+        meta.part_name,
+        meta.artist,
+        chart.initial_key.as_ref().map(|key| key.short_name()),
+        chart.settings.media,
+    )
+}
+
+#[test]
+fn a_chart_saved_is_the_chart_it_was() {
+    for text in [
+        "Song - Band\n#C 120bpm 4/4\n\nVS 2: Cm | Fm\n",
+        "Song - Band\n#C 120bpm 4/4\n\nVS 2 ; slow\nCm\nFm\n",
+        "Song - Band\nA lullaby\n#G 120bpm 4/4\n\nVS 1\nG\n",
+        "Song - Band\nA lullaby\nAlto sax\n#G 120bpm 4/4\n\nVS 1\nG\n",
+        "Song - Band\n#C 120bpm 4/4\n\\media \"https://a.example/watch?v=b\"\n\nVS 1\nC\n",
+        "Song - Band\n#C 120bpm 4/4\n\nVS 2 (soft: keys, pads)\nC\n'F \\accent\n",
+    ] {
+        let once = written(&bound(text));
+        assert_eq!(said(&once), said(text), "{text}\nwritten as:\n{once}");
+        assert_eq!(written(&bound(&once)), once, "written again");
+        assert_eq!(page(&once), page(text), "{text}\nwritten as:\n{once}");
+    }
+}

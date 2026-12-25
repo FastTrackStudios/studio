@@ -182,3 +182,22 @@ fn no_chord_is_a_rest_with_its_name_over_it() {
         assert_eq!(chart.sections[0].measures()[2].chords[0].full_symbol, "G", "{typed}");
     }
 }
+
+#[test]
+fn a_rest_of_any_length_is_read() {
+    // Its beats are more than a byte counts.
+    for line in ["r1*65535 \"x\"", "r1*300 N.C."] {
+        let _ = parse_chart(&format!("Song - Nobody\n120bpm 4/4 #C\n\nVS\n{line}\n"));
+    }
+}
+
+#[test]
+fn a_heading_with_a_comment_is_still_where_it_is_written() {
+    let chart = chart("VS 2 ; slow\nC\nF\n\nCH 1\nG");
+    let starts: Vec<_> = chart
+        .sections
+        .iter()
+        .map(|section| section.source_span.map(|span| span.line))
+        .collect();
+    assert_eq!(starts, [Some(4), Some(8)]);
+}

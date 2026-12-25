@@ -560,7 +560,7 @@ impl<'a> ChartParser<'a> {
         let onset = end - rest.duration.to_beats(st.time_sig);
         bar.staff_text.push(StaffText {
             text: rests::NO_CHORD.to_owned(),
-            beat: onset.floor().max(0.0) as u8 + 1,
+            beat: onset.floor().clamp(0.0, 254.0) as u8 + 1,
             placement: Placement::Above,
             source_default_x: None,
             boxed: false,

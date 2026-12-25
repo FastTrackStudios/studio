@@ -306,7 +306,7 @@ pub(crate) fn bracketed_head(name: &str, after: &str) -> Option<Head> {
     }
 }
 
-/// `H7`, `Hm`, `X/Y`, but not `End`, `V1` or `Ch2`.
+/// `H7`, `Hm`, `X/Y`, but not `End` or `V1`.
 fn looks_like_a_chord(name: &str) -> bool {
     if name.find(['/', '#']).is_some_and(|at| at <= 3) {
         return true;

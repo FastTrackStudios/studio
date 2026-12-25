@@ -44,6 +44,7 @@ use chart_document::{
     SectionId,
 };
 use chord_chart::sections::SectionType;
+use chord_chart::syntax::comment_start;
 use std::collections::HashMap;
 
 use keyflow_lang::text::chart::read_chart;
@@ -742,7 +743,8 @@ fn read_bar(text: &str) -> Bar {
                 continue;
             }
             let mark = match token {
-                "\\accent" => Some(&mut chord.marks.accent),
+                // On a pushed chord it's the beat's, and the mark (`>'C`) the push's.
+                "\\accent" if chord.push.as_ref().is_none_or(|push| !push.early) => Some(&mut chord.marks.accent),
                 "\\staccato" => Some(&mut chord.marks.staccato),
                 "\\marcato" => Some(&mut chord.marks.marcato),
                 "\\fermata" => Some(&mut chord.marks.fermata),
@@ -960,11 +962,23 @@ fn read_header(text: &str) -> Header {
             read_title(first, &mut header);
         }
     }
+    // Words between the title and the key line: the subtitle, then the part.
+    let titled = !header.title.is_empty();
+    let mut words = 0;
+    let mut keyed = false;
     for line in lines {
         let lower = line.to_lowercase();
         if let Some(by) = lower.strip_prefix("transcribed by").filter(|by| by.starts_with(' ')) {
             header.transcriber = Some(line[line.len() - by.len()..].trim().to_owned());
-        } else if !read_key_line(line, &mut header) {
+        } else if read_key_line(line, &mut header) {
+            keyed = true;
+        } else if titled && !keyed && line.starts_with(char::is_alphabetic) && !line.contains(['=', '"']) && words < 2 {
+            // Said by name, for under the key line they'd be read as others.
+            let subtitle = words == 0 && header.subtitle.is_none();
+            words = if subtitle { 1 } else { 2 };
+            let name = if subtitle { "subtitle" } else { "part" };
+            header.settings.push((String::new(), format!("\\{name} \"{line}\"")));
+        } else {
             header.settings.push(setting(line));
         }
     }
@@ -994,7 +1008,13 @@ fn read_title(line: &str, header: &mut Header) {
 
 /// `\name = value`, else the line as written under no name.
 fn setting(line: &str) -> (String, String) {
-    match line.strip_prefix('\\').and_then(|rest| rest.split_once('=')) {
+    // An `=` in quotes is the value's own (`\media "a?v=b"`).
+    let before_quotes = |rest: &str| {
+        rest.find('=')
+            .is_some_and(|equals| rest.find('"').is_none_or(|quote| equals < quote))
+    };
+    let named = line.strip_prefix('\\').filter(|rest| before_quotes(rest));
+    match named.and_then(|rest| rest.split_once('=')) {
         Some((name, value)) => (name.trim().to_owned(), value.trim().to_owned()),
         None => (String::new(), line.to_owned()),
     }
@@ -1113,12 +1133,31 @@ struct Heading {
     key: Option<String>,
 }
 
+/// A header line without the music on it (`VS 2: Cm | Fm`) or a comment
+/// after it: up to the parser's `:` or `,`, those of a note aside.
+fn heading_only(head: &str) -> &str {
+    let head = head[..comment_start(head).unwrap_or(head.len())].trim();
+    let mut closes = None;
+    for (at, c) in head.char_indices() {
+        match (closes, c) {
+            (Some(close), c) if c == close => closes = None,
+            (Some(_), _) => {}
+            (None, '(') => closes = Some(')'),
+            (None, '[') => closes = Some(']'),
+            (None, '"') => closes = Some('"'),
+            (None, ':' | ',') => return head[..at].trim_end(),
+            (None, _) => {}
+        }
+    }
+    head
+}
+
 /// A section's header line: its name (`VS`, `[Last Chorus]`), its note
 /// (`(keys only)`, or inside a custom name's brackets) and its key (`#E`).
 /// Its count isn't kept (its bars are), nor `= VS` (its bars are written
 /// out).
 fn read_heading(head: &str) -> Heading {
-    let head = head.trim();
+    let head = heading_only(head);
     let mut note = None;
     let (mut name, rest) = match head.strip_prefix('[').and_then(|inner| inner.find(']').map(|close| (inner, close))) {
         Some((inner, close)) => {

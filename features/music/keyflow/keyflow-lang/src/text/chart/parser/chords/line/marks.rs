@@ -97,7 +97,7 @@ impl<'a> ChartParser<'a> {
     pub(super) fn inline_dynamic(st: &mut LineState, tokens_str: &[&str], token_idx: usize) -> usize {
         let mut skip_tokens = 0;
         if let Some(level_tok) = tokens_str.get(token_idx + 1) {
-            let default_beat = st.current_measure_beats.floor().max(0.0) as u8 + 1;
+            let default_beat = st.current_measure_beats.floor().clamp(0.0, 254.0) as u8 + 1;
             let (level_token, beat) = level_tok
                 .split_once('@')
                 .map(|(level, beat)| (level, beat.parse::<u8>().ok().unwrap_or(1)))
@@ -271,12 +271,12 @@ impl<'a> ChartParser<'a> {
             if let Some(target) = target
                 && let Some(onset) = Self::last_chord_onset(target, st.time_sig)
             {
-                let beat = (onset.floor().max(0.0) as u8 + 1).min(st.beats_per_measure.ceil().max(1.0) as u8);
+                let beat = (onset.floor().clamp(0.0, 254.0) as u8 + 1).min(st.beats_per_measure.ceil().max(1.0) as u8);
                 target.staff_text.push(staff_text(beat));
                 return;
             }
         }
-        let beat = (st.current_measure_beats.floor().max(0.0) as u8 + 1).min(st.beats_per_measure.ceil().max(1.0) as u8);
+        let beat = (st.current_measure_beats.floor().clamp(0.0, 254.0) as u8 + 1).min(st.beats_per_measure.ceil().max(1.0) as u8);
         // Text sitting between two chords belongs to the measure it
         // opens, not the one it follows. `| Bm | ^"Back to top" G |`
         // is a cue over the second bar — attaching it to whatever

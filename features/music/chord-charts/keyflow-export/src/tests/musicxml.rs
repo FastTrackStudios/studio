@@ -496,7 +496,7 @@ fn a_natural_is_its_letter() {
 
 #[test]
 fn a_repeat_after_an_ending_opens_where_it_is_played_from() {
-    let out = xml("Repeats - Nobody\n#C 100bpm 4/4\n\nVS\n|: C | [1] G :| [2] D | E | F :|\n");
+    let out = xml("Repeats - Nobody\n#C 100bpm 4/4\n\nVS\n|: C | [1] G :| [2] D :| E | F :|\n");
     let score = opened(&out);
     let opening: Vec<_> = score
         .descendants()
@@ -527,8 +527,8 @@ fn cue_notes_are_cues_beside_the_players_own_slashes() {
 #[test]
 fn the_marks_that_change_a_note_are_written() {
     let out = xml("Marks - Nobody\n#C 100bpm 4/4\n\nVS 2\n\
-         << C ; m{ C5:44-grace:B4 D5:44-trem2 E5:44-x F5:44-ghost } >>\n\
-         << C ; m{ C5:44-flam D5:44-drag E5:44-lv F5:44-down } >>\n");
+         << C ; m{ C:54-grace:B4 D:54-trem2 E:54-x F:54-ghost } >>\n\
+         << C ; m{ C:54-flam D:54-drag E:54-lv F:54-down } >>\n");
     let score = opened(&out);
     let notes: Vec<_> = score.descendants().filter(|node| node.has_tag_name("note")).collect();
     let graces: Vec<_> = notes
