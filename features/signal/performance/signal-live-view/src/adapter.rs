@@ -2489,7 +2489,9 @@ mod tests {
             let was = rig.profile.peek().playing.clone();
             rig.switch_down(1);
             let mut pressed = rig.pressed;
-            let long_ago = Instant::now().checked_sub(Duration::from_secs(1)).expect("a time before");
+            let long_ago = web_time::Instant::now()
+                .checked_sub(std::time::Duration::from_secs(1))
+                .expect("a time before");
             pressed.write()[0].at = long_ago;
             rig.switch_up(1);
             assert_ne!(rig.profile.peek().playing.stack, was.stack);

@@ -22876,6 +22876,7 @@ dependencies = [
  "synth-engine",
  "system-video-decoder",
  "system-video-writer",
+ "tempfile",
  "test-plugins",
  "time 26.12.3",
  "tracing",
