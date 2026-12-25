@@ -350,6 +350,16 @@ impl Window {
         self.want(frame);
     }
 
+    /// Whether a clip read `apart` frames on from where this window is
+    /// wanted (behind it, below 0) is read through it too: its frames are
+    /// then in the ring, with as many again past them to play while the
+    /// reader comes. A [waiting](Window::waiting) one's reads wait for
+    /// theirs, wherever they are.
+    pub fn reaches(&self, apart: i64) -> bool {
+        let (behind, ahead) = (self.behind / 2, (self.capacity - self.behind) / 2);
+        self.waits() || (-(behind as i64)..=ahead as i64).contains(&apart)
+    }
+
     /// Frames `from..until` to read, if all of them are here (frames past
     /// the media's end need nothing: they're silence). Real-time safe.
     /// Check [`Reading::kept`] after reading.
@@ -882,6 +892,25 @@ mod tests {
         window.offer(2, 30, 400);
         window.fill(&mut source, &mut scratch, 1_000);
         assert!(all_there(&window, 400, 430));
+    }
+
+    #[test]
+    fn what_a_window_reaches_is_in_its_ring_and_a_waiting_one_reaches_anything() {
+        let mut source = Ramp(1_000);
+        let window = Window::open(info(1_000), &mut source, 0, SHAPE);
+        let mut scratch = Vec::new();
+        // Played on to 500, the reader keeping up.
+        for at in 400..=500 {
+            window.want(at);
+            while window.fill(&mut source, &mut scratch, 1_000) > 0 {}
+        }
+        for apart in -60..60 {
+            let at = (500 + apart) as u64;
+            assert!(!window.reaches(apart) || all_there(&window, at, at + 15), "{apart} frames on");
+        }
+        assert!(window.reaches(-5) && window.reaches(15), "a slice moved a little");
+        assert!(!window.reaches(-60) && !window.reaches(60), "a cut to somewhere else");
+        assert!(window.waiting(|| {}).reaches(400));
     }
 
     #[test]
