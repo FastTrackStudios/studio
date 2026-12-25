@@ -146,6 +146,7 @@ pub(crate) fn is_played(path: &std::path::Path) -> bool {
 
 /// Whether opening the folder `path` starts it (a Mac's app is a folder).
 pub(crate) fn is_program(path: &std::path::Path) -> bool {
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
 }
 

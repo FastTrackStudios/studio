@@ -286,8 +286,8 @@ fn copy_tree(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> std::io::R
 /// into a folder that may be shared.
 fn is_media(path: &Path) -> bool {
     const MEDIA: &[&str] = &[
-        "wav", "w64", "rf64", "bwf", "flac", "ogg", "oga", "opus", "mp3", "mp2", "m4a", "aac", "aif", "aiff", "aifc", "caf", "wv", "ape",
-        "mid", "midi", "mp4", "m4v", "mov", "mkv", "webm", "avi",
+        "wav", "wave", "wma", "mxf", "w64", "rf64", "bwf", "flac", "ogg", "oga", "opus", "mp3", "mp2", "m4a", "aac", "aif", "aiff", "aifc",
+        "caf", "wv", "ape", "mid", "midi", "mp4", "m4v", "mov", "mkv", "webm", "avi",
     ];
     let extension = path.extension().map(|extension| extension.to_string_lossy().to_lowercase());
     extension.is_some_and(|extension| MEDIA.contains(&extension.as_str()))
@@ -322,7 +322,7 @@ fn left_out(missing: &BTreeSet<&str>) -> Option<String> {
     let more = if count > NAMED { ", …" } else { "" };
     (count > 0).then(|| {
         format!(
-            "{count} of the song's sound files weren't there to copy: {}{more}",
+            "{count} of the song's sound files weren't copied (not there, or not sound by their name): {}{more}",
             named.join(", ")
         )
     })

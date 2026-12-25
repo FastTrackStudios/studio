@@ -608,7 +608,8 @@ fn a_song_never_plays_or_writes_another_songs_light_show() {
     let dir = tempfile::tempdir().unwrap();
     let theirs = dir.path().join("Other/Ignition/Main.ignition");
     fs::create_dir_all(theirs.parent().unwrap()).unwrap();
-    fs::write(&theirs, "another song's show").unwrap();
+    let show = session_text::to_text(&ProjectState::default());
+    fs::write(&theirs, &show).unwrap();
     let folder = dir.path().join("Song");
     drop(saved(&folder));
     let file = folder.join("Song.session");
@@ -617,6 +618,6 @@ fn a_song_never_plays_or_writes_another_songs_light_show() {
     let session = SessionHistory::new(2);
     assert!(session.open(&folder).is_err());
     let _ = session.save(); // Nothing is open: whatever it says, nothing is written.
-    assert_eq!(fs::read_to_string(&theirs).unwrap(), "another song's show");
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), show);
     assert!(session_text::light_show::read_whole(&file).is_err());
 }

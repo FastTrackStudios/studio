@@ -607,13 +607,15 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // Session opens straight into its arrangement (docs/apps.md, "Session
     // opens into the DAW"): handed nothing, the latest session still here,
     // else a new empty one.
-    let opens_last = product() == Product::Session && options.handed_nothing() && signal.is_none();
-    if opens_last {
+    // Opened by itself, that one may not open: a new session is, in its place.
+    let mut instead_in: Option<PathBuf> = None;
+    if product() == Product::Session && options.handed_nothing() && signal.is_none() {
         let config = studio_config::load(env, &crate::library::platform(), &crate::library::read_file)
             .map_err(|why| format!("the configuration: {why}"))?;
         let places = launcher_home::Places::of(&config, crate::library::platform().data_dir.as_deref(), env);
         let latest = places.recents().list().first().map(|recent| PathBuf::from(&recent.path));
         std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
+        instead_in = latest.is_some().then(|| config.songs.clone());
         options.path = Some(session_to_open(latest, || launcher_home::new_project_folder(&config.songs, None)));
     }
     // A split app opens Home on the set's Overview (docs/apps.md: no swipe
@@ -649,7 +651,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // joined, not opened twice.
     let folder = options.path.as_deref().and_then(session_folder);
     // `--join <session folder>` is the launcher's join, asked for.
-    let folder = folder.or_else(|| {
+    let mut folder = folder.or_else(|| {
         options
             .join
             .as_ref()
@@ -659,12 +661,26 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // Host or join, decided by the folder's lock before anything opens it:
     // of two Studios started on one folder at once, the one that doesn't
     // get the lock never opened the folder, and joins the one that did.
-    let (joining, lock) = match (&options.join, &folder) {
-        (_, Some(folder)) => match local
+    let mut not_opened = None;
+    let claimed = folder.as_deref().map(|folder| {
+        local
             .as_ref()
             .map(|network| claim(network, folder, options.join.is_some()))
-            .transpose()?
-        {
+            .transpose()
+    });
+    let claimed = match (claimed, &instead_in) {
+        (Some(Err(why)), Some(songs)) => {
+            not_opened = Some(why);
+            let new = launcher_home::new_project_folder(songs, None);
+            let claimed = local.as_ref().map(|network| claim(network, &new, false)).transpose()?;
+            options.path = Some(new.clone());
+            folder = Some(new);
+            claimed
+        }
+        (claimed, _) => claimed.transpose()?.flatten(),
+    };
+    let (joining, mut lock) = match (&options.join, &folder) {
+        (_, Some(_)) => match claimed {
             Some(Claimed::Host(lock)) => (None, Some(lock)),
             Some(Claimed::Join(invite)) => (Some(invite), None),
             None => (None, None),
@@ -802,15 +818,27 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let connect = match &joining {
         Some(invite) => ConnectionAction::Connect { invite: invite.clone() },
         None => {
-            if let Some(path) = &options.path {
-                match open(&engine, path, options.import_to.as_deref()) {
-                    // Nobody asked for it: the app opens without it, and says so.
-                    Err(why) if opens_last => {
-                        eprintln!("studio: {why}");
-                        engine.tell(format!("The last song couldn't be opened: {why}"));
+            if let Some(path) = options.path.clone() {
+                match (open(&engine, &path, options.import_to.as_deref()), &instead_in) {
+                    // Nobody asked for it: a new one is opened, and it says why.
+                    (Err(why), Some(songs)) if not_opened.is_none() => {
+                        let new = launcher_home::new_project_folder(songs, None);
+                        lock = match local.as_ref().map(|network| claim(network, &new, false)).transpose()? {
+                            Some(Claimed::Host(lock)) => Some(lock),
+                            _ => None,
+                        };
+                        open(&engine, &new, None)?;
+                        places.note(&new, launcher_home::unix_ms());
+                        options.path = Some(new.clone());
+                        folder = Some(new);
+                        not_opened = Some(why);
                     }
-                    opened => opened?,
+                    (opened, _) => opened?,
                 }
+            }
+            if let Some(why) = &not_opened {
+                eprintln!("studio: {why}");
+                engine.tell(format!("The last song couldn't be opened, so this is a new one: {why}"));
             }
             ConnectionAction::Share
         }
