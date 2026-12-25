@@ -25,6 +25,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Waker};
 
+pub mod on_device;
 mod waiting;
 
 use drive_access::{DocPath, DriveAccess, DriveError, OrgId, Subscription};
@@ -128,6 +129,9 @@ pub struct Library<D, S> {
     /// How much of it couldn't be done again on another device's change.
     lost: Rc<Cell<usize>>,
     away: Rc<Away>,
+    /// Drive couldn't be reached, and that was told; another try is due.
+    unreached: Rc<Cell<bool>>,
+    due: Rc<Cell<bool>>,
 }
 
 impl<D: Clone, S> Clone for Library<D, S> {
@@ -145,6 +149,8 @@ impl<D: Clone, S> Clone for Library<D, S> {
             waiting: self.waiting.clone(),
             lost: self.lost.clone(),
             away: self.away.clone(),
+            unreached: self.unreached.clone(),
+            due: self.due.clone(),
         }
     }
 }
@@ -229,6 +235,8 @@ pub async fn open<D: DriveAccess + Clone, S>(
         waiting: Rc::default(),
         lost: Rc::default(),
         away: Rc::default(),
+        unreached: Rc::default(),
+        due: Rc::default(),
     })
 }
 
@@ -414,6 +422,47 @@ where
         }
         library.saving.set(false);
     }));
+}
+
+/// What a save came to, told as it's known.
+pub type Told = Rc<dyn Fn(Result<Saved, DriveError>)>;
+
+/// Waits a while before Drive is tried again.
+pub type Wait = fn() -> Pin<Box<dyn Future<Output = ()>>>;
+
+/// [`save_soon`], and while Drive can't be reached again after each `wait`,
+/// until it is. `told` that it can't be once, not at every try.
+pub fn save_until_there<D, S>(library: &Library<D, S>, wait: Wait, told: Told)
+where
+    D: DriveAccess + Clone + 'static,
+    S: InMemory + SetlistStore + 'static,
+{
+    library.unreached.set(false);
+    try_until_there(library, wait, told);
+}
+
+fn try_until_there<D, S>(library: &Library<D, S>, wait: Wait, told: Told)
+where
+    D: DriveAccess + Clone + 'static,
+    S: InMemory + SetlistStore + 'static,
+{
+    let trying = library.clone();
+    save_soon(library, move |saved| {
+        let unreached = matches!(saved, Err(DriveError::Unreachable { .. }));
+        let was = trying.unreached.replace(unreached);
+        if !(unreached && was) {
+            told(saved);
+        }
+        // One wait, however many changes are made in it.
+        if unreached && !trying.due.replace(true) {
+            let (library, told) = (trying.clone(), told.clone());
+            (trying.spawn)(Box::pin(async move {
+                wait().await;
+                library.due.set(false);
+                try_until_there(&library, wait, told);
+            }));
+        }
+    });
 }
 
 /// `doc` read again from Drive into the store (Drive's version now), and
