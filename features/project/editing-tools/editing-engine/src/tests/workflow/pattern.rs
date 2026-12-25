@@ -331,3 +331,36 @@ fn a_section_has_its_first_hit_played_early_and_not_the_next_ones() {
     );
     assert!((now(&song, strokes[2].1) - strokes[2].1).abs() < 1e-6, "the next section's stays");
 }
+
+#[test]
+fn a_run_locked_through_an_odd_bar_goes_on_from_the_next_bar_s_start() {
+    // The bar at 10.05 s starts off the sixteenths before it.
+    let run_from = |start: f64| (0..8).map(move |n| start + f64::from(n) * 0.125);
+    let lines: Vec<f64> = run_from(9.0).chain(run_from(10.05)).collect();
+    let strokes: Vec<(&str, f64)> = lines.iter().map(|line| ("Kick", line + 0.006)).collect();
+    let (mut song, engine) = played(&strokes, None);
+    let common = tempo_map::TimeSignature {
+        numerator: 4,
+        denominator: 4,
+    };
+    let change = tempo_map::TempoPoint {
+        at: 10.05,
+        bpm: 120.0,
+        signature: Some(common),
+        shape: tempo_map::TempoShape::default(),
+        tension: 0.0,
+    };
+    song.tempo = tempo_map::TempoMap::from_points(120.0, common, vec![change]);
+    let mut locked = to(Target::Grid);
+    if let EditRequest::QuantizeEvents { lock, .. } = &mut locked {
+        *lock = Some(ClassLabel::new("Kick"));
+    }
+    let (song, ..) = run(&engine, &song, locked);
+    for line in lines {
+        assert!(
+            (now(&song, line + 0.006) - line).abs() < 1e-3,
+            "{line} s: {}",
+            now(&song, line + 0.006)
+        );
+    }
+}

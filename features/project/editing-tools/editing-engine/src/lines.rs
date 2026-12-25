@@ -58,6 +58,25 @@ fn bar_over(song: &Song, beats: f64) -> (f64, f64) {
     (start(bar), start(bar + 1))
 }
 
+/// The bars over `beats` (sorted) that start off the lines, `step` apart, of
+/// the bar before: after one of 7/8, or where the meter changes off a beat.
+pub(crate) fn counted_anew(song: &Song, step: f64, beats: &[f64]) -> Vec<f64> {
+    let (Some(first), Some(last)) = (beats.first(), beats.last()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let (mut start, mut next) = bar_over(song, *first);
+    // The last hit may be ahead of the bar it's in.
+    while next > start && next <= last + step {
+        let steps = (next - start) / step;
+        if (steps - steps.round()).abs() > 1e-6 {
+            out.push(next);
+        }
+        (start, next) = bar_over(song, next + 1e-6);
+    }
+    out
+}
+
 /// The line nearest `beats` of a grid whose lines are `step` apart from each
 /// bar's start: 7/8 has an eighth less, and the bar after it starts on one.
 pub(crate) fn line_in_bar(song: &Song, step: f64, beats: f64) -> f64 {

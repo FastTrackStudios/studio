@@ -7,7 +7,6 @@ use std::rc::Rc;
 
 use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, EditTool, Extent, Quantise, Side};
 use audio_editor_canvas::{Aim, Arrived, HIT_ROW, Held, Hit, Lane, Lanes, Live, Meter, Over, RULER, Sheet, head_height};
-use comping::CompingAction;
 use components::{Menu, MenuRow};
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -700,40 +699,23 @@ pub fn AudioEditor(
             send.call(Edit::Lanes(lanes));
         }
     });
-    // Compared only while it's open here: the recording doesn't play on, or
-    // get edited or sent on, for the edit.
-    let end = move |kit: Option<editing::EditGroupId>| {
-        let Ok(project) = project.try_peek() else { return };
-        let Some(kit) = kit.and_then(|id| project.editing.group(id)) else {
-            return;
+    // Compared only while it's shown here (whoever shows this ends it when
+    // this is shut): the recording doesn't play on for the edit.
+    let compared = use_hook(|| Rc::new(Cell::new(None::<editing::EditGroupId>)));
+    use_effect(move || {
+        let now = kit();
+        let was = compared.replace(now).filter(|was| Some(*was) != now);
+        let lanes: Vec<LaneAction> = {
+            let project = project.peek();
+            let Some(kit) = was.and_then(|id| project.editing.group(id)) else {
+                return;
+            };
+            let of_kit = |lane: &LaneAction| matches!(lane.owner, Owner::Track(track) if kit.has(track));
+            project.no_longer_compared().into_iter().filter(of_kit).collect()
         };
-        let compared = project.compared().into_iter().filter(|(track, _)| kit.has(*track));
-        let lanes: Vec<LaneAction> = compared
-            .map(|(track, _)| LaneAction {
-                owner: Owner::Track(track),
-                action: CompingAction::AuditionLane { lane: None },
-            })
-            .collect();
-        drop(project);
         if !lanes.is_empty() {
             send.call(Edit::Lanes(lanes));
         }
-    };
-    let compared = use_hook(|| Rc::new(Cell::new(None::<editing::EditGroupId>)));
-    {
-        let compared = compared.clone();
-        use_effect(move || {
-            let now = kit();
-            let was = compared.replace(now);
-            if was != now {
-                end(was);
-            }
-        });
-    }
-    use_drop(move || {
-        let kit = compared.get();
-        // After the frame that takes this down: nothing changes under it.
-        dioxus::core::spawn_forever(async move { end(kit) });
     });
     // The quantise the bar stands for, asked for; until it's done, the bar
     // says so.

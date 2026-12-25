@@ -906,7 +906,7 @@ fn level(
     } else {
         event_dsp::level::LevelPreset::plain()
     };
-    let within: Vec<(f64, f64)> = song.spans(place)?.iter().map(|s| (s.from, s.to)).collect();
+    let within: Vec<(f64, f64)> = quantize::reached_by(song, place)?.iter().map(|s| (s.from, s.to)).collect();
     let asked: Vec<ClassLabel> = if classes.is_empty() {
         let mut all: Vec<ClassLabel> = group.events.iter().map(|e| e.class.clone()).collect();
         all.sort();

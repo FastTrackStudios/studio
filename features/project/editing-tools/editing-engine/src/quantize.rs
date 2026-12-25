@@ -13,11 +13,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use editing::{
     ClassLabel, EditGroup, Event, Fills, Origin, PlanStep, RequestError, Settings, Song, Span, Target, Where, ZoneKind, settings::Patch,
 };
+use quantize_dsp::quantize::lock_in_order;
 use slip_dsp::solve::Stroke;
 
 use crate::{
     cut::Base,
-    lines::{Lines, line_in_bar, step, straight},
+    lines::{Lines, counted_anew, line_in_bar, step, straight},
     written,
 };
 use time::{Beats, Seconds};
@@ -66,11 +67,12 @@ fn inside(spans: &[Span], at: f64) -> bool {
     spans.iter().any(|s| s.contains(at))
 }
 
-/// The stretches of `place`. A section starts half a sixteenth early and
-/// ends so: its first hit played ahead of the line is its own, the next
-/// one's isn't.
-fn reached_by(song: &Song, place: &Where) -> Result<Vec<Span>, RequestError> {
-    let early = |at: f64| at - written::sixteenth(song, at) / 2.0;
+/// The stretches of `place`. A section starts three quarters of a
+/// thirty-second early and ends so: its first hit played ahead of the line
+/// is its own and the next one's isn't, and a roll's last stroke stays on
+/// its side.
+pub(crate) fn reached_by(song: &Song, place: &Where) -> Result<Vec<Span>, RequestError> {
+    let early = |at: f64| at - written::sixteenth(song, at) * 0.375;
     let sections = Where {
         spans: Vec::new(),
         ..place.clone()
@@ -281,10 +283,17 @@ fn locked(
         run.sort_by(|a, b| a.recorded.total_cmp(&b.recorded));
         let beats: Vec<f64> = run.iter().map(|s| song.tempo.beats_at(Seconds(s.recorded)).0).collect();
         let step = step(grid);
-        for (s, (_, line)) in run
-            .iter()
-            .zip(quantize_dsp::quantize::lock_in_order(&beats, step, |b| line_in_bar(song, step, b)))
-        {
+        // Lines are counted on from a run's first: anew where a bar starts
+        // off the lines of the one before.
+        let mut lines = Vec::with_capacity(beats.len());
+        let mut left = beats.as_slice();
+        for start in counted_anew(song, step, &beats) {
+            let (before, after) = left.split_at(left.partition_point(|b| *b < start - step / 2.0));
+            lines.extend(lock_in_order(before, step, |b| line_in_bar(song, step, b)));
+            left = after;
+        }
+        lines.extend(lock_in_order(left, step, |b| line_in_bar(song, step, b)));
+        for (s, (_, line)) in run.iter().zip(lines) {
             out.insert(s.id.clone(), song.tempo.seconds_at(Beats(line)).0);
         }
     }

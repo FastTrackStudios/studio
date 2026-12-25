@@ -59,7 +59,7 @@ impl Against<'_> {
                 to: f64::INFINITY,
             }])
         } else {
-            song.spans(self.place)
+            crate::quantize::reached_by(song, self.place)
         }
     }
 }

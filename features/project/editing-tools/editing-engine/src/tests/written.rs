@@ -531,7 +531,20 @@ fn fills_are_found_where_the_player_leaves_the_groove() {
     // beat isn't.
     let holds = |zone: &editing::Zone, t: f64| zone.start <= t && t < zone.end;
     assert!(holds(&zones[1], at(8, 3.0) - 0.010), "{zones:?}");
-    assert!(!holds(&zones[1], zones[1].end + 0.020 - 0.010), "{zones:?}");
+    let next = (zones[1].end / 0.5).round() * 0.5;
+    assert!(!holds(&zones[1], next - 0.010), "{zones:?}");
+    // Asked for from the fill's own first beat on, it's found the same.
+    let first = (zones[1].start / 0.5).round() * 0.5;
+    let from_it = EditRequest::FindZones {
+        group: GROUP,
+        span: Some(editing::Span {
+            from: first,
+            to: at(9, 1.0),
+        }),
+    };
+    let there = engine().edit(after.clone(), from_it).unwrap();
+    let there = apply(&after, &there).editing.group(GROUP).unwrap().zones.clone();
+    assert_eq!(there.iter().map(|z| z.start).collect::<Vec<_>>(), [zones[0].start, zones[1].start]);
     // Finding again replaces them.
     let again = engine()
         .edit(after.clone(), EditRequest::FindZones { group: GROUP, span: None })
