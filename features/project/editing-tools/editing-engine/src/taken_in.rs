@@ -5,10 +5,7 @@
 //! recording that was there is forgotten.
 
 use comping::{Choice, Comping, CompingAction, Lane, LaneId};
-use editing::{
-    EditGroup, EditLanes, EditingAction, GroupTrack, Span,
-    service::{EditOutcome, RequestError, Song},
-};
+use editing::{EditGroup, EditLanes, EditOutcome, EditingAction, GroupTrack, RequestError, Song, Span};
 use item::{Item, ItemAction, ItemId, Items};
 
 use crate::{cut::Ids, judge};

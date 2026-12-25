@@ -2004,6 +2004,38 @@ fn a_place_accepted_stays_accepted_until_its_listed_again() {
     ));
 }
 
+/// Another recording is there now: nothing known of the one before is left,
+/// a hand's word neither, and its strokes can be found.
+#[test]
+fn a_stretch_recorded_again_forgets_what_was_marked_there() {
+    let mut kept = group();
+    kept.events = vec![ev("e1", "A", 1.0), ev("e2", "A", 3.0), ev("e3", "B", 6.0)];
+    kept.events[1].origin = Origin::Manual;
+    kept.events[2].ride = Some(Ride {
+        leader: id("e2"),
+        kind: RideKind::Pair,
+    });
+    let refused = |at| Refused {
+        class: ClassLabel::new("A"),
+        at,
+    };
+    kept.refused = vec![refused(2.5), refused(8.0)];
+    let place = |at| Accepted { kind: SpotKind::Gap, at };
+    kept.accepted = vec![place(3.0), place(5.0)];
+    let song = Editing::default().apply(&EditingAction::AddEditGroup { group: kept }).unwrap();
+    let forget = |from, to| EditingAction::ForgetEvents {
+        id: G,
+        spans: vec![Span { from, to }],
+    };
+    let after = song.apply(&forget(2.0, 4.0)).unwrap();
+    let left: Vec<&str> = g(&after).events.iter().map(|event| event.id.0.as_str()).collect();
+    assert_eq!(left, ["e1", "e3"]);
+    assert_eq!(g(&after).events[1].ride, None);
+    assert_eq!(g(&after).refused, [refused(8.0)]);
+    assert_eq!(g(&after).accepted, [place(5.0)]);
+    assert!(matches!(song.apply(&forget(4.0, 4.0)), Err(EditingError::EmptySpan { .. })));
+}
+
 #[test]
 fn what_a_group_keeps_goes_with_the_songs_time() {
     let mut kept = group();

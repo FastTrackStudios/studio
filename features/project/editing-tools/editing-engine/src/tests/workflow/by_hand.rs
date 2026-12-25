@@ -3,6 +3,7 @@
 //! taken out, a place set outside what a quantize was asked for, a stroke
 //! placed and then detected again.
 
+use comping::CompingAction;
 use item::ItemAction;
 
 use super::*;
@@ -969,7 +970,7 @@ fn bars_pasted_over_others_stay_when_the_kit_is_moved_again() {
 /// A take swiped into a quantized kit: a second recording of it, its strokes
 /// between the first's lines, on a lane of its own.
 fn with_a_take_swiped_in((from, to): (f64, f64)) -> (Song, EditingEngine) {
-    use comping::{Area, CompId, CompingAction, Lane, LaneId};
+    use comping::{Area, CompId, Lane, LaneId};
     let Kit { song, media, .. } = kit();
     let mut second: Vec<(&'static str, Vec<f32>)> = Vec::new();
     for (name, hz, level) in [("kick 2.wav", 60.0, 0.8), ("snare 2.wav", 200.0, 0.05), ("over 2.wav", 60.0, 0.3)] {
@@ -995,13 +996,13 @@ fn with_a_take_swiped_in((from, to): (f64, f64)) -> (Song, EditingEngine) {
     let (song, ..) = run(&engine, &song, find);
     let (song, ..) = run(&engine, &song, set_up);
     let (mut song, ..) = run(&engine, &song, quantize(16));
-    // A stroke of the old take locked: it is no stroke of the new one's.
+    // A stroke of the old take approved: it is no stroke of the new one's.
     let old = stroke(&song, 3.5);
     let lock = EditingAction::MarkEvents {
         id: GROUP,
         ids: vec![old],
         mark: editing::EventMark {
-            locked: Some(true),
+            approve: Some(true),
             ..editing::EventMark::default()
         },
     };
@@ -1060,8 +1061,8 @@ fn a_take_swiped_into_a_quantized_kit_is_quantized_with_it() {
         assert!((kick - line).abs() < 0.004, "{kicks:?}");
     }
     assert!(
-        g.events.iter().all(|event| !event.locked || !(3.1..4.9).contains(&event.at)),
-        "the old take's locked stroke went with it"
+        g.events.iter().all(|event| event.origin != editing::Origin::Approved || !(3.1..4.9).contains(&event.at)),
+        "the old take's approved stroke went with it"
     );
     for track in &g.tracks {
         let lanes = track.lanes.unwrap();
