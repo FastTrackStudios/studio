@@ -64,7 +64,10 @@ pub(super) fn open(rig: &Rig, host: Option<PopupHost>, name: &str, ids: Vec<Stri
         let now = blocks(&rig, &ids);
         match picked.id.as_str() {
             PLAYS => rig.bypass_all(&ids, now.iter().any(|block| !block.bypass)),
-            COPY => *COPIED.write() = Some((name.clone(), now)),
+            COPY => {
+                *COPIED.write() = Some((name.clone(), now));
+                rig.say(format!("Copied {name}"));
+            }
             PASTE => {
                 let copied = COPIED.peek().clone();
                 if let Some((_, blocks)) = copied {
