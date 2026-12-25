@@ -261,13 +261,16 @@
 .content[data-form="phone"] .ln-setacts { display: flex; flex-wrap: nowrap; gap: 8px; margin-top: 12px; }
 .content[data-form="phone"] .ln-setacts .playset { flex: 1 1 0; min-width: 0; height: 44px; margin-left: 0; padding: 0 8px; justify-content: center; border-radius: 22px; font-size: 15px; }
 /* A tablet under a finger: the same, at a desktop's width. */
-@media (pointer: coarse) {
-  .content[data-form="desktop"] .joined .tool { width: 44px; height: 44px; border-radius: 22px; }
-  .content[data-form="desktop"] .ln-setacts { display: flex; gap: 8px; margin-top: 12px; }
-  .content[data-form="desktop"] .ln-setacts .playset { height: 44px; margin-left: 0; padding: 0 20px; border-radius: 22px; font-size: 15px; }
-  .ln-foot:not([data-foot-look="console"]) .ln-tr { width: 48px; height: 48px; border-radius: 24px; }
-  .ln-tabs .tab.fav span { font-size: 11px; }
-}
+.ln[data-home-finger="on"] .joined .tool { width: 44px; height: 44px; border-radius: 22px; }
+.ln[data-home-finger="on"] .content[data-form="desktop"] .ln-setacts { display: flex; gap: 8px; margin-top: 12px; }
+.ln[data-home-finger="on"] .content[data-form="desktop"] .ln-setacts .playset { height: 44px; margin-left: 0; padding: 0 20px; border-radius: 22px; font-size: 15px; }
+.ln[data-home-finger="on"] .ln-foot:not([data-foot-look="console"]) .ln-tr { width: 48px; height: 48px; border-radius: 24px; }
+.ln[data-home-finger="on"] .ln-tabs .tab.fav span { font-size: 11px; }
+/* Lyrics under a finger: the whole page down to the transport, to read from a stand. */
+.content .body.ln-songbody.ln-fills { display: flex; flex-direction: column; padding-bottom: 140px; }
+.content .body.ln-fills > .ln-page { flex: 1 1 0; min-height: 0; }
+.content .body.ln-fills .ln-chart { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.content .body.ln-fills [data-home-lyrics] { flex: 1 1 0; min-height: 0; height: auto !important; }
 
 /* The pill's sets, a dot each, under it at the window's very bottom (a
    phone: in the home indicator's band, --ln-dots-room deep). Not presses

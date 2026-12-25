@@ -1811,6 +1811,14 @@ async function written(origin) {
     check(at("Ctrl+End goes to the end of the text"), (await text()) === `${chart} Hm7`, JSON.stringify(await text()));
     check(at("a word that doesn't read is said"), await ann.until(`document.querySelector("[data-text-problems]")?.textContent.includes("Hm7")`, 4000));
     await ann.shot("unread");
+    await write("Marked\n#F 240bpm 4/4\nCH 2\nDmEm F");
+    check(at("chords run together are said"), await ann.until(`document.querySelector("[data-text-problems]")?.textContent.includes("run together")`, 4000));
+    // Two bars at 240 are two seconds: playing ends with them, and Play starts from the top again.
+    await write("Marked\n#F 240bpm 4/4\nCH 2\nDm F");
+    await ann.key("Escape");
+    await ann.click('[data-title-button="play"]');
+    check(at("a short chart plays"), await ann.until(`globalThis.keyflowEngine?.position() > 0.1`, 30000));
+    check(at("and stops at its end"), await ann.until(`document.querySelector('[data-title-transport="stopped"]')`, 9000));
     await write(chart);
     await ann.key("Escape");
     const chords = () => ann.evaluate(`[...document.querySelectorAll('[data-anchor][data-kind="chord"]')].map((e) => e.dataset.bar).join()`);
@@ -1966,25 +1974,34 @@ async function typedOver(origin) {
     check(at("and are said"), await ann.evaluate(`document.body.innerText.includes("isn't a chord")`));
     await ann.shot("refused");
     // The rest itself selected in a new chart, not its beat: a chord key there once stopped the app.
+    // What was typed isn't kept, and leaving would be asked about, for ever.
+    await ann.evaluate(`void (window.onbeforeunload = null)`);
     await ann.open();
     await ann.until(`document.querySelector('.as-round[aria-label="New chart"]')`);
     await ann.click('.as-round[aria-label="New chart"]');
-    await ann.until(`document.activeElement === document.querySelector("[data-name-input]")`);
-    await ann.page("Input.insertText", { text: "Resting" });
-    await ann.click("[data-name-make]");
     const rest = '[data-anchor][data-kind="rest"][data-bar="1"]';
+    const places = (anchor) => ann.evaluate(`(() => { const r = document.querySelector('${anchor}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const tap = async (anchor) => {
+      const { x, y } = await places(anchor);
+      await ann.page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await ann.page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await nowait(500);
+    };
     await ann.until(`document.querySelector('${rest}')`);
     await ann.click('[data-phone="edit"]');
-    await ann.until(`document.querySelector('[data-touch-key="pane-Chords"]')`, 5000);
-    await nowait(400);
-    await ann.click(rest);
-    check(at("a rest is selected"), await ann.until(`document.querySelector("[data-notation-status]")?.dataset.notationStatus.includes("Rest")`, 3000));
+    await ann.until(`document.querySelector('[data-touch-key="pane-Select"]')`, 5000);
+    await ann.click('[data-touch-key="pane-Select"]');
+    await nowait(500);
+    await tap(rest);
+    const told = `document.querySelector("[data-touch-told]")?.innerText ?? ""`;
+    check(at("a rest is selected"), await ann.until(`(${told}).includes("Rest")`, 3000), await ann.evaluate(told));
     await ann.click('[data-touch-key="pane-Chords"]');
-    await ann.until(`document.querySelector('[data-touch-key="root-C"]')`, 3000);
-    await ann.click('[data-touch-key="root-C"]');
+    await ann.until(`document.querySelector('[data-touch-key="degree-1"]')`, 3000);
+    await ann.click('[data-touch-key="degree-1"]');
     check(at("a chord key puts a chord on it"), await ann.until(`(${first}).startsWith("Chord C,")`, 5000), await ann.evaluate(first));
-    await ann.click('[data-touch-key="root-D"]');
-    await ann.click('[data-touch-key="quality-m"]');
+    await nowait(500);
+    await tap('[data-anchor][data-kind="chord"][data-bar="1"]');
+    await ann.click('[data-touch-key="degree-2"]');
     check(at("and another in its place"), await ann.until(`(${first}).startsWith("Chord Dm,")`, 5000), await ann.evaluate(first));
     check(at("and the app goes on"), !(await ann.evaluate(`!!document.querySelector("#keyflow-stopped")`)));
     check(at("the console has no errors"), ann.errors.length === 0, ann.errors.slice(0, 3).join(" | "));

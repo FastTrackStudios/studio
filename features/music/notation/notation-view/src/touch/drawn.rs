@@ -15,7 +15,7 @@ const WIDE: f64 = 196.0;
 const TALL: f64 = 132.0;
 const OVER: f64 = 56.0;
 /// A staff space in it, on screen.
-const SPACE: f64 = 13.0;
+const SPACE: f64 = 16.0;
 
 /// What a finger that rested shows.
 #[derive(Debug, Clone, PartialEq)]

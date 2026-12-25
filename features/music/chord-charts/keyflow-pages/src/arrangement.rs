@@ -162,6 +162,17 @@ pub fn sheet_height(detent: Detent, area: f64) -> f64 {
     }
 }
 
+/// Room a phone's keyboard leaves, px, too little to share between the chart
+/// and the text being typed: 344 on an iPhone 17 in Safari, 82 more on the
+/// tallest iPhone. With no keyboard up a tall phone has over 550.
+const SHORT: f64 = 440.0;
+
+/// Whether `area` is what a keyboard leaves of a phone's window.
+#[must_use]
+pub fn is_short(area: f64) -> bool {
+    area > 0.0 && area < SHORT
+}
+
 /// A sheet at `detent` pulled `dy` px down (up negative): its height under
 /// the finger, never past the large detent, never gone.
 #[must_use]
@@ -294,7 +305,11 @@ mod tests {
     use crate::actions::SpaceId;
 
     fn chart_layout() -> Layout {
-        parts::spaces()[1].layout
+        parts::spaces()
+            .into_iter()
+            .find(|space| space.id == SpaceId::Chart.id())
+            .expect("Chart")
+            .layout
     }
 
     /// A panel's action in a window `width` wide, as the window runs it.
@@ -411,6 +426,7 @@ mod tests {
     #[test]
     fn a_sheet_dragged_follows_the_finger_and_settles_as_the_shells_does() {
         let area = 700.0;
+        assert!(is_short(200.0) && is_short(344.0) && !is_short(area) && !is_short(0.0));
         let medium = sheet_height(Detent::Medium, area);
         assert_eq!(sheet_dragged(Detent::Medium, -100.0, area), medium + 100.0, "pulled up");
         assert_eq!(sheet_dragged(Detent::Medium, 100.0, area), medium - 100.0, "pushed down");

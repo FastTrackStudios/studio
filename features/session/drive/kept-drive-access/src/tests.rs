@@ -158,3 +158,28 @@ fn another_person_signing_in_finds_nothing_of_the_last_ones() {
     block_on(page.session()).expect("signed in");
     assert_eq!(device.things.borrow().keys().collect::<Vec<_>>(), ["session"]);
 }
+
+#[test]
+fn what_is_written_new_is_listed_with_no_network_and_so_are_the_folders_made_for_it() {
+    let (drive, _, page) = kept();
+    let songs = path("Studio/Songs");
+    block_on(page.list(&band(), Some(&songs))).expect("listed");
+    // A folder that isn't there yet, looked at: nothing in it.
+    let sets = path("Studio/Setlists");
+    assert!(block_on(page.list(&band(), Some(&sets))).is_err());
+    let new = [path("Studio/Songs/New/New.session"), path("Studio/Setlists/Evening.setlist")];
+    for file in &new {
+        block_on(page.write(&band(), file, b"made here".to_vec(), None)).expect("written");
+    }
+    drive.network(Network::Down);
+    let names = |folder: &DocPath| -> Vec<String> {
+        let listing = block_on(page.list(&band(), Some(folder))).expect("kept");
+        listing.entries.iter().map(|entry| entry.path.as_str().to_owned()).collect()
+    };
+    assert!(names(&songs).contains(&"Studio/Songs/New".to_owned()));
+    assert_eq!(names(&path("Studio/Songs/New")), [new[0].as_str()]);
+    assert_eq!(names(&sets), [new[1].as_str()]);
+    for file in &new {
+        assert_eq!(block_on(page.read(&band(), file)), Ok(b"made here".to_vec()));
+    }
+}

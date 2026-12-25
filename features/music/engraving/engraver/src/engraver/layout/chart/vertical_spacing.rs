@@ -180,7 +180,9 @@ impl ChartLayoutEngine {
             // Under stems the words hang lower.
             (true, false, false) | (false, true, _) => 7.0,
             (true, false, true) => 5.5,
-            (false, false, _) => 4.5,
+            (false, false, false) => 4.5,
+            // Nothing at all: the next line's chords are all there is.
+            (false, false, true) => 2.0,
         };
         self.config.spatium * spaces
     }
@@ -302,6 +304,17 @@ pub(super) fn draws_above_staff(measures: &[Measure]) -> bool {
             || measure.figured_bass.iter().any(|figure| above(&figure.placement))
             || measure.suspensions.iter().any(|figure| above(&figure.placement))
     })
+}
+
+/// Is a line of melody its notes and no more: nothing over them but
+/// themselves (no tuplet's number, no slur, no sign)?
+pub(super) fn only_notes(melody: &crate::chart::melody::Melody) -> bool {
+    melody.voice == 0
+        && !melody.cue
+        && melody
+            .notes
+            .iter()
+            .all(|note| note.tuplet.is_none() && !note.slur_start && !note.slur_stop && note.articulations.is_empty())
 }
 
 /// The gap between two systems that carry nothing between them.
