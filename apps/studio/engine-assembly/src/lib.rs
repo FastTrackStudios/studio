@@ -442,6 +442,9 @@ pub struct Engine {
     /// One cue by hand at a time: its own, so a black out never waits for the
     /// show a GO has built.
     going: Mutex<()>,
+    /// Held while the outlet is told what hands have on the lights, so the last
+    /// told is what they have now.
+    telling: Mutex<()>,
     /// The stage frozen (`playback.freeze`): every fixture's bytes as they
     /// were when it froze and the level its intensity is held at, laid
     /// over the outlet's frame under the fixtures under test.
@@ -877,6 +880,7 @@ fn start_shared(
         swapped: std::collections::BTreeSet::new(),
         switching: false,
         lit_from: None,
+        repatched: false,
         effect_library: None,
         effects_changed: 0,
         cooked_ahead: None,
@@ -1118,6 +1122,7 @@ fn start_shared(
         fixture_tests: Mutex::default(),
         pressing: Mutex::default(),
         going: Mutex::default(),
+        telling: Mutex::default(),
         frozen: Mutex::new(None),
         freeze_lands: std::sync::atomic::AtomicBool::new(false),
         press_reads: std::sync::Arc::default(),

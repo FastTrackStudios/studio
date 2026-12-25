@@ -404,6 +404,11 @@ impl DmxOutletProcessor {
             *self.at_stop = *self.held;
             self.steady_at_stop = *self.steady.read();
             self.dimmed = None;
+            // Taken under a hold, a panic or a press: it's in that frame, as one
+            // the transport stopped under is.
+            if self.rule() == OnStop::Hold {
+                self.hands_at_stop = *self.hands.read();
+            }
         }
         let frames = frames + u64::from(block.frames);
         self.retake = (frames < RETAKES * u64::from(block.rate.hz())).then_some(frames);

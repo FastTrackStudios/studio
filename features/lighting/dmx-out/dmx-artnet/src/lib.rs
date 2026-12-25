@@ -53,7 +53,12 @@ pub struct RateLimiter {
     last_sent: Option<Instant>,
     last_frame: Option<[u8; 512]>,
     pending: bool,
+    /// Times the last frame is still to be sent again.
+    repeats: u8,
 }
+
+/// How many times a changed frame is sent again, unchanged.
+const REPEATS: u8 = 2;
 
 impl RateLimiter {
     #[must_use]
@@ -74,6 +79,7 @@ impl RateLimiter {
             last_sent: None,
             last_frame: None,
             pending: false,
+            repeats: 0,
         }
     }
 
@@ -89,10 +95,13 @@ impl RateLimiter {
             None => true,
             Some(last) => {
                 let since = now.saturating_duration_since(last);
-                (self.pending && since >= self.min_interval) || since >= self.keepalive
+                ((self.pending || self.repeats > 0) && since >= self.min_interval) || since >= self.keepalive
             }
         };
         if send {
+            // A packet lost on the way isn't known here: a change goes out twice
+            // more (E1.31 6.6.1), or a black out waits for the keep-alive.
+            self.repeats = if self.pending { REPEATS } else { self.repeats.saturating_sub(1) };
             self.last_sent = Some(now);
             self.last_frame = Some(*frame);
             self.pending = false;
@@ -913,8 +922,13 @@ mod tests {
         assert!(!rl.should_send(&b, t0 + Duration::from_millis(5)), "changed but too soon");
         assert!(!rl.should_send(&b, t0 + Duration::from_millis(20)), "still inside 1/44 s");
         assert!(rl.should_send(&b, t0 + Duration::from_millis(23)), "window open, change owed");
-        // Unchanged: nothing until the keep-alive.
-        let t1 = t0 + Duration::from_millis(23);
+        // Unchanged: twice more in case it was lost, then nothing until the
+        // keep-alive.
+        assert!(!rl.should_send(&b, t0 + Duration::from_millis(30)), "no faster for that");
+        assert!(rl.should_send(&b, t0 + Duration::from_millis(46)));
+        assert!(rl.should_send(&b, t0 + Duration::from_millis(69)));
+        let t1 = t0 + Duration::from_millis(69);
+        assert!(!rl.should_send(&b, t1 + Duration::from_millis(23)));
         assert!(!rl.should_send(&b, t1 + Duration::from_millis(500)));
         assert!(!rl.should_send(&b, t1 + Duration::from_millis(999)));
         assert!(rl.should_send(&b, t1 + Duration::from_secs(1)), "keep-alive at 1 Hz");

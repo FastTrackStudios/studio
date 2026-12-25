@@ -309,6 +309,8 @@ fn a_phone_lets_go_only_of_what_is_its_still() {
     busk.press(BuskPress::Groove { down: false, at: 6.0 });
     apply(&mut host, &mut busk, 6.0);
     busk.press(BuskPress::Groove { down: true, at: 7.0 });
+    phone.press(BuskPress::Groove { down: false, at: 7.5 }).unwrap();
+    assert!(apply(&mut host, &mut busk, 7.5).is_empty(), "its finger lifted at last");
     drop(phone);
     assert!(apply(&mut host, &mut busk, 8.0).is_empty());
     assert!(busk.groove.is_some() && busk.hit.is_some());

@@ -444,7 +444,8 @@ pub fn main_as(product: Product) -> ExitCode {
         defaults.into_iter().chain(restored).chain(given.iter().cloned()).collect()
     };
     if product == Product::Ignition && !command {
-        last_set::keep_setup(last_set::Setup::of(&args, own_clock));
+        let before = remembered.as_ref().map(|last| &last.setup);
+        last_set::keep_setup(last_set::Setup::of(&args, own_clock).after(before, &given));
     }
     let (opened, remembered) = last_set::opened(args, &given, remembered);
     args = opened;
@@ -842,7 +843,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // The setlists asked for, through the hub (what the setlist bar shows):
     // the last one shown, its first song loaded.
     if joining.is_none() {
-        if product() == Product::Ignition {
+        // An agent's own (`last_set::helper`) isn't what you had open.
+        if product() == Product::Ignition && !(options.headless && options.output == Output::Offline) {
             last_set::keep_folders(config.songs.clone(), config.setlists.clone());
         }
         // The set opened again as it was last, gone since: Home.
@@ -1406,6 +1408,11 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
     let started = crate::start_engine(config);
     match (started, output) {
         (Ok(engine), _) => Ok(engine),
+        // The lights need a clock, not a sound card.
+        (Err(why), Output::SoundCard) if product() == Product::Ignition => {
+            eprintln!("studio: no sound card ({why}); the lights run without one");
+            start(Output::Null, send_dmx, None)
+        }
         (Err(why), Output::SoundCard) => {
             eprintln!("studio: no sound card ({why}); rendering offline instead");
             start(Output::Offline, send_dmx, None)
@@ -1488,6 +1495,11 @@ fn universe_one(to: Option<std::net::SocketAddrV4>, usb: Option<dmx_out::UsbDevi
 fn lights_end(engine: &Engine) {
     if let Some(out) = engine.dmx_out() {
         use dmx_out::DmxOut as _;
+        // Dark first where the show's rule has a stop dark: a node that holds
+        // its last frame would hold the look. A few frames, one may be lost.
+        if engine.dark_at_the_end() {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
         let _ = out.execute(dmx_out::OutputAction::SetEnabled { enabled: false });
     }
 }
@@ -1588,6 +1600,7 @@ fn stop_on_signal() {
     extern "C" fn stop(_: libc::c_int) {
         STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+    finishing::on_hang_up(stop);
     for signal in [libc::SIGTERM, libc::SIGINT] {
         // SAFETY: the handler only stores to an atomic, which is signal-safe.
         unsafe { libc::signal(signal, stop as extern "C" fn(libc::c_int) as libc::sighandler_t) };

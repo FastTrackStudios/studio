@@ -57,6 +57,18 @@ impl Setup {
         }
     }
 
+    /// This setup, with the node `before` had when universe 1 was `given` to
+    /// a viewer on this machine: looked at here once, the rig's node is
+    /// still what the next plain start sends to.
+    #[must_use]
+    pub fn after(mut self, before: Option<&Setup>, given: &[String]) -> Setup {
+        let viewed = given.iter().rposition(|arg| arg == "--dmx-to").and_then(|at| given.get(at + 1));
+        if viewed.is_some_and(|to| on_this_machine(to)) {
+            self.dmx_to = before.and_then(|before| before.dmx_to.clone());
+        }
+        self
+    }
+
     /// For a plain start (`given` names no set or session): the flags of
     /// this setup `given` doesn't have, and whether it's on its own clock.
     /// Not a plain start: nothing, as given.
@@ -68,6 +80,11 @@ impl Setup {
         let has = |flag: &str| given.iter().any(|arg| arg == flag);
         let follows = has("--follow-ableton") || has("--follow-session");
         let own_clock = own_clock || (self.own_clock && !follows);
+        // The rig is the show machine's window's: an agent's copy beside it
+        // would hold its USB port, or send to its node.
+        if helper(given) {
+            return (Vec::new(), own_clock);
+        }
         let mut flags = Vec::new();
         if let Some(port) = self.dmx_usb.as_ref().filter(|_| !has("--dmx-usb")) {
             flags.extend(["--dmx-usb".to_owned(), port.clone()]);
@@ -125,6 +142,14 @@ pub fn parse(text: &str) -> Option<LastSet> {
     serde_json::from_str::<LastSet>(text)
         .ok()
         .filter(|last| !last.setlist.trim().is_empty())
+}
+
+/// Whether `given` is an agent's own Ignition (`ignition mcp --start`,
+/// `--library`): no window and no clock.
+#[must_use]
+pub fn helper(given: &[String]) -> bool {
+    let has = |flag: &str| given.iter().any(|arg| arg == flag);
+    has("--headless") && has("--offline")
 }
 
 /// Whether `given` (the launch's own arguments) is a plain start: no set
@@ -292,6 +317,29 @@ mod tests {
             (Vec::new(), false),
             "this machine's Live: not remembered"
         );
+    }
+
+    /// A look at the lights in a viewer here doesn't forget the rig's node.
+    #[test]
+    fn a_viewer_here_leaves_the_node_remembered() {
+        let before = Setup::of(&strings(&["--dmx-to", "10.0.0.7"]), true);
+        let after = |given: &[&str]| Setup::of(&strings(given), true).after(Some(&before), &strings(given)).dmx_to;
+        assert_eq!(after(&["--dmx-to", "127.0.0.1:15568"]).as_deref(), Some("10.0.0.7"));
+        assert_eq!(after(&["--dmx-to", "10.0.0.8"]).as_deref(), Some("10.0.0.8"));
+        assert_eq!(after(&[]), None);
+    }
+
+    /// An agent's headless Ignition leaves the rig to the one with the window.
+    #[test]
+    fn an_agents_copy_takes_no_output() {
+        let setup = Setup {
+            dmx_usb: Some("/dev/ttyUSB0".into()),
+            dmx_to: Some("10.0.0.7".into()),
+            ..Setup::default()
+        };
+        assert_eq!(setup.restored(&strings(&["--headless", "--keep"]), true).0.len(), 4);
+        let given = strings(&["--headless", "--keep", "--offline"]);
+        assert_eq!(setup.restored(&given, true), (Vec::new(), true));
     }
 
     #[test]

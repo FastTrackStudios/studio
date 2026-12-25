@@ -98,11 +98,24 @@ fn on_signals() -> std::io::Result<()> {
         }
     })?;
     WAKE.store(to.into_raw_fd(), Ordering::Relaxed);
+    on_hang_up(woken);
     for signal in [libc::SIGTERM, libc::SIGINT] {
         // SAFETY: the handler makes signal-safe calls only.
         unsafe { libc::signal(signal, woken as *const () as libc::sighandler_t) };
     }
     Ok(())
+}
+
+/// `ends` for a terminal closed (or an ssh session gone) under the app; not
+/// under `nohup`, which asks to go on.
+pub(super) fn on_hang_up(ends: extern "C" fn(libc::c_int)) {
+    // SAFETY: both handlers given make signal-safe calls only; a signal
+    // that was ignored is again.
+    unsafe {
+        if libc::signal(libc::SIGHUP, ends as *const () as libc::sighandler_t) == libc::SIG_IGN {
+            libc::signal(libc::SIGHUP, libc::SIG_IGN);
+        }
+    }
 }
 
 #[cfg(test)]

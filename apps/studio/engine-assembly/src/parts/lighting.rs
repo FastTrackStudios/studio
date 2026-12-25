@@ -29,8 +29,7 @@ impl Engine {
                 let next = self.project.state().show.hand(lighting.hand(), *hand).map_err(Refusal::from)?;
                 lighting.take_hand(next);
                 // Lit though the transport has stopped, as a press is.
-                let live = lighting.live();
-                self.lights.set_hands(live.over_show, pressed(&live, next));
+                self.tell_hands(&lighting);
                 Ok(answer(serde_json::to_value(next)))
             }
             // The effect library (features/lighting/effects/WIRING.md):
@@ -182,7 +181,7 @@ impl Engine {
                     self.let_freeze_go();
                 }
                 // Lit though the transport has stopped.
-                self.lights.set_hands(next.over_show, pressed(&next, lighting.hand()));
+                self.tell_hands(&lighting);
                 Ok(answer(serde_json::to_value(next)))
             }
             // What's pressed on the desk now, the holds that have ended
@@ -1195,6 +1194,31 @@ impl Engine {
         }
         drop(mix);
         freeze_bytes(&show_import::pairing::rig(&self.project.state()), &sent)
+    }
+
+    /// The outlet told what hands have on the lights: as it is once told, two
+    /// presses at once or not.
+    fn tell_hands(&self, lighting: &lighting_item_player::LightingSource) {
+        let _one = self.telling.lock().unwrap_or_else(PoisonError::into_inner);
+        let live = lighting.live();
+        self.lights.set_hands(live.over_show, pressed(&live, lighting.hand()));
+    }
+
+    /// The engine is ending: under an on-stop rule that has the rig dark, the
+    /// show dark from the next frame out, the protected lights but as they are.
+    /// Whether anything is to go out for it.
+    pub fn dark_at_the_end(&self) -> bool {
+        use dmx_out::DmxOut as _;
+        let sends = self.dmx.get().is_some_and(|out| {
+            let outputs = out.outputs();
+            outputs.enabled && outputs.all().next().is_some()
+        });
+        let holds = self.project.state().safety.on_stop == light_safety::OnStop::Hold;
+        if holds || !sends || self.lights.lights().is_none() {
+            return false;
+        }
+        self.lights.set_safety(true, true);
+        true
     }
 
     /// A freeze, if there is one, let go of; whether there was.

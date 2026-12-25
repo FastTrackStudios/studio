@@ -986,8 +986,14 @@ impl Mix {
                 }
                 stage.music = self.music(project, stage.per_frame.is_some());
                 self.lit_at = self.effects_changed;
+                // Where each is and what its channels are; not its name, its
+                // place in the room or a focus point.
                 let moved = |(patch, fixtures, _): &(patch::Patch, fixture::FixtureLibrary, show::ShowDocument)| {
-                    *patch != *rig.patch || *fixtures != *rig.fixtures
+                    let wired = |patch: &patch::Patch| -> Vec<_> {
+                        let each = patch.fixtures();
+                        each.map(|one| (one.fixture.clone(), one.addresses.clone(), one.cell)).collect()
+                    };
+                    *fixtures != *rig.fixtures || wired(patch) != wired(&rig.patch)
                 };
                 if self.lit_from.as_ref().is_some_and(moved) {
                     self.repatched = true;
@@ -1528,6 +1534,7 @@ impl Mix {
                 }
                 self.graph.park(node, true)?;
                 self.parked_lights.insert(track, (node, player));
+                self.lighting.parked(track);
                 continue;
             }
             if let Some(node) = self.nodes.remove(role) {

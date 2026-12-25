@@ -225,7 +225,11 @@ impl DeskHost {
     fn still_down(&mut self, busk: &Busk) {
         for (peer, fingers) in &mut self.down {
             fingers.retain(|finger| {
-                let Some(now) = finger.plays(busk) else { return false };
+                // Lifted later, it isn't to end what somebody starts meanwhile.
+                let Some(now) = finger.plays(busk) else {
+                    self.taken.entry(*peer).or_default().push(*finger);
+                    return false;
+                };
                 match self.playing.iter().find(|(had, _)| had == finger) {
                     Some((_, was)) if *was != now => {
                         self.taken.entry(*peer).or_default().push(*finger);

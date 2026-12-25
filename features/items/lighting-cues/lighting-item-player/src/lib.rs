@@ -330,7 +330,14 @@ impl Shared {
             let mut players = self.players.iter().filter_map(Weak::upgrade);
             players.any(|player| *player.track.lock().unwrap_or_else(PoisonError::into_inner) == Some(*led))
         };
-        self.led.filter(there).or_else(|| self.items.keys().next().copied())
+        // Nothing on any track: a player there is still what a hand plays on.
+        let any = || {
+            let players = self.players.iter().filter_map(Weak::upgrade);
+            players
+                .filter_map(|player| *player.track.lock().unwrap_or_else(PoisonError::into_inner))
+                .min()
+        };
+        self.led.filter(there).or_else(|| self.items.keys().next().copied()).or_else(any)
     }
 
     fn refresh_press_cache(&mut self, tempo: &TempoMap) {
@@ -579,6 +586,21 @@ impl LightingSource {
             self.lock().whole = true;
             self.rebuild();
         }
+    }
+
+    /// `track`'s player is out of the graph: it's no track's till it follows
+    /// items again, so another leads from the next follow, any player's.
+    pub fn parked(&self, track: TrackId) {
+        let mut shared = self.lock();
+        for player in shared.players.iter().filter_map(Weak::upgrade) {
+            let mut own = player.track.lock().unwrap_or_else(PoisonError::into_inner);
+            if *own == Some(track) {
+                *own = None;
+            }
+        }
+        shared.items.remove(&track);
+        shared.press_starts_dirty = true;
+        shared.stage_changed = true;
     }
 
     /// What's pressed on the desk now.
