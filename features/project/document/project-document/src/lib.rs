@@ -356,6 +356,17 @@ impl ProjectDocument {
         version
     }
 
+    /// Whether this copy has all that a copy at `their_version` has.
+    pub fn includes(&self, their_version: &[u8]) -> bool {
+        self.copy().includes(their_version)
+    }
+
+    /// All that was ever done here, as text that is the same wherever the
+    /// same was done.
+    pub fn history(&self) -> String {
+        self.copy().history()
+    }
+
     /// What this copy has that a copy at `their_version` lacks.
     pub fn missing_from(&self, their_version: &[u8]) -> Vec<u8> {
         self.copy().missing_from(their_version)

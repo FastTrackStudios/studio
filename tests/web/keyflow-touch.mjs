@@ -69,7 +69,8 @@ const run = async ([name, width, height]) => {
     await until(`document.querySelector('[data-anchor][data-kind="bar"]')`, 30000); await wait(500);
     const bar = (n) => rect(`[data-anchor][data-kind="bar"][data-bar="${n}"]`);
     if (phone) {
-      const at = await scroll(), went = await still("a chart", [[width / 2, height * 0.6, 0, -height * 0.4], [width / 2, height - 12, 0, -height * 0.4]]);
+      // The chart turns whole pages: past half of one it goes on however slowly the finger came (on a loaded machine), short of that it settles back.
+      const at = await scroll(), went = await still("a chart", [[width / 2, height * 0.72, 0, -height * 0.62], [width / 2, height - 12, 0, -height * 0.4]]);
       check("the chart scrolls inside it", !went[0] && (await scroll())[1] > at[1], `${went} ${at} ${await scroll()}`); check("a drag on the transport goes nowhere", went[1]);
       // A finger's first pixel goes any way: the swipe is still the chart's.
       const crooked = await scroll(); await ev("window.__was = false"); await touch("touchStart", [[width / 2, height * 0.4]]); await touch("touchMove", [[width / 2 + 2, height * 0.4]]); const first = await ev("window.__was"); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2 + 2, height * (0.4 + i * 0.06)]]); await wait(12); } await touch("touchEnd", []); await wait(700);
@@ -129,11 +130,13 @@ const run = async ([name, width, height]) => {
       await key("pane-Notes"); await until(`document.querySelector('[data-touch-bar="Notes"]')`); await wait(700); await drawn(); await shot("5-notes");
       const small = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`);
       check("notes: every key is 44 px", !small.length, JSON.stringify(small));
-      const foot = await rect("[data-touch-bar]"), b = await bar(3); check("the bar edited is clear of the keys", b && b.y + b.h < foot.y && b.x > -2 && b.x < width, JSON.stringify([b, foot]));
-      check("a staff space is big enough to aim at", b.h / 4 >= 7.5, String(b.h / 4));
+      const foot = await rect("[data-touch-bar]"); let b = await bar(3); check("the bar edited is clear of the keys", b && b.y + b.h < foot.y && b.x > -2 && b.x < width, JSON.stringify([b, foot]));
+      const across = () => ev(`(() => { const p = document.querySelector("[data-engraved-scroll]").getBoundingClientRect(), all = [...document.querySelectorAll('[data-anchor][data-kind="bar"]')].map((e) => e.getBoundingClientRect()), line = all.filter((r) => Math.abs(r.y - all[0].y) < 3); return Math.min(...line.map((r) => r.x)) >= p.x - 1 && Math.max(...line.map((r) => r.right)) <= p.right + 1; })()`);
+      check("until a note is put, the whole line is across the view", await across());
       await key("note.eighth"); check("the eighth is lit", await lit("note.eighth"));
       const had = await names("note"); await tap(b.x + 12, b.y + b.h / 2); await drawn(); await wait(200);
       const one = await count("note"); check("a tap puts a note", (await names("note")) !== had);
+      await wait(600); b = await bar(3); check("then a staff space is big enough to aim at", b.h / 4 >= 7.5, String(b.h / 4)); const pane = await rect("[data-engraved-scroll]"), before = await bar(2); check("the bar written and the one before it are whole in view", before.x >= pane.x - 1 && b.x + b.w <= pane.x + pane.w + 1, JSON.stringify([pane, before, b])); check("and the bar is still clear of the keys", b.y > 0 && b.y + b.h < foot.y && b.x > -2 && b.x < width, JSON.stringify(b));
       const seen = await hold(b.x + b.w * 0.6, b.y + b.h / 2, 0, -36, async () => { await shot("6-loupe"); return ev(`document.querySelector('[data-touch="loupe"]')?.dataset.note ?? ""`); });
       check("held, the loupe names the note", /^[A-G]/.test(seen), seen); check("and it's put", (await count("note")) > one, String(await count("note")));
       await wait(200); await shot("7-put"); check("the loupe is gone", !(await rect('[data-touch="loupe"]')));
@@ -183,7 +186,8 @@ const run = async ([name, width, height]) => {
       await ev(`document.querySelector('[data-menu-row="bars.paste-new"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="bars.paste-new"]'); await drawn(); await wait(300);
       check("a bar is put in", (await count("bar")) === bars + 1, `${bars} ${await count("bar")}`); await key("notes.cut"); await drawn(); await wait(300); check("and cut again", (await count("bar")) === bars, `${bars} ${await count("bar")}`);
       await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="chart.go-to"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="chart.go-to"]'); await wait(300); await shot("19-go-to");
-      check("the field to go to a bar has the keyboard", await ev(`document.activeElement?.matches("[data-go-to-field]") ?? false`)); await page("Input.insertText", { text: "3" }); await page("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await page("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await wait(700);
+      check("the field to go to a bar has the keyboard", await ev(`document.activeElement?.matches("[data-go-to-field]") ?? false`)); await page("Input.insertText", { text: "zz" }); await wait(150); await on("[data-go-to-go]"); await wait(200); await shot("19-go-to-missed");
+      check("no such bar is said", /zz/.test(await ev(`document.querySelector("[data-go-to-missed]")?.innerText ?? ""`))); await ev(`document.querySelector("[data-go-to-field]").select()`); await page("Input.insertText", { text: "3" }); await wait(150); await on("[data-go-to-go]"); await wait(700);
       const three = await bar(3), foot = await rect("[data-touch-bar]"); check("and bar 3 is there to see", !!foot && three.y >= 0 && three.y + three.h <= foot.y, JSON.stringify([three, foot]));
       await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="chart.transpose-to"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="chart.transpose-to"]'); await wait(300); await shot("20-transpose");
       const sheet = await rect("[data-transpose-to] [role=dialog]"); check("the keys to transpose to are on the page", !!sheet && sheet.x >= 0 && sheet.x + sheet.w <= width && sheet.y + sheet.h <= height, JSON.stringify(sheet)); await tap(width / 2, height - 6); await wait(200); check("and go away", !(await rect("[data-transpose-to]")));
@@ -231,9 +235,18 @@ const run = async ([name, width, height]) => {
     await step("pinch", async () => {
       const w0 = (await bar(3)).w, cy = height * 0.35;
       await touch("touchStart", [[width / 2 - 40, cy], [width / 2 + 40, cy]]); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2 - 40 - i * 6, cy], [width / 2 + 40 + i * 6, cy]]); await wait(20); }
-      await touch("touchEnd", []); await wait(300); const w1 = (await bar(3)).w; check("a pinch brings the page nearer", w1 > w0 * 1.5, `${w0} ${w1}`); await shot("10-near");
+      await touch("touchEnd", []); await wait(300); const w1 = (await bar(3)).w; check("a pinch brings the page nearer", w1 > w0 * 1.5, `${w0} ${w1}`);
+      if (phone) { await key("pane-Chords"); await wait(500); const w2 = (await bar(3)).w; check("and it is kept as other keys come up", Math.abs(w2 - w1) < 2, `${w1} ${w2}`); } await shot("10-near");
     });
     await key("done"); await wait(500); check("Done puts the bar away", !(await rect("[data-touch-bar]"))); await shot("11-done");
+    // The keyboard up, an upright phone's window is wider than tall: it is upright still, and the field keeps the focus.
+    if (name === "phone") await step("a field in Info", async () => {
+      const typing = () => ev(`document.activeElement?.dataset.header ?? ""`), glass = (tall) => ev(`Object.defineProperty(visualViewport, "height", { configurable: true, get: () => ${tall} }); visualViewport.dispatchEvent(new Event("resize"))`);
+      if (await rect('[data-phone="bars"]')) await on('[data-phone="bars"]'); await wait(400); await on('[aria-label="Info"]'); await until(`document.querySelector('[data-header="Title"]')`); await wait(500);
+      await on('[data-header="Title"]'); check("a field pressed in Info has the keyboard", (await typing()) === "Title"); await glass(384); await wait(1200);
+      const field = await rect('[data-header="Title"]'); check("the keyboard up, it keeps it and is in sight", (await typing()) === "Title" && field.y >= 0 && field.y + field.h <= 385, `${await typing()} ${JSON.stringify(field)}`); await shot("29-info");
+      await glass(height); await wait(300);
+    });
     check("no errors", !errors.length, errors.slice(0, 3).join(" | "));
   } catch (e) { check("ran to its end", false, String(e.stack).slice(0, 400)); } finally { await close(); }
 };

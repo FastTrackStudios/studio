@@ -305,9 +305,18 @@ impl Chord {
                 .all(|(token, letter)| token.token_type == TokenType::Letter(letter))
         });
         let family = if altered { family.or(Some(ChordFamily::Dominant7)) } else { family };
+        // A plus after the seventh (`C7+`) raises the fifth, as one before it
+        // does (`C+7`).
+        let raised = family.is_some()
+            && matches!(quality, ChordQuality::Major)
+            && tokens.get(consumed).is_some_and(|token| token.token_type == TokenType::Plus)
+            && !matches!(tokens.get(consumed + 1).map(|token| &token.token_type), Some(TokenType::Number(_)));
         let alterations = if altered {
             consumed += 3;
             Alteration::altered().to_vec()
+        } else if raised {
+            consumed += 1;
+            vec![Alteration::sharp_five()]
         } else if consumed < tokens.len() {
             trace!("Parsing alterations from remaining tokens");
             match Alteration::parse(&tokens[consumed..]) {
@@ -337,14 +346,17 @@ impl Chord {
         if consumed < tokens.len()
             && family.is_none()
             && let TokenType::Number(n) = &tokens[consumed].token_type
-            && n == "6"
+            && (n == "6" || n == "69")
         {
             is_sixth_chord = true;
+            // `C69`, with no slash, is `C6/9`.
+            is_six_nine = n == "69";
             consumed += 1;
             debug!("Found sixth chord notation at position {}", consumed);
 
             // Check for "/9" after the "6"
-            if consumed + 1 < tokens.len()
+            if !is_six_nine
+                && consumed + 1 < tokens.len()
                 && let TokenType::Slash = tokens[consumed].token_type
                 && let TokenType::Number(num) = &tokens[consumed + 1].token_type
                 && num == "9"
@@ -740,6 +752,23 @@ impl Chord {
         loop {
             if consumed >= tokens.len() {
                 break;
+            }
+
+            // An omission may be parenthesised, as an addition may: `C(no3)`.
+            if tokens[consumed].token_type == TokenType::LParen
+                && matches!(
+                    tokens.get(consumed + 1).map(|token| &token.token_type),
+                    Some(TokenType::Letter('n' | 'o'))
+                )
+                && let Ok((inside, used)) = Self::parse_omissions(&tokens[consumed + 1..])
+                && !inside.is_empty()
+                && tokens
+                    .get(consumed + 1 + used)
+                    .is_some_and(|token| token.token_type == TokenType::RParen)
+            {
+                omissions.extend(inside);
+                consumed += used + 2;
+                continue;
             }
 
             // Check for "no" or "omit"

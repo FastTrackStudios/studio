@@ -82,11 +82,11 @@ fn the_toolbars_buttons_are_the_pages_own_actions() {
     assert_eq!(Action::Input(InputMode::Note).does(), Does::Page(ChartViewAction::NoteInputByName));
     assert_eq!(
         Action::Note(keyflow_lang::edit::Value::Quarter).does(),
-        Does::Page(ChartViewAction::ChartDigit { digit: 5 })
+        Does::Page(ChartViewAction::ChooseLength { digit: 5 })
     );
     assert_eq!(
         Action::Note(keyflow_lang::edit::Value::ThirtySecond).does(),
-        Does::Page(ChartViewAction::ChartDigit { digit: 2 })
+        Does::Page(ChartViewAction::ChooseLength { digit: 2 })
     );
     assert_eq!(Action::Accidental(-1).does(), Does::Page(ChartViewAction::SetAccidental { by: -1 }));
     assert_eq!(
@@ -471,6 +471,46 @@ mod window {
         let mut at = 0.0;
         click(&mut window, "[data-tool=input.note]", &mut at);
         assert_eq!(says(&window, "[data-tool=input.note]", "data-lit").as_deref(), Some("true"));
+    }
+
+    #[test]
+    fn duration_mode_is_played_from_the_keyboard_its_keys_on_screen_for_the_mouse() {
+        const PAD: &str = "[data-touch-key=degree-1]";
+        let quiet = |window: &mut Headless, at: &mut f64| {
+            *at += 500.0;
+            window.settle_until_quiet(*at, std::time::Duration::from_millis(150), std::time::Duration::from_secs(10));
+        };
+        let shift = notation_view::keys::Held {
+            shift: true,
+            ..Default::default()
+        };
+        let mut window = window();
+        let mut at = 0.0;
+        quiet(&mut window, &mut at);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        assert!(window.find(PAD).is_none());
+        window.in_runtime(|| assert!(!keyflow.length_key("Digit6", shift), "outside the mode it's another key"));
+        click(&mut window, "[data-kind=beat][data-bar=2]", &mut at);
+        window.in_runtime(|| assert!(keyflow.press("M", false, false, true)));
+        quiet(&mut window, &mut at);
+        assert!(window.find(PAD).is_some(), "its keys, for a mouse too");
+        assert!(
+            window.find("[data-touch-key=pane-Select]").is_none(),
+            "the other ways are the toolbar's"
+        );
+        assert_eq!(says(&window, "[data-tool=\"input.degrees\"]", "data-lit").as_deref(), Some("true"));
+        assert_eq!(says(&window, "[data-tool=\"input.note\"]", "data-lit").as_deref(), Some("false"));
+        window.in_runtime(|| assert!(keyflow.length_key("Digit6", shift)));
+        window.in_runtime(|| assert!(keyflow.press("1", false, false, false)));
+        quiet(&mut window, &mut at);
+        window.in_runtime(|| {
+            let page = keyflow.page.peek();
+            assert_eq!(page.input.duration.value, keyflow_lang::edit::Value::Half);
+            assert!(page.hand.is_some(), "a note written, and in hand");
+        });
+        window.in_runtime(|| assert!(keyflow.press("M", false, false, true)));
+        quiet(&mut window, &mut at);
+        assert!(window.find(PAD).is_none(), "and out again");
     }
 
     #[test]
@@ -1028,8 +1068,9 @@ mod window {
         // As playback voices it: what the chart's item has at that bar.
         let voiced = {
             let chart = crate::chart::OpenChart::new("Heard", text_of(&mut window));
-            let item = crate::playback::heard(&chart).expect("heard").item;
-            let notes = midi_item::MidiItem::of(&item).expect("MIDI").notes;
+            let song = crate::playback::heard(&chart).expect("heard").song;
+            let written = chart_editing::chart_item(&song).and_then(midi_item::MidiItem::of).expect("MIDI");
+            let notes = chart_playback::voiced(&written, chart_playback::Plays::All).notes;
             let bar = 4 * midi_item::TICKS_PER_QUARTER;
             let at_bar_two = notes
                 .values()
@@ -1217,7 +1258,10 @@ mod window {
                 letter if letter.len() == 1 && !held.shift => letter.to_lowercase(),
                 key => key.to_owned(),
             };
-            assert!(action_for(&key, held).is_some(), "{keys} ({does}): {key} {held:?}");
+            // Duration mode's own are the window's; its lengths are read by
+            // the key's place (`length_key`, tested with the mode).
+            let windows = super::Action::for_window_key(&key, held.ctrl, held.alt, held.shift).is_some() || keys == "Shift+1 – 7";
+            assert!(windows || action_for(&key, held).is_some(), "{keys} ({does}): {key} {held:?}");
         }
     }
 
@@ -1916,7 +1960,7 @@ mod import {
                 "an empty one is shown again"
             );
             chord("G");
-            assert_eq!(listed().last(), Some(&first), "listed once a chord is in it");
+            assert_eq!(listed().first(), Some(&first), "listed once a chord is in it");
             new();
             let second = from();
             assert!(second.ends_with("untitled-2.kf"), "a name taken gets a number: {second}");
@@ -1937,7 +1981,7 @@ mod import {
                 now.text
             );
             assert_eq!(
-                keyflow.library.peek().last().map(|entry| entry.title.clone()),
+                keyflow.library.peek().first().map(|entry| entry.title.clone()),
                 Some("Lantern Road".into())
             );
             assert_eq!(keyflow.open_tabs().len(), 1);
@@ -1950,11 +1994,12 @@ mod import {
         let (mut window, keyflow) = window(None);
         window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
         let mut at = 20.0;
+        let began = std::time::Instant::now();
         while window.in_runtime(|| keyflow.page.peek().status.is_empty()) || !drawn(&window, "[data-opening=title]") {
-            std::thread::yield_now();
+            std::thread::sleep(std::time::Duration::from_millis(5));
             at += 10.0;
             window.settle(at);
-            assert!(at < 60_000.0, "the page is drawn");
+            assert!(began.elapsed().as_secs() < 10, "the page is drawn");
         }
         assert!(drawn(&window, "[data-untitled]"), "a quiet Untitled where the title goes");
         assert!(drawn(&window, "[data-opening=tempo]") && drawn(&window, "[data-opening=meter]") && drawn(&window, "[data-opening=key]"));
@@ -2042,7 +2087,7 @@ mod import {
             first.text.lines().skip(1).collect::<Vec<_>>(),
             "and the chart is the same"
         );
-        assert_eq!(library[0], first);
+        assert_eq!(library[1], first, "below the copy, which was made last");
     }
 
     #[test]
@@ -2195,6 +2240,42 @@ mod import {
     }
 
     #[test]
+    fn a_chart_with_no_document_says_so_as_it_opens_and_while_its_shown() {
+        thread_local!(static WIDTH: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
+        #[component]
+        fn Refused() -> Element {
+            let entry = Entry {
+                title: "Steady".into(),
+                from: "/charts/steady.kf".into(),
+                text: super::CHART.into(),
+                song: None,
+                snippet: false,
+                unread: false,
+            };
+            let opener = use_hook(|| crate::state::Opener(std::rc::Rc::new(|_: &Entry, _| Err("out of memory".to_owned()))));
+            let (width, height) = WIDTH.with(std::cell::Cell::get);
+            rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry), opener, size: Some((f64::from(width), f64::from(height))), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+        }
+        for size in [(402, 874), (1440, 900)] {
+            WIDTH.with(|width| width.set(size));
+            let mut window = Headless::new(VirtualDom::new(Refused), size, 0.0);
+            window.settle(10.0);
+            window.settle(20.0);
+            let drawn = |window: &Headless| headless_window::find_in(&window.tree(), "[data-document-note]", size).is_some();
+            assert!(drawn(&window), "{size:?}: from the start");
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            for action in [crate::actions::Action::NewChart, crate::actions::Action::Undo] {
+                window.in_runtime(|| keyflow.run(action));
+                window.settle(30.0);
+                window.settle(40.0);
+                assert!(drawn(&window), "{size:?}: after {action:?}");
+            }
+            let said = window.in_runtime(|| keyflow.said.peek().clone()).expect("why it can't be undone");
+            assert!(said.contains("out of memory"), "{said}");
+        }
+    }
+
+    #[test]
     fn a_window_asked_for_a_new_chart_opens_on_it_on_a_phone_too() {
         thread_local!(static WIDTH: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
         #[component]
@@ -2240,20 +2321,99 @@ mod import {
     }
 
     #[test]
+    fn a_chart_opens_with_its_whole_first_line_and_comes_near_when_a_note_is_placed() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        for size in [(375, 667), (393, 852), (430, 932), (852, 393), (820, 1180), (1024, 768)] {
+            let mut window = Headless::new(VirtualDom::new(Root), size, 0.0);
+            // Started, it goes to Home by itself: only then is a chart asked for.
+            for frame in 1..=20 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                window.settle(f64::from(frame));
+            }
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            let phone = window.in_runtime(|| keyflow.phone());
+            let mut at = 20.0;
+            let mut until = |window: &mut Headless, what: &str, done: &dyn Fn(&mut Headless) -> bool| {
+                while !done(window) {
+                    // In real time: the page is engraved on a thread of its own.
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    at += 10.0;
+                    window.settle(at);
+                    assert!(at < 60_000.0, "{size:?}: {what}");
+                }
+            };
+            window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+            until(&mut window, "the new chart", &|window| {
+                drawn(window, "[data-kind=bar]") && window.in_runtime(|| !keyflow.page.peek().status.is_empty())
+            });
+            assert!(!near_now(&mut window), "{size:?}: a new chart is as it's read");
+            // Note entry too, until a note is put in.
+            if phone {
+                window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Notes));
+                until(&mut window, "the notes' keys", &|window| {
+                    window.in_runtime(|| keyflow.touch_pane() == Some(crate::touch_edit::Pane::Notes))
+                });
+                assert!(!near_now(&mut window), "{size:?}: nor for the notes' keys alone");
+                // Chords stand over the staff: the whole line for them.
+                window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Chords));
+                window.in_runtime(|| keyflow.put_chord("C".into()));
+                for frame in 1..=20 {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    window.settle(70_000.0 + f64::from(frame));
+                    assert!(!near_now(&mut window), "{size:?}: nor for a chord");
+                }
+                let notes = |window: &mut Headless| {
+                    window.in_runtime(|| {
+                        keyflow.touch_pane() == Some(crate::touch_edit::Pane::Notes) && keyflow.page.peek().input.mode.is_input()
+                    })
+                };
+                let note = |window: &mut Headless, until: &mut dyn FnMut(&mut Headless, &str, &dyn Fn(&mut Headless) -> bool)| {
+                    window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Notes));
+                    until(window, "the notes' keys", &notes);
+                    window.in_runtime(|| keyflow.keys().play_key(52, false).expect("a note put"));
+                    until(window, "near for a note", &near_now);
+                };
+                note(&mut window, &mut until);
+                window.in_runtime(|| keyflow.touch_done());
+                until(&mut window, "the whole line again", &|window| !near_now(window));
+                // A note put in one chart, another opens whole.
+                note(&mut window, &mut until);
+                window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+                until(&mut window, "another chart, whole", &|window| !near_now(window));
+            }
+        }
+    }
+
+    /// Whether the page is drawn nearer than it's read.
+    fn near_now(window: &mut Headless) -> bool {
+        let tree = window.tree();
+        let near = tree.elements.iter().find_map(|e| e.attr("data-engraved-near")).expect("a page");
+        near.parse::<f64>().expect("a number") > 1.0
+    }
+
+    #[test]
     fn a_chord_typed_on_a_phone_that_isnt_one_says_why_until_it_is_typed_on() {
         BLOCKED.with(|cell| *cell.borrow_mut() = None);
         let mut window = Headless::new(VirtualDom::new(Root), (402, 874), 0.0);
-        window.settle(10.0);
+        // Started, it goes to Home by itself: only then is a chart asked for.
+        for frame in 1..=20 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            window.settle(f64::from(frame));
+        }
         let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
         let mut at = 20.0;
         let mut until = |window: &mut Headless, done: &dyn Fn(&mut Headless) -> bool| {
             while !done(window) {
-                std::thread::yield_now();
+                // In real time: the page is engraved on a thread of its own.
+                std::thread::sleep(std::time::Duration::from_millis(2));
                 at += 10.0;
                 window.settle(at);
                 assert!(at < 60_000.0, "it comes");
             }
         };
+        // A phone opens on Home once it is measured.
+        until(&mut window, &|window| window.in_runtime(|| keyflow.phone()));
+        window.settle_until_quiet(25.0, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
         window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
         until(&mut window, &|window| {
             window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
@@ -2276,6 +2436,55 @@ mod import {
         assert!(drawn(&window, "[data-touch-typing] input"), "and it is still there to mend");
         press(&mut window, "Backspace");
         until(&mut window, &|window| !drawn(window, "[data-phone-said]"));
+    }
+
+    #[test]
+    fn duration_mode_s_keys_write_by_degree_and_a_chord_takes_its_quality() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        let mut window = Headless::new(VirtualDom::new(Root), (402, 874), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let mut at = 20.0;
+        let mut until = |window: &mut Headless, what: &str, done: &dyn Fn(&mut Headless) -> bool| {
+            while !done(window) {
+                at += 10.0;
+                window.settle_until_quiet(at, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
+                assert!(at < 1_000.0, "{what}");
+            }
+        };
+        // A phone opens on Home once it is measured.
+        until(&mut window, "measured", &|window| window.in_runtime(|| keyflow.phone()));
+        window.settle_until_quiet(25.0, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        until(&mut window, "a chart", &|window| {
+            window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
+        });
+        window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Duration));
+        until(&mut window, "the mode", &|window| {
+            window.in_runtime(|| keyflow.page.peek().input.by_degree.is_some()) && drawn(window, "[data-touch-key=degree-1]")
+        });
+        let mut press = |window: &mut Headless, key: &str, hand: &str| {
+            let spot = window
+                .middle(&format!("[data-touch-key=\"{key}\"]"))
+                .unwrap_or_else(|| panic!("{key} is drawn"));
+            window.down(spot, 0.0);
+            window.up(spot, 0.0);
+            until(window, &format!("{key}: {hand}"), &|window| {
+                window.in_runtime(|| keyflow.page.peek().hand.clone().unwrap_or_default()) == hand
+            });
+        };
+        press(&mut window, "degree-1", "C3");
+        press(&mut window, "degree-3", "E3");
+        press(&mut window, "kind-Chords", "");
+        press(&mut window, "degree-7", "Bdim");
+        press(&mut window, "flat", "Bbdim");
+        press(&mut window, "qualities", "Bbdim");
+        press(&mut window, "quality-maj7", "Bbmaj7");
+        press(&mut window, "qualities", "Bbmaj7");
+        assert!(
+            drawn(&window, "[data-touch-key=kind-Rhythms]"),
+            "the same key gives the switches back"
+        );
     }
 
     #[test]
@@ -2765,7 +2974,7 @@ fn a_snippets_file_is_its_name_in_words_numbered_when_taken() {
 }
 
 mod live {
-    use crate::live::rebase;
+    use crate::live::{carried, rebase};
 
     #[test]
     fn my_typing_is_made_again_after_their_edit_earlier_in_the_text() {
@@ -2807,6 +3016,31 @@ mod live {
     #[test]
     fn characters_beyond_ascii_split_on_their_boundaries() {
         assert_eq!(rebase("F♯ G", "F♯ G A", "F♯m G"), "F♯m G A");
+    }
+
+    #[test]
+    fn a_chart_transposed_by_someone_else_keeps_my_line_and_every_other_of_theirs() {
+        let base = "#G\nVS 4\nG\nC\nD\nEm\n";
+        let theirs = "#A\nVS 4\nA\nD\nE\nF#m\n";
+        let mine = "#G\nVS 4\nG\nC G\nD\nEm\nC\n";
+        assert_eq!(rebase(base, mine, theirs), "#A\nVS 4\nA\nD G\nE\nF#m\nC\n");
+    }
+
+    #[test]
+    fn a_line_each_at_one_place_are_both_there_and_one_taken_out_stays_out() {
+        assert_eq!(rebase("A\nB\n", "A\nmine\nB\n", "A\ntheirs\nB\n"), "A\ntheirs\nmine\nB\n");
+        assert_eq!(rebase("A\nB\nC\nD\n", "A\nC\nD\n", "A\nB\nC\n"), "A\nC\n");
+        assert_eq!(rebase("A\nB\n", "", "A\nB\nC\n"), "C\n");
+    }
+
+    #[test]
+    fn the_caret_stays_by_its_letter_whatever_changed_around_it() {
+        let (had, now) = ("G\nC\nD\n", "Gsus\nC\nDm7\n");
+        assert_eq!(carried(3, had, now), 6, "after the C, one line longer before it");
+        assert_eq!(carried(0, had, now), 0);
+        assert_eq!(carried(had.len(), had, now), now.len());
+        assert_eq!(carried(3, had, ""), 0);
+        assert_eq!(carried(2, "♭♭\n", "♯\n"), 0, "never inside a letter");
     }
 }
 
@@ -3263,13 +3497,13 @@ fn a_rit_is_played_slower_and_slower_until_a_tempo() {
     let chart = OpenChart::new("Slow", "Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n");
     let heard = crate::playback::heard(&chart).expect("it plays");
     let ends = 2.0 + 8.0 * 60.0 / 90.0;
-    let at = |seconds: f64| heard.tempo.tempo_at(Seconds(seconds));
+    let at = |seconds: f64| heard.song.tempo.tempo_at(Seconds(seconds));
     assert_eq!((at(1.0), at(ends + 1.0)), (120.0, 120.0), "before it, and a tempo after");
     assert!(at(3.0) > at(4.0) && at(4.0) > at(6.0) && at(6.0) > 60.0);
     // Each bar's chord is struck where the chart draws its barline.
     let page = chart.page().expect("a page");
     for (n, bar) in page.bars().enumerate() {
-        let beats = heard.tempo.beats_at(Seconds(bar.plays[0].0)).0;
+        let beats = heard.song.tempo.beats_at(Seconds(bar.plays[0].0)).0;
         assert!((beats - 4.0 * n as f64).abs() < 1e-3, "bar {}: {beats}", n + 1);
     }
 }

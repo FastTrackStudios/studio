@@ -11,7 +11,7 @@
 //! Every button is an [`Action`] of the list, as the toolbar's and the
 //! palette's are.
 
-use app_frame::look::{DIM, FAINT, INK, RIM};
+use app_frame::look::{DIM, INK, RIM};
 use app_frame::slots::SlotAction;
 use app_frame::song::{NoteValue, shown_bpm, typed_bpm, typed_meter};
 use app_shell::gestures::{Detent, Settle};
@@ -56,7 +56,7 @@ impl Keyflow {
     /// Whether it's a phone held on its side: wide, and too low for rows of keys.
     #[must_use]
     pub fn sideways(&self) -> bool {
-        self.phone() && (*self.viewport.read()).is_some_and(|(width, height)| width > height)
+        self.phone() && (*self.viewport.read()).is_some_and(|(width, height)| arrangement::on_its_side(width, height))
     }
 
     /// Whether a phone shows the chart alone: no bar of the window's, its
@@ -136,6 +136,9 @@ impl Keyflow {
     pub(crate) fn show_panel(mut self, action: Action, slots: SlotAction) -> Option<String> {
         if self.phone() {
             // A panel is over the chart: from Home, the chart first.
+            if let Err(why) = self.some_chart() {
+                return Some(why);
+            }
             self.go(SpaceId::Chart);
             let open = *self.sheet.peek();
             self.sheet.set(arrangement::sheet_after(open, action));
@@ -231,7 +234,7 @@ fn Transport() -> Element {
                 "data-phone": "practising",
                 role: "button",
                 "aria-label": "Practise: speed, loop and click",
-                style: "flex:1 1 0; min-width:0; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
+                style: "flex:1 1 0; min-width:0; overflow:hidden; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
                 onclick: move |_| practising.toggle(),
                 div { style: "display:flex; align-items:center; gap:5px; font-weight:700;",
                     "{bar}{slower}"
@@ -241,7 +244,7 @@ fn Transport() -> Element {
                 }
                 div { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
             }
-            div { style: "flex:none; display:flex; align-items:center; gap:16px;",
+            div { style: "flex:none; display:flex; align-items:center; gap:clamp(0px, calc((100vw - 361px) / 2), 16px);",
                 TopButton { mark: "previous", action: Action::PreviousSection, icon: navigation::PREVIOUS, label: "Previous section" }
                 if let Some(round) = round {
                     TopButton { mark: "play", action: round.action(), icon: round.icon(), label: round.action().label() }
@@ -287,7 +290,7 @@ fn Lead() -> Element {
     }
 }
 
-/// The bar's actions: Undo and Redo, on a chart; on Home, Settings (where the
+/// The bar's actions: Undo and Redo, on a chart; on Home, Import, Paste and Settings (where the
 /// app has any).
 #[component]
 fn Actions() -> Element {
@@ -304,6 +307,8 @@ fn Actions() -> Element {
             }
         }
         if keyflow.space() == SpaceId::Home {
+            crate::import::ImportButton { touch: true }
+            crate::paste::PasteButton { touch: true }
             telemetry_view::SettingsButton { width: TOUCH, height: TOUCH }
         }
     }
@@ -319,7 +324,7 @@ fn EditButton() -> Element {
             role: "button",
             "aria-label": "Edit the chart",
             style: "flex:none; width:{TOUCH}px; height:{TOUCH}px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; border-radius:{TOUCH / 2.0}px; color:var(--as-text); cursor:pointer; touch-action:manipulation;",
-            onclick: move |_| keyflow.choose_pane(crate::touch_edit::Pane::Select),
+            onclick: move |_| keyflow.edit_by_touch(crate::touch_edit::Pane::Select),
             IconView { icon: crate::touch_bar::EDIT, size: 20.0 }
         }
     }
@@ -375,7 +380,13 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
     // Where the finger went down, and how far it's gone (down positive).
     let mut drag = use_signal(|| None::<(f64, f64)>);
     // Typed in, with the keyboard up: the text has all the room there is.
-    let typing = sheet == Sheet::Text && (keyflow.text_focused)() && arrangement::is_short(area);
+    let mut field_focused = use_signal(|| false);
+    let written = match sheet {
+        Sheet::Text => (keyflow.text_focused)(),
+        Sheet::Inspector => field_focused(),
+        Sheet::Palette => false,
+    };
+    let typing = written && arrangement::is_short(area);
     let height = match drag() {
         None if typing => area,
         Some((_, dy)) => arrangement::sheet_dragged(detent(), dy, area),
@@ -386,8 +397,9 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
     } else {
         "height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)"
     };
-    // The input modes beside the title need a thumb's height.
-    let title_room = if sheet == Sheet::Palette { TOUCH } else { 0.0 };
+    // The input modes need a row, and stand beside the title in it. A sheet with
+    // nothing to put there has its handle alone: the lit tab under it is its name.
+    let titled = sheet == Sheet::Palette;
     let mut let_go = move |event: &PointerEvent| {
         let Some((from, _)) = drag.take() else { return };
         let dy = event.client_coordinates().y - from;
@@ -416,21 +428,25 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
             div { style: "position:relative; flex:none;",
                 div {
                     "data-sheet-handle": "",
-                    style: "padding-top:6px; touch-action:none; cursor:grab;",
+                    aria_label: "{sheet.title()}",
+                    style: "padding-top:4px; min-height:24px; box-sizing:border-box; touch-action:none; cursor:grab;",
                     onpointerdown: move |event| {
                         event.stop_propagation();
                         drag.set(Some((event.client_coordinates().y, 0.0)));
                     },
-                    div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 8px;" }
-                    if !typing {
-                    div { style: "display:flex; align-items:center; min-height:{title_room}px; padding:2px 16px 8px 16px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
+                    div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 7px;" }
+                    if titled {
+                        div { style: "display:flex; align-items:center; min-height:{TOUCH}px; padding:2px 16px 8px 16px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
                     }
                 }
-                if sheet == Sheet::Palette {
+                if titled {
                     div { style: "position:absolute; right:16px; bottom:8px;", InputModes {} }
                 }
             }
-            div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
+            div {
+                style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
+                onfocusin: move |_| field_focused.set(true),
+                onfocusout: move |_| field_focused.set(false),
                 SheetPart { key: "{part.id}", part }
             }
         }
@@ -442,14 +458,14 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
 #[component]
 fn InputModes() -> Element {
     let keyflow: Keyflow = use_context();
-    let mode = keyflow.page.read().input.mode;
+    let page = keyflow.page.read().clone();
     rsx! {
         div {
             "data-phone": "input-modes",
             style: "flex:none; display:flex; padding:2px; border-radius:12px; background:var(--as-bg); border:1px solid var(--as-border);",
-            for each in InputMode::ALL {
+            for each in InputMode::SHOWN {
                 {
-                    let lit = mode == each.mode();
+                    let lit = crate::palette::lit(Action::Input(each), &page, &[]);
                     let (bg, ink) = if lit { ("var(--as-accent)", "#ffffff") } else { ("transparent", "var(--as-muted)") };
                     let action = Action::Input(each);
                     rsx! {
@@ -551,6 +567,24 @@ pub fn PhoneColumn(children: Element) -> Element {
                     area.set(size.height);
                 }
             },
+            // Off the web a resize isn't told: measured as it's laid out, and
+            // kept so. A sheet in no room at all has no height to be seen.
+            onmounted: move |event: MountedEvent| {
+                #[cfg(not(target_arch = "wasm32"))]
+                spawn(async move {
+                    loop {
+                        if let Ok(rect) = event.get_client_rect().await
+                            && (rect.size.height - area.peek().to_owned()).abs() >= 1.0
+                        {
+                            area.set(rect.size.height);
+                        }
+                        let wait = if *area.peek() > 0.0 { 250 } else { 50 };
+                        futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
+                    }
+                });
+                #[cfg(target_arch = "wasm32")]
+                let _ = event;
+            },
             if only {
                 SongProgress {}
             }
@@ -577,11 +611,14 @@ pub fn PhoneColumn(children: Element) -> Element {
                         div { style: "padding:8px 0;", crate::annotate::PenTools { stacked: true } }
                     } else if only && (keyflow.practising)() {
                         div { "data-phone": "practise", style: "display:flex; justify-content:center; padding:8px; pointer-events:none;",
-                            div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
+                            div { style: "pointer-events:auto; background:var(--as-bg); border-radius:25px;", crate::practise::PractisePill { tall: true } }
                         }
                     }
                     if keyflow.space() == SpaceId::Chart && sheet.is_none() && keyflow.touch_pane().is_none() {
                         crate::notes::PhoneSaveNote {}
+                    }
+                    if keyflow.space() == SpaceId::Chart {
+                        crate::notes::DocumentNote {}
                     }
                     if keyflow.touch_pane().is_none() {
                         Said {}
@@ -669,8 +706,8 @@ fn SongInput(
     let mut typed = use_signal(|| None::<String>);
     let shown = typed().unwrap_or_else(|| value.clone());
     rsx! {
-        div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
-            span { style: "flex:none; display:flex; align-items:center; gap:5px; width:70px; color:{DIM};",
+        div { style: "flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:4px; font-size:12px;",
+            span { style: "display:flex; align-items:center; gap:5px; height:16px; color:{DIM};",
                 "{label}"
                 if let Some(note) = note {
                     {note.drawn(DIM)}
@@ -679,10 +716,10 @@ fn SongInput(
             input {
                 "data-song": "{mark}",
                 r#type: "text",
-                inputmode: "text",
+                inputmode: if note.is_some() { "decimal" } else { "text" },
                 value: "{shown}",
                 placeholder: "{hint}",
-                style: "flex:1 1 0; min-width:0; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:16px;",
+                style: "width:100%; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:16px;",
                 oninput: move |event| typed.set(Some(event.value())),
                 onblur: move |_| {
                     if let Some(text) = typed.peek().clone() {
@@ -710,7 +747,7 @@ fn SongInput(
 }
 
 /// The song's tempo, meter and key, typed (a phone's Inspector has them: the
-/// control bar's display is dragged with a pointer).
+/// control bar's display is dragged with a pointer), side by side.
 #[component]
 pub fn SongFields() -> Element {
     let keyflow: Keyflow = use_context();
@@ -723,7 +760,7 @@ pub fn SongFields() -> Element {
     let note = NoteValue::counted_in(meter.0.into(), meter.1.into());
     let tempo = shown_bpm(page.tempo.unwrap_or(120.0), note);
     rsx! {
-        div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:0 0 8px;", "Song" }
+        div { style: "display:flex; gap:10px;",
         SongInput {
             mark: "tempo",
             label: "Tempo",
@@ -731,7 +768,8 @@ pub fn SongFields() -> Element {
             value: format!("{tempo:.0}"),
             hint: "beats a minute",
             ontake: move |text: String| {
-                if let Some(bpm) = typed_bpm(&text, note) {
+                // A phone's number keys have the comma where that is the decimal mark.
+                if let Some(bpm) = typed_bpm(&text.replace(',', "."), note) {
                     keyflow.set_header(Some(bpm), None);
                 }
             },
@@ -757,6 +795,7 @@ pub fn SongFields() -> Element {
                     keyflow.set_key(text.trim().to_owned());
                 }
             },
+        }
         }
     }
 }

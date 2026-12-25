@@ -1008,6 +1008,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
             marks,
             grace,
             kind: EventKind::Slash,
+            tie: note.tie_start,
             ..Event::rest(duration)
         });
     }
@@ -1154,13 +1155,14 @@ fn melody_note(event: &Event) -> MelodyNote {
             let mut n = MelodyNote::new(format!("{}{accidental}", p.letter), d.value.lilypond());
             n.octave = Some(p.octave.max(0) as u8);
             n.octave_modifier = OctaveModifier::None;
-            n.tie_start = event.tie;
             n.slur_start = event.slur_start;
             n.slur_stop = event.slur_stop;
             (n.beam_start, n.beam_stop) = event.beam;
             n
         }
     };
+    // A slash held on over the barline, as a note is.
+    note.tie_start = event.tie && event.kind != EventKind::Rest;
     note.dotted = d.dots > 0;
     note.tuplet = d.tuplet;
     note.articulations = MARKS

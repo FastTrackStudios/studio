@@ -1,7 +1,6 @@
 ---
 "chart-midi" = "patch"
 "keyflow-desktop-assembly" = "patch"
-"keyflow-web-engine-assembly" = "patch"
 "sampler-dsp" = "patch"
 ---
 

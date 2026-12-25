@@ -323,6 +323,27 @@ impl Comping {
             .unwrap_or_default()
     }
 
+    /// The same with no area fading into the next.
+    pub fn uncrossed(&self) -> Comping {
+        let mut hard = self.clone();
+        for area in hard.comps.iter_mut().flat_map(|comp| &mut comp.areas) {
+            (area.fade_in, area.fade_out) = (0.0, 0.0);
+        }
+        hard
+    }
+
+    /// Every comp's areas where `to` says the times of their lanes are now,
+    /// each by its own lane: where two come to lie over each other the
+    /// shorter is heard (a punch in a take), and where two that touched come
+    /// apart the earlier goes on to the later. One left with no length goes.
+    pub fn retimed(&self, to: impl Fn(LaneId, f64) -> f64) -> Comping {
+        let mut moved = self.clone();
+        for comp in &mut moved.comps {
+            comp.areas = retimed(&comp.areas, &to);
+        }
+        moved
+    }
+
     /// Whether any comp takes from `lane`.
     pub fn uses(&self, lane: LaneId) -> bool {
         self.comps.iter().any(|comp| comp.areas.iter().any(|area| area.lane == lane))
@@ -644,22 +665,84 @@ impl Comping {
     }
 }
 
+/// How far apart the same edge may come on two lanes and still be one edge,
+/// s: each mic's pieces are cut a few ms from the others'.
+const ONE_EDGE: f64 = 0.02;
+
+fn retimed(was: &[Area], to: &impl Fn(LaneId, f64) -> f64) -> Vec<Area> {
+    let touched = |n: usize| was.get(n + 1).is_some_and(|next| next.start == was[n].end);
+    let mut now: Vec<(usize, Area)> = was
+        .iter()
+        .map(|area| Area {
+            start: to(area.lane, area.start),
+            end: to(area.lane, area.end),
+            ..*area
+        })
+        .enumerate()
+        .collect();
+    for n in 0..now.len() {
+        if touched(n) && (now[n + 1].1.start - now[n].1.end).abs() <= ONE_EDGE {
+            now[n].1.end = now[n + 1].1.start;
+        }
+    }
+    now.retain(|(_, area)| check_span(area.start, area.end).is_ok());
+    // The shorter over the longer.
+    now.sort_by(|(_, a), (_, b)| b.length().total_cmp(&a.length()));
+    let mut laid: Vec<(usize, Area)> = Vec::with_capacity(now.len());
+    for (n, area) in now {
+        // What it cuts fades into it and out of it as its neighbours did.
+        let fade_out = n.checked_sub(1).filter(|n| touched(*n)).map_or(area.fade_in, |n| was[n].fade_out);
+        let fade_in = if touched(n) { was[n + 1].fade_in } else { area.fade_out };
+        let mut left = Vec::with_capacity(laid.len() + 2);
+        for (m, old) in laid {
+            left.extend(outside(old, &area).into_iter().flatten().map(|part| {
+                let part = Area {
+                    fade_out: if part.end == area.start { fade_out } else { part.fade_out },
+                    fade_in: if part.start == area.end { fade_in } else { part.fade_in },
+                    ..part
+                };
+                (m, part.fitted())
+            }));
+        }
+        left.push((n, area.fitted()));
+        laid = left;
+    }
+    laid.sort_by(|(_, a), (_, b)| a.start.total_cmp(&b.start));
+    for at in 1..laid.len() {
+        let ((before, earlier), (after, later)) = (laid[at - 1], laid[at]);
+        let one = before < after && (before..after).all(touched);
+        if one && earlier.end < later.start {
+            laid[at - 1].1.end = later.start;
+        }
+    }
+    // The two sides of what moved away from between them are one again.
+    laid.dedup_by(|(after, later), (before, earlier)| {
+        let one = earlier.end == later.start && earlier.lane == later.lane && before.abs_diff(*after) != 1;
+        if one {
+            (earlier.end, earlier.fade_out) = (later.end, later.fade_out);
+        }
+        one
+    });
+    laid.into_iter().map(|(_, area)| area).collect()
+}
+
+/// What is left of `old` before and after `area`, fades fitted.
+fn outside(old: Area, area: &Area) -> [Option<Area>; 2] {
+    if old.end <= area.start || old.start >= area.end {
+        return [Some(old), None];
+    }
+    let before = (old.start < area.start).then(|| Area { end: area.start, ..old }.fitted());
+    let after = (old.end > area.end).then(|| Area { start: area.end, ..old }.fitted());
+    [before, after]
+}
+
 /// Put `area` into `areas` (in time order, not overlapping), cutting away
 /// whatever it covers: a swipe. What's cut keeps the part outside it, its
 /// fades fitted to what's left.
 fn swipe(areas: &mut Vec<Area>, area: Area) {
     let mut kept: Vec<Area> = Vec::with_capacity(areas.len() + 2);
     for old in areas.drain(..) {
-        if old.end <= area.start || old.start >= area.end {
-            kept.push(old);
-            continue;
-        }
-        if old.start < area.start {
-            kept.push(Area { end: area.start, ..old }.fitted());
-        }
-        if old.end > area.end {
-            kept.push(Area { start: area.end, ..old }.fitted());
-        }
+        kept.extend(outside(old, &area).into_iter().flatten());
     }
     kept.push(area);
     kept.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -838,9 +921,11 @@ pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(CompingAction)
 }
 
+mod along;
 mod analysis;
 mod holds;
 
+pub use self::along::{How, Went};
 pub use self::analysis::{
     AUTO_COMP, BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, SeamTrim, Stretch,
     StretchRanking, TRIM_BEFORE_MS, TakeRank, analysis_action_schema,

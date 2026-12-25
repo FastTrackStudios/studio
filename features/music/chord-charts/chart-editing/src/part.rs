@@ -35,7 +35,26 @@ pub fn part_of(text: &str, ways: &[i8], name: &str, treble: bool) -> Result<Part
         .copied()
         .reduce(|best, by| if off(by) < off(best) { by } else { best })
         .unwrap_or(0);
-    let mut moved = crate::transpose(text, semitones)?;
+    let mut moved = if semitones % 12 == 0 {
+        crate::transpose(text, semitones)?
+    } else {
+        // Numbers alone are read the same in any key.
+        crate::transpose::moved_or_same(text, semitones)?.unwrap_or_else(|| text.to_owned())
+    };
+    // Notes by their numbers in a chart that names no key are read as in C:
+    // the part says which key they're in.
+    let by_number = chart
+        .sections
+        .iter()
+        .flat_map(ChartSection::measures)
+        .flat_map(|bar| &bar.melodies)
+        .flat_map(|melody| &melody.notes)
+        .any(|note| note.scale_degree.is_some());
+    if by_number && semitones % 12 != 0 && crate::transpose::key_at(text, 1).is_none() {
+        let key = crate::transpose::MAJORS[usize::from(semitones.rem_euclid(12).unsigned_abs())];
+        let now = read_document(&moved).map_err(ChartRefusal::does_not_read)?;
+        moved = crate::text::set_key(&moved, &now, 1, key)?;
+    }
     let to = read_document(&moved).map_err(ChartRefusal::does_not_read)?;
     let mut lines = vec![(HeaderField::Part, name)];
     if treble {
@@ -83,8 +102,10 @@ fn steps(from: &Chart, to: &Chart, semitones: i8) -> i32 {
             .and_then(|key| "CDEFGAB".find(key.short_name().chars().next()?))
             .and_then(|at| i32::try_from(at).ok())
     };
+    // Neither names one: both are read as in C.
+    let same = from.initial_key.as_ref().map(|key| key.short_name()) == to.initial_key.as_ref().map(|key| key.short_name());
     match (letter(from), letter(to)) {
-        (Some(from), Some(to)) => {
+        (Some(from), Some(to)) if !same => {
             let apart = (to - from).rem_euclid(7);
             (-3..=2)
                 .map(|octave| apart + 7 * octave)

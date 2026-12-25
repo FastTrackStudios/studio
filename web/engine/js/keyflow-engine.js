@@ -1,33 +1,59 @@
-// Keyflow's sound, from the page: starts the worklet, fetches the piano and
-// the song's recording, and plays what the chart says.
+// Keyflow's sound, from the page: the browser's playback engine
+// (`studio-engine.js`, the graph Session plays) given a song, with the song's
+// chart on a piano beside its tracks.
 //
 //   const context = new AudioContext();            // made in the press that plays
 //   context.resume();
 //   const engine = await KeyflowEngine.open({ context, resolve: async (id) => url });
-//   engine.follow(followJson);                     // keyflow-playback's Follow, as JSON
-//   engine.mix(0.5);
+//   engine.follow(toldJson);                       // the page's `Told`, as JSON
 //   engine.play(12.5);                             // from 12.5 s on the song's timeline
-//   engine.strike(new Uint8Array([60, 64]));      // heard for a moment, while nothing plays
+//   engine.strike(new Uint8Array([60, 64]));       // heard for a moment, while nothing plays
 //   engine.position();                             // seconds while it plays, else null
 //   engine.silent();                               // why something isn't heard, else null
 //
 // Nothing is fetched until `open`, which the app calls at the first press of
-// Play: this module, the worklet, the wasm module (~4 MB) and the piano (a
-// `.signalpack`), both named by their hash in `sound.json`, so a browser may
-// keep them for good;
-// then, when a chart names one, its recording through `resolve` (the app's
-// way from the id the chart names to a URL: a signed Drive URL, or a plain
-// one). A recording is read whole and decoded by the browser
-// (`decodeAudioData`: wav, mp3, m4a/aac, flac, ogg, at the context's rate),
-// then landed in the worklet a second at a time; it plays from the worklet's
-// memory, so nothing the page does (engraving a chart) can make it stutter.
+// Play: the scripts, the engine's module and the piano (a `.signalpack`), both
+// named by their hash in `sound.json`, so a browser may keep them for good;
+// then a song's recordings through `resolve` (the app's way from a
+// recording's id to a URL). They are streamed: read and decoded a piece at a
+// time ahead of the playhead, never whole.
 
-const PIECE = 48000;
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+import { StudioEngine } from './studio-engine.js';
+
+/** What the chart's piano is called between the page (`playback::PIANO`) and the engine. */
+const PIANO = 'piano.signalpack';
+/** How long after a song's end what it left ringing is waited for, seconds. */
+const RING_OUT = 1.5;
+/** The longest Play waits for the recordings' first pieces, ms. */
+const PATIENCE = 1500;
+/** How long the device may hold the sound (ms) before what played counts as stopped. */
+const HALT = 3000;
+/** What the clock's pace is judged over, ms: some buffers, whose steps it goes in (43 ms is a common one). */
+const PACE = 120;
 
 const words = (why) => (why && why.message) || String(why);
 const nameOf = (id) => id.split('/').pop() || id;
+const pause = (ms) => new Promise((next) => setTimeout(next, ms));
+
+/** Recordings by their id, each a URL asked of the app when it's needed. */
+class Resolved {
+  constructor(resolve, trouble) {
+    this.resolve = resolve;
+    this.trouble = trouble;
+    this.urls = {};
+  }
+
+  /** `id`'s URL asked for, or asked for again: a signed one runs out. */
+  async renew(id) {
+    const url = await this.resolve?.(id);
+    if (!url) throw new Error("isn't here");
+    this.urls[id] = new URL(url, location.href).href;
+  }
+
+  access() {
+    return { kind: 'urls', urls: this.urls };
+  }
+}
 
 export class KeyflowEngine {
   /**
@@ -36,43 +62,45 @@ export class KeyflowEngine {
    * module and the others are served from.
    */
   static async open({ context, resolve = null, dist = new URL('.', import.meta.url), reportEvery = 8 }) {
-    const base = new URL(dist, location.href);
     const engine = new KeyflowEngine(context, resolve);
-    engine.opened = engine.start(base, reportEvery);
-    await engine.opened;
+    await engine.start(new URL(dist, location.href), reportEvery);
     return engine;
   }
 
   constructor(context, resolve) {
     this.context = context;
-    this.resolve = resolve;
-    this.node = null;
+    this.media = new Resolved(resolve, (id, why) => this.trouble(id, why));
+    this.studio = null;
     this.piano = 'loading';
     this.pianoWhy = null;
     // Recordings by id: 'loading', 'ready', or why not.
     this.recordings = new Map();
     this.report = null;
     this.reports = 0;
-    this.recordingsHeld = 0;
-    this.maxima = { piano: 0, recording: 0, click: 0 };
-    this.intent = { playing: false, ref: 0, from: 0, started: false };
-    this.pending = new Map();
-    this.ref = 0;
-    this.followed = null;
-    this.mixed = null;
+    this.maxima = { piano: 0, recording: 0 };
+    // The last press: where from, and whether the engine has taken it.
+    this.intent = { playing: false, from: 0, taken: false, started: false };
+    this.told = null;
+    // The song it was told whole last.
+    this.song = null;
+    // What the engine is told, one after the other.
+    this.telling = Promise.resolve();
     this.closed = false;
-    this.landings = Promise.resolve();
-    this.loadPiano = null;
-    // A press of Play while the piano loads: its chart starts when the piano is in.
-    this.held = null;
-    // Charts on their way to the worklet, not answered yet: Play waits for them too.
-    this.following = 0;
+    // Something was decoded since the clock was last seen at its pace.
+    this.unsettled = true;
+    // The device holds the sound (a call, another app): since when, and
+    // whether it held it so long that what played is stopped.
+    this.heldSince = null;
+    this.halted = false;
     globalThis.keyflowEngine = this;
     this.said('opening');
     // A tab shown again, a call over: a context the system stopped goes on
     // when it's asked to (a press; a browser may refuse otherwise).
     context.addEventListener?.('statechange', () => this.revive());
-    this.visible = () => document.visibilityState === 'visible' && this.revive();
+    this.visible = () => {
+      this.heldSince = null;
+      if (document.visibilityState === 'visible') this.revive();
+    };
     document.addEventListener('visibilitychange', this.visible);
   }
 
@@ -87,216 +115,188 @@ export class KeyflowEngine {
       const manifest = await fetch(url('sound.json'));
       if (!manifest.ok) throw new Error(`sound.json: ${manifest.status}`);
       const files = await manifest.json();
+      this.pack = url(files.piano);
       // The piano's bytes fetch while the module compiles.
-      const piano = fetchBytes(url(files.piano));
-      piano.catch(() => {}); // said below, once there is a worklet to go on without it
-      const [module] = await Promise.all([
-        compile(url(files.module)),
-        this.context.audioWorklet.addModule(url('keyflow-processor.js')),
-      ]);
-      this.node = new AudioWorkletNode(this.context, 'keyflow-engine', {
-        numberOfInputs: 0,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-        processorOptions: { module, reportEvery },
+      this.fetching = fetchBytes(this.pack);
+      this.fetching.catch(() => {}); // said when the engine asks for it
+      this.studio = await StudioEngine.open({
+        context: this.context,
+        media: this.media,
+        instrument: (name) => (name === PIANO ? this.bytes() : null),
+        brought: (name, why) => name === PIANO && this.pianoIs(why),
+        module: url(files.module),
+        dist: base,
+        workers: 1,
+        reportEvery,
       });
-      this.node.connect(this.context.destination);
-      await new Promise((ready) => {
-        this.node.port.onmessage = (event) => {
-          if (event.data.type === 'ready') ready();
-          else this.fromEngine(event.data);
-        };
-      });
-      this.node.port.onmessage = (event) => this.fromEngine(event.data);
+      this.studio.onReport((report) => this.heard(report));
       this.said('open');
-      // The piano goes in when its bytes are here; the page is told when it's sounding.
-      this.loadPiano = (fetching) => {
-        this.piano = 'loading';
-        fetching.then(
-          (bytes) => this.node.port.postMessage({ type: 'piano', bytes }, [bytes]),
-          (why) => this.pianoFailed(`The piano isn't here: ${words(why)}. Press Play to try again`),
-        );
-      };
-      this.retryPiano = () => this.loadPiano(fetchBytes(url(files.piano)));
-      this.loadPiano(piano);
-      if (this.followed !== null) this.follow(this.followed);
-      if (this.mixed !== null) this.mix(this.mixed);
+      this.tell(() => this.studio.command({ keep_pitch: true }));
       this.revive();
     } catch (why) {
       this.said('failed');
-      this.pianoFailed(`Keyflow's sound didn't start: ${words(why)}`);
+      this.pianoIs(`Keyflow's sound didn't start: ${words(why)}`);
       // The next press makes a context of its own; a browser allows only a few.
-      this.closed = true;
-      document.removeEventListener('visibilitychange', this.visible);
-      this.context.close?.().catch(() => {});
+      this.close();
+      this.said('failed');
       throw why;
     }
   }
 
-  pianoFailed(why) {
-    this.piano = 'failed';
-    this.pianoWhy = why;
-    this.release();
+  /** The piano's bytes: those already on their way, or fetched again. */
+  bytes() {
+    const fetching = this.fetching ?? fetchBytes(this.pack);
+    this.fetching = null;
+    return fetching;
   }
 
-  async pianoReady() {
-    this.piano = 'ready';
-    this.readyAt = performance.now();
-    if (this.held) await this.settled();
-    if (!this.following) this.release();
+  pianoIs(why) {
+    this.piano = why ? 'failed' : 'ready';
+    this.pianoWhy = why ? `The piano didn't load: ${why}. Press Play to try again` : null;
+    if (!why) this.readyAt = performance.now();
+    this.unsettled = true;
+    this.pianoKnown?.();
   }
 
-  /**
-   * The context's clock back at the pace of the world's. Decoding the piano
-   * holds the worklet's thread for a second, and then it renders what it
-   * missed in a burst: what was played into that would be raced through unheard.
-   */
-  async settled() {
-    let steady = 0;
-    let before = [this.context.currentTime, performance.now()];
-    for (const end = performance.now() + 2000; steady < 3 && performance.now() < end; ) {
-      await new Promise((next) => setTimeout(next, 40));
-      const now = [this.context.currentTime, performance.now()];
-      const pace = ((now[0] - before[0]) * 1000) / (now[1] - before[1]);
-      steady = pace > 0.5 && pace < 1.6 ? steady + 1 : 0;
-      before = now;
-    }
-  }
-
-  /** What was pressed while the piano loaded, played now (with it, or without if it failed). */
-  release() {
-    const held = this.held;
-    this.held = null;
-    if (held) this.node?.port.postMessage({ type: 'play', ...held });
-  }
-
-  fromEngine(m) {
-    switch (m.type) {
-      case 'report': {
-        this.report = { seconds: m.numbers[0], playing: m.numbers[1] === 1, frames: m.numbers[2], acked: m.acked };
-        this.maxima.piano = Math.max(this.maxima.piano, m.numbers[3]);
-        this.maxima.recording = Math.max(this.maxima.recording, m.numbers[4]);
-        this.maxima.click = Math.max(this.maxima.click, m.numbers[7]);
-        this.recordingsHeld = m.numbers[6];
-        this.reports += 1;
-        if (m.numbers[5] === 1 && this.piano === 'loading') this.pianoReady();
-        break;
-      }
-      case 'piano':
-        if (m.ok) this.pianoReady();
-        else this.pianoFailed(`The piano didn't load: ${decoder.decode(m.why).replace(/^the piano didn't load: /, '')}`);
-        break;
-      case 'followed':
-      case 'media':
-        this.pending.get(m.ref ?? m.id)?.(m);
-        break;
-    }
-  }
-
-  ask(message, key) {
-    return new Promise((answer) => {
-      this.pending.set(key, answer);
-      this.node.port.postMessage(message);
-    });
+  /** `what` once everything told before it is done; a refusal is said in the console. */
+  tell(what) {
+    this.telling = this.telling.then(async () => {
+      if (this.closed) return;
+      const refused = await what();
+      if (refused) console.warn('keyflow: the engine refused', refused);
+    }).catch((why) => console.warn('keyflow:', why));
+    return this.telling;
   }
 
   /**
    * Play what `json` says from now on (a chart changed: the notes under the
-   * playhead carry on). Its recordings are fetched the first time they're
-   * named, and let go when a chart that doesn't name them is followed: one is
-   * a hundred megabytes decoded, and what was wrong with it isn't this chart's.
+   * playhead carry on): the page's `Told`. With no
+   * `song` it is the one before, changed by its `edits`.
    */
-  async follow(json) {
-    this.followed = json;
-    if (!this.node) return;
-    const named = new Set(JSON.parse(json).references.map((recording) => recording.media));
-    for (const id of this.recordings.keys()) if (!named.has(id)) this.recordings.delete(id);
-    const ref = ++this.ref;
-    this.following += 1;
-    const answer = await this.ask({ type: 'follow', ref, json: encoder.encode(json) }, ref);
-    // Play pressed meanwhile waits for the samples its notes needed.
-    if (answer.decoded && this.held) await this.settled();
-    this.following -= 1;
-    if (!this.following && this.piano !== 'loading') this.release();
-    if (!answer.ok) return void this.recordings.set('chart', `The chart couldn't be played: ${decoder.decode(answer.bytes)}`);
-    // Another chart followed meanwhile: its own answer says what it wants.
-    if (this.followed !== json) return;
-    for (const id of JSON.parse(decoder.decode(answer.bytes))) {
-      if (this.recordings.has(id)) continue;
+  follow(json) {
+    const { song, edits, ...told } = JSON.parse(json);
+    if (song || edits.length) this.unsettled = true;
+    this.told = told;
+    const command = (each) => this.studio.command(each);
+    const transport = (action) => command({ transport: action });
+    if (song) {
+      this.song = song;
+      this.tell(() => command({ load: song }));
+    }
+    for (const edit of edits) this.tell(() => command({ project: edit }));
+    this.tell(() => transport({ action: 'set_play_rate', rate: told.speed }));
+    this.tell(() => command({ count_in: told.click ? null : told.count_in }));
+    this.tell(() => transport({ action: 'set_metronome', on: told.click || told.counts }));
+    if (told.looped) {
+      const [start, end] = told.looped;
+      this.tell(() => transport({ action: 'set_loop_range', start, end }));
+    }
+    this.tell(() => transport({ action: 'set_looping', on: told.looped !== null }));
+    this.gather(told.media);
+  }
+
+  /** The recordings the song plays, those not here yet asked for; others forgotten. */
+  gather(media) {
+    for (const id of [...this.recordings.keys()].filter((id) => !media.includes(id))) {
+      this.recordings.delete(id);
+      // After the edits that take it out of the song, unless it's back by then.
+      this.tell(() => void (this.recordings.has(id) || this.studio.forget(id)));
+    }
+    for (const id of media) {
+      if (this.recordings.get(id) === 'loading' || this.recordings.get(id) === 'ready') continue;
       this.recordings.set(id, 'loading');
-      this.land(id);
+      this.bring(id);
     }
   }
 
-  /** `id` fetched, decoded, and handed to the worklet, a piece at a time. */
-  land(id) {
-    // One at a time: decoding two recordings at once is memory a phone hasn't.
-    this.landings = this.landings.then(() => this.fetchAndLand(id)).catch(() => {});
-  }
-
-  async fetchAndLand(id) {
-    const name = nameOf(id);
-    // Its chart gone before its turn, or it landed already.
-    const wanted = () => !this.closed && this.recordings.get(id) === 'loading';
-    if (!wanted()) return;
-    const fail = (why) => void (wanted() && this.recordings.set(id, `The recording ${name} ${why}: the piano plays on`));
-    let bytes;
+  /** `id` found and probed; the engine asks for its sound a piece at a time. */
+  async bring(id) {
     try {
-      const url = await this.resolve?.(id);
-      if (!url) return fail("isn't here");
-      const response = await fetch(url, { credentials: 'same-origin' });
-      if (!response.ok) return fail(`couldn't be read (${response.status})`);
-      bytes = await response.arrayBuffer();
+      await this.media.renew(id);
+      await this.studio.found(id);
+      this.trouble(id, null);
     } catch (why) {
-      return fail(`couldn't be read (${words(why)})`);
+      this.trouble(id, words(why));
     }
-    let decoded;
-    try {
-      decoded = await this.context.decodeAudioData(bytes);
-    } catch (why) {
-      return fail(`couldn't be decoded (${words(why)})`);
-    }
-    if (!wanted()) return;
-    const { numberOfChannels: channels, length: frames } = decoded;
-    this.node.port.postMessage({ type: 'media-begin', id: encoder.encode(id), channels, frames });
-    for (let channel = 0; channel < channels; channel++) {
-      const samples = decoded.getChannelData(channel);
-      for (let at = 0; at < frames; at += PIECE) {
-        // Copied out of the decoded buffer, then handed over (transferred).
-        const piece = samples.slice(at, at + PIECE);
-        this.node.port.postMessage({ type: 'media-write', channel, at, samples: piece }, [piece.buffer]);
-        // The page's thread is the chart's too: a breath between pieces.
-        if ((at / PIECE) % 8 === 7) await new Promise((next) => setTimeout(next, 0));
-      }
-    }
-    const answer = await this.ask({ type: 'media-end', id }, id);
-    if (wanted()) this.recordings.set(id, answer.ok ? 'ready' : `The recording ${name} didn't land (${decoder.decode(answer.why)}): the piano plays on`);
   }
 
-  mix(piano) {
-    this.mixed = piano;
-    this.node?.port.postMessage({ type: 'mix', piano });
+  /** Why `id` isn't heard; `null`, it is. */
+  trouble(id, why) {
+    // Its song gone meanwhile: what was wrong with it isn't this song's.
+    if (!this.recordings.has(id)) return;
+    this.recordings.set(id, why ? `The recording ${nameOf(id)} couldn't be played (${why}): the rest plays on` : 'ready');
+  }
+
+  /** What was pressed last; whatever waited for the press before it goes on, and finds it isn't wanted. */
+  press(intent) {
+    this.intent = intent;
+    this.heldSince = null;
+    this.halted = false;
+    this.pressed?.();
+    this.another = new Promise((another) => (this.pressed = another));
   }
 
   /**
    * Play from `seconds` on the song's timeline (a seek, if it plays). While
    * the piano loads the playhead waits, so the first bars aren't lost; what
-   * couldn't be fetched before is tried again.
+   * is pressed last is what plays.
    */
   play(seconds) {
-    this.intent = { playing: true, ref: ++this.ref, from: seconds, started: false };
+    const intent = { playing: true, from: seconds, taken: false, started: false };
+    const playing = this.intent.playing && this.intent.taken;
+    this.press(intent);
     this.revive();
-    if (this.piano === 'failed') this.retryPiano?.();
-    for (const [id, state] of this.recordings) {
-      if (id === 'chart' || state === 'loading' || state === 'ready') continue;
-      this.recordings.set(id, 'loading');
-      this.land(id);
+    if (this.piano === 'failed') {
+      this.piano = 'loading';
+      this.studio.bring(PIANO);
     }
-    const play = { ref: this.intent.ref, seconds };
-    // Held already: the piano is in, its clock settling; or a chart is on its
-    // way, its notes' samples being decoded.
-    if (this.piano === 'loading' || this.held || this.following) this.held = play;
-    else this.node.port.postMessage({ type: 'play', ...play });
+    this.gather([...this.recordings.keys()]);
+    const wanted = () => this.intent === intent;
+    const { another } = this;
+    // Waited for beside what is told, not in its way: an edit, or Stop, is done meanwhile.
+    const ready = async () => {
+      if (this.piano === 'loading') await Promise.race([new Promise((known) => (this.pianoKnown = known)), another]);
+      if (!wanted()) return;
+      // Pieces of the recordings at that place, asked for as it's sought.
+      await this.tell(() => (wanted() ? this.studio.seek(seconds) : null));
+      const here = this.recordingsKnown(wanted).then(() => this.studio.settled());
+      // Playing, it's a seek: the sound goes on from there as its pieces come.
+      if (!playing) await Promise.race([here, pause(PATIENCE), another]);
+      await this.settled(wanted);
+      await this.tell(async () => {
+        if (!wanted()) return null;
+        const no = await this.studio.play();
+        intent.taken = true;
+        return no;
+      });
+    };
+    ready().catch((why) => console.warn('keyflow:', why));
+  }
+
+  async recordingsKnown(wanted) {
+    while (wanted() && [...this.recordings.values()].includes('loading')) await pause(20);
+  }
+
+  /**
+   * The context's clock back at the pace of the world's. Decoding what the
+   * piano plays holds the worklet's thread, and then it renders what it missed in
+   * a burst: what was played into that would be raced through unheard.
+   * With nothing decoded since it was last so, there is nothing to wait for.
+   */
+  async settled(wanted) {
+    const now = () => [this.context.currentTime, performance.now()];
+    const seen = [now()];
+    let steady = 0;
+    for (const end = performance.now() + 2000; this.unsettled && wanted() && performance.now() < end; ) {
+      await pause(25);
+      const last = now();
+      seen.push(last);
+      while (last[1] - seen[1][1] >= PACE) seen.shift();
+      if (last[1] - seen[0][1] < PACE) continue;
+      const pace = ((last[0] - seen[0][0]) * 1000) / (last[1] - seen[0][1]);
+      steady = pace > 0.5 && pace < 1.6 ? steady + 1 : 0;
+      if (steady === 2) this.unsettled = false;
+    }
   }
 
   /**
@@ -305,41 +305,73 @@ export class KeyflowEngine {
    * fetches and waits for nothing.
    */
   strike(pitches) {
-    if (!this.node || this.piano !== 'ready' || this.intent.playing) return;
+    if (!this.studio || this.piano !== 'ready' || this.intent.playing) return;
     this.revive();
-    this.node.port.postMessage({ type: 'strike', pitches });
+    this.studio.command({ strike: [...pitches] });
   }
 
   stop() {
-    this.held = null;
-    this.intent = { ...this.intent, playing: false, ref: ++this.ref };
-    this.node?.port.postMessage({ type: 'stop', ref: this.intent.ref });
+    this.press({ ...this.intent, playing: false });
+    // At once, not after what is being told.
+    this.studio?.stop();
+  }
+
+  heard(report) {
+    this.reports += 1;
+    this.report = report;
+    const { intent, maxima, told } = this;
+    const loudest = (levels) => Math.max(levels.peak_left, levels.peak_right);
+    // The piano is the track the song hasn't: its id is past any of the song's.
+    let [piano, recording] = [0, 0];
+    for (const [id, levels] of Object.entries(report.tracks)) {
+      if (Number(id) > 2 ** 52) piano = Math.max(piano, loudest(levels));
+      else recording = Math.max(recording, loudest(levels));
+    }
+    maxima.piano = Math.max(maxima.piano, piano);
+    maxima.recording = Math.max(maxima.recording, recording);
+    if (!intent.taken || !intent.playing) return;
+    if (report.transport.playing) intent.started = true;
+    // Stopped by itself: where it stopped is the page's to keep.
+    else if (intent.started) intent.playing = false;
+    if (intent.playing && !told.looped && report.seconds >= told.ends + RING_OUT) this.stop();
   }
 
   /** Seconds on the song's timeline while it plays, else null. */
   position() {
     const { intent, report } = this;
     if (!intent.playing) return null;
-    // Until the worklet has taken the press, the playhead is where it was pressed.
-    if (!report || report.acked < intent.ref) return intent.from;
-    if (!report.playing) {
-      // Stopped by itself (its end): where it stopped is the page's to keep.
-      if (!intent.started) return intent.from;
-      intent.playing = false;
+    if (this.withheld()) {
+      // Play is pressed to go on, so it isn't playing: the page keeps the place.
+      this.stop();
+      this.halted = true;
       return null;
     }
-    intent.started = true;
-    return report.seconds;
+    // Until the engine plays, the playhead is where it was pressed.
+    return intent.started ? report.seconds : intent.from;
   }
 
-  /** Why something isn't heard, if so; the piano's and the recording's. */
+  /** The device waits to give the sound: nothing plays, though it should. */
+  waiting() {
+    return this.context.state !== 'running' && this.intent.playing && this.piano !== 'loading';
+  }
+
+  /** It has waited too long, with the page in view (out of view, a phone always holds it). */
+  withheld() {
+    if (!this.waiting() || document.visibilityState !== 'visible') {
+      this.heldSince = null;
+      return false;
+    }
+    this.heldSince ??= performance.now();
+    return performance.now() - this.heldSince > HALT;
+  }
+
+  /** Why something isn't heard, if so; the piano's and the recordings'. */
   silent() {
     const said = [];
     if (this.piano === 'loading') said.push('The piano is loading');
     else if (this.piano === 'failed') said.push(this.pianoWhy);
-    if (this.context.state !== 'running' && this.intent.playing && this.piano !== 'loading') {
-      said.push('The sound was stopped by the device: press Play to go on');
-    }
+    if (this.halted) said.push('The sound was stopped by the device: press Play to go on');
+    else if (this.waiting()) said.push('Waiting for the sound');
     for (const state of this.recordings.values()) {
       if (state === 'loading') said.push('The recording is loading');
       else if (state !== 'ready') said.push(state);
@@ -350,8 +382,9 @@ export class KeyflowEngine {
   /** What was heard since the engine opened (or since `reset` last), loudest sample of each: for a check. */
   levels(reset = false) {
     const heard = { ...this.maxima };
-    if (reset) this.maxima = { piano: 0, recording: 0, click: 0 };
-    return { ...heard, reports: this.reports, state: this.context.state, pianoIs: this.piano, playing: this.report?.playing ?? false, seconds: this.report?.seconds ?? 0 };
+    if (reset) this.maxima = { piano: 0, recording: 0 };
+    const { report } = this;
+    return { ...heard, reports: this.reports, state: this.context.state, pianoIs: this.piano, playing: report?.transport.playing ?? false, seconds: report?.seconds ?? 0 };
   }
 
   /** A context the system stopped (an interruption, a tab hidden) asked to run again. */
@@ -363,7 +396,7 @@ export class KeyflowEngine {
   close() {
     this.closed = true;
     document.removeEventListener('visibilitychange', this.visible);
-    this.node?.disconnect();
+    this.studio?.close();
     this.context.close?.().catch(() => {});
     this.said('closed');
   }
@@ -372,16 +405,5 @@ export class KeyflowEngine {
 async function fetchBytes(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url.pathname.split('/').pop()}: ${response.status}`);
-  return response.arrayBuffer();
-}
-
-/** The wasm module, compiled as it streams in (a server that gets its type wrong: from bytes). */
-async function compile(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url.pathname}: ${response.status}`);
-  try {
-    return await WebAssembly.compileStreaming(response.clone());
-  } catch {
-    return WebAssembly.compile(await response.arrayBuffer());
-  }
+  return new Uint8Array(await response.arrayBuffer());
 }

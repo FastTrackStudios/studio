@@ -140,6 +140,21 @@ pub fn PhoneSaveNote() -> Element {
     }
 }
 
+/// What isn't as it should be with the chart's document, for as long as it's shown.
+#[component]
+pub fn DocumentNote() -> Element {
+    let keyflow: Keyflow = use_context();
+    let Some(said) = keyflow.document_note() else { return rsx! {} };
+    let place = if keyflow.phone() {
+        "position:relative; z-index:2; flex:none; padding:8px 16px; background:var(--as-surface); border-top:1px solid var(--as-border); font-size:13px; line-height:1.3;"
+    } else {
+        "max-width:50%; overflow:hidden; text-overflow:ellipsis;"
+    };
+    rsx! {
+        div { "data-document-note": "", role: "status", title: "{said}", style: "{place} color:#FD7273;", "{said}" }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

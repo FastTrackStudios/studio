@@ -285,11 +285,14 @@ impl<'a> ChartParser<'a> {
         for line in input.split_inclusive('\n') {
             let content = line.strip_suffix('\n').unwrap_or(line);
             let content = content.strip_suffix('\r').unwrap_or(content);
-            let trimmed = content.trim();
+            let trimmed = content[..comment_start(content).unwrap_or(content.len())].trim();
             // The marker as the section parser reads it: before a `:` with
             // content after it (`VS 8: Cm | Fm |`), else before a `,`
             // comment; a `^` subsection prefix stripped.
-            let marker = match (trimmed.find(':'), trimmed.find(',')) {
+            let marker = match (
+                sections::marks_outside_notes(trimmed, ':').next(),
+                sections::marks_outside_notes(trimmed, ',').next(),
+            ) {
                 (Some(c), _) if !trimmed[c + 1..].trim().is_empty() => trimmed[..c].trim(),
                 (_, Some(c)) => trimmed[..c].trim(),
                 _ => trimmed,
@@ -899,6 +902,10 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
     let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i];
+        if i < cue_ends {
+            i += 1;
+            continue;
+        }
         match c {
             b'{' => depth += 1,
             b'}' => depth = (depth - 1).max(0),
@@ -910,11 +917,11 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
                 depth = (depth - 1).max(0);
                 i += 1;
             }
-            b'"' if i >= cue_ends => {
+            b'"' => {
                 let line = body[i + 1..].split('\n').next().unwrap_or_default();
                 cue_ends = line.find('"').map_or(i, |close| i + 2 + close);
             }
-            b';' if depth == 0 && i >= cue_ends => {
+            b';' if depth == 0 => {
                 push(start, i, &mut cells);
                 while i < bytes.len() && bytes[i] != b'\n' {
                     i += 1;

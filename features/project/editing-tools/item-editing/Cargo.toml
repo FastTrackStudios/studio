@@ -12,11 +12,13 @@ kind = "contract"
 [dependencies]
 automation.workspace = true
 comping.workspace = true
+editing.workspace = true
 effect-chains.workspace = true
 item.workspace = true
 marker.workspace = true
 parameters.workspace = true
 project.workspace = true
+tempo-map.workspace = true
 schemars.workspace = true
 serde.workspace = true
 thiserror.workspace = true
@@ -25,5 +27,6 @@ track.workspace = true
 
 [dev-dependencies]
 audio-item.workspace = true
+timebase.workspace = true
 curve.workspace = true
 serde_json.workspace = true

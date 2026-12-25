@@ -1,6 +1,5 @@
-//! The song through Session's engine, offline: the chart as Keyflow's own
-//! chain played it, a session as Session plays it, and nothing written near
-//! either. Those that need the piano are skipped where it isn't installed.
+//! The song through Session's engine, offline: a session as Session plays it,
+//! and nothing written near it. Those that need the piano are skipped where it isn't installed.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,8 +9,6 @@ use item::{Item, ItemAction, ItemId};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::playback::{Heard, heard};
 use keyflow_pages::practise::{Plays, Practice};
-use keyflow_playback::{Follow, Recording};
-use keyflow_web_engine_assembly::KeyflowEngine;
 use mixer::MixerAction;
 use project::{Project as _, ProjectState};
 use studio_engine::{Config, Engine, Output};
@@ -19,7 +16,7 @@ use time::SampleRate;
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport as _, TransportAction};
 
-use super::{Desk, EnginePlayer, Loading, Playback as _, RING_OUT, Shared, playing, seconds_at, tell_piano};
+use super::{Desk, EnginePlayer, Loading, News, Playback as _, RING_OUT, Shared, TAKEN, lock, playing, seconds_at, tell_piano};
 
 const RATE: u32 = 48_000;
 
@@ -57,57 +54,8 @@ fn listen(engine: &Engine, rate: u32, seconds: f64) -> Vec<f32> {
         .collect()
 }
 
-fn furthest(one: &[f32], other: &[f32]) -> f32 {
-    assert_eq!(one.len(), other.len());
-    one.iter().zip(other).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
-}
-
 fn loudest(sound: &[f32]) -> f32 {
     sound.iter().map(|sample| sample.abs()).fold(0.0, f32::max)
-}
-
-/// A slash chord, a tie, a tempo of its own, a tune over the chords.
-const CHART: &str = "Null - Test\n#G 96bpm 4/4\n\nVS 4\nG // D/F# //\n<< Em7 ; m{ G:54 B:54 E:52 } >>\nCmaj7\nD\n";
-
-/// What Keyflow's own chain plays of `heard`, as the browser still does.
-fn as_it_was(heard: &Heard, pack: &Path, rate: u32, seconds: f64) -> Vec<f32> {
-    let heard = heard.clone().retimed();
-    let mut engine = KeyflowEngine::new(rate).expect("an engine");
-    engine.install_whole_piano(pack).expect("the pack loads");
-    engine.follow(Follow {
-        item: heard.item.clone(),
-        tempo: heard.tempo.clone(),
-        references: Vec::<Recording>::new(),
-        count_in: heard.count_in,
-        click: heard.click,
-        looped: heard.looped,
-    });
-    engine.play(0.0);
-    engine.render_interleaved((seconds * f64::from(rate)) as u64, 128)
-}
-
-#[test]
-fn a_chart_sounds_as_it_did_on_keyflows_own_chain() {
-    let Some(pack) = pack() else { return };
-    let heard = heard(&OpenChart::new("Null", CHART)).expect("it plays");
-    for (rate, block) in [(44_100, 128), (48_000, 512)] {
-        let was = as_it_was(&heard, &pack, rate, 13.0);
-        let mut desk = Desk::new(offline(rate, block), &pack);
-        desk.follow(&heard);
-        // The strips come up from silence as an engine starts, not as it plays.
-        listen(&desk.engine, rate, 0.5);
-        desk.play(0.0);
-        let now = listen(&desk.engine, rate, 13.0);
-        assert!(loudest(&now) > 0.05, "it sounds");
-        // Play fades in, as Session's does, so it never clicks.
-        let faded = 2 * transport::DECLICK_FRAMES as usize;
-        let off = furthest(&now[faded..], &was[faded..]);
-        assert!(
-            off < 1e-6,
-            "{rate} Hz, {block} frames: {:.1} dBFS from what it was",
-            20.0 * off.log10()
-        );
-    }
 }
 
 /// `seconds` of a tone, in `folder`'s Media.
@@ -232,6 +180,14 @@ fn another_song_s_recording_of_the_same_name_is_its_own() {
         let loud = loudest(&listen(&desk.engine, RATE, 2.0));
         assert_eq!(loud > 0.05, sounds, "{}: {loud}", file.display());
     }
+    // What the first was undone by is let go: a phone runs out of memory of it.
+    let undo = || {
+        desk.engine
+            .project
+            .execute(project::ProjectAction::History(project::HistoryAction::Undo))
+    };
+    assert!(undo().is_ok(), "the second's coming is one step");
+    assert!(undo().is_err(), "and there's nothing before it");
 }
 
 #[test]
@@ -316,13 +272,13 @@ fn practised_slower_and_round_the_place_is_the_songs_and_it_stops_at_its_end() {
         let at = seconds_at(&desk.engine.transport);
         assert!((0.99..=2.01).contains(&at), "round its loop: {at}");
     }
-    desk.look();
+    desk.look(&Shared::default());
     assert!(desk.engine.transport.state().playing);
 
     desk.follow(&song.clone().practised(Practice::default(), None));
     desk.play(song.ends - 0.5);
     listen(&desk.engine, RATE, 0.6 + RING_OUT);
-    desk.look();
+    desk.look(&Shared::default());
     listen(&desk.engine, RATE, 0.1);
     assert!(!desk.engine.transport.state().playing, "the song ended");
 }
@@ -346,7 +302,7 @@ fn a_note_struck_sounds_for_a_moment_and_none_is_while_the_song_plays() {
     assert!(loudest(&listen(&desk.engine, RATE, 0.3)) > 0.01, "struck, it sounds");
     assert_eq!(seconds_at(&desk.engine.transport), 0.0, "the place stays");
     desk.until = Instant::now();
-    desk.look();
+    desk.look(&Shared::default());
     assert!(desk.struck.is_empty(), "let go when its moment is over");
     listen(&desk.engine, RATE, 3.0);
     assert!(loudest(&listen(&desk.engine, RATE, 0.2)) < 1e-3, "and it has died away");
@@ -369,4 +325,54 @@ fn a_chart_s_recording_is_on_a_track_of_its_own_in_the_song() {
         Some("Reference")
     );
     assert!(song.ends < 10.0, "the song ends with its chart: {}", song.ends);
+}
+
+/// A song playing, one second in.
+fn a_second_in() -> (Desk, Shared) {
+    let mut desk = desk(Path::new("none"));
+    desk.follow(&heard(&OpenChart::new("Held", "Held - Test\n#G 96bpm 4/4\n\nVS 4\nG\nEm7\nCmaj7\nD\n")).expect("it plays"));
+    desk.play(0.0);
+    listen(&desk.engine, RATE, 1.0);
+    assert!(desk.engine.transport.state().playing);
+    (desk, Shared::default())
+}
+
+#[test]
+fn a_call_holds_the_song_and_it_goes_on_from_there() {
+    let (mut desk, shared) = a_second_in();
+    desk.news(News::Taken, &shared);
+    listen(&desk.engine, RATE, 0.1);
+    assert!(!desk.engine.transport.state().playing);
+    let held = lock(&shared.wanted).expect("the playhead stands where it was");
+    assert!((held - 1.0).abs() < 0.05, "held at {held}");
+    assert_eq!(lock(&shared.silent).as_deref(), Some(TAKEN));
+
+    desk.news(News::GivenBack { resume: true }, &shared);
+    listen(&desk.engine, RATE, 0.5);
+    assert!(desk.engine.transport.state().playing);
+    let now = seconds_at(&desk.engine.transport);
+    assert!((now - held - 0.5).abs() < 0.05, "goes on at {now}");
+    assert_eq!(*lock(&shared.silent), None);
+}
+
+#[test]
+fn a_song_another_app_took_over_stays_stopped() {
+    let (mut desk, shared) = a_second_in();
+    // Taken and back between two looks.
+    desk.news(News::GivenBack { resume: false }, &shared);
+    listen(&desk.engine, RATE, 0.5);
+    assert!(!desk.engine.transport.state().playing);
+    assert_eq!(*lock(&shared.wanted), None);
+    assert_eq!(*lock(&shared.silent), None);
+}
+
+#[test]
+fn stopped_during_a_call_it_doesnt_go_on_after() {
+    let (mut desk, shared) = a_second_in();
+    desk.news(News::Taken, &shared);
+    *lock(&shared.wanted) = None;
+    desk.answer(super::Ask::Stop, &shared);
+    desk.news(News::GivenBack { resume: true }, &shared);
+    listen(&desk.engine, RATE, 0.5);
+    assert!(!desk.engine.transport.state().playing);
 }

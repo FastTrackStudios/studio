@@ -1368,11 +1368,12 @@ fn comping_actions() -> Vec<ProjectAction> {
     ]
 }
 
-/// The text says what plays, not that it's an audition: the song's own text
-/// taken in changes nothing, and going back to a project brings its choice
-/// and its audition both.
+/// The text says what's chosen, whatever is auditioned over it (saved and
+/// opened again, the comp is still the choice): the song's own text taken in
+/// changes nothing, and going back to a project brings its choice and its
+/// audition both.
 #[test]
-fn a_lane_auditioned_is_what_the_text_plays_and_stays_an_audition() {
+fn a_lane_auditioned_leaves_the_choice_in_the_text_and_stays_an_audition() {
     use comping::{Choice, CompId, CompingAction as C, LaneId};
     use project::lanes::{LaneAction, Owner};
     let track = Owner::Track(TrackId(2));
@@ -1395,7 +1396,7 @@ fn a_lane_auditioned_is_what_the_text_plays_and_stays_an_audition() {
         )
         .unwrap();
     let text = to_text(&heard);
-    assert_eq!(from_text(&text).unwrap().comping(track).active(), Some(Choice::Lane(LaneId(1))));
+    assert_eq!(from_text(&text).unwrap().comping(track).active(), Some(Choice::Comp(CompId(1))));
     assert_eq!(import(&text, &heard), Ok(vec![]));
     for (from, to) in [(&chosen, &heard), (&heard, &chosen)] {
         assert_eq!(from.apply_all(&crate::diff::changes(from, to)).as_ref(), Ok(to));
@@ -4094,4 +4095,77 @@ fn a_typed_chart_changed_in_the_text_is_imported_as_its_action() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(from_text(&cleared).is_err(), "sections with no header before them are refused");
+}
+
+#[test]
+fn an_item_that_plays_backwards_is_cut_at_either_end_by_its_text() {
+    let whole = Item {
+        offset: 2.0,
+        rate: 2.0,
+        reversed: true,
+        ..Item::new(ItemId(1), TrackId(1), "audio", 4.0, 3.0)
+    };
+    let holding = |item: Item| ProjectState::from_parts([track::Track::new(TrackId(1), "Vox")], [item]);
+    let from = holding(whole.clone());
+    for (position, length, offset) in [
+        (4.0, 2.0, 4.0),
+        (5.0, 2.0, 2.0),
+        (4.5, 1.0, 5.0),
+        (4.0, 4.0, 0.0),
+        (9.0, 1.0, 3.0),
+        (4.0, 4.0, 2.0),
+        (0.0, 9.0, 2.0),
+    ] {
+        let to = holding(Item {
+            position,
+            length,
+            offset,
+            ..whole.clone()
+        });
+        let edits = crate::diff::changes(&from, &to);
+        // In place: taken out and put in again, what hangs on it would go.
+        let anew = |edit: &ProjectAction| {
+            matches!(
+                edit,
+                ProjectAction::Item(ItemAction::RemoveItem { .. } | ItemAction::AddItem { .. })
+            )
+        };
+        assert!(!edits.iter().any(anew), "to {position}, {length} s, from {offset}: {edits:?}");
+        assert_eq!(from.apply_all(&edits).as_ref(), Ok(&to), "to {position}, {length} s, from {offset}");
+    }
+}
+
+#[test]
+fn an_item_shortened_under_its_old_fades_by_its_text_is_cut() {
+    let whole = Item {
+        offset: 2.0,
+        fade_in: item::Fade::linear(1.0),
+        fade_out: item::Fade::linear(2.0),
+        snap_offset: 0.5,
+        ..Item::new(ItemId(1), TrackId(1), "audio", 4.0, 4.0)
+    };
+    let holding = |item: Item| ProjectState::from_parts([track::Track::new(TrackId(1), "Vox")], [item]);
+    let from = holding(whole.clone());
+    for (length, rate, fades) in [(1.0, 1.0, 0.25), (1.0, 2.0, 0.5), (3.0, 1.0, 0.0), (8.0, 0.5, 4.0)] {
+        let to = holding(Item {
+            length,
+            rate,
+            fade_in: item::Fade::linear(fades),
+            fade_out: item::Fade::linear(fades),
+            ..whole.clone()
+        });
+        let edits = crate::diff::changes(&from, &to);
+        let anew = |edit: &ProjectAction| {
+            matches!(
+                edit,
+                ProjectAction::Item(ItemAction::RemoveItem { .. } | ItemAction::AddItem { .. })
+            )
+        };
+        assert!(!edits.iter().any(anew), "in place: {edits:?}");
+        assert_eq!(
+            from.apply_all(&edits).as_ref(),
+            Ok(&to),
+            "{length} s at {rate}, fades of {fades}: {edits:?}"
+        );
+    }
 }

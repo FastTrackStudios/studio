@@ -4,10 +4,12 @@
 //! The same graph the desktop plays (`project-graph` describes it from the
 //! project, `graph-engine` runs it) with the same processors: the
 //! transport, the click, a player per track for its audio items, each
-//! track's trim, pre-FX and fader, its sends, the master and the meters.
-//! Plain chains run supported native inserts. External plug-ins, MIDI items,
-//! lighting and video are passed by. Signal’s DSP
-//! runs in its own worklet (its agent's part).
+//! track's trim, pre-FX and fader, its sends, the master and the meters;
+//! a track's MIDI items on its sampled instrument ([`instruments`]): a page
+//! that plays a song's chart hands over the song with the chart's piano as
+//! one more track (`chart_playback::with_piano`). Plain chains run
+//! supported native inserts. External plug-ins, lighting and video are
+//! passed by. Signal’s DSP runs in its own worklet (its agent's part).
 //!
 //! What's different is where things run and where media comes from:
 //! - **One thread.** The worklet calls [`WebEngine::render`] for each
@@ -32,19 +34,24 @@ mod abi;
 mod automate;
 mod follow;
 mod inserts;
+mod instruments;
 pub mod media;
+mod struck;
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
 };
 
 use audio::{Audio, AudioBuffer};
 use audio_item_player::AudioItems;
 use automate::Fader;
+use effect_chains::Owner;
 use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::{GraphController, GraphProcessor};
 use item::{ItemPlayer, KindPlayer, Song};
+use midi_item::MidiItem;
+use midi_item_player::MidiItems;
 use processor::Format;
 use project::{ProjectAction, ProjectState};
 use project_graph::{Makes, Plays, Role};
@@ -86,6 +93,14 @@ pub enum Command {
     /// Follow this device's transport (Synced, Follow), or stop following
     /// (`null`). Sent again with each position the leader publishes.
     Follow(Option<Leader>),
+    /// The metronome, when it's on, only on the beats of a count-in: from
+    /// its start to its end, seconds. Or on every beat (`null`).
+    CountIn(Option<(f64, f64)>),
+    /// Slower or faster, the recordings keep their pitch (practising).
+    KeepPitch(bool),
+    /// These pitches heard for a moment on the tracks a keyboard plays,
+    /// while the song doesn't play.
+    Strike(Vec<u8>),
 }
 
 /// Why a command was refused.
@@ -101,6 +116,8 @@ pub enum Refused {
     Transport { why: TransportError },
     #[error("the graph refused it: {why}")]
     Graph { why: String },
+    #[error("the instrument can't be played: {why}")]
+    Instrument { why: String },
 }
 
 /// Why the engine didn't start.
@@ -151,8 +168,14 @@ pub struct WebEngine {
     meters: BTreeMap<TrackId, StripMeterController>,
     players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
     audio_items: AudioItems,
+    midi_items: MidiItems,
+    instruments: instruments::Instruments,
     pub media: Arc<WebMedia>,
     project: ProjectState,
+    /// Following another device's transport; its recordings' pitch kept by a person.
+    following: bool,
+    practising: bool,
+    strikes: Arc<struck::Strikes>,
     clock: u64,
     out: AudioBuffer,
     follow: follow::Follow,
@@ -247,8 +270,13 @@ impl WebEngine {
             meters: BTreeMap::new(),
             players: BTreeMap::new(),
             audio_items,
+            midi_items: MidiItems { rate },
+            instruments: instruments::Instruments::new(rate.hz()),
             media,
             project: ProjectState::default(),
+            following: false,
+            practising: false,
+            strikes: Arc::default(),
             clock: 0,
             out: AudioBuffer::new(2, MAX_FRAMES),
             follow: follow::Follow::default(),
@@ -294,13 +322,69 @@ impl WebEngine {
             }
             Command::Follow(leader) => {
                 // A rate other than 1 while following is a correction: never heard as pitch.
-                self.audio_items.keep_pitch.set(leader.is_some());
+                self.following = leader.is_some();
+                self.audio_items.keep_pitch.set(self.following || self.practising);
                 if self.follow.lead(leader) {
                     // Not following any more: at its own rate again.
                     let _ = self.transport.execute(TransportAction::SetPlayRate { rate: 1.0 });
                 }
                 Ok(())
             }
+            Command::CountIn(span) => {
+                let span = span.map(|(from, to)| (time::Seconds(from), time::Seconds(to)));
+                self.metronome.only_between(span);
+                Ok(())
+            }
+            Command::KeepPitch(on) => {
+                self.practising = on;
+                self.audio_items.keep_pitch.set(on || self.following);
+                Ok(())
+            }
+            Command::Strike(pitches) => {
+                if !self.transport.state().playing {
+                    self.instruments.strike(&pitches);
+                    self.strikes.strike(&pitches);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Say what the media file `id` is ([`WebMedia::describe`]): before the
+    /// project that plays it is loaded, or while it plays; heard from then on.
+    ///
+    /// # Errors
+    ///
+    /// The graph refused what the project describes.
+    pub fn describe(&mut self, id: ::media::MediaId, channels: u16, frames: u64, source_rate: u32) -> Result<(), GraphError> {
+        let played = audio_item::sources(self.project.items.all()).any(|source| source == id.0);
+        if self.media.describe(id, channels, frames, source_rate) && played {
+            self.follow()?;
+        }
+        Ok(())
+    }
+
+    /// The instruments the project plays that the page hasn't handed over.
+    pub fn instruments_wanted(&self) -> BTreeSet<&str> {
+        self.instruments.wanted()
+    }
+
+    /// The instrument `name`, a `.signalpack`'s bytes: heard from the next
+    /// block on every track that plays it.
+    ///
+    /// # Errors
+    ///
+    /// The bytes aren't a pack.
+    pub fn install_instrument(&mut self, name: &str, pack: Vec<u8>) -> Result<(), Refused> {
+        self.instruments.install(name, pack).map_err(|why| Refused::Instrument { why })?;
+        self.decode_unless_playing();
+        Ok(())
+    }
+
+    /// Stopped, what the instruments play is in before Play is pressed.
+    fn decode_unless_playing(&mut self) {
+        if !self.transport.state().playing {
+            self.instruments.decode();
         }
     }
 
@@ -337,14 +421,17 @@ impl WebEngine {
     /// The graph refused what the project describes.
     pub fn load(&mut self, project: ProjectState) -> Result<(), Refused> {
         self.project = project;
-        self.follow().map_err(|why| Refused::Graph { why: why.to_string() })
+        self.follow().map_err(|why| Refused::Graph { why: why.to_string() })?;
+        self.decode_unless_playing();
+        Ok(())
     }
 
-    fn plays(&self) -> [Plays; 1] {
-        [Plays {
-            kind: self.audio_items.kind(),
-            outputs: self.audio_items.outputs(),
-        }]
+    fn plays(&self) -> [Plays; 2] {
+        let kinds: [&dyn KindPlayer; 2] = [&self.audio_items, &self.midi_items];
+        kinds.map(|kind| Plays {
+            kind: kind.kind(),
+            outputs: kind.outputs(),
+        })
     }
 
     /// The graph and every processor made to follow the project, as the
@@ -358,7 +445,7 @@ impl WebEngine {
             .iter()
             .filter_map(|(id, insert)| {
                 let run = project_graph::effects::find(&self.project.effects, *id)?;
-                (insert.kind != run.block.kind).then_some(Role::Effect(*id))
+                (insert.kind != run.block.kind || insert.plays_another(&run)).then_some(Role::Effect(*id))
             })
             .collect();
         if !replaced.is_empty() {
@@ -374,7 +461,7 @@ impl WebEngine {
             midi_out: &|_| false,
             live_in: &|_| false,
         };
-        let next = made_here(&project_graph::describe(&self.project, &makes));
+        let next = made_here(&project_graph::describe(&self.project, &makes), &self.project);
         let changes = self.applied.diff(&next);
         if !changes.is_empty() {
             self.change(&changes)?;
@@ -423,6 +510,17 @@ impl WebEngine {
             timebases: &project.timebases,
             envelopes: &envelopes,
         };
+        for id in self.instruments.ids() {
+            let Some(Owner::Track(on)) = project_graph::effects::find(&project.effects, id).map(|run| run.owner) else {
+                continue;
+            };
+            self.instruments.listens(id, self.nodes.contains_key(&Role::MidiInput(on)));
+            let items = heard_by(project, on, &plays);
+            self.instruments.plays(id, items, |items| {
+                let schedule = midi_item_player::schedule(items, &song, self.rate);
+                schedule.notes.iter().map(|note| (note.pitch, note.velocity)).collect()
+            });
+        }
         for ((track, kind), player) in &self.players {
             let sounding = followed(project, *track, kind, &plays);
             let items: Vec<&item::Item> = sounding.iter().collect();
@@ -445,7 +543,10 @@ impl WebEngine {
                 self.graph.remove(node)?;
             }
             match *role {
-                Role::Effect(id) => drop(self.inserts.remove(&id)),
+                Role::Effect(id) => {
+                    self.instruments.remove(id);
+                    self.inserts.remove(&id);
+                }
                 Role::Fader(track) => drop(self.faders.remove(&track)),
                 Role::PreFx(track) => drop(self.pre_faders.remove(&track)),
                 Role::Trim(track) => drop(self.trims.remove(&track)),
@@ -486,6 +587,9 @@ impl WebEngine {
                 let run = project_graph::effects::find(&self.project.effects, id).expect("described effect");
                 let (insert, processor) = inserts::new(rate, &run);
                 let node = self.graph.add(processor)?;
+                if let Some((named, controller)) = &insert.sampler {
+                    self.instruments.add(id, named.clone(), controller.clone());
+                }
                 self.inserts.insert(id, insert);
                 Ok(node)
             }
@@ -520,8 +624,12 @@ impl WebEngine {
                 self.inputs.insert(track, controller);
                 self.graph.add(processor)
             }
+            Role::MidiInput(_) => self.graph.add(struck::Keyboard::new(self.strikes.clone())),
             Role::Player { track, kind } => {
-                let (processor, player) = self.audio_items.player();
+                let (processor, player) = match kind {
+                    midi_item::KIND => self.midi_items.player(),
+                    _ => self.audio_items.player(),
+                };
                 self.players.insert((track, kind), player);
                 self.graph.add_boxed(processor)
             }
@@ -535,6 +643,7 @@ impl WebEngine {
     pub fn render(&mut self, frames: u32) {
         let frames = frames.min(MAX_FRAMES);
         self.media.pump();
+        self.instruments.tend();
         self.input_writer.write(frames, &self.input);
         if self.uncommitted && self.graph.commit().is_ok() {
             self.uncommitted = false;
@@ -600,10 +709,16 @@ impl WebEngine {
 }
 
 /// The roles this engine makes: the fixed part, each track's trim, pre-FX,
-/// fader, meter and audio player, and sends. Anything else `describe`
-/// names (inputs, MIDI, effects the page can't run) is left out, with its
-/// connections.
-fn made_here(described: &Description<Role>) -> Description<Role> {
+/// fader, meter and players of audio and MIDI items, and sends. Anything
+/// else `describe` names (its lights and videos, effects the page can't run)
+/// is left out, with its connections.
+fn made_here(described: &Description<Role>, project: &ProjectState) -> Description<Role> {
+    // The page's keyboard is the virtual one: a track that listens to a
+    // device of the computer's hears nothing here.
+    let keyboard = |track: &TrackId| {
+        let input = project.mixer.strip(*track).input;
+        matches!(input, Some(mixer::Input::Midi { device, .. }) if device.is_none_or(|device| device == mixer::VIRTUAL_KEYBOARD))
+    };
     let made = |role: &Role| {
         matches!(
             role,
@@ -620,27 +735,33 @@ fn made_here(described: &Description<Role>) -> Description<Role> {
                 | Role::Send(_)
                 | Role::Input(_)
                 | Role::Player {
-                    kind: audio_item::KIND,
+                    kind: audio_item::KIND | midi_item::KIND,
                     ..
                 }
-        )
+        ) || matches!(role, Role::MidiInput(track) if keyboard(track))
     };
     filter_roles(described, made)
 }
+
+/// Its nodes that are `made`, and the connections between them. A keyboard's
+/// come first: of events at one time the first connected's are first, and a
+/// note let go as the song starts mustn't end the song's own.
 fn filter_roles(described: &Description<Role>, made: impl Fn(&Role) -> bool) -> Description<Role> {
     let mut kept = Description::new();
     for role in described.nodes().iter().filter(|role| made(role)) {
         kept.node_ordered(*role);
     }
-    for connection in described.connections().iter().filter(|c| made(&c.from) && made(&c.to)) {
+    let mut connections: Vec<_> = described.connections().iter().filter(|c| made(&c.from) && made(&c.to)).collect();
+    connections.sort_by_key(|connection| !matches!(connection.from, Role::MidiInput(_)));
+    for connection in connections {
         kept.connect_ordered(connection.from, connection.output, connection.to, connection.input);
     }
     kept
 }
 
-/// What `track`'s audio player follows: nothing while the track is muted
-/// with its fader; else its items through its lanes' comp, the ones whose
-/// data reads as audio (the desktop's `followed`).
+/// What `track`'s player of `kind` follows: nothing while the track is
+/// muted with its fader; else its items, audio ones through its lanes' comp,
+/// those whose data reads as theirs (the desktop's `followed`).
 fn followed(project: &ProjectState, track: TrackId, kind: &str, plays: &[Plays]) -> Vec<item::Item> {
     let muted = plays
         .iter()
@@ -650,6 +771,9 @@ fn followed(project: &ProjectState, track: TrackId, kind: &str, plays: &[Plays])
         return Vec::new();
     }
     let on_track = project.items.on(track).filter(|item| item.kind == kind);
+    if kind == midi_item::KIND {
+        return on_track.filter(|item| MidiItem::of(item).is_some()).cloned().collect();
+    }
     let lanes = project.compings.get(project::lanes::Owner::Track(track));
     let pieces = audio_item::comp::pieces(on_track, lanes, |item| project.compings.get(project::lanes::Owner::Item(item)));
     let mut seen: HashMap<usize, bool> = HashMap::new();
@@ -661,6 +785,17 @@ fn followed(project: &ProjectState, track: TrackId, kind: &str, plays: &[Plays])
                 .or_insert_with(|| audio_item::AudioItem::from_data(&item.data).is_some())
         })
         .collect()
+}
+
+/// The MIDI items that reach an instrument on `track`: its own, and those of
+/// the tracks that send to it.
+fn heard_by(project: &ProjectState, track: TrackId, plays: &[Plays]) -> Vec<item::Item> {
+    let senders = project.routing.receives(track).map(|send| send.from);
+    let tracks: BTreeSet<TrackId> = senders.chain([track]).collect();
+    let items = tracks
+        .into_iter()
+        .flat_map(|track| followed(project, track, midi_item::KIND, plays));
+    items.collect()
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@
 
 use comping::{Area, Choice, CompId, CompingAction, Edge, LaneId};
 use item::{Item, ItemAction, ItemId};
+use item_editing::{Landed, go_along};
 use project::{ProjectState, lanes::LaneAction, lanes::Owner};
 use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, Range, RazorArea, Spot, Timeline, TimelineAction, Tool, View};
 use track::TrackId;
@@ -29,6 +30,7 @@ pub mod joins;
 pub mod land;
 pub mod lanes;
 pub mod neighbours;
+mod pull;
 
 use joins::{Join, Part};
 use lanes::TakeLanes;
@@ -97,6 +99,9 @@ pub enum Grab {
     Fade { item: ItemId, edge: ItemEdge },
     /// An item's content, grabbed at `from` seconds: it slips with the pointer.
     Slip { item: ItemId, from: f64 },
+    /// The note of an item at `note` seconds, grabbed at `from`: it goes with
+    /// the pointer.
+    Pull { item: ItemId, from: f64, note: f64 },
     /// An item's edge: its content stretches to follow it, the other stays.
     Stretch { item: ItemId, edge: ItemEdge },
     /// An item's gain line, held `from` down its box (0 the top, 1 the
@@ -300,9 +305,16 @@ pub fn press(
 }
 
 /// `grab`, or, for a swipe begun within `near` seconds of where its lane's
-/// area of the comp starts or ends, that seam.
+/// area of the comp starts or ends, that seam; for a note pulled that near a
+/// stretch marker, the marker's note.
 #[must_use]
 pub fn on_seam(project: &ProjectState, grab: Grab, near: f64) -> Grab {
+    if let Grab::Pull { item, from, .. } = grab {
+        let group = along::with_groups(project, &[item]);
+        let items: Vec<&Item> = group.iter().filter_map(|id| project.items.get(*id)).collect();
+        let note = pull::marker_near(&items, from, near).unwrap_or(from);
+        return Grab::Pull { item, from, note };
+    }
     let Grab::Swipe { track, comp, lane, from } = grab else {
         return grab;
     };
@@ -586,6 +598,11 @@ pub fn grab(does: Does, under: &Under<'_>, at: PointerAt) -> Option<Grab> {
             item: hit?.id,
             from: at.seconds,
         },
+        Does::Pull => Grab::Pull {
+            item: hit?.id,
+            from: at.seconds,
+            note: at.seconds,
+        },
         Does::Gain => {
             let item = hit?;
             Grab::Gain {
@@ -630,7 +647,7 @@ pub fn tool_of(grab: &Grab) -> Tool {
         Grab::Marquee { .. } => Tool::Marquee,
         Grab::Razor { .. } | Grab::MoveRazor { .. } => Tool::Razor,
         Grab::Fade { .. } | Grab::FadeCurve { .. } | Grab::NextFadeShape { .. } | Grab::Gain { .. } => Tool::Fade,
-        Grab::Slip { .. } => Tool::Slip,
+        Grab::Slip { .. } | Grab::Pull { .. } => Tool::Slip,
     }
 }
 
@@ -834,6 +851,30 @@ fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: Po
     along::with_groups(project, &items)
 }
 
+/// `areas`, and the same stretches of the other mics of their kits: every
+/// mic all of what any of them has.
+fn over_kits(project: &ProjectState, areas: &[RazorArea]) -> Vec<RazorArea> {
+    let mut over: Vec<RazorArea> = Vec::new();
+    for area in areas {
+        let kit = project.editing.group_of(area.track);
+        let mics = kit.iter().flat_map(|kit| kit.tracks.iter().map(|member| member.track));
+        for track in mics.filter(|track| *track != area.track).chain([area.track]) {
+            // What it touches there becomes one with it.
+            let mut range = area.range;
+            over.retain(|one| {
+                let apart = one.track != track || one.range.start > range.end || one.range.end < range.start;
+                if !apart {
+                    range.start = range.start.min(one.range.start);
+                    range.end = range.end.max(one.range.end);
+                }
+                apart
+            });
+            over.push(RazorArea { track, range });
+        }
+    }
+    over
+}
+
 /// What's in this person's razor areas, moved `by` seconds (or copied):
 /// each item split where an area's edge crosses it, the part inside moved
 /// (a copy of the part inside added, the original left whole), all as one
@@ -850,8 +891,9 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
         id
     };
     let mut actions = Vec::new();
+    let mut landed = Vec::new();
     let lanes = TakeLanes::of(project, timeline);
-    for area in areas {
+    for area in &over_kits(project, areas) {
         let Range { start, end } = area.range;
         for item in project
             .items
@@ -860,19 +902,23 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
             .filter(|item| item.track == area.track && item.position < end && item.end() > start && lanes.razored(item, area.range))
         {
             let (from, to) = (item.position.max(start), item.end().min(end));
+            let Some(part) = project.in_beats().part(item, from, to) else {
+                continue;
+            };
+            let was = Item {
+                fade_in: Default::default(),
+                fade_out: Default::default(),
+                ..part
+            };
+            let position = (from + by).max(0.0);
+            let now = project.in_beats().moved(&was, position);
             if copy {
-                let piece = Item {
-                    id: fresh(),
-                    position: (from + by).max(0.0),
-                    length: to - from,
-                    offset: item.offset + (from - item.position) * item.rate,
-                    fade_in: Default::default(),
-                    fade_out: Default::default(),
-                    ..item.clone()
-                };
+                landed.push(Landed::copied(&was, &now));
+                let piece = Item { id: fresh(), ..now };
                 actions.push(ItemAction::AddItem { item: piece }.into());
                 continue;
             }
+            landed.push(Landed::moved(&was, &now));
             let mut inside = item.id;
             if start > item.position {
                 let id = fresh();
@@ -900,12 +946,13 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
                 ItemAction::MoveItem {
                     id: inside,
                     track: area.track,
-                    position: (from + by).max(0.0),
+                    position,
                 }
                 .into(),
             );
         }
     }
+    actions.extend(go_along(project, &landed));
     let moved: Vec<RazorArea> = areas
         .iter()
         .map(|area| RazorArea {

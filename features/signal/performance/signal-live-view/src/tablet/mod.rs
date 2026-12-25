@@ -191,6 +191,30 @@ pub struct Around {
     pub tempo: Option<f64>,
 }
 
+impl Around {
+    /// The rig's screen alone, with a way out of it.
+    #[must_use]
+    pub fn way_out(name: &'static str, press: EventHandler<()>) -> Around {
+        Around {
+            way_out: Some((name, press)),
+            narrow: false,
+            setlist: None,
+            status: rsx! {},
+            strip: None,
+            engine: None,
+            chart: None,
+            arrangement: None,
+            song: None,
+            program: None,
+            prefs: None,
+            load_rig: None,
+            keys: None,
+            overrides: None,
+            tempo: None,
+        }
+    }
+}
+
 /// The song's tempo as the screen's root keeps it ([`Around::tempo`]).
 #[derive(Clone, Copy)]
 pub(crate) struct SongTempo(pub Signal<Option<f64>>);

@@ -38,12 +38,13 @@ use std::{
 };
 
 use architect::rt::CommandSender;
-use comping::{Comping, CompingAction, LaneId};
+use comping::{CompId, Comping, CompingAction, LaneId};
 use item::{Item, ItemAction, ItemId, KindData};
 use midi_item::{MidiItem, Note, NoteId};
 use mixer::{Input, MidiPort, Monitoring};
 use recording::{
-    Compensation, Finished, LanePolicy, Pass, RecorderAction, RecorderContext, RecorderStep, RecordingError, RecordingSettings, Take,
+    Compensation, Finished, LanePolicy, Pass, Recorded, RecorderAction, RecorderContext, RecorderStep, RecordingError, RecordingSettings,
+    Take,
 };
 use track::TrackId;
 
@@ -160,6 +161,7 @@ pub struct StopContext<'a> {
     /// Fresh ids no one has used.
     pub next_item: &'a mut dyn FnMut() -> ItemId,
     pub next_lane: &'a mut dyn FnMut() -> LaneId,
+    pub next_comp: &'a mut dyn FnMut() -> CompId,
     /// The project's ticks at a time in seconds (for a MIDI take's notes).
     pub ticks: &'a dyn Fn(f64) -> i64,
     /// The input slot a MIDI device (the mixer's number, and the port kept
@@ -480,10 +482,45 @@ impl Recorder {
         let mut lanes: BTreeMap<TrackId, Comping> = BTreeMap::new();
         let mut items: BTreeMap<TrackId, Vec<Item>> = BTreeMap::new();
         let mut actions = Vec::new();
-        let mut last_lane: BTreeMap<TrackId, LaneId> = BTreeMap::new();
+        // Each track's passes on their lanes, and what was on it before them.
+        let mut recorded: BTreeMap<TrackId, (Vec<Item>, Vec<Recorded>)> = BTreeMap::new();
+        let lasts: f64 = passes.iter().map(|pass| pass.end - pass.start).sum();
+        let spans: Vec<(f64, f64)> = passes.iter().map(|pass| (pass.start, pass.end)).collect();
         for take in &takes {
             let comping = lanes.entry(take.track).or_insert_with(|| (context.lanes)(take.track));
             let on_track = items.entry(take.track).or_insert_with(|| (context.items)(take.track));
+            recorded.entry(take.track).or_insert_with(|| {
+                let laned = recording::laned(comping, on_track, &spans, &mut *context.next_lane);
+                for action in laned.lanes {
+                    if let Ok(next) = comping.apply(&action) {
+                        *comping = next;
+                    }
+                    actions.push(TakeAction::Lanes { track: take.track, action });
+                }
+                for item in on_track.iter_mut() {
+                    if let Ok(at) = laned.moved.binary_search_by_key(&item.id, |(id, _)| *id) {
+                        item.lane = Some(laned.moved[at].1);
+                    }
+                }
+                actions.extend(laned.items.into_iter().map(TakeAction::Item));
+                (on_track.clone(), Vec::new())
+            });
+        }
+        // Tracks recorded together have each pass on a lane of the same name.
+        let together: Vec<(&Comping, &[Item])> = lanes.iter().map(|(track, lanes)| (lanes, items[track].as_slice())).collect();
+        let names = if together.len() > 1 {
+            recording::pass_lane_names(&together, &spans, context.policy)
+        } else {
+            Vec::new()
+        };
+        for take in &takes {
+            let (Some(comping), Some(on_track), Some((_, on_lanes))) = (
+                lanes.get_mut(&take.track),
+                items.get_mut(&take.track),
+                recorded.get_mut(&take.track),
+            ) else {
+                continue;
+            };
             let (kind, data) = match media.get(&take.track) {
                 Some(file) => (audio_item::KIND, audio_item::AudioItem::new(file.clone()).to_data()),
                 None => (
@@ -491,15 +528,12 @@ impl Recorder {
                     midi_data(&written.midi, take, rate, &midi, context.ticks, context.midi_slot),
                 ),
             };
-            let placement = take.place(
-                (context.next_item)(),
-                kind,
-                data,
-                comping,
-                on_track.iter(),
-                context.policy,
-                (context.next_lane)(),
-            );
+            let (id, new_lane) = ((context.next_item)(), (context.next_lane)());
+            let name = (take.pass as usize).checked_sub(1).and_then(|n| names.get(n));
+            let placement = match name {
+                Some(name) => take.place_on(id, kind, data, comping, on_track.iter(), name, new_lane),
+                None => take.place(id, kind, data, comping, on_track.iter(), context.policy, new_lane),
+            };
             if let Some(lane) = placement.lane {
                 if let Ok(next) = comping.apply(&lane) {
                     *comping = next;
@@ -516,19 +550,35 @@ impl Recorder {
                     item.ruler = timebase::Ruler::Project;
                 }
                 if let Some(lane) = item.lane {
-                    last_lane.insert(take.track, lane);
+                    // The file ends with the recording, and what is heard of
+                    // it is later by the round trip: the last pass is that
+                    // much shorter than its item.
+                    let written = if kind == audio_item::KIND {
+                        lasts - take.offset
+                    } else {
+                        take.length
+                    };
+                    on_lanes.push(Recorded {
+                        lane,
+                        start: take.position,
+                        end: take.position + take.length.min(written),
+                    });
                 }
                 on_track.push(item.clone());
             }
             actions.push(TakeAction::Item(placed));
         }
-        // What sounds: the last pass's lane, as a tape machine plays the
-        // newest take.
-        for (track, lane) in last_lane {
-            actions.push(TakeAction::Lanes {
-                track,
-                action: CompingAction::PlayLane { lane },
-            });
+        // What sounds: the last pass, as a tape machine plays the newest
+        // take, and around it what played before.
+        let name = recording::new_comp_name(lanes.values());
+        for (track, (before, on_lanes)) in recorded {
+            let crossfade = if media.contains_key(&track) {
+                recording::PUNCH_CROSSFADE
+            } else {
+                0.0
+            };
+            let plays = recording::plays_after(&lanes[&track], &before, &on_lanes, crossfade, &name, &mut *context.next_comp);
+            actions.extend(plays.into_iter().map(|action| TakeAction::Lanes { track, action }));
         }
         Done {
             takes,

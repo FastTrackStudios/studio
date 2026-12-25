@@ -11,7 +11,7 @@
 
 use std::ops::Range;
 
-use chart::{BarMark, ChartRefusal, Feel, Swell};
+use chart::{BarMark, BarRange, ChartRefusal, Feel, Swell};
 use chord_chart::chart::RepeatMark;
 use chord_chart::chart::notations::{BarlineStyle, HairpinKind};
 use chord_chart::chart::road_signs::{RoadSign, Until};
@@ -24,9 +24,9 @@ use keyflow_lang::text::chart::parser::bar_cells;
 use keyflow_lang::text::chart::read_chart;
 use keyflow_lang::text::rests::parse_rest_run;
 
-use crate::marks::{PICKUP, leading, line_start, lines_above, read_prefix, repeat_end_at, set_bar_mark, span};
+use crate::marks::{PICKUP, bar_marks, leading, line_start, lines_above, read_prefix, repeat_end_at, set_bar_mark, span};
 use crate::page::{drawn, drawn_bars, words_by_bar};
-use crate::text::{block, change_lane, drop_bars, header, lanes, recount, set_key, shift, splice};
+use crate::text::{block, change_lane, drop_bars, header, is_key_token, lanes, recount, set_key, shift, splice};
 
 /// `text` without bars `from` to `to` (page numbers, both out). A section
 /// with no bar left goes with them.
@@ -461,6 +461,151 @@ pub(crate) fn on_their_own(text: &str, chart: &Chart, touched: Touched) -> Resul
     Ok(if as_it_was { out } else { text.to_owned() })
 }
 
+/// `text` with the lines played again (`x2`) that `bars` (from 0) are only a
+/// part of written as often as they are played, every bar playing as it did;
+/// none when they are on no such line, or it can't be written so.
+pub(crate) fn line_apart(text: &str, chart: &Chart, bars: Range<usize>) -> Result<Option<String>, ChartRefusal> {
+    let touched = Touched::Changed(bars);
+    let mut out: Option<String> = None;
+    while let Some(written) = line_written_out(out.as_deref().unwrap_or(text), &touched)? {
+        out = Some(written);
+    }
+    let Some(out) = out else { return Ok(None) };
+    let after = read(&out)?;
+    let as_it_was = drawn_bars(&after).len() == drawn_bars(chart).len() && kept(chart, &after, 1, Some).is_ok();
+    Ok(as_it_was.then_some(out))
+}
+
+/// `edit` (its sections named or moved) done to `text` so that every bar
+/// plays as it did: `order` says which section is where after it (from 0,
+/// given them as they are).
+///
+/// - A section that is a name alone (`VS` again) plays an earlier one's
+///   bars: the ones that would play others, or none, have them written out.
+/// - The key, tempo, meter and swing in force on a section that has another
+///   before it now are written on its first bar where they'd differ.
+///
+/// # Errors
+///
+/// [`ChartRefusal`]: `edit`'s, or a bar that would change all the same.
+pub(crate) fn in_order(
+    text: &str,
+    order: impl Fn(Vec<usize>) -> Vec<usize>,
+    edit: impl Fn(&str) -> Result<String, ChartRefusal>,
+) -> Result<String, ChartRefusal> {
+    let chart = read(text)?;
+    let sections: Vec<usize> = (0..chart.sections.len()).filter(|at| drawn(&chart.sections[*at])).collect();
+    let now: Vec<usize> = order((0..sections.len()).collect()).into_iter().map(|at| sections[at]).collect();
+    let refused = match edit_in_order(text, &sections, &now, &edit) {
+        Ok(done) => return Ok(done),
+        Err(why) => why,
+    };
+    // One of them alone, else as many as it takes, the last first: what each
+    // plays is still there to write.
+    let again = recalling(&chart);
+    let as_it_was = |written: &String| {
+        read(written).is_ok_and(|after| drawn_bars(&after).len() == drawn_bars(&chart).len() && kept(&chart, &after, 1, Some).is_ok())
+    };
+    for &(section, source) in again.iter().rev() {
+        if let Some(written) = section_written_out(text, section, source)?.filter(as_it_was)
+            && let Ok(done) = edit_in_order(&written, &sections, &now, &edit)
+        {
+            return Ok(done);
+        }
+    }
+    let mut text = text.to_owned();
+    for (section, source) in again.into_iter().rev() {
+        if let Some(written) = section_written_out(&text, section, source)?.filter(as_it_was) {
+            text = written;
+            if let Ok(done) = edit_in_order(&text, &sections, &now, &edit) {
+                return Ok(done);
+            }
+        }
+    }
+    Err(refused)
+}
+
+/// The sections that are a name alone, each with the one whose bars it plays.
+fn recalling(chart: &Chart) -> Vec<(usize, usize)> {
+    let (plays, measures) = (replays(chart), drawn_bars(chart));
+    (0..chart.sections.len())
+        .filter(|at| drawn(&chart.sections[*at]))
+        .filter_map(|section| {
+            let own = bars_of(chart, section);
+            let first = measures.get(own.start).filter(|_| !own.is_empty())?;
+            let home = first.replays.and(plays[own.start])?;
+            Some((section, section_of(chart, home).0))
+        })
+        .collect()
+}
+
+fn edit_in_order(
+    text: &str,
+    sections: &[usize],
+    now: &[usize],
+    edit: &impl Fn(&str) -> Result<String, ChartRefusal>,
+) -> Result<String, ChartRefusal> {
+    let chart = read(text)?;
+    let forces = Force::all(&chart);
+    // Each section that follows another one than it did: its bars, and the
+    // last bar now before it.
+    let mut joins: Vec<(Range<usize>, Option<usize>)> = Vec::new();
+    for (at, section) in now.iter().enumerate() {
+        let last = at.checked_sub(1).map(|before| now[before]);
+        let was = sections
+            .iter()
+            .position(|one| one == section)
+            .and_then(|was| was.checked_sub(1))
+            .map(|before| sections[before]);
+        if last != was {
+            joins.push((bars_of(&chart, *section), last.and_then(|last| bars_of(&chart, last).last())));
+        }
+    }
+    // Its meter first: bars as long as another meter's wouldn't read.
+    let mut ready = text.to_owned();
+    for (bars, last) in &joins {
+        let Some(first) = drawn_bars(&chart).get(bars.start).copied() else {
+            continue;
+        };
+        let before = last.map_or_else(|| meter_at(text, &chart, 0, false), |last| meter_at(text, &chart, last, true));
+        let own = bar_marks(text, number(bars.start));
+        if meter(first) != before && !own.iter().any(|mark| matches!(mark, BarMark::Meter { .. })) {
+            let (numerator, denominator) = meter(first);
+            let mark = BarMark::Meter {
+                numerator,
+                denominator,
+                once: false,
+            };
+            ready = set_bar_mark(&ready, &*read(&ready)?, number(bars.start), &mark, true)?;
+        }
+    }
+    let mut out = edit(&ready)?;
+    // Where each bar is after it.
+    let mut place = vec![0; forces.len()];
+    let mut at = 0;
+    for section in now {
+        for bar in bars_of(&chart, *section) {
+            place[bar] = at;
+            at += 1;
+        }
+    }
+    if drawn_bars(&*read(&out)?).len() != forces.len() {
+        return Err(cannot(1, "its sections would not have the same bars"));
+    }
+    for (bars, _) in &joins {
+        if !bars.is_empty() {
+            out = in_force_again(&out, number(place[bars.start]), &forces.get(bars.start).cloned())?;
+        }
+    }
+    kept(
+        &chart,
+        &*read(&out)?,
+        joins.first().map_or(1, |(bars, _)| number(bars.start)),
+        |bar| place.get(bar).copied(),
+    )?;
+    Ok(out)
+}
+
 /// `text` with section `section`, a name alone, given the bars of section
 /// `source` that it plays; none when it doesn't read so.
 fn section_written_out(text: &str, section: usize, source: usize) -> Result<Option<String>, ChartRefusal> {
@@ -492,17 +637,49 @@ fn section_written_out(text: &str, section: usize, source: usize) -> Result<Opti
     let mut line = recount(line, more);
     // A name with no count takes the first one's, which is about to change.
     if recount(&line, 1) == line {
-        line = format!("{line} {}", theirs.len());
+        // Before its key, as a section's header has it.
+        let name = line.split(' ').take_while(|word| !is_key_token(word)).collect::<Vec<_>>().join(" ");
+        line = format!("{name} {}{}", theirs.len(), &line[name.len()..]);
     }
     let written = format!("{}{line}\n{body}\n{}", &text[..start], &text[end..]);
-    if read(&written).is_err() {
+    let bars = own.start..own.start + theirs.len();
+    let Some(written) = as_played(written, &chart, own.clone(), bars) else {
         return Ok(None);
-    }
+    };
     Ok(match more {
         0 => Some(written),
         1.. => without_bars(&written, section, own.end..own.start + theirs.len()).ok(),
         _ => None,
     })
+}
+
+/// `written`, whose bars `bars` stand for bars `own` of `chart`, playing what
+/// those do: in another key than the bars they are written as, moved to it.
+/// None when it doesn't read.
+fn as_played(written: String, chart: &Chart, own: Range<usize>, bars: Range<usize>) -> Option<String> {
+    let had = drawn_bars(chart);
+    let plays = |text: &str| {
+        let now = read(text).ok()?;
+        let now = drawn_bars(&now);
+        Some(
+            own.clone()
+                .zip(bars.clone())
+                .all(|(own, bar)| now.get(bar).is_some_and(|now| same_chords(had[own], now))),
+        )
+    };
+    if plays(&written)? {
+        return Some(written);
+    }
+    let range = BarRange {
+        from: number(bars.start),
+        to: number(bars.end.saturating_sub(1)),
+    };
+    let moved = (-5..=6).filter(|by| *by != 0).find_map(|by| {
+        crate::transpose::transpose_chart(&written, by, Some(range))
+            .ok()
+            .filter(|text| plays(text) == Some(true))
+    });
+    Some(moved.unwrap_or(written))
 }
 
 /// `text` with the first line played again (`x2`) that `touched` takes
@@ -1230,10 +1407,21 @@ impl Force {
         out
     }
 
+    /// Whether a bar this was in force on plays as it did with `now`. Where
+    /// no key or tempo had been said yet, one can be now: it's C, any tempo.
+    fn stays(&self, now: &Force) -> bool {
+        (self.key == now.key || self.key.is_none() && now.key.as_deref() == Some(NO_KEY))
+            && (self.tempo == now.tempo || self.tempo.is_none())
+            && (self.meter, self.swung) == (now.meter, now.swung)
+    }
+
     fn at(chart: &Chart, bar: usize) -> Option<Force> {
         Force::all(chart).into_iter().nth(bar)
     }
 }
+
+/// What a chart that says no key is engraved in: no sharps, no flats.
+const NO_KEY: &str = "C";
 
 /// `text` with `was` in force from bar `bar` on again: what the bars before
 /// it said, now gone or new, written on it where that differs.
@@ -1249,9 +1437,8 @@ fn in_force_again(text: &str, bar: u32, was: &Option<Force>) -> Result<String, C
         };
         text = set_bar_mark(&text, &*read(&text)?, bar, &mark, true)?;
     }
-    if let (Some(key), Some(now)) = (&was.key, now(&text)?)
-        && now.key.as_ref() != Some(key)
-    {
+    let key = was.key.as_deref().unwrap_or(NO_KEY);
+    if now(&text)?.is_some_and(|now| now.key != was.key && now.key.as_deref() != Some(key)) {
         text = set_key(&text, &*read(&text)?, bar, key)?;
     }
     if let (Some(tempo), Some(now)) = (was.tempo, now(&text)?)
@@ -1291,12 +1478,12 @@ fn kept(before: &Chart, after: &Chart, edge: u32, now_at: impl Fn(usize) -> Opti
                 .is_some_and(|chord| chord.push_pull.is_some())
         };
         let push = !next && (pushed(had.get(a + 1)) || pushed(have.get(b + 1)));
-        if !(same(had[a], now, !(next && last)) || (push && same_chords(had[a], now))) || was[a] != is[b] {
+        if !(same(had[a], now, !(next && last)) || (push && same_chords(had[a], now))) || !was[a].stays(&is[b]) {
             return Err(cannot(edge, format!("bar {} would change too", number(a))));
         }
     }
     // The words the bars that stay start: all still sung, in order.
-    let sung = |chart: &Chart, bar: &dyn Fn(usize) -> bool| -> Vec<(usize, String)> {
+    let sung = |chart: &Chart, place: &dyn Fn(usize) -> Option<usize>| -> Vec<(usize, String)> {
         let mut out = Vec::new();
         for (section, words) in chart.sections.iter().enumerate().filter(|(_, section)| drawn(section)) {
             let start = bars_of(chart, section).start;
@@ -1304,12 +1491,13 @@ fn kept(before: &Chart, after: &Chart, edge: u32, now_at: impl Fn(usize) -> Opti
                 out.extend(
                     words_by_bar(lane)
                         .into_iter()
-                        .filter(|(at, _)| bar(start + at))
-                        .map(|(_, words)| (verse, words)),
+                        .filter_map(|(at, words)| Some((place(start + at)?, verse, words))),
                 );
             }
         }
-        out
+        // As they are sung after the edit: a section may be moved.
+        out.sort_by_key(|(place, ..)| *place);
+        out.into_iter().map(|(_, verse, words)| (verse, words)).collect()
     };
     let words = |sung: Vec<(usize, String)>| {
         let mut verses: std::collections::BTreeMap<usize, Vec<String>> = std::collections::BTreeMap::new();
@@ -1321,7 +1509,7 @@ fn kept(before: &Chart, after: &Chart, edge: u32, now_at: impl Fn(usize) -> Opti
         }
         verses
     };
-    let (stay, have) = (words(sung(before, &|bar| now_at(bar).is_some())), words(sung(after, &|_| true)));
+    let (stay, have) = (words(sung(before, &now_at)), words(sung(after, &Some)));
     for (verse, words) in stay {
         let mut now = have.get(&verse).into_iter().flatten();
         if !words.iter().all(|word| now.any(|had| had == word)) {

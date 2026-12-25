@@ -149,14 +149,14 @@ fn with_no_track_for_chords_every_pitched_one_is_heard_and_the_drums_never() {
 }
 
 #[test]
-fn six_eight_is_counted_in_dotted_quarters() {
+fn six_eight_goes_by_dotted_quarters_and_says_its_tempo_in_quarters() {
     let mut keys = vec![name("Six"), meter(0, 6, 3), tempo(0, 500_000)];
     let dotted = QUARTER * 3 / 2;
     play(&mut keys, 0, 0, dotted, &[48, 52, 55]);
     play(&mut keys, 0, dotted, dotted, &[53, 57, 60]);
     let done = imported("six.mid", &file(vec![keys]));
     assert!(
-        done.text.contains("80bpm 6/8") && done.text.contains("C /// F ///"),
+        done.text.contains("120bpm 6/8") && done.text.contains("C /// F ///"),
         "{}",
         done.text
     );

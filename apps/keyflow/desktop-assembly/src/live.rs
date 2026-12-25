@@ -5,6 +5,13 @@
 //! it; whoever opens it next joins them, as Session and Studio do for a
 //! song's folder: a song Session has open is joined, a chart alone opened
 //! twice is one document in both windows.
+//!
+//! [`document`] is where the app asks for one, and [`Between`] says whom a
+//! chart can be shared with: other programs here, or no one (an iPhone,
+//! where the document is this app's own). A new chart's document is its own
+//! until something is entered; [`Live::keep_at`] then takes it, history and
+//! all, to the place the chart is kept at. Another way of sharing (between
+//! devices) is another [`Between`].
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,7 +21,7 @@ use std::time::Duration;
 
 use architect::Traced;
 use carrier::{CarrierRef, ConnectionAction, Invite};
-use keyflow_pages::live::{Keeper, Live};
+use keyflow_pages::live::{Keeper, Live, Start};
 use project::ProjectAction;
 use project_document::ProjectDocument;
 use session::SessionHost as _;
@@ -63,10 +70,127 @@ pub fn host_folder(path: &Path, song: bool) -> PathBuf {
     if song && let Some(folder) = path.parent() {
         return folder.to_path_buf();
     }
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    // A new chart has no file yet: its folder has, so its place is the same once it's written.
+    let in_folder = || Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?));
+    let path = path.canonicalize().ok().or_else(in_folder).unwrap_or_else(|| path.to_path_buf());
     socket_carrier::door::runtime_path()
         .join("keyflow")
         .join(format!("{:016x}", hash(path.as_os_str().as_encoded_bytes())))
+}
+
+/// Whom a chart's document can be shared with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Between {
+    /// This computer's programs, over its sockets: Session, another Keyflow.
+    Programs,
+    /// No one: an iPhone's app has no other program to share with.
+    NoOne,
+}
+
+impl Between {
+    /// As it is on this device.
+    #[must_use]
+    pub fn here() -> Between {
+        if cfg!(target_os = "ios") {
+            Between::NoOne
+        } else {
+            Between::Programs
+        }
+    }
+}
+
+/// What a chart's file says, as the actions that make it; or why it doesn't read.
+pub type Seed<'a> = dyn Fn() -> Result<Vec<ProjectAction>, String> + 'a;
+
+/// The document of the chart kept at `path` (a `song`'s, or a chart alone),
+/// or of a new chart that will be. One that can't be shared as `between`
+/// says is had all the same, alone, and says so ([`Live::unshared`]).
+///
+/// # Errors
+/// What's in its file doesn't read as a document.
+pub fn document(path: &Path, song: bool, start: Start, seed: &Seed<'_>, person: &Person, between: Between) -> Result<Live, String> {
+    let shared = match (between, start) {
+        (Between::NoOne, _) => return alone(seed, person),
+        (Between::Programs, Start::New) => unplaced(seed, person),
+        (Between::Programs, Start::Kept) => live_here(path, &host_folder(path, song), seed, person),
+    };
+    shared.or_else(|why| {
+        let live = alone(seed, person)?;
+        tracing::warn!(keyflow.chart = %path.display(), %why, "keyflow: the chart's document isn't shared");
+        Ok(Live {
+            unshared: Some(why),
+            ..live
+        })
+    })
+}
+
+/// A document of this program's own.
+///
+/// # Errors
+/// `seed` doesn't read as one.
+pub fn alone(seed: &Seed<'_>, person: &Person) -> Result<Live, String> {
+    let copy = Copied::of(person);
+    copy.begin(seed)?;
+    let host = Arc::new(copy.host());
+    Ok(Live::alone(copy.document, host, copy.me, copy.changes, Arc::new(now_ms)))
+}
+
+/// Our copy of a chart's document.
+struct Copied {
+    me: session::Author,
+    name: String,
+    document: Arc<Traced<ProjectDocument>>,
+    changes: Arc<AtomicU64>,
+}
+
+impl Copied {
+    /// `person`'s, with nothing in it yet.
+    fn of(person: &Person) -> Copied {
+        let me = person.author();
+        let document = Arc::new(Traced(ProjectDocument::new(me.peer())));
+        let changes = Arc::new(AtomicU64::new(0));
+        let counted = changes.clone();
+        document.0.on_change(move |_| {
+            counted.fetch_add(1, Ordering::AcqRel);
+        });
+        Copied {
+            me,
+            name: person.name.clone(),
+            document,
+            changes,
+        }
+    }
+
+    /// What the file says, made on a copy of its own and taken in: the chart
+    /// as it opened is no one's step to undo.
+    fn begin(&self, seed: &Seed<'_>) -> Result<(), String> {
+        let opened = ProjectDocument::new(self.me.peer() ^ 0x5EED);
+        let change = opened
+            .execute_all(&seed()?)
+            .map_err(|why| format!("it doesn't read as a song: {why}"))?;
+        self.document.0.import_all(&[change]);
+        Ok(())
+    }
+
+    /// Its part in a session: us, on it.
+    fn host(&self) -> session_host::Host {
+        let window = session_host::Me {
+            author: self.me,
+            name: self.name.clone(),
+            role: session::Role::Member,
+            device: session::DeviceKind::Desktop,
+        };
+        session_host::Host::new(self.document.clone(), self.me.peer(), Some(window), now_ms())
+    }
+}
+
+/// A new chart's document: ours, joined by no one until it's kept somewhere.
+fn unplaced(seed: &Seed<'_>, person: &Person) -> Result<Live, String> {
+    let network = Arc::new(socket_carrier::SocketNetwork::new(traced).map_err(|why| format!("the chart's door: {why}"))?);
+    let copy = Copied::of(person);
+    copy.begin(seed)?;
+    let host = copy.host().with_network(network.clone());
+    Ok(going(copy, host, network, Keeper::default(), None, PathBuf::new()))
 }
 
 /// The chart at `path` live: joined when someone hosts `folder` already,
@@ -75,22 +199,10 @@ pub fn host_folder(path: &Path, song: bool) -> PathBuf {
 ///
 /// # Errors
 /// The folder can't be claimed, or the carrier can't be had.
-pub fn live(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction>, person: &Person) -> Result<Live, String> {
-    let me = person.author();
+pub fn live(path: &Path, folder: &Path, seed: &Seed<'_>, person: &Person) -> Result<Live, String> {
     let network = Arc::new(socket_carrier::SocketNetwork::new(traced).map_err(|why| format!("the chart's door: {why}"))?);
-    let document = Arc::new(Traced(ProjectDocument::new(me.peer())));
-    let changes = Arc::new(AtomicU64::new(0));
-    let counted = changes.clone();
-    document.0.on_change(move |_| {
-        counted.fetch_add(1, Ordering::AcqRel);
-    });
-    let window = session_host::Me {
-        author: me,
-        name: person.name.clone(),
-        role: session::Role::Member,
-        device: session::DeviceKind::Desktop,
-    };
-    let host = session_host::Host::new(document.clone(), me.peer(), Some(window), now_ms()).with_network(network.clone());
+    let copy = Copied::of(person);
+    let host = copy.host().with_network(network.clone());
     let join = |holder: socket_carrier::lock::Holder| -> Result<(String, Option<socket_carrier::lock::HostLock>), String> {
         host.connect(ConnectionAction::Connect {
             invite: Invite::socket(&holder.socket.to_string_lossy()),
@@ -106,13 +218,7 @@ pub fn live(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction
         let socket = network.ready_to_share().map_err(|why| format!("the chart's relay: {why}"))?;
         match socket_carrier::lock::claim(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
             Claim::Host(lock) => {
-                // What the file says, made on a copy of its own and taken in:
-                // the chart as it opened is no one's step to undo.
-                let opened = ProjectDocument::new(me.peer() ^ 0x5EED);
-                let change = opened
-                    .execute_all(&seed())
-                    .map_err(|why| format!("{} doesn't read as a song: {why}", path.display()))?;
-                document.0.import_all(&[change]);
+                copy.begin(seed)?;
                 let id = hash(folder.as_os_str().as_encoded_bytes());
                 host.set_document(Some(id));
                 host.connect(ConnectionAction::Share)
@@ -128,32 +234,111 @@ pub fn live(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction
     };
     tracing::info!(keyflow.chart = %path.display(), keyflow.joined = ?joined, "keyflow: the chart's document");
     let keeper = joined.map_or_else(Keeper::default, Keeper::joined);
+    Ok(going(copy, host, network, keeper, lock, folder.to_path_buf()))
+}
+
+/// `copy` kept going: its pump, its door, and its way to another place.
+fn going(
+    copy: Copied,
+    host: session_host::Host,
+    network: Arc<socket_carrier::SocketNetwork>,
+    keeper: Keeper,
+    lock: Option<socket_carrier::lock::HostLock>,
+    folder: PathBuf,
+) -> Live {
+    let Copied { me, document, changes, .. } = copy;
     let stop = Arc::new(AtomicBool::new(false));
     let lock = Arc::new(Mutex::new(lock));
+    let folder = Arc::new(Mutex::new(folder));
+    let place = {
+        let (host, network, lock, folder) = (host.clone(), network.clone(), lock.clone(), folder.clone());
+        move |live: &Live, to: &str| {
+            // Joined to someone: where it is is theirs to say.
+            if !live.keeper.is_here() {
+                return true;
+            }
+            let path = Path::new(to);
+            let song = path.extension().is_some_and(|ext| ext == "session");
+            match take(&host, &network, &lock, &folder, &host_folder(path, song)) {
+                Ok(true) => {
+                    remember(live, &host_folder(path, song), path);
+                    true
+                }
+                Ok(false) => false,
+                Err(why) => {
+                    tracing::warn!(keyflow.path = to, %why, "keyflow: the chart's document isn't shared where it's kept");
+                    true
+                }
+            }
+        }
+    };
     let door = Door {
         network,
-        folder: folder.to_path_buf(),
+        folder,
         keeper: keeper.clone(),
         changes: changes.clone(),
         lock: lock.clone(),
         looked: 0.0,
     };
     pump(host.clone(), document.clone(), stop.clone(), door);
-    Ok(Live {
-        project: document,
-        host: Arc::new(host),
-        me,
-        changes,
-        clock: Arc::new(now_ms),
+    Live {
         keeper,
-        open_already: false,
         keep: Arc::new(Kept { stop, lock }),
-    })
+        place: Arc::new(place),
+        ..Live::alone(document, Arc::new(host), me, changes, Arc::new(now_ms))
+    }
+}
+
+/// `to` hosted by us from now on, and where we hosted let go. False:
+/// someone has a document there, and nothing is changed.
+fn take(
+    host: &session_host::Host,
+    network: &socket_carrier::SocketNetwork,
+    lock: &Mutex<Option<socket_carrier::lock::HostLock>>,
+    folder: &Mutex<PathBuf>,
+    to: &Path,
+) -> Result<bool, String> {
+    let mut lock = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut folder = folder.lock().unwrap_or_else(PoisonError::into_inner);
+    if lock.is_some() && *folder == to {
+        return Ok(true);
+    }
+    if socket_carrier::lock::hosted(to).is_some() {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(to).map_err(|why| format!("{}: {why}", to.display()))?;
+    let sharing = lock.as_ref().map(|lock| lock.holder().socket.clone());
+    let socket = match &sharing {
+        Some(socket) => socket.clone(),
+        None => network.ready_to_share().map_err(|why| why.to_string())?,
+    };
+    match socket_carrier::lock::claim(to, &socket).map_err(|why| format!("{}: {why}", to.display()))? {
+        Claim::Host(taken) => {
+            *lock = Some(taken);
+            to.clone_into(&mut folder);
+            // Shared already: whoever has joined knows the document by the name it had.
+            if sharing.is_none() {
+                host.set_document(Some(hash(to.as_os_str().as_encoded_bytes())));
+                host.connect(ConnectionAction::Share)
+                    .map_err(|why| format!("sharing the chart: {why}"))?;
+            }
+            Ok(true)
+        }
+        Claim::Join(_) => {
+            if sharing.is_none() {
+                network.not_sharing();
+            }
+            Ok(false)
+        }
+    }
 }
 
 /// The documents this program has open, by host folder and chart: how to
 /// have each again, while something still holds it.
 type Open = BTreeMap<(PathBuf, PathBuf), Box<dyn Fn() -> Option<Live> + Send>>;
+
+// layout:allow(static) what the process hosts, as the folder's lock is the process's
+static OPEN: Mutex<Open> = Mutex::new(BTreeMap::new());
 
 /// The chart at `path` live, as [`live`]: the document this program has it
 /// open in already, when it does. A window made again (its code replaced
@@ -162,9 +347,7 @@ type Open = BTreeMap<(PathBuf, PathBuf), Box<dyn Fn() -> Option<Live> + Send>>;
 ///
 /// # Errors
 /// As [`live`].
-pub fn live_here(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction>, person: &Person) -> Result<Live, String> {
-    // layout:allow(static) what the process hosts, as the folder's lock is the process's
-    static OPEN: Mutex<Open> = Mutex::new(BTreeMap::new());
+pub fn live_here(path: &Path, folder: &Path, seed: &Seed<'_>, person: &Person) -> Result<Live, String> {
     let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
     let chart = (folder.to_path_buf(), path.to_path_buf());
     if let Some(live) = open.get(&chart).and_then(|again| again()) {
@@ -176,12 +359,20 @@ pub fn live_here(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectA
     Ok(made)
 }
 
+/// `live` is what this program has open at `path`, and nowhere else.
+fn remember(live: &Live, folder: &Path, path: &Path) {
+    let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+    open.retain(|_, there| there().is_some_and(|there| there != *live));
+    open.insert((folder.to_path_buf(), path.to_path_buf()), again(live));
+}
+
 /// How to have `live` again: none once its last holder has let go. Holds
 /// nothing of it that would keep it open.
 fn again(live: &Live) -> Box<dyn Fn() -> Option<Live> + Send> {
     let (project, host) = (Arc::downgrade(&live.project), Arc::downgrade(&live.host));
     let (changes, keep) = (Arc::downgrade(&live.changes), Arc::downgrade(&live.keep));
     let (me, clock, keeper) = (live.me, live.clock.clone(), live.keeper.clone());
+    let (place, unshared) = (Arc::downgrade(&live.place), live.unshared.clone());
     Box::new(move || {
         Some(Live {
             keep: keep.upgrade()?,
@@ -192,6 +383,8 @@ fn again(live: &Live) -> Box<dyn Fn() -> Option<Live> + Send> {
             clock: clock.clone(),
             keeper: keeper.clone(),
             open_already: true,
+            place: place.upgrade()?,
+            unshared: unshared.clone(),
         })
     })
 }
@@ -218,7 +411,7 @@ impl Drop for Kept {
 /// taking it over when the program we joined closes.
 struct Door {
     network: Arc<socket_carrier::SocketNetwork>,
-    folder: PathBuf,
+    folder: Arc<Mutex<PathBuf>>,
     keeper: Keeper,
     changes: Arc<AtomicU64>,
     /// Ours while we host.
@@ -236,23 +429,24 @@ impl Door {
             return;
         }
         self.looked = now;
-        if host.status().connection != carrier::Connection::Alone && socket_carrier::lock::hosted(&self.folder).is_some() {
+        let folder = self.folder.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if host.status().connection != carrier::Connection::Alone && socket_carrier::lock::hosted(&folder).is_some() {
             return;
         }
-        if let Err(why) = self.take_over(host) {
-            tracing::warn!(keyflow.folder = %self.folder.display(), %why, "keyflow: the chart's host closed, and it can't be taken over yet");
+        if let Err(why) = self.take_over(host, &folder) {
+            tracing::warn!(keyflow.folder = %folder.display(), %why, "keyflow: the chart's host closed, and it can't be taken over yet");
         }
     }
 
-    fn take_over(&mut self, host: &session_host::Host) -> Result<(), String> {
+    fn take_over(&mut self, host: &session_host::Host, folder: &Path) -> Result<(), String> {
         // Alone already when the link's end was seen first.
         let _ = host.connect(ConnectionAction::Disconnect);
         let socket = self.network.ready_to_share().map_err(|why| why.to_string())?;
-        match socket_carrier::lock::claim(&self.folder, &socket).map_err(|why| why.to_string())? {
+        match socket_carrier::lock::claim(folder, &socket).map_err(|why| why.to_string())? {
             Claim::Host(lock) => {
                 *self.lock.lock().unwrap_or_else(PoisonError::into_inner) = Some(lock);
                 self.keeper.take_over();
-                host.set_document(Some(hash(self.folder.as_os_str().as_encoded_bytes())));
+                host.set_document(Some(hash(folder.as_os_str().as_encoded_bytes())));
                 // The window looks when the count moves: it saves then.
                 self.changes.fetch_add(1, Ordering::AcqRel);
                 host.connect(ConnectionAction::Share).map_err(|why| why.to_string())

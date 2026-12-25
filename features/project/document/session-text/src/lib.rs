@@ -340,23 +340,19 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
     Ok(auditions_kept(project, current))
 }
 
-/// `project` with each lane auditioned in `current` still an audition: the
-/// text says what plays, not that it's over another choice.
+/// `project` with each lane auditioned in `current` still an audition,
+/// where the text has the same choice under it.
 fn auditions_kept(project: ProjectState, current: &ProjectState) -> ProjectState {
     use comping::CompingAction;
     use project::lanes::LaneAction;
     current.compings.all().iter().fold(project, |project, held| {
         let (owner, now) = (held.owner, &held.comping);
-        if now.auditioned().is_none() || project.comping(owner).active() != now.active() {
+        if now.auditioned().is_none() || project.comping(owner).choice() != now.choice() {
             return project;
         }
-        [diff::choose(now.choice()), CompingAction::AuditionLane { lane: now.auditioned() }]
-            .into_iter()
-            .try_fold(project.clone(), |project, action| {
-                project.apply(&LaneAction { owner, action }.into())
-            })
-            // The choice under it is gone from the text: what plays is the choice.
-            .unwrap_or(project)
+        let audition = CompingAction::AuditionLane { lane: now.auditioned() };
+        // The lane is gone from the text: the choice is heard.
+        project.apply(&LaneAction { owner, action: audition }.into()).unwrap_or(project)
     })
 }
 
