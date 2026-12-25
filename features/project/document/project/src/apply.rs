@@ -364,6 +364,11 @@ impl ProjectState {
                 next.tempo = self.tempo.apply(action)?;
                 // Items that keep their beats move with them.
                 next.pin_items(Some(&self.tempo));
+                // So does what automates their tracks.
+                next.automation = self
+                    .automation
+                    .clone()
+                    .retimed(&self.tempo, &next.tempo, |envelope| self.keeps_beats(envelope));
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
@@ -596,6 +601,19 @@ impl ProjectState {
             | ProjectAction::History(_) => {}
         }
         Ok(next)
+    }
+
+    /// Whether what `envelope` automates keeps its beats when the tempo
+    /// changes, as the items of its track do.
+    fn keeps_beats(&self, envelope: &automation::Envelope) -> bool {
+        use parameters::Holder;
+        let timebase = match (envelope.target.holder, self.mode_owner(&envelope.target)) {
+            // Counted from the item's start, which moves by itself.
+            (Holder::Item(_) | Holder::Take { .. }, _) => return false,
+            (_, Some(automation::ModeOwner::Track(track))) => self.timebases.resolve(None, track),
+            _ => self.timebases.project,
+        };
+        automation::EnvelopeTime::following(timebase) == automation::EnvelopeTime::Beats
     }
 
     /// Pin the items to their places in beats as their timebases say. After

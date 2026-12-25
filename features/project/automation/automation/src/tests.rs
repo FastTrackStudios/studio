@@ -1301,7 +1301,7 @@ mod editing {
                 by: 1.0,
             })
             .unwrap();
-        assert_eq!(times(&shifted, 3), [0.0, 1.0, 2.0, 4.0, 5.0]);
+        assert_eq!(times(&shifted, 3), [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
         let pulled = panned()
             .apply(&ShiftSpan {
                 id: e(3),
@@ -1331,6 +1331,79 @@ mod editing {
             }),
             Err(AutomationError::BackwardsRange { from: 2.0, to: 1.0 })
         );
+    }
+
+    /// Ten seconds taken out of a level that comes down over twenty and
+    /// stays: it comes down to the cut, then is what it was after it. As a
+    /// reader puts the points too, those at the seam by their ids.
+    #[test]
+    fn a_seam_jumps_from_what_was_before_the_cut_to_what_was_after() {
+        let mut envelope = Envelope::new(e(1), Target::Volume(TrackId(1)));
+        envelope.points = vec![Point::new(0.0, 1.0), Point::new(20.0, 0.5), Point::new(40.0, 0.5)];
+        let before = Automation::default().apply(&AddEnvelope { envelope }).unwrap();
+        let closed = before
+            .apply(&CutSpan {
+                id: e(1),
+                span: Span { from: 10.0, to: 20.0 },
+                close: true,
+            })
+            .unwrap();
+        let mut read = closed.get(e(1)).unwrap().clone();
+        let mut own: Vec<(PointId, Point)> = read.identified().map(|(id, point)| (id, *point)).collect();
+        own.sort_by(|a, b| a.1.at.total_cmp(&b.1.at).then(a.0.cmp(&b.0)));
+        read.points = own.into_iter().map(|(_, point)| point).collect();
+        for envelope in [closed.get(e(1)).unwrap(), &read] {
+            let at = [5.0, 9.999_999, 10.0, 20.0].map(|at| (envelope.value_at(at).unwrap() * 1e4).round() / 1e4);
+            assert_eq!(at, [0.875, 0.75, 0.5, 0.5]);
+        }
+    }
+
+    /// Ten seconds put in half way down a fade: held there, then the fade
+    /// goes on from where it was; a point where they're put in goes with
+    /// the music there.
+    #[test]
+    fn time_put_in_holds_the_value_and_what_follows_goes_on_from_it() {
+        let shifted = |points: &[Point]| {
+            let mut envelope = Envelope::new(e(1), Target::Volume(TrackId(1)));
+            envelope.points = points.to_vec();
+            let before = Automation::default().apply(&AddEnvelope { envelope }).unwrap();
+            let by = ShiftSpan {
+                id: e(1),
+                from: 10.0,
+                by: 10.0,
+            };
+            before.apply(&by).unwrap().get(e(1)).unwrap().clone()
+        };
+        let values = |envelope: &Envelope, at: [f64; 4]| at.map(|at| envelope.value_at(at).unwrap());
+        let fade = shifted(&[Point::new(0.0, 1.0), Point::new(20.0, 0.0)]);
+        assert_eq!(values(&fade, [10.0, 15.0, 20.0, 25.0]), [0.5, 0.5, 0.5, 0.25]);
+        let jump = shifted(&[Point::new(0.0, 1.0), Point::new(10.0, 1.0), Point::new(10.0, 0.25)]);
+        assert_eq!(values(&jump, [10.0, 19.0, 20.0, 30.0]), [1.0, 1.0, 0.25, 0.25]);
+    }
+
+    /// A bend cut through is the same bend on either side.
+    #[test]
+    fn a_curve_cut_through_keeps_its_bend_outside_the_cut() {
+        let mut envelope = Envelope::new(e(1), Target::Volume(TrackId(1)));
+        let bent = Point {
+            tension: 0.8,
+            shape: Shape::Bezier,
+            ..Point::new(0.0, 1.0)
+        };
+        envelope.points = vec![bent, Point::new(16.0, 0.0)];
+        let before = Automation::default().apply(&AddEnvelope { envelope }).unwrap();
+        let cut = before
+            .apply(&CutSpan {
+                id: e(1),
+                span: Span { from: 6.0, to: 9.0 },
+                close: false,
+            })
+            .unwrap();
+        let (was, is) = (before.get(e(1)).unwrap(), cut.get(e(1)).unwrap());
+        for at in [1.0, 3.0, 5.5, 6.0, 9.0, 12.0, 15.0] {
+            let (was, is) = (was.value_at(at).unwrap(), is.value_at(at).unwrap());
+            assert!((was - is).abs() < 0.005, "at {at}: {was}, then {is}");
+        }
     }
 
     #[test]

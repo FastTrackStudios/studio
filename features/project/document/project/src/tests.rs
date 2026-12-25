@@ -1210,6 +1210,34 @@ fn a_tempo_change_moves_a_beats_item_and_not_a_time_one() {
     assert_eq!(back, project, "and back again");
 }
 
+/// The tempo halved, a beats track's ride stays on the notes it was made
+/// for; a time track's, and an item's own (from the item's start), stay.
+#[test]
+fn a_tempo_change_moves_a_beats_tracks_automation_with_its_items() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let targets = [
+        Target::Pan(TrackId(1)),
+        Target::Pan(TrackId(2)),
+        Target::ItemPan(ItemId(10)),
+        Target::MasterPan,
+    ];
+    let mut project = timed();
+    let ids = [901, 902, 903, 904].map(EnvelopeId);
+    for (id, target) in ids.into_iter().zip(targets) {
+        let envelope = Envelope {
+            points: vec![curve::Point::new(1.0, 0.0), curve::Point::new(3.0, 0.5)],
+            ..Envelope::new(id, target)
+        };
+        project = project.apply(&AutomationAction::AddEnvelope { envelope }.into()).unwrap();
+    }
+    let slower = project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    let times = ids.map(|id| {
+        let points = &slower.automation.get(id).unwrap().points;
+        [points[0].at, points[1].at]
+    });
+    assert_eq!(times, [[2.0, 6.0], [1.0, 3.0], [1.0, 3.0], [2.0, 6.0]]);
+}
+
 #[test]
 fn an_item_moved_on_a_beats_track_is_pinned_where_it_lands() {
     let moved = timed()

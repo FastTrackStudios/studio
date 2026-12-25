@@ -139,6 +139,47 @@ fn sorted(mut envelope: Envelope) -> Envelope {
     envelope
 }
 
+/// The envelope as its points stand, one after another, at times that
+/// never go back: points that share a time are given their ids in that
+/// order, since by id is how a reader puts them.
+fn seamed(mut envelope: Envelope) -> Envelope {
+    let mut from = 0;
+    while from < envelope.points.len() {
+        let at = envelope.points[from].at;
+        let more = envelope.points[from..].iter().take_while(|point| point.at == at).count();
+        envelope.point_ids[from..from + more].sort_unstable();
+        from += more;
+    }
+    envelope
+}
+
+/// How many straight lines a bent segment is drawn on in where it's cut.
+const BENT: u32 = 32;
+
+/// The segment `at` is inside of, drawn in straight lines when it's bent:
+/// cut in two of its own shape, each half would be another curve.
+fn straightened(envelope: &mut Envelope, at: f64) {
+    let after = envelope.points.partition_point(|point| point.at < at);
+    let (Some(start), Some(end)) = (after.checked_sub(1), envelope.points.get(after).map(|point| point.at)) else {
+        return;
+    };
+    let from = envelope.points[start];
+    if end <= at || matches!(from.shape, Shape::Linear | Shape::Square) {
+        return;
+    }
+    let lines: Vec<Point> = (1..BENT)
+        .filter_map(|n| {
+            let at = from.at + (end - from.at) * f64::from(n) / f64::from(BENT);
+            Some(Point::new(at, value_at(&envelope.points, at)?))
+        })
+        .collect();
+    (envelope.points[start].shape, envelope.points[start].tension) = (Shape::Linear, 0.0);
+    for point in lines {
+        let id = envelope.next_point_id();
+        envelope.insert(id, point);
+    }
+}
+
 /// `envelope` with a point at each edge of `span` carrying the value the
 /// curve has there (none added where a point already sits, or where the
 /// curve has no points at all), so an edit inside cannot move the curve
@@ -151,8 +192,12 @@ pub fn pin_edges(envelope: &Envelope, span: Span) -> Envelope {
             continue;
         }
         let Some(value) = value_at(&envelope.points, edge) else { continue };
+        straightened(&mut pinned, edge);
+        if pinned.points.iter().any(|point| point.at == edge) {
+            continue;
+        }
         // The edge carries the segment's own shape on, so the curve before it is unchanged.
-        let shape = envelope
+        let shape = pinned
             .points
             .iter()
             .rev()
@@ -315,14 +360,31 @@ pub fn plan_thin(envelope: &Envelope, ids: Option<&[PointId]>, span: Option<Span
     Ok(next)
 }
 
-/// Every point after `from` moved `by` in time (a ripple: `by` below 0
-/// pulls them back, and a point pulled to before `from` is dropped). A
-/// point is pinned at `from` first, so the curve up to it is unchanged.
+/// What the curve does from `from` on moved `by` in time (a ripple: `by`
+/// below 0 pulls it back, and a point pulled to before `from` is dropped).
+/// A point is pinned at `from` first, so the curve up to it is unchanged;
+/// what opens up holds the value there, and what was at `from` has it
+/// where it now is.
 pub fn plan_shift(envelope: &Envelope, from: f64, by: f64) -> Result<Envelope, AutomationError> {
     if !(from.is_finite() && by.is_finite()) {
         return Err(AutomationError::NotATime { at: from + by });
     }
     let mut next = pin_edges(envelope, Span { from, to: from });
+    if by > 0.0 {
+        // Where the curve jumps at `from`, the jump moves with what follows.
+        let Some(edge) = next.points.iter().position(|point| point.at == from) else {
+            return Ok(next);
+        };
+        for point in &mut next.points[edge + 1..] {
+            point.at += by;
+        }
+        let there = next.points[edge];
+        let id = next.next_point_id();
+        next.point_ids.insert(edge + 1, id);
+        next.points.insert(edge + 1, Point { at: from + by, ..there });
+        (next.points[edge].shape, next.points[edge].tension) = (Shape::Linear, 0.0);
+        return Ok(seamed(next));
+    }
     let mut n = 0;
     while n < next.points.len() {
         if next.points[n].at > from {
@@ -335,7 +397,7 @@ pub fn plan_shift(envelope: &Envelope, from: f64, by: f64) -> Result<Envelope, A
         }
         n += 1;
     }
-    Ok(sorted(next))
+    Ok(seamed(next))
 }
 
 /// The points in `span` deleted, edges pinned so the curve outside is
@@ -354,12 +416,12 @@ pub fn plan_cut(envelope: &Envelope, span: Span, close: bool) -> Result<Envelope
     }
     if close {
         let length = span.to - span.from;
-        // The edge at `to` lands on the one at `from`: the later keeps the jump.
+        // The edge at `to` lands on the one at `from`, after it: the later keeps the jump.
         for point in next.points.iter_mut().filter(|point| point.at >= span.to) {
             point.at -= length;
         }
     }
-    Ok(sorted(next))
+    Ok(seamed(next))
 }
 
 /// The points of `envelope` in `span` (edges pinned), moved to start at 0:
