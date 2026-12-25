@@ -31,6 +31,9 @@ pub fn EffectWindow(
     registry: Registry,
     catalog: Catalog,
     execute: Callback<SignalEdit, Result<(), String>>,
+    /// An edit made on its face: a knob's may be a ride, which the settings
+    /// compared or the bypass over it never are.
+    turn: Callback<SignalEdit, Result<(), String>>,
     /// Where envelopes have its parameters now: what its face shows of them.
     #[props(default)]
     played: mixer_view_model::effect_rides::Played,
@@ -117,7 +120,7 @@ pub fn EffectWindow(
                 button { "data-effect-bypass": "{bypassed}", style: "{button} {lit(!bypassed)}", onclick: bypass, if bypassed { "Off" } else { "On" } }
             }
             div { style: "flex:1 1 0; min-height:0; overflow:auto; padding:0 8px 8px; opacity:{shade};",
-                BlockFace { key: "{now.id}:{shown.processor}", tapped: false, whose: owner, layer, block: shown, registry, form: FormFactor::Panel, focus, execute }
+                BlockFace { key: "{now.id}:{shown.processor}", tapped: false, whose: owner, layer, block: shown, registry, form: FormFactor::Panel, focus, execute: turn }
             }
         }
     }

@@ -5536,14 +5536,19 @@ fn signal_parts() -> (face::Registry, signal_view_model::Catalog) {
     (signal_view::builtin::registry(), signal_view::builtin::catalog(Vec::new()))
 }
 
-/// A chain editor's edit, as the named action it is: a knob turned while the
-/// song plays, on a track that writes, goes on its envelope instead.
-fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
+/// An effect's face's edit: a knob turned while the song plays, on a track
+/// that writes, goes on its envelope instead of on the block.
+fn turn_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
     let edit = match edit {
         signal_view_model::SignalEdit::Effects(action) if screen.transport.peek().playing => write_rides(screen, vec![action]),
         signal_view_model::SignalEdit::Together(actions) if screen.transport.peek().playing => write_rides(screen, actions),
         edit => edit,
     };
+    run_signal(screen, edit)
+}
+
+/// A chain editor's edit, as the named action it is.
+fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
     match edit {
         signal_view_model::SignalEdit::Together(actions) if actions.is_empty() => {}
         signal_view_model::SignalEdit::Effects(action) => screen.run_action(actions::Action::Effects(action)),
@@ -5603,7 +5608,7 @@ pub(crate) fn SignalPanelHere() -> Element {
         .or_else(|| project.tracks.all().first().map(|track| track.id));
     let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
     let running = screen.clone();
-    let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    let execute = use_callback(move |edit: signal_view_model::SignalEdit| turn_signal(&running, edit));
     // The chain shown, for the taps: a plain chain is tapped out of each
     // block; one the engine runs as one node only before its effects.
     let shown = track.map(|track| {
@@ -5702,8 +5707,9 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         None => String::new(),
     };
     let (registry, catalog) = use_hook(signal_parts);
-    let running = screen.clone();
+    let (running, turning) = (screen.clone(), screen.clone());
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    let turn = use_callback(move |edit: signal_view_model::SignalEdit| turn_signal(&turning, edit));
     if screen.platform.hub.is_some() {
         let reading = screen.clone();
         let of = use_callback(move |block: String| {
@@ -5714,7 +5720,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
     }
     rsx! {
-        signal_view::window::EffectWindow { key: "{block}", chains, block: block(), track, registry, catalog, execute, played: played(), onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+        signal_view::window::EffectWindow { key: "{block}", chains, block: block(), track, registry, catalog, execute, turn, played: played(), onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
     }
 }
 
