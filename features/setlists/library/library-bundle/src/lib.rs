@@ -139,7 +139,13 @@ pub fn refresh_bundled(folders: &Folders, bundled: &Path, stamp: &str) -> Result
     };
     for (relative, from, print) in &files {
         let to = destination(folders, relative);
-        let now = fingerprint(&to).ok();
+        let now = match there(&to) {
+            Ok(now) => now,
+            Err(why) => {
+                done.failed.push(why);
+                continue;
+            }
+        };
         let result = match (now, record.print_of(relative)) {
             (Some(now), _) if now == *print => Ok(()),
             (None, _) => place(from, &to).map(|()| done.copied += 1),
@@ -155,12 +161,13 @@ pub fn refresh_bundled(folders: &Folders, bundled: &Path, stamp: &str) -> Result
             continue;
         }
         let at = destination(folders, relative);
-        let result = match fingerprint(&at).ok() {
-            None => Ok(()),
-            Some(now) if now == *had => std::fs::remove_file(&at)
+        let result = match there(&at) {
+            Err(why) => Err(why),
+            Ok(None) => Ok(()),
+            Ok(Some(now)) if now == *had => std::fs::remove_file(&at)
                 .map_err(|why| format!("{}: {why}", at.display()))
                 .map(|()| done.removed += 1),
-            Some(_) => keep_users(&at, stamp).map(|()| done.kept_user += 1),
+            Ok(Some(_)) => keep_users(&at, stamp).map(|()| done.kept_user += 1),
         };
         match result {
             Ok(()) => remove_empty_folders(&at, folders),
@@ -286,6 +293,16 @@ fn fingerprint(file: &Path) -> std::io::Result<u64> {
         print.write(&bytes);
     }
     Ok(print.0)
+}
+
+/// The fingerprint of the phone's `file`; none: it hasn't one. One that is
+/// there and can't be read (the phone is locked) is never taken for missing.
+fn there(file: &Path) -> Result<Option<u64>, String> {
+    match fingerprint(file) {
+        Ok(print) => Ok(Some(print)),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(why) => Err(format!("{}: {why}", file.display())),
+    }
 }
 
 /// FNV-1a, 64 bits: a hash that stays the same across Rust versions.
@@ -547,6 +564,32 @@ mod bundled_tests {
         );
         assert_eq!(read(folders.songs.join("Hey!/Hey!.session")), "light-show \"Recital 2026\" v2");
         assert_eq!(read(folders.songs.join("Hey!/Ignition/Recital 2026.ignition")), "show of Hey!");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_song_that_cant_be_read_just_now_is_never_taken_for_missing() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (built, _root, folders) = phone();
+        bundle(built.path(), &[("Fire", "v1")], None);
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        let song = folders.songs.join("Fire/Fire.session");
+        std::fs::write(&song, "mine").expect("edited");
+        let may = |mode| std::fs::set_permissions(&song, std::fs::Permissions::from_mode(mode)).expect("set");
+        may(0o000);
+        // (Root reads it all the same.)
+        let locked = std::fs::read(&song).is_err();
+        bundle(built.path(), &[("Fire", "v2")], None);
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("the rest is given");
+        if locked {
+            assert_eq!(done.failed.len(), 1, "{done:?}");
+            may(0o600);
+            assert_eq!(read(song.clone()), "mine");
+            // The next launch, the phone unlocked.
+            assert_eq!(refresh_bundled(&folders, built.path(), STAMP).expect("given").kept_user, 1);
+        }
+        assert_eq!(read(beside(&song, &format!(".user-{STAMP}"))), "mine");
+        assert_eq!(read(song), "v2");
     }
 
     #[test]
