@@ -518,9 +518,20 @@ impl Health {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "change", rename_all = "snake_case")]
 pub enum ParameterChange {
-    Begin { parameter: ParameterId },
-    Value { parameter: ParameterId, value: Normalized },
-    End { parameter: ParameterId },
+    Begin {
+        parameter: ParameterId,
+    },
+    Value {
+        parameter: ParameterId,
+        value: Normalized,
+    },
+    End {
+        parameter: ParameterId,
+    },
+    /// Something in it changed that is none of its parameters' values (a
+    /// preset or a sample chosen in its own window), or its window was
+    /// closed: its state is worth keeping again.
+    State,
 }
 
 /// Why a plug-in or an instance couldn't do what was asked.

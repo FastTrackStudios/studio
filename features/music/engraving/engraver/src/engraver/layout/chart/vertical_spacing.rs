@@ -5,6 +5,7 @@
 use super::{ChartLayoutConfig, ChartLayoutEngine, ChartLayoutResult, notation_renderer};
 use crate::chart::Measure;
 use crate::chart::notations::Placement;
+use crate::chart::pace::Pace;
 use crate::engraver::layout::orchestrator::PageLayout;
 use crate::engraver::scene::node::SceneNode;
 use crate::engraver::scene::paint::PaintCommand;
@@ -284,6 +285,60 @@ pub(super) fn draws_below_staff(measures: &[Measure]) -> bool {
             || measure.figured_bass.iter().any(|figure| below(&figure.placement))
             || measure.suspensions.iter().any(|figure| below(&figure.placement))
     })
+}
+
+/// How many rows a line's words under the staff stack in: about, for they
+/// aren't measured until they are drawn.
+pub(super) fn rows_below_staff(measures: &[Measure], line_width: f64, spatium: f64) -> usize {
+    let below = |placement: &Placement| matches!(placement, Placement::Below);
+    let bar_width = line_width / measures.len().max(1) as f64;
+    // Letters of 2.4 spaces, and the instrument's name before a cue.
+    let words = |text: &str| text.chars().count() as f64 * spatium * 1.2;
+    // Where each row's words end.
+    let mut rows: Vec<f64> = Vec::new();
+    for (i, measure) in measures.iter().enumerate() {
+        let start = bar_width * i as f64;
+        let dynamics = measure.classical_dynamics.iter().filter(|dynamic| below(&dynamic.placement));
+        let texts = measure.staff_text.iter().filter(|text| below(&text.placement));
+        let widths = dynamics
+            .map(|_| spatium * 3.0)
+            .chain(texts.map(|text| words(&text.text)))
+            .chain(measure.text_cues.iter().map(|cue| spatium * 6.0 + words(&cue.text)));
+        for width in widths {
+            let room = |end: &&mut f64| **end <= start || **end + width <= start + bar_width;
+            match rows.iter_mut().find(room) {
+                Some(end) => *end = end.max(start) + width,
+                None => rows.push(start + width),
+            }
+        }
+    }
+    rows.len()
+}
+
+/// Is there anything over a line's chords, a tempo among it, but for the
+/// notes of its melodies (they have their own room)?
+pub(super) fn words_over_line(chart: &Chart, section_idx: usize, measure_indices: &[usize]) -> bool {
+    let section = &chart.sections[section_idx];
+    let marked = |&bar: &usize| {
+        super::annotations::tempo_change_at(chart, section, bar).is_some()
+            || section.measures().get(bar).is_some_and(|measure| {
+                let melodies = measure.melodies.iter().filter(|line| !only_notes(line)).cloned().collect();
+                draws_above_staff(&[Measure {
+                    melodies,
+                    ..measure.clone()
+                }])
+            })
+    };
+    let first = measure_indices.first().copied().unwrap_or(0);
+    let before = chart.sections[..section_idx].iter().flat_map(|section| section.measures());
+    let before: Vec<&Measure> = before.chain(section.measures().iter().take(first)).collect();
+    let runs_in = |(at, measure): (usize, &&Measure)| {
+        measure.pace.iter().any(|pace| match pace {
+            Pace::Gradual(gradual) => at + usize::from(gradual.end_measure_offset) >= before.len(),
+            Pace::ATempo { .. } => false,
+        })
+    };
+    measure_indices.iter().any(marked) || before.iter().enumerate().any(runs_in)
 }
 
 /// Does anything on these bars draw above the staff, beyond the chord symbols

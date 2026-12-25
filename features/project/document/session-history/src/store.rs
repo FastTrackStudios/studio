@@ -2,9 +2,7 @@
 //! network), holding the project's Loro document as
 //!
 //! ```text
-//! meta       key → value               the schema this build writes; the hash
-//!                                      and text of the last save; the app's
-//!                                      version that last read or saved it
+//! meta       key → value               the schema this build writes
 //! updates    seq → at, data            every step's changes, appended, never rewritten
 //! snapshots  upto → at, data           the whole document as of update `upto`
 //! saves      seq → upto, hash, file    each `.session` write: the update it
@@ -14,9 +12,13 @@
 //! marks       name → at, at_when        names set on the history
 //! checkpoints name → at, parent, text   versions of the song: its text as it
 //!                                      was, so a checkpoint outlives a prune
+//! writes      seq → text, song, show    the text files' hashes and what they say
+//!                                      together, noted before they are written:
+//!                                      the last write that finished, and any
+//!                                      after it that was cut short
 //! ```
 //!
-//! The last three came after the first four, beside them: a file written
+//! The last four came after the first four, beside them: a file written
 //! before them opens and gains them empty.
 //!
 //! Opening reads the newest snapshot and every update after it. Turso's
@@ -56,11 +58,32 @@ pub struct SavePoint {
     pub file: String,
 }
 
+/// The text files as they were written (or were being): each one's hash as
+/// it is on disk, and the project they say, as one session text. The text
+/// and not the document's version: a history let go of still has what the
+/// files were made from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Written {
+    pub text: String,
+    pub song: String,
+    pub show: Option<String>,
+    /// For files somebody else wrote, noted before what they changed goes in
+    /// the history: its last update then. With one after it, it went in.
+    pub after: Option<i64>,
+}
+
 /// What a history holds, to load a document from: the newest snapshot (if
 /// any) and every update after it, in order.
 pub struct Stored {
     pub snapshot: Option<Vec<u8>>,
     pub updates: Vec<Vec<u8>>,
+}
+
+impl Stored {
+    /// All of it, in the order a document takes it in.
+    pub fn all(self) -> Vec<Vec<u8>> {
+        self.snapshot.into_iter().chain(self.updates).collect()
+    }
 }
 
 /// The history file, open.
@@ -109,6 +132,8 @@ impl Store {
                 "CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, at INTEGER NOT NULL, at_when INTEGER NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS checkpoints (name TEXT PRIMARY KEY, at INTEGER NOT NULL, parent TEXT, \
                  text TEXT NOT NULL, at_when INTEGER NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS writes (seq INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, \
+                 song TEXT NOT NULL, show TEXT, taken_after INTEGER)",
             ] {
                 conn.execute(sql, ()).await?;
             }
@@ -144,7 +169,9 @@ impl Store {
     }
 
     async fn last_update_async(&self) -> StoreResult<i64> {
-        let mut rows = self.conn.query("SELECT COALESCE(MAX(seq), 0) FROM updates", ()).await?;
+        // Pruned, only the snapshot says how far it went.
+        let last = "SELECT MAX(COALESCE((SELECT MAX(seq) FROM updates), 0), COALESCE((SELECT MAX(upto) FROM snapshots), 0))";
+        let mut rows = self.conn.query(last, ()).await?;
         Ok(match rows.next().await? {
             Some(row) => row.get(0)?,
             None => 0,
@@ -239,16 +266,59 @@ impl Store {
         })
     }
 
-    /// Note that `file`, whose text hashes to `hash`, was written as of update `upto`.
-    pub fn save_point(&self, upto: i64, hash: &str, file: &str, text: &str) -> StoreResult<()> {
+    /// What the document was at update `upto`, or `None` when the history no
+    /// longer goes back to it (it was let go of).
+    pub fn load_upto(&self, upto: i64) -> StoreResult<Option<Stored>> {
         run(async {
-            self.conn
-                .execute(
-                    "INSERT INTO meta (key, value) VALUES ('saved_text', ?1) \
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    (format!("{hash} {text}"),),
+            // Older builds noted a save just after a prune as of 0: it's of
+            // the snapshot the prune left, just before the first update.
+            let mut rows = self
+                .conn
+                .query("SELECT MIN(seq), (SELECT COALESCE(MAX(upto), 0) FROM snapshots) FROM updates", ())
+                .await?;
+            let upto = match rows.next().await? {
+                Some(row) if upto == 0 => match row.get::<Option<i64>>(0)? {
+                    Some(first) => first - 1,
+                    None => row.get(1)?,
+                },
+                Some(_) | None => upto,
+            };
+            drop(rows);
+            let mut rows = self
+                .conn
+                .query(
+                    "SELECT upto, data FROM snapshots WHERE upto <= ?1 ORDER BY upto DESC LIMIT 1",
+                    (upto,),
                 )
                 .await?;
+            let (from, snapshot) = match rows.next().await? {
+                Some(row) => (row.get::<i64>(0)?, Some(bytes(&row, 1)?)),
+                None => (0, None),
+            };
+            drop(rows);
+            let mut rows = self
+                .conn
+                .query(
+                    "SELECT seq, data FROM updates WHERE seq > ?1 AND seq <= ?2 ORDER BY seq",
+                    (from, upto),
+                )
+                .await?;
+            let mut updates = Vec::new();
+            let mut last = from;
+            while let Some(row) = rows.next().await? {
+                if row.get::<i64>(0)? != last + 1 {
+                    return Ok(None);
+                }
+                last += 1;
+                updates.push(bytes(&row, 1)?);
+            }
+            Ok((last == upto).then_some(Stored { snapshot, updates }))
+        })
+    }
+
+    /// Note that `file`, whose text hashes to `hash`, was written as of update `upto`.
+    pub fn save_point(&self, upto: i64, hash: &str, file: &str) -> StoreResult<()> {
+        run(async {
             self.conn
                 .execute(
                     "INSERT INTO saves (upto, hash, file, at) VALUES (?1, ?2, ?3, ?4)",
@@ -277,41 +347,73 @@ impl Store {
         })
     }
 
-    /// The version of the app that last read or saved the song whole here.
-    pub fn read_by(&self) -> StoreResult<Option<String>> {
-        run(async {
-            let mut rows = self.conn.query("SELECT value FROM meta WHERE key = 'read_by'", ()).await?;
-            Ok(match rows.next().await? {
-                Some(row) => Some(row.get(0)?),
-                None => None,
-            })
-        })
-    }
-
-    pub fn set_read_by(&self, version: &str) -> StoreResult<()> {
+    /// Note text files about to be written, or read as they are.
+    pub fn put_write(&self, written: &Written) -> StoreResult<()> {
         run(async {
             self.conn
                 .execute(
-                    "INSERT INTO meta (key, value) VALUES ('read_by', ?1) \
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    (version.to_owned(),),
+                    "INSERT INTO writes (text, song, show, taken_after) VALUES (?1, ?2, ?3, ?4)",
+                    (
+                        written.text.clone(),
+                        written.song.clone(),
+                        written.show.clone().map_or(turso::Value::Null, turso::Value::Text),
+                        written.after.map_or(turso::Value::Null, turso::Value::Integer),
+                    ),
                 )
                 .await?;
             Ok(())
         })
     }
 
-    /// The text whose hash is `hash`, if that was the last save (none too in
-    /// a history an older build saved last).
-    pub fn saved_text(&self, hash: &str) -> StoreResult<Option<String>> {
-        let value: Option<String> = run(async {
-            let mut rows = self.conn.query("SELECT value FROM meta WHERE key = 'saved_text'", ()).await?;
-            Ok::<_, StoreError>(match rows.next().await? {
-                Some(row) => Some(row.get(0)?),
-                None => None,
-            })
-        })?;
-        Ok(value.and_then(|value| Some(value.strip_prefix(hash)?.strip_prefix(' ')?.to_owned())))
+    /// The last write noted finished: those before it are let go of.
+    pub fn write_finished(&self) -> StoreResult<()> {
+        run(async {
+            self.conn
+                .execute("DELETE FROM writes WHERE seq < (SELECT MAX(seq) FROM writes)", ())
+                .await?;
+            Ok(())
+        })
+    }
+
+    /// The write noted as `seq` finished, and it's the only one that counts.
+    pub fn keep_write(&self, seq: i64) -> StoreResult<()> {
+        run(async {
+            self.conn.execute("DELETE FROM writes WHERE seq <> ?1", (seq,)).await?;
+            Ok(())
+        })
+    }
+
+    /// The write noted as `seq` never was.
+    pub fn drop_write(&self, seq: i64) -> StoreResult<()> {
+        run(async {
+            self.conn.execute("DELETE FROM writes WHERE seq = ?1", (seq,)).await?;
+            Ok(())
+        })
+    }
+
+    /// The last write that finished, then those after it that didn't, each
+    /// with its number.
+    pub fn writes(&self) -> StoreResult<Vec<(i64, Written)>> {
+        run(async {
+            let mut rows = self
+                .conn
+                .query("SELECT seq, text, song, show, taken_after FROM writes ORDER BY seq", ())
+                .await?;
+            let mut out = Vec::new();
+            while let Some(row) = rows.next().await? {
+                let written = Written {
+                    text: row.get(1)?,
+                    song: row.get(2)?,
+                    show: match row.get_value(3)? {
+                        turso::Value::Text(show) => Some(show),
+                        turso::Value::Null | turso::Value::Integer(_) | turso::Value::Real(_) | turso::Value::Blob(_) => None,
+                    },
+                    after: row.get(4)?,
+                };
+                out.push((row.get(0)?, written));
+            }
+            Ok(out)
+        })
     }
 
     /// How many updates the history holds (they're never removed).
@@ -457,8 +559,8 @@ impl Store {
                 None => 0,
             };
             drop(rows);
-            // What takes their place first: stopped half way (a full disk, the
-            // power gone), the history is still whole.
+            // The song as it is goes in before anything goes out: cut short
+            // anywhere, the newest snapshot and what follows it are whole.
             self.conn
                 .execute(
                     "INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3) \

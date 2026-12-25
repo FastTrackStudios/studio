@@ -66,29 +66,7 @@ fn kept_error(path: &Path) -> impl FnOnce(StoreError) -> ProjectFileError + '_ {
     }
 }
 
-/// A checkpoint of the song whose text file is `text`, as its versions list it.
-fn version_of(text: &str, checkpoint: Checkpoint) -> Version {
-    Version {
-        path: format!("{text}/{}", checkpoint.name),
-        name: checkpoint.name,
-        when: When(checkpoint.when),
-        parent: checkpoint.parent,
-    }
-}
-
 impl Kept {
-    /// The checkpoints of `folder` made since the song's versions were listed, listed.
-    pub(crate) fn list_new_versions(&mut self, folder: &Folder) -> crate::store::StoreResult<()> {
-        let Some(song) = self.files.song.as_mut() else { return Ok(()) };
-        let text = folder.text_file().display().to_string();
-        for checkpoint in folder.store.store().checkpoints()? {
-            if !song.versions.iter().any(|version| version.name == checkpoint.name) {
-                song.versions.push(version_of(&text, checkpoint));
-            }
-        }
-        Ok(())
-    }
-
     /// A song never saved, as it opens.
     pub fn untitled(title: &str, version: Vec<u8>) -> Kept {
         Kept {
@@ -126,8 +104,12 @@ impl Kept {
         });
         let text = folder.text_file().display().to_string();
         let mut song = SongFile::at(folder.name.clone(), text.clone(), When(now()));
-        song.versions
-            .extend(store.checkpoints()?.into_iter().map(|checkpoint| version_of(&text, checkpoint)));
+        song.versions.extend(store.checkpoints()?.into_iter().map(|checkpoint| Version {
+            path: format!("{text}/{}", checkpoint.name),
+            name: checkpoint.name,
+            when: When(checkpoint.when),
+            parent: checkpoint.parent,
+        }));
         Ok(Kept {
             history: History::from_parts(steps, marks, None, Revision(0)),
             versions,
@@ -148,7 +130,7 @@ impl Inner {
         let version = version.clone();
         folder
             .store
-            .write("a history step", move |store| store.put_step(revision.0 as i64, &version, &json));
+            .write_until_done("a history step", move |store| store.put_step(revision.0 as i64, &version, &json));
     }
 
     /// The document as it was after `at`, or why it can't be gone back to.
@@ -214,13 +196,17 @@ impl HistoryStore for SessionHistory {
                 HistoryAction::MarkHistory { name } => {
                     if let (Some(folder), Some(mark)) = (&inner.folder, next.mark(name)) {
                         let (name, at, when) = (name.clone(), mark.at.0 as i64, mark.when.0);
-                        folder.store.write("a mark", move |store| store.put_mark(&name, at, when));
+                        folder
+                            .store
+                            .write_until_done("a mark", move |store| store.put_mark(&name, at, when));
                     }
                 }
                 HistoryAction::RemoveHistoryMark { name } => {
                     if let Some(folder) = &inner.folder {
                         let name = name.clone();
-                        folder.store.write("a mark taken out", move |store| store.delete_mark(&name));
+                        folder
+                            .store
+                            .write_until_done("a mark taken out", move |store| store.delete_mark(&name));
                     }
                 }
                 HistoryAction::RestoreHistory { to } => {
@@ -424,8 +410,8 @@ impl SessionHistory {
     /// Save as a session in `folder`, the song kept as it is: the folder's
     /// history begins with the whole document.
     fn save_as(&self, folder: &Path) -> Result<PathBuf, ProjectFileError> {
-        let text = folder.join(format!("{}{FILE_EXTENSION}", name_of(folder)));
-        if folder.join(crate::HISTORY).exists() || text.exists() {
+        let text = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
+        if folder.join(crate::HISTORY).exists() || text.exists() || crate::old_studio(folder) {
             return Err(ProjectFileError::AlreadyThere {
                 path: folder.display().to_string(),
             });
@@ -602,12 +588,18 @@ impl ProjectFiles for SessionHistory {
                 } else {
                     format!("{to}{FILE_EXTENSION}")
                 };
-                // Never over another song: a copy goes where nothing is.
-                if Path::new(&file).exists() {
-                    return Err(ProjectFileError::AlreadyThere { path: file });
+                // A copy is a new file: never over another song, nor the
+                // place of one's text not saved yet.
+                let path = Path::new(&file);
+                let unsaved = path.parent().is_some_and(|folder| {
+                    folder.join(crate::HISTORY).exists() && path == folder.join(format!("{}.{EXTENSION}", name_of(folder)))
+                });
+                let there = || ProjectFileError::AlreadyThere { path: file.clone() };
+                if unsaved {
+                    return Err(there());
                 }
                 let text = session_text::to_text(&self.state());
-                fs::write(&file, text).map_err(disk(Path::new(&file)))?;
+                crate::disk::write_over(path, &text, None).map_err(disk_error)?.ok_or_else(there)?;
                 FileDone::Saved { path: file }
             }
             ProjectFileAction::CheckpointSession { name } => {

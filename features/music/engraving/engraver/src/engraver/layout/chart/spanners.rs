@@ -5,6 +5,8 @@
 //! crosses a line break is drawn in two: to the end of its line, and in from
 //! the start of the next.
 
+use std::borrow::Cow;
+
 use kurbo::{Affine, Point, Rect};
 use peniko::Color;
 
@@ -110,6 +112,41 @@ pub(super) struct Carried {
     ties: Vec<OpenTie>,
     /// Its height, once it has left the line it started on.
     slurs: Vec<f64>,
+    /// What the bars of the sections before start that may run on (hairpins
+    /// and gradual tempos), and those of the section being drawn.
+    before: Vec<Measure>,
+    here: Vec<Measure>,
+}
+
+impl Carried {
+    /// The section's bars with those before it that something runs on from,
+    /// and how many those are.
+    pub(super) fn run_on<'m>(&mut self, measures: &'m [Measure], first: usize) -> (Cow<'m, [Measure]>, usize) {
+        let marks = |measure: &Measure| Measure {
+            hairpins: measure.hairpins.clone(),
+            pace: measure.pace.clone(),
+            ..Measure::new()
+        };
+        if first == 0 {
+            self.before.append(&mut self.here);
+            self.before.drain(..self.before.len().saturating_sub(64));
+            self.here = measures.iter().map(marks).collect();
+        }
+        let whole = self.before.len();
+        let runs_on = self.before.iter().enumerate().any(|(at, measure)| {
+            let paces = measure.pace.iter().filter_map(|pace| match pace {
+                Pace::Gradual(gradual) => Some(gradual.end_measure_offset),
+                Pace::ATempo { .. } => None,
+            });
+            let hairpins = measure.hairpins.iter().map(|hairpin| hairpin.end_measure_offset);
+            hairpins.chain(paces).any(|bars| at + usize::from(bars) >= whole)
+        });
+        if runs_on {
+            (Cow::Owned([&self.before[..], &self.here[..]].concat()), whole)
+        } else {
+            (Cow::Borrowed(measures), 0)
+        }
+    }
 }
 
 /// Every tie and slur of the line that crosses a barline or a line break.
@@ -236,13 +273,19 @@ fn line_slurs(bars: &[LaidBar], line: LineSpan, carried: &mut Carried, id_counte
 ///
 /// A wedge opens evenly over its whole length: half of it on one line and
 /// half on the next, the first ends half open and the second starts so.
-pub(super) fn line_hairpins(measures: &[Measure], bars: &[LaidBar], line: LineSpan, id_counter: &mut u64) -> Vec<(SceneNode, bool)> {
+/// `bars` are of the section that starts at `measures[from]`.
+pub(super) fn line_hairpins(
+    (measures, from): (&[Measure], usize),
+    bars: &[LaidBar],
+    line: LineSpan,
+    id_counter: &mut u64,
+) -> Vec<(SceneNode, bool)> {
     let Some(first) = bars.first() else {
         return Vec::new();
     };
     let mut nodes = Vec::new();
     for (k, bar) in bars.iter().enumerate() {
-        for (hairpin, bars_in) in hairpins_through(measures, bar.measure_idx) {
+        for (hairpin, bars_in) in hairpins_through(measures, from + bar.measure_idx) {
             // Once a line: where it starts, or the line's first bar for one
             // that came from the line before.
             if bars_in != 0 && bar.measure_idx != first.measure_idx {
@@ -336,15 +379,16 @@ pub(super) struct TempoWords {
 /// The line's tempo words: `rit.` with a dashed line to where it ends,
 /// however many barlines it crosses, and `a tempo` on its beat. One that
 /// came from the line before opens with its word in brackets.
-pub(super) fn line_paces(measures: &[Measure], bars: &[LaidBar], line: LineSpan) -> Vec<TempoWords> {
+pub(super) fn line_paces((measures, from): (&[Measure], usize), bars: &[LaidBar], line: LineSpan) -> Vec<TempoWords> {
     let Some(first) = bars.first() else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for (i, measure) in measures.iter().enumerate().take(first.measure_idx) {
+    let opens = from + first.measure_idx;
+    for (i, measure) in measures.iter().enumerate().take(opens) {
         for pace in &measure.pace {
             if let Pace::Gradual(gradual) = pace
-                && let Some(left) = (i + usize::from(gradual.end_measure_offset)).checked_sub(first.measure_idx)
+                && let Some(left) = (i + usize::from(gradual.end_measure_offset)).checked_sub(opens)
             {
                 out.push(TempoWords {
                     x: line.start_x,
@@ -355,7 +399,7 @@ pub(super) fn line_paces(measures: &[Measure], bars: &[LaidBar], line: LineSpan)
         }
     }
     for (k, bar) in bars.iter().enumerate() {
-        for pace in measures.get(bar.measure_idx).into_iter().flat_map(|measure| &measure.pace) {
+        for pace in measures.get(from + bar.measure_idx).into_iter().flat_map(|measure| &measure.pace) {
             let (words, to) = match pace {
                 Pace::ATempo { .. } => ("a tempo", None),
                 Pace::Gradual(gradual) => {

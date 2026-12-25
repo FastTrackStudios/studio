@@ -187,14 +187,14 @@ impl ChartLayoutEngine {
     }
 
     /// A section's name as a slim heading over its first line: a capsule for
-    /// each pass it is played as, then its note, from `left`. `staff_top` is
+    /// each pass it is played as, then its note, from `left` and not past `right`. `staff_top` is
     /// where the line's own ink starts from (its staff, or its highest note);
     /// `ink_above` keeps it over what that line writes above its chords (a
     /// sign, an ending's bracket).
     pub(super) fn create_section_heading(
         &self,
         section: &crate::sections::Section,
-        left: f64,
+        (left, right): (f64, f64),
         staff_top: f64,
         ink_above: bool,
         letter: Option<char>,
@@ -244,13 +244,15 @@ impl ChartLayoutEngine {
             x += width + sp * 0.8;
         }
         if let Some(comment) = &section.comment {
-            container.add_child(SceneNode::anonymous_leaf(vec![PaintCommand::text(
+            let mut note = SceneNode::anonymous_leaf(vec![PaintCommand::text(
                 comment.to_uppercase(),
                 "FreeSans",
                 sp * 1.8,
                 Point::new(x, baseline),
                 Color::BLACK,
-            )]));
+            )]);
+            super::notation_renderer::shrink_node_to_max_right(&mut note, right, 0.2);
+            container.add_child(note);
         }
         container
     }

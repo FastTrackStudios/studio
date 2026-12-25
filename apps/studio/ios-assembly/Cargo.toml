@@ -23,7 +23,7 @@ architect = { workspace = true, features = ["tracing"] }
 # reference mode finds it, and the sessions pointed at its proxies.
 project.workspace = true
 session-text.workspace = true
-set-performance.workspace = true
+reference-playback.workspace = true
 item.workspace = true
 
 [dev-dependencies]

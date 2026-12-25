@@ -602,6 +602,9 @@ impl State {
         state
             .save(&mut handle, &mut bytes)
             .map_err(|why| PluginError::BadState { why: why.to_string() })?;
+        // Saved: a plug-in that calls itself changed as it's saved isn't
+        // saved again for it, for ever.
+        Notices::take(&hosted.notices.dirty);
         Ok(bytes)
     }
 
@@ -614,6 +617,8 @@ impl State {
         state
             .load(&mut handle, &mut std::io::Cursor::new(bytes))
             .map_err(|why| PluginError::BadState { why: why.to_string() })?;
+        // Loading is no change of its own.
+        Notices::take(&hosted.notices.dirty);
         // What it holds is the state's now, and a state can change its latency.
         hosted.link.forget_sent();
         if hosted.link.active.load(Ordering::Acquire) {
@@ -719,6 +724,8 @@ impl State {
             }
             if (Notices::take(&notices.editor_closed) || shut_by_hand) && hosted.editor.take().is_some() {
                 close_editor(hosted, windows.as_deref());
+                // Whatever was done in it is kept.
+                notices.dirty.store(true, Ordering::Release);
             }
             let asked = notices.editor_size.swap(0, Ordering::AcqRel);
             if let (Some(window), Some(windows), true) = (hosted.window, &windows, asked != 0) {
