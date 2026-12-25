@@ -29,7 +29,11 @@ impl Engine {
             Action::Setlist(change) => self
                 .setlist_store()
                 .ok_or_else(not_served)
-                .and_then(|store| store.execute(change.clone()).map(|()| None).map_err(Refusal::Setlist)),
+                .and_then(|store| store.execute(change.clone()).map_err(Refusal::Setlist))
+                .map(|()| {
+                    self.set_edited();
+                    None
+                }),
             // A set lit as one: the open song's lighting into the others'.
             Action::SetlistLighting(setlist::SetlistLighting::CopyToSet { setlist }) => {
                 let store = self.setlist_store().ok_or_else(not_served)?;
@@ -257,6 +261,15 @@ impl Engine {
             return Ok(());
         }
         self.go_on(action)
+    }
+
+    /// The setlists were edited: the song open takes what its set now says
+    /// of it (its key), unless it plays.
+    pub fn set_edited(&self) {
+        let taken = self.set().map_or(Ok(()), |set| set.performer.take_edits());
+        if let Err(why) = taken {
+            tracing::warn!(error = %why, "the song open didn't take its setlist's change");
+        }
     }
 
     /// [`perform`](Self::perform), also when it's the set going on by itself.

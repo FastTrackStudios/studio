@@ -485,6 +485,31 @@ fn a_song_come_back_to_is_in_its_own_key_where_the_set_names_none() {
 }
 
 #[test]
+fn a_key_changed_in_the_set_reaches_the_song_open_unless_it_plays() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::NextSong).unwrap();
+    let key = || engine.project().key.key().unwrap().root;
+    let name = |key: Option<Key>| {
+        let entry = performer.performance().unwrap().current;
+        let setlist = id();
+        performer.store.execute(SetlistAction::SetEntryKey { setlist, entry, key }).unwrap();
+        performer.take_edits().unwrap();
+    };
+    assert_eq!(key(), 2, "as the set had it");
+    name(Some(Key::major(5)));
+    assert_eq!(key(), 5, "as the set has it now");
+    name(None);
+    assert_eq!(key(), 4, "the song's own again");
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    name(Some(Key::major(7)));
+    assert_eq!(key(), 4, "never while the band plays");
+    performer.perform(PerformAction::StopSetlist).unwrap();
+    performer.take_edits().unwrap();
+    assert_eq!(key(), 7);
+}
+
+#[test]
 fn a_set_opened_again_after_another_project_loads_its_song() {
     let (performer, engine) = sunday();
     open(&performer);

@@ -535,6 +535,39 @@ impl<E: Engine> Performer<E> {
         }
     }
 
+    /// The open setlist was edited: the song loaded goes to the key its
+    /// entry names now, so Play plays it. Not while it plays (the band's
+    /// tracks would jump a key): then it's as it was until gone to again.
+    pub fn take_edits(&self) -> Result<(), PerformError> {
+        let mut inner = self.lock();
+        let Some(performance) = inner.stage.performance.clone() else {
+            return Ok(());
+        };
+        if self.engine.playing() {
+            return Ok(());
+        }
+        let resolved = self.store.resolve(performance.setlist.clone())?;
+        let named = |resolved: &Resolved| match resolved.find(performance.current) {
+            Some((
+                setlist::Entry {
+                    piece: Piece::Song { key, .. },
+                    ..
+                },
+                Availability::Here { folder, .. },
+            )) => Some((folder.clone(), *key)),
+            _ => None,
+        };
+        let (Some(now), was) = (named(&resolved), inner.resolved.as_ref().and_then(named)) else {
+            return Ok(());
+        };
+        // Another song opened by hand since stays open.
+        if was.as_ref() == Some(&now) || inner.loaded.as_deref() != Some(now.0.as_str()) || !self.engine.is_open(Path::new(&now.0)) {
+            return Ok(());
+        }
+        inner.resolved = Some(resolved);
+        self.enter(&mut inner, performance.current).map(drop)
+    }
+
     /// The song `action` goes to from `stage`: next and previous go past
     /// the ones that wouldn't open, once.
     fn step(inner: &mut Inner, stage: Stage, action: &PerformAction, resolved: Option<&Resolved>) -> Result<Stage, PerformError> {

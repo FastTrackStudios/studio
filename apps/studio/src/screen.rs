@@ -1500,10 +1500,13 @@ impl Screen {
                 let studio = self.platform.studio.borrow();
                 let state = studio.transport().state();
                 let selection = studio.timeline().presence.time_selection.map(|range| (range.start, range.end));
-                let current = state
-                    .loop_range
-                    .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0));
-                presses::loop_range(selection, current, state.bpm, state.meter.numerator, state.meter.denominator)
+                presses::loop_range(
+                    selection,
+                    studio.loop_range(),
+                    state.bpm,
+                    state.meter.numerator,
+                    state.meter.denominator,
+                )
             };
             self.run_actions(vec![
                 TransportAction::SetLoopRange { start, end }.into(),
@@ -1860,6 +1863,10 @@ impl Screen {
         let _span = tracing::info_span!("action.run", action = command.name(), source = source.word()).entered();
         if self.run_window_command(command) {
             return;
+        }
+        // The key is the button: always a range of this song's to go round.
+        if command == key_bindings::Command::ToggleRepeat {
+            return self.press(Press::Loop);
         }
         if let Some(key) = midi_editor_view::model::gesture::key_of(command) {
             return self.run_midi_key(key);

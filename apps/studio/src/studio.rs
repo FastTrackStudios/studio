@@ -185,6 +185,9 @@ pub struct Studio {
     shut_looked: Option<sync::Version>,
     /// The project wasn't read yet when last pruned against: prune again.
     prune_behind: bool,
+    /// The loop range the transport had when this window came to its song:
+    /// a stretch of the song before, never this one's.
+    left_loop: Option<transport::LoopRange>,
     /// While a history step is open on this copy (an agent's batch, a
     /// script's run): the version it opened at, and when. Its steps are
     /// sent to everyone once, when it closes, so the engine takes the
@@ -448,6 +451,7 @@ impl Studio {
             shut_once: std::collections::HashSet::new(),
             shut_looked: None,
             prune_behind: false,
+            left_loop: None,
             grouped: None,
             dragging: false,
             named: history::History::default(),
@@ -479,6 +483,9 @@ impl Studio {
         self.project = parts.project;
         self.shared = parts.shared;
         self.transport = parts.transport;
+        // Stretches of the song before: Loop pressed in this one goes round its own bars.
+        self.left_loop = self.transport.state().loop_range;
+        self.timeline.presence.time_selection = None;
         self.gesture = None;
         self.shut_once.clear();
         self.shut_looked = None;
@@ -571,6 +578,13 @@ impl Studio {
 
     pub fn transport(&self) -> &TransportRef {
         &self.transport
+    }
+
+    /// The range Loop had in this song, seconds, if it had one here.
+    pub fn loop_range(&self) -> Option<(f64, f64)> {
+        let state = self.transport.state();
+        let range = state.loop_range.filter(|range| Some(*range) != self.left_loop)?;
+        Some((state.rate.seconds(range.start).0, state.rate.seconds(range.end).0))
     }
 
     /// Everyone else's devices, and what each is doing.

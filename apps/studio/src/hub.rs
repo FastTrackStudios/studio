@@ -281,8 +281,9 @@ impl Hub {
     }
 
     /// The setlists changed (edited on Home): what the bar shows of them is
-    /// read again.
+    /// read again, and the song open is as its set has it.
     pub fn sets_edited(&mut self) {
+        self.engine.set_edited();
         self.following.revision += 1;
     }
 
