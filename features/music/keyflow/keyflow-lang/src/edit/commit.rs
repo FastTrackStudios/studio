@@ -435,6 +435,12 @@ fn bars_text_in(
         }
         for voice in 0..4u8 {
             if let Some(line) = of_voice(voice) {
+                // (A dotted sixty-fourth leaves a rest no value is short enough for.)
+                // One written so already is edited as it is.
+                let full = |line: &Bar| line.events.iter().map(|event| event.duration.ticks()).sum::<u32>() == line.length;
+                if !full(line) && full(&Bar::from_voice(was, voice)) {
+                    return Err(too_short(index));
+                }
                 let filler = Bar::empty(was.time_signature).to_melody();
                 own = if voice > 0 && !line.written {
                     super::voices::without_lane(&own, voice)
