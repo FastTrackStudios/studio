@@ -598,17 +598,17 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
         out.changes.push(Change::Routing(RoutingAction::RemoveSend { id: send.id }));
     }
     let mut adds = Vec::new();
-    // Into its folder and the master, or not. On again once every send that
-    // has gone is off, so none closes a loop.
-    if let Some(off) = &snapshot.parents_off {
-        for track in snapshot.strips.keys().filter(|track| mix.tracks.get(**track).is_some()) {
-            let on = !off.contains(track);
-            if mix.routing.parent_send(*track) != on {
-                let set = Change::Routing(RoutingAction::SetParentSend { track: *track, on });
-                if on { adds.push(set) } else { out.changes.push(set) }
-            }
-        }
-    }
+    // Out of its folder and the master; into them again last, once every
+    // send that has gone is off, so none closes a loop.
+    let into = snapshot.parents_off.iter().flat_map(|off| {
+        let there = snapshot.strips.keys().filter(|track| mix.tracks.get(**track).is_some());
+        there.map(move |track| (*track, !off.contains(track)))
+    });
+    let (on, off): (Vec<_>, Vec<_>) = into
+        .filter(|(track, on)| mix.routing.parent_send(*track) != *on)
+        .partition(|(_, on)| *on);
+    let parent = |(track, on): (TrackId, bool)| Change::Routing(RoutingAction::SetParentSend { track, on });
+    out.changes.extend(off.into_iter().map(parent));
     // Past every number there is, or was.
     let taken = mix.routing.sends().iter().chain(&snapshot.sends).map(|send| send.id.0);
     let mut free = taken.max().unwrap_or(0) + 1;
@@ -672,6 +672,16 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
         set(is.midi != want.midi, RoutingAction::SetSendMidi { id, midi: want.midi });
     }
     out.changes.extend(adds);
+    // One moved since into a folder it's sent to would feed itself: left out.
+    for on in on {
+        let set = parent(on);
+        let (_, routing, _) = after(mix, &out.changes);
+        if let Change::Routing(action) = &set
+            && routing.apply(mix.tracks, action).is_ok()
+        {
+            out.changes.push(set);
+        }
+    }
 }
 
 /// The mix once `changes` ran on it: its strips, sends and effects. One it

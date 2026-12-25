@@ -347,10 +347,12 @@ impl SessionHistory {
             .into_iter()
             .map(ProjectAction::Item)
             .collect();
-        let state = state.apply_all(&repoint).map_err(|why| ProjectFileError::Disk {
+        let mut state = state.apply_all(&repoint).map_err(|why| ProjectFileError::Disk {
             path: target.display().to_string(),
             why: why.to_string(),
         })?;
+        // A compare in progress isn't the song's text's.
+        state.snapshots.comparing = None;
         let text = session_text::to_text(&state);
         let file = target.join(format!("{}.{EXTENSION}", name_of(&target)));
         fs::write(&file, &text).map_err(disk(&file))?;

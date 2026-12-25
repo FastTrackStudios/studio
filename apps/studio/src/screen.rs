@@ -2561,7 +2561,10 @@ impl Screen {
                     }
                 }
                 // Another song opened while the engine listened.
-                (Ok(_), AskedFor::Staging(song)) if song != self.song_file() => {}
+                (Ok(_), AskedFor::Staging(song)) if song != self.song_file() => {
+                    let mut refused = self.refused;
+                    refused.set(Some("Another song is open now: no gain was staged".into()));
+                }
                 (Ok(Some(value)), AskedFor::Staging(_)) => {
                     // Set here, not in the engine: one step this window undoes.
                     if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {

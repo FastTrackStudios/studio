@@ -8,6 +8,7 @@
 "mix-variants" = "patch"
 "loro-project" = "patch"
 "session-text" = "patch"
+"session-history" = "patch"
 "gain-staging" = "minor"
 "reference-compare" = "minor"
 "mixer-view" = "patch"

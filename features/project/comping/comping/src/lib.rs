@@ -106,7 +106,8 @@ impl Area {
 
     /// The area with its fades brought to fit: neither negative, and
     /// together no longer than the area (both shortened alike).
-    fn fitted(mut self) -> Area {
+    #[must_use]
+    pub fn fitted(mut self) -> Area {
         self.fade_in = self.fade_in.max(0.0);
         self.fade_out = self.fade_out.max(0.0);
         let total = self.fade_in + self.fade_out;

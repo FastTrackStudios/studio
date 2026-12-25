@@ -1043,6 +1043,38 @@ mod lane_rules {
         assert_eq!(over.comping(TRACK).active_comp().unwrap().areas[1].lane, playing);
     }
 
+    /// Two phrases each with a comp of its takes: both comps play on.
+    #[test]
+    fn exploding_a_second_comp_leaves_the_first_playing() {
+        let (first, second) = (ItemId(10), ItemId(20));
+        let comp = |item, comp, area: Area| {
+            let name = "best".to_string();
+            let owner = Owner::Item(item);
+            let area = C::AddCompArea { comp, area };
+            [on(owner, C::CreateComp { id: comp, name }), on(owner, area)]
+        };
+        let split = ItemAction::SplitItem {
+            id: first,
+            at: 5.0,
+            new_id: second,
+        };
+        let explode = |item, ids: [u64; 2]| {
+            TakesAction::ExplodeTakes {
+                item,
+                new_ids: ids.map(ItemId).to_vec(),
+            }
+            .into()
+        };
+        let mut steps = vec![split.into()];
+        steps.extend(comp(first, CompId(3), Area::new(0.0, 2.0, l(7))));
+        // The second's content goes on from the first's: 3 s in.
+        steps.extend(comp(second, CompId(3), Area::new(4.0, 6.0, l(5))));
+        steps.extend([explode(first, [11, 12]), explode(second, [21, 22])]);
+        let lanes = with_takes().apply_all(&steps).unwrap().comping(TRACK);
+        let areas = &lanes.active_comp().expect("a comp").areas;
+        assert_eq!(areas[..], [Area::new(2.0, 4.0, l(7)), Area::new(6.0, 8.0, l(5))]);
+    }
+
     /// Takes comped across lanes, imploded, are the same comp of its takes.
     #[test]
     fn imploding_a_comp_keeps_what_was_heard() {

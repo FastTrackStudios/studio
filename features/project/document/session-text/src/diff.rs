@@ -89,7 +89,10 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
             venue: to.show.venue.clone(),
         });
     }
-    if plan.state == *to {
+    // Which kept mix is heard against the mix as it was isn't written.
+    let mut to_reach = to.clone();
+    to_reach.snapshots.comparing.clone_from(&plan.state.snapshots.comparing);
+    if plan.state == to_reach {
         plan.actions
     } else if let Some(refused) = venue_put_back(&plan.state, to) {
         // A paired session's text edited to hold its venue again: the steps

@@ -845,6 +845,30 @@ fn a_recall_puts_back_whether_a_track_plays_into_its_folder() {
     assert_eq!(left, apart);
 }
 
+/// Moved since into the folder it's sent from, it would feed itself: the
+/// rest of the mix is put back.
+#[test]
+fn a_recall_goes_on_where_a_folder_would_close_a_loop() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[
+        Change::Routing(RoutingAction::SetParentSend { track: t(5), on: false }),
+        Change::Mixer(M::SetVolume {
+            id: t(2).into(),
+            gain: 1.0,
+        }),
+    ]);
+    let inside = track::TrackAction::MoveTrack {
+        id: t(5),
+        to: 4,
+        parent: Some(t(4)),
+    };
+    song.tracks = song.tracks.apply(&inside).expect("into the bass");
+    song.recall(&kept, None);
+    assert!(!song.routing.parent_send(t(5)), "it can't be");
+    assert_eq!(song.mixer.strip(t(2)).gain, 0.5);
+}
+
 /// An effect put in since wasn't heard in the kept mix: it's bypassed, and
 /// a chain bypassed whole since is on again.
 #[test]
