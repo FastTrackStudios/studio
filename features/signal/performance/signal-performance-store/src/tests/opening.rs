@@ -53,7 +53,8 @@ fn the_starter_rig_edited_opens_as_saved() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Worship Bass.json");
     let mut edited = starter();
-    edited.stacks.pop();
+    let last = edited.stacks.last().expect("a stack").id.clone();
+    edited.edit(signal_performance::ProfileEdit::DeleteStack { stack: last }).unwrap();
     save_profile(&path, &edited).unwrap();
     assert_eq!(open_profile(&path, starter()), edited);
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing kept aside");

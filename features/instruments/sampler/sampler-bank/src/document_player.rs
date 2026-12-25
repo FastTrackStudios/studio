@@ -466,7 +466,6 @@ impl DocumentPlayer {
     fn moved(&mut self, cc: u8, value: u8) {
         if cc == RESET_ALL_CONTROLLERS {
             reset(&mut self.controllers);
-            self.wheel = WHEEL_AT_REST;
             return;
         }
         if let Some(at) = self.controllers.get_mut(usize::from(cc)) {
@@ -606,7 +605,14 @@ impl DocumentPlayer {
         for (_, event) in if want { live } else { events } {
             match *event {
                 LiveEvent::Bend { raw } => self.wheel = raw,
-                LiveEvent::Cc { cc, value } if want => self.moved(cc, value),
+                LiveEvent::Cc { cc, value } => {
+                    if cc == RESET_ALL_CONTROLLERS {
+                        self.wheel = WHEEL_AT_REST;
+                    }
+                    if want {
+                        self.moved(cc, value);
+                    }
+                }
                 _ => {}
             }
         }

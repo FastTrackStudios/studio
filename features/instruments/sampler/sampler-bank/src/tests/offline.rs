@@ -217,39 +217,45 @@ fn an_offline_render_of_a_cold_patch_plays_every_note() {
     );
 }
 
-/// A gain turned under a held note glides: no step at the block's edge.
+/// A gain turned under a sounding note glides: no step at the block's edge.
 #[test]
 fn a_gain_turned_glides() {
+    const FRAMES: usize = 256;
     let patch = Patch::new("gain");
-    let held = |turned: bool| {
+    // A legato transition, the proof patch's tone; the gain turned at `turned`.
+    let played = |turned: Option<usize>| {
         let mut bank = patch.bank();
-        bank.note_on(ID, 60, 100);
         let mut heard = Vec::new();
-        for block in 0..40 {
-            if turned && block == 30 {
+        for block in 0..80 {
+            match block {
+                0 => bank.note_on_instrument(ID, 60, 100),
+                20 => bank.note_on_instrument(ID, 62, 100),
+                _ => {}
+            }
+            if turned == Some(block) {
                 bank.set_playback(&crate::Playback {
                     gain_db: -60.0,
                     ..crate::Playback::default()
                 });
             }
-            let mut out = vec![0.0f32; 512];
+            let mut out = vec![0.0f32; FRAMES * 2];
             bank.render(&mut out);
             heard.extend(out.as_chunks::<2>().0.iter().map(|frame| frame[0]));
         }
         heard
     };
-    let (turned, as_it_was) = (held(true), held(false));
-    let gains: Vec<f32> = turned
-        .iter()
-        .zip(&as_it_was)
-        .map(|(a, b)| if b.abs() > 1e-3 { a / b } else { f32::NAN })
-        .collect();
-    let at = 30 * 256;
-    assert!(as_it_was[at..].iter().any(|s| s.abs() > 1e-3), "a note is held");
-    for (i, gain) in gains[at..at + 256].iter().enumerate().filter(|(_, gain)| !gain.is_nan()) {
-        let glided = 1.0 - (i + 1) as f32 / 256.0;
-        assert!((gain - glided.max(0.001)).abs() < 0.01, "{gain} at frame {i}");
+    let as_it_was = played(None);
+    let sounds = |block: &[f32]| block.iter().filter(|s| s.abs() > 1e-3).count() > FRAMES / 2;
+    let blocks: Vec<bool> = as_it_was.chunks(FRAMES).map(sounds).collect();
+    let at = blocks.windows(3).position(|three| three == [true; 3]).expect("a transition sounds");
+    let turned = played(Some(at));
+    let gain = |i: usize| (as_it_was[i].abs() > 1e-3).then(|| turned[i] / as_it_was[i]);
+    for i in 0..FRAMES {
+        let glided = (1.0 - (i + 1) as f32 / 256.0).max(0.001);
+        if let Some(gain) = gain(at * FRAMES + i) {
+            assert!((gain - glided).abs() < 0.01, "{gain} at frame {i}, not {glided}");
+        }
     }
-    let end = gains[at + 512..].iter().filter(|gain| !gain.is_nan());
-    assert!(end.clone().count() > 0 && end.clone().all(|gain| (gain - 0.001).abs() < 1e-4));
+    let after: Vec<f32> = (FRAMES..2 * FRAMES).filter_map(|i| gain(at * FRAMES + i)).collect();
+    assert!(!after.is_empty() && after.iter().all(|gain| (gain - 0.001).abs() < 1e-4));
 }

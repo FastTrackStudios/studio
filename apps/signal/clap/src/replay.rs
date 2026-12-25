@@ -159,9 +159,8 @@ impl Left {
     /// The most kept of each: the room is made here, never by the audio
     /// thread.
     const MOST: usize = 8;
-    /// A chord's end under the pedal, a few times over (a voice is about
-    /// 10 KB).
-    const VOICES: usize = 256;
+    /// Both banks' whole pools ending at once.
+    const VOICES: usize = 512;
 
     #[must_use]
     pub fn new() -> Left {

@@ -580,9 +580,8 @@ impl Rig {
     /// The pointer left a switch: the press is let go, nothing fires.
     pub fn switch_left(&self, switch: usize) {
         let mut pressed = self.pressed;
-        let gone = |press: &Press| press.switch == switch && !press.held;
-        if pressed.peek().iter().any(gone) {
-            pressed.write().retain(|press| !gone(press));
+        if pressed.peek().iter().any(|press| press.switch == switch) {
+            pressed.write().retain(|press| press.switch != switch);
         }
     }
 
@@ -1191,8 +1190,22 @@ impl Rig {
                     name: name.to_owned(),
                     was,
                 }));
+                // As the block has it, which may leave a default unsaid: the
+                // two are compared to say whether it was edited since.
+                let shown = self
+                    .profile
+                    .peek()
+                    .blocks()
+                    .into_iter()
+                    .find(|b| b.id == block)
+                    .map(|b| self.shown(&b));
+                let params = shown.map_or(preset.params, |b| b.params);
+                let applied_now = signal_performance::presets::BlockPreset {
+                    params,
+                    bypass: preset.bypass,
+                };
                 let mut applied = self.applied;
-                applied.write().insert(block.to_owned(), (name.to_owned(), preset));
+                applied.write().insert(block.to_owned(), (name.to_owned(), applied_now));
                 self.say(format!("Saved {name}"));
             }
             Err(why) => self.say(format!("Not saved: {why}")),

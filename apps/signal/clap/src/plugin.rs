@@ -384,6 +384,8 @@ impl Shared {
         let shared = Arc::clone(self);
         let spawned = std::thread::Builder::new().name("signal-clap-loader".into()).spawn(move || {
             shared.load(path, rate, max_block, policy, generation);
+            // Held, so no newer load starts between the look and the words.
+            let _asked = lock(&shared.asked);
             if shared.load_generation.load(Ordering::Acquire) == generation {
                 // The patch's drive wasn't there, say.
                 shared.load_failed.store(!shared.loaded.load(Ordering::Acquire), Ordering::Release);
@@ -392,6 +394,7 @@ impl Shared {
         });
         if let Err(e) = spawned {
             tracing::error!(error = %e, "no loader thread");
+            self.load_failed.store(true, Ordering::Release);
             self.load_ended.store(true, Ordering::Release);
         }
     }
@@ -601,6 +604,8 @@ pub struct SignalClap {
     /// The engine renders offline (CLAP's `render`): a seek waits for its
     /// replay.
     offline: bool,
+    /// The rig's patch last chosen by name (the window, the saved state).
+    chosen: Option<usize>,
     /// The replay thread, taken from the loader.
     replay: Option<Arc<crate::replay::Worker>>,
     /// A replayed rig asked for, to come in at this frame (live).
@@ -638,6 +643,7 @@ impl Default for SignalClap {
             current: None,
             rig: None,
             offline: false,
+            chosen: None,
             replay: None,
             awaited: None,
             applied_live: u64::MAX,
@@ -688,6 +694,16 @@ impl SignalClap {
         self.since_patch = 0;
         if self.params.patch.try_read().is_ok_and(|patch| self.shared.is_another(&patch)) {
             context.execute_background(Task::OpenPatch);
+        }
+        // The rig's patch too, or one chosen while its rig was being built.
+        let status = &self.shared.status;
+        if self.rig.is_some()
+            && let (Ok(names), Ok(saved)) = (status.patches.try_lock(), self.params.rig_patch.try_read())
+            && let Some(at) = names.iter().position(|name| *name == *saved)
+            && self.chosen != Some(at)
+        {
+            self.chosen = Some(at);
+            status.asked.store(at as i64, Ordering::Relaxed);
         }
     }
 }
@@ -979,6 +995,7 @@ impl SignalClap {
                 self.live_program = None;
             }
             left.workers.extend(std::mem::replace(&mut self.replay, fresh.replay));
+            self.chosen = self.rig.as_ref().map(Rig::opening);
             self.awaited = None;
         }
         if let Ok(published) = self.shared.switches.try_lock()
@@ -998,12 +1015,16 @@ impl SignalClap {
         let status = &self.shared.status;
         if let Ok(asked) = usize::try_from(status.asked.swap(-1, Ordering::Relaxed)) {
             rig.choose(asked);
+            self.chosen = Some(asked);
+            // A rig being replayed opens on the patch before this choice.
+            self.awaited = None;
         }
         status.playing.store(rig.playing(), Ordering::Relaxed);
         let program = self.live_program.take();
         if let Some(program) = program.filter(|_| !t.playing) {
             // Play starts on it, not on the patch it was switched from.
             rig.choose(rig.patch_of_program(program));
+            self.awaited = None;
         }
         if !t.playing {
             self.awaited = None;
