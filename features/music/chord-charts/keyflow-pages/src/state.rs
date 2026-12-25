@@ -645,6 +645,11 @@ impl Keyflow {
                 Action::Play => self.play(),
                 Action::Stop => self.stop(),
                 Action::NewChart => self.new_chart().err(),
+                Action::Input(_) => {
+                    self.go(SpaceId::Chart);
+                    self.toggle_lengths();
+                    None
+                }
                 Action::ChartSetup => {
                     self.set_up_at(notation_view::engraving::Opening::Title);
                     None

@@ -7,7 +7,6 @@ bindings (
     {keys "n", action "chart_view.note_input_by_name", context @Custom"chart", desc "Note input by name"}
     {keys "N", action "chart_view.note_input_by_duration", context @Custom"chart", desc "Note input by duration"}
     {keys "m", action "chart_view.note_input_by_duration", context @Custom"chart", desc "Note input by duration"}
-    {keys "M", action "chart_view.note_input_by_duration", context @Custom"chart", desc "Note input by duration"}
     {keys "<C-S-i>", action "chart_view.toggle_repitch", context @Custom"chart", desc "Re-pitch, the rhythm kept"}
     {keys "<D-S-i>", action "chart_view.toggle_repitch", context @Custom"chart", desc "Re-pitch, the rhythm kept"}
     {keys "R", action "chart_view.repeat_note", context @Custom"chart", desc "Repeat the note"}
