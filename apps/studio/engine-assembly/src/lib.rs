@@ -67,8 +67,8 @@ pub use parts::project::{WorkedOut, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
 pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, window_host};
-pub use parts::setlists::Readiness;
-pub(crate) use parts::setlists::Setlists;
+pub use parts::setlists::{HeardNow, Readiness};
+pub(crate) use parts::setlists::{Rolled, Setlists};
 pub use parts::songs::FoundSong;
 pub use parts::transport::Leader;
 pub(crate) use parts::transport::{Lead, LinkHost};
@@ -472,6 +472,8 @@ pub struct Engine {
     /// The frame the next song lands on, the set having gone to it by
     /// itself ([`Engine::roll_on`]); `u64::MAX` while it's being opened.
     pub(crate) rolls_in_at: std::sync::atomic::AtomicU64,
+    /// The last time the set went on by itself ([`Engine::rolled`]).
+    pub(crate) rolled: Mutex<Option<Rolled>>,
     /// Whether that song's levels wait for it ([`Engine::roll_on`]).
     pub(crate) levels_wait: std::sync::atomic::AtomicBool,
     /// The output chosen last time, while it isn't there ([`Engine::keep_device`]).
@@ -1066,6 +1068,7 @@ fn start_shared(
         roll_refused: Default::default(),
         roll_waits: Default::default(),
         rolls_in_at: Default::default(),
+        rolled: Mutex::default(),
         levels_wait: Default::default(),
         absent_output: Mutex::new(None),
         device_lost_at: Mutex::new(None),

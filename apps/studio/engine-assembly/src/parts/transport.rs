@@ -600,7 +600,9 @@ impl Engine {
         // A song that won't open is said and gone past, as next goes past it:
         // the set plays on. Every song of it tried, or the last played, the
         // end is left alone.
-        let songs = set.performer.performance().map_or(1, |performance| performance.playable.len());
+        let from = set.performer.performance();
+        let songs = from.as_ref().map_or(1, |performance| performance.playable.len());
+        *self.rolled.lock().unwrap_or_else(PoisonError::into_inner) = from.map(|from| Rolled { from, lands: frame });
         self.rolls_in_at.store(u64::MAX, Ordering::Release);
         // Come in at once (this song over already), it brings its levels.
         if left > 0.0 {
@@ -621,6 +623,9 @@ impl Engine {
             break;
         }
         self.roll_refused.store(!rolled, Ordering::Relaxed);
+        if !rolled {
+            self.rolled.lock().unwrap_or_else(PoisonError::into_inner).take();
+        }
         let lands = self.transport.sent().locating.filter(|locate| rolled && locate.on_block);
         self.rolls_in_at.store(lands.map_or(0, |locate| locate.at), Ordering::Release);
         self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();

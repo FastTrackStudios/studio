@@ -1500,6 +1500,12 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
             });
             let second = current(&engine);
             let landing = engine.transport.sent().locating?;
+            let heard = engine.heard_now();
+            if heard.plays_out {
+                assert_eq!(heard.performance.unwrap().current.0, first, "the song still heard, with its place");
+                assert!(heard.seconds > 9.0, "{}", heard.seconds);
+            }
+            assert_eq!(engine.rolled().map(|(from, to)| (from.0, to.0)), Some((first, second)));
             run(&engine, "perform.next_song", json!({})).unwrap();
             let after = current(&engine);
             (engine.transport.now() < landing.at).then(|| {
@@ -1519,6 +1525,9 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
     // The faders move as song 1 ends, a hundredth of a second and a block.
     assert!(between(0.04, 0.1) < 2_400, "song 1 at song 2's level: {}", between(0.04, 0.1));
     assert_eq!(current(&engine), second);
+    let heard = engine.heard_now();
+    assert_eq!((heard.performance.unwrap().current.0, heard.plays_out), (second, false));
+    assert!(heard.seconds < 9.0, "in song 2: {}", heard.seconds);
     run(&engine, "perform.next_song", json!({})).unwrap();
     assert_ne!(current(&engine), second, "pressed in song 2, it goes on");
 }

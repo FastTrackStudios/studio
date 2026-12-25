@@ -28,7 +28,7 @@ use follower::{ChaseRules, Chaser, Followed, Follower, Move, Sections, Span, Syn
 use project::Project as _;
 use show_link::ShowHost;
 use show_position::{ShowPosition, SongOf};
-use studio_engine::Engine;
+use studio_engine::{Engine, HeardNow};
 use transport::{Transport as _, TransportAction};
 
 /// How often each side looks.
@@ -59,17 +59,17 @@ fn clock() -> f64 {
     STARTED.get_or_init(Instant::now).elapsed().as_secs_f64() * 1_000.0
 }
 
-/// The engine's playhead, seconds, with what was sent to it applied.
-fn playhead(engine: &Engine) -> (f64, bool) {
-    let state = engine.transport.sent();
-    (state.rate.seconds(state.position_at(engine.transport.now())).0, state.playing)
-}
-
 /// Where the engine's set is, stamped `now`, with the section playing
 /// there by name (from `sections`, the song's as last read).
 fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
-    let performance = engine.performer().and_then(|performer| performer.performance());
-    let (seconds, playing) = playhead(engine);
+    // The set gone on by itself, the song before is what's heard until the
+    // next comes in: never the next one's name with this one's place.
+    let HeardNow {
+        performance,
+        seconds,
+        playing,
+        plays_out,
+    } = engine.heard_now();
     let song = performance.as_ref().map(|performance| SongOf {
         setlist: performance.setlist.0.clone(),
         song: performance
@@ -79,7 +79,7 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
             .unwrap_or(0),
     });
     let entry = performance.map(|performance| performance.current.0);
-    let spans = sections.of(entry, now, || {
+    let read = || {
         let project = engine.project.state();
         song_base::sections(&project.marks)
             .into_iter()
@@ -89,7 +89,12 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
                 name: region.name.clone(),
             })
             .collect()
-    });
+    };
+    let spans = if plays_out {
+        sections.kept()
+    } else {
+        sections.of(entry, now, read)
+    };
     Cue {
         entry,
         position: ShowPosition {
@@ -328,13 +333,24 @@ impl SessionSet {
     }
 }
 
+/// Both sets go on to their next song by themselves, a moment apart: this
+/// one, gone `rolled` (from, to), is left to it while the show plays either.
+fn rolls_with(rolled: Option<(u64, u64)>, followed: &Followed) -> bool {
+    followed.playing && rolled.is_some_and(|(from, to)| followed.entry == Some(from) || followed.entry == Some(to))
+}
+
 /// `engine` moved to where `followed` is, by `chaser`'s moves.
 fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, now: f64) {
-    let entry = engine
-        .performer()
-        .and_then(|performer| performer.performance())
-        .map(|performance| performance.current.0);
-    let (seconds, playing) = playhead(engine);
+    if rolls_with(engine.rolled().map(|(from, to)| (from.0, to.0)), followed) {
+        return;
+    }
+    let HeardNow {
+        performance,
+        seconds,
+        playing,
+        ..
+    } = engine.heard_now();
+    let entry = performance.map(|performance| performance.current.0);
     for step in chaser.moves(followed, Here { entry, seconds, playing }, now) {
         let action = match step {
             Move::GoToSong { entry } => Action::Perform(PerformAction::GoToSong {
@@ -475,6 +491,22 @@ mod tests {
             section: None,
             rate: 1.0,
         }
+    }
+
+    /// Both sets roll from song 3 into 4, a moment apart: neither undoes the
+    /// other's. Another song pressed, or a stop, is followed at once.
+    #[test]
+    fn a_set_rolling_on_with_session_s_is_left_to_it() {
+        let playing = |entry| at(Some("sunday"), Some(entry));
+        assert!(rolls_with(Some((3, 4)), &playing(3)), "gone on here first");
+        assert!(rolls_with(Some((3, 4)), &playing(4)), "there first");
+        assert!(!rolls_with(Some((3, 4)), &playing(7)));
+        assert!(!rolls_with(None, &playing(4)));
+        let stopped = Followed {
+            playing: false,
+            ..playing(3)
+        };
+        assert!(!rolls_with(Some((3, 4)), &stopped));
     }
 
     /// Entry 3 of another set is another song: Session's set is opened, and

@@ -228,6 +228,11 @@ pub struct Sections {
 }
 
 impl Sections {
+    /// Those last read: of a song playing out, the next open already.
+    pub fn kept(&self) -> &[Span] {
+        &self.spans
+    }
+
     /// The sections of `entry` at `now` (ms): those kept, or `read()`'s.
     pub fn of(&mut self, entry: Option<u64>, now: f64, read: impl FnOnce() -> Vec<Span>) -> &[Span] {
         let fresh = self.read.is_some_and(|(kept, at)| kept == entry && now - at < SECTIONS_AGAIN_MS);

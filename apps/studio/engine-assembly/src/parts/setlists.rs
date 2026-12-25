@@ -292,10 +292,42 @@ impl Engine {
     /// before it still plays out ([`roll_on`](Self::roll_on)).
     fn rolling_on(&self) -> bool {
         use transport::Transport as _;
+        self.rolls_at(&self.transport.sent(), self.transport.now())
+    }
+
+    fn rolls_at(&self, state: &transport::TransportState, now: u64) -> bool {
         let lands = self.rolls_in_at.load(std::sync::atomic::Ordering::Acquire);
-        let state = self.transport.sent();
         let coming = state.locating.is_some_and(|locate| locate.on_block && locate.at == lands);
-        state.playing && (lands == u64::MAX || coming && self.transport.now() < lands)
+        state.playing && (lands == u64::MAX || coming && now < lands)
+    }
+
+    /// The song of the set the playhead is in, and where: the one before
+    /// while the set has gone on to its next and that one still plays out.
+    pub fn heard_now(&self) -> HeardNow {
+        use setlist::SetPerformer as _;
+        use transport::Transport as _;
+        let performance = self.performer().and_then(|performer| performer.performance());
+        let (state, now) = (self.transport.sent(), self.transport.now());
+        let before = self
+            .rolls_at(&state, now)
+            .then(|| self.rolled.lock().unwrap_or_else(PoisonError::into_inner).clone())
+            .flatten();
+        HeardNow {
+            plays_out: before.is_some(),
+            performance: before.map(|rolled| rolled.from).or(performance),
+            seconds: state.rate.seconds(state.position_at(now)).0,
+            playing: state.playing,
+        }
+    }
+
+    /// The song the set last went on from by itself, and the one it went
+    /// to: from then until a second after the new one came in.
+    pub fn rolled(&self) -> Option<(setlist::EntryId, setlist::EntryId)> {
+        use setlist::SetPerformer as _;
+        use transport::Transport as _;
+        let rolled = self.rolled.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
+        let to = self.performer()?.performance()?.current;
+        (self.transport.now() < rolled.lands + u64::from(self.config.rate.hz())).then_some((rolled.from.current, to))
     }
 
     /// Hear every song `by` from now: reference mode (each song's
@@ -345,6 +377,25 @@ impl Engine {
         self.set()
             .map(|set| -> set_playback::SetPlaybackRef { Arc::new(Traced(set.performer)) })
     }
+}
+
+/// The set gone on by itself: from where, and the frame the next song
+/// comes in on.
+#[derive(Debug, Clone)]
+pub(crate) struct Rolled {
+    pub(crate) from: setlist::Performance,
+    pub(crate) lands: u64,
+}
+
+/// What's heard of the set at one moment ([`Engine::heard_now`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeardNow {
+    pub performance: Option<setlist::Performance>,
+    /// Where in that song, seconds.
+    pub seconds: f64,
+    pub playing: bool,
+    /// Its last moment: the next song is the project already.
+    pub plays_out: bool,
 }
 
 /// The setlist store and the performer, as made by [`Engine::open_setlists`].
