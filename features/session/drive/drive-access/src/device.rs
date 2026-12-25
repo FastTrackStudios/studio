@@ -2,6 +2,7 @@
 //! page's own while it's open.
 
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 /// Where things are kept, by key. A device that can't keep something doesn't:
