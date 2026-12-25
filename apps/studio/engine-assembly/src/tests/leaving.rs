@@ -454,3 +454,51 @@ fn what_happened_is_said_in_turn_and_once() {
     }
     assert_eq!(engine.take_told().as_deref(), Some("24"));
 }
+
+/// Where the song's items look for their media.
+fn sources(engine: &Engine) -> Vec<String> {
+    audio_item::sources(engine.project.state().items.all()).map(str::to_owned).collect()
+}
+
+/// An opened project plays its media from where it was; saved in a folder of
+/// its own it goes on doing so, whatever is undone.
+#[test]
+fn no_undo_silences_a_song_brought_into_a_folder_of_its_own() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("Old.json");
+    let items = [(1, "Media/One.wav"), (2, "Media/Two.wav"), (3, "Media/Nowhere.wav")]
+        .map(|(id, source)| audio_item::AudioItem::new(source).item(item::ItemId(id), TrackId(1), id as f64, 1.0));
+    let song = json!({ "tracks": [{ "id": 1, "name": "Mic" }], "items": items });
+    std::fs::write(&file, song.to_string()).unwrap();
+    std::fs::create_dir_all(root.path().join("Media")).unwrap();
+    for name in ["One.wav", "Two.wav"] {
+        std::fs::write(root.path().join("Media").join(name), "").unwrap();
+    }
+    let (engine, _) = keeping(&root.path().join("Songs"));
+    engine.open(&file).unwrap();
+    let step = |action: ProjectAction| {
+        engine.project.execute(action).unwrap();
+        engine.link_tick(engine.midi_now_us());
+    };
+    step(item::ItemAction::RemoveItem { id: item::ItemId(1) }.into());
+    step(
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(2), "Added"),
+        }
+        .into(),
+    );
+    let home = engine.untitled_home().unwrap();
+    engine.keep_untitled(&home).unwrap();
+    let whole = |name: &str| root.path().join("Media").join(name).display().to_string();
+    assert_eq!(sources(&engine), [whole("Two.wav"), whole("Nowhere.wav")]);
+    // The first undo takes back the last edit, not where the media is.
+    step(ProjectAction::History(project::HistoryAction::Undo));
+    assert_eq!(names(&engine), ["Mic"]);
+    assert_eq!(sources(&engine), [whole("Two.wav"), whole("Nowhere.wav")]);
+    // The item deleted before the song was saved is back, and is heard.
+    step(ProjectAction::History(project::HistoryAction::Undo));
+    assert_eq!(sources(&engine), [whole("One.wav"), whole("Two.wav"), whole("Nowhere.wav")]);
+    // And looking after it left everything to do again.
+    step(ProjectAction::History(project::HistoryAction::Redo));
+    assert_eq!(sources(&engine), [whole("Two.wav"), whole("Nowhere.wav")]);
+}

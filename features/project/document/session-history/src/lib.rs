@@ -1030,6 +1030,23 @@ impl SessionHistory {
         drop(last);
     }
 
+    /// Run what `make` makes of the project as it is, kept in the history
+    /// but no step of anyone's: undo leaves it be. Nobody's edit comes
+    /// between the two, to be written back over.
+    pub fn mend(&self, make: impl FnOnce(&ProjectState) -> Vec<ProjectAction>) -> Result<(), ProjectError> {
+        {
+            let mut inner = self.inner();
+            let actions = make(&inner.doc.state());
+            if actions.is_empty() {
+                return Ok(());
+            }
+            inner.doc.mend(&actions)?;
+            inner.keep();
+        }
+        self.changed();
+        Ok(())
+    }
+
     /// Make a new session in `folder` (made if it isn't there) and open it.
     /// Refused if the folder holds a session already.
     #[tracing::instrument(skip(self), fields(folder = %folder.display()))]

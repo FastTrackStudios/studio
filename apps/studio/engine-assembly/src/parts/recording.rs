@@ -98,6 +98,8 @@ impl Engine {
                 let beats = state.tempo.beats_at(time::Seconds(at));
                 let measure_seconds = state.tempo.seconds_at(time::Beats(beats.0 + bar_beats)).0 - at;
                 let (folder, song) = (self.media_folder_now(), self.session.folder());
+                let mut named: Vec<String> = audio_item::sources(state.items.all()).map(str::to_owned).collect();
+                named.extend(self.names_brought());
                 let start = self
                     .recorder
                     .start(recorder::StartContext {
@@ -107,6 +109,7 @@ impl Engine {
                         measure_seconds,
                         folder: &folder,
                         song: song.as_deref(),
+                        named: &named,
                         compensation: self.compensation(state.recording.offset_frames),
                     })
                     .map_err(recording::RecordingError::from)?;

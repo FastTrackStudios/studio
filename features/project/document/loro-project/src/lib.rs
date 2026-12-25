@@ -451,6 +451,17 @@ impl LoroProject {
     /// own; in a batch with other actions they're refused as nothing to undo.
     /// Actions that are all [`Undo::Unstepped`] make no step and keep redo.
     pub fn execute_all(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
+        self.executed(actions, false)
+    }
+
+    /// Run actions as [`execute_all`](Self::execute_all) does, but as no
+    /// step: a change nobody asked for (where the song's media is, now it
+    /// has moved), which an undo mustn't take back in place of what they did.
+    pub fn mend(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
+        self.executed(actions, true)
+    }
+
+    fn executed(&mut self, actions: &[ProjectAction], mending: bool) -> Result<Vec<u8>, ProjectError> {
         let version = self.doc.oplog_vv();
         match actions {
             [ProjectAction::History(history)] => {
@@ -474,7 +485,7 @@ impl LoroProject {
                 write(&self.doc, &before, &after).expect("an edit to our own document");
                 // Inside a group it joins the group's step: left out, it
                 // would cut the group in two.
-                let unstepped = !self.grouping && actions.iter().all(|action| action.undo() == Undo::Unstepped);
+                let unstepped = !self.grouping && (mending || actions.iter().all(|action| action.undo() == Undo::Unstepped));
                 if unstepped {
                     self.doc.set_next_commit_origin(UNSTEPPED);
                 }
