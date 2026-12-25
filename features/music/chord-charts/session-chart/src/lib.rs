@@ -75,21 +75,23 @@ pub fn heading(name: &str) -> String {
 pub fn text_of(project: &ProjectState, document: &ChartDocument) -> String {
     let regions = project.marks.regions();
     let names_in = |text: &str| chart_document_text::read(text, &mut || 0).ok().map(|read| read.names);
-    // As it was written when that has these sections: read back from what the
-    // song plays, one it never comes to (after a `Fine`) isn't there.
-    let written = chart_editing::chart_item(project)
-        .and_then(together::source)
-        .and_then(names_in)
-        .filter(|names| names.len() == document.sections.len())
-        .or_else(|| names_in(&chart_editing::chart_text(project, chart_editing::UNTITLED)?))
-        .unwrap_or_default();
+    let all = |names: &Vec<String>| names.len() == document.sections.len();
+    let read = chart_editing::chart_text(project, chart_editing::UNTITLED).and_then(|text| names_in(&text));
+    // One the song never comes to (after a `Fine`) isn't in what's read back
+    // from what it plays: then as the chart was written.
+    let as_written = || {
+        let source = chart_editing::chart_item(project).and_then(together::source);
+        source.and_then(names_in).filter(all)
+    };
+    let written = read.clone().filter(all).or_else(as_written).or(read).unwrap_or_default();
     let names: Vec<(MarkId, Option<String>)> = document
         .sections
         .iter()
         .enumerate()
         .map(|(n, section)| {
             let region = regions.iter().find(|region| region.id == section.region && section.region.0 != 0);
-            let own = written.get(n).cloned();
+            // Not one with no bars yet: a heading being typed isn't the song's.
+            let own = written.get(n).filter(|_| !document.bars_of(section).is_empty()).cloned();
             // The region's name, unless the chart names it alike (its
             // spelling kept); none, the chart's own. A built-in kind is
             // headed bare (`CH`, not `CH 1B`): Keyflow numbers and letters
