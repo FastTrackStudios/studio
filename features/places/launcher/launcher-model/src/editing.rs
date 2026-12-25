@@ -52,33 +52,15 @@ pub fn replays(action: &SetlistAction) -> Option<EntryId> {
 /// what was found of each song (its folder, length and art) kept with it.
 #[must_use]
 pub fn amended(order: &crate::RunningOrder, shelf: &Shelf) -> Option<crate::RunningOrder> {
-    let set = shelf.setlists.get(&order.id)?;
     let was = |entry: EntryId| order.rows.iter().find(|row| row.entry == entry);
-    let availability = set
-        .entries
-        .iter()
-        .map(|entry| {
-            let own = played(&shelf.library, entry);
-            match was(entry.id).map(|row| &row.what) {
-                Some(RowKind::Song {
-                    folder: Some(folder),
-                    length,
-                    ..
-                }) => Availability::Here {
-                    folder: folder.clone(),
-                    chart: None,
-                    length: *length,
-                    key: own.own_key,
-                },
-                _ => Availability::NotASong,
-            }
-        })
-        .collect();
-    let resolved = Resolved {
-        setlist: set.clone(),
-        availability,
-    };
-    let mut now = crate::running_order(&resolved, &shelf.library);
+    let mut now = in_order(&order.id, shelf, |entry| match was(entry.id).map(|row| &row.what) {
+        Some(RowKind::Song {
+            folder: Some(folder),
+            length,
+            ..
+        }) => Some((folder.clone(), *length)),
+        _ => None,
+    })?;
     for row in &mut now.rows {
         row.art = was(row.entry).and_then(|row| row.art.clone());
     }
@@ -87,6 +69,39 @@ pub fn amended(order: &crate::RunningOrder, shelf: &Shelf) -> Option<crate::Runn
     now.lights.clone_from(&order.lights);
     now.rigs.clone_from(&order.rigs);
     Some(now)
+}
+
+/// Set `id` as `shelf` has it, each song's project under `songs`: a set
+/// looked at while another is open, nothing of it read.
+#[must_use]
+pub fn order(shelf: &Shelf, id: &SetlistId, songs: &str) -> Option<crate::RunningOrder> {
+    in_order(id, shelf, |entry| {
+        let playing = Playing {
+            setlist: id.clone(),
+            entry: entry.id,
+        };
+        let session = open_entry(shelf, &playing)?.session?;
+        Some((format!("{songs}/{}", session.as_str()), None))
+    })
+}
+
+/// Set `id` of `shelf`, each song `found` in its folder, that long.
+fn in_order(id: &SetlistId, shelf: &Shelf, found: impl Fn(&Entry) -> Option<(String, Option<f64>)>) -> Option<crate::RunningOrder> {
+    let set = shelf.setlists.get(id)?;
+    let here = |entry: &Entry| match found(entry) {
+        Some((folder, length)) => Availability::Here {
+            folder,
+            chart: None,
+            length,
+            key: played(&shelf.library, entry).own_key,
+        },
+        None => Availability::NotASong,
+    };
+    let resolved = Resolved {
+        setlist: set.clone(),
+        availability: set.entries.iter().map(here).collect(),
+    };
+    Some(crate::running_order(&resolved, &shelf.library))
 }
 
 /// What the setlists' pages list of `shelf`, its songs under `songs`: for an

@@ -6,6 +6,7 @@
 use dioxus::prelude::*;
 use launcher_model::navigation::{App, More, Opened, Place, Round, Tab, TabSet, Where};
 use launcher_model::{Launcher, Press};
+use setlist::SetlistId;
 
 use crate::editing::{Sheet, use_editing, use_sheets};
 use crate::icons::{I, Icon};
@@ -678,6 +679,7 @@ fn SetButton(open: SetOpen) -> Element {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetChoice {
     pub n: usize,
+    pub id: SetlistId,
     pub name: String,
     pub detail: String,
     pub open: bool,
@@ -686,7 +688,14 @@ pub struct SetChoice {
 /// The sets to load, up from the foot over a scrim that closes it: each
 /// setlist, Realtime (no set), and a new set where one can be made.
 #[component]
-pub fn SetsSheet(choices: Vec<SetChoice>, realtime: bool, on_press: EventHandler<Press>, on_close: EventHandler<()>) -> Element {
+pub fn SetsSheet(
+    choices: Vec<SetChoice>,
+    realtime: bool,
+    on_press: EventHandler<Press>,
+    /// A set looked at, to be changed, with what's open left open.
+    on_look: EventHandler<SetlistId>,
+    on_close: EventHandler<()>,
+) -> Element {
     let press = move |press: Press| {
         on_close.call(());
         on_press.call(press);
@@ -702,16 +711,29 @@ pub fn SetsSheet(choices: Vec<SetChoice>, realtime: bool, on_press: EventHandler
                 p { class: "ln-sets-none", "No setlists here yet." }
             }
             for choice in choices {
-                button {
-                    key: "{choice.n}",
-                    class: if choice.open { "mi big on" } else { "mi big" },
-                    "data-home-set": "{choice.name}",
-                    aria_current: if choice.open { "true" } else { "false" },
-                    "data-home-set-on": if choice.open { "on" } else { "" },
-                    onclick: move |_| press(Press::Setlist(choice.n)),
-                    span { class: "ic", Icon { name: if choice.open { I::Check } else { I::Setlist }, size: 19 } }
-                    span { class: "ln-sets-name", "{choice.name}" }
-                    span { class: "nt", "{choice.detail}" }
+                div { key: "{choice.n}", class: "ln-setrow",
+                    button {
+                        class: if choice.open { "mi big on" } else { "mi big" },
+                        "data-home-set": "{choice.name}",
+                        aria_current: if choice.open { "true" } else { "false" },
+                        "data-home-set-on": if choice.open { "on" } else { "" },
+                        onclick: move |_| press(Press::Setlist(choice.n)),
+                        span { class: "ic", Icon { name: if choice.open { I::Check } else { I::Setlist }, size: 19 } }
+                        span { class: "ln-sets-name", "{choice.name}" }
+                        span { class: "nt", "{choice.detail}" }
+                    }
+                    if edits {
+                        button {
+                            class: "ln-setlook",
+                            aria_label: "Change {choice.name}",
+                            "data-home-set-look": "{choice.id.0}",
+                            onclick: move |_| {
+                                on_close.call(());
+                                on_look.call(choice.id.clone());
+                            },
+                            Icon { name: I::Pencil, size: 18 }
+                        }
+                    }
                 }
             }
             if edits {
