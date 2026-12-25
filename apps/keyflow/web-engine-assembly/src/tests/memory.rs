@@ -64,6 +64,67 @@ fn a_two_page_chart_holds_a_fraction_of_the_piano_and_every_note_of_it_before_pl
 }
 
 #[test]
+fn a_chart_moved_while_it_plays_is_heard_whole_once_its_samples_are_in() {
+    let Some(pack) = piano_pack() else { return };
+    let mut engine = KeyflowEngine::new(RATE).expect("an engine");
+    engine.install_piano(pack).expect("the pack loads");
+    following(&mut engine, &two_pages("G"));
+    engine.play(0.0);
+    engine.render_interleaved(u64::from(RATE), QUANTUM);
+    let held = engine.piano_bytes();
+    let moved = two_pages("G").replace("Gmaj7", "Abmaj7").replace("Em9", "Fm9");
+    following(&mut engine, &moved);
+    assert_eq!((engine.decoded(), engine.piano_bytes()), (0, held), "nothing held the sound up");
+    assert!(engine.coming.is_some());
+    let mut blocks = 0;
+    let mut longest = std::time::Duration::ZERO;
+    while engine.coming.is_some() {
+        let began = std::time::Instant::now();
+        engine.bring_nearer();
+        longest = longest.max(began.elapsed());
+        assert!(engine.render_interleaved(u64::from(QUANTUM), QUANTUM).len() == 2 * QUANTUM as usize);
+        blocks += 1;
+        assert!(blocks < 5 * RATE / QUANTUM, "it never came");
+    }
+    all_in(&engine);
+    assert!(engine.report().playing);
+    eprintln!(
+        "moved: {} bytes more in {blocks} blocks, {longest:?} at most",
+        engine.piano_bytes() - held
+    );
+    // Stopped, the rest is decoded at once, as ever.
+    engine.stop();
+    engine.render_interleaved(u64::from(RATE), QUANTUM);
+    following(&mut engine, &two_pages("Db"));
+    assert!(engine.coming.is_none());
+    all_in(&engine);
+}
+
+#[test]
+fn a_sample_decoded_in_steps_is_the_one_decoded_whole() {
+    let Some(pack) = piano_pack() else { return };
+    let heard = |in_steps: bool| {
+        let mut engine = KeyflowEngine::new(RATE).expect("an engine");
+        engine.install_piano(pack.clone()).expect("the pack loads");
+        let samples = engine.samples.clone().expect("a piano");
+        for key in [48, 60, 67] {
+            if in_steps {
+                let mut decoding = samples.in_steps(key, crate::STRUCK_VELOCITY).expect("not in yet");
+                while !decoding.step(crate::PACKETS_A_BLOCK).expect("decodes") {}
+                assert!(samples.in_steps(key, crate::STRUCK_VELOCITY).is_none());
+            } else {
+                assert_eq!(samples.warm(key, crate::STRUCK_VELOCITY).loaded, 1);
+            }
+        }
+        engine.strike(&[48, 60, 67]);
+        (engine.piano_bytes(), engine.render_interleaved(2 * u64::from(RATE), QUANTUM))
+    };
+    let (whole, in_steps) = (heard(false), heard(true));
+    assert!(rms(&whole.1, 0.0, 0.4) > 0.001);
+    assert!(whole == in_steps);
+}
+
+#[test]
 fn songs_one_after_another_dont_add_up() {
     let Some(pack) = piano_pack() else { return };
     let mut engine = KeyflowEngine::new(RATE).expect("an engine");
@@ -104,8 +165,12 @@ fn a_key_no_chart_plays_is_heard_when_struck_and_ahead_waits_for_quiet() {
     engine.strike(&[22]);
     assert!(engine.decode_ahead());
     assert_eq!(engine.piano_bytes(), held);
+    // Nor in what rings on after Stop.
     engine.stop();
     engine.render_interleaved(u64::from(RATE), QUANTUM);
+    assert!(engine.decode_ahead());
+    assert_eq!(engine.piano_bytes(), held);
+    engine.render_interleaved(2 * u64::from(RATE), QUANTUM);
     while engine.decode_ahead() {}
     let often = engine.samples.as_ref().expect("a piano");
     assert!((36..=84).all(|key| often.warm(key, crate::STRUCK_VELOCITY).loaded == 0));

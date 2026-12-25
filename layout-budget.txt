@@ -119,7 +119,7 @@
   15 drive-access
    3 drive-access-conformance
   10 drive-access-fake
-   8 drive-walk
+   9 drive-walk
   17 drum-hits
   30 drum-trigger
   15 drum-trigger-dsp
@@ -431,8 +431,9 @@
   52 setlist
    6 setlist-bar
    3 setlist-conformance
+   7 setlist-drive
    2 setlist-fake
-  16 setlist-files
+  19 setlist-files
    4 setlist-import
    6 setlist-planner
    5 setlist-send
@@ -530,6 +531,7 @@
    0 tempo-detect
  211 tempo-map
    8 test-plugins
+  21 text-files
   64 theme
   18 theme-widget
  288 time

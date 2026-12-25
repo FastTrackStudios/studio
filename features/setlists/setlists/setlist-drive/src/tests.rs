@@ -141,3 +141,42 @@ fn another_devices_change_is_read_and_told_and_ones_own_is_not() {
     assert_eq!(told.get(), 1);
     assert_eq!(there.store.read(&folders().setlists.join("Morning.setlist")).unwrap(), "morning");
 }
+
+thread_local! {
+    /// What a page was to do, not done yet.
+    static HELD: RefCell<Vec<Pin<Box<dyn Future<Output = ()>>>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn held(work: Pin<Box<dyn Future<Output = ()>>>) {
+    HELD.with_borrow_mut(|held| held.push(work));
+}
+
+#[test]
+fn a_save_between_anothers_change_heard_and_read_doesnt_write_over_it() {
+    let drive = drive();
+    let here = opened(&drive);
+    let there = pollster::block_on(open(drive.clone(), org(), Rc::new(|_| {}), held, |_, files| Texts(files))).unwrap();
+    let _heard = watch(&there, || false, || {});
+    here.store.write(&evening(), "from here").unwrap();
+    pollster::block_on(save(&here)).unwrap();
+    assert_eq!(HELD.with_borrow(Vec::len), 1, "heard, not read yet");
+    there.store.write(&evening(), "from there").unwrap();
+    let saved = pollster::block_on(save(&there)).unwrap();
+    assert_eq!((saved.written, saved.conflicts.len()), (0, 1));
+    assert_eq!(opened(&drive).store.read(&evening()).unwrap(), "from here");
+    for work in HELD.take() {
+        pollster::block_on(work);
+    }
+    assert_eq!(there.store.read(&evening()).unwrap(), "from here");
+}
+
+#[test]
+fn paths_go_between_the_store_and_drive() {
+    let file = folders().songs.join("Paper Boats/Paper Boats.session");
+    let path = doc_path(&file).unwrap();
+    assert_eq!(path.as_str(), "Studio/Songs/Paper Boats/Paper Boats.session");
+    assert_eq!(store_path(&path), Some(file));
+    assert_eq!(store_path(&DocPath::new("Elsewhere/a").unwrap()), None);
+    assert!(read_first(&DocPath::new("Studio/Setlists/People/jt.person").unwrap()));
+    assert!(!read_first(&path), "a session is read when its set opens");
+}

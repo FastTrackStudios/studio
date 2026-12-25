@@ -238,6 +238,8 @@ pub fn LauncherPage(
         on_does.call(does);
     });
     let here = at();
+    // Pressed with a finger: every page's buttons are a thumb's.
+    let finger = touch.is_some();
     let touch = touch.filter(|_| here.set() == Some(TabSet::Session));
     let phone = width() <= PHONE_WIDTH || touch.is_some();
     // An app that is its view alone (Ignition): no places beside it; its
@@ -297,7 +299,7 @@ pub fn LauncherPage(
             Place::Rig => rsx! { SignalView { home: listed.clone(), phone, on_press } },
         },
         (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => rsx! {
-            SongView { song: song(), page: page.clone(), on_press, progress: progress.clone() }
+            SongView { song: song(), page: page.clone(), on_press, progress: progress.clone(), fills: finger && here.tab() == Some(Tab::Lyrics) }
         },
         // Ignition's tabs: the app's page (`ignition-pages`: the stage's feed
         // and that tab's controls), the whole stage area.
@@ -340,6 +342,7 @@ pub fn LauncherPage(
             class: "ln",
             "data-home": "",
             "data-home-width": form,
+            "data-home-finger": if finger { "on" } else { "" },
             "data-home-now": if with_now { "on" } else { "" },
             "data-home-transport": if here.drives_the_engine() { "on" } else { "" },
             // A laptop's Ignition tab is the whole window: no places beside it.

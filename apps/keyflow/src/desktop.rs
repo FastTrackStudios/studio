@@ -292,10 +292,11 @@ fn window() -> Element {
         });
     });
     // The piano on the sound card: opened once, with the window.
-    let player = use_hook(|| {
+    let piano = use_hook(|| {
         let pack = keyflow_desktop_assembly::piano_pack();
-        Player(std::rc::Rc::new(keyflow_desktop_assembly::piano(&pack)))
+        std::rc::Rc::new(keyflow_desktop_assembly::piano(&pack))
     });
+    let player = use_hook(|| Player(piano.clone()));
     // Each chart's shared document, as it's opened: hosted here, or joined
     // when Session or another Keyflow has it open.
     let opener = use_hook(|| {
@@ -310,6 +311,9 @@ fn window() -> Element {
         }
     });
     let folders = use_hook(|| {
+        #[cfg(feature = "phone")]
+        return crate::sets::Folders::within(&crate::phone::charts());
+        #[cfg(not(feature = "phone"))]
         crate::sets::folders(
             &|name| std::env::var(name).ok(),
             dirs::data_dir(),
@@ -318,6 +322,8 @@ fn window() -> Element {
         )
     });
     let sets = crate::sets::use_setlists(folders, refused);
+    #[cfg(feature = "phone")]
+    let phone_sets = sets.clone();
     // The person's own marks, in a file beside each chart: read and written off the window's thread.
     let supply = use_hook(move || {
         let who = keyflow_desktop_assembly::live::Person::here().name;
@@ -344,13 +350,18 @@ fn window() -> Element {
             // iOS's own picker: Blitz has no file input there.
             #[cfg(target_os = "ios")]
             pick: Some(keyflow_pages::supply::Picker(std::rc::Rc::new(crate::phone::ios::pick))),
+            alone: cfg!(target_os = "ios"),
+            #[cfg(target_os = "ios")]
+            paste_button: Some(keyflow_pages::supply::PasteButton(std::rc::Rc::new(
+                crate::phone::ios::paste_button,
+            ))),
             ..Default::default()
         }
     });
     // The first-run telemetry notice and Settings, over the window.
     let telemetry = telemetry_view::use_telemetry();
     #[cfg(feature = "phone")]
-    let covered = use_phone(state);
+    let covered = use_phone(state, piano, phone_sets);
     #[cfg(not(feature = "phone"))]
     let covered = 0.0;
     rsx! {
@@ -371,7 +382,11 @@ fn window() -> Element {
 /// A phone's window: joined to iOS's scene, the files handed to the app
 /// opened in it; what its on-screen keyboard covers of its foot, logical px.
 #[cfg(feature = "phone")]
-fn use_phone(state: Signal<Option<keyflow_pages::state::Keyflow>>) -> f64 {
+fn use_phone(
+    state: Signal<Option<keyflow_pages::state::Keyflow>>,
+    piano: std::rc::Rc<keyflow_desktop_assembly::Piano>,
+    sets: Option<keyflow_pages::setlists::Setlists>,
+) -> f64 {
     use futures_util::StreamExt;
     #[cfg(target_os = "ios")]
     {
@@ -405,6 +420,28 @@ fn use_phone(state: Signal<Option<keyflow_pages::state::Keyflow>>) -> f64 {
                 keyflow.open(&entry);
             }
             keyflow.import_read(from_outside.into_iter().map(|(_, file)| (file.name, file.read)).collect());
+        }
+    });
+    use_future(move || async move {
+        let Some(mut pastes) = crate::phone::pastes() else { return };
+        while let Some(text) = pastes.next().await {
+            let keyflow = *state.peek();
+            if let Some(keyflow) = keyflow {
+                keyflow.brought(&text);
+            }
+        }
+    });
+    use_future(move || {
+        let (piano, sets) = (piano.clone(), sets.clone());
+        async move {
+            let Some(mut fronts) = crate::phone::fronts() else { return };
+            while let Some(front) = fronts.next().await {
+                piano.front(front);
+                // The Files app may have put setlists and projects in meanwhile.
+                if let Some(sets) = sets.as_ref().filter(|_| front) {
+                    crate::sets::again(sets);
+                }
+            }
         }
     });
     let mut covered = use_signal(|| 0.0);

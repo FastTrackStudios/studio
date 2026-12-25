@@ -415,6 +415,19 @@ impl Keyflow {
     pub fn run(mut self, action: Action) {
         self.flush_typed();
         self.note.set(None);
+        // The sheet a chart is pasted in gives way to what's done next.
+        if *self.pasting.peek() {
+            self.pasting.set(false);
+        }
+        // One sheet asks at a time: another left under it would have no keyboard.
+        if matches!(action, Action::TransposeTo | Action::NewChart | Action::CopyChart) {
+            if self.naming.peek().is_some() {
+                self.naming.set(None);
+            }
+            if *self.transposing.peek() {
+                self.transposing.set(false);
+            }
+        }
         let said = match action.does() {
             Does::Page(view) => {
                 self.go(SpaceId::Chart);
@@ -1191,6 +1204,17 @@ impl Keyflow {
             }
             Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
         }
+    }
+
+    /// Stopped once `at` is past the last bar and its sound, to play from the
+    /// start again; not in a loop, nor under a recording, which may go on.
+    pub(crate) fn stop_at_the_end(self, at: f64) {
+        if self.practice_now().looped.is_some() || *self.has_reference.peek() || !crate::playback::is_over(&self.last_page.peek(), at) {
+            return;
+        }
+        self.stop();
+        let mut resume = self.resume;
+        resume.set(0.0);
     }
 
     /// Stop; the playhead stays where it stopped, to play on from there.

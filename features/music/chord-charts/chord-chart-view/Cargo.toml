@@ -22,7 +22,7 @@ web = ["view", "editor-view/web"]
 [dependencies]
 # The fence-renderer trait this crate implements (the editor's, not ours):
 # editor-state must not know about keyflow, so the dependency points this way.
-editor-state = { git = "https://github.com/FastTrackStudios/editor", rev = "7996fd8658152df87b7c01aa63a8a5a0def40349", default-features = false }
+editor-state = { git = "https://github.com/FastTrackStudios/editor", rev = "2c890148d557f60535cfd9ce5921a82427e53c94", default-features = false }
 engraver = { workspace = true, default-features = false, features = ["svg"], optional = true }
 keyflow-lang = { workspace = true, features = ["highlighting"] }
 # The highlighter (keyflow-lang's `text::highlighting` in old Studio).
@@ -32,8 +32,8 @@ tracing.workspace = true
 allsorts = { version = "0.16", optional = true }
 ttf-parser = { version = "0.25", optional = true }
 dioxus = { workspace = true, optional = true }
-editor-view = { git = "https://github.com/FastTrackStudios/editor", rev = "7996fd8658152df87b7c01aa63a8a5a0def40349", default-features = false, optional = true }
-editor-vim = { git = "https://github.com/FastTrackStudios/editor", rev = "7996fd8658152df87b7c01aa63a8a5a0def40349", optional = true }
+editor-view = { git = "https://github.com/FastTrackStudios/editor", rev = "2c890148d557f60535cfd9ce5921a82427e53c94", default-features = false, optional = true }
+editor-vim = { git = "https://github.com/FastTrackStudios/editor", rev = "2c890148d557f60535cfd9ce5921a82427e53c94", optional = true }
 futures-channel = { version = "0.3", optional = true }
 futures-util = { version = "0.3", optional = true }
 
@@ -49,7 +49,7 @@ gloo-timers = { version = "0.3", features = ["futures"], optional = true }
 
 [dev-dependencies]
 png.workspace = true
-dioxus-test = { git = "https://www.github.com/FastTrackStudios/editor", rev = "7996fd8658152df87b7c01aa63a8a5a0def40349" }
+dioxus-test = { git = "https://www.github.com/FastTrackStudios/editor", rev = "2c890148d557f60535cfd9ce5921a82427e53c94" }
 dioxus-ssr.workspace = true
 tokio = { version = "1.49", features = ["macros", "rt", "time"] }
 

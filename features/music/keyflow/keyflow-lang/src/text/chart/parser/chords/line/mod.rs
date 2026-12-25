@@ -768,6 +768,11 @@ impl<'a> ChartParser<'a> {
                         st.pending_start_repeat = false;
                     }
 
+                    // Another chord after it with no space between: only this one is read, and said so.
+                    if crate::text::ide::run_together(token_str) {
+                        self.skipped.push(token_str.to_string());
+                    }
+
                     // Store as last chord for dot repeat
                     last_chord = Some(chord.clone());
 

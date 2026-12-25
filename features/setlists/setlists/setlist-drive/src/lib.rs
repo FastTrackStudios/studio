@@ -351,23 +351,28 @@ where
 /// what waits to be written to it done again on top.
 async fn reread<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D, S>, doc: &DocPath) -> Result<(), DriveError> {
     let Some(path) = store_path(doc) else { return Ok(()) };
+    // The hash first, then the text: a change landing between the two leaves
+    // the older hash, so the next write is refused and read again. The other
+    // way round it would be written over.
+    let hash = match doc.as_str().rsplit_once('/') {
+        Some((folder, _)) => library
+            .drive
+            .list(&library.org, DocPath::new(folder).as_ref())
+            .await
+            .ok()
+            .and_then(|listing| listing.entries.into_iter().find(|entry| &entry.path == doc)?.hash),
+        None => None,
+    };
     let bytes = library.drive.read(&library.org, doc).await?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
     library.store.in_memory().fill(&path, text.clone());
     library.saved.borrow_mut().insert(path.clone(), text);
-    let lost = library.waiting.borrow_mut().again(&*library.store, Some(&path));
-    library.lost.set(library.lost.get() + lost);
-    // Its hash as listed: the next write is made over this version.
-    if let Some((folder, _)) = doc.as_str().rsplit_once('/')
-        && let Ok(listing) = library.drive.list(&library.org, DocPath::new(folder).as_ref()).await
-        && let Some(hash) = listing
-            .entries
-            .into_iter()
-            .find(|entry| &entry.path == doc)
-            .and_then(|entry| entry.hash)
-    {
+    // Together with the text: until here, what's written is over the version before.
+    if let Some(hash) = hash {
         library.hashes.borrow_mut().insert(doc.clone(), hash);
     }
+    let lost = library.waiting.borrow_mut().again(&*library.store, Some(&path));
+    library.lost.set(library.lost.get() + lost);
     Ok(())
 }
 
@@ -411,10 +416,10 @@ where
                     // not read yet (a session not opened) when it's opened.
                     let read = read_first(&change.path)
                         || store_path(&change.path).is_some_and(|path| library.store.in_memory().read(&path).is_ok());
-                    if let Some(hash) = change.hash.clone() {
-                        library.hashes.borrow_mut().insert(change.path.clone(), hash);
-                    }
                     if !read {
+                        if let Some(hash) = change.hash.clone() {
+                            library.hashes.borrow_mut().insert(change.path.clone(), hash);
+                        }
                         return;
                     }
                     let (library, changed, spawn) = (library.clone(), changed.clone(), library.spawn);
