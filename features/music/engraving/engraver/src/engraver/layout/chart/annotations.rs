@@ -20,8 +20,9 @@ pub(super) struct BarNotations<'a> {
     /// The bar's text cues, already rendered: they stack in rows with the
     /// other below-staff texts.
     pub(super) cue_nodes: Vec<SceneNode>,
-    /// The bar's right edge, and the line's.
+    /// The bar's right edge, and the line's ends.
     pub(super) bar_end: f64,
+    pub(super) line_start: f64,
     pub(super) line_end: f64,
     /// The tempo the bar changes to (`->120` on it), if it does.
     pub(super) tempo: Option<f64>,
@@ -64,6 +65,7 @@ impl ChartLayoutEngine {
             chord_bounds: suspension_chord_bounds,
             cue_nodes,
             bar_end,
+            line_start,
             line_end,
             tempo,
         } = bar;
@@ -139,7 +141,7 @@ impl ChartLayoutEngine {
         for node in notation_renderer::stack_below_staff_rows(
             below_stack,
             bar_end - autoplace_gap,
-            line_end,
+            (line_start, line_end),
             self.config.spatium * 1.6,
             self.config.spatium * 0.6,
         ) {

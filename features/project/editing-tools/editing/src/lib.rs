@@ -114,6 +114,10 @@ pub struct PlanRequest {
     #[serde(default)]
     pub notes: Vec<plan::Note>,
     pub bars: Vec<plan::BarLine>,
+    /// When each beat of `bars` is, and the one after the last, where the
+    /// tempo changes inside a bar; none: evenly from its bar's start.
+    #[serde(default)]
+    pub beats: Vec<f64>,
     #[serde(default)]
     pub sections: Vec<plan::Section>,
     #[serde(default)]

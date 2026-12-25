@@ -28,6 +28,7 @@
 //! mask; block values as the chain controller's commands.
 
 mod align;
+pub mod beside;
 pub mod patches;
 pub mod rack;
 mod ringing;

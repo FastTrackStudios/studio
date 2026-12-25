@@ -115,6 +115,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // pages are made again from the host.
     let mut made = use_signal(|| 0_u32);
     let mut link = use_signal(|| Link::None);
+    let mut transported = use_signal(|| None::<bool>);
     let mut source = use_signal(|| None::<String>);
     let mut playing = use_signal(|| None::<(setlist::EntryId, bool)>);
     let mut cue = use_signal(|| None::<String>);
@@ -196,6 +197,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     let auto_now = host.0.auto_patches();
                     if *auto.peek() != auto_now {
                         auto.set(auto_now);
+                    }
+                    if *transported.peek() != tick.transport {
+                        transported.set(tick.transport);
                     }
                     if *position.peek() != tick.seconds {
                         position.set(tick.seconds);
@@ -391,8 +395,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let strip = {
         let (host_seek, host_step, host_play, host_section) = (host.clone(), host.clone(), host.clone(), host.clone());
         let transport = StripTransport {
-            playing: playing().is_some_and(|(_, on)| on),
-            linked: matches!(link(), Link::Up { .. }),
+            playing: transported().unwrap_or_else(|| playing().is_some_and(|(_, on)| on)),
+            linked: transported().is_some(),
         };
         let row = up();
         let facts = row.as_ref().map(|(_, row)| song_facts(row)).unwrap_or_default();
@@ -408,7 +412,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 // Following a show, a tap is a seek of the show (the patches
                 // follow it); else the section there, played as the pedal.
                 on_seek: move |seconds: f64| {
-                    if matches!(*link.peek(), Link::Up { .. }) && host_seek.0.transport(Transport::Seek(seconds)) {
+                    if transported.peek().is_some() && host_seek.0.transport(Transport::Seek(seconds)) {
                         return;
                     }
                     let entry = up.peek().as_ref().map(|(_, row)| row.entry);
@@ -418,7 +422,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 },
                 transport,
                 on_play: move |play: bool| {
-                    let ask = if play { Transport::Play } else { Transport::Stop };
+                    let from = f64::from(*bar_head.peek());
+                    let ask = if play { Transport::Play { from } } else { Transport::Stop };
                     if !host_play.0.transport(ask) {
                         tracing::info!(?ask, "signal: no show followed to ask");
                     }

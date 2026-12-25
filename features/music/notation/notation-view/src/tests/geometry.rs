@@ -827,6 +827,7 @@ fn what_is_edited_is_brought_into_view_however_short_the_view_is() {
         "a tall view shows the lines before it too"
     );
     assert!(!in_view((700.0, 717.0), 640.0 + 5.0, 700.0) && in_view((700.0, 717.0), 600.0, 700.0));
+    assert!(in_view((300.0, 317.0), 0.0, 0.0), "a view with no size yet is left at the top");
 }
 
 #[test]

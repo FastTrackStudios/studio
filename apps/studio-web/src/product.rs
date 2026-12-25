@@ -3,6 +3,7 @@
 
 use std::sync::OnceLock;
 
+use launcher_model::device_mode::Mode;
 use launcher_model::navigation::App;
 
 /// One app of the family on the web.
@@ -38,16 +39,27 @@ impl Product {
     }
 
     /// Whether it may play the set's tracks (Synced, Follow, Full): Studio
-    /// and Session. Ignition and Signal load no track audio (docs/apps.md).
+    /// and Session (docs/apps.md).
     pub fn plays_tracks(self) -> bool {
         matches!(self.app, App::Studio | App::Session)
     }
 
     /// Whether it may hear each song's reference (Synced): the apps that play
     /// tracks, and FastTrackStudio, whose gig prep is the reference with the
-    /// chart and lyrics (docs/apps.md). Ignition's reference is its stage's.
+    /// chart and lyrics, and Ignition, which plays its show to it (docs/apps.md).
     pub fn hears_references(self) -> bool {
-        self.plays_tracks() || self.app == App::FastTrackStudio
+        self.plays_tracks() || matches!(self.app, App::FastTrackStudio | App::Ignition)
+    }
+
+    /// The mode the page opens in, when `asked` for one or not. Ignition is
+    /// heard from the first Play, as on a computer; elsewhere a page opens
+    /// hearing nothing: listening is a choice.
+    pub fn mode(self, asked: Option<Mode>) -> Mode {
+        let mode = asked.unwrap_or(if self.app == App::Ignition { Mode::Synced } else { Mode::Control });
+        match (self.plays_tracks(), self.hears_references(), mode) {
+            (true, ..) | (_, true, Mode::Synced) => mode,
+            _ => Mode::Control,
+        }
     }
 }
 
@@ -88,9 +100,18 @@ mod tests {
     }
 
     #[test]
-    fn fasttrackstudio_hears_references_and_ignition_and_signal_dont() {
+    fn references_are_heard_in_all_but_signal_and_ignition_opens_with_them() {
         let as_app = |app| Product { app, ..Product::STUDIO };
         assert!(as_app(App::FastTrackStudio).hears_references() && as_app(App::Session).hears_references());
-        assert!(!as_app(App::Ignition).hears_references() && !as_app(App::Signal).hears_references());
+        assert!(as_app(App::Ignition).hears_references() && !as_app(App::Signal).hears_references());
+        assert_eq!(as_app(App::Ignition).mode(None), Mode::Synced);
+        assert_eq!(as_app(App::Ignition).mode(Some(Mode::Control)), Mode::Control, "asked for silence");
+        assert_eq!(as_app(App::Ignition).mode(Some(Mode::Full)), Mode::Control, "never the stems");
+        assert_eq!(as_app(App::Signal).mode(Some(Mode::Synced)), Mode::Control);
+        assert_eq!(
+            [App::Session, App::FastTrackStudio].map(|app| as_app(app).mode(None)),
+            [Mode::Control; 2]
+        );
+        assert_eq!(as_app(App::Session).mode(Some(Mode::Full)), Mode::Full);
     }
 }

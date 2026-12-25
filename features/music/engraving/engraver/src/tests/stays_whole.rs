@@ -2,10 +2,11 @@
 //! notes in a bar of any meter, more words than a line holds, a long
 //! subtitle, a heading with no bars, letters no face has.
 
-use kurbo::Affine;
+use kurbo::{Affine, Rect};
 
 use crate::api::pipeline::{ChartPipeline, Paper, Preset, PresetOptions};
 use crate::engraver::layout::chart::lyric_lane::SungWord;
+use crate::engraver::layout::chart::notation_renderer::scene_ink_bounds;
 use crate::engraver::layout::chart::{ChartLayoutResult, expand_melodies_across_measures};
 use crate::engraver::scene::node::{SceneNode, metadata_keys};
 use crate::engraver::scene::paint::PaintCommand;
@@ -164,4 +165,79 @@ fn a_melody_in_scale_degrees_is_drawn_as_the_notes_it_names() {
             .collect::<Vec<_>>()
     };
     assert_eq!(drawn("1_4 3_4 7b_4 4#_4"), drawn("D:44 F#:44 C:54 G#:44"));
+}
+
+/// Each text drawn on the pages of `text`, and its `x`.
+fn words_at(text: &str) -> Vec<(f64, String)> {
+    let pipeline = ChartPipeline::shared().expect("the pipeline builds");
+    let svg = pipeline.export_svg_pages_linked(&laid_out(text)).join("");
+    svg.split("<text")
+        .skip(1)
+        .filter_map(|text| {
+            let x = text.split(" x=\"").nth(1)?.split('"').next()?.parse().ok()?;
+            Some((x, text.split('>').nth(1)?.trim_end_matches("</text").to_owned()))
+        })
+        .collect()
+}
+
+#[test]
+fn a_cue_longer_than_the_line_starts_on_the_page() {
+    let long = "Kick on one and three, hats closed until the last two bars, then open up ".repeat(3);
+    let drawn = words_at(&format!("S - B\n#C 100bpm 4/4\n\nVS 1\n@drums \"{}\"\nC\n", long.trim()));
+    let cue = drawn.iter().find(|(_, words)| words.starts_with("Kick")).expect("the cue is drawn");
+    assert!(cue.0 >= 0.0, "it starts at {}", cue.0);
+}
+
+#[test]
+fn a_hairpin_into_the_next_section_is_drawn_there_too() {
+    let count = |text: &str| {
+        let mut found = 0;
+        visit(&laid_out(text).scene, Affine::IDENTITY, &mut |node, _| {
+            found += usize::from(node.get_element_type() == Some("hairpin"));
+        });
+        found
+    };
+    let text = |to: &str| format!("S - B\n#C 100bpm 4/4\n\nVS 1\nhairpin < 1..{to}\nG\n\nCH 2\nC\nF\n");
+    assert_eq!(count(&text("4")), 1);
+    assert_eq!(count(&text("+1:4")), 2);
+}
+
+#[test]
+fn a_long_section_note_is_wrapped_not_shrunk_away() {
+    let drawn = words_at("S - B\n#C 100bpm 4/4\n\nVS 1 (drums and bass only, keys pad)\nC\n");
+    let lines: Vec<_> = drawn
+        .iter()
+        .filter(|(_, words)| "DRUMS AND BASS ONLY, KEYS PAD".contains(words.as_str()))
+        .collect();
+    assert!(lines.len() > 1, "{drawn:?}");
+}
+
+/// The left and right of the ink of the text opening with `start`, on the page `scene` is.
+fn ink_of(text: &str, start: &str) -> Rect {
+    let mut found = None;
+    visit(&laid_out(text).scene, Affine::IDENTITY, &mut |node, at| {
+        let has = node
+            .commands
+            .iter()
+            .any(|command| matches!(command, PaintCommand::Text { text, .. } if text.starts_with(start)));
+        if has && let Some(ink) = scene_ink_bounds(node, at * node.transform.inverse()) {
+            found = Some(ink);
+        }
+    });
+    found.expect("it is drawn")
+}
+
+#[test]
+fn a_cue_after_a_dynamic_ends_on_the_page() {
+    let cue = "@drums:3 \"hats closed until the last bar, then open up all the way\"";
+    let ink = ink_of(&format!("S - B\n#C 100bpm 4/4\n\nVS 4\nC\nF\nG\ndyn f\n{cue}\nC\n"), "hats");
+    assert!(ink.x1 <= 595.0, "{ink:?}");
+}
+
+#[test]
+fn a_very_long_title_leaves_the_page_number_alone() {
+    let title = "A Song With A Title Longer Than Any Page Is Wide ".repeat(4);
+    let drawn = words_at(&format!("{title}- B\n#C 100bpm 4/4\n\nVS 160\n{}", "C\n".repeat(160)));
+    let head = drawn.iter().find(|(_, words)| words.ends_with('…')).expect("it is cut short");
+    assert!(head.1.chars().count() < 100, "{}", head.1);
 }

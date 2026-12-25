@@ -204,8 +204,9 @@ fn a_note_played_into_the_virtual_keyboard_reaches_the_audio_thread_like_a_devic
         enabled: false,
     })
     .unwrap();
+    assert_eq!(rig.ports.arrived(), 2, "off: the key held is let go of");
     rig.execute(note(false)).unwrap();
-    assert_eq!(rig.ports.arrived(), 1, "off: nothing let through");
+    assert_eq!(rig.ports.arrived(), 2, "off: nothing let through");
     assert!(
         rig.state().port(&keyboard).is_some(),
         "still listed after a listing: no driver unplugs it"
