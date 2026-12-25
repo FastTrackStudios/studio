@@ -576,7 +576,7 @@ fn a_crossfade_back_to_the_show_ends_after_a_jump_back() {
 #[test]
 fn a_protected_light_is_lit_through_a_panic() {
     let level = ClipContent::Preset {
-        kind: PresetKind::Intensity,
+        kind: PresetKind::Set,
         name: "Full".into(),
         palettes: lighting_item::Palettes {
             level: Some(1.0),

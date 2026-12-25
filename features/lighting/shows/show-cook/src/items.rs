@@ -323,7 +323,9 @@ fn content(
     player.go(show);
     player.tick(elapsed);
     player.set_clock(clock);
-    player.set_song_clock(song_clock);
+    // What loops on the song's beat loops at its clip's speed.
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    player.set_song_clock(song_clock * contribution.speed as f32);
     let mut values = match below {
         Some(below) => player.output_with_defaults(show, below),
         None => player.output(show),

@@ -1277,6 +1277,7 @@ fn plan_acts(
             drives.extend(busk.write().press(press));
         }
         let state = busk.peek().clone();
+        NOW.set(Some(state.clone()));
         drive_with(screen, &state, drives, shape.as_ref());
     }
 }

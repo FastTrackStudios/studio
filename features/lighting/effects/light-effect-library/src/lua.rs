@@ -326,6 +326,7 @@ impl Loaded {
             let Some((_, table)) = pieces.get(at) else { continue };
             table.raw_set("level", hit.level)?;
             table.raw_set("since", hit.since)?;
+            table.raw_set("at", hit.at)?;
             table.raw_set("strength", hit.strength)?;
             table.raw_set("next", hit.next)?;
             table.raw_set("next_strength", hit.next_strength)?;
@@ -435,6 +436,9 @@ fn sandbox(modules: &BTreeMap<String, String>, budget: &Arc<Budget>, limits: Lim
         Ok(value)
     })?;
     globals.raw_set("use", use_module)?;
+    // The same every run: a random look is the one that was programmed, and
+    // the same on every machine that plays the show.
+    globals.raw_get::<Table>("math")?.raw_get::<Function>("randomseed")?.call::<()>(1)?;
     lua.sandbox(true)?;
     Ok(lua)
 }

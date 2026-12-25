@@ -27,6 +27,9 @@ pub struct Contribution {
     pub at: f64,
     /// How long its clip has played, in the song's beats.
     pub played: f64,
+    /// How fast its content goes by: its clip's speed, every enclosing
+    /// clip's and the item's rate, multiplied.
+    pub speed: f64,
     /// Where a looping effect starts in its cycle, 0 to 1.
     pub phase: f64,
     /// 0 to 1: intensity × fade in × fade out (× the item's and every
@@ -115,6 +118,7 @@ pub struct ContributionRef<'a> {
     pub target: Option<&'a Target>,
     pub at: f64,
     pub played: f64,
+    pub speed: f64,
     pub phase: f64,
     pub level: f64,
     /// The fades alone ([`Contribution::fade`]).
@@ -135,6 +139,7 @@ impl ContributionRef<'_> {
             target: self.target.cloned(),
             at: self.at,
             played: self.played,
+            speed: self.speed,
             phase: self.phase,
             level: self.level,
             fade: self.fade,
@@ -211,6 +216,7 @@ impl LightingItem {
                 level: c.level * level,
                 fade: c.fade * level,
                 played: c.played / item.rate.max(f64::MIN_POSITIVE),
+                speed: c.speed * item.rate,
                 ..c
             })
         });
@@ -293,6 +299,7 @@ impl LightingItem {
                         target,
                         at: at.unwrap_or(0.0),
                         played: beat.map_or(0.0, |beat| (beat - clip.start) / outer.pace),
+                        speed: outer.pace * clip.speed,
                         phase: clip.phase,
                         level,
                         fade,

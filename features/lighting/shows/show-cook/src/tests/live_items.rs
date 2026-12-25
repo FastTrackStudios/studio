@@ -1227,3 +1227,135 @@ fn an_effect_let_go_on_the_desk_stops() {
         assert_eq!(frames != still, rings, "{name}");
     }
 }
+
+/// A look held by hand stays the look it was when the song's next one comes.
+#[test]
+fn a_held_show_keeps_its_cue() {
+    use crate::live_items::{DeskOverlay, ShowAs};
+    use crate::tick::Evaluate;
+    let stage = Arc::new(norco());
+    let level = |level: f32| ClipContent::Preset {
+        kind: PresetKind::Set,
+        name: "Level".into(),
+        palettes: Palettes {
+            level: Some(level),
+            ..Palettes::default()
+        },
+    };
+    let lane = Lane {
+        target: Some(Target::Role("Wash".into())),
+        ..Lane::new(LaneId(1), "Looks")
+    };
+    let read = LightingItem {
+        lanes: vec![lane],
+        clips: BTreeMap::from([
+            (ClipId(1), clip(1, 1, 0.0, 4.0, level(1.0))),
+            (ClipId(2), clip(2, 1, 4.0, 36.0, level(0.2))),
+        ]),
+    };
+    let mut lights = ItemLights::build(&PlayingItems {
+        stage: stage.clone(),
+        lists: &lists(&[]),
+        items: &[read.item(ItemId(1), TrackId(1), 0.0, 20.0)],
+        tempo: &TempoMap::constant(120.0, TimeSignature::COMMON),
+        rate: RATE,
+        hz: HZ,
+        hand: None,
+    });
+    let numbers = stage.table.universes();
+    let mut at = |lights: &mut ItemLights, k: u64| -> Vec<[u8; 512]> {
+        let frame = lights.evaluate(k);
+        numbers.iter().map(|n| *frame.universe(*n).unwrap()).collect()
+    };
+    let first = at(&mut lights, 40);
+    assert_ne!(at(&mut lights, 120), first, "the next look, two seconds in");
+    assert_eq!(at(&mut lights, 40), first);
+    lights.take_hand(&mut DeskOverlay::default().showing(ShowAs::Held, 0.0));
+    assert_eq!(at(&mut lights, 41), first);
+    assert_eq!(at(&mut lights, 120), first, "held in the first");
+}
+
+/// A clip on the timeline at double speed loops twice as fast, as on the desk.
+#[test]
+fn an_effect_on_the_timeline_loops_at_its_clips_speed() {
+    let stage = Arc::new(norco());
+    let item = |name: &str, speed: f64| {
+        let mut read = a_hit();
+        let sped = Clip {
+            speed,
+            ..clip(1, 1, 0.0, 400.0, effect(name, None))
+        };
+        read.clips.insert(ClipId(1), sped);
+        [read.item(ItemId(1), TrackId(1), 0.0, 200.0)]
+    };
+    let mut seen = 0;
+    for name in on_the_beat(&stage).take(12) {
+        let normal = frames_of(&stage, &item(name, 1.0), 0..120);
+        if normal.windows(2).all(|two| two[0] == two[1]) {
+            continue;
+        }
+        let double = frames_of(&stage, &item(name, 2.0), 0..60);
+        assert!(
+            double.iter().zip(normal.iter().step_by(2)).all(|(double, normal)| double == normal),
+            "{name}"
+        );
+        seen += 1;
+    }
+    assert!(seen > 2, "{seen} effects that move");
+}
+
+/// The effects that go round on the song's beat.
+fn on_the_beat(stage: &Stage) -> impl Iterator<Item = &str> {
+    let shapes = stage.profile.effects.iter();
+    shapes
+        .filter(|(_, shape)| !shape.timing.once && shape.timing.speed.master() == Some("Song"))
+        .map(|(name, _)| name.as_str())
+}
+
+/// The FX speed moved while an effect plays: it goes on from where it is.
+#[test]
+fn an_effect_goes_on_from_where_it_is_when_its_speed_moves() {
+    use crate::tick::Evaluate;
+    let stage = Arc::new(norco());
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let lists = lists(&[]);
+    let desk = |name: &str, speed: f64| {
+        let mut read = a_hit();
+        let sped = Clip {
+            speed,
+            ..clip(1, 1, 0.0, 400.0, effect(name, None))
+        };
+        read.clips.insert(ClipId(1), sped);
+        let item = read.item(ItemId(1), TrackId(1), 0.0, 200.0);
+        crate::live_items::prepare_overlay(&stage, &lists, Some(item), &tempo, 0.0)
+    };
+    let numbers = stage.table.universes();
+    let mut seen = 0;
+    for name in on_the_beat(&stage).take(12) {
+        let play = |moved: Option<f64>| -> Vec<Vec<[u8; 512]>> {
+            let mut lights = ItemLights::build(&PlayingItems {
+                stage: stage.clone(),
+                lists: &lists,
+                items: &[],
+                tempo: &tempo,
+                rate: RATE,
+                hz: HZ,
+                hand: None,
+            });
+            lights = lights.with_overlay(desk(name, 1.0));
+            (0..400)
+                .map(|k| {
+                    if let Some(speed) = moved.filter(|_| k == 333) {
+                        lights.take_hand(&mut desk(name, speed));
+                    }
+                    let frame = lights.evaluate(k);
+                    numbers.iter().map(|n| *frame.universe(*n).unwrap()).collect()
+                })
+                .collect()
+        };
+        let (still, moved) = (play(None), play(Some(1.3)));
+        assert!(moved[..=333] == still[..=333], "{name} leapt");
+        seen += usize::from(moved[334..] != still[334..]);
+    }
+    assert!(seen > 2, "{seen} effects that go faster");
+}

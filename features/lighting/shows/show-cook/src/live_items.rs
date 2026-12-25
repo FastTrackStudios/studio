@@ -61,6 +61,34 @@ struct Prepared {
     /// An effect that plays per frame ([`crate::per_frame`]): what it
     /// lights, played by the stage's runtime instead of `player`.
     per_frame: Option<Arc<PerFrameClip>>,
+    /// How far on it is of where its speed alone has it, on the desk.
+    ahead: Ahead,
+}
+
+/// Where an effect on the desk is when its speed has been moved while it
+/// plays: on from where it was, not leapt to where the new speed would have
+/// had it since the song's start.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Ahead {
+    /// The speed it last played at.
+    speed: Option<f64>,
+    /// Beats of its loop, and of its content.
+    looped: f64,
+    content: f64,
+}
+
+impl Ahead {
+    /// Playing at `speed`, `beats` into the song and `played` into its clip.
+    /// At half time, normal, double time it's on the beat, wherever it was.
+    fn at(&mut self, speed: f64, beats: f64, played: f64) {
+        let was = self.speed.replace(speed).unwrap_or(speed);
+        if speed <= 0.0 || speed.log2().fract() == 0.0 {
+            (self.looped, self.content) = (0.0, 0.0);
+        } else {
+            self.looped += beats * (was - speed);
+            self.content += played * (was - speed);
+        }
+    }
 }
 
 /// The show-clock time of `seconds`.
@@ -468,6 +496,7 @@ struct Found {
     clip: Source,
     at: f64,
     played: f64,
+    speed: f64,
     level: f64,
     /// Its fades alone: how far it has crossfaded from what's under it.
     fade: f64,
@@ -1075,6 +1104,7 @@ impl ItemLights {
                         clip,
                         at: c.at,
                         played: c.played,
+                        speed: c.speed,
                         level: c.level,
                         fade: c.fade,
                         blend: c.blend,
@@ -1095,6 +1125,7 @@ impl ItemLights {
                         clip: Source::Overlay(clip),
                         at: c.at,
                         played: c.played,
+                        speed: c.speed,
                         level: c.level,
                         fade: c.fade,
                         blend: c.blend,
@@ -1127,6 +1158,7 @@ impl ItemLights {
         // move that (a circle on the floor), solved once it's all in.
         let mut aims: Map<'_, ChanId, patch::Vec3> = alloc.map();
         let mut nudged: Map<'_, ChanId, patch::Vec3> = alloc.map();
+        let song_clock_now = song_clock;
         for found in &found {
             let mut relative = false;
             let mut modulates = false;
@@ -1134,8 +1166,10 @@ impl ItemLights {
             let mut recoloured = alloc.set();
             let mut played_per_frame = false;
             let mut from_overlay = false;
-            // How fast the desk plays it: half time, double time, FX speed.
-            let mut pace = 1.0;
+            // How fast it plays: its clip's speed; on the desk, half time,
+            // double time, FX speed. A cue stack's cues are at the song's.
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            let mut song_clock = song_clock * found.speed as f32;
             let (player, on) = match found.clip {
                 Source::Clip(clip) => {
                     let prepared = &mut clips[clip];
@@ -1170,11 +1204,13 @@ impl ItemLights {
                     relative = prepared.relative;
                     modulates = prepared.modulates;
                     from_overlay = true;
-                    let own = prepared.path.first().and_then(|id| overlay.item.as_ref()?.1.clip(*id));
+                    let beats = f64::from(song_clock_now) * bpm / 60.0;
+                    prepared.ahead.at(found.speed, beats, found.played);
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-                    if let Some(own) = own {
-                        pace = own.speed as f32;
+                    {
+                        song_clock += (prepared.ahead.looped * 60.0 / bpm.max(1.0)) as f32;
                     }
+                    let content = found.at + prepared.ahead.content;
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                     let elapsed = crate::items::elapsed(tempo, at, found.at, found.played) as f32;
                     if let (Some(clip), Some(playing)) = (prepared.per_frame.as_deref(), overlay.per_frame.as_mut().or(per_frame.as_mut()))
@@ -1188,8 +1224,8 @@ impl ItemLights {
                         };
                         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                         let at = PerFrameAt {
-                            secs: elapsed,
-                            beats: found.at as f32,
+                            secs: crate::items::elapsed(tempo, at, content, found.played) as f32,
+                            beats: content as f32,
                             bar_phase,
                             tempo: bpm as f32,
                             music,
@@ -1200,14 +1236,18 @@ impl ItemLights {
                     prepared.player.set_elapsed(elapsed);
                     (&mut prepared.player, prepared.on.as_deref())
                 }
-                Source::Stack(s) => match stacks[s].at(position, at) {
-                    Some(player) => (player, None),
+                // Held by hand, the cue it was held in.
+                Source::Stack(s) => match stacks[s].at(bars_at(tempo, show_at), show_at) {
+                    Some(player) => {
+                        song_clock = song_clock_now;
+                        (player, None)
+                    }
                     None => continue,
                 },
             };
             player.set_clock(clock);
             // What loops on the song's beat loops at its pace, still on the beat.
-            player.set_song_clock(song_clock * pace);
+            player.set_song_clock(song_clock);
             // An effect plays over what the layers below show: its steps'
             // deltas move their level and colour (#1149: a desk FX column's
             // chase held the wall bars at their level, or dark without one).
@@ -1505,9 +1545,9 @@ impl ItemLights {
                 frame.levels[slot][fine] = low;
             }
         }
-        // In a panic they're as the values left them: dark, but the protected
-        // that stay lit, which these bytes don't know.
-        if let Some((rules, _)) = self.safety.as_ref().filter(|(rules, _)| !rules.panic) {
+        // In a panic the values left them dark, but the protected that stay
+        // lit, which these bytes don't know: only their flashes are held.
+        if let Some((rules, _)) = self.safety.as_ref() {
             for (slot, dimmers, state) in &mut self.byte_safety {
                 let seconds = shows.map_or(frame_seconds, |shows| state.showing(shows, rate, frame_seconds));
                 let held = light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, seconds);
@@ -1856,6 +1896,29 @@ impl crate::tick::Evaluate for ItemLights {
     }
     fn take_hand(&mut self, hand: &mut DeskOverlay) {
         std::mem::swap(&mut self.state.overlay, hand);
+        // An effect played on, at another speed: from where it is.
+        let (now, was) = (&mut self.state.overlay, &*hand);
+        let (Some((_, new)), Some((_, old))) = (&now.item, &was.item) else {
+            return;
+        };
+        for clip in &mut now.clips {
+            // By its column and when it was pressed: a press beside it
+            // numbers the clips again.
+            let Some((plays, inside)) = clip.path.split_first().and_then(|(id, inside)| Some((new.clip(*id)?, inside))) else {
+                continue;
+            };
+            let before = was.clips.iter().find(|before| {
+                before.path.split_first().is_some_and(|(id, within)| {
+                    within == inside
+                        && old
+                            .clip(*id)
+                            .is_some_and(|old| old.lane == plays.lane && old.start == plays.start && old.content == plays.content)
+                })
+            });
+            if let Some(before) = before {
+                clip.ahead = before.ahead;
+            }
+        }
     }
     fn holds_still(&self) -> bool {
         self.state.overlay.show == ShowAs::Held
@@ -2196,6 +2259,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     relative: false,
                     modulates: false,
                     per_frame: None,
+                    ahead: Ahead::default(),
                 });
                 return;
             }
@@ -2231,6 +2295,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                         tricks: per_frame_tricks(tricks.as_deref(), timing),
                         ..per_frame_clip(effect, params, trick_preset.as_deref(), &on, show, stage)
                     })),
+                    ahead: Ahead::default(),
                 });
                 return;
             }
@@ -2245,6 +2310,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     relative,
                     modulates: crate::items::modulates(c.content, show),
                     per_frame: None,
+                    ahead: Ahead::default(),
                 });
             }
         });

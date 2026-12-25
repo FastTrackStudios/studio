@@ -38,6 +38,33 @@ fn undo_outlives_every_way_of_reading_the_document() {
     assert!(lost.is_empty(), "the undo stack was emptied by: {lost:?}");
 }
 
+/// Taking back an edit of the safety rules made before a panic, or doing it
+/// again after, neither ends the panic nor brings it back.
+#[test]
+fn undo_of_a_safety_rule_leaves_the_panic_as_it_is() {
+    use light_safety::SafetyAction as S;
+    let mut project = LoroProject::new(1);
+    let ceiling = project.state().safety.venue_ceiling_hz;
+    let run = |project: &mut LoroProject, action: ProjectAction| {
+        project.execute_all(&[action]).unwrap();
+        let safety = project.state().safety;
+        (safety.venue_ceiling_hz, safety.panic)
+    };
+    assert_eq!(run(&mut project, S::SetVenueCeiling { hz: 2.0 }.into()), (2.0, false));
+    assert_eq!(run(&mut project, S::Panic.into()), (2.0, true));
+    assert_eq!(
+        run(&mut project, ProjectAction::History(HistoryAction::Undo)),
+        (ceiling, true),
+        "undone, still dark"
+    );
+    assert_eq!(run(&mut project, S::ClearPanic.into()), (ceiling, false));
+    assert_eq!(
+        run(&mut project, ProjectAction::History(HistoryAction::Redo)),
+        (2.0, false),
+        "done again, still lit"
+    );
+}
+
 /// A safety rule a newer app wrote loses only itself; a strobe ceiling that
 /// can't be read is the strictest, not none.
 #[test]

@@ -443,6 +443,9 @@ pub struct Engine {
     /// were when it froze and the level its intensity is held at, laid
     /// over the outlet's frame under the fixtures under test.
     frozen: Mutex<Option<(Vec<parts::lighting::Frozen>, f32)>>,
+    /// The song on its way lets go of the freeze when it lands: till then the
+    /// stage is the song's it was pressed in.
+    freeze_lands: std::sync::atomic::AtomicBool,
     /// What a desk press reads of the project (the desk, the lighting
     /// items' press starts, the tempo), kept while a batch of presses is
     /// held (`hold_lighting_builds`): read once for the batch, not cloned
@@ -1112,6 +1115,7 @@ fn start_shared(
         fixture_tests: Mutex::default(),
         pressing: Mutex::default(),
         frozen: Mutex::new(None),
+        freeze_lands: std::sync::atomic::AtomicBool::new(false),
         press_reads: std::sync::Arc::default(),
         played_when_looked: std::sync::atomic::AtomicBool::new(false),
         venue_steps: Mutex::default(),
@@ -1302,7 +1306,14 @@ impl Engine {
         };
         if steps && ran.is_ok() {
             self.record(request.by, vec![action.name().to_string()], None);
-            self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner).project(&action);
+            // A panic is no step of the document's either: counted as one,
+            // the next undo would pass over a venue's edit before it.
+            if !matches!(
+                action,
+                Action::LightSafety(light_safety::SafetyAction::Panic | light_safety::SafetyAction::ClearPanic)
+            ) {
+                self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner).project(&action);
+            }
         }
         // A song switched to by whatever ran (a setlist's perform, a file
         // opened): its on-open steps, once. Not while a load goes on: the

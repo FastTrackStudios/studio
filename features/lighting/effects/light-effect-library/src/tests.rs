@@ -77,6 +77,7 @@ fn a_frame_effect_reads_the_clock_hits_and_params() {
         piece: "kick",
         level: 1.0,
         since: 0.0,
+        at: 0.0,
         strength: 1.0,
         next: 1.0,
         next_strength: 0.5,
@@ -134,6 +135,7 @@ fn a_frame_effect_reads_the_section_hits_and_tracks() {
         piece,
         level: 0.0,
         since: 2.0,
+        at: 0.0,
         strength: 1.0,
         next: 0.25,
         next_strength: 1.0,
@@ -343,6 +345,7 @@ fn every_frame_effect_plays_on_any_rig() {
         piece: "snare",
         level: 0.8,
         since: 0.1,
+        at: 0.0,
         strength: 0.8,
         next: 1.0,
         next_strength: 0.5,
@@ -412,6 +415,7 @@ fn a_drum_effect_waits_for_a_song_s_drums_and_plays_the_grid_without() {
         piece: "kick",
         level: 0.0,
         since: f32::INFINITY,
+        at: 0.0,
         strength: 0.0,
         next: 8.0,
         next_strength: 1.0,
@@ -432,6 +436,76 @@ fn a_drum_effect_waits_for_a_song_s_drums_and_plays_the_grid_without() {
         let (grid, waiting) = (dimmer(name, &[]), dimmer(name, &silent));
         assert!(grid > waiting + 0.3, "{name}: {grid} on the grid, {waiting} before the first hit");
     }
+}
+
+/// A hit off the grid (a sixteenth's half, a swung one) stays on the column it
+/// landed on for as long as it rings.
+#[test]
+fn a_spread_hit_keeps_its_column() {
+    let mut library = Library::shipped();
+    let can = [Attribute::Dimmer];
+    let mut row = fixtures(&["Wash"], &can);
+    // The first stands on the floor, and takes every hit.
+    for (at, fixture) in [0.0_f32, 1.0, 2.0, 3.0].into_iter().zip(&mut row) {
+        fixture.place = [at, 3.0, at.min(1.0) * 3.0];
+    }
+    let mut hung = 0;
+    let params = BTreeMap::from([("spread".to_string(), 1.0), ("floor".to_string(), 0.0)]);
+    for at in [3.125, 5.375, 7.625, 9.875] {
+        let mut lit = std::collections::BTreeSet::new();
+        for step in 0..25_u8 {
+            let since = f32::from(step) * 0.013;
+            let hits = [Hit {
+                piece: "snare",
+                level: 1.0 - since,
+                since,
+                at,
+                strength: 1.0,
+                next: 4.0,
+                next_strength: 1.0,
+            }];
+            // The clip began off the beat, where its own count of it differs.
+            let frame = Frame {
+                hits: &hits,
+                beats: at + since - 0.001 * f32::from(step % 3),
+                ..Frame::default()
+            };
+            let mut out = Vec::new();
+            library
+                .frame("drum follow", &frame, &row, None, &params, &mut out)
+                .unwrap_or_else(|e| panic!("{e}"));
+            lit.extend(
+                out.iter()
+                    .filter(|v| v.chan != 101 && v.attr == Attribute::Dimmer && v.value > -0.9)
+                    .map(|v| v.chan),
+            );
+        }
+        assert!(lit.len() <= 1, "the hit at {at}: {lit:?}");
+        hung += lit.len();
+    }
+    assert!(hung > 0, "one of them lands up there");
+}
+
+/// What an effect picks at random is the same every time the show is opened.
+#[test]
+fn an_effects_chance_is_the_same_every_run() {
+    let source = r#"return {
+        family = "intensity", about = "chance",
+        frame = function(ctx, f, p) return { Dimmer = math.random() } end,
+    }"#;
+    let run = || {
+        let mut library = unhurried();
+        assert_eq!(library.load("chance", source), Loaded::Ok);
+        let fixtures = fixtures(&["Wash"], &[Attribute::Dimmer]);
+        let mut out = Vec::new();
+        library
+            .frame("chance", &Frame::default(), &fixtures, None, &BTreeMap::new(), &mut out)
+            .unwrap_or_else(|e| panic!("{e}"));
+        out.iter().map(|v| v.value.to_bits()).collect::<Vec<_>>()
+    };
+    let first = run();
+    assert!(first.windows(2).any(|two| two[0] != two[1]), "it is chance");
+    assert_eq!(first, run());
 }
 
 /// A module deleted from the folder isn't the effect of its name.

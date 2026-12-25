@@ -131,6 +131,8 @@ pub struct HitAt {
     /// Its index in [`Music::pieces`].
     pub piece: usize,
     pub since: f32,
+    /// Where the last one is, in the song's beats (0 when there is none).
+    pub at: f32,
     pub strength: f32,
     pub next: f32,
     pub next_strength: f32,
@@ -194,6 +196,7 @@ impl Music {
             scratch.hits.push(HitAt {
                 piece,
                 since: last.map_or(f32::INFINITY, |(at, _)| (beat - at) as f32),
+                at: last.map_or(0.0, |(at, _)| *at as f32),
                 strength: last.map_or(0.0, |(_, s)| *s),
                 next: next.map_or(f32::INFINITY, |(at, _)| (at - beat) as f32),
                 next_strength: next.map_or(0.0, |(_, s)| *s),

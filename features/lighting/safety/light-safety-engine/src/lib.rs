@@ -43,7 +43,7 @@
 //! [`wire`] is the ceiling again on the bytes as they go out, after all that
 //! can change them once a frame is made.
 //!
-//! [`clamp_dimmer_bytes`] is the strobe rule (and panic) over encoded DMX
+//! [`clamp_dimmer_bytes`] is the strobe rule over encoded DMX
 //! bytes, for proving it on recorded frames.
 
 pub mod movement;
@@ -774,7 +774,8 @@ pub fn clamp_colours(
     reading
 }
 
-/// The strobe ceiling and panic over encoded bytes: `dimmers` are the
+/// The strobe ceiling over encoded bytes (a panic is [`clamp`]'s, which
+/// knows the lights that stay lit through one): `dimmers` are the
 /// offsets of dimmer channels in `levels`, and memory `i` of `state`
 /// ([`SafetyState::for_channels`]) is `dimmers[i]`'s. Allocates nothing.
 pub fn clamp_dimmer_bytes(
@@ -784,7 +785,10 @@ pub fn clamp_dimmer_bytes(
     state: &mut SafetyState,
     frame_seconds: f32,
 ) -> SafetyReading {
-    let frame = Frame::advance(rules, state, frame_seconds);
+    let frame = Frame {
+        panic: false,
+        ..Frame::advance(rules, state, frame_seconds)
+    };
     let mut reading = SafetyReading {
         panic: rules.panic,
         ..SafetyReading::default()

@@ -455,8 +455,13 @@ impl Engine {
         lighting.take_hand(None);
         self.keep_panic();
         self.pair_opened();
-        // A freeze is the song before's stage, on its rig.
-        self.let_freeze_go();
+        // A freeze is the song before's stage, on its rig: held till this one
+        // lands ([`keep_holds`](Self::keep_holds)).
+        if lighting.landing() == 0 {
+            self.let_freeze_go();
+        } else {
+            self.freeze_lands.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.hold_tested();
         self.drums_opened();
     }
@@ -702,10 +707,14 @@ impl Engine {
         let lighting = mix.lighting.clone();
         lighting.landed(self.transport.now());
         // Under the mix's lock: no song comes in between the two.
-        if lighting.landing() == 0 {
+        let landed = lighting.landing() == 0;
+        if landed {
             mix.lights.landed();
         }
         drop(mix);
+        if landed && self.freeze_lands.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            self.let_freeze_go();
+        }
         let (live, now) = (lighting.live(), self.playhead());
         let ahead = |at: Option<f64>| at.is_some_and(|at| at > now);
         let looks = now_us % 50_000 < 5_000;

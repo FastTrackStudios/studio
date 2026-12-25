@@ -383,14 +383,32 @@ impl LoroProject {
     pub(crate) fn step(&mut self, history: HistoryAction) -> LoroResult<bool> {
         let theirs = self.made.lock().unwrap_or_else(PoisonError::into_inner).others.clone();
         let before = self.doc.state_frontiers();
+        let panic = super::read_safety(&self.doc).panic;
         let done = match history {
             HistoryAction::Undo => self.undo.undo(),
             HistoryAction::Redo => self.undo.redo(),
         }?;
         if done {
             self.spare(theirs, &before);
+            self.keep_panic(panic);
         }
         Ok(done)
+    }
+
+    /// The lights off, or on, as they were: a panic is of the moment, and a
+    /// step taken back takes back the rules as they were written with it.
+    fn keep_panic(&mut self, on: bool) {
+        if super::read_safety(&self.doc).panic == on {
+            return;
+        }
+        let action = if on {
+            light_safety::SafetyAction::Panic
+        } else {
+            light_safety::SafetyAction::ClearPanic
+        };
+        if let Err(why) = self.mend(&[action.into()]) {
+            tracing::error!(error = %why, on, "the panic wasn't kept through a step taken back");
+        }
     }
 
     /// Those of `theirs` (others' records as the document was at `before`)

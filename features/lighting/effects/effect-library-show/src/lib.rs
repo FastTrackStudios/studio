@@ -249,6 +249,7 @@ fn heard<'a>(music: &MusicAt<'a>, hits: &mut Vec<Hit<'a>>, tracks: &mut Vec<(&'a
             piece: song.pieces.get(hit.piece)?.name.as_str(),
             level: Hit::level_of(hit.strength, hit.since),
             since: hit.since,
+            at: hit.at,
             strength: hit.strength,
             next: hit.next,
             next_strength: hit.next_strength,
