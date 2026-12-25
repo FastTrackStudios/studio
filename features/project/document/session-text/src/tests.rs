@@ -4155,6 +4155,13 @@ fn an_item_shortened_under_its_old_fades_by_its_text_is_cut() {
             ..whole.clone()
         });
         let edits = crate::diff::changes(&from, &to);
+        let anew = |edit: &ProjectAction| {
+            matches!(
+                edit,
+                ProjectAction::Item(ItemAction::RemoveItem { .. } | ItemAction::AddItem { .. })
+            )
+        };
+        assert!(!edits.iter().any(anew), "in place: {edits:?}");
         assert_eq!(
             from.apply_all(&edits).as_ref(),
             Ok(&to),
