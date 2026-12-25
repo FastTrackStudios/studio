@@ -97,7 +97,8 @@ pub struct Written {
     /// The passes, in order: each a run of frames, the files holding them
     /// one after the other.
     pub passes: Vec<Run>,
-    /// The MIDI that came, on its timeline frames, with its input slot.
+    /// The MIDI that came, with its input slot, each by how many frames had
+    /// been recorded when it did (its place in the files, had it any).
     pub midi: Vec<(i64, u16, [u8; 3])>,
     /// Frames written as silence because the ring had no room.
     pub dropped: u64,
@@ -107,6 +108,16 @@ pub struct Written {
 }
 
 impl Written {
+    /// How many frames were recorded before the one on timeline frame `at`,
+    /// in the last pass over it.
+    fn into_file(&self, at: i64) -> Option<i64> {
+        let mut starts = self.passes.iter().map(|pass| pass.frames as i64).sum::<i64>();
+        self.passes.iter().rev().find_map(|pass| {
+            starts -= pass.frames as i64;
+            (pass.at..pass.at + pass.frames as i64).contains(&at).then(|| starts + at - pass.at)
+        })
+    }
+
     /// The passes as far as the files hold them.
     pub fn passes_on_disk(&self) -> Vec<Run> {
         let mut left = self.failed.as_ref().map_or(u64::MAX, |(_, whole)| *whole);
@@ -316,7 +327,9 @@ fn drain(
                 }
             }
             Piece::Midi { epoch, at, slot, bytes } => {
-                if let Some(session) = sessions.get_mut(&epoch) {
+                if let Some(session) = sessions.get_mut(&epoch)
+                    && let Some(at) = session.written.into_file(at)
+                {
                     session.written.midi.push((at, slot, bytes));
                 }
             }
