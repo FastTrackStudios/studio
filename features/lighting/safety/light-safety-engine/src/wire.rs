@@ -260,7 +260,9 @@ impl Wire {
             })
         };
         let before: Vec<Option<usize>> = lamps.iter().map(was).collect();
-        state.carry_from(&self.state, |chan| before.get(usize::try_from(chan).ok()?).copied().flatten().map(index));
+        state.carry_from(&self.state, |chan| {
+            before.get(usize::try_from(chan).ok()?).copied().flatten().map(index)
+        });
         let shown = |(i, lamp): (usize, &Lamp)| {
             // What each of its channels last did, wherever in it that is now.
             let old = before[i].map(|was| (&self.lamps[was], &self.shown[was]));
@@ -414,7 +416,11 @@ impl Wire {
         // that does (one lit steadily beside it is left alone). With none
         // allowed, ever, that comes up slowly, or a stage once dark would stay
         // so.
-        let least = if frame.allowed == 0 { lamp.least / asked.max(f32::EPSILON) } else { 0.0 };
+        let least = if frame.allowed == 0 {
+            lamp.least / asked.max(f32::EPSILON)
+        } else {
+            0.0
+        };
         let lights: Vec<f32> = lamp.lights(levels).collect();
         let mut shares = vec![1.0f32; lights.len()];
         for ((share, light), pulse) in shares.iter_mut().zip(lights).zip(&mut shown.pulses) {

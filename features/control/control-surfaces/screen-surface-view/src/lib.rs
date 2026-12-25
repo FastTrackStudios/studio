@@ -499,6 +499,15 @@ fn Looks(
         faint,
         rule,
     } = &colours;
+    // What lets go of the entry each finger is on, once: lifted, or slid off.
+    let mut held = use_signal(Vec::<(i32, Option<Call>)>::new);
+    let let_go = use_callback(move |pointer: i32| {
+        let n = held.peek().iter().position(|(each, _)| *each == pointer);
+        if let Some(n) = n {
+            let (_, up) = held.write().remove(n);
+            hand_over(up, run, refused);
+        }
+    });
     let columns = model::columns(&columns, &entries, &families);
     if columns.is_empty() {
         return rsx! { div { style: "padding:10px; color:{faint}; font-size:12px;", "The show has no desk yet: Lighting ▸ Desk from rig makes one." } };
@@ -522,8 +531,13 @@ fn Looks(
                     "data-entry": "{label}",
                     "data-live": "{on}",
                     style: "display:flex; flex-direction:column; padding:6px 8px; border:1px solid {rule}; border-radius:5px; cursor:pointer; min-width:0; {fill}",
-                    onpointerdown: move |_| hand_over(down.clone(), run, refused),
-                    onpointerup: move |_| hand_over(up.clone(), run, refused),
+                    onpointerdown: move |event: PointerEvent| {
+                        held.write().push((event.pointer_id(), up.clone()));
+                        hand_over(down.clone(), run, refused);
+                    },
+                    onpointerup: move |event: PointerEvent| let_go.call(event.pointer_id()),
+                    onpointerleave: move |event: PointerEvent| let_go.call(event.pointer_id()),
+                    onpointercancel: move |event: PointerEvent| let_go.call(event.pointer_id()),
                     span { style: "white-space:nowrap; overflow:hidden; font-weight:600;", "{label}" }
                     span { style: "white-space:nowrap; overflow:hidden; font-size:10px; opacity:0.7;", "{plays}" }
                 }

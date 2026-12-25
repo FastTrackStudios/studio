@@ -280,7 +280,10 @@ fn a_head_crossing_behind_itself_goes_the_short_way() {
         let straight = -170.0 - f32::from(turned) * 5.0;
         let solved = if straight < -180.0 { straight + 360.0 } else { straight };
         let ((pan, tilt), ..) = frame(&rules, &mut state, (solved, 70.0));
-        assert!(near((pan - solved).rem_euclid(360.0).min((solved - pan).rem_euclid(360.0)), 0.0), "the same aim");
+        assert!(
+            near((pan - solved).rem_euclid(360.0).min((solved - pan).rem_euclid(360.0)), 0.0),
+            "the same aim"
+        );
         assert!(near(tilt, 70.0));
         sent.push(pan);
     }

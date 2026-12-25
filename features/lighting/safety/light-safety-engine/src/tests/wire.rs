@@ -221,7 +221,11 @@ fn pulses(out: &[[u8; 3]], of: impl Fn(&[u8; 3]) -> f32) -> usize {
         .map(|frame| {
             let light = of(frame);
             let turns = if up { turned - light >= 0.102 } else { light - turned >= 0.102 };
-            turned = if turns || (up && light > turned) || (!up && light < turned) { light } else { turned };
+            turned = if turns || (up && light > turned) || (!up && light < turned) {
+                light
+            } else {
+                turned
+            };
             up ^= turns;
             usize::from(turns && up)
         })
@@ -316,7 +320,13 @@ fn a_fixture_repatched_goes_on_from_the_last_second() {
 fn a_macro_rests_under_a_ceiling() {
     for (ceiling, goes) in [(3.0, 7), (light_safety::DMX_MAX_FLASH_HZ, 200)] {
         let mut wire = Wire::default();
-        wire.set(&[Lamp { rests: vec![(5, 7)], ..head() }], ceiling);
+        wire.set(
+            &[Lamp {
+                rests: vec![(5, 7)],
+                ..head()
+            }],
+            ceiling,
+        );
         let mut levels = [[0; 512]];
         levels[0][5] = 200;
         wire.clamp(&[1], &mut levels, &[], FRAME);

@@ -195,8 +195,37 @@ pub fn moves_relatively(name: &str, show: &Show<'_>) -> bool {
     !applies.is_empty() && applies.iter().all(relative) && applies.iter().any(moves)
 }
 
-/// What a contribution sets: its values and its colour intents.
-type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>);
+/// What a contribution sets: its values, its colour intents and its aims.
+type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>, Aimed);
+
+/// Where in the room heads are aimed, and the metres an effect moves an
+/// aim set elsewhere (`CuePlayer::output_aimed_in`).
+#[derive(Default)]
+struct Aimed {
+    points: HashMap<ChanId, patch::Vec3>,
+    deltas: HashMap<ChanId, patch::Vec3>,
+}
+
+impl Aimed {
+    fn of(player: &CuePlayer, show: &Show<'_>) -> Aimed {
+        let out = player.output_aimed_in(show, &show.alloc.set(), &show.alloc.map());
+        Aimed {
+            points: out.aims.into_iter().collect(),
+            deltas: out.deltas.into_iter().collect(),
+        }
+    }
+}
+
+/// An aim not moved.
+pub(crate) const NO_NUDGE: patch::Vec3 = patch::Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+
+/// `sum` with `delta` metres at `level` added.
+pub(crate) fn nudge(sum: &mut patch::Vec3, delta: patch::Vec3, level: f32) {
+    let level = f64::from(level);
+    sum.x += delta.x * level;
+    sum.y += delta.y * level;
+    sum.z += delta.z * level;
+}
 
 /// What one contribution sets, before its level and blend.
 /// `below`: what the layers under it show, for an effect played over them
@@ -288,14 +317,17 @@ fn content(
         None => player.output(show),
     };
     let mut intents = player.output_intents(show);
+    let mut aimed = Aimed::of(&player, show);
     if let Some(selection) = &target {
         let on: HashSet<ChanId> = light_patch::selection::resolve_with(selection, show.groups, show.rig, show.roles)
             .into_iter()
             .collect();
         values.retain(|(chan, _), _| on.contains(chan));
         intents.retain(|chan, _| on.contains(chan));
+        aimed.points.retain(|chan, _| on.contains(chan));
+        aimed.deltas.retain(|chan, _| on.contains(chan));
     }
-    Some((values, intents))
+    Some((values, intents, aimed))
 }
 
 /// Everything `contributions` set, stacked in order, over `defaults`.
@@ -319,18 +351,18 @@ pub fn values_of(
         if modulates(&contribution.content, show) {
             let mut below = defaults.clone();
             below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
-            let Some((values, own)) = content(contribution, lists, show, stage, elapsed, (clock, clock), Some(&below)) else {
+            let Some(set) = content(contribution, lists, show, stage, elapsed, (clock, clock), Some(&below)) else {
                 continue;
             };
-            out.modulate(values, own, contribution, &below, stage);
+            out.modulate(set, contribution, &below, stage);
             continue;
         }
-        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, (clock, clock), None) else {
+        let Some(set) = content(contribution, lists, show, stage, elapsed, (clock, clock), None) else {
             continue;
         };
-        out.add(values, own, contribution, relative(contribution, show), defaults);
+        out.add(set, contribution, relative(contribution, show), defaults);
     }
-    out.over(defaults)
+    out.over(defaults, show)
 }
 
 /// A dimmer set at `value` (its level × its fades, `fade`) over the layers
@@ -410,6 +442,8 @@ struct Layers {
     dimmed: HashMap<ChanId, u8>,
     /// Relative movers' pan and tilt offsets, added over the rest at the end.
     moved: HashMap<(ChanId, Attribute), f32>,
+    /// Where heads are aimed, and the metres effects move that.
+    aims: Aimed,
 }
 
 /// Whether `contribution` plays an effect that only moves relatively
@@ -425,8 +459,7 @@ impl Layers {
     /// add over everything at the end.
     fn add(
         &mut self,
-        values: HashMap<(ChanId, Attribute), f32>,
-        own: HashMap<ChanId, Intent>,
+        (values, own, aimed): Output,
         contribution: &Contribution,
         relative: bool,
         defaults: &HashMap<(ChanId, Attribute), f32>,
@@ -436,16 +469,26 @@ impl Layers {
             intents,
             dimmed,
             moved,
+            aims,
         } = self;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let level = contribution.level as f32;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let fade = contribution.fade as f32;
+        for (chan, delta) in &aimed.deltas {
+            nudge(aims.deltas.entry(*chan).or_insert(NO_NUDGE), *delta, level);
+        }
         for (key, value) in values {
             if relative && matches!(key.1, Attribute::Pan | Attribute::Tilt) {
                 let rest = defaults.get(&key).copied().unwrap_or(0.0);
                 *moved.entry(key).or_insert(0.0) += value - rest;
                 continue;
+            }
+            if key.1 == Attribute::Pan {
+                match aimed.points.get(&key.0).filter(|_| contribution.blend == Blend::Ltp) {
+                    Some(point) => aims.points.insert(key.0, *point),
+                    None => aims.points.remove(&key.0),
+                };
             }
             let value = if key.1 == Attribute::Dimmer { value * level } else { value };
             match contribution.blend {
@@ -479,8 +522,7 @@ impl Layers {
     /// level: each moved from what's below toward the effect's.
     fn modulate(
         &mut self,
-        values: HashMap<(ChanId, Attribute), f32>,
-        own: HashMap<ChanId, Intent>,
+        (values, own, aimed): Output,
         contribution: &Contribution,
         below: &HashMap<(ChanId, Attribute), f32>,
         stage: &Stage,
@@ -488,6 +530,9 @@ impl Layers {
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let level = contribution.level as f32;
         let mut recoloured = HashSet::new();
+        for (chan, delta) in &aimed.deltas {
+            nudge(self.aims.deltas.entry(*chan).or_insert(NO_NUDGE), *delta, level);
+        }
         for (key, value) in values {
             let under = below.get(&key).copied().unwrap_or(0.0);
             let moved = modulated(under, value, level);
@@ -495,6 +540,12 @@ impl Layers {
             // intent beneath.
             if matches!(key.1, Attribute::ColorAdd { .. }) && (moved - under).abs() > f32::EPSILON {
                 recoloured.insert(key.0);
+            }
+            if key.1 == Attribute::Pan && (moved - under).abs() > f32::EPSILON {
+                match aimed.points.get(&key.0).filter(|_| level >= 1.0) {
+                    Some(point) => self.aims.points.insert(key.0, *point),
+                    None => self.aims.points.remove(&key.0),
+                };
             }
             self.out.insert(key, moved);
         }
@@ -507,10 +558,25 @@ impl Layers {
     }
 
     /// Everything stacked, over `defaults`.
-    fn over(self, defaults: &HashMap<(ChanId, Attribute), f32>) -> (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>) {
+    fn over(
+        self,
+        defaults: &HashMap<(ChanId, Attribute), f32>,
+        show: &Show<'_>,
+    ) -> (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>) {
         let Layers {
-            mut out, intents, moved, ..
+            mut out,
+            intents,
+            moved,
+            aims,
+            ..
         } = self;
+        for (chan, delta) in aims.deltas {
+            let aim = aims.points.get(&chan).copied();
+            if let Some((pan, tilt)) = aim.and_then(|aim| light_patch::focus::resolve_focus_delta(chan, aim, delta, show.rig)) {
+                out.insert((chan, Attribute::Pan), pan);
+                out.insert((chan, Attribute::Tilt), tilt);
+            }
+        }
         for (key, offset) in moved {
             let base = out.get(&key).copied().unwrap_or_else(|| defaults.get(&key).copied().unwrap_or(0.0));
             out.insert(key, base + offset);
@@ -572,9 +638,8 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
     let all: Vec<(&Item, &LightingItem)> = items.iter().map(|(item, read)| (*item, read)).collect();
     let fold = folded(&all, tempo);
     let mut stacked = false;
-    let in_fold = |index: usize, c: &lighting_item::Contribution| {
-        matches!((c.path.as_slice(), &fold), ([id], Some(fold)) if fold.has(index, *id))
-    };
+    let in_fold =
+        |index: usize, c: &lighting_item::Contribution| matches!((c.path.as_slice(), &fold), ([id], Some(fold)) if fold.has(index, *id));
     // As far up as the most of its items: one fading out takes none of the
     // others down.
     let up = contributions.iter().filter(|(index, c)| in_fold(*index, c));
@@ -601,19 +666,19 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
             if modulates(&contribution.content, &show) {
                 let mut below = stage.defaults.clone();
                 below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
-                if let Some((values, own)) = content(contribution, lists, &show, stage, elapsed, clock, Some(&below)) {
-                    out.modulate(values, own, contribution, &below, stage);
+                if let Some(set) = content(contribution, lists, &show, stage, elapsed, clock, Some(&below)) {
+                    out.modulate(set, contribution, &below, stage);
                 }
                 continue;
             }
             content(contribution, lists, &show, stage, elapsed, clock, None)
         };
-        if let Some((values, own)) = layer {
+        if let Some(set) = layer {
             let relative = !in_stack && relative(contribution, &show);
-            out.add(values, own, contribution, relative, &stage.defaults);
+            out.add(set, contribution, relative, &stage.defaults);
         }
     }
-    let (values, intents) = out.over(&stage.defaults);
+    let (values, intents) = out.over(&stage.defaults, &show);
     let mut universes = Universes::new();
     universes.set_channels(encode(
         &stage.table,
@@ -685,11 +750,7 @@ pub(crate) fn runs_into(starts: &[f64], fades: &[f32], take: usize) -> Option<f3
 /// clock as that item did.
 #[must_use]
 pub fn show_start<'a>(items: impl IntoIterator<Item = &'a Item>) -> f64 {
-    items
-        .into_iter()
-        .map(lighting_item::content_start)
-        .reduce(f64::min)
-        .unwrap_or(0.0)
+    items.into_iter().map(lighting_item::content_start).reduce(f64::min).unwrap_or(0.0)
 }
 
 /// The speed masters at timeline second `at`: the song's tempo there.
@@ -1038,5 +1099,5 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64,
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     player.set_clock((at.0 - start) as f32);
     player.set_song_clock(song_clock(tempo, start, at));
-    Some((player.output(&show), player.output_intents(&show)))
+    Some((player.output(&show), player.output_intents(&show), Aimed::of(&player, &show)))
 }

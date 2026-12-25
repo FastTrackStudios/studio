@@ -190,6 +190,11 @@ pub struct DmxOutlet {
     #[value]
     #[init(OnStop::Hold)]
     pub on_stop: OnStop,
+    /// The transport stands still only to move (a seek's pre-roll) and plays
+    /// on by itself: the frame is held meanwhile, no on-stop.
+    #[value]
+    #[init(false)]
+    pub moving: bool,
     /// What an on-stop doesn't dim, taken with the frame the wire has when
     /// the transport stops.
     #[value]
@@ -287,7 +292,7 @@ impl Processor for DmxOutletProcessor {
         // start's frame with it).
         let dimming = self.follow_transport(block, inputs);
         let changed = self.apply(inputs);
-        let in_hand = dimming.is_some() && self.hands.read().take(self.hands_at_stop, *self.on_stop.read());
+        let in_hand = dimming.is_some() && self.hands.read().take(self.hands_at_stop, self.rule());
         if in_hand {
             // The stop's frame until the players send what was pressed: they
             // may have been sending another place's all along.
@@ -387,8 +392,16 @@ impl DmxOutletProcessor {
         if let Some(playing) = playing {
             self.was_playing = playing;
         }
-        let on_stop = *self.on_stop.read();
+        if *self.moving.read() {
+            self.stopped_for = self.stopped_for.map(|_| 0);
+        }
+        let on_stop = self.rule();
         self.stopped_for.map(|frames| gain(on_stop, frames, block.rate.hz()))
+    }
+
+    /// What a stop does now.
+    fn rule(&self) -> OnStop {
+        if *self.moving.read() { OnStop::Hold } else { *self.on_stop.read() }
     }
 }
 
@@ -545,6 +558,7 @@ struct Outlet {
     /// in), while there's none: the rig still has it, and is to go dark.
     left: Option<Box<Lights>>,
     on_stop: OnStop,
+    moving: bool,
     steady: Steady,
     hands: Hands,
 }
@@ -645,6 +659,7 @@ impl Source {
         let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(outlet) = &outlet {
             outlet.set_on_stop(source.on_stop);
+            outlet.set_moving(source.moving);
             outlet.set_steady(source.steady);
         }
         source.left = match (&source.current, &outlet) {
@@ -676,6 +691,19 @@ impl Source {
         source.on_stop = on_stop;
         if let Some(outlet) = &source.current {
             outlet.set_on_stop(on_stop);
+        }
+    }
+
+    /// Whether the transport, stopped, is only on its way somewhere and
+    /// plays on by itself (a seek's pre-roll): told before it stops.
+    pub fn set_moving(&self, moving: bool) {
+        let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        if source.moving == moving {
+            return;
+        }
+        source.moving = moving;
+        if let Some(outlet) = &source.current {
+            outlet.set_moving(moving);
         }
     }
 

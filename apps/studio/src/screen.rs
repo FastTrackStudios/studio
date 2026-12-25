@@ -3983,7 +3983,7 @@ pub(crate) fn key_up(screen: &Screen, e: &KeyboardEvent) {
     if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
         return;
     }
-    if let Some(key) = crate::keys::released(&e.key().to_string()) {
+    if let Some(key) = crate::keys::let_go(&e.key().to_string(), &e.code().to_string(), e.modifiers().alt()) {
         screen.key_up(&key, !e.default_action_enabled());
     }
 }

@@ -927,6 +927,138 @@ fn an_effect_on_the_desk_loops_at_its_columns_speed() {
     assert!(seen > 2, "{seen} effects that move");
 }
 
+/// A circle measured in metres, played as a clip of its own over a position,
+/// moves the heads about the point the position aims them at, live and in
+/// the cook alike.
+#[test]
+fn a_circle_in_metres_moves_the_aim_another_clip_sets() {
+    let stage = Arc::new(norco());
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let point = stage.palettes.focus.first().expect("a focus point").name.clone();
+    let movers = Lane {
+        target: Some(Target::Role("Movers".into())),
+        ..Lane::new(LaneId(1), "Movers")
+    };
+    let of = |circle: Option<&str>| {
+        let mut lighting = LightingItem {
+            lanes: vec![
+                movers.clone(),
+                Lane {
+                    id: LaneId(2),
+                    ..movers.clone()
+                },
+            ],
+            clips: BTreeMap::new(),
+        };
+        let position = ClipContent::Preset {
+            kind: PresetKind::Position,
+            name: point.clone(),
+            palettes: Default::default(),
+        };
+        lighting.clips.insert(ClipId(1), clip(1, 1, 0.0, 40.0, position));
+        if let Some(name) = circle {
+            lighting.clips.insert(ClipId(2), clip(2, 2, 0.0, 40.0, effect(name, None)));
+        }
+        [lighting.item(ItemId(1), TrackId(1), 0.0, 20.0)]
+    };
+    let still = frames_of(&stage, &of(None), 0..80);
+    let circle = of(Some("room circle"));
+    let moved = frames_of(&stage, &circle, 0..80);
+    assert_ne!(still, moved, "it moves them");
+    assert!(moved[10..].windows(21).any(|frames| frames[0] != frames[20]), "and keeps moving");
+    let read: Vec<(&Item, LightingItem)> = circle
+        .iter()
+        .map(|item| (item, LightingItem::from_data(&item.data).unwrap()))
+        .collect();
+    let cook = ItemsCook {
+        stage: &stage,
+        lists: &lists(&[]),
+        tempo: &tempo,
+        rate: RATE,
+        hz: HZ,
+    };
+    let mut speeds = crate::stage::default_speeds();
+    let cooked = frame(cook, &read, 40, &mut speeds);
+    for (n, live) in stage.table.universes().iter().zip(&moved[40]) {
+        assert!(cooked.universe(*n) == Some(live), "universe {n:?}");
+    }
+}
+
+/// Red added to every fixture it plays on, per frame.
+#[derive(Debug)]
+struct Redder;
+
+impl crate::per_frame::PerFrameEffects for Redder {
+    fn plays(&self, effect: &str) -> bool {
+        effect == "redder"
+    }
+
+    fn player(&self, _: &[Arc<crate::per_frame::PerFrameClip>]) -> Box<dyn crate::per_frame::PerFramePlayer> {
+        Box::new(Redder)
+    }
+}
+
+impl crate::per_frame::PerFramePlayer for Redder {
+    fn frame(
+        &mut self,
+        clip: &crate::per_frame::PerFrameClip,
+        _: crate::per_frame::PerFrameAt<'_>,
+        out: &mut Vec<crate::per_frame::PerFrameValue>,
+    ) {
+        out.clear();
+        out.extend(clip.fixtures.iter().map(|on| crate::per_frame::PerFrameValue {
+            chan: on.chan,
+            attr: fixture::Attribute::ColorAdd {
+                channel: fixture::ColorChannel::Red,
+            },
+            value: 1.0,
+            relative: true,
+        }));
+    }
+}
+
+/// A per-frame effect that moves a colour shows over a colour picked by
+/// name, not only over one set by its channels.
+#[test]
+fn a_per_frame_colour_shows_over_a_named_colour() {
+    let mut stage = norco();
+    stage.per_frame = Some(Arc::new(Redder));
+    let stage = Arc::new(stage);
+    let blue = stage
+        .palettes
+        .colors
+        .iter()
+        .find(|colour| colour.name.contains("Blue"))
+        .expect("a blue")
+        .name
+        .clone();
+    let of = |effects: bool| {
+        let lane = Lane {
+            target: Some(Target::Role("Wash".into())),
+            ..Lane::new(LaneId(1), "Wash")
+        };
+        let mut lighting = LightingItem {
+            lanes: vec![lane.clone(), Lane { id: LaneId(2), ..lane }],
+            clips: BTreeMap::new(),
+        };
+        let colour = ClipContent::Preset {
+            kind: PresetKind::Colour,
+            name: blue.clone(),
+            palettes: Default::default(),
+        };
+        lighting.clips.insert(ClipId(1), clip(1, 1, 0.0, 40.0, colour));
+        if effects {
+            lighting.clips.insert(ClipId(2), clip(2, 2, 0.0, 40.0, effect("redder", None)));
+        }
+        [lighting.item(ItemId(1), TrackId(1), 0.0, 20.0)]
+    };
+    let blue = frames_of(&stage, &of(false), 10..11);
+    let redder = frames_of(&stage, &of(true), 10..11);
+    let raised = |a: &[u8; 512], b: &[u8; 512]| a.iter().zip(b).filter(|(a, b)| b.saturating_sub(**a) > 100).count();
+    let raised: usize = blue[0].iter().zip(&redder[0]).map(|(a, b)| raised(a, b)).sum();
+    assert!(raised > 0, "the red it adds is on the wire");
+}
+
 /// Every universe of `frames` of `items` played from `tempo`.
 fn frames_of(stage: &Arc<Stage>, items: &[Item], frames: std::ops::Range<u64>) -> Vec<Vec<[u8; 512]>> {
     let mut lights = ItemLights::build(&PlayingItems {
@@ -967,7 +1099,10 @@ fn a_hit_of_a_muted_item_or_trimmed_away_isnt_played() {
     let still = frames_of(&stage, &[], 0..80);
     let item = a_hit().item(ItemId(1), TrackId(1), 0.0, 4.0);
     assert!(frames_of(&stage, std::slice::from_ref(&item), 0..80) != still);
-    let muted = Item { muted: true, ..item.clone() };
+    let muted = Item {
+        muted: true,
+        ..item.clone()
+    };
     assert!(frames_of(&stage, &[muted], 0..80) == still, "muted");
     let trimmed = Item { offset: 2.0, ..item };
     assert!(frames_of(&stage, &[trimmed], 0..80) == still, "trimmed");

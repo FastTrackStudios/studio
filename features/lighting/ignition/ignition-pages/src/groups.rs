@@ -317,6 +317,13 @@ fn HitPad(hands: Hands, entry: DeskEntry) -> Element {
             hands.press.call(press);
         }
     });
+    // Another page shown with a finger on it: let go, as lifting it does.
+    use_drop(move || {
+        grab.forget(Held { moved, done });
+        for press in held.take().unwrap_or_default() {
+            hands.press.call(press);
+        }
+    });
     let name = entry.name.clone();
     let on = held.read().is_some() || entry.held;
     rsx! {

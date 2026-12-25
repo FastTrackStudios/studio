@@ -2111,7 +2111,7 @@ impl CuePlayer {
     #[must_use]
     pub fn output_under(&self, show: &Show<'_>, transient: &HashSet<(ChanId, Attribute)>) -> HashMap<(ChanId, Attribute), f32> {
         let transient = show.alloc.collect_set(transient.iter().cloned());
-        self.fold(show, &transient, &show.alloc.map()).0.into_iter().collect()
+        self.fold(show, &transient, &show.alloc.map()).values.into_iter().collect()
     }
 
     /// The output (over `defaults`, with `transient`'s modulators held
@@ -2126,6 +2126,22 @@ impl CuePlayer {
         transient: &light_arena::Set<'_, (ChanId, Attribute)>,
         defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
     ) -> (light_arena::Map<'a, (ChanId, Attribute), f32>, light_arena::Map<'a, ChanId, Intent>) {
+        let out = self.fold(show, transient, defaults);
+        (out.values, out.intents)
+    }
+
+    /// [`output_in`](Self::output_in), with where in the room each head is
+    /// aimed and how far, in metres, an effect moves an aim that isn't
+    /// this player's: for a host that stacks players, whose circle moves
+    /// the heads about where a look in another one aims them.
+    // r[impl focus.delta]
+    #[must_use]
+    pub fn output_aimed_in<'a>(
+        &self,
+        show: &Show<'a>,
+        transient: &light_arena::Set<'_, (ChanId, Attribute)>,
+        defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+    ) -> Resolved<'a> {
         self.fold(show, transient, defaults)
     }
 
@@ -2149,7 +2165,7 @@ impl CuePlayer {
     #[must_use]
     pub fn output_with_defaults(&self, show: &Show<'_>, defaults: &HashMap<(ChanId, Attribute), f32>) -> HashMap<(ChanId, Attribute), f32> {
         let defaults = show.alloc.collect_map(defaults.iter().map(|(k, v)| (k.clone(), *v)));
-        self.fold(show, &show.alloc.set(), &defaults).0.into_iter().collect()
+        self.fold(show, &show.alloc.set(), &defaults).values.into_iter().collect()
     }
 
     /// The colour intent each fixture's winning colour source carries,
@@ -2161,7 +2177,7 @@ impl CuePlayer {
     // r[impl color.intent-to-output] - the intent survives to output
     #[must_use]
     pub fn output_intents(&self, show: &Show<'_>) -> HashMap<ChanId, Intent> {
-        self.fold(show, &show.alloc.set(), &show.alloc.map()).1.into_iter().collect()
+        self.fold(show, &show.alloc.set(), &show.alloc.map()).intents.into_iter().collect()
     }
 
     /// The fold every output is: each stage in the stack resolved live
@@ -2172,8 +2188,9 @@ impl CuePlayer {
         show: &Show<'a>,
         transient: &light_arena::Set<'_, (ChanId, Attribute)>,
         defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
-    ) -> (light_arena::Map<'a, (ChanId, Attribute), f32>, light_arena::Map<'a, ChanId, Intent>) {
+    ) -> Resolved<'a> {
         let a = show.alloc;
+        let mut deltas: light_arena::Map<'a, ChanId, Vec3> = a.map();
         let mut out = a.map_with_capacity(defaults.len());
         out.extend(defaults.iter().map(|(k, v)| (k.clone(), *v)));
         let mut aims: light_arena::Map<'a, ChanId, Vec3> = a.map();
@@ -2210,8 +2227,14 @@ impl CuePlayer {
             }
             out = next;
             aims = next_aims;
+            deltas = resolved.deltas;
         }
-        (out, intents)
+        Resolved {
+            values: out,
+            aims,
+            intents,
+            deltas,
+        }
     }
 
     /// One recipe's current values, keyed by `(chan, attr)`.
@@ -2439,6 +2462,24 @@ impl CuePlayer {
                 aims.insert(*chan, crate::focus::v_add(point, delta));
             }
         }
+        // Moving an aim that isn't set here: the host's to add.
+        let mut deltas: light_arena::Map<'a, ChanId, Vec3> = a.map();
+        for (chan, ids) in layers.focus_modulated.iter().filter(|(chan, _)| !layers.aim.contains_key(chan)) {
+            let contributing = a.collect(
+                ids.iter()
+                    .copied()
+                    .filter(|id| self.contributing(*id, show))
+                    .filter(|id| resolved.get(id).is_some_and(|r| r.deltas.contains_key(chan))),
+            );
+            if !contributing.is_empty() {
+                let delta = modulation_of(
+                    &contributing,
+                    |id| resolved.get(id).and_then(|r| r.deltas.get(chan)).copied().unwrap_or(Vec3::REST),
+                    |id| self.kind_of(*id),
+                );
+                deltas.insert(*chan, delta);
+            }
+        }
         // A direct value on any colour channel is the triple winning
         // the fixture's colour outright; no intent describes it.
         for (key, source) in &layers.tracked {
@@ -2450,6 +2491,7 @@ impl CuePlayer {
             values: out,
             aims,
             intents,
+            deltas,
         }
     }
 
@@ -2514,10 +2556,13 @@ impl CuePlayer {
 /// One layer stack resolved: the values, the room point each aimed
 /// channel looks at, and the colour intent each fixture's winning
 /// colour source carries.
-struct Resolved<'a> {
-    values: light_arena::Map<'a, (ChanId, Attribute), f32>,
-    aims: light_arena::Map<'a, ChanId, Vec3>,
-    intents: light_arena::Map<'a, ChanId, Intent>,
+pub struct Resolved<'a> {
+    pub values: light_arena::Map<'a, (ChanId, Attribute), f32>,
+    /// The point in the room each head is aimed at.
+    pub aims: light_arena::Map<'a, ChanId, Vec3>,
+    pub intents: light_arena::Map<'a, ChanId, Intent>,
+    /// Metres each head's aim is moved, where nothing here aims it.
+    pub deltas: light_arena::Map<'a, ChanId, Vec3>,
 }
 
 /// One recipe's current output, keyed for the cascade: its values, the

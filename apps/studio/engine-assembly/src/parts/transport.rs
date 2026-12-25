@@ -722,6 +722,8 @@ impl Engine {
             // Pre-rolled: stopped at once, landed, played after `ms`, so
             // an instrument that plays its timeline ahead builds the new
             // place while the transport waits, as from a stop.
+            // The lights are held meanwhile: not a stop to go dark on.
+            self.lights.set_moving(true);
             if before.playing {
                 self.transport.execute(transport::TransportAction::Stop)?;
             }
@@ -733,6 +735,9 @@ impl Engine {
                 &self.preroll,
             );
             return Ok(());
+        }
+        if moves {
+            self.lights.set_moving(false);
         }
         // A play during a pre-roll plays now, from where it landed; a
         // take-back of a seek during one plays on from there too.

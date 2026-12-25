@@ -144,6 +144,14 @@ pub fn released(key: &str) -> Option<String> {
     chord(key, false, false, false, false).map(|chord| chord.key)
 }
 
+/// [`released`], for a key let go with Option (Alt) held or not: named by
+/// where it is on the keyboard, as its going down was ([`under_alt`]), not
+/// by the symbol macOS makes of it.
+pub fn let_go(key: &str, code: &str, alt: bool) -> Option<String> {
+    let placed = if alt { under_alt(code) } else { None };
+    released(placed.as_deref().unwrap_or(key))
+}
+
 /// The actions a Studio command in `run` asks for now, in order; `None`
 /// when `run` names no command (a named action, run as it is, or an id
 /// not served).
@@ -211,6 +219,9 @@ mod tests {
         assert!(chord("Shift", false, false, true, false).is_none(), "a modifier alone is no key");
         assert_eq!(released("ArrowLeft").as_deref(), Some("left"));
         assert_eq!(released("z").as_deref(), Some("z"));
+        assert_eq!(let_go("√", "KeyV", true).as_deref(), Some("v"), "Option+V let go on a Mac");
+        assert_eq!(let_go("ArrowLeft", "ArrowLeft", true).as_deref(), Some("left"));
+        assert_eq!(let_go("v", "KeyV", false).as_deref(), Some("v"));
     }
 
     /// The window's chords are the keymap's, on ⌘ and on Ctrl alike, so

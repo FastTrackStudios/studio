@@ -1619,5 +1619,10 @@ fn a_fill_let_go_leaves_a_black_out_on() {
     busk.press(BuskPress::Hold(Hold::BlackOut));
     let drives = busk.press(BuskPress::Fill(None));
     assert_eq!(busk.hold, Some(Hold::BlackOut));
-    assert!(!drives.iter().any(|drive| matches!(drive, Drive::HoldOff { .. } | Drive::Look { .. })), "{drives:?}");
+    assert!(
+        !drives
+            .iter()
+            .any(|drive| matches!(drive, Drive::HoldOff { .. } | Drive::Look { .. })),
+        "{drives:?}"
+    );
 }

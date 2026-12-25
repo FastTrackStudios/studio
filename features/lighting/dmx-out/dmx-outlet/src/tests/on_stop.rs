@@ -380,3 +380,24 @@ fn a_black_out_goes_out_while_the_wire_is_parked() {
     outlet.block(false, Some(90));
     assert_eq!(sent(3.0), 200);
 }
+
+/// A seek that pre-rolls stops the transport to play on in a moment: no
+/// on-stop for it; a stop pressed meanwhile is one, from there.
+#[test]
+fn a_seeks_pre_roll_isnt_a_stop() {
+    for on_stop in [OnStop::Black, OnStop::FadeToBlack { seconds: 1.0 }] {
+        let mut outlet = Outlet::new(on_stop);
+        assert_eq!(outlet.block(true, Some(200)), 200);
+        outlet.controller.set_moving(true);
+        assert_eq!(outlet.stopped_for(15), 200, "held while it moves");
+        assert_eq!(outlet.block(true, Some(120)), 120, "and on at the new place");
+        outlet.controller.set_moving(true);
+        assert_eq!(outlet.stopped_for(15), 120);
+        outlet.controller.set_moving(false);
+        let first = outlet.block(false, None);
+        assert_eq!(outlet.stopped_for(110), 0, "a real stop goes dark");
+        if on_stop != OnStop::Black {
+            assert!(first > 100, "fading from its beginning: {first}");
+        }
+    }
+}

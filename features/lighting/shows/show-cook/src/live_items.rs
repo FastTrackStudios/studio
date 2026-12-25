@@ -1065,6 +1065,10 @@ impl ItemLights {
         // Relative movers' pan and tilt offsets, added over the frame's once
         // every contribution is in (whatever its lane, it moves the aim).
         let mut moved: Map<'_, (ChanId, Attribute), f32> = alloc.map();
+        // Where in the room each head is aimed, and how many metres effects
+        // move that (a circle on the floor), solved once it's all in.
+        let mut aims: Map<'_, ChanId, patch::Vec3> = alloc.map();
+        let mut nudged: Map<'_, ChanId, patch::Vec3> = alloc.map();
         for found in &found {
             let mut relative = false;
             let mut modulates = false;
@@ -1162,7 +1166,7 @@ impl ItemLights {
             // A per-frame effect's relative values: what's below, moved (a
             // stutter's drop-outs, a hit stop), landed as they are.
             let mut moved_below = alloc.set();
-            let (values, own) = match active_playing.filter(|_| played_per_frame) {
+            let (values, own, aimed, deltas) = match active_playing.filter(|_| played_per_frame) {
                 // A per-frame effect's values; a relative one over what
                 // the layers below show.
                 Some(playing) => {
@@ -1180,15 +1184,21 @@ impl ItemLights {
                         }
                         values.insert(key, value);
                     }
-                    (values, alloc.map())
+                    (values, alloc.map(), alloc.map(), alloc.map())
                 }
-                None => player.output_in(&show, &none, if modulates { &below } else { &floor }),
+                None => {
+                    let out = player.output_aimed_in(&show, &none, if modulates { &below } else { &floor });
+                    (out.values, out.intents, out.aims, out.deltas)
+                }
             };
             let plays = |chan: &ChanId| on.is_none_or(|on| on.binary_search(chan).is_ok());
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let level = found.level as f32;
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let fade = found.fade as f32;
+            for (chan, delta) in deltas.iter().filter(|(chan, _)| plays(chan)) {
+                crate::items::nudge(nudged.entry(*chan).or_insert(crate::items::NO_NUDGE), *delta, level);
+            }
             for (key, value) in values {
                 if !plays(&key.0) {
                     continue;
@@ -1205,6 +1215,12 @@ impl ItemLights {
                     // look's intent beneath (as a hit's, below).
                     if matches!(key.1, Attribute::ColorAdd { .. }) && (moved - under).abs() > f32::EPSILON {
                         recoloured.insert(key.0);
+                    }
+                    if key.1 == Attribute::Pan && (moved - under).abs() > f32::EPSILON {
+                        match aimed.get(&key.0).filter(|_| level >= 1.0) {
+                            Some(point) => aims.insert(key.0, *point),
+                            None => aims.remove(&key.0),
+                        };
                     }
                     out.insert(key, moved);
                     continue;
@@ -1229,6 +1245,12 @@ impl ItemLights {
                     }
                     out.insert(key, (value - under).mul_add(level, under));
                     continue;
+                }
+                if key.1 == Attribute::Pan {
+                    match aimed.get(&key.0).filter(|_| found.blend == Blend::Ltp) {
+                        Some(point) => aims.insert(key.0, *point),
+                        None => aims.remove(&key.0),
+                    };
                 }
                 let value = if key.1 == Attribute::Dimmer { value * level } else { value };
                 match found.blend {
@@ -1261,6 +1283,13 @@ impl ItemLights {
             }
             for chan in recoloured.iter().filter(|chan| stage.mixes(**chan)) {
                 intents.remove(chan);
+            }
+        }
+        for (chan, delta) in nudged.iter() {
+            let aim = aims.get(chan).copied();
+            if let Some((pan, tilt)) = aim.and_then(|aim| light_patch::focus::resolve_focus_delta(*chan, aim, *delta, show.rig)) {
+                out.insert((*chan, Attribute::Pan), pan);
+                out.insert((*chan, Attribute::Tilt), tilt);
             }
         }
         for (key, offset) in moved.iter() {
@@ -1512,7 +1541,11 @@ pub fn lamps(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<light_safe
                     _ => continue,
                 };
                 // A cyan flag takes light away: full is out of the beam.
-                let (dark, full) = if colours(attr) == Some(Colours::Flag) { (1.0, 0.0) } else { (0.0, 1.0) };
+                let (dark, full) = if colours(attr) == Some(Colours::Flag) {
+                    (1.0, 0.0)
+                } else {
+                    (0.0, 1.0)
+                };
                 light.push(Level {
                     channel: at(*offset),
                     dark: byte(attr, dark),
@@ -1605,7 +1638,8 @@ fn runs_itself(attr: &Attribute) -> bool {
     let Attribute::Custom(name) = attr else { return false };
     matches!(
         light_fixture::resolve(name),
-        Function::Unknown(_) | Function::Known(Known::Macro | Known::ColorMacro | Known::Program | Known::Sound | Known::Control | Known::Reset)
+        Function::Unknown(_)
+            | Function::Known(Known::Macro | Known::ColorMacro | Known::Program | Known::Sound | Known::Control | Known::Reset)
     )
 }
 
@@ -1871,7 +1905,9 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
             target: None,
         };
         hits_in(read, items, &within, &mut vec![item.id], &mut |hit| {
-            let ClipContent::Effect { effect, params, .. } = &hit.clip.content else { return };
+            let ClipContent::Effect { effect, params, .. } = &hit.clip.content else {
+                return;
+            };
             // A hit held down on the desk: snapped to its peak and held
             // there until the next trigger fires (its own let-go's).
             let hold = params.get("hold").is_some_and(|held| *held > 0.5);

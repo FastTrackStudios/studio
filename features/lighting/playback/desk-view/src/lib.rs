@@ -174,6 +174,15 @@ fn Button(entry: EntryButton, look: DeskLook, press: EventHandler<PlaybackAction
         String::new()
     };
     let (down, up) = (entry.press(true), entry.press(false));
+    // Down on it: a flash is let go once, here or slid off it.
+    let mut pressed = use_signal(|| false);
+    let let_go = use_callback(move |()| {
+        if pressed.replace(false)
+            && let Some(action) = up.clone()
+        {
+            press.call(action);
+        }
+    });
     let flash = if entry.flash { " ⚡" } else { "" };
     rsx! {
         div {
@@ -183,14 +192,13 @@ fn Button(entry: EntryButton, look: DeskLook, press: EventHandler<PlaybackAction
             style: "display:flex; flex-direction:column; padding:4px 6px; border:1px solid {look.rule}; border-radius:3px; cursor:pointer; min-width:0; {fill}",
             onpointerdown: move |_| {
                 if let Some(action) = down.clone() {
+                    pressed.set(true);
                     press.call(action);
                 }
             },
-            onpointerup: move |_| {
-                if let Some(action) = up.clone() {
-                    press.call(action);
-                }
-            },
+            onpointerup: move |_| let_go.call(()),
+            onpointerleave: move |_| let_go.call(()),
+            onpointercancel: move |_| let_go.call(()),
             span { style: "white-space:nowrap; overflow:hidden; min-width:0;", "{entry.name}{flash}" }
             span { style: "white-space:nowrap; overflow:hidden; min-width:0; opacity:0.7; font-size:10px;", "{entry.plays}" }
         }
