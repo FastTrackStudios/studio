@@ -279,6 +279,38 @@ fn moving_a_song_to_another_folder_moves_its_file() {
 }
 
 #[test]
+fn a_song_that_cant_be_moved_stays_where_it_was() {
+    let root = tempfile::tempdir().unwrap();
+    let store = library_in(root.path());
+    let song = store.library().get(&SongId("know-me".into())).unwrap().song.clone();
+    // A file where the folder would go: nothing can be written under it.
+    fs::write(root.path().join("Songs/Archive"), "").unwrap();
+    let folder = Some(song::RelativePath::new("Archive/Know Me").unwrap());
+    store.change_library(LibraryAction::PutSong { song, folder }).unwrap_err();
+    assert!(root.path().join("Songs/Know Me/Know Me.song").is_file());
+    assert!(store.library().get(&SongId("know-me".into())).is_some());
+}
+
+#[test]
+fn a_song_file_that_doesnt_read_is_never_written_over() {
+    let root = tempfile::tempdir().unwrap();
+    let store = library_in(root.path());
+    let theirs = root.path().join("Songs/Late Train/Late Train.song");
+    fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+    fs::write(&theirs, "version 99\nfrom a newer Studio\n").unwrap();
+    // Neither a new song there, nor one moved there, takes its place.
+    let new = Song::titled("Late Train");
+    store
+        .change_library(LibraryAction::PutSong { song: new, folder: None })
+        .unwrap_err();
+    let song = store.library().get(&SongId("know-me".into())).unwrap().song.clone();
+    let folder = Some(song::RelativePath::new("Late Train").unwrap());
+    store.change_library(LibraryAction::PutSong { song, folder }).unwrap_err();
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), "version 99\nfrom a newer Studio\n");
+    assert!(root.path().join("Songs/Know Me/Know Me.song").is_file());
+}
+
+#[test]
 fn an_event_its_people_and_teams_are_files_a_person_would_find() {
     use setlist::{Event, EventId, Lineup, Position, Slot, SlotItem};
     let root = tempfile::tempdir().unwrap();
