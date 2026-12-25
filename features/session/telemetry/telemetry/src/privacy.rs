@@ -55,12 +55,13 @@ pub enum Consent {
 const CONSENT_FILE: &str = "telemetry";
 
 impl Consent {
-    /// The choice kept in `dir` (no file, or one that says anything else: unasked).
+    /// The choice kept in `dir` (no file: unasked). One that is there and
+    /// doesn't read, as a full disk leaves it, may have been a no: off.
     pub fn read(dir: &Path) -> Consent {
         match std::fs::read_to_string(dir.join(CONSENT_FILE)).map(|text| text.trim().to_ascii_lowercase()) {
-            Ok(text) if text == "off" => Consent::Off,
             Ok(text) if text == "on" => Consent::On,
-            _ => Consent::Unasked,
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => Consent::Unasked,
+            _ => Consent::Off,
         }
     }
 
@@ -180,11 +181,97 @@ pub fn scrub(text: &str, home: Option<&str>) -> String {
         Some(home) => text.replace(home, "~"),
         None => text.to_string(),
     };
-    for prefix in ["/Users/", "/home/", "C:\\Users\\", "c:\\users\\"] {
+    // Doubled: a Windows path as `Debug` prints it.
+    for prefix in [
+        "/Users/",
+        "/home/",
+        "C:\\\\Users\\\\",
+        "c:\\\\users\\\\",
+        "C:\\Users\\",
+        "c:\\users\\",
+    ] {
         out = replace_user_dirs(&out, prefix);
     }
     out = redact_values(&out);
     redact_emails(&out)
+}
+
+/// A crash's words, for sending: [`scrub`]bed, and with no quoted text (a
+/// song's name in an error's `Debug` is always in quotes) and no path, which
+/// names a song, a disk or a person. A path to the code stays (`…/lib.rs:42`).
+pub fn scrub_message(text: &str, home: Option<&str>) -> String {
+    let unquoted = withhold_quoted(text);
+    let lines: Vec<String> = unquoted.split('\n').map(withhold_paths).collect();
+    scrub(&lines.join("\n"), home)
+}
+
+/// `"anything"` → `"…"`, over lines too; an unfinished one to the end.
+fn withhold_quoted(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        out.push(c);
+        if c != '"' {
+            continue;
+        }
+        let mut held = false;
+        loop {
+            match chars.next() {
+                Some('\\') => held = chars.next().is_some() || held,
+                Some('"') | None => break,
+                Some(_) => held = true,
+            }
+        }
+        out.push_str(if held { "…\"" } else { "\"" });
+    }
+    out
+}
+
+/// A path → `<path>`. A path may have spaces in it, so it runs to the next
+/// `": "` (what went wrong with it) or the end of the line; one to a source
+/// file runs to the next space, and stays.
+fn withhold_paths(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(at) = path_start(rest) {
+        out.push_str(&rest[..at]);
+        let path = &rest[at..];
+        let word = &path[..path.find(char::is_whitespace).unwrap_or(path.len())];
+        if [".rs", ".c:", ".cpp:", ".h:", ".m:", ".mm:", ".S:"]
+            .iter()
+            .any(|code| word.contains(code))
+        {
+            out.push_str(word);
+            rest = &path[word.len()..];
+        } else {
+            out.push_str("<path>");
+            rest = &path[path.find(": ").unwrap_or(path.len())..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Where the first path of `line` starts: `/x`, `~/x`, `C:\x` or `file://`
+/// at the start of a word. (`a / b` and `and/or` are not paths.)
+fn path_start(line: &str) -> Option<usize> {
+    let mut before = ' ';
+    for (at, c) in line.char_indices() {
+        let starts_word = before.is_whitespace() || matches!(before, '(' | '[' | '<' | '\'' | '`' | '=' | ':' | ',');
+        before = c;
+        if !starts_word {
+            continue;
+        }
+        let rest = &line[at..];
+        let rooted = rest
+            .strip_prefix('/')
+            .is_some_and(|after| after.starts_with(|c: char| !c.is_whitespace()));
+        let drive = rest.starts_with(|c: char| c.is_ascii_alphabetic()) && rest[1..].starts_with(":\\");
+        if rooted || drive || rest.starts_with("~/") || rest.starts_with("file://") {
+            return Some(at);
+        }
+    }
+    None
 }
 
 /// `<prefix><name>` → `~`, for every one (the name runs to the next separator).
@@ -205,7 +292,16 @@ fn replace_user_dirs(text: &str, prefix: &str) -> String {
 /// What follows these markers is a credential, to the next space, quote, `&` or `;`.
 /// (`Authorization: Bearer x` is caught by `bearer `: a marker of its own for
 /// the header would take the word "Bearer" as the value and leave `x`.)
-const MARKERS: [&str; 7] = ["token=", "token:", "key=", "password=", "secret=", "bearer ", "x-ingest-key:"];
+const MARKERS: [&str; 8] = [
+    "token=",
+    "token:",
+    "token\":",
+    "key=",
+    "password=",
+    "secret=",
+    "bearer ",
+    "x-ingest-key:",
+];
 
 fn redact_values(text: &str) -> String {
     let lower = text.to_ascii_lowercase(); // ASCII only: the byte offsets match `text`
@@ -219,7 +315,7 @@ fn redact_values(text: &str) -> String {
         let Some((found, length)) = hit else { break };
         let value_start = at + found + length;
         out.push_str(&text[at..value_start]);
-        let skip = text[value_start..].len() - text[value_start..].trim_start_matches(' ').len();
+        let skip = text[value_start..].len() - text[value_start..].trim_start_matches([' ', '"']).len();
         let value = &text[value_start + skip..];
         let end = value.find([' ', '"', '\'', '&', ';', '\n', ',']).unwrap_or(value.len());
         out.push_str(&text[value_start..value_start + skip]);
@@ -306,6 +402,39 @@ mod tests {
     }
 
     #[test]
+    fn json_and_debugged_windows_paths_are_scrubbed_too() {
+        assert_eq!(scrub(r#"{"token":"abc","n":1}"#, None), r#"{"token":"<redacted>","n":1}"#);
+        assert_eq!(scrub(r#"open("C:\\Users\\Ada\\x.rs")"#, None), r#"open("~\\x.rs")"#);
+    }
+
+    #[test]
+    fn a_crash_names_no_song_disk_or_person() {
+        let home = Some("/home/ada");
+        for (said, sent) in [
+            (
+                "called `Result::unwrap()` on an `Err` value: NoSuchSong { name: \"Amazing \\\"Grace\\\"\", at: 3 }",
+                "called `Result::unwrap()` on an `Err` value: NoSuchSong { name: \"…\", at: 3 }",
+            ),
+            (
+                "couldn't open /home/ada/My Songs/Amazing Grace.session: no such file",
+                "couldn't open <path>: no such file",
+            ),
+            ("couldn't open /Volumes/Ada Disk/Amazing Grace.session", "couldn't open <path>"),
+            ("read ~/Music/x.session", "read <path>"),
+            (r"read D:\Songs\Amazing Grace.kf", "read <path>"),
+            ("cut short: \"Amazing Gr", "cut short: \"…\""),
+            ("a line \"Amazing\nGrace, how\" was", "a line \"…\" was"),
+            ("index 3 / 4 is out, and/or \"\" is", "index 3 / 4 is out, and/or \"\" is"),
+            (
+                "at /home/ada/dev/studio/src/lib.rs:42 it stopped",
+                "at ~/dev/studio/src/lib.rs:42 it stopped",
+            ),
+        ] {
+            assert_eq!(scrub_message(said, home), sent);
+        }
+    }
+
+    #[test]
     fn the_choice_is_kept_and_unasked_runs_the_notice() {
         let dir = scratch("consent");
         assert_eq!(Consent::read(&dir), Consent::Unasked, "no file yet");
@@ -323,7 +452,7 @@ mod tests {
             "saying yes answers the notice"
         );
         std::fs::write(dir.join("telemetry"), "garbage").unwrap();
-        assert_eq!(Consent::read(&dir), Consent::Unasked, "anything else is no answer");
+        assert_eq!(Consent::read(&dir), Consent::Off, "one that doesn't read may have been a no");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
