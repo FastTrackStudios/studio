@@ -398,10 +398,11 @@ struct Items {
 impl Items {
     fn planned(project: &ProjectState, layout: &Layout, retimed: bool) -> Items {
         let mut planned = Items::default();
-        let changes_from = layout.changes_from();
         let mut kits = Kits::planned(project, layout);
         let mut landed = Vec::new();
-        for item in project.items.all() {
+        // One whose track is gone plays nowhere, and can't be moved.
+        let placed = project.items.all().iter().filter(|item| project.tracks.get(item.track).is_some());
+        for item in placed {
             let keeps_beats = project.timebases.resolve(item.timebase, item.track).follows_beats();
             let goes = match kits.fates.remove(&item.id) {
                 Some(fate) => fate.map(|by| (by.abs() > SAME_TIME).then_some(item.position + by)),
@@ -409,12 +410,19 @@ impl Items {
             };
             let looked = match goes {
                 Err(why) => why,
-                Ok(_) if item.locked && retimed && keeps_beats && item.position >= changes_from - SAME_TIME => {
-                    Some("is locked and keeps its beats: the new tempo map may move it".into())
-                }
                 Ok(None) => None,
                 Ok(Some(_)) if item.locked => Some("is locked, so it stays where it was".into()),
                 Ok(Some(position)) => {
+                    // The few ms a slice starts before its hit have no place
+                    // before the song's start.
+                    let position = if position < 0.0 {
+                        let start = item.position - position;
+                        let end = item.end();
+                        planned.moves.push(ItemAction::TrimItem { id: item.id, start, end }.into());
+                        0.0
+                    } else {
+                        position
+                    };
                     landed.push(Landed::moved(item, &Item { position, ..item.clone() }));
                     planned.moves.push(ProjectAction::Item(ItemAction::MoveItem {
                         id: item.id,
@@ -427,9 +435,12 @@ impl Items {
             if let Some(why) = looked {
                 planned.needs_a_look.push(NeedsALook { item: item.id, why });
             }
-            if retimed && keeps_beats && !item.locked {
+            if retimed && keeps_beats {
+                let lock = |locked| ProjectAction::from(ItemAction::SetItemLock { id: item.id, locked });
+                planned.unpinned.extend(item.locked.then(|| lock(false)));
                 planned.unpinned.push(item_timebase(item.id, Some(Timebase::Time)));
                 planned.repinned.push(item_timebase(item.id, item.timebase));
+                planned.repinned.extend(item.locked.then(|| lock(true)));
             }
         }
         planned.along = item_editing::go_along(project, &landed);

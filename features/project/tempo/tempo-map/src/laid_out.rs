@@ -12,6 +12,9 @@ use crate::{SAME_TIME, TempoMap, TempoPoint, TempoShape};
 /// Two tempos closer than this are one.
 const SAME_TEMPO: f64 = 1e-9;
 
+/// How long before a cut a ramp that no longer gets where it went ends.
+const JUST_BEFORE: f64 = 1e-4;
+
 /// Where one stretch of a rearranged song comes from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Stretch {
@@ -28,9 +31,16 @@ impl TempoMap {
         let mut stretches: Vec<(f64, Stretch)> = stretches.into_iter().collect();
         stretches.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut points: Vec<(TempoPoint, bool)> = Vec::new();
-        for (at, stretch) in stretches {
+        for (n, (at, stretch)) in stretches.iter().copied().enumerate() {
             match stretch {
-                Stretch::Old { from, to } => points.extend(moved(self, from, to, at)),
+                Stretch::Old { from, to } => {
+                    points.extend(moved(self, from, to, at));
+                    let next = stretches.get(n + 1).map(|(_, next)| match next {
+                        Stretch::Old { from, .. } => *from,
+                        Stretch::New { like } => *like,
+                    });
+                    points.extend(next.and_then(|next| ramp_ended(self, from, to, at, next)).map(|end| (end, true)));
+                }
                 Stretch::New { like } => points.push((
                     TempoPoint {
                         shape: TempoShape::Hold,
@@ -69,6 +79,20 @@ impl TempoMap {
         });
         self.laid_out(left)
     }
+}
+
+/// Where the ramp `[from, to)` ends in, moved to start at `at`, has to end:
+/// what follows it, `next` in the old song, isn't in the tempo it went to.
+fn ramp_ended(map: &TempoMap, from: f64, to: f64, at: f64, next: f64) -> Option<TempoPoint> {
+    let end = to - JUST_BEFORE;
+    let ramps = end > from && state(map, end, at).shape != TempoShape::Hold;
+    let apart = (map.tempo_at(Seconds(next)) - map.tempo_at(Seconds(to))).abs() > SAME_TEMPO;
+    (ramps && apart).then(|| TempoPoint {
+        shape: TempoShape::Hold,
+        tension: 0.0,
+        signature: None,
+        ..state(map, end, at + (end - from))
+    })
 }
 
 /// The points of `[from, to)` moved to start at `at`, each marked whether

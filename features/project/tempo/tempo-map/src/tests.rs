@@ -53,6 +53,23 @@ fn time_put_in_and_taken_out_moves_the_changes_after_it() {
     );
 }
 
+/// A stretch out of a ramp leaves the time before it as it was.
+#[test]
+fn a_ramp_cut_into_keeps_its_beats_before_the_cut() {
+    let map = TempoMap::from_points(
+        120.0,
+        TimeSignature::COMMON,
+        [point(0.0, 120.0, TempoShape::Linear), point(20.0, 160.0, TempoShape::Hold)],
+    );
+    let closed = map.closed(&[(4.0, 6.0)]);
+    for at in [1.0, 2.5, 3.9] {
+        assert!(close(closed.beats_at(Seconds(at)).0, map.beats_at(Seconds(at)).0, 1e-6));
+    }
+    let gone = map.beats_at(Seconds(6.0)).0 - map.beats_at(Seconds(4.0)).0;
+    let after = closed.beats_at(Seconds(10.0)).0 + gone;
+    assert!(close(after, map.beats_at(Seconds(12.0)).0, 1e-3), "{after}");
+}
+
 // ── ported: daw-proto `tempo_map/engine.rs` ─────────────────────────────
 
 #[test]

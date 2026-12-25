@@ -156,16 +156,4 @@ impl Layout {
             .chain(grown)
             .reduce(|(a_start, a_end), (b_start, b_end)| (a_start.min(b_start), a_end.max(b_end)))
     }
-
-    /// The earliest old time anything moves from.
-    pub(crate) fn changes_from(&self) -> f64 {
-        let moved = self
-            .blocks
-            .iter()
-            .filter(|block| (block.at - block.from).abs() > SAME_TIME)
-            .map(|block| block.from);
-        let removed = self.removed.iter().map(|removed| removed.from);
-        let inserted = self.inserted.iter().map(|inserted| inserted.at);
-        moved.chain(removed).chain(inserted).fold(f64::INFINITY, f64::min)
-    }
 }
