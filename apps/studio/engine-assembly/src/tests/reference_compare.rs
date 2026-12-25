@@ -148,7 +148,7 @@ fn a_track_chosen_as_the_reference_is_kept_with_the_song() {
     engine.open(&dir.path().join("song.json")).unwrap();
     choose(Some(TrackId(1)));
     let kept = engine.save().unwrap();
-    choose(None);
+    engine.new_session(&dir.path().join("Another")).unwrap();
     assert_eq!(engine.compared(), Compared::default());
     engine.open(&kept).unwrap();
     assert_eq!(engine.compared(), chosen, "the song says which");

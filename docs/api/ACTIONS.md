@@ -253,6 +253,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_shown_in_mixer` | A track shown in the mixer, or left out of it: REAPER's "show in mixer". | changes | `id`, `shown` | 1.0 |
 | `set_notes` | A track's notes, or none (empty text is none). | changes | `id`, `notes`? | 1.0 |
 | `set_master_outputs` | Where the master goes: its hardware outputs, each with its gain and mute. | changes | `outputs` | 1.0 |
+| `set_reference` | The track the mix is compared with, or (none) the song's own reference tracks. | changes | `track`? | 1.0 |
 
 ## automation
 
