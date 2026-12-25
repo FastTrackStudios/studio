@@ -50,6 +50,8 @@ UISupportedInterfaceOrientations = ["UIInterfaceOrientationPortrait", "UIInterfa
 "UISupportedInterfaceOrientations~ipad" = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]
 ITSAppUsesNonExemptEncryption = false
 CADisableMinimumFrameDurationOnPhone = true
+# A chart playing plays on behind other apps and with the phone locked.
+UIBackgroundModes = ["audio"]
 # The charts in the Files app (Documents).
 UIFileSharingEnabled = true
 LSSupportsOpeningDocumentsInPlace = true
