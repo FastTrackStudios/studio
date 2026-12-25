@@ -151,8 +151,14 @@ pub fn layout_timesig(params: &TimeSigParams, ctx: &LayoutContext) -> (LayoutDat
         }
 
         TimeSigType::Numeric { numerator, denominator } => {
-            let (num_commands, num_width) = layout_number(*numerator, 0.0, -spatium, spatium * scale, color);
-            let (denom_commands, denom_width) = layout_number(*denominator, 0.0, spatium, spatium * scale, color);
+            // `12` over `8`: each in the middle of the other.
+            let middle = |n: u8, other: u8| {
+                let short = number_width(other) - number_width(n);
+                if n.max(other) < 10 { 0.0 } else { (short / 2.0).max(0.0) * spatium }
+            };
+            let (num_commands, num_width) = layout_number(*numerator, middle(*numerator, *denominator), -spatium, spatium * scale, color);
+            let (denom_commands, denom_width) =
+                layout_number(*denominator, middle(*denominator, *numerator), spatium, spatium * scale, color);
 
             commands.extend(num_commands);
             commands.extend(denom_commands);
@@ -251,23 +257,44 @@ pub fn layout_timesig(params: &TimeSigParams, ctx: &LayoutContext) -> (LayoutDat
     }
 }
 
+/// How far a digit's right side is from its left, in spaces.
+fn digit_width(digit: u8) -> f64 {
+    if digit == 1 { 1.25 } else { 1.75 }
+}
+
+/// How wide a number is drawn, in spaces.
+fn number_width(n: u8) -> f64 {
+    if n < 10 {
+        digit_width(n)
+    } else {
+        digit_width(n / 10) + digit_width(n % 10)
+    }
+}
+
+/// The spaces a meter takes over one of single digits (`12/8` over `6/8`).
+#[must_use]
+pub fn wider_than_one_digit(numerator: u8, denominator: u8) -> f64 {
+    let widest = number_width(numerator).max(number_width(denominator));
+    if numerator < 10 && denominator < 10 { 0.0 } else { widest - 1.75 }
+}
+
 /// Layout a number as time signature digits.
 fn layout_number(n: u8, x: f64, y: f64, size: f64, color: Color) -> (Vec<PaintCommand>, f64) {
     let mut commands = Vec::new();
-    let digit_width = size;
 
     if n < 10 {
         commands.push(PaintCommand::glyph(digit_glyph(n), Point::new(x, y), size, color));
-        (commands, digit_width)
+        (commands, size)
     } else {
         // Two digit number
         let tens = n / 10;
         let ones = n % 10;
 
         commands.push(PaintCommand::glyph(digit_glyph(tens), Point::new(x, y), size, color));
-        commands.push(PaintCommand::glyph(digit_glyph(ones), Point::new(x + digit_width, y), size, color));
+        let after = x + digit_width(tens) * size;
+        commands.push(PaintCommand::glyph(digit_glyph(ones), Point::new(after, y), size, color));
 
-        (commands, digit_width * 2.0)
+        (commands, number_width(n) * size)
     }
 }
 

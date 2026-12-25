@@ -292,3 +292,59 @@ fn a_voice_shows_what_another_altered() {
     // The upper C# is the one above its A: the lower's own is another line's.
     assert_eq!(signs("<A:4 C#>4 r4 r2", "r4 C#:44 r2"), 2);
 }
+
+/// Where each of `signs` stands on the page, left to right.
+fn places(page: &ChartLayoutResult, signs: &[char]) -> Vec<(f64, f64, char)> {
+    let mut found = Vec::new();
+    visit(&page.scene, Affine::IDENTITY, &mut |node, at| {
+        for command in &node.commands {
+            if let PaintCommand::Glyph { codepoint, position, .. } = command
+                && signs.contains(codepoint)
+            {
+                let at = at * *position;
+                found.push((at.x, at.y, *codepoint));
+            }
+        }
+    });
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found
+}
+
+#[test]
+fn a_key_change_cancels_the_signs_it_drops() {
+    use crate::engraver::layout::chart::prefix_renderer::naturals_width;
+    let page = laid_out("S - B\n#A 100bpm 4/4\n\nVS 4\nA | D | #G G | C\n");
+    // A's C# and G# are cancelled, its F# stays.
+    let naturals = places(&page, &['\u{E261}']);
+    let sharps = places(&page, &['\u{E262}']);
+    assert_eq!(naturals.len(), 2);
+    let cancelled: Vec<f64> = naturals.iter().map(|sign| sign.1).collect();
+    let opening: Vec<f64> = sharps.iter().take(3).map(|sign| sign.1).collect();
+    assert!(
+        (cancelled[0] - opening[1]).abs() < 0.01 && (cancelled[1] - opening[2]).abs() < 0.01,
+        "{cancelled:?} {opening:?}"
+    );
+    assert!(naturals_width(3, 1, 5.0) > 0.0);
+}
+
+#[test]
+fn the_digits_of_a_meter_stand_apart() {
+    let page = laid_out("S - B\n#C 100bpm 12/8\n\nVS 2\nC | F\n");
+    let digits = places(&page, &['\u{E081}', '\u{E082}', '\u{E088}']);
+    let (one, two) = (digits[0], digits.iter().find(|digit| digit.2 == '\u{E082}').expect("a two"));
+    assert!(two.0 - one.0 > 5.5, "{digits:?}");
+}
+
+#[test]
+fn a_twelve_eight_count_in_has_a_number_for_each_beat() {
+    let page = laid_out("S - B\n#C 100bpm 12/8\n\nCount 2\n\nVS 2\nC | F\n");
+    let mut numbers = 0;
+    visit(&page.scene, Affine::IDENTITY, &mut |node, _| {
+        for command in &node.commands {
+            if let PaintCommand::Text { text, .. } = command {
+                numbers += usize::from(text == "4");
+            }
+        }
+    });
+    assert!(numbers >= 2, "each bar's fourth beat: {numbers}");
+}

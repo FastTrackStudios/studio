@@ -333,6 +333,14 @@ impl ChartLayoutEngine {
                     measures_area_width: content_width - prefix_width - courtesy.width,
                     words_width: plan.words.under(measure_indices),
                 });
+                let scaled_harmony_style;
+                let harmony_style: &crate::engraver::layout::tlayout::HarmonyStyle = if widths.symbol_scale < 1.0 {
+                    let size = harmony_style.root_size * widths.symbol_scale;
+                    scaled_harmony_style = harmony_style.clone().with_root_size(size);
+                    &scaled_harmony_style
+                } else {
+                    &harmony_style
+                };
                 let actual_system_width = widths.actual_system_width(prefix_width + courtesy.width, content_width);
                 let base_measure_width = widths.base_measure_width;
                 let distributed_widths = widths.distributed_widths;
@@ -467,7 +475,7 @@ impl ChartLayoutEngine {
                                 section_start_dynamic_stack: section_start_dynamic_stack.clone(),
                                 chart_measurements: &chart_measurements,
                                 global_section_measure_offset,
-                                harmony_style: &harmony_style,
+                                harmony_style,
                                 text_metrics: &text_metrics,
                                 ctx: &ctx,
                             },

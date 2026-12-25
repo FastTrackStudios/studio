@@ -607,6 +607,16 @@ pub fn symbol_scale_for_sparse_bars(min_widths: &[f64], total_width: f64) -> f64
     (room / dense).clamp(MIN_SYSTEM_SYMBOL_SCALE, 1.0)
 }
 
+/// How much smaller a line's symbols are drawn so its bars fit it, never
+/// below [`MIN_SYSTEM_SYMBOL_SCALE`]: at least what the line was broken for.
+pub fn symbol_scale_to_fit(min_widths: &[f64], total_width: f64) -> f64 {
+    let needed: f64 = min_widths.iter().sum();
+    if needed <= total_width || total_width <= 0.0 {
+        return 1.0;
+    }
+    (total_width / needed).clamp(MIN_SYSTEM_SYMBOL_SCALE, 1.0)
+}
+
 #[cfg(test)]
 mod symbol_scale_tests {
     use super::*;

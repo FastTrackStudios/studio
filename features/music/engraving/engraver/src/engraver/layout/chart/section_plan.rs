@@ -89,6 +89,19 @@ pub(super) fn system_prefix(
 
     let (clef_width, key_sig_width, time_sig_width, prefix_width) =
         prefix_renderer::calculate_prefix_width(spatium, include_clef, include_key_sig, key_signature, include_time_sig);
+    let (time_sig_width, prefix_width) = if include_time_sig {
+        let meter = chart
+            .sections
+            .get(section_idx)
+            .and_then(|section| section.measures().get(system_first_measure));
+        let wider = meter.map_or(0.0, |bar| {
+            let (numerator, denominator) = bar.drawn_meter();
+            crate::engraver::layout::tlayout::timesig::wider_than_one_digit(numerator, denominator) * spatium
+        });
+        (time_sig_width + wider, prefix_width + wider)
+    } else {
+        (time_sig_width, prefix_width)
+    };
     // A key change on the line's first bar is printed in the
     // prefix, naturals first: B to C cancels five sharps rather
     // than silently dropping them.
@@ -337,9 +350,9 @@ pub(super) fn change_highlight_color() -> peniko::Color {
     peniko::Color::from_rgba8(0xCC, 0x00, 0x00, 0xFF)
 }
 
-/// Build a red, in-place key-change indicator (cancelling naturals + the new
-/// key's accidentals, MuseScore-style) sitting in the barline gap just before
-/// `measure_x`, on the staff. Returns the positioned scene node.
+/// A red, in-place key-change indicator (cancelling naturals + the new key's
+/// accidentals, MuseScore-style) after the barline at `measure_x`, on the
+/// staff, and the room it takes there.
 pub(super) fn key_change_indicator_node(
     kc: &chord_chart::chart::types::KeyChange,
     measure_x: f64,
@@ -348,7 +361,7 @@ pub(super) fn key_change_indicator_node(
     clef: crate::engraver::layout::tlayout::clef::ClefType,
     ctx: &LayoutContext,
     id: u64,
-) -> SceneNode {
+) -> (SceneNode, f64) {
     use crate::engraver::layout::tlayout::keysig::{ClefContext, KeySigParams, KeySigType, layout_keysig};
     use prefix_renderer::key_to_fifths;
 
@@ -364,7 +377,6 @@ pub(super) fn key_change_indicator_node(
     };
     let (layout, mut node) = layout_keysig(&params, ctx);
     let width = layout.bbox.width();
-    let x = (measure_x - width - spatium * 0.5).max(0.0);
-    node.transform = Affine::translate((x, staff_y + 2.0 * spatium));
-    node
+    node.transform = Affine::translate((measure_x + spatium * 0.6, staff_y + 2.0 * spatium));
+    (node, width + spatium * 0.8)
 }

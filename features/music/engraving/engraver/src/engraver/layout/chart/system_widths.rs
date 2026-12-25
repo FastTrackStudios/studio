@@ -142,8 +142,10 @@ impl ChartLayoutEngine {
         // its sparse bars cannot keep their share draws its chord
         // symbols smaller (down to `MIN_SYSTEM_SYMBOL_SCALE`) rather
         // than squeezing a whole-bar chord, or breaking the line.
-        let symbol_scale = if is_short_system {
+        let symbol_scale = if self.config.snippet_mode {
             1.0
+        } else if is_short_system {
+            width_dist::symbol_scale_to_fit(&measure_min_widths, measures_area_width)
         } else {
             width_dist::symbol_scale_for_sparse_bars(&measure_min_widths, measures_area_width)
         };
@@ -215,6 +217,9 @@ impl ChartLayoutEngine {
         let is_short_system = effective_measure_count < max_measures as f64;
 
         let (measure_weights, measure_min_widths) = self.bar_weights_and_minimums(bars);
+        // The lines were broken for symbols this much smaller at most.
+        let symbol_scale = width_dist::symbol_scale_to_fit(&measure_min_widths, measures_area_width);
+        let measure_min_widths: Vec<f64> = measure_min_widths.iter().map(|w| w * symbol_scale).collect();
 
         // Distribute width proportionally using spring physics
         let has_spacing_expansion = self.has_spacing_expander(&measure_weights, &measure_min_widths, base_measure_width);
@@ -239,7 +244,7 @@ impl ChartLayoutEngine {
             base_measure_width,
             distributed_widths,
             is_short_system,
-            symbol_scale: 1.0,
+            symbol_scale,
         }
     }
 
@@ -269,8 +274,16 @@ impl ChartLayoutEngine {
                     .map(|m| m.min_width)
                     .unwrap_or(0.0)
                     .max(self.melody_width_needed(m));
+                // A meter that changes here is printed in the bar.
+                let before = idx.checked_sub(1).and_then(|before| all_measures.get(before));
+                let meter = m.drawn_meter();
+                let sign = if before.is_some_and(|before| before.drawn_meter() != meter) {
+                    meter_sign_width(meter, self.config.spatium)
+                } else {
+                    0.0
+                };
 
-                (weight, min_width)
+                (weight, min_width + sign)
             })
             .unzip()
     }
@@ -379,4 +392,9 @@ impl ChartLayoutEngine {
         );
         distributed_widths
     }
+}
+
+/// The room a meter printed in its bar takes.
+pub(super) fn meter_sign_width((numerator, denominator): (u8, u8), spatium: f64) -> f64 {
+    (3.6 + crate::engraver::layout::tlayout::timesig::wider_than_one_digit(numerator, denominator)) * spatium
 }

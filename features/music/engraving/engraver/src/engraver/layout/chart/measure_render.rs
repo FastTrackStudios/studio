@@ -41,6 +41,7 @@ impl ChartLayoutEngine {
             id_base,
             is_boundary,
             harmony_style,
+            opening_room,
         } = params;
         // Check if this measure has melodies (from preprocessed data or raw measure)
         let has_melodies = melody_data.map_or_else(|| !measure.melodies.is_empty(), |data| data.has_content());
@@ -285,7 +286,13 @@ impl ChartLayoutEngine {
         // room past the symbols' own minimums goes first to evening the
         // beats out, rather than to whichever beat the springs favour.
         let equalized = super::symbol_spacing::equalize_equal_beats(&segments, &chord_min_widths);
-        let room = (measure_width - self.config.spatium * 3.0 - chord_min_widths.iter().sum::<f64>()).max(0.0);
+        let signs = opening_room
+            + if include_time_sig {
+                super::system_widths::meter_sign_width(time_signature, self.config.spatium)
+            } else {
+                0.0
+            };
+        let room = (measure_width - signs - self.config.spatium * 3.0 - chord_min_widths.iter().sum::<f64>()).max(0.0);
         let shortfall: f64 = equalized.iter().zip(&chord_min_widths).map(|(e, m)| e - m).sum();
         if shortfall > 0.0 {
             let share = (room / shortfall).min(1.0);
@@ -337,7 +344,8 @@ impl ChartLayoutEngine {
             .justify_to(width_spatiums)
             .no_barlines() // Barlines handled by chart_layout
             .beam_grouping(self.config.beam_grouping)
-            .segment_min_widths(chord_min_widths);
+            .segment_min_widths(chord_min_widths)
+            .opening_room(opening_room);
 
         // Set the rhythm using either entries (for explicit rhythms) or rhythm (for slash fills)
         let opens_on_rest = rhythm_entries
