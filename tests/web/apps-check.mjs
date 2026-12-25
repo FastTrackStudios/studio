@@ -279,6 +279,54 @@ async function run() {
     check(`${tag}: Back after a reload goes on to ${first}`, !!further, further ?? (await js(`location.href`)));
   };
 
+  // Ignition's sound: the song's reference alone, from the first Play; and its
+  // lights, which run by the page's clock, sound or none.
+  const heardWalk = async (app, tag, origin) => {
+    const song = `Number(document.getElementById("ignition-stage-frame")?.contentDocument?.getElementById("ignition-stage-host")?.dataset.song)`;
+    const { identifier } = await page("Page.addScriptToEvaluateOnNewDocument", { source: `if (window === top) {
+      const connect = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function (to, ...rest) {
+        if (to === this.context.destination) {
+          const ear = new AnalyserNode(this.context, { fftSize: 8192 });
+          connect.call(this, ear);
+          globalThis.ear = () => { const heard = new Float32Array(ear.fftSize); ear.getFloatTimeDomainData(heard); return Math.max(...heard.map(Math.abs)); };
+        }
+        return connect.call(this, to, ...rest);
+      };
+    }` });
+    const rates = {};
+    for (const mode of ["", "&mode=control"]) {
+      await page("Page.navigate", { url: `${origin}/?fixture${mode}` });
+      await until(app.shows(app.view[0]), 60000);
+      await until(`(${song}) >= 0`, 120000);
+      const fetched = () => js(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((path) => path.includes("/engine/"))`);
+      check(`${tag}${mode}: nothing of the sound is fetched before Play`, (await fetched()).length === 0);
+      await page("Runtime.evaluate", { expression: `document.querySelector("[data-home-press=play-song]").click()`, userGesture: true });
+      const moves = await until(`(${song}) > 0.3`, 10000);
+      check(`${tag}${mode}: the lights go on Play`, moves === true);
+      // The seconds the lights are at, against the world's, while the sound opens and after.
+      const seen = await js(`(async () => { const seen = []; for (let n = 0; n < 60; n++) { seen.push([performance.now() / 1000, ${song}]); await new Promise((next) => setTimeout(next, 100)); } return seen; })()`);
+      const off = seen.map(([now, at]) => at - now - (seen[0][1] - seen[0][0]));
+      rates[mode] = Math.max(...off.map(Math.abs));
+      const back = Math.min(0, ...seen.slice(1).map(([, at], n) => at - seen[n][1]));
+      check(`${tag}${mode}: the lights keep the clock's time`, rates[mode] < 0.45, `at most ${rates[mode].toFixed(3)} s off over 6 s, ${(-back).toFixed(3)} s back at most`);
+      if (mode) {
+        check(`${tag}${mode}: silent, and no engine fetched`, (await fetched()).length === 0 && !(await js(`!!globalThis.ear`)));
+        continue;
+      }
+      const heard = await until(`document.documentElement.dataset.engine === "open" && globalThis.ear?.() > 0.001 && globalThis.ear()`, 20000);
+      check(`${tag}: the reference is heard`, heard > 0.001, `peak ${heard}, engine ${await js(`document.documentElement.dataset.engine`)}`);
+      await press("[data-home-press=play-song]");
+      check(`${tag}: Pause silences it`, (await until(`globalThis.ear() === 0`, 5000)) === true);
+      const held = await js(song);
+      await wait(800);
+      check(`${tag}: and holds the lights`, (await js(song)) === held, `${held}`);
+      await press("[data-home-press=play-song]");
+      check(`${tag}: Play again is heard again`, (await until(`globalThis.ear() > 0.001`, 8000)) === true);
+    }
+    await page("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  };
+
   // An app that is its view alone (Ignition): its own window, on the busk
   // page at once, the set loaded; each page opens from the phone's foot or
   // the desktop's bar; Home lists the set and loads another; no Overview,
@@ -333,6 +381,7 @@ async function run() {
       await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
     }
     await historyWalk(app, tag, app.shows);
+    if (!live) await heardWalk(app, tag, origin);
     await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
     const foreign = await until(app.shows(app.view[0]), 60000);
     check(`${tag}: ${app.foreign} (another app's) lands on the busk page`, foreign === true);
