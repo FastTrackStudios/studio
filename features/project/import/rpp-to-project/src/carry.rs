@@ -962,7 +962,21 @@ fn flattened<'a>(nodes: &'a [FxChainNode], carried: u32, place: &Place, notes: &
                         },
                     );
                 }
-                let off = container.bypassed || container.offline;
+                let mut off = container.bypassed || container.offline;
+                if let Some(wet) = container.wet.filter(|wet| wet.wet < 1.0 || wet.delta) {
+                    // Nothing of it heard is as good as off.
+                    if wet.wet <= 0.0 && !wet.delta {
+                        off = true;
+                    } else {
+                        notes.add(
+                            place,
+                            What::ContainerWet {
+                                name: container.name.clone(),
+                                wet: wet.wet,
+                            },
+                        );
+                    }
+                }
                 let inside = container
                     .container_cfg
                     .map_or(carried, |[_, pins, ..]| carried.min(u32::try_from(pins).unwrap_or(0)));

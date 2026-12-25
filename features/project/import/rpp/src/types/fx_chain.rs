@@ -315,6 +315,8 @@ pub struct FxContainer {
     pub last_sel: i32,
     /// DOCKED value inside container
     pub docked: bool,
+    /// How much of it is heard against what goes in, where it isn't all.
+    pub wet: Option<FxWet>,
     /// Child FX nodes (plugins and nested containers)
     pub children: Vec<FxChainNode>,
     /// Raw block text for round-trip preservation
@@ -484,19 +486,7 @@ fn parse_inner_lines(lines: &[&str], raw_content: String, preserve_raw_blocks: b
             let mut container = parse_container_block(&container_block, bypassed, offline, preserve_raw_blocks);
             container.parallel = parallel;
 
-            let mut j = end_idx + 1;
-            while j < lines.len() {
-                let meta = lines[j].trim();
-                if let Some(stripped) = meta.strip_prefix("FLOATPOS ") {
-                    container.float_pos = parse_4_ints(stripped);
-                    j += 1;
-                } else if let Some(stripped) = meta.strip_prefix("FXID ") {
-                    container.fxid = Some(stripped.trim().to_string());
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
+            let j = container.read_after(lines, end_idx + 1);
 
             chain.nodes.push(FxChainNode::Container(container));
             i = j;
@@ -523,13 +513,7 @@ impl FxPlugin {
                 "FXID" => self.fxid = Some(value.trim().to_string()),
                 "WAK" => self.wak = parse_2_ints(value),
                 "PRESETNAME" => self.preset_name = Some(unquote(value)),
-                "WET" => {
-                    let mut fields = value.split_whitespace();
-                    self.wet = fields.next().and_then(|wet| wet.parse().ok()).map(|wet| FxWet {
-                        wet,
-                        delta: fields.next().is_some_and(|delta| delta != "0"),
-                    });
-                }
+                "WET" => self.wet = FxWet::read(value),
                 // A JS effect's `@serialize` data.
                 "<JS_SER" => {
                     let (serialized, end) = extract_block(lines, j);
@@ -554,6 +538,39 @@ impl FxPlugin {
                 _ => {}
             }
             j = next;
+        }
+        j
+    }
+}
+
+impl FxWet {
+    /// `WET <how much> <delta>`, its fields.
+    fn read(value: &str) -> Option<FxWet> {
+        let mut fields = value.split_whitespace();
+        let wet = fields.next()?.parse().ok()?;
+        Some(FxWet {
+            wet,
+            delta: fields.next().is_some_and(|delta| delta != "0"),
+        })
+    }
+}
+
+impl FxContainer {
+    /// The lines REAPER writes after a container's block, from `at` to the
+    /// next effect's: where that starts.
+    fn read_after(&mut self, lines: &[&str], at: usize) -> usize {
+        let mut j = at;
+        while let Some(meta) = lines.get(j).map(|line| line.trim()) {
+            let (key, value) = meta.split_once(' ').unwrap_or((meta, ""));
+            match key {
+                "FLOATPOS" => self.float_pos = parse_4_ints(value),
+                "FXID" => self.fxid = Some(value.trim().to_string()),
+                "WET" => self.wet = FxWet::read(value),
+                "BYPASS" | "PARALLEL" => break,
+                _ if key.starts_with(['<', '>']) => break,
+                _ => {}
+            }
+            j += 1;
         }
         j
     }
@@ -812,6 +829,7 @@ fn parse_container_block(block_lines: &[&str], bypassed: bool, offline: bool, pr
         show: 0,
         last_sel: 0,
         docked: false,
+        wet: None,
         children: Vec::new(),
         raw_block,
     };
@@ -905,20 +923,7 @@ fn parse_container_block(block_lines: &[&str], bypassed: bool, offline: bool, pr
             let mut child_container = parse_container_block(&child_block, bp, ol, preserve_raw_blocks);
             child_container.parallel = par;
 
-            // Post-container metadata
-            let mut j = end_idx + 1;
-            while j < inner_lines.len() {
-                let meta = inner_lines[j].trim();
-                if let Some(stripped) = meta.strip_prefix("FLOATPOS ") {
-                    child_container.float_pos = parse_4_ints(stripped);
-                    j += 1;
-                } else if let Some(stripped) = meta.strip_prefix("FXID ") {
-                    child_container.fxid = Some(stripped.trim().to_string());
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
+            let j = child_container.read_after(&inner_lines, end_idx + 1);
 
             container.children.push(FxChainNode::Container(child_container));
             i = j;
@@ -1608,6 +1613,9 @@ impl RppSerialize for FxContainer {
         }
         if let Some(fxid) = &self.fxid {
             out.push_str(&format!("{}FXID {}\n", indent, fxid));
+        }
+        if let Some(FxWet { wet, delta }) = self.wet {
+            out.push_str(&format!("{indent}WET {wet} {}\n", u8::from(delta)));
         }
     }
 }
@@ -2626,6 +2634,7 @@ mod tests {
             show: 0,
             last_sel: 0,
             docked: false,
+            wet: None,
             children: removed,
             raw_block: String::new(),
         };

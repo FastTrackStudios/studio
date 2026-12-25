@@ -437,6 +437,27 @@ fn a_containers_effects_play_in_its_place_and_bypassing_it_bypasses_them() {
 }
 
 #[test]
+fn a_container_mixed_with_its_input_is_said_and_one_all_dry_is_off() {
+    let wet = |wet: &str| {
+        format!(
+            "      BYPASS 0 0 0\n      <CONTAINER Container Par\n        CONTAINER_CFG 2 2 2 0\n        BYPASS 0 0 0\n        <JS utility/in \"\"\n          0 - -\n        >\n        FXID {{1}}\n      >\n      FXID {{9}}\n      WET {wet} 0"
+        )
+    };
+    let bypassed = |state: &ProjectState| state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks[0].bypass;
+    let (state, notes) = opened(&one_chain(&wet("0.4")));
+    assert_eq!(
+        whats(&notes),
+        [&What::ContainerWet {
+            name: "Par".into(),
+            wet: 0.4
+        }]
+    );
+    assert!(!bypassed(&state));
+    let (state, notes) = opened(&one_chain(&wet("0")));
+    assert!(notes.is_empty() && bypassed(&state), "{notes:?}");
+}
+
+#[test]
 fn a_tracks_and_the_masters_effects_switched_off_as_one_are_their_chains_bypass_and_kept() {
     let chain = |fx: u32| {
         format!(

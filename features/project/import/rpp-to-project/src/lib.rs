@@ -126,6 +126,9 @@ pub enum What {
     /// inside: its effects play in the chain, in order, on the first two
     /// channels (`project/fx-chain`, to become the block system's).
     FxContainer { name: String, channels: i32 },
+    /// A container mixed with what goes in, or heard for only what it
+    /// changes: its effects play in the chain, in full.
+    ContainerWet { name: String, wet: f64 },
     /// An effect of which only what it changes is heard (REAPER's delta).
     DeltaSolo { name: String },
     /// An envelope on REAPER's own wet or delta knob for an effect.

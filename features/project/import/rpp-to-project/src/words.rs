@@ -62,6 +62,13 @@ impl fmt::Display for What {
             What::TakeColor => write!(f, "a take's own colour: left out (the item's colour is kept)"),
             What::TakeMarkers { count, kept: true } => write!(f, "take markers ({count}): kept, but not drawn yet"),
             What::TakeMarkers { count, kept: false } => write!(f, "take markers or ratings ({count}) on an item in no lane: left out"),
+            What::ContainerWet { name, wet } => {
+                write!(
+                    f,
+                    "container \"{name}\" is {:.0}% wet, or solos its delta: its effects play in full",
+                    wet * 100.0
+                )
+            }
             What::Unread { part } => write!(f, "couldn't be read, left out: {part}"),
             What::PlayOffset { by, samples } => write!(
                 f,
