@@ -159,3 +159,55 @@ fn a_chord_sheet_s_bars_and_sections_read_back() {
         assert_eq!(bars(&parse_chart(&written).unwrap()), bars(&first), "{written}");
     }
 }
+
+/// `N.C.` typed as a chord is one: its bar was dropped, and every bar after
+/// it played one early.
+#[test]
+fn no_chord_is_a_rest_with_its_name_over_it() {
+    use crate::text::chart::types::RhythmElement;
+    for (typed, beat, rests) in [
+        ("C | N.C. | G", 1, 1),
+        ("C NC G", 1, 1),
+        ("C | n.c. F | G", 1, 1),
+        ("C | F // N.C. // | G", 3, 1),
+        ("C | F_2 N.C._2 | G", 3, 1),
+    ] {
+        let chart = chart(&format!("VS 3\n{typed}"));
+        let bar = &chart.sections[0].measures()[1];
+        assert_eq!(chart.sections[0].measures().len(), 3, "{typed}");
+        let read = bar.rhythm_elements.iter().filter(|e| matches!(e, RhythmElement::Rest(_))).count();
+        assert_eq!(read, rests, "{typed}");
+        let said: Vec<(&str, u8)> = bar.staff_text.iter().map(|text| (text.text.as_str(), text.beat)).collect();
+        assert_eq!(said, [("N.C.", beat)], "{typed}");
+        assert_eq!(chart.sections[0].measures()[2].chords[0].full_symbol, "G", "{typed}");
+    }
+}
+
+#[test]
+fn a_rest_of_any_length_is_read() {
+    // Its beats are more than a byte counts.
+    for line in ["r1*65535 \"x\"", "r1*300 N.C."] {
+        let _ = parse_chart(&format!("Song - Nobody\n120bpm 4/4 #C\n\nVS\n{line}\n"));
+    }
+}
+
+#[test]
+fn a_heading_with_a_comment_is_still_where_it_is_written() {
+    let chart = chart("VS 2 ; slow\nC\nF\n\nCH 1\nG");
+    let starts: Vec<_> = chart
+        .sections
+        .iter()
+        .map(|section| section.source_span.map(|span| span.line))
+        .collect();
+    assert_eq!(starts, [Some(4), Some(8)]);
+}
+
+#[test]
+fn a_colon_or_a_comma_in_a_headings_note_is_the_notes_own() {
+    for heading in ["VS 2 (soft: keys, pads)", "VS 2 \"in: keys, pads\"", "[Solo: sax, keys] 2"] {
+        let chart = chart(&format!("{heading}\nC\nF\n\n{heading}: G | D"));
+        let bars: Vec<_> = chart.sections.iter().map(|section| section.measures().len()).collect();
+        assert_eq!(bars, [2, 2], "{heading}");
+        assert!(chart.sections.iter().all(|section| section.source_span.is_some()), "{heading}");
+    }
+}

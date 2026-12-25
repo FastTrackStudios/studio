@@ -1202,6 +1202,14 @@ fn expand_voice(
     which: impl Fn(&crate::chart::types::Measure, &crate::chart::melody::Melody) -> bool,
 ) -> HashMap<usize, MeasureMelodyData> {
     let mut result: HashMap<usize, MeasureMelodyData> = HashMap::new();
+    // What each bar holds is its own meter's, which may change on the way;
+    // `beats_per_measure` is for the bars past the section's last.
+    let holds = |bar: usize| {
+        section_measures.get(bar).map_or(beats_per_measure, |bar| {
+            let (beats, unit) = bar.time_signature;
+            f64::from(beats) * 4.0 / f64::from(unit.max(1))
+        })
+    };
 
     for (measure_idx, measure) in section_measures.iter().enumerate() {
         if measure.melodies.is_empty() {
@@ -1255,7 +1263,7 @@ fn expand_voice(
                     measure_data.key_signature = key_signature;
 
                     // Check remaining capacity in this measure
-                    let capacity = beats_per_measure - measure_data.total_beats;
+                    let capacity = holds(current_measure) - measure_data.total_beats;
 
                     if capacity <= 0.001 {
                         // Measure is full, move to next
@@ -1305,7 +1313,7 @@ fn expand_voice(
                     is_first_segment = false;
 
                     // If we consumed all capacity, move to next measure for remaining beats
-                    if measure_data.total_beats >= beats_per_measure - 0.001 {
+                    if measure_data.total_beats >= holds(current_measure) - 0.001 {
                         current_measure += 1;
                     }
                 }

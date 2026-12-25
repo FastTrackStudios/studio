@@ -376,8 +376,10 @@ impl ChartSettings {
         // Remove the leading backslash and trim.
         let line = line.trim().trim_start_matches('\\').trim();
 
-        // Try splitting by '=' first (standard format)
-        let (key, value): (String, String) = if let Some(eq_pos) = line.find('=') {
+        // Try splitting by '=' first (standard format), one after the name:
+        // the `=` of `\media "watch?v=b"` is its link's.
+        let named = |at: &usize| !line[..*at].trim().contains(char::is_whitespace);
+        let (key, value): (String, String) = if let Some(eq_pos) = line.find('=').filter(named) {
             let (k, v) = line.split_at(eq_pos);
             (k.trim().to_uppercase(), v[1..].trim().to_string())
         } else {

@@ -234,6 +234,8 @@ impl ChartLayoutEngine {
                     .iter()
                     .filter_map(|idx| chart_section.measures().get(*idx).cloned())
                     .collect();
+                // Room for one row of words is in the reserve; each more takes its own.
+                let more_rows = lyric_lane::lyric_rows(chart_section, measure_indices).saturating_sub(1);
                 let system_bottom_reserve = if section_folded {
                     self.config.spatium * 1.0
                 } else if self.config.section_labels_over_staff {
@@ -241,6 +243,10 @@ impl ChartLayoutEngine {
                 } else {
                     // Room for the lyric line under any cues.
                     self.config.spatium * if system_lyrics { 8.0 } else { 4.5 }
+                } + if section_folded {
+                    0.0
+                } else {
+                    3.1 * self.config.spatium * more_rows as f64
                 };
                 let labelled = sys_idx == 0 && !chart_section.implicit && chart_section.section.section_type.should_show_header();
                 // A folded row's rule carries its name already.
@@ -325,6 +331,7 @@ impl ChartLayoutEngine {
                     measure_offset: global_section_measure_offset,
                     text_metrics: &text_metrics,
                     measures_area_width: content_width - prefix_width - courtesy.width,
+                    words_width: plan.words.under(measure_indices),
                 });
                 let actual_system_width = widths.actual_system_width(prefix_width + courtesy.width, content_width);
                 let base_measure_width = widths.base_measure_width;
