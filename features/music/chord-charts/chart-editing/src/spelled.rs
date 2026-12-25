@@ -128,6 +128,14 @@ fn letters(symbol: &str, key: &Key, heard: &ChordInstance) -> Vec<String> {
 /// A note's place in `key`, by its letter: F♯ in C is `#4`, G♭ `b5`.
 fn degree(note: &MusicalNote, key: &Key) -> String {
     let at = |letter: char| "CDEFGAB".find(letter).unwrap_or(0);
+    // A note of the key is that one, however it's spelt: F over C♯ in F♯ is its 7.
+    let own = (1..=7).find(|place| {
+        key.get_scale_degree(*place)
+            .is_some_and(|own| own.semitone % 12 == note.semitone % 12)
+    });
+    if let Some(place) = own {
+        return place.to_string();
+    }
     let place = (at(note.letter()) + 7 - at(key.root.letter())) % 7 + 1;
     let own = u8::try_from(place).ok().and_then(|place| key.get_scale_degree(place));
     let off = own.map_or(0, |own| (note.semitone + 12 - own.semitone) % 12);
