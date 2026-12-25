@@ -1657,6 +1657,18 @@ impl State {
         if let Some(song) = self.speeds.get_mut("Song") {
             *song = bpm;
         }
+        // A hit is as far on as its age at the tempo then; the furthest it got,
+        // over its age at the tempo now.
+        let most = |started: f32| {
+            let age = clock - started;
+            let furthest = (1..=64_u8).map(|n| {
+                let age = age * f32::from(n) / 64.0;
+                #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+                let bpm = self.tempo.tempo_at(Seconds(self.start + f64::from(started + age))) as f32;
+                age * bpm
+            });
+            furthest.fold(0.0, f32::max) / (age * bpm).max(f32::MIN_POSITIVE)
+        };
         arena.reset();
         let show = Show {
             tempo: Some(&self.song),
@@ -1665,11 +1677,11 @@ impl State {
         };
         self.triggers.locate(before);
         // One ringing or held down since before that is still.
-        self.triggers.ring_from_before(&show, clock, started);
+        self.triggers.ring_from_before(&show, clock, started, most);
         self.triggers.hold_from_before(clock);
         if self.overlay.has_triggers {
             self.overlay.triggers.locate(before);
-            self.overlay.triggers.ring_from_before(&show, clock, started);
+            self.overlay.triggers.ring_from_before(&show, clock, started, most);
             self.overlay.triggers.hold_from_before(clock);
         }
         for j in from..k {

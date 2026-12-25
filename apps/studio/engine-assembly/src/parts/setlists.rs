@@ -730,6 +730,8 @@ impl set_performance::Engine for SetStage {
                 .land_at(self.transport.now() + u64::from(self.rate) * LIGHTS_WAIT_SECONDS);
         }
         self.media.set_folder(folder.to_string_lossy().into_owned());
+        // A cue by hand is one of the song before's lists, let go of with it.
+        self.lighting.source.let_go_of_hand();
         // Its lights built ahead, offered to the build its coming in makes.
         if let Some(cooked) = self.lighting.take(folder) {
             self.lighting.source.offer(cooked);

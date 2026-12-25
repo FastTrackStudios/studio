@@ -679,8 +679,13 @@ pub fn clamp_colours(
                     *value = 0.0;
                 } else if !rules.strobe.enabled {
                     // Not strobing: open, or shut where it was asked to be.
+                    // Opened and shut it flashes all the same.
+                    let memory = state.find(*chan);
                     if *value != 0.0 {
-                        *value = state.find(*chan).map_or(0.0, |memory| memory.shutter.open);
+                        *value = memory.as_ref().map_or(0.0, |memory| memory.shutter.open);
+                    }
+                    if let Some(memory) = memory {
+                        memory.shut = *value == 0.0 && memory.shutter.open > 0.0;
                     }
                 } else if ceiling && let Some(memory) = state.find(*chan) {
                     memory.asked = memory.shutter.asked(*value);

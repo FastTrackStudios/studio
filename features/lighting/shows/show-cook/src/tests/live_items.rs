@@ -774,6 +774,22 @@ fn a_long_hit_rings_on_after_a_jump_into_it() {
     for k in 450..800 {
         assert!(play(&mut late, k) == want[k as usize], "frame {k}, from the middle");
     }
+    // Over at 17 s, then the song slows to half: gone into, it stays over.
+    let slower = TempoMap::from_points(120.0, TimeSignature::COMMON, [tempo_map::TempoPoint::new(36.0, 60.0)]);
+    let slowed = || {
+        ItemLights::build(&PlayingItems {
+            stage: stage.clone(),
+            lists: &lists,
+            items: &items,
+            tempo: &slower,
+            rate: RATE,
+            hz: HZ,
+            hand: None,
+        })
+    };
+    let (mut through, mut late) = (slowed(), slowed());
+    let want = (0..=800).map(|k| play(&mut through, k)).last();
+    assert!(Some(play(&mut late, 800)) == want, "20 s in");
 }
 
 /// A white flash over a blue mover with a colour wheel: the wheel stays where

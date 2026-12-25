@@ -628,8 +628,10 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 let desk = desk();
                 run_fx(screen, desk.item_presses(&item, false));
                 // As strong as it was let go at, its columns would play every
-                // hit after it that faint.
-                desk.strength_presses(&item, 1.0).into_iter().for_each(|one| press(screen, one));
+                // hit after it that faint. An effect falls away at that.
+                if matches!(item, FxItem::Entry(_)) {
+                    desk.strength_presses(&item, 1.0).into_iter().for_each(|one| press(screen, one));
+                }
             }
             Drive::Freeze(level) => {
                 let _ = screen.run_playback(PlaybackAction::Freeze { level });

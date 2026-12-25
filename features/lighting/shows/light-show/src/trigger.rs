@@ -179,16 +179,21 @@ impl TriggerBus {
 
     /// After a [`locate`](Self::locate): the triggers before it whose
     /// envelopes haven't finished at `clock`, each rung from its own start
-    /// (`started`, of its second). A riser four bars long is still rising
+    /// (`started`, of its second). `most` is how much further on the song's
+    /// tempo has had one since then than the tempo now says (1: no further):
+    /// one that finished before a tempo drop is over. A riser four bars long is still rising
     /// wherever in it the playhead is put. Allocates nothing.
-    pub fn ring_from_before(&mut self, show: &Show<'_>, clock: f32, started: impl Fn(f64) -> f32) {
+    pub fn ring_from_before(&mut self, show: &Show<'_>, clock: f32, started: impl Fn(f64) -> f32, most: impl Fn(f32) -> f32) {
         let Some(here) = self.last else { return };
         for (index, (trigger, seconds)) in self.triggers.iter().zip(&self.seconds).enumerate() {
             if trigger.hold || trigger.bars().is_none_or(|at| at >= here) {
                 continue;
             }
             let started = started(*seconds);
-            if trigger.recipe.timing.cycles(clock - started, show.speeds) < 1.0 {
+            let timing = &trigger.recipe.timing;
+            let cycles = timing.cycles(clock - started, show.speeds);
+            let song = matches!(&timing.speed, crate::Speed::Master(name) if name == "Song");
+            if cycles < 1.0 && (!song || cycles * most(started) < 1.0) {
                 if self.live.len() == MAX_LIVE {
                     self.live.remove(0);
                 }

@@ -192,6 +192,8 @@ pub struct Lighting {
 pub struct LightingSource {
     lighting: Arc<RwLock<Arc<Lighting>>>,
     shared: Arc<Mutex<Shared>>,
+    /// One build at a time, so the last asked for is the last published.
+    building: Arc<Mutex<()>>,
     /// What the safety stage remembers, from one track's player to another's.
     wire: show_cook::live_items::Wire,
     /// Players made from here evaluate inside their processor (an offline
@@ -516,12 +518,16 @@ impl LightingSource {
     fn apply_live(&self) {
         let mut shared = self.lock();
         shared.players.retain(|player| player.strong_count() > 0);
+        if shared.held > 0 {
+            shared.pending_live = true;
+            return;
+        }
         let Some(tempo) = shared.tempo.clone() else { return };
         let Some(leader) = shared.items.keys().next().copied() else {
             return;
         };
         let stale = shared.held_stale && !(shared.live.manual && !shared.live.over_show);
-        if shared.last_timeline.is_none() || shared.offered.is_some() || shared.stage_changed || stale {
+        if shared.last_timeline.is_none() || shared.stage_changed || stale {
             shared.whole = true;
             drop(shared);
             self.rebuild();
@@ -580,6 +586,15 @@ impl LightingSource {
         shared.whole = true;
         drop(shared);
         self.rebuild();
+    }
+
+    /// The cue taken by hand is over with the song it's of, which is on its way
+    /// out: the next build plays none, what's playing goes on.
+    pub fn let_go_of_hand(&self) {
+        let mut shared = self.lock();
+        if shared.hand.take().is_some() {
+            shared.whole = true;
+        }
     }
 
     /// Hold the builds until the hold is dropped: the assembly holds while
@@ -762,6 +777,7 @@ impl LightingSource {
     /// Every player built again from what each last followed: the leader
     /// every track's items (and the hand take over them), the rest silent.
     fn rebuild(&self) {
+        let building = self.building.lock().unwrap_or_else(PoisonError::into_inner);
         let mut shared = self.lock();
         shared.players.retain(|player| player.strong_count() > 0);
         let Some(tempo) = shared.tempo.clone() else { return };
@@ -910,6 +926,7 @@ impl LightingSource {
             // then it isn't running, and there's nothing to play to.
             let _ = player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish(lights);
         }
+        drop(building);
         // Pressed while this was made: what's published has the desk as it
         // was before.
         if self.lock().live != live {

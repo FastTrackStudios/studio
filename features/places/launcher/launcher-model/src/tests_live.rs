@@ -1378,6 +1378,8 @@ fn an_ending_is_over_once_something_else_is_up() {
         busk.tick(at);
         let drives = busk.transport_started();
         assert_eq!(drives.contains(&Drive::HoldOff { hold: Hold::BlackOut }), dark, "{drives:?}");
+        let look = |drive: &Drive| matches!(drive, Drive::Look { look, .. } if look == "Verse");
+        assert_eq!(drives.iter().any(look), dark, "the look is back up: {drives:?}");
         assert_eq!((busk.tick(60_000.0), busk.hold), (vec![], None));
 
         let mut busk = ended();

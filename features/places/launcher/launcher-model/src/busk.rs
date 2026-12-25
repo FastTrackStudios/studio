@@ -1002,7 +1002,7 @@ impl Busk {
                 let chained = self.ending_tail.is_some_and(|end| at < end);
                 if !chained {
                     // The one before is still going: over, for this one.
-                    out.extend(self.call_off_ending());
+                    out.extend(self.look_after_ending());
                 }
                 if chained {
                     // Pressed again within the window: the end called off,
@@ -1241,7 +1241,7 @@ impl Busk {
     /// sent so a busk on another engine agrees). Nothing when neither is
     /// held.
     pub fn transport_started(&mut self) -> Vec<Drive> {
-        let mut out = self.call_off_ending();
+        let mut out = self.look_after_ending();
         out.extend(self.let_stop_go());
         if self.groove.take().is_some() && !out.contains(&Drive::Freeze(None)) {
             out.push(Drive::Freeze(None));
@@ -1287,6 +1287,16 @@ impl Busk {
         if !dark && self.hold == Some(Hold::BlackOut) {
             self.hold = None;
             out.push(Drive::HoldOff { hold: Hold::BlackOut });
+        }
+        out
+    }
+
+    /// [`call_off_ending`](Self::call_off_ending), and the look back up where
+    /// it was dark already.
+    fn look_after_ending(&mut self) -> Vec<Drive> {
+        let mut out = self.call_off_ending();
+        if out.contains(&Drive::HoldOff { hold: Hold::BlackOut }) {
+            out.extend(self.back(false));
         }
         out
     }

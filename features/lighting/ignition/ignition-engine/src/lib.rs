@@ -472,8 +472,10 @@ impl Ignition {
                 let desk = self.phone_desk();
                 self.run_fx(desk.item_presses(&item, false));
                 // As strong as it was let go at, its columns would play every
-                // hit after it that faint.
-                self.desk_presses(desk.strength_presses(&item, 1.0));
+                // hit after it that faint. An effect falls away at that.
+                if matches!(item, FxItem::Entry(_)) {
+                    self.desk_presses(desk.strength_presses(&item, 1.0));
+                }
             }
             Drive::Speed(by) => self.desk_presses(self.phone_desk().speed_presses(by)),
             Drive::Desk(presses) => self.desk_presses(presses),
