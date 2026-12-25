@@ -67,7 +67,7 @@ fn run(engine: &EditingEngine, song: &Song, request: EditRequest) -> (Song, Edit
     let t = Instant::now();
     let outcome = engine
         .edit(song.clone(), request.clone())
-        .unwrap_or_else(|why| panic!("{request:?}: {why}"));
+        .unwrap_or_else(|why| panic!("{request:?}: {why}: {why:?}"));
     let ms = t.elapsed().as_secs_f64() * 1000.0;
     (apply(song, &outcome), outcome, ms)
 }

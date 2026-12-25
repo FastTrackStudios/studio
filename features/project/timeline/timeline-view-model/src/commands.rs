@@ -1128,7 +1128,7 @@ mod tests {
         };
         assert_eq!(lanes(DRUMS), Some(vec![LaneId(1), LaneId(3)]));
         assert_eq!(lanes(BASS), lanes(DRUMS), "the group swapped once, together");
-        // Bass without the lane Drums swaps to: each swapped alone, once.
+        // Bass without the take Drums swaps to keeps what it plays.
         let renamed = grouped
             .apply(&on(
                 BASS,
@@ -1140,7 +1140,7 @@ mod tests {
             .expect("renames");
         assert_eq!(
             asked(Command::SwapCompArea { back: false }, &renamed, &both),
-            edit(Edit::Together(vec![on(DRUMS, swap(false)), on(BASS, swap(false))]))
+            edit(on(DRUMS, swap(false)))
         );
     }
 
