@@ -166,6 +166,25 @@ impl OutputConfig {
         self.universes.values().any(|output| output.artnet.is_some())
     }
 
+    /// The universe before `universe` in `sent` that goes to the same Art-Net
+    /// address at the same place: a node would show the two in turn.
+    pub(crate) fn artnet_taken(&self, universe: u16, sent: impl Fn(u16) -> bool) -> Option<u16> {
+        let mine = self.universes.get(&universe)?.artnet.as_ref()?;
+        self.universes
+            .range(..universe)
+            .filter(|(number, output)| output.enabled && sent(**number))
+            .find(|(_, output)| {
+                output.artnet.as_ref().is_some_and(|other| {
+                    let address = |art: &ArtnetOutput| (art.net, art.subnet, art.universe);
+                    let broadcast = |art: &ArtnetOutput| art.broadcast.then_some(art.broadcast_addr);
+                    address(mine) == address(other)
+                        && (broadcast(mine).is_some_and(|to| broadcast(other) == Some(to))
+                            || mine.unicast.iter().any(|node| other.unicast.contains(node)))
+                })
+            })
+            .map(|(number, _)| *number)
+    }
+
     /// The key this config lives under in a venue manifest.
     pub const VENUE_KEY: &'static str = "dmx";
 

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::{DmxOutlet, Lights, Source, Target, forward_once, next_due, period};
+use crate::{DmxOutlet, Lights, Source, Target, forward_once, next_due, period, stamp};
 use dmx::{Dmx, DmxEvent};
 use dmx_out::{DmxOut, DmxOutRef, Output, OutputAction, OutputKind, Sacn};
 use dmx_out_fake::InstantDmxOut;
@@ -95,4 +95,7 @@ fn forwarding_on_deadlines_sends_every_changed_frame_at_the_rate() {
     assert!((due - 10.0).abs() < 1e-3, "40 offers a second: {due}");
     // Held up past a period, it starts again from now.
     assert!((next_due(1.0, 1.2, period) - 1.2).abs() < 1e-12);
+    // What it offers then goes out then, for the strobe ceiling's count; a
+    // little late, it keeps its deadline.
+    assert_eq!((stamp(1.0, 1.2, period), stamp(1.0, 1.004, period)), (1.2, 1.0));
 }

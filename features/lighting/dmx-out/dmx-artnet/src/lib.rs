@@ -417,7 +417,17 @@ impl Sender {
                 state.sacn_seq = state.sacn_seq.wrapping_add(1);
                 arrived &= send_sacn(sock, sacn, *number, &pkt, &mut inner.nodes, &mut inner.errors, &mut inner.reported);
             }
-            if let (Some(art), Some(sock)) = (&cfg.artnet, &self.artnet_socket) {
+            let taken = self.config.artnet_taken(*number, |other| frame.contains_key(&other));
+            let key = format!("artnet/{number}/taken");
+            if let Some(other) = taken {
+                let why = format!("Art-Net: universe {number} isn't sent: universe {other} has its address");
+                record(&mut inner.errors, &mut inner.reported, key, why);
+            } else if !inner.reported.is_empty() {
+                recovered(&mut inner.errors, &mut inner.reported, &key);
+            }
+            if taken.is_none()
+                && let (Some(art), Some(sock)) = (&cfg.artnet, &self.artnet_socket)
+            {
                 let pkt = artnet::art_dmx(state.artnet_seq, PortAddress::from(art), data);
                 // Art-Net's sequence is 1..=255; 0 means "not used".
                 state.artnet_seq = match state.artnet_seq.wrapping_add(1) {
@@ -1017,6 +1027,48 @@ mod tests {
         let mut buf = [0u8; 1024];
         let (n, _) = s.recv_from(&mut buf).expect("a packet within the timeout");
         buf[..n].to_vec()
+    }
+
+    /// Two universes to one address of one node would show in turn, a flicker
+    /// neither has: the first goes out, and the status says so.
+    #[test]
+    fn a_universe_at_anothers_artnet_address_is_not_sent() {
+        let (rx, node) = local_receiver();
+        let at = |universe: u8| UniverseOutput {
+            artnet: Some(ArtnetOutput {
+                universe,
+                unicast: vec![node],
+                broadcast: false,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let addrs = BindAddrs {
+            sacn: loopback(0),
+            artnet: loopback(0),
+        };
+        let mut cfg = OutputConfig::default();
+        cfg.universes.insert(1, at(0));
+        cfg.universes.insert(2, at(0));
+        let mut sender = Sender::bind_at(cfg.clone(), "Ignition test", addrs);
+        let frame = HashMap::from([(1u16, [255u8; 512]), (2, [0; 512])]);
+        let t0 = Instant::now();
+        let level = |rx: &UdpSocket| match artnet::parse(&recv(rx)).unwrap() {
+            artnet::Packet::Dmx { port_address, data, .. } => (port_address, data[0]),
+            other => panic!("{other:?}"),
+        };
+        for tick in 0..2 {
+            sender.send(&frame, t0 + Duration::from_millis(tick * 30));
+        }
+        let first = (PortAddress::new(0, 0, 0), 255);
+        assert_eq!((level(&rx), level(&rx)), (first, first));
+        assert!(sender.status().errors[0].contains("universe 2 isn't sent"));
+        // Put at an address of its own, it goes out.
+        cfg.universes.insert(2, at(1));
+        sender.reconfigure(cfg, addrs);
+        sender.send(&frame, t0 + Duration::from_millis(1100));
+        assert_eq!((level(&rx), level(&rx)), (first, (PortAddress::new(0, 0, 1), 0)));
+        assert!(sender.status().errors.is_empty());
     }
 
     /// r[verify dmx.protocols]

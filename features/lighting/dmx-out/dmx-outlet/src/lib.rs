@@ -1224,6 +1224,15 @@ pub fn next_due(due: f64, now: f64, period: f64) -> f64 {
     if now - next > period { now } else { next }
 }
 
+/// When an offer due at `due` and made at `now` goes out: at its deadline, or
+/// `now` when that is more than a period past (the thread was held up). What
+/// plays now goes out then: stamped long before, a flash in it would be
+/// forgotten by the strobe ceiling before its time.
+#[must_use]
+pub fn stamp(due: f64, now: f64, period: f64) -> f64 {
+    if now - due > period { now } else { due }
+}
+
 /// The thread that offers the outlet's universes to the output service.
 /// Stops when dropped.
 pub struct Forwarding {
@@ -1255,6 +1264,7 @@ impl Forwarding {
                         thread::park_timeout(Duration::from_secs_f64(due - now));
                         continue;
                     }
+                    due = stamp(due, now, period);
                     forward_once(&source, &target, due);
                     due = next_due(due, now, period);
                 }
