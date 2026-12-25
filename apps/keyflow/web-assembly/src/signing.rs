@@ -37,7 +37,7 @@ pub struct App {
     /// A chart of this device read; none: it doesn't read.
     pub entry: fn(&Path) -> Option<Entry>,
     /// Resolves once every write to this device's charts has ended.
-    pub settled: fn() -> Later<()>,
+    pub settled: fn(&Path) -> Later<Result<(), String>>,
     pub page: Page,
 }
 

@@ -303,6 +303,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         unsaved.changed(&chart.from.clone(), chart);
     }
     let mut supply = library::supply(&account, &unsaved, Banner { text: said, offer });
+    supply.whose = Some(format!("{}/{person}", org.0));
     supply.marks = Some(crate::marks::kept(marks_device(), Some((account.clone(), person))));
     if listed.is_err() {
         // Nothing listed, nothing to make a new song's name from: no new chart until it is.

@@ -16,7 +16,7 @@
 //! made on the song that is there ([`together`]), and what can't be put together
 //! for certain is kept in a copy beside it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -44,6 +44,8 @@ struct Written {
 pub struct Saver {
     next: AtomicU64,
     written: Mutex<BTreeMap<PathBuf, Written>>,
+    /// Those whose last save didn't get through.
+    failed: Mutex<BTreeSet<PathBuf>>,
     under_way: Mutex<usize>,
     ended: Condvar,
 }
@@ -65,6 +67,7 @@ impl Saver {
         Saver {
             next: AtomicU64::new(0),
             written: Mutex::new(BTreeMap::new()),
+            failed: Mutex::new(BTreeSet::new()),
             under_way: Mutex::new(0),
             ended: Condvar::new(),
         }
@@ -95,12 +98,18 @@ impl Saver {
         let ticket = written.get(path).map_or(Ticket(0), |last| last.ticket);
         if ticket == Ticket(0) || !saving {
             written.insert(path.to_path_buf(), Written { ticket, here, file });
+            self.failed.lock().unwrap_or_else(PoisonError::into_inner).remove(path);
         }
     }
 
     /// The next save's place: taken as the edit is made.
     pub fn ticket(&self) -> Ticket {
         Ticket(self.next.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// Whether the last change to `path` was asked to be saved and couldn't be.
+    pub fn has_failed(&self, path: &Path) -> bool {
+        self.failed.lock().unwrap_or_else(PoisonError::into_inner).contains(path)
     }
 
     /// Write `text` to `path`, unless a later ticket's was written there
@@ -120,6 +129,11 @@ impl Saver {
         if written.get(path).is_some_and(|last| last.ticket > ticket) {
             return Ok(false);
         }
+        // Until it's through; the lock is held meanwhile.
+        self.failed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.to_path_buf());
         let here = text();
         let there = match std::fs::read(path) {
             Ok(there) => Some(there),
@@ -149,6 +163,7 @@ impl Saver {
         // Not written: the file is still what the copy is of.
         replace(path, &file).inspect_err(|_| _ = beside.map(std::fs::remove_file))?;
         written.insert(path.to_path_buf(), Written { ticket, here, file });
+        self.failed.lock().unwrap_or_else(PoisonError::into_inner).remove(path);
         Ok(true)
     }
 }
@@ -251,6 +266,7 @@ mod tests {
         std::fs::set_permissions(&path, about).expect("set");
         let saver = Saver::new();
         assert!(saver.write(saver.ticket(), &path, || None, || "new".to_owned()).is_err());
+        assert!(saver.has_failed(&path));
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "kept");
         assert_eq!(
             std::fs::read_dir(folder.path()).expect("listed").count(),

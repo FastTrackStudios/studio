@@ -84,8 +84,9 @@ pub struct Place<D, S> {
     pub charts: Option<PathBuf>,
     /// A chart of this device read; none: it doesn't read.
     pub entry: fn(&Path) -> Option<Entry>,
-    /// Resolves once every write to this device's charts has ended.
-    pub settled: fn() -> Later<()>,
+    /// Resolves once every write to this device's charts has ended: why the
+    /// file of this one hasn't all that was changed in it, if it hasn't.
+    pub settled: fn(&Path) -> Later<Result<(), String>>,
 }
 
 /// The account, open in this window.
@@ -396,6 +397,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         };
         let mut supply = self.keyflow.supply;
         if let Some(supply) = &mut *supply.write() {
+            supply.whose = Some(format!("{}/{}", open.org.0, open.who));
             supply.read = Some(Reader(Rc::new(read)));
             supply.marks = Some(MarksKept(Rc::new(marks)));
             supply.shelf = Some(Shelf {
@@ -570,17 +572,27 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
     /// The marks made here sent to Drive; the songs whose couldn't be.
     async fn send_marks(&self, open: &Open<D, S>) -> Vec<String> {
         let device = &self.place.marks;
-        let mut left = Vec::new();
+        let (mut left, mut sent) = (Vec::new(), Vec::new());
         for from in marked(device, &open.who).await {
-            let (Some(song), Some(mine)) = (DocPath::new(&from), crate::marks::here(device, &open.who, &from).await) else {
-                continue;
+            let mine = crate::marks::here(device, &open.who, &from).await;
+            let is_sent = match (DocPath::new(&from), &mine) {
+                (Some(song), Some(mine)) => open.account.keep_marks(&song, &open.who, mine).await.is_ok(),
+                _ => true,
             };
-            if open.account.keep_marks(&song, &open.who, &mine).await.is_err() {
+            if is_sent && !crate::marks::has_unread(device, &open.who, &from).await {
+                sent.push((from, mine));
+            } else {
                 left.push(from);
             }
         }
         // One marked while these were sent is still to send.
-        set_marked(device, &open.who, &left).await;
+        let mut still = marked(device, &open.who).await;
+        for (from, mine) in sent {
+            if crate::marks::here(device, &open.who, &from).await == mine {
+                still.retain(|marked| *marked != from);
+            }
+        }
+        set_marked(device, &open.who, &still).await;
         left
     }
 
@@ -635,11 +647,13 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
     /// Sign out, once what was changed is on Drive (or, asked to, here).
     pub async fn sign_out(self: Rc<Self>, unsendable: Unsendable) {
         let open = self.open.borrow().clone();
-        let mut marks_left = Vec::new();
+        let mut unsent = Vec::new();
         if let Some(open) = &open {
             self.say("Sending what you changed…", None, Vec::new());
-            let unsent = self.unsent(open).await;
-            marks_left = self.send_marks(open).await;
+            // What's typed last: from its answer to the charts closing nothing
+            // is waited for, so nothing can be changed in between.
+            let marks_left = self.send_marks(open).await;
+            unsent = self.unsent(open).await;
             let mut names: Vec<String> = unsent.iter().map(|song| song.title.clone()).collect();
             for from in &marks_left {
                 let name = DocPath::new(from).map(|path| keyflow_drive::title_of(&path)).unwrap_or_default();
@@ -670,12 +684,15 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
                     }
                 }
             }
+        }
+        self.begin();
+        self.leave(open.as_deref()).await;
+        if let Some(open) = &open {
+            // They are charts of this device now.
             for song in &unsent {
                 open.unwritten.done(&song.from).await;
             }
         }
-        self.begin();
-        self.leave(open.as_deref(), &marks_left).await;
         self.nobody(Some("You're signed out."));
     }
 
@@ -709,17 +726,23 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         if let Some(supply) = &mut *supply.write() {
             supply.read.clone_from(&self.own_read);
             supply.shelf = None;
+            supply.whose = None;
             supply.marks.clone_from(&self.own_marks);
         }
         self.changed.borrow_mut().clear();
         *self.open.borrow_mut() = None;
     }
 
-    /// Nothing of the account left here, but the marks of `marks_left` when
-    /// they couldn't be sent: they wait for the same person.
-    async fn leave(&self, open: Option<&Open<D, S>>, marks_left: &[String]) {
-        for entry in self.keyflow.library.peek().iter().filter(|entry| is_theirs(&entry.from)) {
-            self.keyflow.forget_typed(&entry.from);
+    /// Nothing of the account left here, but marks that aren't on Drive: they
+    /// wait for the same person, as anyone else's kept here do.
+    async fn leave(&self, open: Option<&Open<D, S>>) {
+        let songs: Vec<String> = {
+            let library = self.keyflow.library.peek();
+            let theirs = library.iter().filter(|entry| is_theirs(&entry.from));
+            theirs.map(|entry| entry.from.clone()).collect()
+        };
+        for from in &songs {
+            self.keyflow.forget_typed(from);
         }
         self.forget_songs();
         if let Some(open) = open {
@@ -729,8 +752,12 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         }
         self.place.signs.sign_out();
         self.place.kept.clear().await;
-        if marks_left.is_empty() {
-            self.place.marks.clear().await;
+        if let Some(open) = open {
+            let device = &self.place.marks;
+            let left = marked(device, &open.who).await;
+            for from in songs.iter().filter(|from| !left.contains(from)) {
+                crate::marks::forget(device, &open.who, from).await;
+            }
         }
     }
 
@@ -751,9 +778,18 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
 
     async fn moved(&self, open: &Open<D, S>, entry: &Entry) -> Result<String, String> {
         // What's typed in it is in its file first, and nobody goes on editing it there.
-        self.keyflow.close_at(&entry.from);
-        (self.place.settled)().await;
         let from = PathBuf::from(&entry.from);
+        drop(self.keyflow.open_charts());
+        for is_closed in [false, true] {
+            // Open still when it can't go: what isn't in its file is only there.
+            if is_closed {
+                self.keyflow.close_at(&entry.from);
+            }
+            (self.place.settled)(&from).await?;
+            if self.keyflow.typed_unread(&entry.from).is_some() {
+                return Err("something typed in it doesn't read yet. Open it, mend that, and move it then".to_owned());
+            }
+        }
         let entry = (self.place.entry)(&from).ok_or("its file doesn't read")?;
         let goes = goes(&from)?;
         let taken = |path: &DocPath| self.keyflow.library.peek().iter().any(|entry| entry.from == path.as_str());

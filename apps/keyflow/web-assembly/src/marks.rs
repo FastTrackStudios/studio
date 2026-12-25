@@ -64,6 +64,22 @@ pub async fn here<S: Device>(device: &S, whose: &str, from: &str) -> Option<Anno
     serde_json::from_slice(&device.get(&key(whose, from)).await?).ok()
 }
 
+/// Whether marks of `whose` on the song at `from` are kept here that don't
+/// read: a newer version's.
+pub(crate) async fn has_unread<S: Device>(device: &S, whose: &str, from: &str) -> bool {
+    let key = key(whose, from);
+    let is_unread = |json: Vec<u8>| serde_json::from_slice::<Annotations>(&json).is_err();
+    device.get(&key).await.is_some_and(is_unread) || device.get(&format!("{key}/unread")).await.is_some()
+}
+
+/// `whose` marks on the song at `from`, which are on Drive, gone from this
+/// device. Those that don't read aren't known to be there, and stay.
+pub(crate) async fn forget<S: Device>(device: &S, whose: &str, from: &str) {
+    if !has_unread(device, whose, from).await {
+        device.remove(&key(whose, from)).await;
+    }
+}
+
 /// `marks` brought together with those the device has now (another tab's may
 /// be among them) and kept there: them all, and whether they are kept.
 async fn put<S: Device>(device: &S, key: &str, marks: &Annotations) -> (Annotations, bool) {

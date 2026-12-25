@@ -53,6 +53,9 @@ pub struct Supply {
     pub marks: Option<MarksKept>,
     /// Remembers what this person chose, on this device; none: it lasts as long as the window.
     pub memory: Option<Memory>,
+    /// Whose the songs of an account are, as long as one is open: a song's
+    /// place is the same in every account. None: every chart is this device's.
+    pub whose: Option<String>,
     /// The folder a new chart is kept in when no chart is open or listed to
     /// keep it beside (the desktop's own, opened with nothing named).
     pub folder: Option<std::path::PathBuf>,

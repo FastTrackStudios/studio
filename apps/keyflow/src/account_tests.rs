@@ -27,6 +27,8 @@ fn org() -> OrgId {
 thread_local! {
     /// The Drive the test's windows reach.
     static DRIVE: RefCell<FakeDrive> = RefCell::new(FakeDrive::new());
+    /// How the last save of a chart of the device went.
+    static SAVED: RefCell<Result<(), String>> = const { RefCell::new(Ok(())) };
 }
 
 fn drive() -> FakeDrive {
@@ -103,7 +105,10 @@ impl Device {
             marks: self.marks.clone(),
             charts: Some(self.path()),
             entry: desktop::entry,
-            settled: || Box::pin(async {}),
+            settled: |_| {
+                let went = SAVED.with(|saved| saved.borrow().clone());
+                Box::pin(async move { went })
+            },
         }
     }
 
@@ -531,4 +536,57 @@ fn a_sign_in_that_runs_out_keeps_what_waits_for_the_same_person() {
     drive().network(Network::Up);
     window.signs_in();
     window.until("sent", drive_has(HARBOR, "Am"));
+}
+
+/// Marks that aren't on Drive aren't the person's own only: another's wait
+/// here too, and a newer version's can't be sent by this one.
+#[test]
+fn signing_out_leaves_marks_that_are_not_on_drive() {
+    let device = Device::new();
+    let theirs = format!("marks/another/{HARBOR}");
+    let newer = format!("marks/someone/{HARBOR}");
+    let is_there = |key: &str| device.marks.things.borrow().contains_key(key);
+    device.marks.things.borrow_mut().insert(theirs.clone(), b"{}".to_vec());
+    let mut window = device.window();
+    window.signs_in();
+    device
+        .marks
+        .things
+        .borrow_mut()
+        .insert(newer.clone(), b"a newer version's".to_vec());
+    let list = serde_json::to_vec(&[HARBOR]).expect("json");
+    device.marks.things.borrow_mut().insert("marked/someone".into(), list);
+    window.press("Sign out");
+    window.until("asked", |keyflow| {
+        let supply = keyflow.supply.peek();
+        let banner = supply.as_ref().and_then(|supply| supply.banner.as_ref());
+        banner.is_some_and(|banner| banner.text.contains("still signed in"))
+    });
+    window.press("Keep it on this device and sign out");
+    window.signed_out();
+    assert!(is_there(&theirs) && is_there(&newer), "{}", device.holds());
+}
+
+/// A change its file hasn't: the older one isn't what moves, and the chart
+/// stays open with the change in it.
+#[test]
+fn a_chart_whose_last_save_failed_is_not_moved() {
+    let device = Device::new();
+    let mut window = device.window();
+    window.signs_in();
+    let mine = window.entry("Paper Boats", false);
+    window.opens(&mine);
+    SAVED.with(|saved| *saved.borrow_mut() = Err("the last change to it couldn't be saved".into()));
+    window.does(|keyflow| {
+        let supply = keyflow.supply.peek().clone();
+        (supply.and_then(|supply| supply.shelf).expect("a shelf").bring)(&mine);
+    });
+    window.until("refused", |keyflow| {
+        let supply = keyflow.supply.peek();
+        let banner = supply.as_ref().and_then(|supply| supply.banner.as_ref());
+        banner.is_some_and(|banner| banner.text.contains("couldn't be saved"))
+    });
+    assert!(device.path().join("mine.kf").exists());
+    assert!(window.does(|keyflow| keyflow.is_open(&mine.from)));
+    assert!(on_drive("Studio/Songs/Paper Boats/Paper Boats.session").is_none());
 }
