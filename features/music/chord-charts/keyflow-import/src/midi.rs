@@ -213,7 +213,8 @@ impl Read {
             return Err("its beats have no length");
         }
         let words = |text: &[u8]| {
-            let text = String::from_utf8_lossy(text);
+            // Older programs wrote the western code page.
+            let text = std::str::from_utf8(text).map_or_else(|_| text.iter().copied().map(char::from).collect(), str::to_owned);
             let text = text
                 .split(|c: char| c.is_whitespace() || c.is_control())
                 .filter(|word| !word.is_empty());
@@ -381,14 +382,8 @@ fn tempos(read: &Read, grid: &Grid, bars: &mut [Bar], losses: &mut Vec<String>) 
         let Some((_, micros)) = known.checked_sub(1).map(|last| read.tempos[last]) else {
             continue;
         };
-        // Beats as they're felt: dotted quarters in 6/8.
-        let quarters = 60_000_000.0 / f64::from(micros);
-        let bpm = if span.felt() == 3 && span.meter.1 == 8 {
-            quarters / 1.5
-        } else {
-            quarters
-        };
-        let bpm = bpm.round().clamp(20.0, 400.0) as u32;
+        // In quarters, whatever the meter: how a chart writes a tempo.
+        let bpm = (60_000_000.0 / f64::from(micros)).clamp(20.0, 400.0);
         if before != Some(bpm) {
             bar.tempo = Some(bpm);
         }

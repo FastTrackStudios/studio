@@ -12,6 +12,9 @@ const CACHE = "keyflow-page";
 // How long the network has to answer before what's kept is given, ms.
 const PATIENCE = 4000;
 const EDITOR = "/editor";
+// A newer app page whose parts aren't all here yet. Until they are, with no
+// network the version before opens, whole.
+const NEXT = "/editor?next";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(moved().then(() => self.clients.claim())));
@@ -62,7 +65,7 @@ async function kept(request) {
 async function newest(event, request, key) {
   const cache = await caches.open(CACHE);
   const network = fetch(request).then(async (answer) => {
-    if (answer.status === 200) await cache.put(await itsKey(key, answer), answer.clone()).catch(() => {});
+    if (answer.status === 200) await keepPage(cache, await itsKey(key, answer), answer.clone()).catch(() => {});
     return answer;
   });
   // Kept even when it answers after what was kept has been given.
@@ -72,6 +75,16 @@ async function newest(event, request, key) {
   // The server behind is gone (a proxy's 5xx): as good as no network.
   if (first && first.status < 500) return first;
   return (await cache.match(key)) ?? network;
+}
+
+// The files under /assets a page names.
+const named = (text) => text.match(/\/assets\/[\w.\/-]+/g) ?? [];
+
+async function keepPage(cache, key, answer) {
+  const before = key === EDITOR && (await cache.match(EDITOR));
+  if (!before) return cache.put(key, answer);
+  const same = (await before.text()) === (await answer.clone().text());
+  return same ? cache.delete(NEXT) : cache.put(NEXT, answer);
 }
 
 // What the open page is made of: kept, and the parts of older versions let go.
@@ -89,6 +102,16 @@ async function keepParts(parts) {
   // Only once every part of this page is kept: until then the last version's stay.
   const all = await Promise.all([...mine].map((href) => cache.match(href)));
   if (!mine.size || !all.every(Boolean)) return;
+  // Is the newer page the one that is open? Then it's whole now, and the one to open from here on.
+  const next = await cache.match(NEXT);
+  if (next) {
+    const before = named(await (await cache.match(EDITOR)).text());
+    const added = named(await next.clone().text()).filter((path) => !before.includes(path));
+    if (!added.length || added.some((path) => mine.has(new URL(path, self.location.origin).href))) {
+      await cache.put(EDITOR, next);
+      await cache.delete(NEXT);
+    } else return;
+  }
   // The sound, fetched at the first Play, is named by /engine/sound.json.
   const sound = await cache.match("/engine/sound.json").then((answer) => answer?.json()).catch(() => null);
   for (const name of Object.values(sound ?? {})) mine.add(new URL(name, new URL("/engine/", self.location.origin)).href);

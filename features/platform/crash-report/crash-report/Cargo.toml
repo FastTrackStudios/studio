@@ -10,6 +10,7 @@ description = "Crashes that reach us with no one doing anything: a panic written
 kind = "library"
 
 [dependencies]
+telemetry = { workspace = true, features = ["choice"] }
 tracing.workspace = true
 
 [target.'cfg(target_os = "ios")'.dependencies]
@@ -17,3 +18,4 @@ objc2-foundation = { version = "0.3.2", features = ["NSBundle", "NSString"] }
 
 [dev-dependencies]
 tempfile = "3"
+tracing-subscriber = { workspace = true, features = ["fmt"] }

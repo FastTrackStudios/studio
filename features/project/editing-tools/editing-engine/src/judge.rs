@@ -82,7 +82,7 @@ pub fn measured<'g>(
         .iter()
         .filter(|e| e.ride.is_none() && spans.iter().any(|s| s.contains(e.at)))
         .filter_map(|event| {
-            let zone = group.zones.iter().find(|z| z.holds() && z.start <= event.at && event.at < z.end);
+            let zone = group.zone_over(event.at);
             if zone.is_some_and(|z| z.kind == ZoneKind::Protect) {
                 return None;
             }

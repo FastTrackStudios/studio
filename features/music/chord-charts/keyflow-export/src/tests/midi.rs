@@ -300,3 +300,26 @@ fn a_note_after_a_tie_to_nothing_is_struck_as_marked() {
         .collect();
     assert!(tune[2] > tune[0], "the accent is heard: {tune:?}");
 }
+
+#[test]
+fn a_bass_written_as_a_number_is_played() {
+    let named = of("VS\nC/E\n");
+    let numbered = of("VS\n1/3\n");
+    let pitches = |read: &Read| {
+        let mut pitches: Vec<u8> = read
+            .notes
+            .iter()
+            .filter(|note| note.track == "Chords")
+            .map(|note| note.pitch)
+            .collect();
+        pitches.sort_unstable();
+        pitches
+    };
+    assert_eq!(pitches(&numbered), pitches(&named));
+}
+
+#[test]
+fn cue_notes_are_not_played() {
+    let read = of("VS\n<< C ; m{ cue C:52 G:42 } >>\n");
+    assert!(read.notes.iter().all(|note| note.track != "Melody"));
+}

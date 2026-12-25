@@ -5,7 +5,7 @@
 //! the audio (what each track heard around a moment; a class's
 //! fundamental).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use editing::{
     ClassLabel, DetectPatch, DetectSettings, EditGroup, EditingAction, Event, EventId, Flag, GroupTrack, Heard as HeardBy, Origin,
@@ -91,11 +91,13 @@ fn classes(group: &EditGroup, asked: &[ClassLabel]) -> Vec<ClassLabel> {
 }
 
 /// Every event of `classes` (all the group detects when none) over `span`
-/// (the whole recording when none), as one detection's result.
+/// (the whole recording when none), as one detection's result. A mic whose
+/// recording isn't there is passed over and said: its class is heard on its
+/// next source, and a class with none left keeps the events it has.
 ///
 /// # Errors
 ///
-/// Media that can't be read; a class with no track to hear it on.
+/// No class whose media can be read; a class with no track to hear it on.
 pub fn detect(
     media: &MediaStoreRef,
     song: &Song,
@@ -103,37 +105,48 @@ pub fn detect(
     span: Option<Span>,
     asked: &[ClassLabel],
     patch: &DetectPatch,
-) -> Result<EditingAction, RequestError> {
+) -> Result<(EditingAction, Vec<String>), RequestError> {
     let Some(whole) = extent(song, group) else {
-        return Ok(EditingAction::ReplaceFound {
+        let nothing = EditingAction::ReplaceFound {
             id: group.id,
             span,
             classes: asked.to_vec(),
             events: Vec::new(),
-        });
+        };
+        return Ok((nothing, Vec::new()));
     };
     let (from, to) = span.map_or(whole, |s| (s.from, s.to));
     let classes = classes(group, asked);
-    let hear = |t: &GroupTrack| audio::hear(media, &song.source_items(t), (from, to));
+    // Each mic that can't be heard, once, with why.
+    let mut unheard: BTreeMap<track::TrackId, RequestError> = BTreeMap::new();
+    let mut hear = |t: &GroupTrack| match audio::hear(media, &song.source_items(t), (from, to)) {
+        Ok(heard) => Some(heard),
+        Err(why) => {
+            unheard.entry(t.track).or_insert(why);
+            None
+        }
+    };
     let mut signals = Vec::new();
+    let mut silent = false;
     for class in &classes {
-        // The heaviest is heard; of equals, the first.
-        let heaviest = |key: bool| {
-            group
-                .sources(class)
-                .filter(|t| t.key == key)
-                .reduce(|best, t| if t.weight > best.weight { t } else { best })
-        };
-        let (signal, key) = (heaviest(false), heaviest(true));
-        let Some(heard_on) = signal.or(key) else {
+        if group.sources(class).next().is_none() {
             return Err(RequestError::NothingToHear {
                 track: group.tracks.first().map_or(track::TrackId(0), |t| t.track),
             });
+        }
+        // The heaviest that can be is heard; of equals, the first.
+        let mut heaviest = |key: bool| {
+            let mut sources: Vec<&GroupTrack> = group.sources(class).filter(|t| t.key == key).collect();
+            sources.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+            sources.into_iter().find_map(|t| Some((t, hear(t)?)))
         };
-        let mic = hear(heard_on)?;
-        let trigger = match (signal, key) {
-            (Some(_), Some(key)) => Some(hear(key)?),
-            _ => None,
+        let (heard_on, mic, trigger) = match (heaviest(false), heaviest(true)) {
+            (Some((on, mic)), key) => (on, mic, key.map(|(_, heard)| heard)),
+            (None, Some((on, key))) => (on, key, None),
+            (None, None) => {
+                silent = true;
+                continue;
+            }
         };
         signals.push((class, heard_on, mic, trigger));
     }
@@ -141,8 +154,27 @@ pub fn detect(
         .tracks
         .iter()
         .filter(|t| !t.key && only_bleeds(group, t))
-        .map(hear)
-        .collect::<Result<_, _>>()?;
+        .filter_map(hear)
+        .collect();
+    if signals.is_empty()
+        && let Some((_, why)) = unheard.pop_first()
+    {
+        return Err(why);
+    }
+    let notes = unheard.iter().map(|(track, why)| {
+        let name = song
+            .tracks
+            .get(*track)
+            .map_or_else(|| format!("track {}", track.0), |t| t.name.clone());
+        format!("{name} wasn't heard: {why}")
+    });
+    let notes: Vec<String> = notes.collect();
+    // Only what was heard is found again.
+    let found_of = if silent {
+        signals.iter().map(|(class, ..)| (*class).clone()).collect()
+    } else {
+        asked.to_vec()
+    };
     let rate = signals.first().map_or(audio::SILENT_RATE, |(_, _, mic, _)| mic.rate);
     let pieces: Vec<Piece<'_>> = signals
         .iter()
@@ -201,12 +233,13 @@ pub fn detect(
             events.push(event);
         }
     }
-    Ok(EditingAction::ReplaceFound {
+    let found = EditingAction::ReplaceFound {
         id: group.id,
         span,
-        classes: asked.to_vec(),
+        classes: found_of,
         events,
-    })
+    };
+    Ok((found, notes))
 }
 
 /// How far either side of a hand's time its attack is looked for, s.

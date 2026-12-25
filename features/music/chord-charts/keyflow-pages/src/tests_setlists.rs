@@ -10,10 +10,11 @@ use launcher_model::Launcher;
 use launcher_model::editing::{self, NewSet, Shelf};
 use launcher_model::navigation::{Opened, Place, Where};
 use launcher_view::editing::Change;
-use setlist::{Date, SetlistId, SetlistStore as _};
+use setlist::{Date, SetlistAction, SetlistId, SetlistStore as _, Transition};
 use setlist_fake::MemoryStore;
 use song::{LibraryAction, RelativePath, Song};
 
+use crate::playback::{Heard, Playback, Player};
 use crate::setlists::{Projects, Setlists, start};
 use crate::state::{Entry, Keyflow};
 use crate::supply::Supply;
@@ -28,6 +29,10 @@ const TODAY: Date = Date {
 };
 
 thread_local! {
+    /// The player's playhead, moved by the test; and each song it was told to play, by where that ends, and from where.
+    static PLAYHEAD: Cell<Option<f64>> = const { Cell::new(None) };
+    static HEARS: Cell<f64> = const { Cell::new(0.0) };
+    static PLAYED: std::cell::RefCell<Vec<(f64, f64)>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Songs are read before they open, each when the test says ([`Person::read`]).
     static SLOW: Cell<bool> = const { Cell::new(false) };
     static READING: std::cell::RefCell<Vec<futures_channel::oneshot::Sender<bool>>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -116,6 +121,30 @@ fn loose(title: &str, kind: &str) -> Entry {
     }
 }
 
+/// Plays as fast as the test says.
+struct ByHand;
+
+impl Playback for ByHand {
+    fn follow(&self, heard: &Heard) {
+        HEARS.set(heard.ends);
+    }
+    fn play(&self, seconds: f64) {
+        PLAYED.with_borrow_mut(|played| played.push((HEARS.get(), seconds)));
+        PLAYHEAD.set(Some(seconds));
+    }
+    fn stop(&self) {
+        PLAYHEAD.set(None);
+    }
+    fn position(&self) -> Option<f64> {
+        PLAYHEAD.get()
+    }
+    fn silent(&self) -> Option<String> {
+        None
+    }
+    fn level(&self, _piano: f32) {}
+    fn strike(&self, _pitches: &[u8]) {}
+}
+
 #[component]
 fn Root() -> Element {
     let store = use_hook(|| Rc::new(store()));
@@ -173,6 +202,7 @@ fn Root() -> Element {
             library: vec![loose("Loose", ".kf"), loose("Tide", ".kf"), loose("Riff", ".snippet.kf")],
             open: None,
             supply,
+            player: Player(Rc::new(ByHand)),
             ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))),
         }
     }
@@ -274,6 +304,83 @@ fn a_song_of_a_set_opens_its_project_and_next_and_previous_go_through_the_set() 
         person.does(|keyflow| keyflow.run(crate::actions::Action::PreviousSong));
         person.look();
         assert_eq!(person.open(), (vec!["Harbor".to_owned()], Some((1, 3))), "{name}");
+    }
+}
+
+/// The window's own time gone by: the playhead is read at the screen's pace.
+fn heard(person: &mut Person, until: impl Fn(&mut Person) -> bool) -> bool {
+    (0..60).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        person.look();
+        until(person)
+    })
+}
+
+/// The set open on Harbor, playing, its entry going into the next as `transition` says.
+fn playing_harbor(transition: Transition) -> Person {
+    let mut person = Person::at_the_set(LAPTOP);
+    person.does(|keyflow| {
+        let sets = keyflow.setlists().unwrap();
+        let shelf = sets.shelf.peek().clone();
+        let set = shelf.setlists.setlists().next().unwrap();
+        let action = SetlistAction::SetEntryTransition {
+            setlist: set.id.clone(),
+            entry: set.entries[0].id,
+            transition,
+        };
+        sets.act.unwrap().call(Change {
+            actions: vec![action],
+            then: None,
+        });
+    });
+    person.press("[data-home-song=Harbor]");
+    person.does(|keyflow| keyflow.run(crate::actions::Action::Play));
+    assert_eq!(PLAYED.with_borrow(Vec::len), 1);
+    assert!(HEARS.get() > 0.0);
+    person
+}
+
+#[test]
+fn a_song_that_runs_on_opens_the_next_of_the_set_and_plays_it_from_its_start() {
+    let mut person = playing_harbor(Transition::Segue);
+    PLAYHEAD.set(Some(HEARS.get() - 0.1));
+    assert!(!heard(&mut person, |_| PLAYHEAD.get().is_none()), "not before its end");
+    PLAYHEAD.set(Some(HEARS.get()));
+    assert!(heard(&mut person, |_| PLAYED.with_borrow(Vec::len) == 2));
+    assert_eq!(person.open(), (vec!["Tide".to_owned()], Some((2, 3))));
+    assert_eq!(PLAYED.with_borrow(|played| played[1].1), 0.0);
+    // The last there is: it ends.
+    PLAYHEAD.set(Some(HEARS.get() + 5.0));
+    assert!(heard(&mut person, |_| PLAYHEAD.get().is_none()));
+    assert_eq!((person.open().1, PLAYED.with_borrow(Vec::len)), (Some((2, 3)), 2));
+}
+
+#[test]
+fn a_song_that_stops_at_its_end_waits_there() {
+    let mut person = playing_harbor(Transition::Stop);
+    PLAYHEAD.set(Some(HEARS.get() + 5.0));
+    assert!(heard(&mut person, |_| PLAYHEAD.get().is_none()));
+    person.look();
+    assert_eq!((person.open().1, PLAYED.with_borrow(Vec::len)), (Some((1, 3)), 1));
+}
+
+#[test]
+fn run_on_into_a_song_still_being_read_it_plays_when_it_comes_and_not_over_another_chart() {
+    for other in [false, true] {
+        PLAYED.take();
+        PLAYHEAD.set(None);
+        let mut person = playing_harbor(Transition::Segue);
+        SLOW.set(true);
+        PLAYHEAD.set(Some(HEARS.get()));
+        assert!(heard(&mut person, |_| PLAYHEAD.get().is_none()));
+        assert_eq!(PLAYED.with_borrow(Vec::len), 1, "nothing to play yet");
+        if other {
+            person.does(|keyflow| keyflow.open(&loose("Loose", ".kf")));
+        }
+        read(&mut person, true);
+        let plays = heard(&mut person, |_| PLAYED.with_borrow(Vec::len) == 2);
+        assert_eq!(plays, !other);
+        SLOW.set(false);
     }
 }
 

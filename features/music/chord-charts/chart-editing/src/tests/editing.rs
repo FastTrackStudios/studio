@@ -976,24 +976,133 @@ fn a_hairpin_runs_over_its_bars_beside_a_dynamic_and_a_cue() {
     );
 }
 
+/// An edit of `text`, its bars from the first section on.
+fn edited(text: &str, action: &ChartAction) -> Result<String, String> {
+    let head = text.find("\n\n").expect("a header") + 2;
+    let out = edit_text(text, action).map_err(|why| why.to_string())?;
+    page_of(&out, &tempo(), "S").map_err(|why| format!("{why}\n{out}"))?;
+    Ok(out[head.min(out.len())..].to_owned())
+}
+
 #[test]
-fn a_mark_the_chart_cant_hold_there_is_refused_and_nothing_is_written() {
+fn an_edit_on_a_line_played_twice_changes_its_own_bar_only() {
     use chart::BarMark;
-    let repeated = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 4\nG | C x2\n";
-    let refused = edit_text(
-        repeated,
-        &ChartAction::SetBarMark {
-            bar: 2,
-            mark: BarMark::Dynamic {
-                level: "f".into(),
-                beat: 1,
-            },
-            on: true,
+    let twice = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 4\nG | C x2\n";
+    let loud = ChartAction::SetBarMark {
+        bar: 2,
+        mark: BarMark::Dynamic {
+            level: "f".into(),
+            beat: 1,
         },
+        on: true,
+    };
+    assert_eq!(edited(twice, &loud).as_deref(), Ok("VS 4\nG\ndyn f\nC\nG | C\n"));
+    let chord = ChartAction::SetChord {
+        bar: 3,
+        beat: 1,
+        chord: "Em".into(),
+    };
+    assert_eq!(edited(twice, &chord).as_deref(), Ok("VS 4\nG | C\nEm | C\n"));
+}
+
+const AGAIN: &str = "Lantern - Studio\n#G 100bpm 4/4\n\nVS 2\nG\nC\n\nCH 2\nD\nEm\n\nVS\n";
+
+#[test]
+fn a_section_renamed_leaves_the_one_that_plays_it_again_its_bars() {
+    let name = |section, name: &str| {
+        edited(
+            AGAIN,
+            &ChartAction::NameSection {
+                section,
+                name: name.into(),
+            },
+        )
+    };
+    assert_eq!(name(1, "Tag").as_deref(), Ok("[Tag] 2\nG\nC\n\nCH 2\nD\nEm\n\nVS 2\nG\nC\n"));
+    assert_eq!(name(3, "Tag").as_deref(), Ok("VS 2\nG\nC\n\nCH 2\nD\nEm\n\n[Tag] 2\nG\nC\n"));
+    assert_eq!(name(2, "Verse").as_deref(), Ok("VS 2\nG\nC\n\nVS 2\nD\nEm\n\nVS 2\nG\nC\n"));
+    assert_eq!(
+        name(2, "Bridge").as_deref(),
+        Ok("VS 2\nG\nC\n\nBR 2\nD\nEm\n\nVS\n"),
+        "nothing written out that needn't be"
     );
-    assert!(
-        matches!(refused, Err(ChartRefusal::CannotEdit { bar: 2, .. })),
-        "a line played twice can't be split: {refused:?}"
+}
+
+#[test]
+fn a_section_moved_plays_as_it_did() {
+    let moved = |text: &str, section, to| edited(text, &ChartAction::MoveSection { section, to });
+    // Before the one it plays again: its bars go with it.
+    assert_eq!(moved(AGAIN, 3, 1).as_deref(), Ok("VS 2\nG\nC\n\nVS 2\nG\nC\n\nCH 2\nD\nEm\n"));
+    // Out of a meter and a key it was written before.
+    let changing = "Lantern - Studio\n#G 100bpm 3/4\n\nIN 1\nr2.\n\nVS 2\nT4/4 G\nC\n\nCH 1 #A\nA\n";
+    assert_eq!(
+        moved(changing, 1, 3).as_deref(),
+        Ok("VS 2\nT4/4 G\nC\n\nCH 1 #A\nA\n\nIN 1 #G\nT3/4 r2.\n")
+    );
+    // Past one with words of its own.
+    let sung = "Lantern - Studio\n#G 100bpm 4/4\n\nVS 1\nG\n[lyrics lrc]\n@1 Amazing grace\n\nCH 1\nC\n[lyrics lrc]\n@1 Holy night\n";
+    assert_eq!(
+        moved(sung, 2, 1).as_deref().map(str::trim_end),
+        Ok("CH 1\nC\n[lyrics lrc]\n@1 Holy night\n\nVS 1\nG\n[lyrics lrc]\n@1 Amazing grace")
+    );
+    // No key said before it: C, once there is one.
+    let keyless = "Lantern - Studio\n120bpm 4/4\n\nVS 1\nG\n\nCH 1 #A\nA\n";
+    assert_eq!(
+        edit_text(keyless, &ChartAction::MoveSection { section: 2, to: 1 })
+            .as_deref()
+            .map(str::trim_end),
+        Ok("Lantern - Studio\n120bpm 4/4\n\nCH 1 #A\nA\n\nVS 1 #C\nG")
+    );
+}
+
+#[test]
+fn a_section_played_again_in_another_key_is_never_written_out_in_the_first() {
+    let song = "Lantern - Studio\n#G 100bpm 4/4\n\nVS 2\nG\nC\n\nCH 2 #A\nD\nEm\n\nVS\n";
+    let chords = |text: &str| -> Vec<String> {
+        let page = page_of(text, &tempo(), "x").unwrap();
+        page.bars().map(|bar| line(&page, bar.number)).collect()
+    };
+    let name = ChartAction::NameSection {
+        section: 1,
+        name: "Tag".into(),
+    };
+    let named = edit_text(song, &name).expect("written out in A");
+    assert_eq!(chords(&named), chords(song), "{named}");
+    let added = edit_text(song, &ChartAction::AddBar { after: 0 }).expect("its bars stay its own");
+    assert_eq!(chords(&added)[1..], chords(song)[..], "{added}");
+}
+
+#[test]
+fn a_key_on_a_section_leaves_its_line_played_again() {
+    let song = "Lantern - Studio\n#G 100bpm 4/4\n\nVS 4\nG | C x2\n";
+    let keyed = edited(song, &ChartAction::SetKey { bar: 1, key: "A".into() });
+    assert!(keyed.as_ref().is_ok_and(|text| text.contains("G | C x2")), "{keyed:?}");
+}
+
+#[test]
+fn a_minor_key_on_a_sharp_or_a_flat_is_set_inside_a_section() {
+    let song = "Lantern - Studio\n#G 100bpm 4/4\n\nVS 3\nG\nC\n<< D ; m{ D:44 E:42. } >>\n";
+    let key = |bar, key: &str| edited(song, &ChartAction::SetKey { bar, key: key.into() });
+    let sharp = key(2, "F#m").expect("set");
+    assert_eq!(sharp, "VS 3\nG\n#F#m C\n<< D ; m{ D:44 E:42. } >>\n");
+    let at = |text: &str, bar| crate::key_at(&format!("Lantern - Studio\n#G 100bpm 4/4\n\n{text}"), bar);
+    assert_eq!((at(&sharp, 1).as_deref(), at(&sharp, 2).as_deref()), (Some("G"), Some("F#m")));
+    // A bar of notes has it inside, where its chords are.
+    let notes = key(3, "Bbm").expect("set");
+    assert_eq!(notes, "VS 3\nG\nC\n<< bBbm D ; m{ D:44 E:42. } >>\n");
+    assert_eq!((at(&notes, 2).as_deref(), at(&notes, 3).as_deref()), (Some("G"), Some("Bbm")));
+    let whole = format!("Lantern - Studio\n#G 100bpm 4/4\n\n{notes}");
+    assert_eq!(
+        edit_text(
+            &whole,
+            &ChartAction::SetKey {
+                bar: 3,
+                key: String::new()
+            }
+        )
+        .as_deref(),
+        Ok(song),
+        "and off again"
     );
 }
 
@@ -1009,10 +1118,12 @@ fn a_snippet_is_bars_of_a_chart_with_its_key_and_kind_and_reads_alone() {
         Err(ChartRefusal::NoSuchBar { bar: 9 })
     ));
     let repeated = "Lantern - Studio\n#G 4/4\n\nVS 4\nG | C x2\n";
-    assert!(
-        matches!(crate::snippet_of(repeated, 1, 4, "x"), Err(ChartRefusal::CannotEdit { .. })),
-        "a line played twice is written out first"
-    );
+    let cells = |text: &str, from, to| crate::bars_text(&crate::snippet_of(text, from, to, "x").expect("copied")).expect("its bars");
+    assert_eq!(cells(repeated, 1, 4), "G | C | G | C", "a line played twice, as it's played");
+    assert_eq!(cells(repeated, 4, 4), "C");
+    let sign = "Lantern - Studio\n#G 4/4\n\nVS 3\nG\n%\nC\n\nCH 1\nD\n\nVS\n";
+    assert_eq!(cells(sign, 2, 3), "G | C", "a `%` is the bar it plays");
+    assert_eq!(cells(sign, 5, 7), "G | % | C", "a section that is a name alone, the bars it plays");
 }
 
 #[test]

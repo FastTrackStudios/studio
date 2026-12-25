@@ -134,6 +134,113 @@ fn an_unselected_item_moves_alone_and_a_group_moves_whole() {
     );
 }
 
+/// Two mics of a kit, the second ringing on longer, and a bass: the same
+/// moment of the kit stays the same moment.
+#[test]
+fn a_kits_slice_takes_the_other_mics_along() {
+    use editing::{EditGroup, EditGroupId, EditingAction, GroupTrack, Preset};
+    const D: ItemId = ItemId(13);
+    const E: ItemId = ItemId(14);
+    let mut group = EditGroup::new(EditGroupId(1), "Kit", Preset::plain());
+    group.tracks = vec![GroupTrack::new(VOX, []), GroupTrack::new(GTR, [])];
+    let song = song([
+        audio(A, VOX, 2.0, 1.0),
+        audio(B, VOX, 4.0, 1.0),
+        audio(C, GTR, 2.0, 1.0),
+        audio(D, GTR, 4.0, 1.5),
+        audio(E, BASS, 2.0, 1.0),
+    ])
+    .apply(&EditingAction::AddEditGroup { group }.into())
+    .expect("builds");
+    let starts = |song: &ProjectState| [A, B, C, D, E].map(|id| span(song, id).0);
+    let none = selecting(&[]);
+    let moved = after(&song, &none, (at(2.5, VOX), at(2.6, VOX)), Held::NONE);
+    assert_eq!(starts(&moved), [2.1, 4.0, 2.1, 4.0, 2.0]);
+    let last = after(&song, &none, (at(4.5, VOX), at(4.6, VOX)), Held::NONE);
+    assert_eq!(starts(&last), [2.0, 4.1, 2.0, 4.1, 2.0], "it only rings longer");
+    let cut = after(&song, &none, (at(4.01, GTR), at(4.21, GTR)), Held::NONE);
+    assert_eq!(starts(&cut), [2.0, 4.21, 2.0, 4.21, 2.0], "trimmed on both, to the pointer");
+    // Off to another track it goes by itself.
+    let off = after(&song, &none, (at(2.5, GTR), at(8.5, BASS)), Held::NONE);
+    assert_eq!(starts(&off), [2.0, 4.0, 8.0, 4.0, 2.0]);
+    // A click selects the moment, a razor cuts it on every mic.
+    assert_eq!(along::with_groups(&song, &[A]), [A, C]);
+    let mut razored = selecting(&[]);
+    razored.presence.razor = vec![RazorArea {
+        track: VOX,
+        range: Range { start: 2.0, end: 3.0 },
+    }];
+    let edits = move_razor(&song, &razored, 0.5, false);
+    let [Edit::Together(actions), ..] = &edits[..] else {
+        panic!("one step: {edits:?}")
+    };
+    let razored = song.apply_all(actions).expect("the contracts take it");
+    assert_eq!(starts(&razored), [2.5, 4.0, 2.5, 4.0, 2.0]);
+    // Slipped into the next mic's row, each stays on its own.
+    let slipped = after(&song, &none, (at(2.5, VOX), at(2.6, GTR)), Held::NONE);
+    assert_eq!(starts(&slipped), [2.1, 4.0, 2.1, 4.0, 2.0]);
+    assert_eq!([A, C].map(|id| slipped.items.get(id).unwrap().track), [VOX, GTR]);
+    // Areas that differ from mic to mic: all of them on both.
+    let area = |track, start, end| RazorArea {
+        track,
+        range: Range { start, end },
+    };
+    let mut over = over_kits(&song, &[area(VOX, 1.0, 2.0), area(GTR, 1.5, 2.5), area(BASS, 0.0, 9.0)]);
+    over.sort_by_key(|one| one.track);
+    let mut expected = [area(VOX, 1.0, 2.5), area(GTR, 1.0, 2.5), area(BASS, 0.0, 9.0)];
+    expected.sort_by_key(|one| one.track);
+    assert_eq!(over, expected);
+}
+
+/// Two mics with two takes each, all of one length: a take goes with the
+/// same pass on the other mic, never with every take.
+#[test]
+fn a_take_goes_with_its_own_pass_on_the_other_mics() {
+    use comping::{CompingAction, Lane, LaneId};
+    use editing::{EditGroup, EditGroupId, EditingAction, GroupTrack, Preset};
+    const D: ItemId = ItemId(13);
+    let mut group = EditGroup::new(EditGroupId(1), "Kit", Preset::plain());
+    group.tracks = vec![GroupTrack::new(VOX, []), GroupTrack::new(GTR, [])];
+    let lane = |track, id, name: &str| {
+        project::ProjectAction::from(project::lanes::LaneAction {
+            owner: project::lanes::Owner::Track(track),
+            action: CompingAction::AddLane {
+                lane: Lane::new(LaneId(id), name),
+                at: None,
+            },
+        })
+    };
+    // The second mic's lanes are the other way up.
+    let lanes = [
+        lane(VOX, 1, "Take 1"),
+        lane(VOX, 2, "Take 2"),
+        lane(GTR, 1, "Take 2"),
+        lane(GTR, 2, "Take 1"),
+    ];
+    let on = |item: Item, lane| Item {
+        lane: Some(LaneId(lane)),
+        ..item
+    };
+    let mut actions = lanes.to_vec();
+    actions.push(EditingAction::AddEditGroup { group }.into());
+    for item in [
+        on(audio(A, VOX, 2.0, 1.0), 1),
+        on(audio(B, VOX, 2.0, 1.0), 2),
+        on(audio(C, GTR, 2.0, 1.0), 1),
+        on(audio(D, GTR, 2.0, 1.0), 2),
+    ] {
+        actions.push(ItemAction::AddItem { item }.into());
+    }
+    let song = song([]).apply_all(&actions).expect("builds");
+    let playing = |id: ItemId| item_editing::plays(&song, song.items.get(id).unwrap());
+    if playing(A) == playing(D) {
+        assert_eq!(along::with_groups(&song, &[A]), [A, D]);
+    }
+    if playing(B) == playing(C) {
+        assert_eq!(along::with_groups(&song, &[B]), [B, C]);
+    }
+}
+
 #[test]
 fn several_moved_onto_another_crossfade_with_it() {
     let song = song([audio(A, VOX, 2.0, 2.0), audio(B, VOX, 4.0, 2.0), audio(C, VOX, 8.0, 2.0)]);
@@ -460,6 +567,8 @@ fn alt_on_an_edge_stretches_the_same_content_about_the_other() {
     assert_eq!(fades(&longer, A), (1.0, 0.0));
     let shorter = after(&song, &none, (at(2.0, VOX), at(3.0, VOX)), Held::ALT);
     assert_eq!((span(&shorter, A), shorter.items.get(A).unwrap().rate), ((3.0, 4.0), 2.0));
+    let snaps = [&longer, &shorter].map(|song| song.items.get(A).unwrap().snap_offset);
+    assert_eq!(snaps, [3.8, 0.95], "still on its place in the content");
 }
 
 // ── snapping to neighbours ───────────────────────────────────────────
@@ -494,6 +603,35 @@ fn a_reversed_item_is_pulled_out_at_its_end_as_far_as_its_content_goes() {
     let none = selecting(&[]);
     assert_eq!(span(&after(&song, &none, (at(4.0, VOX), at(9.0, VOX)), Held::NONE), A), (2.0, 4.5));
     assert_eq!(span(&after(&song, &none, (at(2.0, VOX), at(0.5, VOX)), Held::NONE), A), (0.5, 4.0));
+}
+
+#[test]
+fn a_press_beside_a_marker_pulls_its_note_on_every_mic() {
+    let mic = |id, track, position: f64| Item {
+        offset: position - 5.0,
+        group: Some(1),
+        ..audio(id, track, position, 8.0)
+    };
+    let project = song([mic(A, VOX, 10.0), mic(B, GTR, 9.5)]);
+    let pull = |project: &ProjectState, from: f64, to: f64| {
+        let held = Grab::Pull { item: A, from, note: from };
+        let grab = on_seam(project, held, EDGE_PX / PPS);
+        let landings = land::land(project, &Timeline::default(), grab, at(to, VOX), Held::NONE, &Bindings::default());
+        let actions: Vec<ProjectAction> = landings.into_iter().flat_map(|landing| landing.actions).collect();
+        project.apply_all(&actions).expect("one step")
+    };
+    let places = |project: &ProjectState, id: ItemId| -> Vec<f64> {
+        let item = project.items.get(id).unwrap();
+        item.stretch_markers.iter().map(|marker| item.position + marker.position).collect()
+    };
+    let once = pull(&project, 12.0, 12.05);
+    // Three pixels beside it.
+    let twice = pull(&once, 12.08, 12.10);
+    for id in [A, B] {
+        let places = places(&twice, id);
+        assert_eq!(places.len(), 3, "no second marker: {places:?}");
+        assert!((places[1] - 12.07).abs() < 1e-9, "by as much as the pointer: {places:?}");
+    }
 }
 
 /// The vocal: take A from 0 to 10, and punch B over it from 4 to 6, comped.

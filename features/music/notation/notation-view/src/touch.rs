@@ -955,6 +955,60 @@ pub fn brought_across(left: f64, at: f64, width: f64, nearer: bool, behind: f64)
     if within && !nearer { at } else { (left - before).max(0.0) }
 }
 
+/// How near the page may come for bar `bar` and any bar beside another on its
+/// line to be seen together, whole, in a view `width` wide: in quarters, so
+/// it doesn't stir with every note a bar grows by.
+#[must_use]
+pub fn two_bars_near(geometry: &Geometry, bar: u32, width: f64) -> Option<f64> {
+    let on = gesture::rect_of(geometry, Selected::Bar(bar))?;
+    let line: Vec<Rect> = geometry
+        .of_kind("bar")
+        .map(|bar| bar.rect)
+        .filter(|rect| (rect.y - on.y).abs() < 2.0)
+        .collect();
+    let widest = line.windows(2).map(|pair| pair[1].x + pair[1].w - pair[0].x).fold(on.w, f64::max);
+    Some((((width - 2.0 * BESIDE) / widest * 4.0).floor() / 4.0).max(ZOOM.0))
+}
+
+/// The room kept beside the bars being written, on screen.
+const BESIDE: f64 = 8.0;
+
+/// The bar being written and the one before it on its line: from where to
+/// where across the page.
+#[must_use]
+pub fn being_written(geometry: &Geometry, bar: u32) -> Option<(f64, f64)> {
+    let on = gesture::rect_of(geometry, Selected::Bar(bar))?;
+    let before = bar
+        .checked_sub(1)
+        .and_then(|before| gesture::rect_of(geometry, Selected::Bar(before)));
+    let left = before
+        .filter(|before| (before.y - on.y).abs() < 2.0)
+        .map_or(on.x, |before| before.x);
+    Some((left, on.x + on.w))
+}
+
+/// How far across a view `width` wide, scrolled to `at`, goes for `bars`
+/// (on screen) to be seen whole: no further than it takes. None when they
+/// are wider than the view.
+#[must_use]
+pub fn brought_whole(bars: (f64, f64), at: f64, width: f64) -> Option<f64> {
+    let (least, most) = (bars.1 + BESIDE - width, bars.0 - BESIDE);
+    (least <= most).then(|| at.clamp(least, most).max(0.0))
+}
+
+/// Where a view `view` long, scrolled to `at`, goes with nothing to show as
+/// the page goes from as near as `was` to `near`: from its corner nearer,
+/// about its middle back.
+#[must_use]
+pub fn gone_back(at: f64, view: f64, was: f64, near: f64) -> f64 {
+    let half = view / 2.0;
+    if near > was {
+        at
+    } else {
+        ((at + half) * near / was - half).max(0.0)
+    }
+}
+
 /// The page taken to `to` (none: about where it is) as near as `near` from
 /// as near as `was`, smoothly, as a browser does it. It is already laid out
 /// and scrolled where it goes: what moves is only how it's drawn, from where
@@ -987,10 +1041,16 @@ pub fn glide(to: Option<(f64, f64)>, was: f64, near: f64) -> String {
     const by = [0, 1].map((i) => from[i] + now[i] - at[i]);
     if (!page.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (Math.abs(by[0]) + Math.abs(by[1]) < 1 && from[2] === near) return;
-    page.animate(
+    // Drawn small still, the page ends sooner, and the browser would pull the
+    // scroll back to its end: the end it will have is held until it's there.
+    const end = document.createElement('i');
+    end.style.cssText = `position:absolute; width:1px; height:1px; pointer-events:none; left:${{now[0] + box.clientWidth - 1}}px; top:${{now[1] + box.clientHeight - 1}}px`;
+    box.append(end);
+    const glide = page.animate(
         [{{ transform: `translate(${{by[0]}}px, ${{by[1]}}px) scale(${{from[2]}})` }}, {{ transform: `translate(0px, 0px) scale(${{near}})` }}],
         {{ id: 'glide', duration: from[2] === near ? 200 : 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }},
     );
+    glide.onfinish = glide.oncancel = () => end.remove();
 "
     )
 }

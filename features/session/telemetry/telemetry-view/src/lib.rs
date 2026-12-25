@@ -31,7 +31,7 @@ const CARD: &str = "#1b1c20";
 const LOOK: Duration = Duration::from_secs(1);
 
 /// What is sent, in the notice and beside the switch.
-const SENT: &str = "How long things take, errors and crash reports, with the app's version, the kind of computer and a random id for this install. An error can name a file. Your audio is never sent.";
+const SENT: &str = "How long things take, errors and crash reports, with the app's version, the kind of computer and a random id for this install. Your songs, names, files and audio are never sent.";
 
 /// When a change counts: the choice is read once, as an app starts.
 const NEXT_START: &str = "A change takes effect the next time the app opens.";

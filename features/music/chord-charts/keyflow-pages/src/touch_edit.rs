@@ -12,6 +12,7 @@ use notation_view::touch::Aim;
 
 use crate::actions::{Action, SpaceId};
 use crate::chord_pad::{Pace, Wrote};
+use crate::length_pad::Lengths;
 use crate::state::Keyflow;
 
 /// What a finger's tap on the page does.
@@ -22,6 +23,8 @@ pub enum Pane {
     Select,
     /// Puts a note.
     Notes,
+    /// Takes what is there in hand; the keys enter by length and degree.
+    Duration,
     /// Selects the beat the chord pad writes on.
     Chords,
     /// Selects what the next mark goes on.
@@ -29,13 +32,14 @@ pub enum Pane {
 }
 
 impl Pane {
-    pub const ALL: [Pane; 4] = [Pane::Select, Pane::Chords, Pane::Notes, Pane::Marks];
+    pub const ALL: [Pane; 5] = [Pane::Select, Pane::Chords, Pane::Notes, Pane::Duration, Pane::Marks];
 
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Pane::Select => "Select",
             Pane::Notes => "Notes",
+            Pane::Duration => "Duration",
             Pane::Chords => "Chords",
             Pane::Marks => "Marks",
         }
@@ -73,10 +77,17 @@ pub struct Touch {
     pub pace: Pace,
     /// The chord just written, while it's the one being shaped.
     pub wrote: Option<Wrote>,
-    /// Something was placed with this pane: the page is near from then on.
+    /// A note was placed since the notes' keys came up: the page is near.
     pub placed: bool,
     /// The mode's other keys, in the place of its first ones.
     pub rest: bool,
+    /// Duration mode as it was last: kept from one chart to the next.
+    pub lengths: Lengths,
+    /// The next arrow in duration mode is an octave.
+    pub octave: bool,
+    /// Duration mode's chord qualities, in its switches' place, and which of
+    /// their pages.
+    pub qualities: Option<usize>,
     /// The palette gives its room to the chart on a tablet: from the first
     /// finger on the page until it's asked for.
     pub clears: bool,
@@ -92,11 +103,13 @@ impl Touch {
             return None;
         }
         if !phone && !page.touched {
-            return None;
+            // Duration mode's keys are pressed with a mouse too.
+            return (entering && page.input.by_degree.is_some()).then_some(Pane::Duration);
         }
         match self.pane {
+            _ if entering && page.input.by_degree.is_some() => Some(Pane::Duration),
             _ if entering => Some(Pane::Notes),
-            Some(pane @ (Pane::Chords | Pane::Marks)) => Some(pane),
+            Some(pane @ (Pane::Chords | Pane::Marks | Pane::Duration)) => Some(pane),
             Some(_) => Some(Pane::Select),
             None => (page.selected != Selected::Nothing).then_some(Pane::Select),
         }
@@ -292,31 +305,34 @@ impl Keyflow {
         (self.touch)().shown(self.phone(), &self.page.read())
     }
 
-    /// How the page is held for what the bar is for: the whole line across the
-    /// view as a chart opens, and once something is placed near enough for a
-    /// line of the staff to be hit with notes, for a beat with chords or words;
-    /// a selection is made on the page as it's read.
+    /// How the page is held for what the bar is for: near enough for a line of
+    /// the staff to be hit once a note is placed, until the notes are done.
+    /// Chords, marks and words stand off the staff: for them, and as a chart
+    /// opens, the whole line is across the view.
     #[must_use]
     pub fn touch_aim(&self) -> Aim {
         let (pane, typing) = (self.touch_pane(), self.page.read().typing.is_some());
-        let space = match pane {
-            None => None,
-            Some(_) if typing => Some(8.0),
-            Some(Pane::Notes) => Some(11.0),
-            Some(Pane::Chords | Pane::Marks) => Some(8.0),
-            Some(Pane::Select) => None,
-        };
         Aim {
-            space: space.filter(|_| (self.touch)().placed),
+            space: self.note_space().filter(|_| (self.touch)().placed),
             handles: pane.is_none() || (pane == Some(Pane::Select) && !typing),
         }
     }
 
-    /// The chart was changed in the window: by the bar's keys or on the page
-    /// under them, that's something placed.
+    /// How big a staff space is, at least, where notes are written with a
+    /// finger; none while chords or rhythms are, on the whole line.
+    fn note_space(&self) -> Option<f64> {
+        let by_degree = self.page.read().input.by_degree;
+        match self.touch_pane()? {
+            Pane::Notes => Some(11.0),
+            Pane::Duration if by_degree == Some(keyflow_lang::edit::Kind::Notes) => Some(8.0),
+            _ => None,
+        }
+    }
+
+    /// The chart was changed in the window: with the notes' keys up, that's a
+    /// note placed.
     pub(crate) fn touch_placed(mut self) {
-        let placing = matches!(self.touch_pane(), Some(Pane::Notes | Pane::Chords | Pane::Marks)) || self.page.peek().typing.is_some();
-        if placing && !self.touch.peek().placed {
+        if self.note_space().is_some() && !self.touch.peek().placed {
             self.touch.write().placed = true;
         }
     }
@@ -330,10 +346,15 @@ impl Keyflow {
 
     /// `pane` chosen: in or out of note input with it.
     pub fn choose_pane(mut self, pane: Pane) {
-        let mode = self.page.peek().input.mode;
+        let (mode, by_degree) = {
+            let input = &self.page.peek().input;
+            (input.mode, input.by_degree.is_some())
+        };
         self.touch.with_mut(|touch| {
             *touch = Touch {
                 pane: Some(pane),
+                octave: false,
+                qualities: None,
                 choices: None,
                 bass: false,
                 extends: false,
@@ -344,6 +365,7 @@ impl Keyflow {
             }
         });
         self.sheet.set(None);
+        self.remember_lengths(pane == Pane::Duration);
         // Where the chart is gone on with, unless something is chosen.
         if pane == Pane::Chords
             && self.chord_at().is_none()
@@ -352,7 +374,8 @@ impl Keyflow {
             self.select(Selected::Beat { bar, beat });
         }
         match pane {
-            Pane::Notes if mode != Mode::NoteName => self.touch_does(ChartViewAction::NoteInputByName),
+            Pane::Duration => self.touch_lengths(),
+            Pane::Notes if mode != Mode::NoteName || by_degree => self.touch_does(ChartViewAction::NoteInputByName),
             Pane::Select | Pane::Chords | Pane::Marks if mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
             _ => {}
         }
@@ -383,8 +406,15 @@ impl Keyflow {
         if self.page.peek().input.mode.is_input() {
             self.touch_does(ChartViewAction::LeaveChartInput);
         }
-        let Touch { piano, clears, pace, .. } = *self.touch.peek();
+        let Touch {
+            piano,
+            clears,
+            pace,
+            lengths,
+            ..
+        } = *self.touch.peek();
         self.touch.set(Touch {
+            lengths,
             piano,
             clears,
             pace,
@@ -440,16 +470,7 @@ impl Keyflow {
             return Err(format!("Shown for {name}: choose As written in Info to edit"));
         }
         let mut refused = None;
-        self.change(|chart| {
-            let before = chart.clone();
-            for action in &actions {
-                if let Err(why) = chart.apply(action) {
-                    refused = Some(why.to_string());
-                    *chart = before;
-                    return;
-                }
-            }
-        });
+        self.change(|chart| refused = chart.apply_all(&actions).err().map(|why| why.to_string()));
         let mut said = self.said;
         said.set(refused.clone());
         refused.map_or(Ok(()), Err)

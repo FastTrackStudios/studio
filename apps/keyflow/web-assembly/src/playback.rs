@@ -1,19 +1,22 @@
 //! Keyflow's sound in the page: the window's [`Playback`] over
-//! `web/engine/js/keyflow-engine.js` (an AudioWorklet running the desktop's
-//! chain, `apps/keyflow/web-engine-assembly`).
+//! `web/engine/js/keyflow-engine.js`: the engine a browser plays every
+//! project with (`apps/studio-web/engine-assembly`), in an AudioWorklet.
 //!
 //! Nothing of it is fetched or started until the first press of Play: the
 //! browser lets audio start from a press, so the press makes and resumes
 //! the `AudioContext` itself, then the engine's script, module, piano and
 //! (when the chart names one) recording come over the network.
 
+use std::collections::BTreeSet;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
 
+use chart_playback::{ChartPiano, played_only, with_piano};
 use keyflow_pages::playback::Heard;
-use keyflow_playback::{Follow, Recording};
+use project::{ProjectAction, ProjectState};
+use serde::Serialize;
 
 /// Where a recording the chart names comes from: its id (the file's path on
 /// Drive) to a URL the page can stream it from, or why it can't.
@@ -46,26 +49,84 @@ pub fn media_id(file: &Path) -> String {
     parts.join("/")
 }
 
-/// What the window hears, as the worklet is told it: at the speed it's
-/// practised at, on the worklet's own seconds ([`Heard::retimed`]).
-#[must_use]
-pub fn follow_of(heard: &Heard) -> Follow {
-    let heard = &heard.clone().retimed();
-    Follow {
-        item: heard.item.clone(),
-        tempo: heard.tempo.clone(),
-        references: heard
-            .references
-            .iter()
-            .map(|reference| Recording {
-                item: reference.item.clone(),
-                media: media_id(&reference.file),
-            })
-            .collect(),
-        count_in: heard.count_in,
-        click: heard.click,
-        looped: heard.looped,
+/// What the browser's engine is told (`web/engine/js/keyflow-engine.js`):
+/// the song as Session plays it with the chart's piano as one more track, and
+/// how it's practised. Times are the
+/// song's own, seconds.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Told {
+    /// The whole song, when it's another; else what changed of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub song: Option<ProjectState>,
+    pub edits: Vec<ProjectAction>,
+    /// Its recordings, by the id the app finds each by.
+    pub media: Vec<String>,
+    pub ends: f64,
+    pub speed: f64,
+    pub click: bool,
+    /// Whether the engine's metronome counts it in: its own click doesn't.
+    pub counts: bool,
+    pub count_in: Option<(f64, f64)>,
+    pub looped: Option<(f64, f64)>,
+}
+
+/// What the piano is called between here and the engine's script, which
+/// fetches it.
+pub const PIANO: &str = "piano.signalpack";
+
+/// The songs told to one engine, one after the other.
+#[derive(Default)]
+pub struct Telling {
+    /// The song it plays, as it was told, and the folder its media is in.
+    told: Option<(ProjectState, PathBuf)>,
+}
+
+impl Telling {
+    /// What brings the engine from what it was told last to `heard`, the
+    /// piano at `level`: 0 silent, 1 its own.
+    pub fn next(&mut self, heard: &Heard, level: f32) -> Told {
+        let own = found_by_id(&played_only(&heard.song), &heard.folder);
+        let piano = ChartPiano {
+            muted: level <= 0.0,
+            gain: f64::from(level.clamp(0.0, 1.0)),
+            plays: heard.plays,
+            keyboard: true,
+            ..ChartPiano::new(PIANO)
+        };
+        let song = with_piano(&own, &piano).unwrap_or_else(|| own.clone());
+        let before = self.told.take().filter(|(_, folder)| *folder == heard.folder);
+        let edits = before.map(|(before, _)| session_text::changes(&before, &song));
+        let media = media_of(&song);
+        let told = Told {
+            song: edits.is_none().then(|| song.clone()),
+            edits: edits.unwrap_or_default(),
+            media,
+            ends: heard.ends,
+            speed: heard.speed,
+            click: heard.click,
+            counts: heard.count_in.is_some() && !chart_playback::has_its_own_click(&own),
+            count_in: heard.count_in,
+            looped: heard.looped,
+        };
+        self.told = Some((song, heard.folder.clone()));
+        told
     }
+}
+
+/// `song` with each recording named by its id: the whole path under the
+/// account's files, so another song's of the same name is another one.
+fn found_by_id(song: &ProjectState, folder: &Path) -> ProjectState {
+    let whole = |source: &str| Some(media_id(&folder.join(source)));
+    let items = song.items.all();
+    let renamed: Vec<ProjectAction> = audio_item::sources_changed(items, whole).into_iter().map(Into::into).collect();
+    // Refused, none of its recordings is found, which is said.
+    song.apply_all(&renamed).unwrap_or_else(|_| song.clone())
+}
+
+/// The media the song's audio items play, each once.
+fn media_of(song: &ProjectState) -> Vec<String> {
+    let named: BTreeSet<&str> = audio_item::sources(song.items.all()).collect();
+    named.into_iter().map(str::to_owned).collect()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -81,7 +142,7 @@ mod bridge {
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::JsFuture;
 
-    use super::{Resolver, follow_of};
+    use super::{Resolver, Telling};
 
     /// Where the engine's script, module and piano are served from.
     const ENGINE: &str = "/engine/";
@@ -107,6 +168,7 @@ mod bridge {
     #[derive(Default)]
     struct State {
         heard: Option<Heard>,
+        telling: Telling,
         level: Option<f32>,
         /// Where to play from once the engine is open (the last press).
         wanted: Option<f64>,
@@ -116,16 +178,16 @@ mod bridge {
     }
 
     impl State {
-        /// How many of the song's seconds pass in one of the engine's.
-        fn speed(&self) -> f64 {
-            self.heard.as_ref().map_or(1.0, |heard| heard.speed)
+        /// `engine` told what is heard now, as JSON.
+        fn tell(&mut self, engine: &JsValue) {
+            let Some(heard) = &self.heard else { return };
+            match serde_json::to_string(&self.telling.next(heard, self.level.unwrap_or(1.0))) {
+                Ok(json) => {
+                    let _ = call(engine, "follow", &[json.into()]);
+                }
+                Err(why) => tracing::warn!(%why, "keyflow: the song couldn't be told to the engine"),
+            }
         }
-    }
-
-    /// The engine's own mix for the piano at `level` with the recordings as
-    /// they are: 0 the recordings alone, a half both full.
-    fn mix_of(level: f32) -> JsValue {
-        f64::from(level.clamp(0.0, 1.0) / 2.0).into()
     }
 
     /// Keyflow's [`Playback`] in a browser.
@@ -176,15 +238,10 @@ mod bridge {
             now.opening = false;
             match opened {
                 Ok(engine) => {
-                    if let Some(heard) = &now.heard {
-                        tell(&engine, heard);
-                    }
-                    if let Some(level) = now.level {
-                        let _ = call(&engine, "mix", &[mix_of(level)]);
-                    }
+                    now.tell(&engine);
                     // Pressed again, or stopped, while it opened: the last press stands.
                     if let Some(seconds) = now.wanted {
-                        let _ = call(&engine, "play", &[(seconds / now.speed()).into()]);
+                        let _ = call(&engine, "play", &[seconds.into()]);
                     }
                     now.engine = Some(engine);
                 }
@@ -229,23 +286,13 @@ mod bridge {
         JsFuture::from(Promise::from(opening)).await.map_err(words)
     }
 
-    /// `heard`, told to the engine as JSON.
-    fn tell(engine: &JsValue, heard: &Heard) {
-        match serde_json::to_string(&follow_of(heard)) {
-            Ok(json) => {
-                let _ = call(engine, "follow", &[json.into()]);
-            }
-            Err(why) => tracing::warn!(%why, "keyflow: the chart couldn't be told to the engine"),
-        }
-    }
-
     impl Playback for WebPiano {
         fn follow(&self, heard: &Heard) {
             let mut state = self.state.borrow_mut();
             state.heard = Some(heard.clone());
             // Before the first press nothing is open, and nothing is made.
-            if let Some(engine) = &state.engine {
-                tell(engine, heard);
+            if let Some(engine) = state.engine.clone() {
+                state.tell(&engine);
             }
         }
 
@@ -253,7 +300,7 @@ mod bridge {
             let mut state = self.state.borrow_mut();
             state.wanted = Some(seconds);
             if let Some(engine) = &state.engine {
-                let _ = call(engine, "play", &[(seconds / state.speed()).into()]);
+                let _ = call(engine, "play", &[seconds.into()]);
                 return;
             }
             if state.opening {
@@ -281,10 +328,7 @@ mod bridge {
         fn position(&self) -> Option<f64> {
             let state = self.state.borrow();
             match &state.engine {
-                Some(engine) => call(engine, "position", &[])
-                    .ok()
-                    .and_then(|at| at.as_f64())
-                    .map(|at| at * state.speed()),
+                Some(engine) => call(engine, "position", &[]).ok().and_then(|at| at.as_f64()),
                 // Pressed, the sound still on its way: the playhead is where it was pressed.
                 // (Where it didn't open, it doesn't play: said by `silent`.)
                 None => state.wanted.filter(|_| state.failed.is_none()),
@@ -314,8 +358,8 @@ mod bridge {
         fn level(&self, piano: f32) {
             let mut state = self.state.borrow_mut();
             state.level = Some(piano);
-            if let Some(engine) = &state.engine {
-                let _ = call(engine, "mix", &[mix_of(piano)]);
+            if let Some(engine) = state.engine.clone() {
+                state.tell(&engine);
             }
         }
     }

@@ -69,6 +69,38 @@ pub fn watch(library: &Library, changed: impl Fn() + 'static) -> Vec<Subscriptio
     setlist_drive::watch(library, crate::demo::resetting, changed)
 }
 
+/// What the page opens on kept in this browser too, ahead of its being opened
+/// (each song's session, and its light show); and, while Drive can't be
+/// reached, asked for again until it is, what changed meanwhile then `changed`.
+pub async fn keep_up(library: Library, changed: impl Fn() + Clone + 'static) {
+    let AnyDrive::Kept(drive) = &library.drive else { return };
+    while library.drive.away() {
+        crate::browser::sleep(AGAIN_AFTER_MS).await;
+        // Refused, or still not there: asked again.
+        let _ = setlist_drive::catch_up(&library, changed.clone()).await;
+    }
+    crate::browser::sleep(KEEP_AFTER_MS).await;
+    let ahead = opened_later(&library.hashes.borrow());
+    studio_web_assembly::keep_ahead(drive, &library.org, ahead).await;
+}
+
+/// Before the songs are kept ahead: what's opened first is read first.
+const KEEP_AFTER_MS: u32 = 8_000;
+
+/// Of the files listed, those a page reads when a song is opened.
+fn opened_later(listed: &std::collections::BTreeMap<DocPath, String>) -> Vec<(DocPath, String)> {
+    let read = ["session", session_text::light_show::EXTENSION];
+    listed
+        .iter()
+        .filter(|(path, _)| {
+            Path::new(path.as_str())
+                .extension()
+                .is_some_and(|end| read.iter().any(|read| end == *read))
+        })
+        .map(|(path, hash)| (path.clone(), hash.clone()))
+        .collect()
+}
+
 /// `work` run on its own. Drive's callbacks come from outside Dioxus, so
 /// in the browser it goes to the page's executor, not Dioxus's `spawn`.
 fn spawn(work: std::pin::Pin<Box<dyn Future<Output = ()>>>) {

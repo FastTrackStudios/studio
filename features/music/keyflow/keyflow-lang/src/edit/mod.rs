@@ -18,6 +18,8 @@
 //! - [`close_up`]: notes taken out, the later ones moved up into their place.
 //! - [`rhythm`]: bars of chords from beat slashes into their rhythm and
 //!   back, and a chord struck on a beat.
+//! - [`degrees`]: duration mode, a length chosen and the key's degrees
+//!   entered with it.
 //! - `regroup`: a bar's note values as its meter groups them, and a note
 //!   held to the next; [`slashes`]: notes made rhythmic slashes, and back.
 //! - [`commit`]: the bars an operation changed written back into the
@@ -36,6 +38,7 @@
 pub mod chords;
 pub mod close_up;
 pub mod commit;
+pub mod degrees;
 pub mod input;
 mod insert;
 pub mod long_rests;
@@ -51,6 +54,7 @@ pub mod symbols;
 mod voices;
 
 pub use chords::{ChordBar, ChordEvent, Slot};
+pub use degrees::{Kind, Names, Scale};
 pub use input::{InputState, Mode, Op, Outcome, Pos, Put, Score, Target, bars, replays, sections};
 pub use music::{Bar, Duration, Event, EventKind, Pitch, TICKS_PER_WHOLE, Value};
 pub use notes::{Change, Pick};
