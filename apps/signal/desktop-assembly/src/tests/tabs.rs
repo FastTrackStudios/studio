@@ -466,6 +466,38 @@ fn an_agents_edit_of_a_closed_rig_keeps_its_unsaved_changes() {
     assert_eq!(ids, ["lead-1", "lead-1-2"]);
 }
 
+/// An agent edits a file copied by hand, twice at once: the rig it was
+/// copied from is as it was, and so is the first of the backups.
+#[test]
+fn an_agents_edits_of_a_copied_file_are_the_copys() {
+    use signal_live::LiveAction;
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench) = open(home.path(), false);
+    let at = |name: &str| signal_performance_store::profile_path_in(&home.path().join("signal-home"), name);
+    let own = signal_performance_store::starter_named(&home.path().join("signal-home"), GUITAR);
+    signal_performance_store::save_profile(at(GUITAR), &own).expect("saved");
+    std::fs::copy(at(GUITAR), at("Mine")).expect("copied");
+    let before = std::fs::read(at(GUITAR)).expect("read");
+    for gain_db in [-3.0, -6.0] {
+        let edit = LiveAction::ProfileSetLevel {
+            profile: "Mine".into(),
+            patch: own.stacks[0].patches[0].name.clone(),
+            gain_db,
+        };
+        desktop.edit_profile(&edit).expect("edited");
+    }
+    assert_eq!(std::fs::read(at(GUITAR)).expect("read"), before);
+    let mut kept: Vec<_> = std::fs::read_dir(at("Mine").parent().expect("its folder"))
+        .expect("the folder")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("Mine.json.bak-"))
+        .map(|entry| std::fs::read(entry.path()).expect("read"))
+        .collect();
+    assert_eq!(kept.len(), 2);
+    kept.retain(|kept| *kept == before);
+    assert_eq!(kept.len(), 1, "as it was copied");
+}
+
 /// An agent renames a rig as the library does: never over another, never to a
 /// name that isn't a file's.
 #[test]

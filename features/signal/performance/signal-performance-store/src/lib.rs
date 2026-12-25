@@ -266,7 +266,7 @@ pub fn open_profile(path: &Path, starter: Profile) -> Profile {
     match load_profile(path) {
         Ok(mut profile) => {
             if profile.fill_in() {
-                let kept = path.with_extension(format!("json.bak-{}", now_seconds()));
+                let kept = backup(path);
                 match fs::copy(path, &kept)
                     .map_err(FileError::from)
                     .and_then(|_| save_profile(path, &profile))
@@ -296,9 +296,22 @@ pub fn open_profile(path: &Path, starter: Profile) -> Profile {
 /// `<path>.bad-<seconds>`, a name not taken.
 #[must_use]
 pub fn aside(path: &Path) -> std::path::PathBuf {
+    beside(path, "bad")
+}
+
+/// Where the file at `path` is copied to before it's written over: beside
+/// it, as `<path>.bak-<seconds>`, a name not taken (two edits in one second
+/// keep two).
+#[must_use]
+pub fn backup(path: &Path) -> std::path::PathBuf {
+    beside(path, "bak")
+}
+
+/// `<path>.<what>-<seconds>`, a name not taken.
+fn beside(path: &Path, what: &str) -> std::path::PathBuf {
     let named = |more: String| {
         let mut name = path.as_os_str().to_owned();
-        name.push(format!(".bad-{}{more}", now_seconds()));
+        name.push(format!(".{what}-{}{more}", now_seconds()));
         std::path::PathBuf::from(name)
     };
     std::iter::once(String::new())

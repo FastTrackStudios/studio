@@ -23,6 +23,16 @@ use super::menu::{Item, MoreButton, Picked};
 use super::tokens::*;
 use crate::{adapter::Rig, rig};
 
+/// A name for a new preset beside `mine`, none of theirs: saved under it as
+/// it's offered, it replaces nothing.
+fn free_preset(from: &str, mine: &[String]) -> String {
+    let base = from
+        .rsplit_once(' ')
+        .filter(|(_, n)| n.parse::<u32>().is_ok())
+        .map_or(from, |(base, _)| base);
+    signal_performance::free_name(base, &mine.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
 /// The block the bar is for.
 fn bar_block(rig: &Rig) -> Option<Block> {
     let profile = rig.profile.read();
@@ -129,11 +139,7 @@ pub fn FxPresetBar() -> Element {
     items.push(Item::name(
         "new",
         "New preset…",
-        if playing.is_empty() {
-            format!("{label} 1")
-        } else {
-            format!("{playing} 2")
-        },
+        free_preset(if playing.is_empty() { &label } else { &playing }, &mine),
         "Save",
         mine.clone(),
     ));
@@ -205,6 +211,14 @@ fn short(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_presets_name_is_no_other_ones() {
+        let mine = ["Lead".to_owned(), "Lead 2".to_owned()];
+        assert_eq!(super::free_preset("Lead", &mine), "Lead 3");
+        assert_eq!(super::free_preset("Lead 2", &mine), "Lead 3");
+        assert_eq!(super::free_preset("Delay", &mine), "Delay");
+    }
 
     #[test]
     fn a_long_name_is_cut_with_an_ellipsis_and_a_short_one_kept() {

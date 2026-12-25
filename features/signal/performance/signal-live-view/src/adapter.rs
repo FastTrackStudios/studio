@@ -1649,7 +1649,11 @@ impl Rig {
     /// The last step undone (a profile edit, a preset saved, renamed or
     /// deleted); false when there's none or it couldn't be.
     pub fn undo(&self) -> bool {
-        let Some(step) = self.live.history.borrow_mut().take_undo() else {
+        let taken = self.live.history.borrow_mut().take_undo_here(|step| self.is_here(step));
+        let Some(step) = taken else {
+            if self.live.history.borrow().can_undo() {
+                self.say("What's left to undo was changed in another song".to_owned());
+            }
             return false;
         };
         let Some(inverse) = self.revert(step) else { return false };
@@ -1658,9 +1662,20 @@ impl Rig {
         true
     }
 
+    /// Whether `step` can be undone here: a song's own waits for the player
+    /// to be back in it.
+    fn is_here(&self, step: &Step) -> bool {
+        let Step::Song { title, .. } = step else { return true };
+        self.song.peek().as_ref().is_some_and(|song| song.title == *title)
+    }
+
     /// The last undo done again; false when there's none or it couldn't be.
     pub fn redo(&self) -> bool {
-        let Some(step) = self.live.history.borrow_mut().take_redo() else {
+        let taken = self.live.history.borrow_mut().take_redo_here(|step| self.is_here(step));
+        let Some(step) = taken else {
+            if self.live.history.borrow().can_redo() {
+                self.say("What's left to redo was changed in another song".to_owned());
+            }
             return false;
         };
         let Some(inverse) = self.revert(step) else { return false };
@@ -2767,6 +2782,28 @@ mod tests {
             assert_eq!(shown(rig), 0.3);
             assert!(rig.undo());
             assert_eq!(shown(rig), 0.9);
+        });
+    }
+
+    /// Undone in another song, a song's step waits for its own.
+    #[test]
+    fn a_songs_step_is_undone_back_in_its_song() {
+        after_on(guitar, |rig, _| {
+            song_on(rig, &[]);
+            rig.set_parameter("delay", "mix", 0.9);
+            let here = rig.song.peek().clone().expect("a song");
+            let overrides = |rig: &Rig| rig.song.peek().clone().expect("a song").overrides;
+            let changed = overrides(rig);
+            let mut song = rig.song;
+            song.set(Some(SongOverridesNow {
+                title: "Other".into(),
+                ..here.clone()
+            }));
+            assert!(!rig.undo());
+            song.set(Some(here));
+            assert_eq!(overrides(rig), changed);
+            assert!(rig.undo(), "still there to undo");
+            assert_ne!(overrides(rig), changed);
         });
     }
 

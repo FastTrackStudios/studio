@@ -248,7 +248,7 @@ fn put_patch(
     name: &str,
     chain: signal::Chain,
     colour: Option<&str>,
-    _modules: Vec<signal_performance::presets::ModuleLink>,
+    modules: Vec<signal_performance::presets::ModuleLink>,
 ) {
     let at = match profile
         .stacks
@@ -280,7 +280,7 @@ fn put_patch(
         own.colour = colour.to_owned();
     }
     let patch = signal_performance::Patch {
-        modules: Default::default(),
+        modules,
         variations: Default::default(),
         id,
         name: name.to_owned(),
@@ -293,6 +293,15 @@ fn put_patch(
         Some(at) => own.patches[at] = patch,
         None => own.patches.push(patch),
     }
+}
+
+/// The file at `path` copied beside it before it's written over.
+fn kept_beside(path: &std::path::Path) -> Result<(), LiveError> {
+    std::fs::copy(path, signal_performance_store::backup(path))
+        .map(|_| ())
+        .map_err(|why| LiveError::NotSaved {
+            why: format!("{} couldn't be kept first: {why}", path.display()),
+        })
 }
 
 /// A footswitch of `profile` as words say it.
@@ -519,10 +528,7 @@ impl Desktop {
         let root = self.home.join("presets").join("modules");
         let file = root.join(module).join(format!("{preset}.json"));
         if file.is_file() {
-            let secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |at| at.as_secs());
-            let _ = std::fs::copy(&file, file.with_extension(format!("json.bak-{secs}")));
+            kept_beside(&file)?;
         }
         signal_performance_store::presets::save(&root, module, preset, made).map_err(|why| LiveError::NotSaved { why: why.to_string() })?;
         tracing::info!(%module, %preset, "signal: a module preset saved by an agent");
@@ -548,9 +554,15 @@ impl Desktop {
             return Ok(copy.now());
         }
         let path = signal_performance_store::profile_path_in(&self.home, name);
-        signal_performance_store::load_profile(&path).map_err(|why| LiveError::BadProfile {
+        let mut profile = signal_performance_store::load_profile(&path).map_err(|why| LiveError::BadProfile {
             why: format!("no profile {name} in Signal's home ({why})"),
-        })
+        })?;
+        // A file copied by hand still says the name of the one it was
+        // copied from: an edit of it is the copy's.
+        if !profile.name.eq_ignore_ascii_case(name.trim()) {
+            name.trim().clone_into(&mut profile.name);
+        }
+        Ok(profile)
     }
 
     /// A profile changed as `edit` says, saved to Signal's home (the file
@@ -813,13 +825,7 @@ impl Desktop {
     fn write_profile(&self, changed: &Profile) -> Result<(), LiveError> {
         let path = signal_performance_store::profile_path_in(&self.home, &changed.name);
         if path.is_file() {
-            let kept = path.with_extension(format!(
-                "json.bak-{}",
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |at| at.as_secs())
-            ));
-            let _ = std::fs::copy(&path, kept);
+            kept_beside(&path)?;
         }
         signal_performance_store::save_profile(&path, changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?;
         Ok(())

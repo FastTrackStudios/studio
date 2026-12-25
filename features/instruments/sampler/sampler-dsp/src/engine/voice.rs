@@ -3711,6 +3711,13 @@ impl VoicePool {
     }
 
     #[must_use]
+    /// How many voices of `note` its key still holds.
+    #[cfg(test)]
+    pub(crate) fn held_count(&self, note: u8) -> usize {
+        self.voices.iter().filter(|v| v.note == note && !v.key_up).count()
+    }
+
+    #[must_use]
     pub fn active_count(&self) -> usize {
         self.voices.len()
     }

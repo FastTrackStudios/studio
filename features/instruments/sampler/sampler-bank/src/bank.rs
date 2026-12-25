@@ -1637,6 +1637,7 @@ impl SamplerBank {
             block.set_tune(playback.tune_semitones, playback.tune_cents);
             block.set_attack_ms(attack_ms);
             block.set_release_ms(release_ms);
+            block.set_own_release(playback.envelope.is_some());
         }
     }
 

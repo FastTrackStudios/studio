@@ -710,6 +710,57 @@ fn the_pedal_up_leaves_a_key_struck_again_and_held() {
     assert!(!eng.held_notes.contains_key(&62), "the other's isn't");
 }
 
+/// A note held as legato is turned on, let go of while a melody sounds: it
+/// ends, and the melody plays on.
+#[test]
+fn a_note_from_before_legato_ends_with_its_key() {
+    let mut eng = mono_legato_engine(&[48, 72]);
+    eng.legato_enabled = false;
+    eng.note_on(48, 100);
+    let sound = Arc::new(crate::engine::cache::SampleData::from_f32(vec![0.5; 480_000], 1, 48_000, 480_000));
+    eng.voices.spawn(Voice::new(sound, 48, VoiceKind::SustainLo, 0, 1.0, 48_000));
+    eng.legato_enabled = true;
+    eng.note_on(72, 100);
+    render_ms(&mut eng, 200);
+    assert_eq!(eng.lines[0].note, Some(72));
+    let ringing = |eng: &SampleEngine| eng.voices.held_count(48);
+    assert!(ringing(&eng) > 0, "it sounds");
+    eng.note_off(48);
+    assert_eq!(ringing(&eng), 0, "let go of");
+    assert_eq!(eng.lines[0].note, Some(72), "the melody plays on");
+}
+
+/// Legato turned off under a held note: the note's key-up still ends its
+/// line, so the next phrase doesn't slur from it.
+#[test]
+fn a_line_ends_with_its_key_though_legato_is_off() {
+    for pedal in [false, true] {
+        let mut eng = mono_legato_engine(&[60, 62]);
+        eng.note_on(60, 100);
+        render_ms(&mut eng, 200);
+        if pedal {
+            eng.cc(64, 127);
+        }
+        eng.legato_enabled = false;
+        eng.note_off(60);
+        eng.cc(64, 0);
+        assert_eq!(eng.lines[0].note, None, "pedal: {pedal}");
+    }
+}
+
+/// The pedal lifted lets a note fade as long as its key does; the player's
+/// own release is taken as it is.
+#[test]
+fn a_note_fades_the_same_by_key_or_pedal() {
+    let mut eng = mono_legato_engine(&[60]);
+    let short = eng.release_frames;
+    let pack = super::ms_to_frames(eng.patch.spec.performance.sustain_noteoff_ms, 48_000);
+    assert!(short < pack);
+    assert_eq!(eng.key_up_frames(60, short), pack);
+    eng.set_own_release(true);
+    assert_eq!(eng.key_up_frames(60, short), short);
+}
+
 /// The volume pedal moved between two blocks: the level crosses over.
 #[test]
 fn a_swept_volume_glides_across_the_block() {

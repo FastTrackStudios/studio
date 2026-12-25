@@ -832,6 +832,8 @@ pub struct SampleEngine {
     /// velocity, articulation)`.
     pub(crate) trill_first: Option<(u8, u8, u64)>,
     pub(crate) trill_due: Option<(u64, u8, u8, Name)>,
+    /// The release is the player's own, not the pack's.
+    pub(crate) own_release: bool,
     pub(crate) trill_bypass: bool,
     /// The running `ArticulationSpec::phrase` (see `phrase.rs`), and the
     /// first RR the last phrase played.
@@ -1339,6 +1341,7 @@ impl SampleEngine {
             curves_cc1_only: false,
             trill_first: None,
             trill_due: None,
+            own_release: false,
             trill_bypass: false,
             phrase: None,
             phrase_last_first: 0,
@@ -2060,6 +2063,12 @@ impl SampleEngine {
     /// recorded release sample plays underneath.
     pub fn set_release_frames(&mut self, frames: usize) {
         self.release_frames = frames;
+    }
+
+    /// Whether the release set is the player's own: a key-up takes it as it
+    /// is, however short, over what the pack says.
+    pub fn set_own_release(&mut self, own: bool) {
+        self.own_release = own;
     }
 
     /// Unison playback for zone triggers: `voices` copies per note, spread
