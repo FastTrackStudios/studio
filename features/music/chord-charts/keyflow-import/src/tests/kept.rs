@@ -576,3 +576,54 @@ fn a_chord_whose_first_note_is_the_left_hands_is_on_its_beat() {
     )]);
     assert!(done.text.contains("C:44 G:44"), "{}", done.text);
 }
+
+#[test]
+fn a_repeat_round_part_of_a_line_repeats_that_part() {
+    let sheet = |line: &str| chords("a.txt", &format!("[Verse]\n{line}\n"));
+    assert_eq!(sheet("|: G | D :| Em | C |"), "G | D | G | D | Em | C");
+    assert_eq!(sheet("|: G | D :|: Em | C :|"), "G | D | G | D | Em | C | Em | C");
+    assert_eq!(sheet("G | D |: Em :| x3 C |"), "G | D | Em | Em | Em | C");
+    assert_eq!(sheet("|: G | D :| x2"), "G | D | G | D");
+}
+
+#[test]
+fn chords_in_brackets_are_chords() {
+    assert_eq!(chords("a.txt", "[Verse]\nC  (F G)  C\n"), "C | F | G | C");
+    let text = text_of("a.txt", "[Verse]\nC  (hold)  C\n");
+    assert!(text.contains("\"hold\""), "{text}");
+}
+
+#[test]
+fn a_key_and_a_tempo_later_on_start_where_they_are() {
+    let text = text_of("a.txt", "Key: G\nTempo: 80\n\n[Verse]\nG C\n\n[Chorus]\nKey: A\nTempo: 120\nA D\n");
+    assert!(text.contains("#G 80bpm"), "{text}");
+    let chorus = &text[text.find("CH 2").expect("a chorus")..];
+    assert!(chorus.contains("#A") && chorus.contains("->120bpm"), "{text}");
+    assert_eq!(chords_of(&text), ["G", "C", "A", "D"], "{text}");
+    let text = text_of("a.cho", "[C]a [F]b\n{key: D}\n{tempo: 140}\n[D]c [G]d\n");
+    let (first, rest) = text.split_once("F").expect("the first line");
+    assert!(
+        !first.contains("#D") && !first.contains("140") && rest.contains("#D") && rest.contains("->140bpm"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_jump_after_the_last_section_is_kept() {
+    let text = text_of("a.cho", "{soc}\n[G]Sing [D]it\n{eoc}\n{c: D.S. al Fine}\n");
+    assert!(text.contains("D.S. al Fine"), "{text}");
+    assert_eq!(chords_of(&text), ["G", "D"], "{text}");
+}
+
+#[test]
+fn a_tempo_at_the_end_of_a_bar_is_the_next_ones() {
+    let bar = |step: &str, after: &str| {
+        format!(
+            "<harmony><root><root-step>{step}</root-step></root><kind>major</kind></harmony><note><rest measure=\"yes\"/><duration>16</duration></note>{after}"
+        )
+    };
+    let first = bar("C", "<sound tempo=\"80\"/>");
+    let done = imported("late.musicxml", &score(&[&first, &bar("D", "")]));
+    let (before, after) = done.text.split_once("->80bpm").unwrap_or_else(|| panic!("{}", done.text));
+    assert!(before.contains('C') && after.contains('D') && !after.contains('C'), "{}", done.text);
+}

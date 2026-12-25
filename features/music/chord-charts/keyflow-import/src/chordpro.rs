@@ -315,7 +315,7 @@ impl Song {
                         DirectiveKind::Meta(meta) => match meta.item.as_str() {
                             "artist" => song.artist = song.artist.take().or_else(|| non_empty(&meta.value)),
                             "key" => match key_syntax(&meta.value) {
-                                Some(key) if key_now.is_some() && !song.sections.is_empty() => {
+                                Some(key) if (key_now.is_some() && !song.sections.is_empty()) || song.has_music() => {
                                     if key_now.as_ref() != Some(&key) {
                                         key_now = Some(key.clone());
                                         song.change(open, &mut carried, key, None);
@@ -330,7 +330,7 @@ impl Song {
                             "tempo" => match meta.value.split_whitespace().next().and_then(|n| n.parse::<f32>().ok()) {
                                 Some(bpm) if (20.0..=400.0).contains(&bpm) => {
                                     let bpm = bpm.round() as u32;
-                                    if song.tempo.is_some() && !song.sections.is_empty() {
+                                    if (song.tempo.is_some() && !song.sections.is_empty()) || song.has_music() {
                                         song.change(open, &mut carried, format!("->{bpm}bpm"), None);
                                     } else {
                                         song.tempo = song.tempo.or(Some(bpm));
@@ -462,11 +462,22 @@ impl Song {
         if let Some((env, lines)) = skipping {
             lost.blocks.push(format!("A {} block of {}", env.as_str(), plural(lines, "line")));
         }
+        // What was said after the last section is said at its end.
+        let said = carried.into_iter().filter(|row| matches!(row, Row::Cue(_)));
+        if let Some(last) = song.sections.last_mut() {
+            last.rows.extend(said);
+        }
         // Stanzas are said to be made only when nothing was headed.
         song.stanzas = if headed { 0 } else { stanzas };
         song.losses = lost.said();
         song.losses.extend(symbols.losses());
         song
+    }
+
+    /// Whether a line of it is read already.
+    fn has_music(&self) -> bool {
+        let mut rows = self.sections.iter().flat_map(|section| &section.rows);
+        rows.any(|row| matches!(row, Row::Line(_)))
     }
 
     /// A section headed `head` from here on, with what was said before it.
