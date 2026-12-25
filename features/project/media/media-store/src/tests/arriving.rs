@@ -100,8 +100,6 @@ fn a_streamed_file_written_over_outdates_its_window() {
         ..Streaming::at(rate)
     });
     store.set_folder(folder.path().display().to_string());
-    // Asked about, so looked at again.
-    assert_eq!(store.availability("Bass.wav".into()), media::Availability::Here);
     let look = store.watch();
     let old = store.stream("Bass.wav".into(), 0, media::Way::FORWARD).expect("streamed");
     write(&path, 96_000);

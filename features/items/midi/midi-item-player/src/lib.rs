@@ -124,6 +124,33 @@ impl Schedule {
             .iter()
             .any(|span| span.channel == channel && span.pitch == pitch && span.end >= at)
     }
+
+    /// The messages before `at`, the last first. Real-time safe.
+    fn back_from(&self, at: i64) -> impl Iterator<Item = [u8; 3]> {
+        let before = self.events.partition_point(|event| event.frame < at);
+        self.events[..before].iter().rev().map(|event| event.bytes)
+    }
+
+    /// Whether `channel`'s sustain pedal is down on `at`.
+    fn pedal_down(&self, channel: u8, at: i64) -> bool {
+        self.back_from(at)
+            .find(|bytes| bytes[..2] == [0xb0 | channel, SUSTAIN])
+            .is_some_and(|bytes| bytes[2] > 0)
+    }
+
+    /// Each channel's pitch bend on `at`, one never bent by then straight.
+    /// Real-time safe; costs what [`under`](Self::under) does.
+    fn bends(&self, at: i64) -> [[u8; 2]; 16] {
+        let (mut bends, mut found) = ([STRAIGHT; 16], 0_u16);
+        for [status, low, high] in self.back_from(at).filter(|bytes| bytes[0] & 0xf0 == 0xe0) {
+            let channel = status & 0x0f;
+            if found & (1 << channel) == 0 {
+                found |= 1 << channel;
+                bends[usize::from(channel)] = [low, high];
+            }
+        }
+        bends
+    }
 }
 
 /// The order of messages on one frame.
@@ -169,7 +196,11 @@ fn schedule_with(
     let mut schedule = Schedule::default();
     for item in items.iter().filter(|item| !item.muted) {
         if let Some(content) = content(item) {
-            add_item(&mut schedule, item, &content, song, rate);
+            // Cut in two under a pedal, it's down in both.
+            let goes_on = items
+                .iter()
+                .any(|other| !other.muted && other.id != item.id && other.position <= item.end() && other.end() > item.end());
+            add_item(&mut schedule, item, &content, song, rate, goes_on);
         }
     }
     schedule.events.sort_by_key(|event| (event.frame, rank(event.bytes)));
@@ -212,8 +243,8 @@ pub fn piece_of(whole: &Item, piece: Item, song: &Song<'_>) -> Item {
     }
 }
 
-/// `item`'s content into `schedule`.
-fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Song<'_>, rate: SampleRate) {
+/// `item`'s content into `schedule`; whether another `goes_on` where it ends.
+fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Song<'_>, rate: SampleRate, goes_on: bool) {
     let placed = placed(item, song);
     let tempo = song.tempo;
     let frame = |seconds: Seconds| rate.samples(seconds).0;
@@ -301,6 +332,8 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
                 });
             }
         }
+        // Where each channel's sustain pedal was last moved, and to what.
+        let mut pedals = [(i64::MIN, 0_u8); 16];
         for event in content.events.values() {
             let Body::Channel { channel, message, .. } = event.body else {
                 continue;
@@ -309,9 +342,26 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
                 continue;
             }
             if let Some(frame) = at(base + event.at as f64).filter(|frame| (first..end).contains(frame)) {
+                let bytes = message_bytes(channel, message);
+                schedule.events.push(Timed { frame, bytes });
+                let pedal = &mut pedals[usize::from(channel & 0x0f)];
+                if bytes[..2] == [0xb0 | (channel & 0x0f), SUSTAIN] && frame >= pedal.0 {
+                    *pedal = (frame, bytes[2]);
+                }
+            }
+        }
+        // One left down is lifted where the notes it holds end: at the lap's
+        // end, or the item's.
+        let over = if lapping {
+            at(base + lap as f64).unwrap_or(end).min(end)
+        } else {
+            end
+        };
+        for (channel, _) in (0..16_u8).zip(pedals).filter(|(_, (_, value))| *value > 0) {
+            if over < end || !goes_on {
                 schedule.events.push(Timed {
-                    frame,
-                    bytes: message_bytes(channel, message),
+                    frame: over,
+                    bytes: [0xb0 | channel, SUSTAIN, 0],
                 });
             }
         }
@@ -364,6 +414,9 @@ impl Sounding {
     }
 }
 
+/// A pitch bend of nothing, as it's sent.
+const STRAIGHT: [u8; 2] = [0, 0x40];
+
 /// The sustain pedal's controller.
 const SUSTAIN: u8 = 64;
 
@@ -396,6 +449,9 @@ pub struct MidiItemPlayer {
     /// The channels whose sustain pedal it has left down, a bit each.
     #[init(0)]
     pedals: u16,
+    /// The channels it has left bent, a bit each.
+    #[init(0)]
+    bent: u16,
     /// The timeline frame the next run starts on if the playhead moves on
     /// without a jump; `None` while stopped.
     #[init(None)]
@@ -433,7 +489,7 @@ impl Processor for MidiItemPlayerProcessor {
         let mut changed = self.schedule.updated();
         let schedule: &Schedule = self.schedule.read();
         let (playing, next, owed) = (&mut self.playing, &mut self.next, &mut self.owed);
-        let pedals = &mut self.pedals;
+        let (pedals, bent) = (&mut self.pedals, &mut self.bent);
         self.follow.block(timeline, block.frames, |run| {
             // The first sample the run reaches (its position, at rate 1).
             let position = run.reach(0);
@@ -442,6 +498,22 @@ impl Processor for MidiItemPlayerProcessor {
                 // Stopped, sought, gone round a loop: everything ends here…
                 // (a pedal left down would ring what's ended for good)
                 *owed = !(playing.release(out, run.offset, |_, _| false) & lift(pedals, out, run.offset));
+                // …bent as it is at the new place, or straight…
+                let bends = if run.playing { schedule.bends(position) } else { [STRAIGHT; 16] };
+                for (channel, bend) in (0..16_u8).zip(bends) {
+                    let bit = 1 << channel;
+                    if bend == STRAIGHT && *bent & bit == 0 {
+                        continue;
+                    }
+                    let bytes = [0xe0 | channel, bend[0], bend[1]];
+                    if !out.push(MidiEvent { offset: run.offset, bytes }) {
+                        *owed = true;
+                    } else if bend == STRAIGHT {
+                        *bent &= !bit;
+                    } else {
+                        *bent |= bit;
+                    }
+                }
                 // …and, playing, every note under the playhead starts here.
                 if jumped && run.playing {
                     for span in schedule.under(position) {
@@ -452,6 +524,13 @@ impl Processor for MidiItemPlayerProcessor {
                 }
             } else if changed {
                 *owed = !playing.release(out, run.offset, |channel, pitch| schedule.holds(channel, pitch, position));
+                let mut up = (0..16_u8)
+                    .filter(|channel| *pedals & (1 << channel) != 0 && !schedule.pedal_down(*channel, position))
+                    .fold(0, |up, channel| up | 1 << channel);
+                *pedals &= !up;
+                *owed |= !lift(&mut up, out, run.offset);
+                // What found no room is still down.
+                *pedals |= up;
             }
             changed = false;
             if !run.playing {
@@ -477,6 +556,8 @@ impl Processor for MidiItemPlayerProcessor {
                         0x80 => playing.note_off(channel, pitch),
                         0xb0 if pitch == SUSTAIN && event.bytes[2] > 0 => *pedals |= 1 << channel,
                         0xb0 if pitch == SUSTAIN => *pedals &= !(1 << channel),
+                        0xe0 if event.bytes[1..] == STRAIGHT => *bent &= !(1 << channel),
+                        0xe0 => *bent |= 1 << channel,
                         _ => {}
                     }
                 }
@@ -487,7 +568,7 @@ impl Processor for MidiItemPlayerProcessor {
         let held = held_notes::Held {
             notes: self.playing.0,
             leaned: held_notes::LEANED_ON.map(|controller| if controller == SUSTAIN { self.pedals } else { 0 }),
-            bent: 0,
+            bent: self.bent,
         };
         if held != self.told {
             self.told = held;

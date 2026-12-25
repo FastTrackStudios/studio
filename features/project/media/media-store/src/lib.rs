@@ -327,6 +327,8 @@ impl FileStore {
     /// `id`'s window opened at `from`, read by the reader from then on.
     fn open_window(&self, id: &MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
         let (streaming, path, mut source, own_rate) = self.streams(id)?;
+        // Looked at from now on: written over, it's opened again.
+        self.here(&path);
         let info = MediaInfo {
             source_rate: own_rate,
             rate: self.rate,

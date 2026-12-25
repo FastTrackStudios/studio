@@ -1357,11 +1357,17 @@ impl Mix {
         let mut any = false;
         // Not while a song is rolled into: the next report has them.
         for node in self.effects.values_mut().filter(|_| !self.levels_wait) {
-            if node
-                .instance
-                .and_then(|instance| now.get(&instance))
-                .is_some_and(|said| said.crashed)
-            {
+            // Crashed since, or as its song came in.
+            let crashed = match &node.status {
+                EffectStatus::Unavailable {
+                    why: effect_making::Unmade::Host { error },
+                } => matches!(error, plugin_host::PluginError::Crashed { .. }),
+                _ => node
+                    .instance
+                    .and_then(|instance| now.get(&instance))
+                    .is_some_and(|said| said.crashed),
+            };
+            if crashed {
                 tracing::warn!(effect = %node.made.kind.processor(), "a plug-in crashed: made again");
                 node.made.kind = signal::BlockKind::Signal(String::new());
                 any = true;

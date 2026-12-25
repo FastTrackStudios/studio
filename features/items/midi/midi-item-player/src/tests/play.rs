@@ -428,3 +428,80 @@ fn a_pedal_down_is_lifted_by_a_stop_and_by_a_seek() {
     assert_eq!(lifts(&player.block_with(&[(0, 0)])), 0, "nothing down to lift");
     assert_eq!(lifts(&player.block_with(&[(0, 3 * 48_000)])), 1);
 }
+
+/// An item of one short note and these channel messages (tick, message).
+fn told(position: f64, length: f64, messages: &[(i64, Message)]) -> Item {
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, Q / 4, 60, 90));
+    for (n, (at, message)) in messages.iter().enumerate() {
+        let body = Body::Channel {
+            channel: 0,
+            message: *message,
+            shape: Default::default(),
+        };
+        content.events.insert(EventId(n as u64), Event { at: *at, body });
+    }
+    content.item(ItemId(1), TrackId(1), position, length)
+}
+
+fn pedal(value: u8) -> Message {
+    Message::Controller { controller: 64, value }
+}
+
+/// An item trimmed before its pedal comes up: what plays after it on the
+/// same instrument doesn't ring on for the rest of the song.
+#[test]
+fn a_pedal_left_down_is_lifted_where_its_item_ends_or_is_muted() {
+    let lifted = [0xb0, 64, 0];
+    let lifts = |sent: Vec<(i64, [u8; 3])>| {
+        sent.into_iter()
+            .filter(|(_, bytes)| *bytes == lifted)
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>()
+    };
+    let item = told(0.0, 1.0, &[(0, pedal(127)), (3 * Q, pedal(0))]);
+    let mut player = Player::new(512);
+    player.follow(std::slice::from_ref(&item), &constant());
+    assert_eq!(lifts(player.run_to(96_000)), [48_000]);
+    // Cut in two there, the pedal goes on into the second.
+    let second = Item {
+        id: ItemId(2),
+        ..told(1.0, 1.0, &[(Q, pedal(0))])
+    };
+    let mut player = Player::new(512);
+    player.follow(&[item.clone(), second], &constant());
+    assert_eq!(lifts(player.run_to(96_000)), [72_000]);
+    // Muted with it down.
+    let mut player = Player::new(512);
+    player.follow(std::slice::from_ref(&item), &constant());
+    assert_eq!(lifts(player.run_to(512)), Vec::<i64>::new());
+    player.follow(std::slice::from_ref(&item), &constant());
+    assert_eq!(lifts(player.run_to(1_024)), Vec::<i64>::new(), "an edit elsewhere leaves it");
+    player.follow(&[Item { muted: true, ..item }], &constant());
+    assert_eq!(lifts(player.run_to(1_536)), [1_024]);
+}
+
+/// Stopped or sent elsewhere in the middle of a bend, the instrument was out
+/// of tune until the next one.
+#[test]
+fn a_bend_is_as_it_is_where_the_playhead_goes() {
+    let bend = |value| Message::PitchBend { value };
+    let item = told(0.0, 4.0, &[(0, bend(100)), (2 * Q, bend(-8_192)), (4 * Q, bend(0))]);
+    let bends = |sent: Vec<(i64, [u8; 3])>| {
+        sent.into_iter()
+            .filter(|(_, bytes)| bytes[0] == 0xe0)
+            .map(|(_, bytes)| (u16::from(bytes[2]) << 7 | u16::from(bytes[1])).cast_signed() - 8_192)
+            .collect::<Vec<_>>()
+    };
+    let mut player = Player::new(512);
+    player.follow(&[item], &constant());
+    assert_eq!(bends(player.run_to(48_512)), [100, -8_192]);
+    assert_eq!(bends(player.block_with(&[(0, 24_000)])), [100], "back to where it was less");
+    assert_eq!(bends(player.block_with(&[(0, 120_000)])), [0], "past it");
+    assert_eq!(bends(player.block_with(&[(0, 50_000)])), [-8_192]);
+    player.playing = false;
+    assert_eq!(bends(player.block_with(&[(0, 50_512)])), [0], "stopped");
+    assert_eq!(bends(player.block_with(&[(0, 50_512)])), Vec::<i16>::new());
+    player.playing = true;
+    assert_eq!(bends(player.block_with(&[(0, 50_512)])), [-8_192], "and played on");
+}
