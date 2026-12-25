@@ -12,7 +12,7 @@ use effect_chains::{Owner as Chain, ParamValue};
 use group::{Family, Group, GroupId, Member};
 use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker};
 use marker::{Marker, Region};
-use mix_snapshot::{Category, FxMix, Snapshot, SnapshotId, StripMix};
+use mix_snapshot::{Category, FxMix, Panning, Snapshot, SnapshotId, StripMix};
 use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, MidiPort, Monitoring, Record, Settings, Strip, TrackPorts};
 use project::{
     Parts, ProjectState, TrackEntry,
@@ -384,16 +384,30 @@ fn strip_mix(mix: &StripMix) -> String {
         muted,
         soloed,
         inverted,
+        trim,
+        panning,
     } = *mix;
-    format!(
-        "{{gain {}, pan {}, width {}, mute {}, solo {}, invert {}}}",
-        gain(level),
-        number(pan),
-        number(width),
-        flag(muted),
-        flag(soloed),
-        flag(inverted)
-    )
+    let mut line = Line::new();
+    line.field("gain", gain(level))
+        .field("pan", number(pan))
+        .field("width", number(width))
+        .field("mute", flag(muted))
+        .field("solo", flag(soloed))
+        .field("invert", flag(inverted));
+    if let Some(trim) = trim {
+        line.field("trim", number(trim));
+    }
+    if let Some(Panning { mode, law, dual }) = panning {
+        let mut panning = Line::new();
+        panning
+            .unless("mode", mode, None, |mode| mode.map_or_else(String::new, |mode| mode.word().into()))
+            .unless("law", law, None, |law| law.map_or_else(String::new, number))
+            .unless("dual", dual, DualPan::default(), |DualPan { left, right }| {
+                format!("({} {})", number(left), number(right))
+            });
+        line.field("panning", panning.done());
+    }
+    line.done()
 }
 
 /// One mix snapshot, whole: what it covers and what it keeps of each strip,
@@ -444,6 +458,9 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
                     enabled,
                     params,
                     state,
+                    processor,
+                    algorithm,
+                    wet,
                 } = mix;
                 let mut entry = Line::new();
                 entry
@@ -462,7 +479,11 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
                                 .join(" ")
                         ),
                     );
-                entry.unless("state", state.as_deref(), None, |state| state.map_or_else(String::new, quoted));
+                entry
+                    .unless("state", state.as_deref(), None, |state| state.map_or_else(String::new, quoted))
+                    .unless("effect", processor.as_deref(), None, |id| id.map_or_else(String::new, quoted))
+                    .unless("algorithm", algorithm.as_deref(), None, |id| id.map_or_else(String::new, quoted))
+                    .unless("wet", *wet, None, |wet| wet.map_or_else(String::new, number));
                 entry.done()
             })
             .collect();
