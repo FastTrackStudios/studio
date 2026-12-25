@@ -20603,6 +20603,7 @@ dependencies = [
  "pollster",
  "serde",
  "serde_json",
+ "session-text",
  "setlist",
  "song",
  "text-files",

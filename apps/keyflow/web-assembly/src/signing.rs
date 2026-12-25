@@ -39,7 +39,7 @@ pub struct App {
     /// A chart of this device read; none: it doesn't read.
     pub entry: fn(&Path) -> Option<Entry>,
     /// Resolves once every write to this device's charts has ended.
-    pub settled: fn() -> Later<()>,
+    pub settled: fn(&Path) -> Later<Result<(), String>>,
     pub page: Page,
     /// The pages its setlists have ([`crate::account::use_account_sets`]).
     pub sets: AccountSets,
@@ -88,6 +88,10 @@ impl Signs for Here {
         sign_in::sign_out();
         forget_copies(&self.folder);
     }
+
+    fn ran_out(&self) {
+        forget_copies(&self.folder);
+    }
 }
 
 /// Drive's client's copies taken away: they are of whoever was signed in.
@@ -116,6 +120,11 @@ pub fn open(keyflow: Keyflow, app: App) {
     };
     #[cfg(not(target_os = "ios"))]
     let safe = native::FileSafe(folder.join("sign-in.json"));
+    // Before anything makes the account's folder.
+    if let Err(why) = native::fresh_install_forgets(&safe, &folder) {
+        tracing::warn!(%why, "keyflow: opened without an account");
+        return;
+    }
     native::start(native::Native {
         safe: Box::new(safe),
         spawn: |work| {

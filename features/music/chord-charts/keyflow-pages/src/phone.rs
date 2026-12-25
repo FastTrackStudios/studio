@@ -102,7 +102,8 @@ impl Keyflow {
     pub fn progress_over(&self) -> bool {
         let tall = || (*self.viewport.read()).is_some_and(|(_, height)| height >= ROOM_FOR_PROGRESS);
         self.chart_only()
-            || (self.phone()
+            || (!self.text_entry()
+                && self.phone()
                 && !self.sideways()
                 && self.space() == SpaceId::Chart
                 && (self.sheet)().is_none()
@@ -301,13 +302,30 @@ fn ChartTop() -> Element {
     rsx! {
         div {
             "data-phone": "chart-top",
+            // Pressed while text is typed, it leaves the text its keyboard.
+            onmousedown: move |event: MouseEvent| {
+                if keyflow.text_entry() {
+                    event.prevent_default();
+                }
+            },
+            onpointerdown: move |event| {
+                if keyflow.text_entry() {
+                    crate::touch_bar::keeps_keyboard(&event);
+                }
+            },
             style: "flex:none; box-sizing:border-box; display:flex; align-items:center; gap:2px; padding:0 8px; height:{TOP_ROW}px; padding-top:env(safe-area-inset-top, 0px); height:calc(env(safe-area-inset-top, 0px) + {TOP_ROW}px);",
             if let Some(back) = back {
                 TopButton { mark: "back", action: back, icon: icons::ARROW_LEFT, label: format!("Back to {}", back.label()) }
             }
-            Position { inline: true }
-            if keyflow.touch_pane().is_some() {
-                PlayButton {}
+            if keyflow.text_entry() {
+                div { style: "flex:1 1 0;" }
+                crate::turning::WayButton { tall: 36.0 }
+                TopButton { mark: "undo", action: Action::Undo, icon: navigation::UNDO, label: "Undo".to_owned() }
+            } else {
+                Position { inline: true }
+                if keyflow.touch_pane().is_some() {
+                    PlayButton {}
+                }
             }
             EditButton {}
         }
@@ -607,7 +625,7 @@ pub fn PhoneColumn(children: Element) -> Element {
     #[cfg(target_arch = "wasm32")]
     use_effect(move || {
         let (_room, _typing, open) = (area(), (keyflow.text_focused)(), (keyflow.sheet)());
-        if open == Some(Sheet::Text) {
+        if open == Some(Sheet::Text) || keyflow.text_entry() {
             // The sheet's height is animated: as it starts, and once it has settled.
             spawn(async move {
                 for wait in [80, 280] {

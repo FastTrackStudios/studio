@@ -297,7 +297,10 @@ impl ChartLayoutEngine {
                 let of = |rooms: &[f64]| rooms.get(idx).copied().unwrap_or(0.0);
                 let opens_line = bars.measure_indices.first() == Some(&idx);
                 let room = Room {
-                    symbols: bars.chart_measurements.get(global_idx).map_or(0.0, |m| m.min_width),
+                    symbols: bars
+                        .chart_measurements
+                        .get(global_idx)
+                        .map_or(0.0, |m| if opens_line { m.line_start_min_width } else { m.min_width }),
                     notes: self.melody_width_needed(m),
                     signs: of(&bars.signs.meters) + if opens_line { 0.0 } else { of(&bars.signs.keys) },
                 };

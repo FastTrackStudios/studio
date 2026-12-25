@@ -34,13 +34,17 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use carrier::{CarrierError, CarrierRef, Connection, ConnectionAction, ConnectionStatus, Event, Network, PeerId, To};
+use carrier::{CarrierError, CarrierRef, Connection, ConnectionAction, ConnectionStatus, Event, Network, PeerId, Standing, Standings, To};
 use session::{Author, DeviceKind, PersonKind, Presence, Role, Session, SessionAction, SessionError, SessionHost};
 use session_link::{
-    frame::{Frame, Said},
+    frame::{Frame, Said, decode_tagged, is_part},
     link::{Arrived, Link},
 };
 use sync::{Hold, SharedDocument, SharedDocumentRef, SyncAction, SyncError, Update, Version};
+
+mod guests;
+
+pub use guests::{GUEST, Own};
 
 /// The person a host is, on its device: a window's.
 #[derive(Debug, Clone, PartialEq)]
@@ -84,6 +88,11 @@ struct Inner {
     /// Our person's presence, as last said.
     presence: Presence,
     link: Option<Link>,
+    /// What each of the others may do, and whether a change is a guest's own.
+    standings: Standings,
+    own: guests::Own,
+    /// When each guest was last told what they lack.
+    told: std::collections::BTreeMap<PeerId, f64>,
     /// Frames sent on links since dropped.
     sent_before: u64,
     session: Session,
@@ -129,6 +138,9 @@ impl Host {
             status: ConnectionStatus::default(),
             announced,
             network: None,
+            standings: Arc::new(|_| Standing::Member),
+            own: Arc::new(|_, _| false),
+            told: std::collections::BTreeMap::new(),
             sharing: None,
             now_ms,
             document: Document::Known(None),
@@ -208,6 +220,15 @@ impl Host {
             connection,
             ..ConnectionStatus::default()
         };
+    }
+
+    /// What each of the others may do, as their carrier vouches for it: until
+    /// told, everyone is a member. `own` says whether all a change adds here
+    /// was done by the guest it came from: nothing else of theirs is taken.
+    pub fn hold_to(&self, standings: Standings, own: guests::Own) {
+        let mut inner = self.inner();
+        inner.standings = standings;
+        inner.own = own;
     }
 
     /// How many others are here, for whoever asks many times a second;
@@ -495,6 +516,28 @@ impl Inner {
         }
     }
 
+    /// Whether what a guest says is looked at at all. Before the link is: an
+    /// update is the first word on which document this is, and an unfinished
+    /// part is kept.
+    fn takes_of_a_guest(&mut self, standing: Standing, from: PeerId, bytes: &[u8]) -> bool {
+        // A frame in parts isn't a guest's: all they do fits in one message.
+        let Some((_, frame)) = decode_tagged(bytes).filter(|_| !is_part(bytes)) else {
+            return false;
+        };
+        match frame {
+            Frame::Update(update) => standing == Standing::Edits && (self.own)(from, &update),
+            // Answered with what they lack, which is made for them: now and then.
+            Frame::Version(_) => {
+                let now = self.now_ms;
+                self.told.retain(|_, at| now - *at < guests::TOLD_MS);
+                self.told.insert(from, now).is_none()
+            }
+            Frame::Session(said) => said.by.peer() == from.0,
+            // Which song is open isn't a guest's to say.
+            Frame::Document(_) => false,
+        }
+    }
+
     /// `session-link`'s taking in, with the lock: updates that arrive while
     /// locked wait, and versions aren't answered (the answer would carry
     /// what's held here).
@@ -526,6 +569,10 @@ impl Inner {
                     continue;
                 }
             };
+            let standing = (self.standings)(from);
+            if standing != Standing::Member && !self.takes_of_a_guest(standing, from, &bytes) {
+                continue;
+            }
             // A frame too big for one message comes in parts.
             let Some(bytes) = self.link.as_mut().and_then(|link| link.whole(from, bytes)) else {
                 continue;
@@ -554,7 +601,13 @@ impl Inner {
                     Err(why) => tracing::debug!(error = %why, "a version that isn't one, dropped"),
                 },
                 Frame::Version(_) => {}
-                Frame::Session(said) => arrived.said.push(heard_at(said, now_ms)),
+                Frame::Session(said) => {
+                    let said = match standing {
+                        Standing::Member => said,
+                        guest => guests::held(guest, from, said),
+                    };
+                    arrived.said.push(heard_at(said, now_ms));
+                }
                 Frame::Document(document) => shown = Some(document),
             }
         }

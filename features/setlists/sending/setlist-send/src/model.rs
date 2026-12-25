@@ -1,8 +1,9 @@
 //! Who a set is sent to and what each link carries: pure functions over
 //! the setlist contract. A set is sent as a Drive project's share links
 //! (one per person, or one for everyone); the project's parts are the
-//! set's own file, each of its songs' folders and its people's files, so a
-//! link opens exactly the set and nothing else of the org's.
+//! set's own file and each of its songs' folders, so a link opens exactly
+//! the set and nothing else of the org's. Its people's files stay here: they
+//! say how someone is reached, and what's noted of them.
 
 use people::PersonKey;
 use setlist::{Setlist, Setlists};
@@ -57,15 +58,11 @@ pub fn recipients(setlist: &Setlist, setlists: &Setlists) -> Vec<Recipient> {
     out
 }
 
-/// The Drive paths a set's links open: its own file, each song's folder,
-/// each of its people's files (for their names); each once, in order.
-pub fn share_parts(
-    setlist_file: &str,
-    song_folders: impl IntoIterator<Item = String>,
-    people_files: impl IntoIterator<Item = String>,
-) -> Vec<String> {
+/// The Drive paths a set's links open: its own file, each song's folder;
+/// each once, in order.
+pub fn share_parts(setlist_file: &str, song_folders: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut parts = vec![setlist_file.to_owned()];
-    for path in song_folders.into_iter().chain(people_files) {
+    for path in song_folders {
         if !parts.contains(&path) {
             parts.push(path);
         }

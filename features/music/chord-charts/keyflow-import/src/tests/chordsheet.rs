@@ -105,3 +105,33 @@ fn a_sheet_with_no_end_does_not_panic() {
         let _ = import("x.txt", text.as_bytes());
     }
 }
+
+#[test]
+fn a_capo_is_read_however_it_is_said() {
+    let sheet = |head: &str| {
+        imported(
+            "made-up.txt",
+            format!("Made Up\n{head}\n\n[Verse]\nG D Em C\nG D Em C\n").as_bytes(),
+        )
+    };
+    for (head, cue) in [
+        ("Capo: III", "\"Capo 3\""),
+        ("Capo: 2nd fret", "\"Capo 2nd fret\""),
+        ("Key: G (capo 2)", "\"Capo 2\""),
+        ("Capo 2\nCapo 4", "\"Capo 2\""),
+    ] {
+        let done = sheet(head);
+        assert!(done.text.contains(cue), "{head}: {}", done.text);
+        assert_eq!(done.title, "Made Up", "{head}");
+    }
+    for head in ["Capo: 99", "Capo: -1", "Capo 2\nCapo 4"] {
+        assert!(sheet(head).losses.join("\n").contains("apo"), "{head}: said");
+    }
+    let none = sheet("Capo: None");
+    assert!(
+        !none.text.contains("apo") && none.losses.is_empty(),
+        "{} {:?}",
+        none.text,
+        none.losses
+    );
+}

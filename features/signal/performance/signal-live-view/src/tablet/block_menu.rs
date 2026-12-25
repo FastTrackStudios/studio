@@ -4,11 +4,12 @@
 
 use dioxus::prelude::*;
 use signal::{Block, Chain};
-use signal_performance::Patch;
 use signal_performance::blocks::{BlockEdit, Variation, VariationEdit};
+use signal_performance::{Patch, Profile};
 use signal_widgets::PopupHost;
 
 use super::menu::{Item, Picked, open_menu, open_menu_by};
+use super::routing::drawn_in;
 use super::tokens::*;
 use crate::{adapter::Rig, rig};
 
@@ -75,28 +76,38 @@ fn beside<'a>(chain: &'a Chain, id: &str) -> (Option<&'a Block>, Option<&'a Bloc
     )
 }
 
-/// `id` one place along its lane, `later` or earlier; none at its end.
-fn moved(chain: &Chain, id: &str, later: bool) -> Option<BlockEdit> {
-    let (before, after) = beside(chain, id);
-    let after = if later {
-        Some(after?.id.clone())
-    } else {
-        // After the one before the one before (none: first).
-        beside(chain, &before?.id).0.map(|block| block.id.clone())
-    };
-    Some(BlockEdit::Move {
+/// `id` one place along its lane, `later` or earlier, into the module the
+/// block it passes is drawn in; none at the lane's end.
+fn moved(profile: &Profile, id: &str, later: bool) -> Option<BlockEdit> {
+    let (before, after) = beside(&profile.playing_patch().chain, id);
+    let passed = if later { after } else { before }?;
+    Some(BlockEdit::Drop {
         block: id.to_owned(),
-        after,
+        onto: passed.id.clone(),
+        module: drawn_in(profile, &passed.id),
     })
+}
+
+/// `copied` just after block `id`, drawn beside it.
+fn pasted(profile: &Profile, id: &str, copied: Block) -> BlockEdit {
+    BlockEdit::Add {
+        block: Block {
+            module: drawn_in(profile, id),
+            ..copied
+        },
+        after: Some(id.to_owned()),
+    }
 }
 
 /// `act` done to block `id` of the playing patch.
 pub(super) fn run(rig: &Rig, id: &str, act: Act) {
-    let chain = rig.profile.peek().playing_patch().chain.clone();
+    let profile = rig.profile.peek().clone();
     let block = id.to_owned();
+    let lanes = &profile.playing_patch().chain.lanes;
+    let found = lanes.iter().flat_map(|lane| &lane.blocks).find(|block| block.id == id).cloned();
     let copy = || {
-        if let Some(found) = chain.lanes.iter().flat_map(|lane| &lane.blocks).find(|block| block.id == id) {
-            *COPIED.write() = Some(found.clone());
+        if let Some(found) = found.clone() {
+            *COPIED.write() = Some(found);
         }
     };
     let edit = match act {
@@ -107,13 +118,10 @@ pub(super) fn run(rig: &Rig, id: &str, act: Act) {
             copy();
             Some(BlockEdit::Delete { block })
         }
-        Act::Paste => COPIED.peek().clone().map(|copied| BlockEdit::Add {
-            block: copied,
-            after: Some(block),
-        }),
-        Act::Double => Some(BlockEdit::Stack { block }),
-        Act::Earlier => moved(&chain, id, false),
-        Act::Later => moved(&chain, id, true),
+        Act::Paste => COPIED.peek().clone().map(|copied| pasted(&profile, id, copied)),
+        Act::Double => found.map(|found| pasted(&profile, id, found)),
+        Act::Earlier => moved(&profile, id, false),
+        Act::Later => moved(&profile, id, true),
         Act::Delete => Some(BlockEdit::Delete { block }),
     };
     if let Some(edit) = edit {
@@ -228,26 +236,72 @@ pub(super) fn BlockButton(block: Block, words: String) -> Element {
 
 #[cfg(test)]
 mod tests {
+    use signal_performance::blocks::edit_blocks;
+
     use super::*;
 
     fn chain() -> Chain {
         Chain::serial("Lead", ["drive", "amp", "verb"].map(|id| Block::signal(id, id)).into())
     }
 
+    fn guitar() -> Profile {
+        signal_performance::worship_guitar("/made/up/captures")
+    }
+
+    fn order(profile: &Profile) -> Vec<String> {
+        profile.playing_patch().chain.lanes[0].blocks.iter().map(|b| b.id.clone()).collect()
+    }
+
+    fn done(mut profile: Profile, edit: BlockEdit) -> (Profile, String) {
+        let patch = profile.playing_patch_mut().expect("a patch");
+        let made = edit_blocks(&mut patch.chain, edit).expect("done").expect("a block");
+        (profile, made)
+    }
+
+    /// Every block of a rig one place along: the sound's order changes, and
+    /// it's drawn in the module of the block it passed, whichever that is.
     #[test]
-    fn a_block_moves_one_place_and_not_past_an_end() {
-        let chain = chain();
-        let to = |after: Option<&str>| {
-            Some(BlockEdit::Move {
-                block: "amp".into(),
-                after: after.map(Into::into),
-            })
-        };
-        assert_eq!(moved(&chain, "amp", true), to(Some("verb")));
-        assert_eq!(moved(&chain, "amp", false), to(None), "first");
-        assert_eq!(moved(&chain, "drive", false), None);
-        assert_eq!(moved(&chain, "verb", true), None);
-        assert_eq!(moved(&chain, "gone", true), None);
+    fn a_block_moves_one_place_and_is_drawn_where_it_went() {
+        let profile = guitar();
+        let ids = order(&profile);
+        let mut crossed = 0;
+        for later in [true, false] {
+            for (at, id) in ids.iter().enumerate() {
+                let passed = if later { at.checked_add(1) } else { at.checked_sub(1) }.and_then(|to| ids.get(to));
+                let Some(edit) = moved(&profile, id, later) else {
+                    assert_eq!(passed, None, "{id} is at the end");
+                    continue;
+                };
+                let passed = passed.expect("one to pass");
+                let (now, _) = done(profile.clone(), edit);
+                let mut swapped = ids.clone();
+                swapped.swap(at, ids.iter().position(|each| each == passed).expect("it"));
+                assert_eq!(order(&now), swapped, "{id} past {passed}");
+                let Some(there) = drawn_in(&profile, passed) else { continue };
+                assert_eq!(drawn_in(&now, id).as_ref(), Some(&there), "{id} past {passed}");
+                crossed += usize::from(drawn_in(&profile, id).as_ref() != Some(&there));
+            }
+        }
+        assert!(crossed > 0, "some went over a module's edge");
+        assert_eq!(moved(&profile, "gone", true), None);
+    }
+
+    #[test]
+    fn a_block_pasted_or_doubled_is_drawn_beside_the_one_it_follows() {
+        let profile = guitar();
+        let blocks = profile.playing_patch().chain.lanes[0].blocks.clone();
+        for after in &blocks {
+            let Some(there) = drawn_in(&profile, &after.id) else { continue };
+            for copied in &blocks {
+                let (now, made) = done(profile.clone(), pasted(&profile, &after.id, copied.clone()));
+                let ids = order(&now);
+                let at = ids.iter().position(|id| *id == after.id).expect("it");
+                assert_eq!(ids[at + 1], made);
+                if drawn_in(&profile, &copied.id).is_some() {
+                    assert_eq!(drawn_in(&now, &made).as_ref(), Some(&there), "{made} after {}", after.id);
+                }
+            }
+        }
     }
 
     #[test]

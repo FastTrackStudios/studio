@@ -4174,3 +4174,44 @@ fn an_item_shortened_under_its_old_fades_by_its_text_is_cut() {
         );
     }
 }
+
+/// A track added that reached the other place before this one heard so: it's
+/// there once, with what each changed besides.
+#[test]
+fn what_both_places_did_is_done_once() {
+    let base = song();
+    let volume = |id, gain| {
+        ProjectAction::from(MixerAction::SetVolume {
+            id: TrackId(id).into(),
+            gain,
+        })
+    };
+    let added = ProjectAction::from(TrackAction::AddTrack {
+        track: Track::new(TrackId(9), "Tuba"),
+    });
+    let here = base.apply_all(&[added.clone(), volume(1, 0.5)]).unwrap();
+    let there = base.apply_all(&[added.clone(), volume(3, 0.5)]).unwrap();
+    let both = base.apply_all(&[added, volume(1, 0.5), volume(3, 0.5)]).unwrap();
+    assert_eq!(crate::together::states(&base, &here, &there), Some((both, true)));
+}
+
+/// The other place gave the song a light show's file, while its lighting
+/// changed here: the change isn't in the text put together, and that is said.
+#[test]
+fn lighting_changed_here_isnt_certain_when_the_other_names_a_show() {
+    let base = song();
+    let louder = base
+        .apply_all(&[MixerAction::SetVolume {
+            id: TrackId(1).into(),
+            gain: 0.5,
+        }
+        .into()])
+        .unwrap();
+    let relit = louder
+        .apply_all(&[show::ShowAction::RenameShow { name: "Elsewhere".into() }.into()])
+        .unwrap();
+    let there = crate::light_show::choosing(&to_text(&crate::light_show::split(&base).0), "Club");
+    let certain = |here| crate::together::texts(Some(&to_text(&base)), &to_text(here), &there).1;
+    assert!(certain(&louder));
+    assert!(!certain(&relit));
+}

@@ -28,6 +28,7 @@ mod diff;
 pub mod light_show;
 mod mirror;
 mod read;
+pub mod together;
 mod words;
 mod write;
 

@@ -13,6 +13,9 @@ pub struct Debounce<T> {
     pending: RefCell<Vec<(String, T)>>,
     /// The one being written.
     writing: RefCell<Option<(String, T)>>,
+    /// Those that can't be written as things are: nothing tries them again
+    /// until they're changed, and they are there still.
+    refused: RefCell<Vec<(String, T)>>,
 }
 
 /// A change's turn: [`Debounce::due`] once the wait is over.
@@ -25,6 +28,7 @@ impl<T> Default for Debounce<T> {
             generation: Cell::new(0),
             pending: RefCell::default(),
             writing: RefCell::default(),
+            refused: RefCell::default(),
         }
     }
 }
@@ -32,6 +36,7 @@ impl<T> Default for Debounce<T> {
 impl<T: Clone> Debounce<T> {
     /// `latest` is what's to be written of `song` now. The wait it starts.
     pub fn changed(&self, song: &str, latest: T) -> Ticket {
+        self.refused.borrow_mut().retain(|(refused, _)| refused != song);
         let mut pending = self.pending.borrow_mut();
         match pending.iter_mut().find(|(waiting, _)| waiting == song) {
             Some((_, was)) => *was = latest,
@@ -73,6 +78,22 @@ impl<T: Clone> Debounce<T> {
         }
     }
 
+    /// The write was refused: it stays `song`'s latest, unless the song
+    /// changed since, and isn't tried again. What waits, to write next.
+    pub fn refuse(&self) -> Option<(String, T)> {
+        if let Some((song, value)) = self.writing.borrow_mut().take()
+            && self.waiting(&song).is_none()
+        {
+            self.refused.borrow_mut().push((song, value));
+        }
+        self.next()
+    }
+
+    /// The refused are let go of: they are kept elsewhere, or not wanted.
+    pub fn forget_refused(&self) {
+        self.refused.borrow_mut().clear();
+    }
+
     /// `song` is kept at `now` from here on: what waits of it goes there.
     pub fn moved(&self, song: &str, now: &str) {
         for (waiting, _) in self.pending.borrow_mut().iter_mut() {
@@ -90,14 +111,12 @@ impl<T: Clone> Debounce<T> {
         }
     }
 
-    /// `song`'s latest, if it waits to be written.
+    /// `song`'s latest, if it waits to be written or was refused.
     #[must_use]
     pub fn waiting(&self, song: &str) -> Option<T> {
-        self.pending
-            .borrow()
-            .iter()
-            .find(|(waiting, _)| waiting == song)
-            .map(|(_, value)| value.clone())
+        let (pending, refused) = (self.pending.borrow(), self.refused.borrow());
+        let mut all = pending.iter().chain(refused.iter());
+        all.find(|(waiting, _)| waiting == song).map(|(_, value)| value.clone())
     }
 
     /// `song`'s latest that isn't written yet: what waits, else what is being written.

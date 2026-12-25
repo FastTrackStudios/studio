@@ -53,6 +53,9 @@ pub struct Supply {
     pub marks: Option<MarksKept>,
     /// Remembers what this person chose, on this device; none: it lasts as long as the window.
     pub memory: Option<Memory>,
+    /// Whose the songs of an account are, as long as one is open: a song's
+    /// place is the same in every account. None: every chart is this device's.
+    pub whose: Option<String>,
     /// The folder a new chart is kept in when no chart is open or listed to
     /// keep it beside (the desktop's own, opened with nothing named).
     pub folder: Option<std::path::PathBuf>,
@@ -63,6 +66,9 @@ pub struct Supply {
     pub sets: Option<crate::setlists::Setlists>,
     /// An account's setlists, on the same page as `sets`, one or the other shown.
     pub account_sets: Option<crate::setlists::AccountSets>,
+    /// What is on this device and could be the account's: moved when the
+    /// person says so. None: nobody is signed in, or there is nothing.
+    pub made_here: Option<crate::made_here::MadeHere>,
 }
 
 /// A person's own choices, kept on their device (the app's).

@@ -48,7 +48,11 @@ impl LineState {
         let filled = empty && !self.measure_was_created_by_separator;
         match self.measures.last_mut().filter(|_| filled) {
             Some(last) => last.melodies.push(melody),
-            None => self.current_measure.melodies.push(melody),
+            None => {
+                self.current_measure.melodies.push(melody);
+                // A bar of notes alone owns its `|:` too.
+                self.pending_start_repeat = false;
+            }
         }
     }
 }
@@ -121,8 +125,7 @@ impl<'a> ChartParser<'a> {
         if (trimmed_parallel.starts_with("<<") && trimmed_parallel.ends_with(">>"))
             || (line_to_parse.contains("<<")
                 && line_to_parse.contains(">>")
-                && !line_to_parse.contains("|:")
-                && !line_to_parse.contains(":|"))
+                && (!(line_to_parse.contains("|:") || line_to_parse.contains(":|")) || Self::blocks_are_bars(&line_to_parse)))
         {
             // Its bars' text is found by its cells (`bar_cells`), not here,
             // but when a cell holds more bars than one.
@@ -258,6 +261,22 @@ impl<'a> ChartParser<'a> {
         };
 
         for (token_idx, token_str) in tokens_str.iter().enumerate() {
+            // A mark after a full bar and before a new chord is that chord's
+            // (`C / / / / dyn f G`).
+            let mark = match token_str.trim_start_matches('\\') {
+                "dyn" | "dynamic" => Some(1),
+                "hairpin" => Some(2),
+                _ => Pace::read(&tokens_str[token_idx..]).map(|(_, words)| words - 1),
+            };
+            if let Some(more) = mark
+                && skip_tokens == 0
+                && !skip_next_token
+                && !in_melody_block
+                && st.current_measure_beats > st.beats_per_measure - 0.001
+                && opens_a_bar(tokens_str.get(token_idx + 1 + more..).unwrap_or_default())
+            {
+                Self::close_bar(&mut st);
+            }
             if let Some(last) = marks.last_mut() {
                 last.close(st.measures.len(), st.current_measure_beats);
             }
@@ -513,8 +532,14 @@ impl<'a> ChartParser<'a> {
 
             if *token_str == "@repeat-start" {
                 Self::marks_to_last_bar(&mut st);
+                // Words that open the line are the repeat's first bar's.
+                let opens = st.measures.is_empty() && st.current_measure.volta_start.is_none() && !Self::has_music(&st.current_measure);
+                let words = opens.then(|| std::mem::replace(&mut st.current_measure, Self::fresh_measure(st.time_sig)));
                 Self::finalize_measure_for_separator(&mut st.measures, &st.current_measure, false);
                 Self::open_bar(&mut st);
+                if let Some(mut words) = words {
+                    Self::move_marks(&mut words, &mut st.current_measure);
+                }
                 st.current_measure.start_repeat = RepeatMark::Forward;
                 st.pending_start_repeat = true;
                 st.current_measure_beats = 0.0;
@@ -998,6 +1023,24 @@ pub(in crate::text::chart::parser::chords) fn is_chord(word: &str) -> bool {
     let rest = qualities.iter().fold(rest.to_owned(), |rest, quality| rest.replace(quality, ""));
     rest.chars()
         .all(|c| c.is_ascii_digit() || matches!(c, 'A'..='G' | '#' | 'b' | '/' | '+' | '-' | '(' | ')' | '_' | '.'))
+}
+
+/// Whether the next music before a barline is a new chord or rest, not more
+/// slashes.
+fn opens_a_bar(after: &[&str]) -> bool {
+    let rest = |word: &str| {
+        word.strip_prefix(['r', 'R', 's'])
+            .is_some_and(|length| length.is_empty() || length.starts_with(|c: char| c.is_ascii_digit() || c == '_'))
+    };
+    // A melody written after the slashes is that bar's.
+    let tune = |word: &str| word.starts_with("m{") || word.starts_with('$');
+    after
+        .iter()
+        // An accent (`>G`) is the chord's.
+        .map(|word| word.trim_start_matches('>'))
+        .take_while(|word| !word.starts_with('|') && !word.starts_with("@repeat"))
+        .find(|word| tune(word) || word.starts_with('/') || rest(word) || (is_chord(word) && !word.contains("..")))
+        .is_some_and(|word| !word.starts_with('/') && !tune(word))
 }
 
 /// The cues and words waiting for their music, on bar `bar` (the one being

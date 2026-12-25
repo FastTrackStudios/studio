@@ -377,3 +377,44 @@ fn hostile_charts_are_read_or_refused() {
         let _ = crate::chordsheet::parse(sheet);
     }
 }
+
+#[test]
+fn words_and_marks_keep_their_bar() {
+    let marks = |body: &str| -> Vec<usize> {
+        let chart = chart(body);
+        chart.sections[0]
+            .measures()
+            .iter()
+            .map(|bar| bar.classical_dynamics.len() + bar.staff_text.len())
+            .collect()
+    };
+    // A section of words alone.
+    assert_eq!(marks("BR 2\n\"Drums only\""), [1, 0]);
+    assert_eq!(marks("BR 2\ndyn p\n\"Drums only\"\n\nCH 1\nC"), [2, 0]);
+    // After a bar that slashes filled, a mark is the next chord's.
+    assert_eq!(marks("VS 2\nC / / / / dyn f G"), [0, 1]);
+    assert_eq!(marks("VS 1\nC / / / / dyn f"), [1]);
+    assert_eq!(marks("VS 2\nC / / dyn f / / G"), [1, 0]);
+    assert_eq!(marks("VS 2\nC / / / / dyn f m{ E_4 F_4 G_4 A_4 } G"), [1, 0], "the tune's bar");
+    assert_eq!(marks("VS 2\nC / / / / dyn f >G"), [0, 1]);
+    // No section's words are the next one's.
+    let after = chart("VS 1\nC\n[rhythm]\n\"Shaker only\"\n\nCH 1\nF");
+    let chorus = after.sections.last().unwrap().measures();
+    assert!(chorus.iter().all(|bar| bar.staff_text.is_empty()));
+}
+
+#[test]
+fn a_title_that_reads_as_music_comes_back_a_title() {
+    for title in ["Bridge", "Intro", "C", "American Idiot", "Joy (Live)"] {
+        for artist in [None, Some("Nobody")] {
+            let mut written = chart("VS 1\nC");
+            written.metadata.title = Some(title.to_owned());
+            written.metadata.artist = artist.map(str::to_owned);
+            let text = crate::text::chart::exporter::chart_to_keyflow(&written);
+            let read = parse_chart(&text).unwrap_or_else(|why| panic!("{why}\n{text}"));
+            assert_eq!(read.metadata.title.as_deref(), Some(title), "{text}");
+            assert_eq!(read.metadata.artist.as_deref(), artist, "{text}");
+            assert_eq!(read.sections.len(), 1, "{text}");
+        }
+    }
+}

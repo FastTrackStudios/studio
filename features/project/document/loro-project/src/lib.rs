@@ -51,7 +51,7 @@ use automation::Envelope;
 use effect_chains::old::{ChainSlots, Slot};
 use group::{Group, Groups};
 use item::{Fade, Item, ItemId, KindData, KindValue};
-use loro::{ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
+use loro::{EncodedBlobMode, ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
 use marker::{Marker, Marks, Region};
 use midi_conventions::chart;
 use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
@@ -560,6 +560,20 @@ impl LoroProject {
     /// that aren't a version, it hasn't.
     pub fn includes(&self, their_version: &[u8]) -> bool {
         VersionVector::decode(their_version).is_ok_and(|theirs| self.doc.oplog_vv().includes_vv(&theirs))
+    }
+
+    /// Whether all `change` adds to this copy is by authors `theirs` knows;
+    /// not so for bytes that aren't a change, or that hold a whole copy.
+    pub fn adds_only_by(&self, change: &[u8], theirs: impl Fn(u64) -> bool) -> bool {
+        let Ok(meta) = LoroDoc::decode_import_blob_meta(change, true) else {
+            return false;
+        };
+        let here = self.doc.oplog_vv();
+        meta.mode == EncodedBlobMode::Updates
+            && meta
+                .partial_end_vv
+                .iter()
+                .all(|(peer, end)| theirs(*peer) || here.get(peer).is_some_and(|known| known >= end))
     }
 
     /// All that was ever done here, as text that is the same wherever the

@@ -9,6 +9,7 @@
 //! next one.
 
 use chart::{Articulation, BarMark, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
+use chord_chart::chart::TrackType;
 use chord_chart::{Chart, Measure};
 use keyflow_lang::edit::commit::splice_syntax;
 use keyflow_lang::edit::{ChordBar, Slot as Line, chords, long_rests};
@@ -32,6 +33,11 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         let started = crate::lines::first_section(name, *bars)?;
         read_chart(&started).map_err(ChartRefusal::does_not_read)?;
         return Ok(started);
+    }
+    if !matches!(action, ChartAction::SetChartText { .. })
+        && let Some(inside) = crate::bars::words_inside(text)
+    {
+        return edit_text(&inside, action);
     }
     let chart = read_chart(text).map_err(ChartRefusal::does_not_read)?;
     if let Some(edited) = inside_a_long_rest(text, &chart, action)? {
@@ -93,7 +99,9 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         })?,
         ChartAction::AddBar { after: 0 } => crate::bars::insert(text, At::Before(1), "")?,
         ChartAction::AddBar { after } => crate::bars::insert(text, At::After(*after), "")?,
-        ChartAction::InsertBars { before, bars } => crate::bars::insert(text, At::Before(*before), bars)?,
+        ChartAction::InsertBars { before, bars } => {
+            as_bars(&chart, *before, bars, |bars| crate::bars::insert(text, At::Before(*before), bars))?
+        }
         ChartAction::RemoveBar { bar } => {
             let mut last = 0;
             for section in sections(&chart) {
@@ -129,13 +137,17 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         }
         ChartAction::TransposeChart { semitones, bars } => crate::transpose::transpose_chart(text, *semitones, *bars)?,
         ChartAction::TransposeChartTo { key, way, bars } => crate::transpose::transpose_to(text, key, *way, *bars)?,
-        ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,
+        ChartAction::SetKey { bar, key } => {
+            crate::bars::kept_elsewhere(text, &chart, *bar, |text| set_key(text, &*crate::bars::read(text)?, *bar, key))?
+        }
         ChartAction::SetLyric { bar, words } => set_lyric(text, &chart, *bar, words)?,
         ChartAction::SetSyllables { verse, syllables } => crate::syllables::set_syllables(text, &chart, *verse, syllables)?,
         ChartAction::SetBarMark { bar, mark, on } => crate::marks::set_bar_mark(text, &chart, *bar, mark, *on)?,
-        ChartAction::WriteBars { bar, bars } => splice_syntax(text, &chart, bar.saturating_sub(1) as usize, bars)
-            .map(|(text, _)| text)
-            .map_err(|why| ChartRefusal::CannotEdit { bar: *bar, why })?,
+        ChartAction::WriteBars { bar, bars } => as_bars(&chart, *bar, bars, |bars| {
+            splice_syntax(text, &chart, bar.saturating_sub(1) as usize, bars)
+                .map(|(text, _)| text)
+                .map_err(|why| ChartRefusal::CannotEdit { bar: *bar, why })
+        })?,
         ChartAction::SetChartText { text } => {
             reads(text)?;
             text.clone()
@@ -623,18 +635,23 @@ pub(crate) fn drop_bars(lines: &mut [(String, Vec<Stamp>)], bars: std::ops::Rang
 }
 
 /// The lyric lanes of section block `block`, a verse each: from each
-/// `[lyrics` line to the next, the last to the block's end.
+/// `[lyrics` line to the next track of any kind (`[melody]`), the last to
+/// the block's end.
 pub(crate) fn lanes(text: &str, block: (usize, usize)) -> Vec<(usize, usize)> {
     let mut at = block.0;
-    let mut starts: Vec<usize> = Vec::new();
+    let mut tracks: Vec<(usize, bool)> = Vec::new();
     for line in text[block.0..block.1].split_inclusive('\n') {
-        if line.trim_start().starts_with("[lyrics") {
-            starts.push(at);
+        let marker = line.trim_start().strip_prefix('[');
+        let sung = marker.is_some_and(|marker| marker.starts_with("lyrics"));
+        let named = marker.and_then(|marker| marker.split_once(']')).map(|(name, _)| name);
+        if sung || named.is_some_and(|name| TrackType::parse(name).is_some()) {
+            tracks.push((at, sung));
         }
         at += line.len();
     }
-    let ends = starts.iter().skip(1).copied().chain([block.1]);
-    starts.iter().copied().zip(ends).collect()
+    let ends = tracks.iter().skip(1).map(|(start, _)| *start).chain([block.1]);
+    let each = tracks.iter().zip(ends);
+    each.filter(|((_, sung), _)| *sung).map(|((start, _), end)| (*start, end)).collect()
 }
 
 /// `text` with each range replaced by its text (ranges not overlapping; what
@@ -738,6 +755,20 @@ fn name_section(text: &str, chart: &Chart, section: u32, name: &str) -> Result<S
         None => format!("{}{rest}", header_name(name)),
     };
     Ok(splice(text, vec![((start, end), renamed)]))
+}
+
+/// `write` done with `typed`, bars between `|`, at bar `bar`: as typed, or
+/// where that can't go (`A B` is two bars on a line of its own) with each
+/// written as the one bar it is.
+fn as_bars(chart: &Chart, bar: u32, typed: &str, write: impl Fn(&str) -> Result<String, ChartRefusal>) -> Result<String, ChartRefusal> {
+    write(typed).or_else(|why| {
+        let bars = crate::page::drawn_bars(chart);
+        let at = bars.get(bar.saturating_sub(1) as usize).or(bars.last());
+        let meter = at.map_or((4, 4), |bar| bar.time_signature);
+        crate::snippet::each_alone(typed, meter)
+            .and_then(|typed| write(&typed).ok())
+            .ok_or(why)
+    })
 }
 
 fn move_section(text: &str, chart: &Chart, section: u32, to: u32) -> Result<String, ChartRefusal> {

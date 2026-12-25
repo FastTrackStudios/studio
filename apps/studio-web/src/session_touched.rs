@@ -68,13 +68,14 @@ fn page_of(tab: Tab) -> Page {
     }
 }
 
-/// What's edited and not yet saved, and when it was.
-type Unsaved = Rc<RefCell<Option<(ProjectState, f64)>>>;
+/// What's edited and not yet saved: the session before it, the session now,
+/// and when it was.
+type Unsaved = Rc<RefCell<Option<(ProjectState, ProjectState, f64)>>>;
 
 fn save(unsaved: &Unsaved, keep: Option<&Keep>) {
     let taken = unsaved.borrow_mut().take();
-    if let (Some((project, _)), Some(keep)) = (taken, keep) {
-        keep(&project);
+    if let (Some((was, project, _)), Some(keep)) = (taken, keep) {
+        keep(&was, &project);
     }
 }
 
@@ -88,7 +89,11 @@ pub fn TouchedSession(tab: Tab, project: ProjectState, song: SongOf, played: Pla
         let unsaved = unsaved.clone();
         let (project, song, played) = (project.clone(), song.clone(), played.clone());
         move || {
-            let keep: Keep = Rc::new(move |project: &ProjectState| *unsaved.borrow_mut() = Some((project.clone(), now_ms())));
+            let keep: Keep = Rc::new(move |was: &ProjectState, project: &ProjectState| {
+                let mut unsaved = unsaved.borrow_mut();
+                let first = unsaved.take().map_or_else(|| was.clone(), |(first, ..)| first);
+                *unsaved = Some((first, project.clone(), now_ms()));
+            });
             Rc::new(RefCell::new(SessionSource::new(
                 project,
                 song,
@@ -151,7 +156,7 @@ pub fn TouchedSession(tab: Tab, project: ProjectState, song: SongOf, played: Pla
                             levels.set(read);
                         }
                     }
-                    let rested = unsaved.borrow().as_ref().is_some_and(|(_, at)| now - at > REST_MS);
+                    let rested = unsaved.borrow().as_ref().is_some_and(|(.., at)| now - at > REST_MS);
                     if rested {
                         let keep = latest.borrow().keep.clone();
                         save(&unsaved, keep.as_ref());
