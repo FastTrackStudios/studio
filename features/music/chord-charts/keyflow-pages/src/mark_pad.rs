@@ -15,6 +15,8 @@ const ACROSS: usize = 7;
 const DOWN: usize = 3;
 /// How much of the next page shows at a page's side, pixels: there is more.
 const PEEKS: f64 = 14.0;
+/// How wide a mark's key is on a phone's side, as it is upright.
+const WIDE: f64 = 53.0;
 
 /// A dynamic's mark by its name.
 fn dynamic(level: &str) -> Action {
@@ -178,7 +180,7 @@ pub(crate) fn MarkPad() -> Element {
     let tall = SIDE * down as f64;
     let (flex, page_wide, snaps) = if sideways {
         let moves = SIDE * (5.0 + TOLD_SIDEWAYS) + 1.0;
-        (format!("1 1 calc(100% - {moves}px)"), format!("{}px", SIDE * across as f64), "none")
+        (format!("1 1 calc(100% - {moves}px)"), format!("{}px", WIDE * across as f64), "none")
     } else {
         ("1 1 100%".to_owned(), format!("calc(100% - {PEEKS}px)"), "x mandatory")
     };

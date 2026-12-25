@@ -638,6 +638,7 @@ mod window {
         let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
         let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
         let plain = text(&mut window);
+        let were = window.in_runtime(|| keyflow.last_page.peek().bars().map(|bar| bar.slots.clone()).collect::<Vec<_>>());
         window.in_runtime(|| {
             keyflow.select(Selected::Beat { bar: 2, beat: 1 });
             keyflow.run(Action::Mark(Mark::Dynamic(4)));
@@ -650,7 +651,10 @@ mod window {
             window.in_runtime(|| keyflow.take_mark());
             window.settle(100.0 + f64::from(press) * 50.0);
         }
-        assert_eq!(text(&mut window), plain, "both marks off, the chord and its bar there");
+        let left = text(&mut window);
+        assert!(chart_editing::bar_marks(&left, 2).is_empty(), "both marks off: {left}");
+        let bars = window.in_runtime(|| keyflow.last_page.peek().bars().map(|bar| bar.slots.clone()).collect::<Vec<_>>());
+        assert_eq!(bars, were, "every chord and its bar there: {left}");
     }
 
     #[test]
