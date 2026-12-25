@@ -549,7 +549,7 @@ mod account {
             unsaved.changed(HARBOR, chart);
             pollster::block_on(keeper.flush());
             assert!(
-                matches!(&*keyflow.saving.peek(), Saving::Waiting(why) if why.starts_with("No connection")),
+                matches!(&*keyflow.saving.peek(), Saving::Failed(why) if why.contains("no room on this device")),
                 "{:?}",
                 keyflow.saving.peek()
             );
