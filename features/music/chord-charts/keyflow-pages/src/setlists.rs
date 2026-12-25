@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use launcher_model::editing::{self, Open, Playing, Shelf};
 use launcher_model::navigation::{App, Opened, Place, Where};
 use launcher_model::{Does, Launcher, RunningOrder};
-use launcher_view::editing::{Change, Editing};
+use launcher_view::editing::{Change, Chart, Charts, Editing};
 use launcher_view::{I, Icon, LauncherPage};
 use setlist::SetlistId;
 
@@ -70,6 +70,9 @@ pub struct Setlists {
     pub coming: Signal<Option<Coming>>,
     /// Changes the setlists, and keeps them; none: they're only looked at.
     pub act: Option<Callback<Change>>,
+    /// Makes a project from a copy of a chart that's no song yet, and puts
+    /// it in the set; none: charts here are songs already.
+    pub add_chart: Option<Callback<(SetlistId, Entry)>>,
     /// Reads this set's running order into `order`.
     pub show: Callback<SetlistId>,
     pub projects: Projects,
@@ -224,6 +227,20 @@ pub fn SetlistsPage() -> Element {
     rsx! { Pages { sets } }
 }
 
+/// The charts of `keyflow`'s that are files of their own (`.kf`).
+fn loose_charts(keyflow: Keyflow) -> Memo<Vec<Chart>> {
+    Memo::new(move || {
+        let library = keyflow.library.read();
+        let loose = library.iter().filter(|entry| !entry.snippet && entry.from.ends_with(".kf"));
+        loose
+            .map(|entry| Chart {
+                key: entry.from.clone(),
+                title: entry.title.clone(),
+            })
+            .collect()
+    })
+}
+
 #[component]
 fn Pages(sets: Setlists) -> Element {
     let keyflow: Keyflow = use_context();
@@ -235,6 +252,18 @@ fn Pages(sets: Setlists) -> Element {
             provide_context(Editing {
                 shelf: sets.shelf.into(),
                 act,
+            });
+        }
+        if let Some(add) = sets.add_chart {
+            let listed = loose_charts(keyflow);
+            provide_context(Charts {
+                listed: listed.into(),
+                add: Callback::new(move |(set, chart): (SetlistId, Chart)| {
+                    let entry = keyflow.library.peek().iter().find(|entry| entry.from == chart.key).cloned();
+                    if let Some(entry) = entry {
+                        add.call((set, entry));
+                    }
+                }),
             });
         }
     });
