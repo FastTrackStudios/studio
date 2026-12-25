@@ -55,12 +55,13 @@ pub enum Consent {
 const CONSENT_FILE: &str = "telemetry";
 
 impl Consent {
-    /// The choice kept in `dir` (no file, or one that says anything else: unasked).
+    /// The choice kept in `dir` (no file: unasked). One that is there and
+    /// doesn't read, as a full disk leaves it, may have been a no: off.
     pub fn read(dir: &Path) -> Consent {
         match std::fs::read_to_string(dir.join(CONSENT_FILE)).map(|text| text.trim().to_ascii_lowercase()) {
-            Ok(text) if text == "off" => Consent::Off,
             Ok(text) if text == "on" => Consent::On,
-            _ => Consent::Unasked,
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => Consent::Unasked,
+            _ => Consent::Off,
         }
     }
 
@@ -451,7 +452,7 @@ mod tests {
             "saying yes answers the notice"
         );
         std::fs::write(dir.join("telemetry"), "garbage").unwrap();
-        assert_eq!(Consent::read(&dir), Consent::Unasked, "anything else is no answer");
+        assert_eq!(Consent::read(&dir), Consent::Off, "one that doesn't read may have been a no");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
