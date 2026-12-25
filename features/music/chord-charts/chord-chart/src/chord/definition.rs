@@ -187,6 +187,20 @@ impl Chord {
         Self::parse_with_system(tokens, crate::chord::root::NotationSystem::Auto)
     }
 
+    /// What is written after this chord in the `tokens` it was read from, from
+    /// the first letter no part of a chord read; empty when all of it was.
+    #[must_use]
+    pub fn letters_left(&self, tokens: &[Token]) -> String {
+        let left = tokens.get(self.tokens_consumed..).unwrap_or_default();
+        match left.first().map(|token| &token.token_type) {
+            Some(TokenType::Letter(_)) => {
+                let written = left.iter().take_while(|token| token.token_type != TokenType::Eof);
+                written.map(|token| token.token_type.to_string()).collect()
+            }
+            _ => String::new(),
+        }
+    }
+
     /// Parse a chord, using a notation-system hint to resolve the ambiguous
     /// `b<digit>` root (note B vs flat scale degree). See
     /// [`crate::chord::root::NotationSystem`].

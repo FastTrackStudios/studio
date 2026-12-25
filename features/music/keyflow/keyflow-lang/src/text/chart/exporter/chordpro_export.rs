@@ -45,7 +45,7 @@ fn convert_chart_to_chordpro_doc(chart: &Chart) -> Result<ChordProDocument, Stri
         if let (Some(chords), Some(lyrics)) = (chords_track, lyrics_track) {
             if let Some(lyric_line) = &lyrics.lyrics {
                 let chords_text = format_chords_from_track(chords);
-                let line = interleave_chords_and_lyrics(&chords_text, &lyric_line.full_text());
+                let line = interleave_chords_and_lyrics(&chords_text, &lyric_line.full_text().replace('\u{2011}', "-"));
                 cp_section.lines.push(line);
             }
         } else if let Some(chords) = chords_track {
@@ -57,7 +57,7 @@ fn convert_chart_to_chordpro_doc(chart: &Chart) -> Result<ChordProDocument, Stri
             if let Some(lyric_line) = &lyrics.lyrics {
                 let chunks = vec![ChordProChunk {
                     chord: None,
-                    text: lyric_line.full_text(),
+                    text: lyric_line.full_text().replace('\u{2011}', "-"),
                 }];
                 cp_section.lines.push(ChordProLine::Lyric(chunks));
             }
