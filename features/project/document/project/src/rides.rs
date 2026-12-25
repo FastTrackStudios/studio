@@ -41,7 +41,7 @@ impl ProjectState {
     /// item's, for who adds them to give new ones.
     #[must_use]
     pub fn rides_of_piece(&self, item: &Item, take: Option<LaneId>, piece: &Item) -> Vec<Envelope> {
-        let own = |target: Target| match target {
+        let own = |target: &Target| match target {
             Target::ItemVolume(_) => Some(Target::ItemVolume(piece.id)),
             Target::ItemPan(_) => Some(Target::ItemPan(piece.id)),
             Target::ItemMute(_) => Some(Target::ItemMute(piece.id)),
@@ -60,7 +60,7 @@ impl ProjectState {
         let kept = on
             .iter()
             .filter(|(target, _)| taken.is_none() || !matches!(target, Target::ItemVolume(_)))
-            .filter_map(|(target, ride)| Some((own(*target)?, *ride)))
+            .filter_map(|(target, ride)| Some((own(target)?, *ride)))
             .chain(taken.map(|(_, ride)| (Target::ItemVolume(piece.id), *ride)));
         let later = piece.position - item.position;
         kept.map(|(target, ride)| {
