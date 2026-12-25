@@ -192,6 +192,18 @@ const run = async ([name, width, height]) => {
       await key("undo"); await drawn(); await wait(300); check("Undo is under the thumb", !(await names("text")).split("|").includes("Text, bar 3"), await names("text"));
       const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'); await tap(note.cx, note.cy); await wait(200);
     });
+    await step("the marks' keys", async () => {
+      const were = (await rect("[data-touch-bar]")).h, box = "[data-touch-marks]"; await key("pane-Marks"); await until(`document.querySelector("${box}")`); await wait(400); await shot("23-marks");
+      check("the marks take the keys' place", name !== "phone" || Math.abs((await rect("[data-touch-bar]")).h - were) < 1, `${were} ${(await rect("[data-touch-bar]")).h}`);
+      const tight = await ev(`[...document.querySelectorAll("${box} [data-touch-key]")].filter((e) => { const r = e.getBoundingClientRect(), face = e.firstElementChild; return r.width < 43.9 || r.height < 44 || face.scrollWidth > face.clientWidth; }).map((e) => e.dataset.touchKey)`);
+      check("every mark's key is 44 px and holds its word", !tight.length, JSON.stringify(tight));
+      const b = await bar(3); await tap(b.x + b.w * 0.6, b.cy); await wait(300); const had = await count("dynamic"); await key("mark.dynamic.mf"); await drawn(); await wait(300);
+      check("a mark goes on in one press, and is lit", (await count("dynamic")) > had && (await lit("mark.dynamic.mf")), `${had} ${await count("dynamic")}`); await key("undo"); await drawn(); await wait(200); check("and is undone", (await count("dynamic")) === had);
+      const m = await rect(box); await touch("touchStart", [[m.x + m.w * 0.8, m.cy]]); for (let i = 1; i <= 10; i++) { await touch("touchMove", [[m.x + m.w * (0.8 - i * 0.06), m.cy]]); await wait(16); } await touch("touchEnd", []); await wait(900);
+      const along = await ev(`document.querySelector("${box}").scrollLeft`); check("a swipe brings the next marks, a page of them", along > m.w * 0.5, String(along)); check("and puts none", (await count("dynamic")) === had); await shot("24-marks-more");
+      await key("pane-Words"); await until('document.querySelector("[data-touch-typing] input")'); check("Words is one press, the keyboard's field open", await ev(`document.activeElement === document.querySelector("[data-touch-typing] input")`)); await shot("25-words"); await key("typing-leave"); await wait(300);
+      await key("pane-Select"); await wait(400); const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'); await tap(note.cx, note.cy); await wait(200);
+    });
     await step("typing", async () => {
       await key("more"); await wait(200); await row("chord.type"); await wait(400);
       const field = "[data-touch-typing] input"; check("a chord typed has a field with the keyboard's focus", await ev(`document.activeElement === document.querySelector("${field}") && document.activeElement !== null`));
