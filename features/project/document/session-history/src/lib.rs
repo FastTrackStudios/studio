@@ -822,14 +822,21 @@ impl SessionHistory {
         // A peer of its own for each opening: what the history already
         // holds is then another peer's, never a step this copy's undo takes back.
         let mut doc = LoroProject::new(fresh_peer());
+        let mut recovered = false;
         if had_history {
             let stored = store.load().map_err(history_error(&history))?;
             let all = stored.all();
-            if !all.is_empty() {
-                doc.import_all(&all).map_err(|why| SessionError::NotAHistory {
-                    path: shown(&history),
-                    why: why.to_string(),
-                })?;
+            if !all.is_empty()
+                && let Err(why) = doc.import_all(&all)
+            {
+                let Some(good) = recovery::last_good(&store, &history, &all)? else {
+                    return Err(SessionError::NotAHistory {
+                        path: shown(&history),
+                        why: why.to_string(),
+                    });
+                };
+                doc = good;
+                recovered = true;
             }
         }
         let since_snapshot = store
@@ -839,6 +846,12 @@ impl SessionHistory {
         let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
         let has_updates = doc.version().len() > 1;
         let opened = folder.read_song(&mut doc, had_history, has_updates)?;
+        if recovered {
+            folder.recovered(format!(
+                "Recovered {} through the last readable edit. Later damaged updates remain in history.",
+                folder.name
+            ));
+        }
         disk::local_media(&mut doc, &mut folder)?;
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
         Ok((
