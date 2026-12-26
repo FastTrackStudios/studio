@@ -3,7 +3,7 @@
 use base64::Engine as _;
 use dioxus::prelude::*;
 use effect_chains::{BlockId, EffectsAction, Owner};
-use item::{ItemAction, ItemId, KindValue};
+use item::{ItemId, KindValue};
 use mixer_view_model::inserts;
 use parameters::{Holder, ParameterId};
 use project::{ProjectAction, ProjectState};
@@ -356,10 +356,8 @@ fn print(song: &ProjectState, track: TrackId, file: &str) -> Result<(ProjectActi
         .unwrap_or(0)
         .checked_add(1)
         .ok_or("No free item ID")?;
-    let mut item = audio_item::AudioItem::new(file.to_string()).item(ItemId(next), track, 0., length);
-    item.data.insert("freeze_post_fx".into(), KindValue::Flag(true));
-    item.timebase = Some(Default::default());
-    Ok((ItemAction::AddItem { item }.into(), length))
+    let action = studio_engine::freeze::supplied_print(file.into(), ItemId(next), track, length);
+    Ok((action.into(), length))
 }
 
 fn current(screen: &crate::screen::Screen, choice: &Choice) -> Result<Plan, String> {
