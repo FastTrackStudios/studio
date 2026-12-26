@@ -85,6 +85,20 @@ shows. `listen_start_bounce` makes a song's mix and stems, or every song of
 a setlist, and `listen_read_bounce` reads each file's loudness and true
 peak. [`render.md`](render.md).
 
+**Albums.** Use `setlist_move_entry` to change order. Replace one entry’s
+bounds and master settings with `setlist_set_entry_master`, for example
+`{"setlist":"album","entry":1,"part":{"start":0,"end":145.5},"album":{"fade_out_ms":200,"gap_ms":750}}`.
+Omitting `part` clears the bounds. Omitted album fields return to defaults.
+Drive and ceiling use `drive_tenths_db` and `ceiling_tenths_db`.
+
+Call `listen_album` with `{"command":{"op":"prepare","setlist":"album"}}`
+and optionally a `reference` WAV path inside the command. Read with
+`{"command":{"op":"read"}}` until `preparing` is false, then check `error`
+and `measured`. For continuous playback use
+`{"command":{"op":"play","entry":1,"offset_s":0}}`. Add `"matched":true`
+inside the command for A/B, using `"entry":null` for the reference.
+Stop with `{"command":{"op":"stop"}}`.
+
 ## The workflow
 
 1. **Read the set.** `read_get_setlist {setlist}`: its entries (song, title, key,

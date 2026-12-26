@@ -103,6 +103,29 @@ name with `.render.json` (`Renders/Song.render.json`): every file's numbers
 and its series over time, what reopening it draws. Export page writes
 `Renders/Song.render.html` beside it.
 
+## Audition an album
+
+Choose **File › Render… › Album…** and select a setlist. Its song entries
+are the running order. Select a song to edit it. **Apply** saves the
+settings with that entry. The arrows move it in the set. **Undo** and
+**Redo** work while the page is open.
+
+- Leave both time fields blank to use the song boundaries. Enter both
+  times in seconds to choose the part to play, including any intentional
+  silence. The gap follows the song. Fades are inside its bounds.
+- Blank Drive and Ceiling keep the song’s master settings. Setting either
+  adjusts the final mastering limiter in the render copy, adding one if
+  needed. Use one fully wet limiter last on a serial master with a unity
+  fader. Monitor matching is off in the render.
+- Optionally enter a mono or stereo reference WAV path. **Prepare album**
+  renders the running order into memory and measures each song after its
+  fades. Prepare again after changing a mix. A stereo hour at 48 kHz uses
+  about 1.4 GB for the audio.
+- **Play** continues through gaps into the next song. **A/B** switches
+  to a single song or the reference at the offset in seconds. Comparison
+  turns louder tracks down to the quietest measured programme. The
+  reference and comparison gain stay out of the album.
+
 ## For agents
 
 The same data, through `session do` or the MCP server's `listen` set

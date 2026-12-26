@@ -28,6 +28,7 @@ use crate::setup::{HEARD, Heard, LEVELS, OVER, Over, SAMPLES, SONGS, Setup, Song
 /// What a press in the window asks of its host.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
+    Album,
     /// Render this.
     Render(RenderRequest),
     /// Bounce this: a mix and its buses, or a whole set.
@@ -61,6 +62,7 @@ pub enum Ask {
 /// Which page the window shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
+    Album,
     Setup,
     Status,
     /// A bounce as it goes, and after.
@@ -179,7 +181,9 @@ fn SetupPage(tracks: Vec<TrackId>, soloed: Vec<String>, in_a_set: bool, past: Ve
         None => Ask::Render(request.clone()),
     };
     rsx! {
-        div { style: "font-size:16px; font-weight:600;", "Render" }
+        div { style: "display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:600;", "Render"
+            button { onclick:move |_|on.call(Ask::Album), "Album…" }
+        }
         div { style: "display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid {RIM}; border-radius:8px; background:{PANEL};",
             if in_a_set {
                 {choices("Songs", &SONGS, now.songs, move |songs| {

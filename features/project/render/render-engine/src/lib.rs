@@ -24,6 +24,7 @@
 //!
 //! What it can't do yet is [`WAITING`], each with what it waits on.
 
+pub mod album;
 pub mod analyze;
 pub mod bounce;
 pub mod delivery;

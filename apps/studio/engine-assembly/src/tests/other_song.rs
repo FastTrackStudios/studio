@@ -396,3 +396,83 @@ fn a_bounce_is_the_whole_mix_up_to_the_songs_end() {
     assert!(samples[rate * 6 / 10 * 2..].iter().all(|sample| *sample == 0.0), "the scrap isn't");
     assert_eq!(engine.project.state(), as_it_was, "the song is as it was");
 }
+
+#[test]
+fn album_limiter_is_last_and_match_is_off_on_the_copy_only() {
+    let engine = engine();
+    let mut copy = engine.mixdown.as_it_is();
+    let plan = setlist::AlbumTrack {
+        drive_tenths_db: Some(15),
+        ceiling_tenths_db: Some(-12),
+        ..Default::default()
+    };
+    assert_eq!(copy.master_for_album(&plan).unwrap(), ["master-limiter"]);
+    let chain = copy.state.effects.chain(effect_chains::Owner::Master).unwrap();
+    let block = chain.lanes[0].blocks.last().unwrap();
+    assert_eq!(block.params["match"], 0.0);
+    assert_eq!(block.params["ceiling"], -1.2);
+    assert_eq!(block.params["in_gain"], 1.5);
+    assert!(engine.project.state().effects.chain(effect_chains::Owner::Master).is_none());
+    assert_eq!(copy.master_for_album(&plan).unwrap(), ["master-limiter"]);
+}
+
+#[test]
+fn album_output_and_delivery_share_the_running_order_bounds_and_gap() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = engine();
+    for n in 1..=2 {
+        make_song(&engine, &folders.songs, n);
+    }
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("album".into());
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Album".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    for n in [2, 1] {
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(SongId(format!("song-{n}")), &format!("Song {n}")),
+                at: None,
+            })
+            .unwrap();
+    }
+    let run = |body| engine.run(request(body)).unwrap();
+    run(serde_json::json!({"action":"setlist.set_entry_master","setlist":"album","entry":1,
+        "part":{"start":0.1,"end":0.5},"album":{"gap_ms":100}}));
+    let reference = root.path().join("reference.wav");
+    write_wav(&reference, 0.4, SONG);
+    let listen = |command| run(serde_json::json!({"action":"listen.album","command":command}));
+    listen(serde_json::json!({"op":"prepare","setlist":"album","reference":reference}));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while engine.album.read().preparing {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let report = engine.album.read();
+    assert_eq!(report.error, None);
+    assert_eq!(report.measured.len(), 3);
+    let prepared = engine.album.prepared().unwrap();
+    let songs = prepared.songs().map(|(m, r)| (m.title.as_str(), r)).collect::<Vec<_>>();
+    assert_eq!(songs, [("Song 2", 0..19200), ("Song 1", 24000..48000)]);
+    let samples = prepared.samples();
+    assert_eq!(samples.len(), 96000);
+    assert!(samples[38400..48000].iter().all(|v| *v == 0.0));
+    assert!(samples[30000] > samples[56000] && samples[56000] > 0.0);
+    listen(serde_json::json!({"op":"play","entry":1,"offset_s":0.35}));
+    let mut out = Vec::new();
+    engine.render_into(12000, &mut out).unwrap();
+    assert_eq!(out.len(), 24000);
+    assert!(out == samples[33600..57600]);
+    run(serde_json::json!({"action":"setlist.move_entry","setlist":"album","entry":2,"to":0}));
+    assert!(engine.album.prepared().is_none());
+}

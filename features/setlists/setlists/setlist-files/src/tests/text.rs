@@ -738,6 +738,7 @@ fn plans() -> impl Strategy<Value = SongPlan> {
         proptest::option::of(words()),
     )
         .prop_map(|(hears, rigs, show, words, capo, count_in, reference)| SongPlan {
+            album: Default::default(),
             hears,
             rigs,
             show,
@@ -918,6 +919,14 @@ fn what_a_date_plans_for_a_song_is_written_and_read_back() {
         panic!("a song")
     };
     *plan = SongPlan {
+        album: setlist::AlbumTrack {
+            gap_ms: 250,
+            fade_in_ms: 20,
+            fade_out_ms: 1500,
+            drive_tenths_db: Some(10),
+            ceiling_tenths_db: Some(-12),
+            isrc: "USAAA2600001".into(),
+        },
         hears: Hears {
             click: false,
             guide: false,
@@ -939,7 +948,7 @@ fn what_a_date_plans_for_a_song_is_written_and_read_back() {
         reference: "https://example.com/listen".into(),
     };
     let text = setlist_to_text(&set);
-    let heard = r#"click false, guide false, tracks ("Keys" "BGVs"), rigs ({seat guitar, library user, preset "Chains/Lead"})"#;
+    let heard = r#"gap-ms 250, fade-in-ms 20, fade-out-ms 1500, drive-tenths-db 10, ceiling-tenths-db -12, isrc "USAAA2600001", click false, guide false, tracks ("Keys" "BGVs"), rigs ({seat guitar, library user, preset "Chains/Lead"})"#;
     let shown = r#"show busk, words lyrics-and-titles, capo 2, count-in 1, reference "https://example.com/listen""#;
     let line = format!(r#"{{id 3, song drive-to-la, title "Drive To LA", {heard}, {shown}}}"#);
     assert!(text.contains(&line), "{text}");
