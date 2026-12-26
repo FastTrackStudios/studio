@@ -221,7 +221,7 @@ fn request(command: Command, now: &Now<'_>) -> Option<ArrangeRequest> {
             end: Some(cursor),
         },
         Command::CrossfadeItems => R::CrossfadeItems {
-            on: on(),
+            on: folded_cut(now).unwrap_or_else(on),
             seconds: CROSSFADE,
             shape: item::FadeShape::EqualPower,
         },
@@ -234,6 +234,43 @@ fn request(command: Command, now: &Now<'_>) -> Option<ArrangeRequest> {
         Command::ReverseItems => R::ReverseItems { on: on() },
         _ => return None,
     })
+}
+
+/// A closed folder selects whole spans. At a common cut crossfade the
+/// facing edges only, even if one of the two spans was toggled off.
+/// Do not shorten unrelated overlaps elsewhere in either span.
+fn folded_cut(now: &Now<'_>) -> Option<On> {
+    let presence = &now.timeline.presence;
+    let folded = &now.timeline.view.folded;
+    if folded.is_empty() || !presence.razor.is_empty() || presence.items.is_empty() {
+        return None;
+    }
+    let at = presence.edit_cursor;
+    let spans = crate::folds::spans(now.project, folded);
+    let selected = |span: &crate::folds::Span| span.items.iter().all(|id| presence.items.contains(id));
+    let mut edges = Vec::new();
+    for pair in spans.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        if a.folder != b.folder || (a.end - at).abs() > 1e-9 || (b.start - at).abs() > 1e-9 || !(selected(a) || selected(b)) {
+            continue;
+        }
+        for left in a
+            .items
+            .iter()
+            .filter_map(|id| now.project.items.get(*id))
+            .filter(|i| (i.end() - at).abs() < 1e-9)
+        {
+            if let Some(right) = b
+                .items
+                .iter()
+                .filter_map(|id| now.project.items.get(*id))
+                .find(|i| i.track == left.track && i.lane == left.lane && (i.position - at).abs() < 1e-9)
+            {
+                edges.extend([left.id, right.id]);
+            }
+        }
+    }
+    (!edges.is_empty()).then(|| On::items(edges))
 }
 
 /// Splits at the razor areas' edges, else at the edit cursor: the selected
@@ -520,6 +557,40 @@ mod tests {
             .unwrap()
             .apply(&TimelineAction::SetEditCursor { at: cursor })
             .unwrap()
+    }
+
+    #[test]
+    fn folded_bass_crossfades_the_cut_on_both_tracks_and_leaves_a_later_overlap_alone() {
+        let child = |id| Track {
+            parent: Some(KEYS),
+            ..Track::new(id, "Bass")
+        };
+        let audio = |id, t, at, length| Item {
+            offset: 1.,
+            ..AudioItem::new("bass.wav").item(ItemId(id), t, at, length)
+        };
+        let song = ProjectState::from_parts(
+            [Track::new(KEYS, "Folder"), child(AMP), child(DI)],
+            [audio(1, AMP, 0., 5.), audio(2, DI, 0., 5.), audio(3, AMP, 4.9, 2.)],
+        );
+        let mut timeline = selecting(&[1, 2, 3], 2.);
+        timeline.view.folded = vec![KEYS];
+        let mut project = song.clone();
+        press(&mut project, &mut timeline, &[], Command::SplitAtCursor);
+        let spans = crate::folds::spans(&project, &[KEYS]);
+        assert_eq!(spans.len(), 2);
+        for ids in [timeline.presence.items.clone(), spans[0].items.clone(), spans[1].items.clone()] {
+            timeline.presence.items = ids;
+            let mut copy = project.clone();
+            press(&mut copy, &mut timeline, &[], Command::CrossfadeItems);
+            assert_eq!(copy.items.get(ItemId(3)), song.items.get(ItemId(3)));
+            for id in [1, 2] {
+                let left = copy.items.get(ItemId(id)).unwrap();
+                assert!((left.fade_out.seconds - CROSSFADE).abs() < 1e-9);
+                let right = copy.items.on(left.track).find(|i| (i.position - 1.995).abs() < 1e-9).unwrap();
+                assert_eq!(right.fade_in, left.fade_out);
+            }
+        }
     }
 
     #[test]
