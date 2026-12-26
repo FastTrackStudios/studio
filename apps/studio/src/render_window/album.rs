@@ -86,7 +86,9 @@ const STYLE: &str = r#"
 .album .offline-detail div{padding:5px;border-bottom:1px solid #373e48}
 .album.editing .sidebar{max-height:395px}
 .album.editing .spectrum{overflow:hidden}
-.album.editing td small{padding-left:6px}
+/* The album matches the whole take at the transport. Its final
+   limiter always prints at unity monitor gain. */
+.album .panel[data-limit=true] [data-gate-control=match]{display:none}
 .album.editing .processor{background:#131519;z-index:2}
 .album .pinned .panel{height:100%}
 .album .meter-line span{white-space:nowrap}
@@ -907,11 +909,16 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                                     },
                                     td {if active==Some(entry_id) {"▶"}else{"{i+1:02}"}}
                                     td {onclick:move |_|{selected.set(Some(entry_id));paused.set(None);},"{title}"
-                                        if outdated{small {class:"amber","Out of date"}}
+                                        if opened().is_some(){
+                                            if outdated{small{class:"amber"," · Out of date"}}
+                                            else if let Some(seconds)=tail{small{class:"amber"," · {seconds:.1} s silent"}}
+                                            else if let Some(m)=m.filter(|m|!m.unavailable.is_empty()){small{class:"amber"," · {m.unavailable.len()} offline"}}
+                                        }
+                                        else if outdated{small {class:"amber","Out of date"}}
                                         else if let Some(m)=m.filter(|m|!m.unavailable.is_empty()){small{class:"amber","{m.unavailable.len()} offline"}}
                                         else if !chain.is_empty(){small {"{chain}"}}
                                     }
-                                    td {"{clock}" if let Some(seconds)=tail {small {class:"amber","{seconds:.1} s silent"}}}
+                                    td {"{clock}" if let Some(seconds)=tail.filter(|_|opened().is_none()) {small {class:"amber","{seconds:.1} s silent"}}}
                                     td {if plan.album.crossfade_ms!=0||plan.album.gap_ms!=0{"{transition}"}}
                                     td {if trim!=0.{"{trim:.1}"}}
                                     td {

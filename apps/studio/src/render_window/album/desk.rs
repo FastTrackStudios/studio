@@ -66,7 +66,15 @@ pub(super) fn warnings(set: &Setlist, report: &AlbumReport) -> Vec<(EntryId, Str
 }
 
 pub(super) fn meters(report: &AlbumReport) -> Element {
-    let db = |v: f64| if v <= -100. { "—".into() } else { format!("{v:.1}") };
+    let db = |v: f64| {
+        if v <= -100. {
+            "—".into()
+        } else if v.abs() < 0.05 {
+            "0.0".into()
+        } else {
+            format!("{v:.1}")
+        }
+    };
     let [input, output, gr] = report.history.last().copied().unwrap_or([-120., -120., 0.]);
     let [m, s, i] = report.live_lufs.unwrap_or([-200.; 3]);
     let envelope = |channel: usize| {
