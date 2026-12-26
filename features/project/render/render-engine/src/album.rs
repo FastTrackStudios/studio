@@ -2,6 +2,7 @@
 //! same frames, down to the gap following each entry.
 use crate::{files, measure};
 use render::{AlbumMeasurement, AlbumReport, Hears, Mixdown, Span};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{
     path::Path,
     sync::{Arc, Mutex, PoisonError},
@@ -77,6 +78,15 @@ fn fade(samples: &mut [f32], head: usize, tail: usize) {
     }
 }
 
+fn waveform(samples: &[f32], length: usize) -> Vec<u8> {
+    samples
+        .chunks(length.div_ceil(1200).max(1) * 2)
+        .map(|part| {
+            let peak = part.iter().fold(0_f32, |p, s| p.max(s.abs()));
+            (peak.sqrt() * 255.0).ceil() as u8
+        })
+        .collect()
+}
 impl Prepared {
     /// Project sample rate in Hz.
     pub fn rate(&self) -> u32 {
@@ -102,8 +112,7 @@ impl Prepared {
             })
     }
 
-    fn append(&mut self, source: Source, rate: u32, cache: &mut Vec<Cached>) -> Result<(), String> {
-        self.rate = rate;
+    fn render(source: Source, rate: u32, cache: &[Cached], mut progress: impl FnMut(u8) -> Result<(), String>) -> Result<Cached, String> {
         let ms = |n| frames(f64::from(n) / 1000.0, rate);
         let key = format!(
             "{:?}",
@@ -116,8 +125,8 @@ impl Prepared {
                 source.trim_tenths_db
             )
         );
-        let mut song = if let Some(index) = cache.iter().position(|c| c.key == key && (c.unchanged)()) {
-            let mut old = cache.swap_remove(index);
+        let mut song = if let Some(item) = cache.iter().find(|c| c.key == key && (c.unchanged)()) {
+            let mut old = item.clone();
             old.stats.reused = true;
             old
         } else {
@@ -142,7 +151,13 @@ impl Prepared {
                 .map_err(|e| e.to_string())?;
             let mut block = Vec::with_capacity(16384);
             let mut left = length;
+            let mut percent = 0;
             while left > 0 {
+                let next = ((length - left) * 99 / length) as u8;
+                if next != percent {
+                    percent = next;
+                    progress(percent)?;
+                }
                 let n = left.min(8192);
                 block.clear();
                 playing.render(n as u64, &mut block)?;
@@ -152,6 +167,8 @@ impl Prepared {
                 samples.extend_from_slice(&block);
                 left -= n;
             }
+            drop(playing);
+            drop(mix);
             let last_sound = last_sound(&samples, span.from, rate);
             fade(&mut samples, head, tail);
             let gain = 10_f32.powf(f32::from(source.trim_tenths_db) / 200.0);
@@ -160,13 +177,7 @@ impl Prepared {
                     *sample *= gain;
                 }
             }
-            let waveform = samples
-                .chunks(length.div_ceil(640) * 2)
-                .map(|part| {
-                    let peak = part.iter().fold(0_f32, |p, s| p.max(s.abs()));
-                    (peak.sqrt() * 255.0).ceil() as u8
-                })
-                .collect();
+            let waveform = waveform(&samples, length);
             let stats = AlbumMeasurement {
                 entry: Some(source.entry),
                 title: String::new(),
@@ -190,9 +201,25 @@ impl Prepared {
         song.stats.title = source.title;
         song.stats.artist = source.artist;
         song.stats.isrc = source.isrc;
+        Ok(song)
+    }
+
+    #[cfg(test)]
+    fn append(&mut self, source: Source, rate: u32, cache: &mut Vec<Cached>) -> Result<(), String> {
+        let spacing = (source.gap_ms, source.crossfade_ms);
+        let song = Self::render(source, rate, cache, |_| Ok(()))?;
+        self.join(&song, rate, spacing)?;
+        cache.retain(|old| old.stats.entry != song.stats.entry);
+        cache.push(song);
+        Ok(())
+    }
+
+    fn join(&mut self, song: &Cached, rate: u32, (gap, crossfade): (u32, u32)) -> Result<(), String> {
+        self.rate = rate;
+        let ms = |n| frames(f64::from(n) / 1000.0, rate);
         let start = self.album_end - self.overlap;
         let length = song.samples.len() / 2;
-        let next = ms(source.crossfade_ms);
+        let next = ms(crossfade);
         if self.overlap + next > length {
             return Err("crossfades exceed the song's duration".into());
         }
@@ -209,12 +236,8 @@ impl Prepared {
             original: Some(song.samples.clone()),
         });
         self.overlap = next;
-        self.album_end = start + length + ms(source.gap_ms);
+        self.album_end = start + length + ms(gap);
         self.audio.resize(self.album_end * 2, 0.0);
-        // Replace the prior revision by entry ID. swap_remove can reorder
-        // the cache, so position cannot tell us which revision is newer.
-        cache.retain(|old| old.stats.entry != song.stats.entry);
-        cache.push(song);
         Ok(())
     }
 
@@ -246,7 +269,7 @@ impl Prepared {
             end: self.album_end + length,
             stats: AlbumMeasurement {
                 entry: None,
-                waveform: vec![],
+                waveform: waveform(&stereo, length),
                 last_sound: None,
                 reused: false,
                 title: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
@@ -268,7 +291,15 @@ impl Prepared {
             .iter()
             .find(|t| t.stats.entry == entry)
             .ok_or("prepare the album and reference first")?;
-        if offset >= track.end - track.start {
+        let stop = if matched || entry.is_none() {
+            track.end
+        } else {
+            self.tracks
+                .iter()
+                .find(|t| t.start > track.start)
+                .map_or(self.album_end, |next| next.start.max(track.end))
+        };
+        if offset >= stop - track.start {
             return Err("the audition starts beyond the song".into());
         }
         let mut gain = 1.0;
@@ -283,6 +314,7 @@ impl Prepared {
             gain = 10_f32.powf((quiet - level) as f32 / 20.0);
         }
         Ok(Cue {
+            position: Arc::new(AtomicUsize::new(track.start + offset)),
             isolated: if matched {
                 track.original.clone().map(|s| (s, track.start))
             } else {
@@ -297,6 +329,7 @@ impl Prepared {
 }
 
 struct Cue {
+    position: Arc<AtomicUsize>,
     isolated: Option<(Arc<Vec<f32>>, usize)>,
     audio: Arc<Prepared>,
     at: usize,
@@ -341,15 +374,23 @@ impl Monitor {
             }
         }
         cue.at += heard;
+        cue.position.store(cue.at, Ordering::Relaxed);
     }
 }
 
 #[derive(Default)]
 struct State {
+    cursor: Option<Cursor>,
     cache: Vec<Cached>,
     revision: u64,
     report: AlbumReport,
     prepared: Option<Arc<Prepared>>,
+}
+
+struct Cursor {
+    position: Arc<AtomicUsize>,
+    end: usize,
+    entries: Vec<(Option<u64>, usize)>,
 }
 
 pub struct Album {
@@ -379,11 +420,54 @@ pub fn album(rate: u32) -> (Album, Monitor) {
 
 impl State {
     fn check(&mut self) {
-        if self.prepared.is_some() && self.cache.iter().any(|c| !(c.unchanged)()) {
-            self.report.stale = true;
-            self.prepared = None;
+        for c in &self.cache {
+            if let Some(id) = c.stats.entry
+                && !self.report.outdated.contains(&id)
+                && !(c.unchanged)()
+            {
+                self.report.outdated.push(id);
+                self.report.stale = true;
+                self.prepared = None;
+            }
         }
     }
+}
+
+// The offline engines dominate working memory. Recheck headroom before
+// starting each additional song. The ordered stereo copy is built only
+// after the last engine has been dropped.
+fn parallelism() -> usize {
+    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+    let load = std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|s| s.split_whitespace().next()?.parse::<f32>().ok())
+        .unwrap_or(0.);
+    let rss = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmRSS:"))?
+                .split_whitespace()
+                .nth(1)?
+                .parse::<usize>()
+                .ok()
+        })
+        .unwrap_or(0)
+        / 1024;
+    let available = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("MemAvailable:"))?
+                .split_whitespace()
+                .nth(1)?
+                .parse::<usize>()
+                .ok()
+        })
+        .unwrap_or(6 * 1024 * 1024)
+        / 1024;
+    let lanes = if load > cpus as f32 * 0.75 { cpus / 16 } else { cpus / 6 };
+    lanes.min(3).min(available / 1250).min(5650usize.saturating_sub(rss) / 975).max(1)
 }
 
 impl Album {
@@ -395,22 +479,31 @@ impl Album {
     }
 
     /// A set edit must not leave yesterday's running order available to export.
-    pub fn invalidate(&self, setlist: &str) {
+    pub fn invalidate(&self, setlist: &str, changed: impl Iterator<Item = u64>) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if state.report.setlist == setlist {
+            state.report.outdated.extend(changed);
             state.revision = state.revision.wrapping_add(1);
             state.report.stale = true;
             state.report.error = None;
             state.report.preparing = false;
             state.prepared = None;
-            let _ = self.stop();
+            state.cursor = None;
+            let _ = self.send(None);
         }
     }
 
     pub fn read(&self) -> AlbumReport {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.check();
-        state.report.clone()
+        let mut report = state.report.clone();
+        if let Some(c) = &state.cursor {
+            let at = c.position.load(Ordering::Relaxed);
+            if let Some(&(id, start)) = c.entries.iter().rev().find(|(_, start)| *start <= at) {
+                report.cursor = Some((id, (at - start) as f64 / f64::from(self.rate), at < c.end));
+            }
+        }
+        report
     }
 
     fn send(&self, cue: Option<Cue>) -> Result<(), String> {
@@ -424,6 +517,7 @@ impl Album {
     }
 
     pub fn stop(&self) -> Result<(), String> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).cursor = None;
         self.send(None)
     }
 
@@ -433,11 +527,58 @@ impl Album {
         }
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.check();
-        self.send(Some(state.prepared.as_ref().ok_or("prepare the album first")?.cue(
-            entry,
-            frames(offset, self.rate),
-            matched,
-        )?))
+        let offset = frames(offset, self.rate);
+        let cue = if let Some(ready) = &state.prepared {
+            ready.cue(entry, offset, matched)?
+        } else {
+            let id = entry.ok_or("prepare the reference first")?;
+            if state.report.outdated.contains(&id) {
+                return Err("refresh this song first".into());
+            }
+            let song = state
+                .cache
+                .iter()
+                .find(|c| c.stats.entry == entry)
+                .ok_or("song is still preparing")?;
+            if offset >= song.samples.len() / 2 {
+                return Err("the audition starts beyond the song".into());
+            }
+            let level = song.stats.loudness.integrated_lufs;
+            let quiet = state
+                .report
+                .measured
+                .iter()
+                .filter(|m| !m.entry.is_some_and(|i| state.report.outdated.contains(&i)))
+                .map(|m| m.loudness.integrated_lufs)
+                .filter(|l| *l > render::SILENCE)
+                .fold(level, f64::min);
+            Cue {
+                audio: Arc::default(),
+                isolated: Some((song.samples.clone(), 0)),
+                at: offset,
+                end: song.samples.len() / 2,
+                position: Arc::new(AtomicUsize::new(offset)),
+                gain: if matched { 10_f32.powf((quiet - level) as f32 / 20.) } else { 1. },
+            }
+        };
+        let entries = if matched || entry.is_none() || state.prepared.is_none() {
+            vec![(entry, cue.at - offset)]
+        } else {
+            cue.audio
+                .tracks
+                .iter()
+                .filter(|t| t.stats.entry.is_some())
+                .map(|t| (t.stats.entry, t.start))
+                .collect()
+        };
+        let cursor = Cursor {
+            position: cue.position.clone(),
+            end: cue.end,
+            entries,
+        };
+        self.send(Some(cue))?;
+        state.cursor = Some(cursor);
+        Ok(())
     }
 
     pub fn prepare(&self, setlist: String, sources: Vec<Source>, reference: Option<String>) -> Result<(), String> {
@@ -448,20 +589,22 @@ impl Album {
         if held.report.preparing {
             return Err("an album is already being prepared".into());
         }
-        self.stop()?;
+        self.send(None)?;
         let revision = held.revision;
-        let mut cache = if held.report.setlist == setlist {
+        let cache = if held.report.setlist == setlist {
             held.cache.clone()
         } else {
             Vec::new()
         };
-        let entries = sources.iter().map(|s| s.entry).collect::<std::collections::BTreeSet<_>>();
+
         *held = State {
             cache: Vec::new(),
+            cursor: None,
             revision,
             report: AlbumReport {
                 setlist,
                 preparing: true,
+                progress: sources.iter().map(|s| (s.entry, 0)).collect(),
                 ..Default::default()
             },
             prepared: None,
@@ -469,29 +612,71 @@ impl Album {
         let state = self.state.clone();
         let rate = self.rate;
         let worker = std::thread::Builder::new().name("album".into()).spawn(move || {
-            let publish = |prepared: &Prepared| -> Result<(), String> {
-                let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-                if state.revision != revision {
-                    return Err("set changed".into());
+            let render = || -> Result<_, String> {
+                let order = sources.iter().map(|s| (s.entry, (s.gap_ms, s.crossfade_ms))).collect::<Vec<_>>();
+                let worker = |source: Source| -> Result<(), String> {
+                    let title = source.title.clone();
+                    let id = source.entry;
+                    let song = Prepared::render(source, rate, &cache, |percent| {
+                        let mut held = state.lock().unwrap();
+                        if held.revision != revision {
+                            return Err("set changed".into());
+                        }
+                        if let Some(p) = held.report.progress.iter_mut().find(|p| p.0 == id) {
+                            p.1 = percent;
+                        }
+                        Ok(())
+                    })
+                    .map_err(|e| format!("{title}: {e}"))?;
+                    let mut held = state.lock().unwrap();
+                    if held.revision != revision {
+                        return Err("set changed".into());
+                    }
+                    if let Some(p) = held.report.progress.iter_mut().find(|p| p.0 == id) {
+                        p.1 = 100;
+                    }
+                    held.report.measured.push(song.stats.clone());
+                    held.cache.push(song);
+                    Ok(())
+                };
+                // Check memory between batches, when it excludes the previous
+                // engines. Otherwise one busy worker counts against the next
+                // budget twice and the rest of the set renders in series.
+                let mut jobs = sources.into_iter();
+                while jobs.len() != 0 {
+                    let count = parallelism().min(jobs.len());
+                    std::thread::scope(|scope| {
+                        let handles = jobs
+                            .by_ref()
+                            .take(count)
+                            .map(|song| scope.spawn(move || worker(song)))
+                            .collect::<Vec<_>>();
+                        for handle in handles {
+                            handle.join().map_err(|_| "album worker stopped")??;
+                        }
+                        Ok::<_, String>(())
+                    })?;
                 }
-                state.report.measured.push(prepared.tracks.last().unwrap().stats.clone());
-                Ok(())
-            };
-            let render = || -> Result<Prepared, String> {
+                let finished = state.lock().unwrap().cache.clone();
                 let mut prepared = Prepared::default();
-                for song in sources {
-                    let title = song.title.clone();
-                    prepared.append(song, rate, &mut cache).map_err(|e| format!("{title}: {e}"))?;
-                    publish(&prepared)?;
+                let total = finished.iter().map(|c| c.samples.len()).sum::<usize>()
+                    + order
+                        .iter()
+                        .map(|(_, (gap, _))| frames(f64::from(*gap) / 1000., rate) * 2)
+                        .sum::<usize>();
+                prepared.audio.try_reserve_exact(total).map_err(|e| e.to_string())?;
+                for (id, spacing) in order {
+                    let song = finished.iter().find(|c| c.stats.entry == Some(id)).ok_or("set changed")?;
+                    prepared.join(song, rate, spacing)?;
                 }
                 if prepared.overlap != 0 {
                     return Err("the final song cannot crossfade into another song".into());
                 }
                 if let Some(path) = reference {
                     prepared.reference(Path::new(&path), rate)?;
-                    publish(&prepared)?;
                 }
-                Ok(prepared)
+                let loudness = measure::loudness(prepared.samples(), rate);
+                Ok((prepared, loudness))
             };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
                 .unwrap_or_else(|_| Err("album render stopped unexpectedly".into()));
@@ -499,13 +684,27 @@ impl Album {
             if state.revision != revision {
                 return;
             }
-            // A refused master must not evict the songs later in the list.
-            cache.retain(|c| c.stats.entry.is_some_and(|id| entries.contains(&id)));
-            state.cache = cache;
+            state.report.progress.clear();
             state.report.preparing = false;
             match result {
-                Ok(prepared) => state.prepared = Some(Arc::new(prepared)),
-                Err(why) => state.report.error = Some(why),
+                Ok((prepared, loudness)) => {
+                    state.report.album = Some(loudness);
+                    state.report.duration = prepared.album_end as f64 / f64::from(rate);
+                    state.report.measured = prepared.tracks.iter().map(|t| t.stats.clone()).collect();
+                    state.prepared = Some(Arc::new(prepared));
+                    state.check();
+                }
+                Err(why) => {
+                    for old in cache {
+                        if !state.cache.iter().any(|c| c.stats.entry == old.stats.entry) {
+                            if let Some(id) = old.stats.entry {
+                                state.report.outdated.push(id);
+                            }
+                            state.cache.push(old);
+                        }
+                    }
+                    state.report.error = Some(why);
+                }
             }
         });
         if let Err(e) = worker {
@@ -640,5 +839,56 @@ mod tests {
         third.append(track, RATE, &mut cache).unwrap();
         assert!(!third.tracks[0].stats.reused);
         assert!((third.tracks[0].stats.loudness.integrated_lufs - first.tracks[0].stats.loudness.integrated_lufs + 6.).abs() < 0.1);
+    }
+
+    #[test]
+    fn album_parallel_renders_match_serial_samples_and_allow_early_cues() {
+        let make = |id| {
+            let mut s = source(id, id as f64 * 0.1);
+            if id == 1 {
+                s.gap_ms = 0;
+                s.crossfade_ms = 100;
+            }
+            s
+        };
+        let mut serial = Prepared::default();
+        for id in 1..=3 {
+            serial.append(make(id), RATE, &mut vec![]).unwrap();
+        }
+        let mut concurrent = Prepared::default();
+        let (album, mut output) = album(RATE);
+        std::thread::scope(|scope| {
+            let tasks = (1..=3)
+                .map(|id| scope.spawn(move || Prepared::render(make(id), RATE, &[], |_| Ok(())).unwrap()))
+                .collect::<Vec<_>>();
+            for task in tasks {
+                let song = task.join().unwrap();
+                let id = song.stats.entry.unwrap();
+                let source = make(id);
+                concurrent.join(&song, RATE, (source.gap_ms, source.crossfade_ms)).unwrap();
+                let mut state = album.state.lock().unwrap();
+                state.report.preparing = true;
+                state.report.measured.push(song.stats.clone());
+                state.cache.push(song);
+                drop(state);
+                album.play(Some(id), 0., true).unwrap();
+                let mut out = audio::AudioBuffer::new(2, 480);
+                architect::rt::assert_no_alloc(|| output.process(&mut out, 480));
+                assert_eq!(album.read().cursor, Some((Some(id), 0.01, true)));
+            }
+        });
+        assert!(
+            serial
+                .samples()
+                .iter()
+                .map(|x| x.to_bits())
+                .eq(concurrent.samples().iter().map(|x| x.to_bits()))
+        );
+        album.invalidate("", [2].into_iter());
+        assert!(album.play(Some(2), 0., false).is_err());
+        album.play(Some(3), 0., false).unwrap();
+        album.play(Some(1), 0., true).unwrap();
+        assert_eq!(album.read().outdated, [2]);
+        assert!(album.prepared().is_none());
     }
 }

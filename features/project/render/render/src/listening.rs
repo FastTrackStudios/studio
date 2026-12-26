@@ -1362,6 +1362,18 @@ pub struct AlbumMeasurement {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AlbumReport {
     #[serde(default)]
+    pub outdated: Vec<u64>,
+    /// Entry and percentage of its render completed.
+    #[serde(default)]
+    pub progress: Vec<(u64, u8)>,
+    #[serde(default)]
+    pub album: Option<crate::Loudness>,
+    #[serde(default)]
+    pub duration: f64,
+    /// Current entry, offset in seconds and whether the device is still playing.
+    #[serde(default)]
+    pub cursor: Option<(Option<u64>, f64, bool)>,
+    #[serde(default)]
     pub stale: bool,
     pub setlist: String,
     pub preparing: bool,

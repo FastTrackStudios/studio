@@ -36,7 +36,14 @@ impl Engine {
                     if let Some(before) = before
                         && before.get(&album) != store.setlists().get(&album)
                     {
-                        self.album.invalidate(&album.0);
+                        let after = store.setlists();
+                        let changed = before
+                            .get(&album)
+                            .into_iter()
+                            .flat_map(|set| &set.entries)
+                            .filter(|e| after.get(&album).and_then(|s| s.entry(e.id)) != Some(*e))
+                            .map(|e| e.id.0);
+                        self.album.invalidate(&album.0, changed);
                     }
                     Ok(())
                 })

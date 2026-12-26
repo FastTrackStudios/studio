@@ -99,7 +99,11 @@ entry edit.
 Call `listen_album` with `{"command":{"op":"prepare","setlist":"album"}}`
 and optionally a `reference` WAV path inside the command. Read with
 `{"command":{"op":"read"}}` until `preparing` is false, then check `error`
-and `measured`. For continuous playback use
+and `measured`. During preparation, `progress` pairs entry IDs with percentages.
+Finished entries can play immediately. `outdated` lists entries that require a
+refresh. A ready sequence reports `duration` in seconds and `album` loudness.
+The `cursor` gives the current entry, offset in seconds and playback state.
+For continuous playback use
 `{"command":{"op":"play","entry":1,"offset_s":0}}`. Add `"matched":true`
 inside the command for A/B, using `"entry":null` for the reference.
 Stop with `{"command":{"op":"stop"}}`.
