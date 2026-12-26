@@ -1325,3 +1325,80 @@ missed 249 deadlines. The longest callback took 431.77 ms and the longest
 worker wait was 431.13 ms. The graph still has to finish every claimed job.
 The later zero-miss runs cannot establish that such stalls are gone.
 The complete 48 kHz float print matched byte for byte after both DSP changes.
+
+### Session • worker waits during playback
+
+The 431.13 ms wait above sums time spent waiting across depths of one
+block. A master strip meter peaked at 410.95 ms in that run. There was
+no scheduler trace then, so the original interval cannot be attributed
+to a particular kernel event. A repeat caught a cause of long waits
+even well into playback.
+
+On Linux, with the finished 48 kHz mix above and a real Session window,
+the null clock ran FIFO 60 and seven workers FIFO 59. No locked pages
+were reported. During the 190 s baseline at 256 frames the graph peaked
+at 36.025 ms. The clock faulted at monotonic 886405.120462, switched
+out 6 µs later and was off CPU for 35.322 ms. Worker 0 faulted at
+886529.168463 and switched out 10 µs later for 9.560 ms. Both were
+sampled in D state in `migration_entry_wait_on_locked`. This is a wait
+for kernel page migration. No major faults occurred in the interval.
+Eight of nine one-second intervals with a slow block or late wake
+overlapped sampled migration waits, including one at 175 s. CPU use
+alone does not identify those stalls.
+
+The mix and reference meters now write their history during construction.
+In an isolated run of `LoudnessMeter::live(48000.)` processing 375 × 128
+stereo frames per second, counting minor faults in `/proc/thread-self/stat`,
+the first three seconds went from 734, 187, 187 faults to 2, 0, 0 with
+the same readings. This avoids first-write faults on those buffers.
+Pages can still migrate later. The test host permits compaction of
+unevictable pages and has one NUMA node.
+
+To repeat, launch `session /path/to/copy.session --null --null-block 128`
+or use 256. Add `--serial-audio` for a single-thread comparison. This
+removes the worker dependency without abandoning a job that still owns
+graph buffers. It may cost more CPU time on the clock. It cannot put a
+wall-time bound on the OS descheduling or blocking the clock itself.
+Neither option changes the machine settings. Use the mixer dock, start
+at 77 s with a 77–106 s loop and the metronome off. Seek to 99 s at
+10, 80 and 142 s. Open the vocal EQ at 24, 86 and 157 s and close it
+six or seven seconds later. Read `read.get_audio_health` once per second,
+starting with a read just before Play. Graph peaks include startup.
+Worker peaks are the largest interval reading. Over-budget blocks and
+late wakes can overlap. Each playback is a separate run with other work
+on the host, so differences between runs are descriptive.
+
+For the trace use `perf record --clockid mono --switch-events -e page-faults:u -c 1 -t "$tids" -o clock.perf -- sleep 192`,
+where tids is the comma-separated list of the test process's null device
+and graph worker TIDs. Match `perf script --show-switch-events -i clock.perf`
+to monotonic samples of each thread's `stat`, `schedstat` and `wchan`
+every 10 ms. Shorter waits can fall between samples.
+
+At 128 frames after the meter change, worker 2 faulted in timeline
+clearing at 887047.010993, 112 seconds into playback. It switched out
+17 µs later for 10.384 ms in the migration wait. Across the surrounding
+501 ms, host `/proc/vmstat` counted 277,072 successful page migrations
+and 414 compaction stalls. These host counters describe the pressure
+on memory. They cannot identify which program caused it.
+
+Measured in milliseconds with a 2.667 ms budget at 128 frames and
+5.333 ms at 256. Host busy includes I/O wait. The last two counts
+start at Play. The initial read is listed separately below.
+
+| Frames | Workers | Seconds | Host busy | Blocks | Mean | Graph peak | Worker wait | Over budget | Late wakes |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 128 | 7 | 190.13 | 71.7% | 71,298 | 0.336 | 10.976 | 10.691 | 5 | 4 |
+| 256 | 7 | 190.14 | 43.6% | 35,652 | 0.513 | 1.132 | 0.900 | 0 | 0 |
+| 128 | 0 | 190.12 | 33.8% | 71,296 | 0.404 | 13.758 | 0.000 | 14 | 23 |
+| 256 | 0 | 190.17 | 33.7% | 35,656 | 0.783 | 2.408 | 0.000 | 0 | 0 |
+
+Before Play, graph peaks in row order were 1.701, 1.132, 0.532 and
+2.408 ms with no late wakes or over-budget blocks. A parallel 256 run
+interrupted at 169 s was excluded and repeated in full.
+
+With no workers at 128 frames, the clock itself faulted in the delay
+processor at 887822.236034. Four microseconds later it switched out
+for 10.357 ms in the same migration wait. The largest sampled runnable
+delay in this run was 0.957 ms. The clock took no major faults. The
+serial option eliminated worker wait, but this run still missed deadlines
+under memory pressure. The two clean 256 runs provide no hard guarantee.

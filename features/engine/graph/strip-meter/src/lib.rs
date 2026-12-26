@@ -96,13 +96,15 @@ impl StripMeter {
     /// The loudness meter is made here, not on the audio thread.
     #[must_use]
     pub fn with_loudness(rate: f64) -> (StripMeterController, StripMeterProcessor) {
-        StripMeter::pair(
-            false,
-            Pair::default(),
-            0,
-            Some(Box::new([LoudnessMeter::live(rate), LoudnessMeter::live(rate)])),
-            false,
-        )
+        // Zeroed allocations can still share kernel zero pages. Write
+        // the three-second history of both the mix and reference here,
+        // before the first block or a switch to the reference touches it.
+        let meters = std::array::from_fn(|_| {
+            let mut meter = LoudnessMeter::live(rate);
+            meter.reset();
+            meter
+        });
+        StripMeter::pair(false, Pair::default(), 0, Some(Box::new(meters)), false)
     }
 }
 

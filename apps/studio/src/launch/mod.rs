@@ -1,7 +1,7 @@
 //! Studio: a window with the transport, the arrangement and the mixer.
 //!
 //! ```text
-//! studio [<session folder | song.rpp>] [--people 2] [--offline | --null] [--headless | --drive]
+//! studio [<session folder | song.rpp>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--headless | --drive]
 //! studio <a song old Studio saved> --import-to <new session folder> [...]
 //! studio --join unix:<socket> [--people 2] [--headless | --drive]
 //! studio signal [<session folder>] [--profile <name>] [--device <name>] [--input <n>] [--block <frames>] [--null]
@@ -111,6 +111,7 @@ struct Options {
     people: usize,
     screenset: Option<String>,
     output: Output,
+    audio: AudioRun,
     headless: bool,
     /// Headless, answering commands on stdin (`drive.rs`).
     drive: bool,
@@ -149,6 +150,28 @@ struct Options {
     session_pass: Option<String>,
 }
 
+/// Process-local overrides for diagnosing a callback deadline. They do
+/// not write device settings or change thread priorities.
+#[derive(Clone, Copy, Debug, Default)]
+struct AudioRun {
+    null_block: Option<u32>,
+    serial: bool,
+}
+
+impl AudioRun {
+    fn configure(self, mut config: Config) -> Config {
+        if config.output == Output::Null
+            && let Some(block) = self.null_block
+        {
+            config.block_frames = block;
+        }
+        if self.serial {
+            config.workers = Some(0);
+        }
+        config
+    }
+}
+
 impl Options {
     /// Whether nothing to open was handed over: no folder, no setlist, no
     /// session to join, no stage desk, and a window to show it in.
@@ -163,6 +186,7 @@ impl Options {
             people: 1,
             screenset: None,
             output: Output::SoundCard,
+            audio: AudioRun::default(),
             headless: !cfg!(feature = "window"),
             drive: false,
             keep: false,
@@ -187,6 +211,11 @@ impl Options {
                 }
                 "--offline" => options.output = Output::Offline,
                 "--null" => options.output = Output::Null,
+                "--serial-audio" => options.audio.serial = true,
+                "--null-block" => {
+                    let frames = args.next().and_then(|n| n.parse::<u32>().ok()).filter(|n| (64..=8192).contains(n));
+                    options.audio.null_block = Some(frames.ok_or("--null-block takes 64 to 8192 frames")?);
+                }
                 "--drive" => {
                     options.drive = true;
                     options.headless = true;
@@ -259,12 +288,15 @@ impl Options {
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--session-pass <pass>] [--own-clock] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--session-pass <pass>] [--own-clock] [--headless | --drive]"
                     ));
                 }
                 "" => {}
                 path => options.path = Some(PathBuf::from(path)),
             }
+        }
+        if options.audio.null_block.is_some() && options.output != Output::Null {
+            return Err("--null-block needs --null".into());
         }
         Ok(options)
     }
@@ -580,7 +612,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // outside player reads, from its own set, kept beside the setlist.
     if let Some(("follow-table", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         let options = crate::follow_table::Options::parse(rest)?;
-        let engine = start(Output::Offline, false, None)?;
+        let engine = start(Output::Offline, false, None, AudioRun::default())?;
         let (config, _) = crate::library::open(&engine, env, &crate::library::platform(), &crate::library::read_file)
             .map_err(|why| format!("the configuration: {why}"))?;
         print!("{}", crate::follow_table::run(&engine, &config, &options)?);
@@ -589,7 +621,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // `studio import-setlist …`: a setlist kept in a vault made Studio's own.
     if let Some(("import-setlist", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         let options = crate::setlist_import::Options::parse(rest)?;
-        let engine = start(Output::Offline, false, None)?;
+        let engine = start(Output::Offline, false, None, AudioRun::default())?;
         let config = studio_config::load(env, &crate::library::platform(), &crate::library::read_file)
             .map_err(|why| format!("the configuration: {why}"))?;
         print!("{}", crate::setlist_import::run(&engine, &config, &options)?);
@@ -728,6 +760,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         // binds nothing until an output is added.
         true,
         interface.as_ref().filter(|_| joining.is_none()),
+        options.audio,
     )?);
     if let Some(name) = &loading {
         splash::begin(&engine, name, options.path.as_deref());
@@ -1460,7 +1493,12 @@ fn saved_output(output: Output) -> Option<std::path::PathBuf> {
 /// The engine, on the sound card or offline (on the rig's `interface`,
 /// when Signal Live asked for one). Without a sound card it runs offline,
 /// and says so.
-fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::setup::RigSetup>) -> Result<Engine, String> {
+fn start(
+    output: Output,
+    send_dmx: bool,
+    interface: Option<&signal_performance::setup::RigSetup>,
+    audio: AudioRun,
+) -> Result<Engine, String> {
     let config = Config {
         output,
         dmx: if send_dmx {
@@ -1507,6 +1545,7 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
         }
         _ => config,
     };
+    let config = audio.configure(config);
     let started = crate::start_engine(config).or_else(|why| match saved_output(output) {
         // The system's default won't open; the interface chosen here may.
         Some(path) if interface.is_none() => match studio_engine::on_saved_output(config, &path) {
@@ -1529,7 +1568,7 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
         (Ok(engine), _) => Ok(engine),
         (Err(why), Output::SoundCard) => {
             eprintln!("studio: no sound card ({why}); rendering offline instead");
-            start(Output::Offline, send_dmx, None)
+            start(Output::Offline, send_dmx, None, audio)
         }
         (Err(why), Output::Offline | Output::Null) => Err(why.to_string()),
     }
@@ -1907,6 +1946,21 @@ mod tests {
 
     fn parsed(args: &[&str]) -> Result<Options, String> {
         Options::parse(&args.iter().map(|arg| (*arg).to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn null_block_and_serial_audio_are_process_local() {
+        let asked = parsed(&["--null", "--null-block", "128", "--serial-audio"]).unwrap();
+        let config = asked.audio.configure(Config {
+            output: asked.output,
+            ..Config::default()
+        });
+        assert_eq!(config.block_frames, 128);
+        assert_eq!(config.workers, Some(0));
+        assert_eq!(parsed(&["--null"]).unwrap().audio.configure(Config::default()).workers, None);
+        assert!(parsed(&["--null-block", "128"]).is_err());
+        assert!(parsed(&["--null", "--null-block", "0"]).is_err());
+        assert!(parsed(&["--null", "--null-block", "8193"]).is_err());
     }
 
     /// Session handed nothing opens the latest session, else a new one;
