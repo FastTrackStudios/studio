@@ -158,6 +158,14 @@ impl Store {
                     }
                 }
             }
+            // A folder copied to another machine can still contain absolute
+            // paths into the original. Remember that root with the history.
+            schema
+                .execute(
+                    "INSERT OR IGNORE INTO meta (key, value) VALUES ('song_folder', ?1)",
+                    (path.parent().unwrap_or(Path::new(".")).to_string_lossy().into_owned(),),
+                )
+                .await?;
             schema.commit().await?;
             Ok(Store { conn, _db: db })
         })
@@ -421,7 +429,7 @@ impl Store {
         })
     }
 
-    fn meta(&self, key: &str) -> StoreResult<Option<String>> {
+    pub(crate) fn meta(&self, key: &str) -> StoreResult<Option<String>> {
         run(async {
             let mut rows = self.conn.query("SELECT value FROM meta WHERE key = ?1", (key.to_owned(),)).await?;
             Ok(match rows.next().await? {
@@ -431,7 +439,7 @@ impl Store {
         })
     }
 
-    fn set_meta(&self, key: &str, value: &str) -> StoreResult<()> {
+    pub(crate) fn set_meta(&self, key: &str, value: &str) -> StoreResult<()> {
         run(async {
             self.conn
                 .execute(

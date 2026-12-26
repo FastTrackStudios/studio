@@ -860,6 +860,7 @@ impl SessionHistory {
             None if had_history => Opened::History,
             None => Opened::New,
         };
+        disk::local_media(&mut doc, &mut folder)?;
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
         Ok((
             Inner {
