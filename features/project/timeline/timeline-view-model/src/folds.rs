@@ -24,7 +24,7 @@ pub struct Span {
 }
 
 /// The spans of each folder in `shut`: its children's items (at any depth)
-/// merged where they touch or overlap. One pass over the items: each
+/// merged where they touch or overlap, except at a common hard split. One pass over the items: each
 /// track's shut folders worked out first (each item asked its track's
 /// chain of folders was most of an arrangement's build).
 #[must_use]
@@ -79,7 +79,7 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
         let mut current: Option<Span> = None;
         for (start, end, id) in items {
             match current.as_mut() {
-                Some(span) if start <= span.end + SAME_EDGE => {
+                Some(span) if start <= span.end + SAME_EDGE && !split_at(project, span, id, start) => {
                     span.end = span.end.max(end);
                     span.items.push(id);
                 }
@@ -97,6 +97,23 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
         out.extend(current);
     }
     out
+}
+
+/// A split through the whole folder needs two targets even at zero gap.
+/// Ordinary touching clips (and any overlap) still form one span.
+fn split_at(project: &ProjectState, span: &Span, right: ItemId, start: f64) -> bool {
+    if (span.end - start).abs() > 1e-9 {
+        return false;
+    }
+    let Some(right) = project.items.get(right) else { return false };
+    let Some(source) = right.data.get("source") else { return false };
+    span.items.iter().rev().filter_map(|id| project.items.get(*id)).any(|left| {
+        left.track == right.track
+            && left.lane == right.lane
+            && (left.end() - start).abs() < 1e-9
+            && left.data.get("source") == Some(source)
+            && right.offset > left.offset
+    })
 }
 
 /// The guid a span's row has: none of a real item's.
