@@ -1293,3 +1293,35 @@ $ cargo test -p ignition-pages --lib frame_times -- --ignored --nocapture
 | Looks, groups | 0.02 ms (0.03) | 0.31 ms (0.77) | 0.35 ms (0.78) | 0.36 ms (0.75) |
 | FX | 0.02 ms (0.03) | 0.25 ms (0.32) | 0.26 ms (0.33) | 0.10 ms (0.27) |
 | Rig | 0.03 ms (0.04) | 0.80 ms (1.4) | 0.65 ms (1.5) | 0.60 ms (1.4) |
+
+## Saved mix on the null clock (2026-12-26)
+
+Thebattleship, Rust 1.99.1, dev profile, 48 kHz, render ahead off.
+A private copy with 27 tracks, 116 items, 16 sends and seven inserts.
+The null thread received SCHED_FIFO 60 and seven workers received 59.
+Use a copy with its own history folder and the original media available.
+
+```sh
+cargo build -p studio-engine --bench mix
+# Set bench to the mix executable just built under target/debug/deps.
+"$bench" --profile dev --session "$copy" --from 77 --warm 3 --seconds 15 --block 128
+# Repeat at 256. For each loaded run start this immediately before playback.
+stress-ng --cpu 24 --cpu-method matrixprod --timeout 21s &
+```
+
+Times are in microseconds. CPU is the host average over playback. Baseline
+uses the lightest observed run per size on a shared machine. The clock resets
+after warmup. Node means include warmup.
+
+| Frames | CPU | Mean | p99 | Worst | Missed | Worst wake delay | Hall | Compressor each |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 128 | 37.4% | 230 | 382 | 515 | 0 | 48 | 105.98 | 14.4 |
+| 128 | 99.3% | 333 | 564 | 1064 | 0 | 201 | 149.94 | 19.02 |
+| 256 | 37.5% | 439 | 657 | 868 | 0 | 130 | 211.92 | 26.87 |
+| 256 | 99.7% | 625 | 875 | 1004 | 0 | 184 | 291.96 | 37.11 |
+
+An earlier run of the unoptimized mix during concurrent work at 128 frames
+missed 249 deadlines. The longest callback took 431.77 ms and the longest
+worker wait was 431.13 ms. The graph still has to finish every claimed job.
+The later zero-miss runs cannot establish that such stalls are gone.
+The complete 48 kHz float print matched byte for byte after both DSP changes.

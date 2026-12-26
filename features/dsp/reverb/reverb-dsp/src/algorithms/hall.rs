@@ -391,12 +391,8 @@ impl Hall {
         use crate::algorithm::STAGE_BLOCK;
         let mut er_l = [0.0f64; STAGE_BLOCK];
         let mut er_r = [0.0f64; STAGE_BLOCK];
-        for (e, x) in er_l.iter_mut().zip(left.iter()) {
-            *e = self.er_l.tick(*x) * self.er_level;
-        }
-        for (e, x) in er_r.iter_mut().zip(right.iter()) {
-            *e = self.er_r.tick(*x) * self.er_level;
-        }
+        self.er_l.reflections(left, &mut er_l, self.er_level);
+        self.er_r.reflections(right, &mut er_r, self.er_level);
         // The diffusers, then the networks, in place: `left` and `right`
         // become each side's late field.
         self.diffuser_l.process(left);

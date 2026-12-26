@@ -224,6 +224,10 @@ fn the_engine_plays_two_seconds_to_the_null_device_with_no_dropout() {
     }
     let played = here(&engine);
     let status = engine.device_status();
+    assert_eq!(
+        engine.worker_reading().audio_priority,
+        heard.granted().expect("clock started").to_string()
+    );
     assert_eq!(status.xruns, 0, "no block came more than a block late");
     assert!(played >= 1.9, "the playhead kept time with the device: {played} s");
     run(&engine, "transport.stop", json!({})).unwrap();

@@ -168,6 +168,37 @@ impl MultitapDelay {
         output
     }
 
+    /// Sum one hall reflection train a tap at a time. A tap that reaches
+    /// into this block needs the sample loop, since it reads a new write.
+    /// Keep the tap order and all three gain multiplications unchanged.
+    pub(crate) fn reflections(&mut self, input: &[f64], output: &mut [f64], level: f64) {
+        use crate::algorithm::STAGE_BLOCK;
+        if self.stale {
+            self.bake();
+        }
+        let n = input.len();
+        if n > STAGE_BLOCK || self.taps.iter().take(self.count).any(|tap| tap.read_offset <= n) {
+            for (y, &x) in output.iter_mut().zip(input) {
+                *y = self.tick(x) * level;
+            }
+            return;
+        }
+        let mut samples = [0.; STAGE_BLOCK];
+        output.fill(0.);
+        for tap in self.taps.iter().take(self.count) {
+            // tick reads immediately after writing, so before the write
+            // that same sample is one frame closer.
+            self.buffer.read_run(tap.read_offset - 1, &mut samples[..n]);
+            for (y, x) in output.iter_mut().zip(&samples[..n]) {
+                *y += x * tap.gain * tap.decay_effective * self.total_gain;
+            }
+        }
+        for y in output {
+            *y *= level;
+        }
+        self.buffer.write_block(input);
+    }
+
     /// Work out each tap's read offset and decay factor and the train's gain
     /// — what `tick` computed for every tap on every sample. Same math, in
     /// the same order, so the output is bit-identical.
@@ -219,6 +250,35 @@ impl MultitapDelay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reflection_runs_null_against_ticks_across_wrap_and_short_taps() {
+        let mut reference = MultitapDelay::new(100);
+        let mut blocks = MultitapDelay::new(100);
+        for delay in [39, 0, 32, 7, 1024] {
+            let taps = [
+                Tap {
+                    delay_samples: delay,
+                    gain: -0.7,
+                },
+                Tap {
+                    delay_samples: 411,
+                    gain: 0.4,
+                },
+            ];
+            reference.set_taps(&taps);
+            blocks.set_taps(&taps);
+            for k in 0..1300 {
+                let input: [f64; 32] = std::array::from_fn(|i| ((k * 32 + i) as f64 * 0.019).sin());
+                let mut output = [0.; 32];
+                let n = if k % 3 == 0 { 19 } else { 32 };
+                blocks.reflections(&input[..n], &mut output[..n], 0.61);
+                for (&x, &y) in input.iter().zip(&output).take(n) {
+                    assert_eq!((reference.tick(x) * 0.61).to_bits(), y.to_bits());
+                }
+            }
+        }
+    }
 
     #[test]
     fn manual_taps_arrive_on_time() {
