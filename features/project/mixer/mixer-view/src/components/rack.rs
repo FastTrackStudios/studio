@@ -18,6 +18,7 @@ use track::TrackId;
 /// and a press on a name does nothing.
 #[derive(Clone, Copy)]
 pub struct InsertsHost {
+    pub transfer: Callback<()>,
     pub presets: ReadSignal<signal::Presets>,
     pub open: Callback<BlockId>,
     /// Tracks to bring to a loudness: measured and moved by the engine.
@@ -51,6 +52,11 @@ pub(super) fn done(
     mut naming: Signal<Option<Naming>>,
 ) {
     match ask {
+        Ask::TransferMix => {
+            if let Some(host) = host {
+                host.transfer.call(());
+            }
+        }
         Ask::Edit(edit) => run(execute, "inserts", edit),
         Ask::Copy { blocks, onto } => run(execute, "inserts", inserts::copied(project, &blocks, &onto)),
         Ask::Added(block, edit) => {

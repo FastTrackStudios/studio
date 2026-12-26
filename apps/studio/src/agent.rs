@@ -244,6 +244,7 @@ pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
     surfaces.extend(lights(&actions));
     surfaces.push(signal);
     surfaces.push(notes);
+    surfaces.push(Arc::new(crate::mix_transfer::Tools::new(actions.clone())));
     crate::scripting::with_scripting(Arc::new(Joined::new(surfaces)))
 }
 
@@ -621,6 +622,7 @@ pub fn without_app() -> Arc<dyn Surface> {
     surfaces.extend(lights(&actions));
     surfaces.push(signal);
     surfaces.push(notes);
+    surfaces.push(Arc::new(crate::mix_transfer::Tools::new(actions.clone())));
     crate::scripting::with_scripting(Arc::new(Joined::new(surfaces)))
 }
 
@@ -676,6 +678,7 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     surfaces.extend(lights(&actions));
     surfaces.push(signal);
     surfaces.push(notes);
+    surfaces.push(Arc::new(crate::mix_transfer::Tools::new(actions.clone())));
     Ok(crate::scripting::with_scripting(Arc::new(Joined::new(surfaces))))
 }
 
