@@ -286,6 +286,24 @@ pub fn held(now: &Now<'_>) -> Vec<Item> {
         .collect()
 }
 
+fn selected_area(now: &Now<'_>) -> Option<On> {
+    let range = now.timeline.presence.time_selection?;
+    let mut on = selected(now.project, now.timeline);
+    if on.items.is_empty() && on.tracks.is_empty() {
+        return None;
+    }
+    on.from = Some(range.start);
+    on.to = Some(range.end);
+    Some(on)
+}
+
+/// The clipboard and removal must cover exactly the same interval.
+pub fn held_area(now: &Now<'_>) -> Vec<Item> {
+    selected_area(now)
+        .and_then(|on| item_editing::pieces(now.project, &on).ok())
+        .unwrap_or_default()
+}
+
 /// How far a step is, in seconds.
 fn far(now: &Now<'_>, by: i32, step: Step) -> f64 {
     let step = match step {
@@ -302,6 +320,28 @@ fn requests(command: Command, now: &Now<'_>) -> Option<Vec<ArrangeRequest>> {
     use ArrangeRequest as R;
     let each = |request: fn(On) -> R| Some(stretches(now).into_iter().map(request).collect());
     match command {
+        Command::NormalizePeaks | Command::NormalizeTogether => Some(vec![R::NormalizeItems {
+            on: whole(now),
+            db: 0.0,
+            by: Default::default(),
+            together: command == Command::NormalizeTogether,
+        }]),
+        Command::CutArea => Some(vec![R::RemoveItems {
+            on: selected_area(now)?,
+            close: false,
+        }]),
+        Command::SplitSelection if !now.timeline.presence.razor.is_empty() => Some(split(now)),
+        Command::SplitSelection => {
+            let range = now.timeline.presence.time_selection?;
+            let mut on = whole(now);
+            if on.items.is_empty() && on.tracks.is_empty() {
+                on.tracks = now.project.tracks.all().iter().map(|t| t.id).collect();
+            }
+            Some(vec![R::SplitItems {
+                on,
+                at: vec![range.start, range.end],
+            }])
+        }
         Command::SplitAtCursor => Some(split(now)),
         Command::CutItems | Command::DeleteSelectedItems => each(|on| R::RemoveItems { on, close: false }),
         Command::RippleDelete => each(|on| R::RemoveItems { on, close: true }),
@@ -605,7 +645,63 @@ fn picked(timeline: &timeline::Timeline) -> bool {
 #[must_use]
 pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
     match command {
-        Command::CopyItems => return Some(Vec::new()),
+        Command::CopyItems | Command::SmartCopy => return Some(Vec::new()),
+        Command::SmartCut | Command::SmartDuplicate => {
+            let p = &now.timeline.presence;
+            if p.time_selection.is_none() || !p.razor.is_empty() {
+                return resolve(
+                    if command == Command::SmartCut {
+                        Command::CutItems
+                    } else {
+                        Command::DuplicateItems
+                    },
+                    now,
+                );
+            }
+            if command == Command::SmartCut {
+                return resolve(Command::CutArea, now);
+            }
+            let Some(on) = selected_area(now) else { return Some(Vec::new()) };
+            return Some(Planned::from(now.project, &[ArrangeRequest::DuplicateItems { on, times: 1 }]).pasted());
+        }
+        Command::PasteInsert => {
+            let mut timeline = now.timeline.clone();
+            if timeline.view.ripple == timeline::Ripple::Off {
+                timeline.view.ripple = timeline::Ripple::Track;
+            }
+            return Some(paste(&Now {
+                timeline: &timeline,
+                ..*now
+            }));
+        }
+        Command::SplitRight => {
+            let mut requests = split(now);
+            if now.timeline.presence.razor.is_empty() {
+                for r in &mut requests {
+                    if let ArrangeRequest::SplitItems { on, at } = r {
+                        if now.playing {
+                            *at = vec![now.playhead];
+                        }
+                        if on.items.is_empty() && on.tracks.is_empty() {
+                            on.tracks = now.project.tracks.all().iter().map(|t| t.id).collect();
+                        }
+                    }
+                }
+            }
+            let step = Planned::from(now.project, &requests);
+            let mut asked = Vec::new();
+            if let Some(edit) = one_step(step.actions) {
+                asked.push(Asked::Edit(edit));
+                asked.push(Asked::Edit(
+                    TimelineAction::SelectItems {
+                        items: step.made,
+                        how: Pick::Only,
+                    }
+                    .into(),
+                ));
+            }
+            return Some(asked);
+        }
         Command::GlueItems => {
             return Some(vec![Asked::Edit(Edit::Engine(vec![EngineAsk::Arrange(
                 ArrangeRequest::GlueItems { on: whole(now) },
@@ -655,6 +751,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
         && matches!(
             command,
             Command::DeleteSelectedItems
+                | Command::CutArea
                 | Command::CutItems
                 | Command::RippleDelete
                 | Command::NudgeItems { .. }
@@ -817,6 +914,28 @@ mod tests {
             assert_eq!(spans(&project, AMP), [(2.0, 6.0)]);
             assert_eq!(spans(&project, DI), [(other, other + 4.0)]);
         }
+    }
+
+    #[test]
+    fn smart_cut_copies_only_the_removed_interval_and_leaves_the_other_track_alone() {
+        let (mut project, mut timeline) = (song(), selecting(&[1], 2.0));
+        timeline.presence.time_selection = Some(Range { start: 2.0, end: 3.0 });
+        let copied = held_area(&Now {
+            project: &project,
+            timeline: &timeline,
+            held: &[],
+            held_from: None,
+            playing: false,
+            looping: false,
+            metronome: false,
+            playhead: 0.0,
+            loop_range: None,
+        });
+        assert_eq!(copied.len(), 1);
+        assert_eq!((copied[0].position, copied[0].length), (2.0, 1.0));
+        press(&mut project, &mut timeline, &[], Command::SmartCut);
+        assert_eq!(project.items.all().len(), 3);
+        assert_eq!(project.items.get(ItemId(2)).unwrap().length, 4.0);
     }
 
     #[test]

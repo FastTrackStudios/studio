@@ -82,7 +82,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
 fn ends_razor(command: Command, asked: &[Asked]) -> bool {
     match command {
         Command::ClearSelection => true,
-        Command::CutItems | Command::DeleteSelectedItems | Command::RippleDelete => !asked.is_empty(),
+        Command::SmartCut | Command::CutItems | Command::DeleteSelectedItems | Command::RippleDelete => !asked.is_empty(),
         _ => asked.iter().any(|asked| {
             matches!(
                 asked,
@@ -134,6 +134,212 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::MoveCursorBeats { by } => edit(cursor_to(cursor + f64::from(by) * 60.0 / ruler.bpm.max(1.0))),
         Command::StepMarker { by } => step_marker(now.project, cursor, by).map_or_else(Vec::new, |at| edit(cursor_to(at))),
         Command::GoToMarker { number } => marker_numbered(now.project, number).map_or_else(Vec::new, |at| edit(cursor_to(at))),
+        Command::SmartCut | Command::SmartCopy | Command::SmartDuplicate | Command::TogglePianoRoll | Command::SplitSelection | Command::NormalizePeaks | Command::NormalizeTogether | Command::CutArea => {
+            Vec::new()
+        }
+        Command::ProjectStart | Command::ProjectEnd => {
+            let seconds = if command == Command::ProjectStart {
+                0.0
+            } else {
+                song_end(now.project)
+            };
+            vec![
+                Asked::Edit(cursor_to(seconds)),
+                Asked::Edit(TransportAction::Seek { seconds }.into()),
+            ]
+        }
+        Command::PreviousMark | Command::NextMark => {
+            let next = command == Command::NextMark;
+            let at = step_marker(now.project, cursor, if next { 1 } else { -1 })
+                .unwrap_or_else(|| if next { song_end(now.project) } else { 0.0 });
+            edit(cursor_to(at))
+        }
+        Command::InsertEq | Command::InsertCompressor => {
+            let Some(track) = presence
+                .tracks
+                .first()
+                .copied()
+                .or_else(|| presence.items.first().and_then(|id| now.project.items.get(*id)).map(|i| i.track))
+            else {
+                return Vec::new();
+            };
+            let processor = if command == Command::InsertEq { "fts:eq" } else { "fts:comp" };
+            mixer_view_model::inserts::add(now.project, effect_chains::Owner::Track(track), processor)
+                .map_or_else(Vec::new, |(_, added)| edit(added.into()))
+        }
+        Command::NextGrid | Command::PreviousGrid => {
+            let step = crate::snapping::step(now.timeline.view.grid, ruler, now.timeline.view.zoom);
+            let at = if command == Command::NextGrid {
+                (cursor / step + 1e-8).floor() + 1.0
+            } else {
+                (cursor / step - 1e-8).ceil() - 1.0
+            };
+            edit(cursor_to((at * step).max(0.0)))
+        }
+        Command::ShiftRangeLeft | Command::ShiftRangeRight | Command::NudgeTimeLeft | Command::NudgeTimeRight => {
+            let Some(range) = presence.time_selection else { return Vec::new() };
+            let step = if matches!(command, Command::ShiftRangeLeft | Command::ShiftRangeRight) {
+                range.end - range.start
+            } else {
+                1.0 / now.timeline.view.zoom
+            };
+            let by = if matches!(command, Command::NudgeTimeLeft | Command::ShiftRangeLeft) {
+                (-step).max(-range.start)
+            } else {
+                step
+            };
+            edit(
+                TimelineAction::SetTimeSelection {
+                    range: Some(timeline::Range {
+                        start: range.start + by,
+                        end: range.end + by,
+                    }),
+                }
+                .into(),
+            )
+        }
+        Command::ToggleTakes => {
+            let shown = now.timeline.view.lanes_shown.is_empty();
+            now.project
+                .tracks
+                .all()
+                .iter()
+                .filter(|t| now.project.compings.get(Owner::Track(t.id)).is_some())
+                .map(|t| Asked::Edit(TimelineAction::ShowLanes { track: t.id, shown }.into()))
+                .collect()
+        }
+        Command::SplitRight | Command::PasteInsert => Vec::new(),
+        Command::ClearTime => edit(TimelineAction::SetTimeSelection { range: None }.into()),
+        Command::GroupItems | Command::UngroupItems => {
+            let group = if command == Command::GroupItems {
+                let Some(next) = now
+                    .project
+                    .items
+                    .all()
+                    .iter()
+                    .filter_map(|i| i.group)
+                    .max()
+                    .unwrap_or(0)
+                    .checked_add(1)
+                else {
+                    return Vec::new();
+                };
+                Some(next)
+            } else {
+                None
+            };
+            together(
+                presence
+                    .items
+                    .iter()
+                    .map(|id| ItemAction::SetItemGroup { id: *id, group }.into())
+                    .collect(),
+            )
+        }
+        Command::SelectGroups => edit(
+            TimelineAction::SelectItems {
+                items: item_editing::with_followers(now.project, &presence.items),
+                how: Pick::Add,
+            }
+            .into(),
+        ),
+        Command::CursorLeft | Command::CursorRight | Command::ExtendLeft | Command::ExtendRight => {
+            let sign = if matches!(command, Command::CursorLeft | Command::ExtendLeft) {
+                -1.0
+            } else {
+                1.0
+            };
+            let at = (cursor + sign / now.timeline.view.zoom).max(0.0);
+            if matches!(command, Command::CursorLeft | Command::CursorRight) {
+                return edit(cursor_to(at));
+            }
+            let anchor = presence
+                .time_selection
+                .map_or(cursor, |r| if cursor == r.start { r.end } else { r.start });
+            let range = (anchor != at).then_some(timeline::Range {
+                start: anchor.min(at),
+                end: anchor.max(at),
+            });
+            vec![
+                Asked::Edit(TimelineAction::SetTimeSelection { range }.into()),
+                Asked::Edit(cursor_to(at)),
+            ]
+        }
+        Command::NextEdge | Command::PreviousEdge => {
+            let next = command == Command::NextEdge;
+            now.project
+                .items
+                .all()
+                .iter()
+                .filter(|i| presence.tracks.is_empty() || presence.tracks.contains(&i.track))
+                .flat_map(|i| [i.position, i.end()])
+                .filter(|x| if next { *x > cursor + 1e-8 } else { *x < cursor - 1e-8 })
+                .min_by(|a, b| (a - cursor).abs().total_cmp(&(b - cursor).abs()))
+                .map_or_else(Vec::new, |at| edit(cursor_to(at)))
+        }
+        Command::InsertTrack => {
+            let id = now.project.tracks.all().iter().map(|t| t.id.0).max().unwrap_or(0) + 1;
+            edit(Edit::Project(
+                track::TrackAction::AddTrack {
+                    track: track::Track::new(TrackId(id), "Track"),
+                }
+                .into(),
+            ))
+        }
+        Command::NextTake | Command::PreviousTake => {
+            let mut tracks = presence.tracks.clone();
+            tracks.extend(presence.items.iter().filter_map(|id| now.project.items.get(*id).map(|i| i.track)));
+            tracks.sort_unstable();
+            tracks.dedup();
+            let swaps = swap_comp_areas(now.project, &tracks, cursor, command == Command::PreviousTake);
+            if !swaps.is_empty() {
+                return together(swaps);
+            }
+            let mut owners = Vec::new();
+            for id in &presence.items {
+                let Some(item) = now.project.items.get(*id) else { continue };
+                let owner = if now.project.compings.get(Owner::Item(*id)).is_some() {
+                    Owner::Item(*id)
+                } else {
+                    Owner::Track(item.track)
+                };
+                if !owners.contains(&owner) && now.project.compings.get(owner).is_some() {
+                    owners.push(owner);
+                }
+            }
+            together(
+                owners
+                    .into_iter()
+                    .map(|owner| {
+                        LaneAction {
+                            owner,
+                            action: CompingAction::PlayNextLane {
+                                back: command == Command::PreviousTake,
+                            },
+                        }
+                        .into()
+                    })
+                    .collect(),
+            )
+        }
+        Command::InsertRegion => {
+            let Some(range) = presence.time_selection else { return Vec::new() };
+            let marks = &now.project.marks;
+            let id = marks
+                .markers()
+                .iter()
+                .map(|m| m.id.0)
+                .chain(marks.regions().iter().map(|r| r.id.0))
+                .max()
+                .unwrap_or(0)
+                + 1;
+            edit(Edit::Project(
+                MarkerAction::AddRegion {
+                    region: marker::Region::new(MarkId(id), range.start, range.end, ""),
+                }
+                .into(),
+            ))
+        }
         Command::InsertMarker => {
             let marks = &now.project.marks;
             let id = marks.markers().iter().map(|marker| marker.id.0).chain(marks.regions().iter().map(|region| region.id.0)).max().unwrap_or(0) + 1;
@@ -692,6 +898,85 @@ mod tests {
             .expect("applies")
     }
 
+    #[test]
+    fn reaper_editing_keys_work_from_the_current_selection() {
+        let song = project();
+        let mut view = Timeline::default();
+        view.presence.items = vec![LOOP, RIFF];
+        view.presence.tracks = vec![DRUMS];
+        view.presence.edit_cursor = 3.0;
+        view.presence.time_selection = Some(timeline::Range { start: 2.5, end: 3.5 });
+        for key in [
+            Command::NormalizePeaks,
+            Command::NormalizeTogether,
+            Command::CutArea,
+            Command::ProjectStart,
+            Command::ProjectEnd,
+            Command::PreviousMark,
+            Command::NextMark,
+            Command::ShiftRangeLeft,
+            Command::ShiftRangeRight,
+            Command::InsertRegion,
+            Command::InsertTrack,
+            Command::InsertEq,
+            Command::InsertCompressor,
+            Command::GroupItems,
+            Command::UngroupItems,
+            Command::SelectGroups,
+            Command::SplitRight,
+            Command::SplitSelection,
+            Command::CursorLeft,
+            Command::CursorRight,
+            Command::ExtendLeft,
+            Command::ExtendRight,
+            Command::NextGrid,
+            Command::PreviousGrid,
+            Command::NextEdge,
+            Command::PreviousEdge,
+            Command::NudgeTimeLeft,
+            Command::NudgeTimeRight,
+            Command::ClearTime,
+        ] {
+            let changes = asked(key, &song, &view);
+            assert!(!changes.is_empty(), "{key:?}");
+            let mut project = song.clone();
+            let mut timeline = view.clone();
+            for change in changes {
+                match change {
+                    Asked::Edit(Edit::Together(actions)) => project = project.apply_all(&actions).unwrap(),
+                    Asked::Edit(Edit::Project(action)) => project = project.apply(&action).unwrap(),
+                    Asked::Edit(Edit::Timeline(action)) => timeline = timeline.apply(&action).unwrap(),
+                    Asked::Edit(Edit::Engine(asks)) => {
+                        let [crate::editing_ui::EngineAsk::Arrange(item_editing::ArrangeRequest::NormalizeItems { on, db, by, together })] =
+                            asks.as_slice()
+                        else {
+                            panic!("{asks:?}")
+                        };
+                        assert_eq!(on.items, view.presence.items);
+                        assert_eq!(
+                            (*db, *by, *together),
+                            (0.0, item_editing::Measure::Peak, key == Command::NormalizeTogether)
+                        );
+                    }
+                    Asked::Edit(Edit::Transport(TransportAction::Seek { seconds })) => {
+                        assert_eq!(seconds, timeline.presence.edit_cursor);
+                        assert_eq!(seconds, if key == Command::ProjectStart { 0.0 } else { song_end(&song) });
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+            if key == Command::SplitRight {
+                assert_eq!(timeline.presence.items.len(), 2);
+                assert!(
+                    timeline
+                        .presence
+                        .items
+                        .iter()
+                        .all(|id| project.items.get(*id).unwrap().position == 3.0)
+                );
+            }
+        }
+    }
     fn asked(command: Command, project: &ProjectState, timeline: &Timeline) -> Vec<Asked> {
         resolve(
             command,

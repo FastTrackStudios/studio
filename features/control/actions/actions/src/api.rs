@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 19);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 20);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -57,6 +57,44 @@ pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("command.glue_items", ApiVersion::new(1, 19)),
     ("command.insert_time", ApiVersion::new(1, 19)),
     ("command.cycle_ripple", ApiVersion::new(1, 19)),
+    ("key_bindings.set_reaper_keys", ApiVersion::new(1, 20)),
+    ("command.toggle_piano_roll", ApiVersion::new(1, 20)),
+    ("command.insert_track", ApiVersion::new(1, 20)),
+    ("command.insert_region", ApiVersion::new(1, 20)),
+    ("command.next_take", ApiVersion::new(1, 20)),
+    ("command.previous_take", ApiVersion::new(1, 20)),
+    ("command.split_selection", ApiVersion::new(1, 20)),
+    ("command.group_items", ApiVersion::new(1, 20)),
+    ("command.ungroup_items", ApiVersion::new(1, 20)),
+    ("command.select_groups", ApiVersion::new(1, 20)),
+    ("command.split_right", ApiVersion::new(1, 20)),
+    ("command.cursor_left", ApiVersion::new(1, 20)),
+    ("command.cursor_right", ApiVersion::new(1, 20)),
+    ("command.extend_left", ApiVersion::new(1, 20)),
+    ("command.extend_right", ApiVersion::new(1, 20)),
+    ("command.previous_edge", ApiVersion::new(1, 20)),
+    ("command.next_edge", ApiVersion::new(1, 20)),
+    ("command.clear_time", ApiVersion::new(1, 20)),
+    ("command.paste_insert", ApiVersion::new(1, 20)),
+    ("command.insert_eq", ApiVersion::new(1, 20)),
+    ("command.insert_compressor", ApiVersion::new(1, 20)),
+    ("command.next_grid", ApiVersion::new(1, 20)),
+    ("command.previous_grid", ApiVersion::new(1, 20)),
+    ("command.toggle_takes", ApiVersion::new(1, 20)),
+    ("command.nudge_time_left", ApiVersion::new(1, 20)),
+    ("command.nudge_time_right", ApiVersion::new(1, 20)),
+    ("command.normalize_peaks", ApiVersion::new(1, 20)),
+    ("command.normalize_together", ApiVersion::new(1, 20)),
+    ("command.cut_area", ApiVersion::new(1, 20)),
+    ("command.shift_range_left", ApiVersion::new(1, 20)),
+    ("command.shift_range_right", ApiVersion::new(1, 20)),
+    ("command.project_start", ApiVersion::new(1, 20)),
+    ("command.project_end", ApiVersion::new(1, 20)),
+    ("command.previous_mark", ApiVersion::new(1, 20)),
+    ("command.next_mark", ApiVersion::new(1, 20)),
+    ("command.smart_copy", ApiVersion::new(1, 20)),
+    ("command.smart_cut", ApiVersion::new(1, 20)),
+    ("command.smart_duplicate", ApiVersion::new(1, 20)),
     ("command.select_next_item", ApiVersion::new(1, 18)),
     ("tuning.set_tuned_transition", ApiVersion::new(1, 17)),
     ("setlist.set_entry_master", ApiVersion::new(1, 16)),
