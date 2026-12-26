@@ -10,6 +10,8 @@ description = "The render and listening engine: renders a project offline throug
 kind = "impl"
 
 [dependencies]
+audio.workspace = true
+rtrb.workspace = true
 render.workspace = true
 track.workspace = true
 # A song's sections (its regions), for its analysis; the analysis kept beside the song.
@@ -29,5 +31,6 @@ render-page.workspace = true
 tempfile = "3.8"
 
 [dev-dependencies]
+architect = { workspace = true, features = ["rt"] }
 render-conformance.workspace = true
 jobs-fake.workspace = true

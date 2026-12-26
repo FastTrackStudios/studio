@@ -1,4 +1,4 @@
-# Every action, version 1.15
+# Every action, version 1.16
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -407,6 +407,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `accept_places` | Keep places with no hit of their own (a gap, a slice drawn out) as they are: they aren't listed to be heard again. | changes | `again`?, `id`, `places` | 1.0 |
 | `add_event` | Add one event (placed by hand: [`Origin::Manual`] unless said). | changes | `event`, `id` | 1.0 |
 | `remove_edit_events` | Forget events: their markers go, their sound stays. | destroys | `id`, `ids` | 1.0 |
+| `forget_events` | Forget all that is known of what was recorded in `spans`, of `classes` (all when empty): another recording is there now. | destroys | `classes`?, `id`, `spans` | 1.0 |
 | `move_event` | Move an event's recorded time; it becomes hand-placed. | changes | `event`, `id`, `to` | 1.0 |
 | `mark_events` | Set what is known about some events. | changes | `id`, `ids`, `mark` | 1.0 |
 | `rename_events` | Give events new ids, keeping everything else (old `HITS_RENEW_IDS`). | changes | `id`, `renames` | 1.0 |
@@ -1047,6 +1048,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_entry_words` | What's projected on a song. | changes | `entry`, `setlist`, `words` | 1.0 |
 | `set_entry_capo` | The guitars' capo on a song, by fret; 0: none. | changes | `capo`, `entry`, `setlist` | 1.0 |
 | `set_entry_count_in` | Bars counted before a song (0: none); not given: the song's own. | changes | `bars`?, `entry`, `setlist` | 1.0 |
+| `set_entry_master` | Album bounds in seconds, fades and following gap in ms, optional limiter settings in tenths of a dB and the recording code. | changes | `album`, `entry`, `part`?, `setlist` | 1.16 |
 | `set_entry_notes` | Write an entry's notes, in place of what they were. | changes | `entry`, `notes`, `setlist` | 1.0 |
 | `set_entry_colour` | Old `SESSION_SONG_SET`'s `color`. | changes | `colour`?, `entry`, `setlist` | 1.0 |
 | `set_entry_transition` | How the set goes on from an entry to the next. | changes | `entry`, `setlist`, `transition` | 1.0 |
@@ -1457,6 +1459,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `list_renders` | The renders this engine has made, newest first, then those kept beside the song's files from before (each with where it's kept, `saved`, to open it by), all without series. | reads |  | 1.0 |
 | `open_render` | A render's report as it was kept beside its files (`saved`, from the song's folder): a render from before, opened again. | reads | `path` | 1.0 |
 | `export_render_page` | A render's statistics as a page, written beside its files (from the song's folder): the latest render's, that one's, or a kept one's. | reads | `id`?, `path`? | 1.0 |
+| `album` | Prepare, measure or audition a set's album, without changing the session. | reads | `command` | 1.16 |
 | `start_bounce` | A bounce started in the background: a song's mix and stems, or a whole set's songs, each file with its loudness and true peak. | reads |  | 1.15 |
 | `read_bounce` | A bounce's report: the latest, or that one. | reads | `id`? | 1.15 |
 

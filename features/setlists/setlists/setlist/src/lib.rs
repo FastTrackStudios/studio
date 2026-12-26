@@ -78,7 +78,7 @@ mod lineup;
 mod plan;
 pub use event::{Event, EventId, EventReport, Recurrence, Slot, SlotItem, VenueId, VenueRef};
 pub use lineup::{HandOver, Holder, Lineup, Player, Playing, Position, Takes};
-pub use plan::{CAPO_MAX, COUNT_IN_MAX, Gap, Hears, PresetRef, SeatRig, ShowChoice, SongPlan, Tracks, Words, gaps};
+pub use plan::{AlbumTrack, CAPO_MAX, COUNT_IN_MAX, Gap, Hears, PresetRef, SeatRig, ShowChoice, SongPlan, Tracks, Words, gaps};
 
 /// A day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -622,6 +622,15 @@ pub enum SetlistAction {
         #[serde(default)]
         bars: Option<u8>,
     },
+    /// Album bounds in seconds, fades and following gap in ms, optional
+    /// limiter settings in tenths of a dB and the recording code.
+    SetEntryMaster {
+        setlist: SetlistId,
+        entry: EntryId,
+        #[serde(default)]
+        part: Option<Part>,
+        album: AlbumTrack,
+    },
     /// Write an entry's notes, in place of what they were.
     SetEntryNotes { setlist: SetlistId, entry: EntryId, notes: String },
     /// Old `SESSION_SONG_SET`'s `color`.
@@ -715,6 +724,8 @@ pub enum SetlistLighting {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum SetlistError {
+    #[error("check the album bounds, fades and gap (0–600 s), drive (−12 to +24 dB), ceiling (−20 to 0 dBTP) and 12-character ISRC")]
+    InvalidMaster,
     #[error("`{id}` can't be an id: letters, digits, `-` and `_`, at most 64")]
     NotAnId { id: String },
     #[error("it needs a name")]
@@ -1185,6 +1196,23 @@ impl Setlists {
             }
             SetlistAction::SetEntryCountIn { setlist, entry, bars } => {
                 next.put(self.with_plan(setlist, *entry, |plan| plan.count_in = *bars)?)?;
+            }
+            SetlistAction::SetEntryMaster {
+                setlist,
+                entry,
+                part,
+                album,
+            } => {
+                if part.is_some_and(|p| !p.is_valid()) || !album.valid() {
+                    return Err(SetlistError::InvalidMaster);
+                }
+                next.put(self.with_song_entry(setlist, *entry, |piece| {
+                    if let Piece::Song { part: bounds, plan, .. } = piece {
+                        *bounds = *part;
+                        plan.album.clone_from(album);
+                    }
+                    Ok(())
+                })?)?;
             }
             SetlistAction::SetEntryNotes { setlist, entry, notes } => {
                 next.put(self.with_entry(setlist, *entry, |changed| changed.notes.clone_from(notes))?)?;

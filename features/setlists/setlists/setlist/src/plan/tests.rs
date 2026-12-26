@@ -152,6 +152,7 @@ fn each_choice_changes_its_own_part_of_one_songs_plan() {
     assert!(plan(&state, 2).is_default(), "a song added asks for nothing");
     let state = choices(2).into_iter().fold(state, |state, action| run(&state, action));
     let expected = SongPlan {
+        album: Default::default(),
         hears: Hears {
             click: true,
             guide: false,
@@ -481,4 +482,24 @@ fn a_plan_that_asks_for_nothing_isnt_in_an_entrys_json() {
     assert_eq!(serde_json::from_value::<Piece>(json).expect("it reads"), song);
     let hears: Hears = serde_json::from_str(r#"{"click":false,"guide":false,"tracks":{"play":"none"}}"#).expect("it reads");
     assert_eq!(hears, Hears::NOTHING);
+}
+
+#[test]
+fn album_settings_and_bounds_belong_to_one_occurrence() {
+    let state = planned();
+    let change = |end, drive| SetlistAction::SetEntryMaster {
+        setlist: sunday(),
+        entry: EntryId(2),
+        part: Some(crate::Part { start: 1.0, end }),
+        album: crate::AlbumTrack {
+            drive_tenths_db: Some(drive),
+            gap_ms: 400,
+            ..Default::default()
+        },
+    };
+    let updated = run(&state, change(31.25, -20));
+    assert_eq!(plan(&updated, 2).album.gap_ms, 400);
+    assert!(plan(&updated, 3).album.is_default());
+    assert_eq!(refused(&state, change(1.0, 0)), SetlistError::InvalidMaster);
+    assert_eq!(refused(&state, change(2.0, 241)), SetlistError::InvalidMaster);
 }

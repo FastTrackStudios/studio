@@ -407,6 +407,7 @@ fn entry_text(entry: &Entry) -> String {
 /// "Chains/Lead"}), show busk, words none, capo 2, count-in 1`.
 fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
     let SongPlan {
+        album,
         hears: Hears { click, guide, tracks },
         rigs,
         show,
@@ -415,6 +416,26 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
         count_in,
         reference,
     } = plan;
+    for (key, value) in [
+        ("gap-ms", album.gap_ms),
+        ("fade-in-ms", album.fade_in_ms),
+        ("fade-out-ms", album.fade_out_ms),
+    ] {
+        if value != 0 {
+            fields.push(format!("{key} {value}"));
+        }
+    }
+    for (key, value) in [
+        ("drive-tenths-db", album.drive_tenths_db),
+        ("ceiling-tenths-db", album.ceiling_tenths_db),
+    ] {
+        if let Some(value) = value {
+            fields.push(format!("{key} {value}"));
+        }
+    }
+    if !album.isrc.is_empty() {
+        fields.push(format!("isrc {}", quoted(&album.isrc)));
+    }
     if !click {
         fields.push("click false".into());
     }
@@ -1094,6 +1115,26 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
 /// What [`plan_text`] writes; each field not there is at its default.
 fn read_plan(reader: &Reader<'_>, fields: &mut Fields<'_>) -> Result<SongPlan> {
     let mut plan = SongPlan::default();
+    let album = &mut plan.album;
+    for (key, into) in [
+        ("gap-ms", &mut album.gap_ms),
+        ("fade-in-ms", &mut album.fade_in_ms),
+        ("fade-out-ms", &mut album.fade_out_ms),
+    ] {
+        if let Some(v) = fields.take(key) {
+            *into = reader.whole(v, "milliseconds")?;
+        }
+    }
+    for (key, into) in [
+        ("drive-tenths-db", &mut album.drive_tenths_db),
+        ("ceiling-tenths-db", &mut album.ceiling_tenths_db),
+    ] {
+        if let Some(v) = fields.take(key) {
+            let (n, _) = reader.scalar(v, "tenths of a decibel")?;
+            *into = Some(n.parse().map_err(|_| reader.expected(v, "tenths of a decibel"))?);
+        }
+    }
+    album.isrc = fields.take("isrc").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
     if let Some(v) = fields.take("click") {
         plan.hears.click = reader.flag(v, "true or false")?;
     }

@@ -29,7 +29,17 @@ impl Engine {
             Action::Setlist(change) => self
                 .setlist_store()
                 .ok_or_else(not_served)
-                .and_then(|store| store.execute(change.clone()).map_err(Refusal::Setlist))
+                .and_then(|store| {
+                    let album = setlist::SetlistId(self.album.read().setlist);
+                    let before = (!album.0.is_empty()).then(|| store.setlists());
+                    store.execute(change.clone()).map_err(Refusal::Setlist)?;
+                    if let Some(before) = before
+                        && before.get(&album) != store.setlists().get(&album)
+                    {
+                        self.album.invalidate(&album.0);
+                    }
+                    Ok(())
+                })
                 .map(|()| {
                     self.set_edited();
                     None
