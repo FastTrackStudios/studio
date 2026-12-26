@@ -205,7 +205,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "signal",
-        about: "Every rig task's start and end: the set and its songs (studio.use_song), the song's sections and where it is, the rigs and the patch changes at sections and bars (signal.*), the song's notes (song_notes.*), playing to hear them fire, every chain and block read, the common edits of a block, presets of a chain or a block, a song's scenes (mix snapshots), a send's level, undo and save. The rest of a chain's edits are `signal_chain`, sends and outputs `signal_routing`, automation `signal_automation`",
+        about: "Songs, sections, rigs, patch changes, notes, playback, chains, block edits, presets, scenes, sends, undo and save. See signal_chain, signal_routing and signal_automation for more.",
         ops: &[
             "engine",
             "studio.use_song",

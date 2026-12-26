@@ -1229,7 +1229,7 @@ fn a_takes_rating_and_its_markers_are_written() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-fixed-lanes-and-comp.RPP");
     let text = std::fs::read_to_string(path).expect("the fixture");
     let plain = read(&text);
-    let marks = "      TKM 0 :)) 0 60\n      TKM 0.5 \"second verse\" 16777471\n      <SOURCE WAVE";
+    let marks = "      TKM 0 :)) 0 60\n      TKM 0.5 \"second verse\" 16777471 0.75\n      TKM 2 point 0\n      <SOURCE WAVE";
     let first = read(&text.replacen("      <SOURCE WAVE", marks, 1));
     let take = |project: &ProjectState| {
         let item = project
@@ -1246,9 +1246,13 @@ fn a_takes_rating_and_its_markers_are_written() {
         marked
             .markers
             .iter()
-            .map(|mark| (mark.at, mark.name.as_str(), mark.color))
+            .map(|mark| (mark.at, mark.name.as_str(), mark.color, mark.length))
             .collect::<Vec<_>>(),
-        [(0.5, "second verse", Some(0xff_00_00))]
+        [
+            (0.0, ":))", None, Some(60.0)),
+            (0.5, "second verse", Some(0xff_00_00), Some(0.75)),
+            (2.0, "point", None, None)
+        ]
     );
     let written = write(&first);
     assert_eq!(

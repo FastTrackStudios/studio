@@ -584,7 +584,19 @@ fn fade(fade: &Fade) -> String {
 /// the item plays), and its markers (`TKM`: where in its source, its name,
 /// its colour and how far it reaches).
 fn take_markers(item: &Item, take: &item::Take) -> String {
-    let rating = take.rating.map(|rating| {
+    // Import keeps the original ranges as well as their overall rating.
+    // Only synthesize a rank if the ranges don't already say it.
+    let covered = |rating| {
+        let end = item.offset + item.length * item.rate;
+        let seconds: f64 = take
+            .markers
+            .iter()
+            .filter(|mark| item::Rating::from_marker_name(&mark.name) == Some(rating))
+            .filter_map(|mark| Some(((mark.at + mark.length?).min(end) - mark.at.max(item.offset)).max(0.0)))
+            .sum();
+        seconds > (end - item.offset) / 2.0
+    };
+    let rating = take.rating.filter(|rating| !covered(*rating)).map(|rating| {
         format!(
             "      TKM {} {} 0 {}\n",
             item.offset,
@@ -594,10 +606,11 @@ fn take_markers(item: &Item, take: &item::Take) -> String {
     });
     let markers = take.markers.iter().map(|marker| {
         format!(
-            "      TKM {} {} {}\n",
+            "      TKM {} {} {}{}\n",
             marker.at,
             quoted(&marker.name),
-            marker.color.map_or(0, native)
+            marker.color.map_or(0, native),
+            marker.length.map_or_else(String::new, |length| format!(" {length}"))
         )
     });
     rating.into_iter().chain(markers).collect()
