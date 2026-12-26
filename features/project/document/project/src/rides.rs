@@ -3,7 +3,10 @@
 //! that moves its start moves them, and a second item cut from it gets its
 //! own.
 
-use alloc::{collections::{BTreeMap,BTreeSet}, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    vec::Vec,
+};
 
 use automation::{AutomationItem, AutomationItemAction, Envelope, EnvelopeId, EnvelopeTime, MOST_RATE, Target};
 use comping::LaneId;

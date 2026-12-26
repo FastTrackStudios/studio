@@ -3519,21 +3519,40 @@ fn a_chart_written_in_the_editor_is_built_and_cleared() {
 
 #[test]
 fn editing_the_end_of_a_ramp_keeps_the_point_at_the_requested_time() {
-    let start = TempoPoint { shape: tempo_map::TempoShape::Linear, ..TempoPoint::new(0.0, 120.0) };
-    let project = timed().apply_all(&[
-        TempoAction::AddTempoPoint { point: start }.into(),
-        TempoAction::AddTempoPoint { point: TempoPoint::new(4.0, 120.0) }.into(),
-    ]).unwrap();
+    let start = TempoPoint {
+        shape: tempo_map::TempoShape::Linear,
+        ..TempoPoint::new(0.0, 120.0)
+    };
+    let project = timed()
+        .apply_all(&[
+            TempoAction::AddTempoPoint { point: start }.into(),
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(4.0, 120.0),
+            }
+            .into(),
+        ])
+        .unwrap();
     let edited = project.apply(&TempoAction::SetPointTempo { index: 1, bpm: 80.0 }.into()).unwrap();
     assert_eq!(edited.tempo.points()[1].at, 4.0);
 }
 
 #[test]
 fn dragging_tempo_up_and_back_preserves_long_fades() {
-    let project = timed().apply(&ItemAction::SetFades { id: ItemId(10), fade_in: 0.75, fade_out: 0.75 }.into()).unwrap();
-    let back = project.apply_all(&[
-        TempoAction::SetSongTempo { bpm: 240.0 }.into(),
-        TempoAction::SetSongTempo { bpm: 120.0 }.into(),
-    ]).unwrap();
+    let project = timed()
+        .apply(
+            &ItemAction::SetFades {
+                id: ItemId(10),
+                fade_in: 0.75,
+                fade_out: 0.75,
+            }
+            .into(),
+        )
+        .unwrap();
+    let back = project
+        .apply_all(&[
+            TempoAction::SetSongTempo { bpm: 240.0 }.into(),
+            TempoAction::SetSongTempo { bpm: 120.0 }.into(),
+        ])
+        .unwrap();
     assert_eq!(back.items.get(ItemId(10)), project.items.get(ItemId(10)));
 }

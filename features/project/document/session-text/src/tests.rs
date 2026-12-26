@@ -4235,7 +4235,10 @@ fn lighting_changed_here_isnt_certain_when_the_other_names_a_show() {
 #[test]
 fn an_automation_items_rate_alone_is_an_edit() {
     let before = song();
-    let rate = automation::AutomationItemAction::SetAutomationItemRate { id: automation::AutomationItemId(1), rate: 2.0 };
+    let rate = automation::AutomationItemAction::SetAutomationItemRate {
+        id: automation::AutomationItemId(1),
+        rate: 2.0,
+    };
     let after = before.apply(&rate.clone().into()).unwrap();
     assert_eq!(crate::changes(&before, &after), vec![rate.into()]);
 }
@@ -4246,7 +4249,11 @@ fn automation_item_levels_mode_mute_and_transition_survive_a_diff() {
     let before = song();
     let id = AutomationItemId(1);
     for action in [
-        A::SetAutomationItemLevel { id, baseline: 0.2, amplitude: 0.6 },
+        A::SetAutomationItemLevel {
+            id,
+            baseline: 0.2,
+            amplitude: 0.6,
+        },
         A::SetAutomationItemCombine { id, combine: Combine::Add },
         A::SetAutomationItemMuted { id, muted: true },
     ] {
@@ -4255,6 +4262,8 @@ fn automation_item_levels_mode_mute_and_transition_survive_a_diff() {
     }
     let mut item = *before.automation_items.item(id).unwrap();
     item.transition = 0.012;
-    let after = before.apply_all(&[A::RemoveAutomationItem { id }.into(), A::AddAutomationItem { item }.into()]).unwrap();
+    let after = before
+        .apply_all(&[A::RemoveAutomationItem { id }.into(), A::AddAutomationItem { item }.into()])
+        .unwrap();
     assert_eq!(before.apply_all(&crate::changes(&before, &after)).unwrap(), after);
 }

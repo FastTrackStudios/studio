@@ -2107,11 +2107,13 @@ fn a_ramp_goes_on_after_the_room_made_in_it() {
     assert_eq!(rising.opened(2.0, 1.0), map(&waits));
 }
 
-
 #[test]
 fn closing_a_ramp_keeps_the_tempo_before_the_cut() {
     use tempo_map::{TempoMap, TempoPoint, TempoShape, TimeSignature};
-    let ramp = TempoPoint { shape: TempoShape::Linear, ..TempoPoint::new(0.0, 100.0) };
+    let ramp = TempoPoint {
+        shape: TempoShape::Linear,
+        ..TempoPoint::new(0.0, 100.0)
+    };
     let map = TempoMap::from_points(100.0, TimeSignature::COMMON, [ramp, TempoPoint::new(5.0, 150.0)]);
     let closed = map.closed(&[(2.0, 3.0)]);
     for (at, was) in [(1.0, 1.0), (2.0, 3.0), (3.0, 4.0)] {

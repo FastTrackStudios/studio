@@ -9,13 +9,13 @@ use automation::{
     ModeOwner, Span,
 };
 use item::{Item, ItemAction, Items};
-use tempo_map::{TempoAction, TempoMap};
-use timebase::Timebase;
 use marker::MarkerAction;
 use parameters::Holder;
 use project::{ProjectAction, ProjectState};
 use song_key::{KeyChange, SongKeyAction};
+use tempo_map::{TempoAction, TempoMap};
 use time::Seconds;
+use timebase::Timebase;
 use track::TrackId;
 
 use crate::edited::SHORTEST;

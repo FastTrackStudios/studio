@@ -413,7 +413,11 @@ impl InEffect {
     /// A drag begun here, on the map as it is now.
     pub fn dragged(self, now: &TempoMap, bpm: f64) -> Option<Edit> {
         let index = match self.tempo_at {
-            Some(at) => Some(now.points().iter().position(|point| (point.at - at).abs() <= tempo_map::SAME_TIME)?),
+            Some(at) => Some(
+                now.points()
+                    .iter()
+                    .position(|point| (point.at - at).abs() <= tempo_map::SAME_TIME)?,
+            ),
             None => None,
         };
         Some(set_tempo(index, bpm))

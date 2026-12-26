@@ -14,7 +14,7 @@ use std::{cell::Cell, rc::Rc};
 
 use dioxus::prelude::*;
 use tempo_map::BarPosition;
-use timeline_view_model::song_lanes::{InEffect, in_effect, set_signature, set_tempo};
+use timeline_view_model::song_lanes::{InEffect, in_effect, set_signature};
 
 use crate::presses::Press;
 use crate::screen::{Screen, ScreenHandle, Shown};
@@ -376,8 +376,11 @@ fn TempoAndMeter(screen: ScreenHandle) -> Element {
     // Gone with the tempo still held: that drag is over.
     use_drop({
         let screen = screen.clone();
+        let grabbed = grabbed.clone();
         move || {
-            if let Ok(mut studio) = screen.platform.studio.try_borrow_mut() {
+            if grabbed.take().is_some()
+                && let Ok(mut studio) = screen.platform.studio.try_borrow_mut()
+            {
                 studio.drag(false);
             }
         }
@@ -392,8 +395,7 @@ fn TempoAndMeter(screen: ScreenHandle) -> Element {
         )
     };
     let key_shown = key.as_ref().map_or_else(String::new, |(_, name)| name.clone());
-    // The song's own tempo at its start, what a double click goes back to.
-    let home_bpm = app_frame::song::home_bpm(screen.project.read().tempo.tempo_at(time::Seconds(0.0)));
+    let home_bpm = 120.0;
     let key_from = key.as_ref().map_or(0.0, |(at, _)| *at);
     rsx! {
         SongDisplay {
@@ -405,7 +407,10 @@ fn TempoAndMeter(screen: ScreenHandle) -> Element {
                         setting.run_action(transport::TransportAction::SetTempo { bpm }.into());
                     } else {
                         let on = grabbed.get().unwrap_or(*here.peek());
-                        setting.run(set_tempo(on.tempo_of, bpm.clamp(tempo_map::MIN_BPM, tempo_map::MAX_BPM)));
+                        let edit = on.dragged(&setting.project.peek().tempo, bpm.clamp(tempo_map::MIN_BPM, tempo_map::MAX_BPM));
+                        if let Some(edit) = edit {
+                            setting.run(edit);
+                        }
                     }
                 }),
                 held: Some(EventHandler::new(held)),

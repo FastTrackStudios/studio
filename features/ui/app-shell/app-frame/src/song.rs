@@ -169,6 +169,7 @@ pub fn DragNumber(
             onpointerdown: move |event| {
                 event.prevent_default();
                 event.stop_propagation();
+                let_go();
                 let at = event.client_coordinates();
                 let press = Press { at: (at.x, at.y), when: web_time::Instant::now(), dragged: false };
                 let keys = held(event.modifiers());
@@ -205,6 +206,8 @@ pub fn DragNumber(
             },
             onpointerup: move |_| let_go(),
             onpointercancel: move |_| let_go(),
+            onlostpointercapture: move |_| let_go(),
+            onblur: move |_| let_go(),
             {children}
         }
     }

@@ -2495,8 +2495,14 @@ fn the_programmed_show_follows_live_s_clock_in_reference_mode() {
 fn leaving_a_clock_restores_the_songs_own_tempo() {
     let rig = Rig::new("midi_clock", "clock");
     let engine = &rig.engine;
-    engine.project.execute(tempo_map::TempoAction::SetSongTempo { bpm: 91.0 }.into()).unwrap();
-    engine.transport.execute(transport::TransportAction::SetTempo { bpm: 125.0 }).unwrap();
+    engine
+        .project
+        .execute(tempo_map::TempoAction::SetSongTempo { bpm: 91.0 }.into())
+        .unwrap();
+    engine
+        .transport
+        .execute(transport::TransportAction::SetTempo { bpm: 125.0 })
+        .unwrap();
     assert_eq!(engine.transport.sent().bpm, 125.0);
     run(engine, "transport_link.set_link_mode", json!({"mode": "detached"})).unwrap();
     assert_eq!(engine.transport.sent().bpm, 91.0);

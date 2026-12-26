@@ -2764,7 +2764,11 @@ impl Plan {
                         self.push(AutomationItemAction::SetAutomationItemRate { id, rate: item.rate });
                     }
                     if (had.baseline, had.amplitude) != (item.baseline, item.amplitude) {
-                        self.push(AutomationItemAction::SetAutomationItemLevel { id, baseline: item.baseline, amplitude: item.amplitude });
+                        self.push(AutomationItemAction::SetAutomationItemLevel {
+                            id,
+                            baseline: item.baseline,
+                            amplitude: item.amplitude,
+                        });
                     }
                     if had.combine != item.combine {
                         self.push(AutomationItemAction::SetAutomationItemCombine { id, combine: item.combine });
