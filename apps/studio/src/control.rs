@@ -58,6 +58,7 @@ use crate::screen::{Platform, Screen};
 )]
 enum Ask {
     Run(Request),
+    Freeze(Box<project::ProjectState>, item::ItemAction),
     /// The effect chains as its copy of the project has them.
     Chains,
     Describe,
@@ -84,6 +85,7 @@ enum Ask {
 
 enum Answer {
     Ran(Result<Option<Value>, Refusal>),
+    Changed,
     Chains(effect_chains::EffectChains),
     Described(Value),
     Drawn(Result<Drawn, String>),
@@ -158,6 +160,15 @@ impl Slot {
         for job in jobs {
             let answer = match job.ask {
                 Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
+                Ask::Freeze(before, edit) => {
+                    // Check and commit on the same window turn. The song could
+                    // have changed while the offline mix rendered.
+                    if platform.studio.borrow().state() != *before {
+                        Answer::Changed
+                    } else {
+                        Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(edit.into())))
+                    }
+                }
                 Ask::Chains => Answer::Chains(platform.studio.borrow().state().effects),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
                 Ask::Draw {
@@ -667,15 +678,22 @@ impl agent_socket::Host for Host {
         let track = track::TrackId(track);
         let before = self.engine.project.state();
         let action = crate::freeze::edit(&self.engine, &before, track, tail)?;
-        if self.windows > 0 && self.held_by(window.unwrap_or(0), by).as_ref() != Some(&before) {
-            return Err("Window changed during freeze. Original kept".into());
-        }
         let id = match &action {
             item::ItemAction::AddItem { item } => item.id,
             item::ItemAction::RemoveItem { id } => *id,
             _ => return Err("Unexpected freeze edit".into()),
         };
-        self.run(window, Request { by, action: action.into() }).map_err(|e| e.to_string())?;
+        if self.windows == 0 {
+            self.run(window, Request { by, action: action.into() }).map_err(|e| e.to_string())?;
+        } else {
+            match self.ask(window.unwrap_or(0), Ask::Freeze(Box::new(before), action)) {
+                Some(Answer::Ran(done)) => {
+                    done.map_err(|e| e.to_string())?;
+                }
+                Some(Answer::Changed) => return Err("Window changed during freeze. Original kept".into()),
+                _ => return Err("No reply from freeze window".into()),
+            }
+        }
         Ok(json!({"track":track,"item":id,"frozen":tail.is_some()}))
     }
 
