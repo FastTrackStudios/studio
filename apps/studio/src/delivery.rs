@@ -4,6 +4,8 @@ use studio_engine::delivery::{Tags, deliver};
 
 #[component]
 pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
+    let screen: crate::screen::Screen = use_context();
+    let mut sequence = use_signal(|| false);
     let mut open = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut fields = use_signal(|| ["", "", "", "", "", "1", "", "-1"].map(String::from));
@@ -24,18 +26,30 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
         .enumerate()
         .filter_map(|(i, s)| Some((s.files.into_iter().find(|f| f.holds == render::Holds::Mix)?.path, s.title, i + 1)))
         .collect::<Vec<_>>();
-    let mut start = move |_| {
+    let start = use_callback(move |(): ()| {
         if busy() {
             return;
         }
         let [path, folder, title, artist, album, number, isrc, limit] = fields();
-        let (Ok(track), Ok(ceiling)) = (number.parse(), limit.parse()) else {
+        let (Ok(track), Ok(ceiling)) = (if sequence() { Ok(0) } else { number.parse() }, limit.parse()) else {
             status.set("Check number and ceiling".into());
             return;
+        };
+        let prepared = if sequence() {
+            let Some(ready) = screen.platform.hub.as_ref().and_then(|h| h.borrow().engine().prepared_album()) else {
+                status.set("Prepare the album first".into());
+                return;
+            };
+            Some(ready)
+        } else {
+            None
         };
         busy.set(true);
         status.set("Writing masters…".into());
         let job = std::thread::spawn(move || {
+            if let Some(source) = prepared {
+                return studio_engine::delivery::export_album(&source, folder.as_ref(), &album, &artist, ceiling);
+            }
             deliver(
                 path.as_ref(),
                 folder.as_ref(),
@@ -59,8 +73,8 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
                     .iter()
                     .map(|f| {
                         format!(
-                            "{} bit · {:.2} s · {:.1} LUFS · {:.2} dBTP · {} clips",
-                            f.bits, f.seconds, f.loudness.integrated_lufs, f.loudness.true_peak_dbtp, f.clips
+                            "{} · {} bit · {:.2} s · {:.1} LUFS · {:.2} dBTP · {} clips",
+                            f.tags.title, f.bits, f.seconds, f.loudness.integrated_lufs, f.loudness.true_peak_dbtp, f.clips
                         )
                     })
                     .collect::<Vec<_>>()
@@ -69,7 +83,7 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
                 Err(_) => "Export failed".into(),
             });
         });
-    };
+    });
     rsx! {
         button { style:"position:absolute;top:8px;left:12px;background:#252831;color:white;padding:6px 12px;z-index:2",
             onclick:move |_| open.set(true), "Export masters…"
@@ -82,7 +96,14 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
                 },
                 div { style:"background:#1b1d21;color:#ddd;padding:20px;width:min(560px,90%);max-height:90%;overflow:auto;display:grid;gap:10px;font:14px sans-serif",
                     strong { "WAV masters · 24-bit native + 16-bit 44.1 kHz" }
-                    if !files.is_empty() {
+                    div { style:"display:flex;gap:8px",
+                        for (mode,name) in [(false,"Float bounce"),(true,"Prepared album + cue + tracks")] {
+                            button { disabled:busy(),style:if mode==sequence(){"background:#2064b8;color:white;padding:6px"}else{"background:#30333b;color:#ddd;padding:6px"},
+                                onclick:move |_|{sequence.set(mode);status.set(String::new());},"{name}"
+                            }
+                        }
+                    }
+                    if !sequence() && !files.is_empty() {
                         select { disabled:busy(), onchange:move |e| {
                             if let Ok(i)=e.value().parse::<usize>() && let Some((p,t,n))=files.get(i) {
                                 choose(p.clone(),t.clone(),*n)
@@ -94,19 +115,19 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
                             }
                         }
                     }
-                    for (i,label) in ["Float WAV","Output folder","Title","Artist","Album","Track","ISRC","Ceiling dBTP"].into_iter().enumerate() {
-                        label { style:"display:grid;grid-template-columns:115px 1fr;align-items:center", "{label}"
+                    for (i,label) in ["Float WAV","Output folder","Title","Artist","Album","Track","ISRC","Ceiling dBTP"].into_iter().enumerate().filter(|(i,_)|!sequence()||matches!(*i,1|3|4|7)) {
+                        label { key:"{i}", style:"display:grid;grid-template-columns:115px 1fr;align-items:center", "{label}"
                             input { style:"background:#111316;color:white;padding:5px;border:1px solid #474950",
                                 disabled:busy(), value:"{fields.read()[i]}",
                                 oninput:move |e| fields.write()[i]=e.value(),
-                                onkeydown:move |e| if e.key().to_string()=="Enter" { e.prevent_default(); start(()) }
+                                onkeydown:move |e| if e.key().to_string()=="Enter" { e.prevent_default(); start.call(()) }
                             }
                         }
                     }
-                    div { style:"white-space:pre-wrap", "{status}" }
+                    div { style:"white-space:pre-wrap;max-height:25vh;overflow:auto", "{status}" }
                     div { style:"display:flex;justify-content:end;gap:10px",
                         button { onclick:move |_| open.set(false), "Close" }
-                        button { style:"background:#2064b8;color:white;padding:6px 14px",disabled:busy(),onclick:move |_|start(()),"Export both" }
+                        button { style:"background:#2064b8;color:white;padding:6px 14px",disabled:busy(),onclick:move |_|start.call(()),"Export both" }
                     }
                 }
             }

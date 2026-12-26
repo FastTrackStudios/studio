@@ -686,6 +686,19 @@ fn waits_on_the_song(action: &actions::Action) -> bool {
 }
 
 impl agent_socket::Host for Host {
+    fn deliver_album(&self, args: &Value) -> Result<Value, String> {
+        let prepared = self.engine.prepared_album().ok_or("Prepare the album first")?;
+        let name = args["album"].as_str().ok_or("Expected album name")?;
+        let folder = args["folder"].as_str().ok_or("Expected output folder")?;
+        let artist = args["artist"].as_str().unwrap_or_default();
+        let ceiling = match args.get("ceiling") {
+            None => -1.,
+            Some(v) => v.as_f64().ok_or("Expected ceiling in dBTP")?,
+        };
+        let result = studio_engine::delivery::export_album(&prepared, folder.as_ref(), name, artist, ceiling)?;
+        Ok(json!(result))
+    }
+
     fn replace_inserts(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
         use project::Project;
         // A previous replacement can still be on its way to the graph.

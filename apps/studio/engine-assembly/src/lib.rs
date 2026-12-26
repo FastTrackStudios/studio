@@ -1206,6 +1206,11 @@ fn warmed<T>(value: T) -> Mutex<T> {
 }
 
 impl Engine {
+    /// Hold the same album the monitor hears while delivery runs off-thread.
+    pub fn prepared_album(&self) -> Option<std::sync::Arc<render_engine::album::Prepared>> {
+        self.album.prepared()
+    }
+
     /// Run any request, from any front end: an action of any contract,
     /// by name, and who it's by. What this engine holds runs; a read
     /// answers with what it read; anything else is refused as not served

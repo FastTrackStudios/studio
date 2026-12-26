@@ -90,6 +90,12 @@ pub fn window_ops() -> Vec<Op> {
                 ),
             ),
             Op::new(
+                "listen.deliver_album",
+                Effect::Changes,
+                "After listen.album prepare finishes, write the prepared album with cue sheets, numbered separate tracks and reports in both native 24-bit and 16/44.1 WAV. Folder must be absolute. Ceiling defaults to -1 dBTP.",
+                json!({"type":"object","required":["album","folder"],"properties":{"album":{"type":"string"},"artist":{"type":"string"},"folder":{"type":"string"},"ceiling":{"type":"number","minimum":-20,"maximum":0}},"additionalProperties":false}),
+            ),
+            Op::new(
                 "listen.deliver_master",
                 Effect::Changes,
                 "Export a stereo float project-rate WAV from listen.start_bounce to 24-bit native and 16/44.1 WAV with JSON reports. Ceiling defaults to -1 dBTP.",
@@ -193,6 +199,16 @@ impl Surface for Windows {
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
         let name = self.op(op)?.name.clone();
         match name.as_str() {
+            "listen.deliver_album" => {
+                let answer = self
+                    .client
+                    .ask(json!({"deliver_album":args}))
+                    .map_err(|e| Fault::new(Class::Failed, e.to_string()))?;
+                answer
+                    .get("ok")
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Album delivery failed")))
+            }
             "listen.deliver_master" => {
                 let path = |k: &str| {
                     args[k]

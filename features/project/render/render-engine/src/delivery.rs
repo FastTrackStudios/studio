@@ -172,6 +172,46 @@ fn validate(tags: &Tags) -> Result<(), String> {
     Ok(())
 }
 
+/// Export the exact preparation used by the monitor. The reference follows
+/// the programme in memory and is never part of either output.
+pub fn export_album(
+    prepared: &crate::album::Prepared,
+    folder: &Path,
+    name: &str,
+    artist: &str,
+    ceiling: f64,
+) -> Result<Vec<Report>, String> {
+    let album = Tags {
+        track: 0,
+        title: name.into(),
+        album: name.into(),
+        artist: artist.into(),
+        isrc: String::new(),
+    };
+    let songs: Vec<_> = prepared
+        .songs()
+        .enumerate()
+        .map(|(i, (stats, frames))| Song {
+            tags: Tags {
+                track: i as u32 + 1,
+                title: stats.title.clone(),
+                album: name.into(),
+                artist: if stats.artist.is_empty() {
+                    artist.into()
+                } else {
+                    stats.artist.clone()
+                },
+                isrc: stats.isrc.clone(),
+            },
+            frames,
+        })
+        .collect();
+    if songs.is_empty() {
+        return Err("Prepare the album first".into());
+    }
+    program(prepared.samples(), prepared.rate(), folder, &album, ceiling, &songs)
+}
+
 fn program(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64, songs: &[Song]) -> Result<Vec<Report>, String> {
     if !folder.is_absolute() || !(-20.0..=0.).contains(&ceiling) {
         return Err("Check output folder and ceiling (−20 to 0 dBTP)".into());
