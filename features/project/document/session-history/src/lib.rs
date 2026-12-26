@@ -32,6 +32,7 @@
 
 mod disk;
 mod kept;
+mod recovery;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -280,6 +281,10 @@ struct Folder {
     /// The history file as the disk numbers it: another at the same path
     /// since is another song ([`Folder::is_replaced`]).
     file: Option<FileId>,
+    recovery: Option<String>,
+    /// A renamed folder can still accept history writes on the old handle.
+    /// Wait for the original path before confirming them to another window.
+    away: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The history file, written on a thread of its own: an edit never
     /// waits for the disk.
     store: writer::Writer,
@@ -806,7 +811,7 @@ impl SessionHistory {
     }
 
     /// Opened the way [`open`](Self::open) opens it, not yet in place.
-    fn read(folder: &Path, before: &project_file::ProjectFile) -> Result<(Inner, Opened), SessionError> {
+    fn read_once(folder: &Path, before: &project_file::ProjectFile) -> Result<(Inner, Opened), SessionError> {
         if !folder.join(HISTORY).exists() && old_studio(folder) {
             return Err(SessionError::OldStudio { path: shown(folder) });
         }
@@ -832,31 +837,9 @@ impl SessionHistory {
             .and_then(|last| Ok(last - store.last_snapshot()?))
             .map_err(history_error(&history))?;
         let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
-        let own = folder.text_file();
-        let elsewhere = if had_history || own.exists() {
-            None
-        } else {
-            lone_text(&folder.path)
-        };
-        let (mut stamps, disk) = OnDisk::read(&folder.path, elsewhere.as_ref().unwrap_or(&own))?;
-        if elsewhere.is_some() {
-            // Left as it is: the song's own is written when it's saved.
-            stamps.song = None;
-        }
-        folder.seen = stamps;
-        let opened = match disk {
-            Some(disk) => {
-                folder.show = disk.show_name().map(str::to_owned);
-                let taken = disk::take_in(&mut doc, &mut folder, &disk)?;
-                match (had_history, taken) {
-                    (_, None) => Opened::History,
-                    (true, Some(actions)) => Opened::HistoryAndText { actions },
-                    (false, Some(_)) => Opened::Text,
-                }
-            }
-            None if had_history => Opened::History,
-            None => Opened::New,
-        };
+        let has_updates = doc.version().len() > 1;
+        let opened = folder.read_song(&mut doc, had_history, has_updates)?;
+        disk::local_media(&mut doc, &mut folder)?;
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
         Ok((
             Inner {
@@ -1393,10 +1376,11 @@ impl SessionHistory {
         inner.keep();
         let Some(folder) = &inner.folder else { return };
         let (upto, confirmed, waiting) = (folder.kept.append, folder.confirmed.clone(), folder.once_written.clone());
+        let away = folder.away.clone();
         folder.store.after(move || {
             // Asked of the file, not of whether an append failed: a retry
             // queued since isn't written yet.
-            if confirmed.lock().unwrap_or_else(PoisonError::into_inner).append >= upto {
+            if !away.load(std::sync::atomic::Ordering::Acquire) && confirmed.lock().unwrap_or_else(PoisonError::into_inner).append >= upto {
                 then();
             } else {
                 waiting.lock().unwrap_or_else(PoisonError::into_inner).push(Box::new(then));
@@ -1511,6 +1495,31 @@ impl SessionHistory {
             if let Some(folder) = &inner.folder {
                 folder.store.retry();
             }
+        }
+        if why.is_none()
+            && let Some(folder) = &inner.folder
+            && folder.away.load(std::sync::atomic::Ordering::Acquire)
+        {
+            let path = folder.path.join(HISTORY);
+            let opened = folder.file;
+            let away = folder.away.clone();
+            let waiting = folder.once_written.clone();
+            let confirmed = folder.confirmed.clone();
+            let upto = folder.kept.append;
+            folder.store.after(move || {
+                if confirmed.lock().unwrap_or_else(PoisonError::into_inner).append >= upto
+                    && Folder::check_drive(&path, opened).is_ok()
+                    && away.swap(false, std::sync::atomic::Ordering::AcqRel)
+                {
+                    for then in std::mem::take(&mut *waiting.lock().unwrap_or_else(PoisonError::into_inner)) {
+                        then();
+                    }
+                }
+            });
+            return std::task::Poll::Ready(Some(format!(
+                "{} is missing or replaced. Reconnect the original drive or save a copy.",
+                folder.path.display()
+            )));
         }
         std::task::Poll::Ready(why)
     }
@@ -1743,6 +1752,8 @@ impl Folder {
             path: path.to_path_buf(),
             name: name_of(path),
             file: file_id(&path.join(HISTORY)),
+            recovery: None,
+            away: Default::default(),
             store: writer::Writer::new(store),
             confirmed: std::sync::Arc::new(Mutex::new(kept.clone())),
             kept,
@@ -1754,6 +1765,18 @@ impl Folder {
             seen: Stamps::default(),
             saved_text: None,
         }
+    }
+
+    /// An open descriptor can outlive its mount. Never confirm an append
+    /// to the old volume or recreate the song on the mount point beneath it.
+    fn check_drive(path: &Path, opened: Option<FileId>) -> Result<(), StoreError> {
+        if opened.is_some() && file_id(path) != opened {
+            return Err(StoreError::Unwritten(format!(
+                "{} is missing or replaced. Reconnect the original drive or save a copy.",
+                path.display()
+            )));
+        }
+        Ok(())
     }
 
     /// Whether another song's history is where this one's was: an older copy
@@ -1772,6 +1795,14 @@ impl Folder {
     /// The text files taken in when somebody else wrote them since they
     /// were last read or written here: how many actions it took.
     fn take_in_changed(&mut self, doc: &mut LoroProject, unreadable: Unreadable) -> Result<Option<usize>, SessionError> {
+        let path = self.path.join(HISTORY);
+        if let Err(why) = Self::check_drive(&path, self.file) {
+            // A prepared song with pending edits stays available in memory.
+            if unreadable == Unreadable::Refused {
+                return Ok(None);
+            }
+            return Err(history_error(&path)(why));
+        }
         let (before, now) = (self.seen, Stamps::of(self));
         if before == now {
             return Ok(None);
@@ -1901,6 +1932,9 @@ impl Folder {
             self.since_snapshot = 0;
         }
         let (confirmed, failed, once_written) = (self.confirmed.clone(), self.append_failed.clone(), self.once_written.clone());
+        let path = self.path.join(HISTORY);
+        let opened = self.file;
+        let away = self.away.clone();
         self.store.write("a change", move |store| {
             let appended = store
                 .append(&missing)
@@ -1919,6 +1953,11 @@ impl Folder {
             }
             *confirmed = upto;
             drop(confirmed);
+            let missing = Self::check_drive(&path, opened).is_err();
+            away.store(missing, Ordering::Release);
+            if missing {
+                return Ok(());
+            }
             for then in std::mem::take(&mut *once_written.lock().unwrap_or_else(PoisonError::into_inner)) {
                 then();
             }

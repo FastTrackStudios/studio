@@ -389,3 +389,106 @@ fn a_change_the_disk_refused_is_written_with_the_next_whatever_was_queued_betwee
     let mixer = reopened.state().mixer;
     assert_eq!((mixer.strip(TrackId(1)).gain, mixer.strip(TrackId(2)).gain), (0.5, 0.75));
 }
+
+#[test]
+fn a_missing_drive_never_confirms_an_edit_and_saving_retries_when_it_returns() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let away = dir.path().join("Away");
+    let session = made(&folder);
+    session.save().unwrap();
+    fs::rename(&folder, &away).unwrap();
+    fs::create_dir(&folder).unwrap();
+    session.execute_all(&[volume(1, 0.375)]).unwrap();
+    let (written, wait) = std::sync::mpsc::channel();
+    session.once_written(move || written.send(()).unwrap());
+    session.flush();
+    assert!(matches!(wait.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)));
+    assert!(session.save().is_err());
+    assert!(matches!(session.trouble(), std::task::Poll::Ready(Some(_))));
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    fs::remove_dir(&folder).unwrap();
+    session.flush();
+    fs::rename(&away, &folder).unwrap();
+    let _ = session.trouble();
+    session.flush();
+    wait.try_recv().unwrap();
+    assert_eq!(session.trouble(), std::task::Poll::Ready(None));
+    session.save().unwrap();
+    let again = SessionHistory::new(2);
+    again.open(&folder).unwrap();
+    assert_eq!(again.state(), session.state());
+}
+
+#[test]
+fn a_copied_song_plays_its_own_audio_even_when_the_original_is_online() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let copy = dir.path().join("Copy");
+    fs::create_dir_all(folder.join("Media")).unwrap();
+    let source = folder.join("Media/kick.wav");
+    fs::write(&source, b"original").unwrap();
+    let session = SessionHistory::new(1);
+    session.create(&folder).unwrap();
+    let mut kick = Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0);
+    kick.data.insert("source".into(), KindValue::Text(source.display().to_string()));
+    let state = ProjectState::from_parts([Track::new(TrackId(1), "Drums")], [kick]);
+    session.execute_all(&state.building_actions()).unwrap();
+    session.save().unwrap();
+    drop(session);
+    fs::create_dir_all(copy.join("Media")).unwrap();
+    for name in [HISTORY, "Song.session"] {
+        fs::copy(folder.join(name), copy.join(name)).unwrap();
+    }
+    fs::write(copy.join("Media/kick.wav"), b"copy").unwrap();
+    let again = SessionHistory::new(2);
+    again.open(&copy).unwrap();
+    let state = again.state();
+    let source = audio_item::sources(state.items.all()).next().unwrap();
+    assert_eq!(fs::read(copy.join(source)).unwrap(), b"copy");
+    let saved = again.save().unwrap();
+    assert!(!fs::read_to_string(saved).unwrap().contains(&folder.display().to_string()));
+}
+
+#[test]
+fn torn_song_text_recovers_the_latest_edit_and_preserves_the_damage() {
+    for left in [b"version 1\ntracks (".as_slice(), b"version 1\n", &[0xff, 0xfe], b""] {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Song");
+        let session = made(&folder);
+        let file = session.save().unwrap();
+        session.execute_all(&[volume(1, 0.625)]).unwrap();
+        let wanted = session.state();
+        drop(session);
+        fs::write(&file, left).unwrap();
+        let again = SessionHistory::new(2);
+        assert_eq!(again.open(&folder).unwrap(), Opened::History);
+        assert_eq!(again.state(), wanted);
+        assert!(again.take_recovery().unwrap().contains("Recovered"));
+        assert!(again.take_recovery().is_none());
+        again.save().unwrap();
+        assert_eq!(fs::read(folder.join("Song.session.changed-outside")).unwrap(), left);
+    }
+}
+
+#[test]
+fn torn_history_recovers_from_the_song_without_destroying_the_history() {
+    for size in [100, 0, 4096] {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Song");
+        let session = made(&folder);
+        session.save().unwrap();
+        let wanted = session.state();
+        drop(session);
+        let history = folder.join(HISTORY);
+        let left = fs::read(&history).unwrap()[..size].to_owned();
+        fs::write(&history, &left).unwrap();
+        let again = SessionHistory::new(2);
+        again.open(&folder).unwrap();
+        assert_eq!(again.state(), wanted);
+        assert!(again.take_recovery().unwrap().contains("Recovered"));
+        assert!(again.take_recovery().is_none());
+        assert_eq!(fs::read(folder.join(".session-history.changed-outside")).unwrap(), left);
+        again.save().unwrap();
+    }
+}

@@ -435,6 +435,8 @@ impl Engine {
     /// What happened by itself (a recording stopped as its disk filled) and
     /// hasn't been said, the oldest first; each once.
     pub fn take_told(&self) -> Option<String> {
-        self.leaving.told.lock().unwrap_or_else(PoisonError::into_inner).pop_front()
+        self.session
+            .take_recovery()
+            .or_else(|| self.leaving.told.lock().unwrap_or_else(PoisonError::into_inner).pop_front())
     }
 }

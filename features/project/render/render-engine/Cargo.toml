@@ -30,6 +30,9 @@ render-page.workspace = true
 
 tempfile = "3.8"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
 [dev-dependencies]
 architect = { workspace = true, features = ["rt"] }
 render-conformance.workspace = true

@@ -336,6 +336,18 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
     if request.format.file_type != FileType::Wav {
         return write(Path::new(""), &[], request.format).map(|()| Vec::new());
     }
+    let mut outputs = std::collections::BTreeMap::<&Path, u64>::new();
+    for (path, file) in paths.iter().zip(&files) {
+        let folder = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let bytes = outputs.entry(folder).or_default();
+        *bytes = bytes.saturating_add(crate::space::wav(file.frames(request.format.sample_rate), request.format));
+    }
+    for (folder, bytes) in outputs {
+        std::fs::create_dir_all(folder).map_err(|why| ListenError::Failed {
+            why: format!("{}: {why}", folder.display()),
+        })?;
+        crate::space::require(folder, bytes).map_err(|why| ListenError::Failed { why })?;
+    }
     work.total(files.iter().map(|file| file.frames(mix.rate())).sum());
     let tail_s = f64::from(request.tail_ms) / 1000.0;
     let mut done = Vec::new();

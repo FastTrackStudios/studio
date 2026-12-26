@@ -483,3 +483,168 @@ fn another_tempo_press_ends_a_drag_that_lost_its_release() {
     super::common::run(&cody, project::HistoryAction::Undo).unwrap();
     assert_eq!(cody.borrow().project().tempo.bpm, first);
 }
+
+fn settle_layout(window: &mut headless_window::Headless, time: f64) {
+    window.settle(time);
+    let _ = window.pixels();
+    window.settle(time + 16.);
+}
+
+fn click_pixel(window: &mut headless_window::Headless, at: (f32, f32), time: f64) {
+    window.down(at, time);
+    window.up(at, time + 16.);
+    window.settle(time + 32.);
+}
+
+/// Real window pixels, independently of the arrangement's cached coordinates.
+/// The first press after a notice appears must hit even without a mouse move.
+#[test]
+fn banners_move_the_first_click_with_the_track_item_ruler_and_mixer() {
+    use item::{Item, ItemId};
+    let engine = engine();
+    let song = ProjectState::from_parts(
+        [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
+        [
+            Item::new(ItemId(10), TrackId(1), "audio", 1., 2.),
+            Item::new(ItemId(11), TrackId(2), "audio", 1., 2.),
+        ],
+    );
+    engine.project.execute_all(song.building_actions()).unwrap();
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let (mut window, mut screen) = drawn(cody.clone(), "Edit");
+    let top = |w: &headless_window::Headless| w.find("[data-lanes=origin]").unwrap().1;
+    let first = top(&window);
+    let targets = [
+        "tcp:1@mute",
+        "t=2,track=1",
+        "t=2,track=2",
+        "t=4,ruler",
+        "t=6,ruler",
+        "mixer.mute[track=Bass]",
+    ];
+    let points = targets.map(|name| {
+        let answer = step(&mut window, &screen, PointerInput::Place { at: place(name) }, 90.);
+        (answer["at"][0].as_f64().unwrap() as f32, answer["at"][1].as_f64().unwrap() as f32)
+    });
+    let muted = |id| cody.borrow().project().mixer.strip(TrackId(id)).muted;
+    let mut previous = first;
+    for (n, count) in [0, 1, 2, 3, 2, 1, 0].into_iter().enumerate() {
+        let now = 1000. + n as f64 * 1000.;
+        if n < 4 {
+            window.in_runtime(|| match count {
+                1 => screen.effects_not_running.set(vec![crate::effects_not_running::NotRunning {
+                    name: "EQ".into(),
+                    why: "Missing".into(),
+                    on: vec!["Drums".into()],
+                }]),
+                2 => screen.not_imported.set(std::sync::Arc::new(vec!["Missing automation".into()])),
+                3 => screen.told.set(Some("Song saved".into())),
+                _ => {}
+            });
+        } else {
+            let close = ["effects-not-running-close", "not-imported-close", "told-close"][count];
+            let point = window.middle(&format!("[data-testid={close}]")).unwrap();
+            click_pixel(&mut window, point, now);
+        }
+        settle_layout(&mut window, now + 60.);
+        let here = top(&window);
+        assert!(n == 0 || (here - previous).abs() > 20., "notice {n}: {here} vs {previous}");
+        previous = here;
+        let at = |i: usize| (points[i].0, points[i].1 + here - first);
+        let actual = step(&mut window, &screen, PointerInput::Place { at: place(targets[0]) }, now + 100.);
+        assert!(
+            (actual["at"][1].as_f64().unwrap() - f64::from(at(0).1)).abs() < 1.1,
+            "{count} banners: {actual} expected {:?}",
+            at(0)
+        );
+        let before = muted(1);
+        click_pixel(&mut window, at(0), now + 150.);
+        assert_ne!(muted(1), before, "track, {count} banners");
+        click_pixel(&mut window, at(1 + n % 2), now + 250.);
+        assert_eq!(
+            cody.borrow().timeline().presence.items,
+            [ItemId(10 + (n % 2) as u64)],
+            "item, {count} banners"
+        );
+        click_pixel(&mut window, at(3 + n % 2), now + 350.);
+        let cursor = cody.borrow().timeline().presence.edit_cursor;
+        assert!(
+            (cursor - (4. + 2. * (n % 2) as f64)).abs() < 0.03,
+            "ruler {cursor}, {count} banners"
+        );
+        let before = muted(2);
+        let mixer = step(&mut window, &screen, PointerInput::Place { at: place(targets[5]) }, now + 420.);
+        let pixel = (mixer["at"][0].as_f64().unwrap() as f32, mixer["at"][1].as_f64().unwrap() as f32);
+        click_pixel(&mut window, pixel, now + 450.);
+        assert_ne!(muted(2), before, "mixer, {count} banners");
+    }
+}
+
+#[test]
+fn a_drop_from_outside_the_lanes_follows_live_banners() {
+    thread_local! {
+        static DROPPED: RefCell<Vec<item::Item>> = const { RefCell::new(Vec::new()) };
+        static POINTER: timeline_view::AgentPointer = timeline_view::AgentPointer::new();
+    }
+    fn app() -> Element {
+        let play = use_signal(|| 0.0f32);
+        let mut lines = use_signal(|| 0usize);
+        let song = ProjectState::from_parts([Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")], []);
+        rsx! {
+            div { style: "position:absolute; inset:0; display:flex; flex-direction:column;",
+                button { "data-add-line":"yes",style:"height:30px;flex:none",onclick:move |_| lines+=1,"Add notice"}
+                for number in 0..lines() {
+                    crate::listed_line::ListedLine { name:"notice",says: Some(format!("Warning {number}")), rows: vec![format!("Warning {number}")] }
+                }
+                div {style:"display:flex;flex:1;min-height:0;",
+                    timeline_view::ArrangementView {
+                        project: song,
+                        timeline: timeline::Timeline::default(),
+                        play_position: play,
+                        pointer: Some(POINTER.with(Clone::clone)),
+                        media: vec![("media/Loop.wav".to_owned(), 4.)],
+                        execute: Callback::new(|edit: timeline_view_model::Edit| {
+                            if let timeline_view_model::Edit::Project(project::ProjectAction::Item(item::ItemAction::AddItem{item}))=edit {
+                                DROPPED.with(|d|d.borrow_mut().push(item));
+                            }
+                            Ok(())
+                        }),
+                    }
+                }
+            }
+        }
+    }
+    let mut window = headless_window::Headless::new(VirtualDom::new(app), (1400, 700), 0.0);
+    settle_layout(&mut window, 30.);
+    let top = |w: &headless_window::Headless| w.find("[data-lanes=origin]").unwrap().1;
+    let first = top(&window);
+    let (x, y) = window.in_runtime(|| {
+        POINTER.with(|p| {
+            p.feed(PointerInput::Place {
+                at: place("t=2,track=1,down=0.8"),
+            })
+            .unwrap()
+            .at
+        })
+    });
+    for count in 0..=3 {
+        let time = 1000. * (count + 1) as f64;
+        if count > 0 {
+            let add = window.middle("[data-add-line=yes]").unwrap();
+            click_pixel(&mut window, add, time);
+            settle_layout(&mut window, time + 80.);
+        }
+        let from = window.middle("[data-media-file=Loop]").unwrap();
+        let to = (x as f32, y as f32 + top(&window) - first);
+        window.down(from, time + 200.);
+        window.settle(time + 216.);
+        window.move_to(to, true, time + 240.);
+        window.up(to, time + 260.);
+        window.settle(time + 280.);
+        let item = DROPPED.with(|d| d.borrow_mut().pop()).expect("file dropped on a track");
+        assert_eq!(item.track, TrackId(1), "{count} banners");
+        assert!((item.position - 2.).abs() < 0.03);
+    }
+}
