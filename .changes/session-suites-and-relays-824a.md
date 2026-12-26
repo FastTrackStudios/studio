@@ -5,6 +5,7 @@
 "studio" = "patch"
 "studio-mcp" = "patch"
 "routing-matrix" = "patch"
+"view-test" = "patch"
 "project-to-rpp" = "patch"
 "block-faces" = "patch"
 "plugin-faces" = "patch"
