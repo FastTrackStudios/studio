@@ -71,14 +71,15 @@ pub fn restore(
                     .push(items::part(item, start, till, to - start, item.fade_out.seconds, new_id));
             } else {
                 out.actions
-                    .extend(items::trimmed(item, start, till, to - start, item.fade_out.seconds));
+                    .extend(items::trimmed(item, start, till, to - start, item.fade_out.seconds, new_id));
             }
         }
         if head {
             met_before = true;
             // What plays before it, reaching into it by the crossfade.
             let end = (from + xfade).min(till);
-            out.actions.extend(items::trimmed(item, at, end, item.fade_in.seconds, end - from));
+            out.actions
+                .extend(items::trimmed(item, at, end, item.fade_in.seconds, end - from, new_id));
         } else if !tail {
             out.actions.push(ItemAction::RemoveItem { id: item.id });
         }

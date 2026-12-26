@@ -809,7 +809,7 @@ fn written(edit: &[Item], now: &[Slice], new_id: &mut dyn FnMut() -> ItemId) -> 
             added.push(item);
         } else {
             let fades = (item.fade_in.seconds, item.fade_out.seconds);
-            out.extend(items::trimmed(was, item.position, item.end(), fades.0, fades.1));
+            out.extend(items::trimmed(was, item.position, item.end(), fades.0, fades.1, new_id));
         }
     }
     added.extend(now.iter().filter(|slice| slice.made).map(|slice| &slice.item));
@@ -880,11 +880,11 @@ fn clear(item: &Item, (start, end): (f64, f64), new_id: &mut dyn FnMut() -> Item
         if head {
             out.push(items::part(item, end, till, 0.0, item.fade_out.seconds, new_id));
         } else {
-            out.extend(items::trimmed(item, end, till, 0.0, item.fade_out.seconds));
+            out.extend(items::trimmed(item, end, till, 0.0, item.fade_out.seconds, new_id));
         }
     }
     if head {
-        out.extend(items::trimmed(item, at, start, item.fade_in.seconds, 0.0));
+        out.extend(items::trimmed(item, at, start, item.fade_in.seconds, 0.0, new_id));
     } else if !tail {
         out.push(ItemAction::RemoveItem { id: item.id });
     }

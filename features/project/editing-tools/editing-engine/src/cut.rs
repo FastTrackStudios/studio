@@ -761,13 +761,21 @@ pub fn remove_span(song: &Song, group: &EditGroup, span: Span, only: &[track::Tr
             let (head, tail) = (at < span.from, till > span.to);
             match (head, tail) {
                 (false, false) => out.push(ItemAction::RemoveItem { id: item.id }),
-                (true, false) => out.extend(slicing_dsp::items::trimmed(&item, at, span.from, item.fade_in.seconds, REMOVE_FADE)),
+                (true, false) => out.extend(slicing_dsp::items::trimmed(
+                    &item,
+                    at,
+                    span.from,
+                    item.fade_in.seconds,
+                    REMOVE_FADE,
+                    &mut || ids.take(),
+                )),
                 (false, true) => out.extend(slicing_dsp::items::trimmed(
                     &item,
                     span.to,
                     till,
                     REMOVE_FADE,
                     item.fade_out.seconds,
+                    &mut || ids.take(),
                 )),
                 (true, true) => {
                     out.push(slicing_dsp::items::part(
@@ -778,7 +786,14 @@ pub fn remove_span(song: &Song, group: &EditGroup, span: Span, only: &[track::Tr
                         item.fade_out.seconds,
                         &mut || ids.take(),
                     ));
-                    out.extend(slicing_dsp::items::trimmed(&item, at, span.from, item.fade_in.seconds, REMOVE_FADE));
+                    out.extend(slicing_dsp::items::trimmed(
+                        &item,
+                        at,
+                        span.from,
+                        item.fade_in.seconds,
+                        REMOVE_FADE,
+                        &mut || ids.take(),
+                    ));
                 }
             }
         }
