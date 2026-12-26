@@ -308,6 +308,9 @@ fn sample(name: &str) -> Option<serde_json::Value> {
         "listen.read_track_peaks" => json!({"track": 1, "span": span}),
         "listen.set_listen_cache_limit" => json!({"limit_mb": 10}),
         "listen.open_live_tap" | "listen.close_live_tap" => json!({"point": {"track": 1}}),
+        "listen.album" => json!({"command": {"op": "read"}}),
+        "listen.start_bounce" => json!({"tail_ms": 0}),
+        "listen.read_bounce" => json!({}),
         "listen.start_render" => json!({"request": {}}),
         "listen.read_render" | "listen.list_renders" | "listen.export_render_page" => json!({}),
         "listen.cancel_render" => json!({"id": 1}),
@@ -331,7 +334,7 @@ fn every_listening_name_is_answered_or_waits_with_its_reason() {
         .filter(|e| e.name.contract == "listen")
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 23);
+    assert_eq!(names.len(), 26);
     let dir = tempfile::tempdir().unwrap();
     let engine = session(dir.path());
     // A report kept beside the song's files, for `listen.open_render` to
@@ -368,6 +371,9 @@ fn every_listening_name_is_answered_or_waits_with_its_reason() {
             by: session::Author::LOCAL,
             action: Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}")),
         });
+        if name == "listen.start_bounce" {
+            engine.bounces.wait();
+        }
         match (render_engine::waiting(name), ran) {
             (Some(_), Err(Refusal::Action(ActionError::NotServed { .. }))) => {}
             (Some(_), other) => problems.push(format!("{name}: listed as waiting, yet answered {other:?}")),

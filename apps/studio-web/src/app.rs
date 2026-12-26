@@ -1061,9 +1061,11 @@ fn RigAndSets(opening: Opening) -> Element {
     let theme = crate::product::get().theme_css();
     rsx! {
         style { {theme} }
-        // Not shown under the setlists, but there: its sound isn't the page's.
+        // Keep the live rig laid out behind the setlists. Removing its boxes
+        // while the foot switch changes leaves stale layout children in Blitz.
         div { "data-studio-web": "", "data-signal-rig-first": "",
-            style: format!("position:fixed; inset:0; background:var(--desk, #000); display:{};", if shown() { "none" } else { "flex" }),
+            style: "position:fixed; inset:0; background:var(--desk, #000); display:flex;",
+            visibility: if shown() { "hidden" } else { "visible" },
             style { {WEB_CSS} }
             crate::split::Split { chunk: crate::split::Chunk::Signal(props) }
         }
