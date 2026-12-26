@@ -79,11 +79,8 @@ fn a_click_on_an_item_selects_it_in_this_persons_presence() {
 fn a_click_on_the_ruler_is_a_seek_the_engine_accepts() {
     let (_room, mut window) = opened();
     // 80 pixels in at 40 pixels a second.
-    assert_eq!(
-        seek(80.0, 40.0),
-        timeline_view_model::Edit::Transport(transport::TransportAction::Seek { seconds: 2.0 })
-    );
-    window.does(|screen| screen.run(seek(80.0, 40.0)));
+    window.does(|screen| seek(80.0, 40.0).into_iter().for_each(|edit| screen.run(edit)));
+    assert_eq!(window.screen.studio().borrow().timeline().presence.edit_cursor, 2.0);
     assert_eq!(
         window.does(|screen| screen.refused.peek().clone()),
         None,
@@ -96,7 +93,7 @@ fn a_click_on_the_ruler_is_a_seek_the_engine_accepts() {
 fn a_click_on_the_ruler_moves_the_engines_playhead() {
     let (room, mut window) = opened();
     room.engine.render_wav(256).expect("a first block");
-    window.does(|screen| screen.run(seek(80.0, 40.0)));
+    window.does(|screen| seek(80.0, 40.0).into_iter().for_each(|edit| screen.run(edit)));
     // The seek is applied on the next block's first frame, and the
     // transport's state is read back as that block left it.
     room.engine.render_wav(256).expect("a block");

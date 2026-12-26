@@ -648,6 +648,7 @@ fn ratings_read_and_write_reaper_s_rank_markers() {
 #[test]
 fn take_markers_are_added_moved_and_removed_in_content_order() {
     let marker = |n, at| TakeMarker {
+        length: None,
         id: TakeMarkerId(n),
         at,
         name: "x".to_string(),
@@ -678,6 +679,17 @@ fn take_markers_are_added_moved_and_removed_in_content_order() {
             .collect()
     };
     assert_eq!(at(&marked), [2, 1]);
+    assert_eq!(
+        marked.apply(&AddTakeMarker {
+            id: id(1),
+            lane: lane(2),
+            marker: TakeMarker {
+                length: Some(-0.5),
+                ..marker(3, 5.0)
+            },
+        }),
+        Err(ItemError::BadTakeMarker { at: -0.5 })
+    );
     let moved = marked
         .apply(&MoveTakeMarker {
             id: id(1),
@@ -1164,6 +1176,7 @@ fn takes_are_kept_in_lane_order_however_they_are_made() {
             id: id(1),
             lane: LaneId(5),
             marker: TakeMarker {
+                length: None,
                 id: TakeMarkerId(1),
                 at: 0.5,
                 name: "x".into(),

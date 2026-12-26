@@ -537,6 +537,9 @@ pub struct TakeMarkerId(pub u64);
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TakeMarker {
     pub id: TakeMarkerId,
+    /// Duration in source seconds. A point has no duration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
     /// Seconds into the take's content.
     pub at: f64,
     #[serde(default)]
@@ -550,6 +553,9 @@ pub struct TakeMarker {
 /// its rating and its marks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Take {
+    /// The take's own RGB colour, independent of the item colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<u32>,
     /// The lane of the item's comping this take is.
     pub lane: LaneId,
     /// How far into its content the item starts, for this take.
@@ -569,6 +575,7 @@ impl Take {
     /// A take on `lane` playing `data` from `offset`.
     pub fn new(lane: LaneId, offset: f64, data: KindData) -> Take {
         Take {
+            color: None,
             lane,
             offset,
             data,
@@ -1278,6 +1285,9 @@ impl Items {
             }
             ItemAction::AddTakeMarker { id, lane, marker } => {
                 check_mark(marker.at)?;
+                if let Some(length) = marker.length {
+                    check_mark(length)?;
+                }
                 let take = next.item_mut(*id)?.take_mut(*lane);
                 if take.markers.iter().any(|other| other.id == marker.id) {
                     return Err(ItemError::TakeMarkerExists { marker: marker.id });

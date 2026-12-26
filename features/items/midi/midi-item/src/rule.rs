@@ -1636,11 +1636,12 @@ impl MidiItemAction {
                 return Err(Refused::CantJoinItems { first, second });
             }
             let joined = join(&content, a, &theirs, b, tempo)?;
+            // Joining makes a new source. A later edit to the joined
+            // recording must not overwrite the original pool.
+            let mut data = joined.write_into(&a.data);
+            data.remove(crate::POOL);
             return Ok(vec![
-                ItemAction::SetItemData {
-                    id: first,
-                    data: joined.write_into(&a.data),
-                },
+                ItemAction::SetItemData { id: first, data },
                 ItemAction::RemoveItem { id: second },
                 ItemAction::TrimItem {
                     id: first,
@@ -1651,10 +1652,24 @@ impl MidiItemAction {
         }
         let id = self.item();
         let (item, content) = midi(id)?;
-        Ok(vec![ItemAction::SetItemData {
+        let edited = content.apply(self)?;
+        let mut actions = vec![ItemAction::SetItemData {
             id,
-            data: content.apply(self)?.write_into(&item.data),
-        }])
+            data: edited.write_into(&item.data),
+        }];
+        if let Some(item::KindValue::Text(pool)) = item.data.get(crate::POOL)
+            && !pool.is_empty()
+        {
+            for other in items.all() {
+                if other.id != id && other.kind == crate::KIND && other.data.get(crate::POOL) == item.data.get(crate::POOL) {
+                    actions.push(ItemAction::SetItemData {
+                        id: other.id,
+                        data: edited.write_into(&other.data),
+                    });
+                }
+            }
+        }
+        Ok(actions)
     }
 }
 

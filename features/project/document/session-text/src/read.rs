@@ -666,6 +666,7 @@ impl<'t> Reader<'t> {
         let lane = LaneId(self.whole(self.required(&mut fields, "lane")?, "a lane's id")?);
         let offset = self.number(self.required(&mut fields, "offset")?)?;
         let mut take = Take::new(lane, offset, KindData::new());
+        take.color = fields.take("color").map(|v| self.color(v)).transpose()?;
         if let Some(v) = fields.take("data") {
             take.data = self.data(v)?;
         }
@@ -679,8 +680,15 @@ impl<'t> Reader<'t> {
                 let at = self.number(self.required(&mut mark, "at")?)?;
                 let name = mark.take("name").map(|v| self.text(v)).transpose()?.unwrap_or_default();
                 let color = mark.take("color").map(|v| self.color(v)).transpose()?;
+                let length = mark.take("length").map(|v| self.number(v)).transpose()?;
                 self.finish(mark)?;
-                take.markers.push(TakeMarker { id, at, name, color });
+                take.markers.push(TakeMarker {
+                    id,
+                    at,
+                    name,
+                    color,
+                    length,
+                });
             }
         }
         self.finish(fields)?;

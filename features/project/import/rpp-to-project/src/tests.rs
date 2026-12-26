@@ -161,13 +161,15 @@ fn empty_items_are_left_out_and_midi_ones_kept() {
 }
 
 /// REAPER can leave a sliver a hair under 0 long where a split met an
-/// edge (three songs of a real album have them): left out, and the rest opens.
+/// edge. Keep the source without sounding an extra attack.
 #[test]
-fn an_item_of_negative_length_is_left_out() {
+fn an_item_of_negative_length_is_recoverable_and_silent() {
     let sliver = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME T\n    <ITEM\n      POSITION 0\n      LENGTH -0.0055625\n      <SOURCE WAVE\n        FILE \"a.wav\"\n      >\n    >\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      <SOURCE WAVE\n        FILE \"a.wav\"\n      >\n    >\n  >\n>\n";
     let (state, notes) = opened(sliver);
-    assert_eq!(state.items.all().iter().map(|item| item.position).collect::<Vec<_>>(), [1.0]);
-    assert_eq!(whats(&notes), [&What::Unplayable { length: -0.0055625 }]);
+    assert_eq!(state.items.all().iter().map(|item| item.position).collect::<Vec<_>>(), [0.0, 1.0]);
+    assert!(state.items.all()[0].muted);
+    assert_eq!(state.items.all()[0].length, 0.0055625);
+    assert_eq!(whats(&notes), [&What::RecoveredLength { length: -0.0055625 }]);
 }
 
 /// REAPER plays silence where an item starts before its source; trimmed to
@@ -1119,7 +1121,7 @@ fn a_takes_rating_comes_with_it() {
     let item = &state.items.all()[0];
     assert!(notes.is_empty(), "{notes:?}");
     let take = item.take(item.lane.expect("on a lane")).expect("its lane's take");
-    assert_eq!((take.rating, take.markers.len()), (Some(item::Rating::Up(1)), 0));
+    assert_eq!((take.rating, take.markers.len()), (Some(item::Rating::Up(1)), 1));
 
     let two = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"T\"\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      NAME one\n      TKM 0 :( 0 2\n      <SOURCE WAVE\n        FILE \"Media/a.wav\"\n      >\n      TAKE SEL\n      NAME two\n      SOFFS 3\n      TKM 3 :))) 0 2\n      <SOURCE WAVE\n        FILE \"Media/b.wav\"\n      >\n    >\n  >\n>\n";
     let (state, notes) = opened(two);
@@ -1607,4 +1609,48 @@ fn a_parameters_modulation_is_noted_by_what_drives_it() {
     );
     let track = state.tracks.all()[0].id;
     assert!(state.effects.chain(Chain::Track(track)).is_some(), "ReaEQ is carried");
+}
+
+#[test]
+fn imported_lane_keeps_its_own_colour_and_marker_span() {
+    let text = one_item("      YPOS 0 1 2\n      TAKECOLOR 16777217\n      TKM 0.25 breath 0 0.5").replace(
+        "    NAME \"T\"\n",
+        "    NAME \"T\"\n    FREEMODE 2\n    FIXEDLANES 9 0 0 0 0\n    LANESOLO 1 0 0 0 0 0 0 0\n    ITEMLANES 1\n",
+    );
+    let (state, notes) = opened(&text);
+    assert!(notes.is_empty(), "{notes:?}");
+    let take = &state.items.all()[0].takes[0];
+    assert_eq!(take.color, Some(0x010000));
+    assert_eq!((take.markers[0].at, take.markers[0].length), (0.25, Some(0.5)));
+}
+
+#[test]
+fn pooled_midi_keeps_its_source_identity() {
+    let text = one_item("").replace(
+        "<SOURCE WAVE\n        FILE \"Media/a.wav\"",
+        "<SOURCE MIDI\n        HASDATA 1 960 QN\n        POOLEDEVTS {abcd}\n        E 0 90 40 60\n        E 960 80 40 00",
+    );
+    let (state, notes) = opened(&text);
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(state.items.all()[0].data[midi_item::POOL], item::KindValue::Text("{abcd}".into()));
+}
+
+#[test]
+fn click_source_is_a_native_click_over_its_own_span() {
+    let text = one_item("").replace("<SOURCE WAVE\n        FILE \"Media/a.wav\"", "<SOURCE CLICK\n        AUTO 1 0");
+    let (state, notes) = opened(&text);
+    assert_eq!(whats(&notes), [&What::NativeClick]);
+    let item = &state.items.all()[0];
+    assert_eq!((item.position, item.length), (1.0, 2.0));
+    assert_eq!(item.data["role"], item::KindValue::Text("click".into()));
+    assert_eq!(midi_item::MidiItem::of(item).unwrap().notes.len(), 4);
+}
+
+#[test]
+fn the_playing_take_keeps_its_colour_without_a_second_source() {
+    let (state, notes) = opened(&one_item("      TAKECOLOR 16777217"));
+    assert!(notes.is_empty());
+    let item = &state.items.all()[0];
+    assert_eq!(item.data["take_color"], item::KindValue::Number(65536.0));
+    assert!(item.takes.is_empty());
 }
