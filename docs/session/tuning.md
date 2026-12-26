@@ -13,6 +13,7 @@ The same operations by name (`session do`, MCP) and as `session tune`:
 | One note's pitch (57.5 is A3 and 50 cents); several moved by semitones | `tuning.set_tuned_pitch {id, note, pitch}`, `tuning.move_tuned_notes {id, notes, semitones}` | |
 | How much drift or vibrato is kept: 1 as sung, 0 none | `tuning.set_tuned_drift`, `tuning.set_tuned_vibrato {id, notes?, amount}` | |
 | Formant in semitones, gain in dB | `tuning.set_tuned_formant`, `tuning.set_tuned_gain` | |
+| Transition to the next voiced note, 0–200 ms on each side of the join (default 40 ms). Press 7, then drag or type on the outgoing note. | `tuning.set_tuned_transition {id, notes?, milliseconds}` | |
 | When a note starts and ends (at most 0.75 s from where it was sung) | `tuning.set_tuned_time {id, note, start, end}` | |
 | Cut a note, join neighbours | `tuning.split_tuned_note {id, note, at}`, `tuning.join_tuned_notes {id, notes}` | |
 | Take a note's edits back; play the take as recorded; forget its notes | `tuning.reset_tuned_notes`, `tuning.bypass_tuning`, `tuning.clear_tuning` | `bypass 12 on` |

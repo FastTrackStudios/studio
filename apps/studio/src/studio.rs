@@ -155,7 +155,9 @@ impl Apart {
     fn run_steps(&self, action: Action) -> Result<Stepped, Refusal> {
         self.still_open()?;
         match action {
-            Action::Edit(_) | Action::Arrange(_) => self.work_out(std::slice::from_ref(&action)),
+            Action::Edit(_) | Action::Arrange(_) | Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. }) => {
+                self.work_out(std::slice::from_ref(&action))
+            }
             Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), None)),
             action => match action.project() {
                 Some(step) => {
@@ -364,6 +366,41 @@ impl Recording for studio_engine::Engine {
     }
 
     fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
+        // Find notes on the same copy as the subsequent note gestures.
+        // Apart checks the source items and open song again before commit.
+        if let Action::Tuner(request @ vocal_tuning::TuningRequest::AnalyseTakes { items, again: false }) = edit {
+            let takes = |item| project.compings.get(project::lanes::Owner::Item(item));
+            let played = audio_item::comp::played_items(&project.items, takes);
+            use vocal_tuning::Tuner as _;
+            let found = self.tuner.request(played.clone(), request.clone())?;
+            let mut actions = Vec::new();
+            let mut analysed = Vec::new();
+            for action in &found {
+                if let vocal_tuning::TuningAction::SetTunedNotes { id, notes } = action {
+                    analysed.push(serde_json::json!({"item":id, "notes":notes.len()}));
+                }
+                actions.push(ProjectAction::Item(action.to_item_action(&project.items, takes)?));
+            }
+            let mut silent = Vec::new();
+            let mut unreadable = Vec::new();
+            for &id in items {
+                if found.iter().any(|action| action.item() == id)
+                    || played
+                        .get(id)
+                        .is_some_and(|item| vocal_tuning::Tuning::from_data(&item.data).is_some())
+                {
+                    continue;
+                }
+                match self.tuner.answer(played.clone(), vocal_tuning::TuningQuery::GetSungCurve { id }) {
+                    Err(why) => unreadable.push(serde_json::json!({"item":id, "why":why.to_string()})),
+                    Ok(_) => silent.push(id),
+                }
+            }
+            return Ok(studio_engine::WorkedOut {
+                actions,
+                answer: serde_json::json!({"analysed":analysed,"silent":silent,"unreadable":unreadable}),
+            });
+        }
         studio_engine::Engine::work_out(self, project, edit)
     }
 
@@ -866,6 +903,18 @@ impl Studio {
             self.named = self.named.expire(now);
             self.end_step();
         }
+        // A synchronous caller can read or undo the notes immediately,
+        // without waiting for an engine-side change to reach this copy.
+        if matches!(action, Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. }))
+            && let Some(apart) = self.apart()
+        {
+            let ran = apart.run(action);
+            if let Some(before) = ran.stepped_from {
+                self.named = self.named.joined(now);
+                self.stepped_apart(ran.song, before);
+            }
+            return ran.answer;
+        }
         // What this copy has before a step of its own: the step alone is
         // sent to everyone after it.
         let before = self.shared.version();
@@ -891,6 +940,16 @@ impl Studio {
         }
         let answer = |value: Result<Value, serde_json::Error>| Ok(Some(value.expect("our own values serialize")));
         match action {
+            // A named tuning edit belongs to this copy's undo history,
+            // just like a note dragged in the editor.
+            Action::Tuning(action) => {
+                let state = self.project.state();
+                let edit = action.to_item_action(&state.items, |item| state.compings.get(project::lanes::Owner::Item(item)))?;
+                self.project.execute(project::ProjectAction::Item(edit))?;
+                self.named = self.named.joined(now);
+                self.stepped(before);
+                Ok(None)
+            }
             // A MIDI edit comes to edits of its item (the engine's rule,
             // `studio_engine`'s `EngineAction::MidiItem`), run as one step.
             Action::MidiItem(action) => {

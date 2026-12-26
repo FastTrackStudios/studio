@@ -289,3 +289,26 @@ fn a_take_not_heard_yet_offers_to_find_its_notes() {
     window.settle();
     assert!(window.html().contains(r#"data-audio-editor="Double""#), "back to the audio");
 }
+
+#[test]
+fn a_named_transition_undoes_and_redoes_in_the_requesting_window() {
+    let mut room = room();
+    let mut window = opened(&mut room, LEAD);
+    window.does(|screen| {
+        screen
+            .run_request(actions::Action::Tuning(vocal_tuning::TuningAction::SetTunedTransition {
+                id: LEAD,
+                notes: vec![NoteId(1)],
+                milliseconds: 67.0,
+            }))
+            .unwrap();
+    });
+    window.settle();
+    assert_eq!(notes(&mut window)[0].edit.transition_ms, 67.0);
+    window.does(|screen| screen.run_command(key_bindings::Command::Undo));
+    window.settle();
+    assert_eq!(notes(&mut window)[0].edit, NoteEdit::NONE);
+    window.does(|screen| screen.run_command(key_bindings::Command::Redo));
+    window.settle();
+    assert_eq!(notes(&mut window)[0].edit.transition_ms, 67.0);
+}

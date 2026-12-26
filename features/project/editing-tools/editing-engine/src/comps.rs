@@ -405,6 +405,32 @@ fn older(song: &Song, piece: &Item) -> Option<Carried> {
     })
 }
 
+/// A punch may cover only part of a phrase. On a single track leave
+/// the underlying comp in place wherever the proposed take has no item.
+/// Overlapping items on that lane make one continuous choice.
+pub(crate) fn recorded_parts(song: &Song, track: TrackId, lane: LaneId, span: Stretch) -> Vec<Stretch> {
+    let mut spans: Vec<_> = song
+        .items
+        .on(track)
+        .filter(|item| item.lane == Some(lane) && !item.muted)
+        .map(|item| Stretch {
+            start: span.start.max(item.position),
+            end: span.end.min(item.end()),
+        })
+        .filter(|part| part.end > part.start)
+        .collect();
+    spans.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let mut parts: Vec<Stretch> = Vec::new();
+    for part in spans {
+        if let Some(last) = parts.last_mut().filter(|last| last.end >= part.start) {
+            last.end = last.end.max(part.end);
+        } else {
+            parts.push(part);
+        }
+    }
+    parts
+}
+
 impl EditingEngine {
     /// Every take's strikes over `stretch`, and whether any of its lanes
     /// holds audio there.
@@ -510,12 +536,12 @@ impl EditingEngine {
     }
 
     /// The song's phrases over `stretches` (none: the whole song).
-    fn phrases(song: &Song, stretches: &[Stretch], bars: f64) -> Vec<(f64, f64)> {
+    fn phrases(song: &Song, members: &[Member], stretches: &[Stretch], bars: f64) -> Vec<(f64, f64)> {
         let bar = |at: f64| {
             let b = song.tempo.bar_at(time::Seconds(at));
             f64::from(b.bar) + (f64::from(b.beat) - 1.0 + b.fraction) / 4.0
         };
-        let sections: Vec<comping_dsp::Section> = song
+        let mut sections: Vec<comping_dsp::Section> = song
             .sections
             .iter()
             .map(|s| comping_dsp::Section {
@@ -524,6 +550,23 @@ impl EditingEngine {
                 bars: (bar(s.span.to) - bar(s.span.from)).round().max(1.0) as u32,
             })
             .collect();
+        // Imported takes can have no arrangement sections. In that case
+        // bound the proposal by this part, not every other track in the song.
+        if sections.is_empty() {
+            let (start, end) = members
+                .iter()
+                .flat_map(|member| song.items.on(member.track))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), item| {
+                    (a.min(item.position), b.max(item.end()))
+                });
+            if start < end {
+                sections.push(comping_dsp::Section {
+                    start,
+                    end,
+                    bars: (bar(end) - bar(start)).round().max(1.0) as u32,
+                });
+            }
+        }
         let spans: Vec<(f64, f64)> = if stretches.is_empty() {
             sections
                 .first()
@@ -637,7 +680,7 @@ impl EditingEngine {
                 phrase_bars,
                 auto,
             } => {
-                let phrases = Self::phrases(song, stretches, *phrase_bars);
+                let phrases = Self::phrases(song, &members, stretches, *phrase_bars);
                 let held = holds.map_or_else(|| phrases.clone(), |h| h.outside(&phrases));
                 let main = holds.and_then(|h| h.main()).map(|t| t.0.clone());
                 let mut attacks = Vec::new();
@@ -683,6 +726,19 @@ impl EditingEngine {
                         score: *score,
                     })
                     .collect();
+                let choices = if let [member] = members.as_slice() {
+                    choices
+                        .into_iter()
+                        .flat_map(|choice| {
+                            let lane = member.lanes[&choice.take.0];
+                            recorded_parts(song, member.track, lane, choice.stretch)
+                                .into_iter()
+                                .map(move |stretch| BestCompChoice { stretch, ..choice.clone() })
+                        })
+                        .collect()
+                } else {
+                    choices
+                };
                 Ok(CompAnalysis {
                     actions: Self::comp_actions(song, &members, &choices, *auto),
                     answer: CompAnalysisAnswer::Best {

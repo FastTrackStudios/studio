@@ -42,7 +42,7 @@ pub enum TuningKey {
 }
 
 impl TuningKey {
-    pub const ALL: [TuningKey; 28] = [
+    pub const ALL: [TuningKey; 29] = [
         TuningKey::ZoomIn,
         TuningKey::ZoomOut,
         TuningKey::RowsTaller,
@@ -69,6 +69,7 @@ impl TuningKey {
         TuningKey::Tool(TuningTool::Vibrato),
         TuningKey::Tool(TuningTool::Drift),
         TuningKey::Tool(TuningTool::Formant),
+        TuningKey::Tool(TuningTool::Transition),
         TuningKey::Tool(TuningTool::Gain),
         TuningKey::Tool(TuningTool::Split),
     ];
@@ -102,6 +103,7 @@ impl TuningKey {
             TuningKey::Tool(TuningTool::Main) => "tuning_editor.tool_pitch",
             TuningKey::Tool(TuningTool::Vibrato) => "tuning_editor.tool_vibrato",
             TuningKey::Tool(TuningTool::Drift) => "tuning_editor.tool_drift",
+            TuningKey::Tool(TuningTool::Transition) => "tuning_editor.tool_transition",
             TuningKey::Tool(TuningTool::Formant) => "tuning_editor.tool_formant",
             TuningKey::Tool(TuningTool::Gain) => "tuning_editor.tool_gain",
             TuningKey::Tool(TuningTool::Split) => "tuning_editor.tool_split",

@@ -279,6 +279,7 @@ fn a_tool_turns_its_own_value_and_a_double_click_puts_it_back() {
         (TuningTool::Vibrato, (|note| note.edit.vibrato) as fn(&Note) -> f64),
         (TuningTool::Drift, |note| note.edit.drift),
         (TuningTool::Formant, |note| note.edit.formant),
+        (TuningTool::Transition, |note| note.edit.transition_ms),
         (TuningTool::Gain, |note| note.edit.gain),
     ] {
         scene.borrow_mut().tool = tool;
@@ -389,6 +390,7 @@ fn a_value_is_typed_as_its_said_and_nonsense_is_refused() {
     assert_eq!(typed(TuningTool::Vibrato, "50 %").unwrap().edit.vibrato, 0.5);
     assert_eq!(typed(TuningTool::Drift, "0").unwrap().edit.drift, 0.0);
     assert_eq!(typed(TuningTool::Formant, "-1.5 st").unwrap().edit.formant, -1.5);
+    assert_eq!(typed(TuningTool::Transition, "72 ms").unwrap().edit.transition_ms, 72.0);
     assert_eq!(typed(TuningTool::Gain, "-3 dB").unwrap().edit.gain, -3.0);
     for (tool, text) in [
         (TuningTool::Main, "H3"),

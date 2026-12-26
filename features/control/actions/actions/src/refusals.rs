@@ -361,7 +361,7 @@ reasons! {
     vocal_tuning::TuningError {
         NotFound: NoSuchItem NoSuchNote;
         Conflict: NotesOverlap;
-        Refused: NotAudio NotAnalysed ShiftOutOfRange FormantOutOfRange AmountOutOfRange GainOutOfRange BadSnap MovedTooFar
+        Refused: NotAudio NotAnalysed ShiftOutOfRange FormantOutOfRange TransitionOutOfRange AmountOutOfRange GainOutOfRange BadSnap MovedTooFar
             SplitOutside NotNeighbours BadNotes;
     }
     vocal_tuning::TunerError {

@@ -671,3 +671,23 @@ fn a_doubtful_note_is_snapped_only_when_named_or_when_all_are() {
     assert_eq!(moved(&[], true), [true, true]);
     assert_eq!(moved(&[2], false), [false, true]);
 }
+
+#[test]
+fn a_transition_belongs_to_the_outgoing_note_and_round_trips() {
+    let set = |milliseconds| {
+        after(TuningAction::SetTunedTransition {
+            id: ID,
+            notes: vec![NoteId(1)],
+            milliseconds,
+        })
+    };
+    for ms in [0.0, 17.0, 200.0] {
+        let tuning = set(ms).unwrap();
+        assert_eq!(edit_of(&tuning, 1).transition_ms, ms);
+        assert_eq!(edit_of(&tuning, 2).transition_ms, 40.0);
+        assert_eq!(Tuning::from_data(&tuning.write_into(&item::KindData::new())), Some(tuning));
+    }
+    for ms in [-1.0, 201.0, f64::NAN] {
+        assert!(matches!(set(ms), Err(TuningError::TransitionOutOfRange { .. })));
+    }
+}
