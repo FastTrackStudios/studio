@@ -936,3 +936,105 @@ fn an_insert_of_no_bars_or_under_a_taken_id_is_refused() {
         Err(StructureError::IdTaken { id: VERSE })
     );
 }
+
+mod moved_takes {
+    use super::*;
+    use comping::{Area, CompId, CompingAction, Lane, LaneId};
+    use project::lanes::{LaneAction, Owner};
+    use track::TrackAction;
+    const LANED: TrackId = TrackId(2);
+    const FIRST: LaneId = LaneId(1);
+    const SECOND: LaneId = LaneId(2);
+    const COMP: CompId = CompId(1);
+
+    /// The song with a track more, and on its lanes something from each start
+    /// to each end.
+    fn with_lanes(items: &[(LaneId, f64, f64)]) -> ProjectState {
+        let lanes = [(FIRST, "First"), (SECOND, "Second")].map(|(id, name)| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(LANED),
+                action: CompingAction::AddLane {
+                    lane: Lane::new(id, name),
+                    at: None,
+                },
+            })
+        });
+        let items = (20..).zip(items).map(|(id, (lane, start, end))| {
+            let item = Item {
+                lane: Some(*lane),
+                ..Item::new(ItemId(id), LANED, "audio", *start, end - start)
+            };
+            ProjectAction::from(ItemAction::AddItem { item })
+        });
+        let track = Track::new(LANED, "Laned");
+        let mut actions = vec![ProjectAction::from(TrackAction::AddTrack { track })];
+        actions.extend(lanes);
+        actions.extend(items);
+        song().apply_all(&actions).expect("the lanes are there")
+    }
+
+    /// [`with_lanes`], the first lane heard but for the second from 10 to 12.
+    fn comped(items: &[(LaneId, f64, f64)]) -> ProjectState {
+        let mut actions = vec![CompingAction::CreateComp {
+            id: COMP,
+            name: "Comp".into(),
+        }];
+        for area in [
+            Area::new(0.0, 10.0, FIRST),
+            Area::new(10.0, 12.0, SECOND),
+            Area::new(12.0, 24.0, FIRST),
+        ] {
+            actions.push(CompingAction::AddCompArea { comp: COMP, area });
+        }
+        let owner = Owner::Track(LANED);
+        let actions: Vec<ProjectAction> = actions.into_iter().map(|action| LaneAction { owner, action }.into()).collect();
+        with_lanes(items).apply_all(&actions).expect("the comp is there")
+    }
+
+    /// Which lane is heard from where to where.
+    fn heard(project: &ProjectState) -> Vec<(f64, f64, LaneId)> {
+        let comping = project.comping(Owner::Track(LANED));
+        let comp = comping.comp(COMP).expect("the comp is there");
+        comp.areas.iter().map(|area| (area.start, area.end, area.lane)).collect()
+    }
+
+    /// A take a section, and a punch in Chorus.
+    const TAKES: [(LaneId, f64, f64); 4] = [(FIRST, 0.0, 8.0), (FIRST, 8.0, 16.0), (FIRST, 16.0, 24.0), (SECOND, 10.0, 12.0)];
+
+    /// Two bars, 4 s, put in before Chorus.
+    fn pre() -> StructureEdit {
+        StructureEdit::Insert {
+            before: Some(CHORUS),
+            name: "Pre".into(),
+            bars: 2,
+        }
+    }
+
+    #[test]
+    fn a_comp_goes_along_with_the_takes_an_inserted_section_moves() {
+        let (after, _) = edited(&comped(&TAKES), pre());
+        assert_eq!(
+            heard(&after),
+            [(0.0, 8.0, FIRST), (12.0, 14.0, FIRST), (14.0, 16.0, SECOND), (16.0, 28.0, FIRST)]
+        );
+    }
+
+    #[test]
+    fn a_comp_goes_along_with_the_takes_of_a_moved_section() {
+        let (after, _) = edited(&comped(&TAKES), bridge_first());
+        assert_eq!(heard(&after), [(0.0, 18.0, FIRST), (18.0, 20.0, SECOND), (20.0, 24.0, FIRST)]);
+    }
+
+    #[test]
+    fn a_take_that_crosses_the_insert_point_stays_and_is_heard_where_it_is() {
+        let (after, _) = edited(&comped(&[(FIRST, 0.0, 24.0), (SECOND, 10.0, 12.0)]), pre());
+        assert_eq!(heard(&after), [(0.0, 14.0, FIRST), (14.0, 16.0, SECOND), (16.0, 24.0, FIRST)]);
+    }
+
+    fn bridge_first() -> StructureEdit {
+        StructureEdit::Move {
+            region: BRIDGE,
+            before: Some(CHORUS),
+        }
+    }
+}

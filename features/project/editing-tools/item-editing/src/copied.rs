@@ -8,11 +8,13 @@ use alloc::{
     vec::Vec,
 };
 
-use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime, Span, edits::take_span};
+use automation::{
+    AutomationAction, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, EnvelopeTime, PoolId, Span, edits::pin_edges,
+};
 use comping::{Choice, CompingAction};
 use effect_chains::{EffectsAction, owner_name};
 use item::{Item, ItemId};
-use parameters::{Address, Holder};
+use parameters::Holder;
 use project::{
     ProjectAction, ProjectState,
     lanes::{LaneAction, Owner},
@@ -34,6 +36,8 @@ pub(crate) struct Origin {
 /// The next ids nothing in the project has.
 struct Fresh {
     envelope: u64,
+    pool: u64,
+    placed: u64,
     block: u64,
 }
 
@@ -45,6 +49,8 @@ impl Fresh {
             layers.flat_map(|layer| layer.blocks.iter().filter_map(|block| block.id.parse::<u64>().ok()))
         });
         Fresh {
+            pool: project.automation_items.pools().iter().map(|pool| pool.id.0).max().unwrap_or(0),
+            placed: project.automation_items.items().iter().map(|item| item.id.0).max().unwrap_or(0),
             envelope: envelopes.max().unwrap_or(0) + 1,
             block: blocks.max().unwrap_or(0) + 1,
         }
@@ -97,6 +103,7 @@ pub(crate) fn copies(project: &ProjectState, source: &ProjectState, made: &[(Ite
         }
         let original = source.items.get(origin.from).map_or(0.0, |from| from.length);
         let is_whole = origin.starts == 0.0 && item.length >= original;
+        let mut pools = BTreeMap::new();
         for envelope in &envelopes {
             // A split takes the item's own rides along; not its effects'.
             if !origin.added && !matches!(envelope.target.holder, Holder::Slot(_)) {
@@ -105,37 +112,75 @@ pub(crate) fn copies(project: &ProjectState, source: &ProjectState, made: &[(Ite
             let Some(holder) = moved(envelope.target.holder, origin.from, item, &blocks) else {
                 continue;
             };
-            let within = Span {
-                from: origin.starts,
-                to: origin.starts + item.length,
+            let counted = |at| match envelope.time {
+                EnvelopeTime::Seconds => at,
+                EnvelopeTime::Beats => source.tempo.beats_at(time::Seconds(at)).0,
             };
-            let envelope = Envelope {
-                id: fresh.envelope(),
-                target: Address {
-                    holder,
-                    ..envelope.target.clone()
-                },
-                points: if is_whole {
-                    envelope.points.clone()
-                } else {
-                    take_span(envelope, within)
-                },
-                point_ids: Vec::new(),
-                authors: BTreeMap::new(),
-                ..(*envelope).clone()
+            let span = Span {
+                from: counted(origin.starts),
+                to: counted(origin.starts + item.length),
             };
-            out.push(AutomationAction::AddEnvelope { envelope }.into());
+            let id = fresh.envelope();
+            let mut ride = if is_whole { (*envelope).clone() } else { cropped(envelope, span) };
+            ride.id = id;
+            ride.target.holder = holder;
+            out.push(AutomationAction::AddEnvelope { envelope: ride }.into());
+
+            // Keep links inside one copy, with curves independent of the source.
+            for placed in source.automation_items.on(envelope.id) {
+                let mut copy = *placed;
+                if !is_whole {
+                    let start = placed.at.max(span.from);
+                    let end = (placed.at + placed.length).min(span.to);
+                    if end <= start {
+                        continue;
+                    }
+                    copy.at = start - span.from;
+                    copy.length = end - start;
+                    copy.offset += (start - placed.at) * placed.rate;
+                }
+                let Some(pool) = source.automation_items.pool(placed.pool) else {
+                    continue;
+                };
+                copy.pool = *pools.entry(pool.id).or_insert_with(|| {
+                    fresh.pool += 1;
+                    let mut pool = pool.clone();
+                    pool.id = PoolId(fresh.pool);
+                    let id = pool.id;
+                    out.push(AutomationItemAction::AddPool { pool }.into());
+                    id
+                });
+                fresh.placed += 1;
+                copy.id = AutomationItemId(fresh.placed);
+                copy.envelope = id;
+                out.push(AutomationItemAction::AddAutomationItem { item: copy }.into());
+            }
         }
     }
     out
 }
 
-/// The envelopes on items, their takes and their effects. One that counts
-/// beats would need the tempo to be cut: left out, as a drum edit does.
+/// Keep the identities and authors of the points between the pinned edges.
+fn cropped(envelope: &Envelope, span: Span) -> Envelope {
+    let mut ride = pin_edges(envelope, span);
+    let inside = ride.identified().filter(|(_, point)| (span.from..=span.to).contains(&point.at));
+    let (ids, points) = inside
+        .map(|(id, point)| {
+            let mut point = *point;
+            point.at -= span.from;
+            (id, point)
+        })
+        .unzip();
+    ride.point_ids = ids;
+    ride.points = points;
+    ride.authors.retain(|id, _| ride.point_ids.contains(id));
+    ride
+}
+
+/// The envelopes on items, their takes and their effects.
 fn on_items(project: &ProjectState) -> Vec<&Envelope> {
     let envelopes = project.automation.envelopes().iter();
     envelopes
-        .filter(|envelope| envelope.time == EnvelopeTime::Seconds)
         .filter(|envelope| match envelope.target.holder {
             Holder::Item(_) | Holder::Take { .. } => true,
             Holder::Slot(block) => on_item(project, block),
