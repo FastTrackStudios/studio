@@ -35,6 +35,8 @@ pub fn MasterLoudness(
     /// The reference (`true`) or the mix pressed.
     #[props(default)]
     on_reference: EventHandler<bool>,
+    #[props(default)] on_browse: Option<EventHandler<()>>,
+    #[props(default)] on_overview: Option<EventHandler<()>>,
 ) -> Element {
     let look = ::theme::current::use_look();
     // To a tenth: what's shown, so a reading that reads the same draws nothing.
@@ -138,6 +140,12 @@ pub fn MasterLoudness(
                 if on {
                     div { "data-reading": "matched", style: "font-size:11px; color:{faint}; text-align:right;", "{db:+.1} dB" }
                 }
+            }
+            if let Some(overview)=on_overview{
+                button{style:"flex:none;background:#282d36;color:{ink};font-size:12px;padding:5px;border-radius:4px;",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|overview.call(()),"Mix overview"}
+            }
+            if let Some(browse)=on_browse{
+                button{style:"flex:none;background:#282d36;color:{ink};font-size:12px;padding:5px;border-radius:4px;",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|browse.call(()),"Reference…"}
             }
         }
     }

@@ -381,7 +381,7 @@ fn playing_blocks(profile: &Profile) -> Vec<String> {
 
 /// What's in `dir`, as the Files source shows it: its folders (a session's
 /// folder is a session), then its audio files.
-fn folder_items(dir: &Path) -> Vec<Item> {
+pub(crate) fn folder_items(dir: &Path) -> Vec<Item> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut entries: Vec<(String, PathBuf)> = read
         .filter_map(Result::ok)

@@ -341,16 +341,7 @@ fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Res
 }
 
 fn print(song: &ProjectState, track: TrackId, file: &str) -> Result<(ProjectAction, f64), String> {
-    let path = std::path::Path::new(file);
-    if !path.is_absolute() || !path.is_file() {
-        return Err("Choose an absolute path to an existing WAV".into());
-    }
-    let reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
-    let spec = reader.spec();
-    if spec.channels != 2 || spec.sample_rate == 0 || reader.duration() == 0 {
-        return Err("Use a non-empty stereo WAV".into());
-    }
-    let length = f64::from(reader.duration()) / f64::from(spec.sample_rate);
+    let length = crate::reference::stereo_length(file)?;
     let next = song
         .items
         .all()
@@ -387,9 +378,18 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
             home.0.call(());
         }
     });
+    let mut browsing = use_signal(|| false);
     let mut file = use_signal(String::new);
     let mut error = use_signal(String::new);
-    let mut picked = use_signal(|| None::<u64>);
+    let mut picked = use_signal(|| {
+        choice.block.and_then(|id| {
+            let project = screen.project.peek();
+            match project.effects.block(id)?.0 {
+                Owner::Track(id) => Some(id.0),
+                _ => None,
+            }
+        })
+    });
     let mut choosing = use_signal(|| false);
     let mut review = use_signal(|| false);
     let mut expanded = use_signal(|| None::<usize>);
@@ -407,6 +407,10 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
         Err(why) => (vec![why], BTreeSet::new(), None),
     };
     let disabled = token.is_none();
+    let file_name = std::path::Path::new(&file())
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let screen_for_names = screen.clone();
     let apply = move |_| match current(&screen, &request) {
         Ok(plan) if Some(&plan.token) == token.as_ref() => {
@@ -463,7 +467,8 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
                         }
                         div{style:"display:flex;gap:6px;",
                             button{style:button,onclick:move |_| choosing.toggle(),if let Some(id)=picked(){"Track {id} ▾"}else{"Print track…"}}
-                            input{style:"flex:1;background:#242933;color:white;padding:7px;",placeholder:"Absolute path to stereo WAV",value:"{file}",oninput:move|e|file.set(e.value())}
+                            button{style:"{button} flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;",title:"{file}",onclick:move |_|browsing.set(true),if file().is_empty(){"Choose WAV…"}else{"{file_name}"}}
+                            if browsing(){crate::reference::WavePicker{open:browsing,title:"Track print",picked:move|path|file.set(path)}}
                             button{style:button,disabled:picked().is_none()||file().is_empty(),onclick:move |_|review.set(true),"Preview print"}
                         }
                     }

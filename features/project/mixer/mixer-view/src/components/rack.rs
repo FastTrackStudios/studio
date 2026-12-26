@@ -18,6 +18,8 @@ use track::TrackId;
 /// and a press on a name does nothing.
 #[derive(Clone, Copy)]
 pub struct InsertsHost {
+    pub refused: Signal<Option<String>>,
+    pub unavailable: ReadSignal<Vec<u64>>,
     pub song: ReadSignal<ProjectState>,
     pub timeline: ReadSignal<timeline::Timeline>,
     pub replace: Callback<Option<BlockId>>,
@@ -180,6 +182,7 @@ pub(super) fn InsertRack(
     let ground = look.mixer.strip.css();
     let (ink, faint, accent) = (look.chrome.text.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
     let rule = "rgba(255,255,255,0.06)";
+    let missing = host.map(|h| h.unavailable.read().clone()).unwrap_or_default();
 
     // Where a dragged row would land: a line in the gap.
     let landing = held().filter(|held| held.dragging).and_then(|held| {
@@ -244,7 +247,11 @@ pub(super) fn InsertRack(
                                             "data-bypassed": "{!row.enabled}",
                                             style: "position:absolute; left:0; right:0; top:{top}px; height:{ROW}px; display:flex; align-items:center; border-bottom:1px solid {rule}; font-size:11px; color:{text}; opacity:{opacity};",
                                             div { style: "flex:0 0 18px; display:flex; justify-content:center;",
-                                                div { style: "width:7px; height:7px; border-radius:50%; box-sizing:border-box; border:1px solid {lamp}; background:{fill};" }
+                                                if project.effects.block(row.slot.0).is_some_and(|(_,_,block)|block.unloaded){
+                                                    span{style:"color:{faint};","–"}
+                                                }else if missing.contains(&row.slot.0) {
+                                                    span{"data-unavailable":"{row.guid}",style:"color:#ffbc71;font-weight:800;font-size:14px;","!"}
+                                                }else{ div { style: "width:7px; height:7px; border-radius:50%; box-sizing:border-box; border:1px solid {lamp}; background:{fill};" }}
                                             }
                                             div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", match row.name.as_str(){"Mic modelling"=>rsx!{"Mic model"},"Compressor"=>rsx!{"Comp"},name=>rsx!{"{name}"}} }
                                             div { "data-fx-slot-list": "{row.name}", style: "flex:0 0 18px; text-align:center; color:{faint};", "⋮" }

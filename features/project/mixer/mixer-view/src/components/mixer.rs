@@ -141,6 +141,13 @@ pub fn MixerPanel(
     let drafts = store.drafts();
     let touches = try_use_context::<TouchHost>();
     let rides = try_use_context::<super::touch::RidesHost>();
+    let blocked = move || {
+        if let Some(mut host) = inserts_host {
+            host.refused.set(Some(
+                "An envelope controls this value. Use Trim/Read or write a pass in Touch.".into(),
+            ));
+        }
+    };
     let feel = crate::core::sensitivity::DragSensitivity::DEFAULT;
     let feel = mixer_view_model::gesture::Feel {
         normal_pixels: feel.normal_pixels,
@@ -401,6 +408,9 @@ pub fn MixerPanel(
                     pointer::Act::Set { guid, drag, value, alone } => {
                         let what = crate::controls::Held::of(drag);
                         let (moved, written) = hold(&guid, drag, value, alone);
+                        if moved.iter().any(|m| m.own.is_none() && !written.contains(&m.id)) {
+                            blocked();
+                        }
                         let edit = gang::release(from(drag), &moved, drag, &written, alone, &picked);
                         // Written to their envelopes, or nothing of their own to
                         // set: the strips' own levels stay.
@@ -840,6 +850,15 @@ pub fn MixerPanel(
                             match mixer_view_model::entry::typed(now.entry, &riding_strip(track, rides), &now.text) {
                                 Ok(edit) => {
                                     let riding = rides.map(|host| host.0.peek().clone()).unwrap_or_default();
+                                    let control=match now.entry{
+                                        hit::Entry::Volume=>Some(hit::Drag::Volume),
+                                        hit::Entry::Pan=>Some(hit::Drag::Pan),
+                                        _=>None,
+                                    };
+                                    if control.is_some_and(|drag|mixer_view_model::rides::own(&riding,track.id,drag,1.).is_none()){
+                                        blocked();
+                                        return None;
+                                    }
                                     let edit = mixer_view_model::rides::typed(&riding, edit);
                                     run(execute, "mixer", grouped(edit, false));
                                     None

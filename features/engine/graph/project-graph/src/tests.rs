@@ -1511,3 +1511,12 @@ fn a_send_past_a_wide_chains_channels_widens_it() {
     assert!(has(Role::Send(SendId(1)), "out", effect(20), "lane3"));
     assert!(has(effect(20), "lane3", effect(21), "lane3"), "and on, to the next");
 }
+
+#[test]
+fn a_click_on_output_25_never_reaches_the_stereo_outlet() {
+    let mut cue = Send::to_hardware(SendId(1), TrackId(1));
+    cue.to = routing::Destination::Hardware {
+        outputs: routing::Channels { start: 24, count: 1 },
+    };
+    assert!(!routed(vec![cue]).has_node(&Role::Send(SendId(1))));
+}
