@@ -502,3 +502,26 @@ mod automation {
         );
     }
 }
+
+#[test]
+fn a_missing_mic_uses_the_front_capsule_at_unity_unless_bypassed() {
+    for enabled in [true, false] {
+        let (_, mut slot) = EffectSlot::new(Box::new(crate::FrontCapsule), RATE, 2, enabled, 1.0);
+        let mut rig = Rig::new(&slot, &FORMAT);
+        rig.clear_inputs(256);
+        let audio = rig.input::<Audio>(0).unwrap();
+        for k in 0..256 {
+            audio.channel_mut(0)[k] = input(k, 0);
+            audio.channel_mut(1)[k] = -0.25 * input(k, 0);
+        }
+        architect::rt::assert_no_alloc(|| {
+            rig.run(&mut slot, &Block::new(0, 256, RATE));
+        });
+        let heard = rig.output::<Audio>(0).unwrap();
+        for k in 0..256 {
+            let front = input(k, 0);
+            assert_eq!(heard.channel(0)[k], front);
+            assert_eq!(heard.channel(1)[k], if enabled { front } else { -0.25 * front });
+        }
+    }
+}

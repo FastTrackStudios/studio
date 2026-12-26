@@ -2290,7 +2290,7 @@ impl Mix {
                             },
                         )
                     }
-                    Err(why) => {
+                    Err(mut why) => {
                         // Not found yet: its plug-in is asked for before the
                         // rest, and it's made again when the scan has it.
                         if why.is_scanning() {
@@ -2299,17 +2299,30 @@ impl Mix {
                                 catalog.want(if block.name.is_empty() { &shown } else { &block.name });
                             }
                         } else {
-                            tracing::warn!(node = ?id, effect = %block.kind.processor(), %why, "effect unavailable: its sound passes through");
+                            tracing::warn!(node = ?id, effect = %block.kind.processor(), %why, "effect unavailable");
                         }
+                        // The two inputs of a mic are capsules, not stereo.
+                        // Keep the failure visible, and let the usual slot
+                        // handle bypass, wet and automation around the fallback.
+                        let (processor, controller) = if let effect_making::Unmade::Failed { id, why } = &mut why
+                            && id == "fts:mic-modeling"
+                        {
+                            why.push_str(". Using the front capsule on both sides");
+                            let (control, slot) =
+                                EffectSlot::new(Box::new(effect_slot::FrontCapsule), self.rate, self.channels, run.on, run.wet);
+                            let slot = if laid.wide() { slot.over_a_wide_chain() } else { slot };
+                            (Box::new(slot) as Box<dyn processor::Processor>, Some(control))
+                        } else {
+                            let takes = effects::takes(&block, &self.built_ins, hosting);
+                            let keyed = effects::key_in(&block, &self.built_ins, hosting);
+                            (effects::unavailable(takes, keyed), None)
+                        };
                         (
-                            effects::unavailable(
-                                effects::takes(&block, &self.built_ins, hosting),
-                                effects::key_in(&block, &self.built_ins, hosting),
-                            ),
+                            processor,
                             EffectNode {
                                 laid,
                                 made: signal::Block { state: written, ..block },
-                                controller: None,
+                                controller,
                                 parameters: Box::new(|_| None),
                                 latency: 0,
                                 on: run.on,
@@ -2331,7 +2344,7 @@ impl Mix {
                     }
                 };
                 // On a chain wider than a pair: over all its channels, by its pins.
-                // One that couldn't be made leaves every channel as it was.
+                // A plain pass-through leaves every channel as it was.
                 let processor = if node.laid.wide() {
                     let pins = match &node.laid.pins {
                         Some(pins) if node.controller.is_some() => (pins.inputs.clone(), pins.outputs.clone()),
