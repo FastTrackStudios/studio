@@ -411,3 +411,51 @@ pub(crate) fn write_over(file: &Path, text: &str, seen: Stamp) -> Result<Option<
     }
     Ok(Some(written))
 }
+
+/// Media belonging to a song travels with its folder. Rewrite only a
+/// known local root, never another library's file with the same basename.
+pub(crate) fn local_media(doc: &mut LoroProject, folder: &mut Folder) -> Result<(), SessionError> {
+    let history = folder.path.join(crate::HISTORY);
+    let prior = folder
+        .store
+        .store()
+        .meta("song_folder")
+        .map_err(history_error(&history))?
+        .map(PathBuf::from);
+    let here = &folder.path;
+    let relative = |source: &str| {
+        let path = Path::new(source);
+        if !path.is_absolute() {
+            return None;
+        }
+        let tail = prior
+            .iter()
+            .chain([here])
+            .filter(|root| root.is_absolute())
+            .find_map(|root| path.strip_prefix(root).ok())?;
+        if tail.as_os_str().is_empty() || tail.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+            return None;
+        }
+        Some(tail.to_string_lossy().into_owned())
+    };
+    let edits: Vec<_> = audio_item::sources_changed(doc.state().items.all(), relative)
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    if !edits.is_empty() {
+        doc.mend(&edits).map_err(|why| SessionError::Refused {
+            path: shown(&history),
+            why,
+        })?;
+        folder.keep(doc);
+        folder.check()?;
+    }
+    if prior.as_deref() != Some(folder.path.as_path()) {
+        folder
+            .store
+            .store()
+            .set_meta("song_folder", &shown(&folder.path))
+            .map_err(history_error(&history))?;
+    }
+    Ok(())
+}

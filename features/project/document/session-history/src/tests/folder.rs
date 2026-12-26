@@ -419,3 +419,33 @@ fn a_missing_drive_never_confirms_an_edit_and_saving_retries_when_it_returns() {
     again.open(&folder).unwrap();
     assert_eq!(again.state(), session.state());
 }
+
+#[test]
+fn a_copied_song_plays_its_own_audio_even_when_the_original_is_online() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let copy = dir.path().join("Copy");
+    fs::create_dir_all(folder.join("Media")).unwrap();
+    let source = folder.join("Media/kick.wav");
+    fs::write(&source, b"original").unwrap();
+    let session = SessionHistory::new(1);
+    session.create(&folder).unwrap();
+    let mut kick = Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0);
+    kick.data.insert("source".into(), KindValue::Text(source.display().to_string()));
+    let state = ProjectState::from_parts([Track::new(TrackId(1), "Drums")], [kick]);
+    session.execute_all(&state.building_actions()).unwrap();
+    session.save().unwrap();
+    drop(session);
+    fs::create_dir_all(copy.join("Media")).unwrap();
+    for name in [HISTORY, "Song.session"] {
+        fs::copy(folder.join(name), copy.join(name)).unwrap();
+    }
+    fs::write(copy.join("Media/kick.wav"), b"copy").unwrap();
+    let again = SessionHistory::new(2);
+    again.open(&copy).unwrap();
+    let state = again.state();
+    let source = audio_item::sources(state.items.all()).next().unwrap();
+    assert_eq!(fs::read(copy.join(source)).unwrap(), b"copy");
+    let saved = again.save().unwrap();
+    assert!(!fs::read_to_string(saved).unwrap().contains(&folder.display().to_string()));
+}
