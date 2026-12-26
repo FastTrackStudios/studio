@@ -55,6 +55,7 @@ fn begin_history_step_gathers_every_step_until_it_ends() {
     let ended = history
         .apply(
             &EndHistoryStep {
+                discard_if_exclusive: false,
                 unfinished: false,
                 name: "Agent: tighten snare".to_string(),
             },
@@ -140,6 +141,7 @@ fn a_step_left_open_too_long_is_closed_as_the_one_step_it_is() {
     assert_eq!(
         later.apply(
             &EndHistoryStep {
+                discard_if_exclusive: false,
                 name: "A".to_string(),
                 unfinished: false
             },
@@ -166,6 +168,7 @@ fn a_step_ended_unfinished_says_so_and_leaves_an_earlier_one_of_its_name() {
             .record(step(ME, "In it", at))
             .apply(
                 &EndHistoryStep {
+                    discard_if_exclusive: false,
                     name: "A".to_string(),
                     unfinished,
                 },
@@ -185,6 +188,7 @@ fn end_history_step_is_refused_with_none_of_that_name_open() {
     assert_eq!(
         song().apply(
             &EndHistoryStep {
+                discard_if_exclusive: false,
                 name: "A".to_string(),
                 unfinished: false
             },

@@ -258,6 +258,103 @@ fn overdubbed_percussion_keeps_its_soft_strokes_beside_a_louder_part() {
     }
 }
 
+/// `tracks` of percussion (an id, a name, what it recorded) under a folder
+/// of their own, set up as one group and heard; what was said on the way.
+fn heard_percussion(tracks: Vec<(u64, &'static str, Vec<f32>)>, settings: editing::DetectPatch) -> (Song, Vec<String>) {
+    let folder = Track::new(TrackId(1), "Percussion");
+    let part = |(id, name, _): &(u64, &'static str, Vec<f32>)| Track {
+        parent: Some(TrackId(1)),
+        ..Track::new(TrackId(*id), *name)
+    };
+    let items = tracks.iter().map(|(id, name, samples)| {
+        let length = samples.len() as f64 / f64::from(RATE);
+        audio_item(*id, *id, name, length)
+    });
+    let song = Song {
+        items: Items::from_items(items),
+        tracks: Tracks::from_tracks([folder].into_iter().chain(tracks.iter().map(part))),
+        ..Song::default()
+    };
+    let engine = EditingEngine::new(Memory::with(tracks.into_iter().map(|(_, name, samples)| (name, samples))));
+    let set_up = EditRequest::SetUpKit {
+        group: GROUP,
+        folder: Some(TrackId(1)),
+    };
+    let (song, outcome, _) = run(&engine, &song, set_up);
+    let detect = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: false,
+        settings,
+    };
+    (run(&engine, &song, detect).0, outcome.report.notes)
+}
+
+/// `length` seconds with a shaker's stroke at each of `at`.
+fn shaken(length: f64, seed: u64, at: impl IntoIterator<Item = f64>) -> Vec<f32> {
+    let mut samples = silence(length, seed);
+    for (n, at) in at.into_iter().enumerate() {
+        strike(&mut samples, at, 5000.0, 0.25, 0.03, seed * 1000 + n as u64);
+    }
+    samples
+}
+
+/// Two shakers, the second only in the second half, where they're struck
+/// together once: every stroke of both found, that one once.
+#[test]
+fn every_track_of_one_instrument_is_heard() {
+    let every = |from: f64| (0..8).map(move |n| from + f64::from(n) * 0.25);
+    let first = shaken(10.0, 1, every(1.0));
+    let second = shaken(9.0, 2, every(5.0).chain([1.0 + 0.004]));
+    let (song, notes) = heard_percussion(vec![(2, "Shaker", first), (3, "Shaker 2", second)], editing::DetectPatch::default());
+    let mut at: Vec<f64> = group(&song).events.iter().map(|e| e.at).collect();
+    at.sort_by(f64::total_cmp);
+    let expected: Vec<f64> = every(1.0).chain(every(5.0)).collect();
+    assert_eq!(at.len(), expected.len(), "{at:?}");
+    assert!(at.iter().zip(&expected).all(|(at, line)| (at - line).abs() < 0.006), "{at:?}");
+    assert!(notes.iter().any(|note| note.starts_with("recorded apart")), "{notes:?}");
+}
+
+/// A shake back and forth, 45 ms from one to the other: two strokes, or
+/// one when told that nothing is struck again so soon.
+#[test]
+fn strokes_sooner_than_the_set_retrigger_are_one() {
+    let shaker = || {
+        shaken(
+            10.0,
+            3,
+            (0..12).flat_map(|n| [1.0 + f64::from(n) * 0.5, 1.045 + f64::from(n) * 0.5]),
+        )
+    };
+    let count = |retrig_ms| {
+        let settings = editing::DetectPatch {
+            retrig_ms,
+            ..editing::DetectPatch::default()
+        };
+        group(&heard_percussion(vec![(2, "Shaker", shaker())], settings).0).events.len()
+    };
+    assert_eq!((count(None), count(Some(80.0))), (24, 12));
+}
+
+/// A groove taken from a shaker has its soft strokes, not its accents only.
+#[test]
+fn a_shakers_groove_has_its_soft_strokes() {
+    let mut shaker = silence(10.0, 4);
+    for n in 0..64_u32 {
+        let loud = if n % 4 == 0 { 0.25 } else { 0.06 };
+        strike(&mut shaker, 1.0 + f64::from(n) * 0.125, 5000.0, loud, 0.06, 50 + u64::from(n));
+    }
+    let song = Song {
+        tracks: Tracks::from_tracks([Track::new(TrackId(2), "Shaker")]),
+        items: Items::from_items([audio_item(1, 2, "shaker.wav", 10.0)]),
+        ..Song::default()
+    };
+    let media = Memory::with([("shaker.wav", shaker)]);
+    let times = crate::lines::plays(&media, &song, TrackId(2)).expect("heard");
+    assert_eq!(times.len(), 64, "{times:?}");
+}
+
 /// A kit's own folder set up with percussion and a second kit inside it:
 /// they are left out, and said.
 #[test]

@@ -28,7 +28,7 @@ const GRAIN: f64 = 1e-9;
 
 /// A stretch as the old engine wrote it: `(take time, content time)` pairs
 /// from the item's start, in order. Each span between two plays its
-/// content at `(content span) / (take span)`.
+/// content at `(content span) / (take span)`: its rate, the source's in it.
 pub type Markers = Vec<(f64, f64)>;
 
 /// What a piece of a recording becomes on the edit lane: where it plays,
@@ -82,8 +82,8 @@ pub fn plays_backwards(items: &[Item]) -> Option<&Item> {
 }
 
 /// The items `placed` is, copied from `source` onto `lane`: one when it
-/// isn't stretched, else one per marker span at that span's rate (the
-/// source's rate times the span's), the first fading in, the last out,
+/// isn't stretched, else one per marker span at that span's rate, the
+/// first fading in, the last out,
 /// each fade fitted to its item. A span plays on into the next one's
 /// start, crossfaded ([`SPAN_JOIN`]). One drawn out keeps in phase with
 /// `guide`, a track's source lane, where one is given.
@@ -96,7 +96,7 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, guide: &[Item], new_
             .map(|w| {
                 let (t0, s0) = w[0];
                 let (t1, s1) = w[1];
-                (t0, t1 - t0, s0, source.rate * (s1 - s0) / (t1 - t0))
+                (t0, t1 - t0, s0, (s1 - s0) / (t1 - t0))
             })
             .collect(),
     };
@@ -122,7 +122,9 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, guide: &[Item], new_
             let fade_in = if k == 0 { placed.fade_in } else { join(k - 1) };
             let fade_out = if k == last { placed.fade_out } else { join(k) };
             (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, item.length);
+            shaped(&mut item, source);
             if (rate - source.rate).abs() > GRAIN {
+                keep_pitch(&mut item, source);
                 keep_in_phase(&mut item, source, guide);
             }
             ItemAction::AddItem { item }
@@ -192,14 +194,38 @@ pub fn alike(
             };
             let fade_out = if end < to { mine.fade_out.seconds } else { slice.fade_out.seconds };
             (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, item.length);
-            item.muted = slice.muted;
+            shaped(&mut item, mine);
+            item.muted = mine.muted || slice.muted;
             if (speed - 1.0).abs() > GRAIN {
+                keep_pitch(&mut item, mine);
                 keep_in_phase(&mut item, mine, guide);
             }
             out.push(ItemAction::AddItem { item });
         }
     }
     out
+}
+
+/// `item`, cut from `source`, fading where it has the source's own start or
+/// end as the source does there: straight only where it was cut.
+fn shaped(item: &mut Item, source: &Item) {
+    const NEAR: f64 = 1e-6;
+    let ends = |item: &Item| item.offset + item.length * item.rate;
+    if (item.offset - source.offset).abs() < NEAR {
+        (item.fade_in.shape, item.fade_in.curve) = (source.fade_in.shape, source.fade_in.curve);
+    }
+    if (ends(item) - ends(source)).abs() < NEAR {
+        (item.fade_out.shape, item.fade_out.curve) = (source.fade_out.shape, source.fade_out.curve);
+    }
+}
+
+/// `item`, drawn out from `source`, sounding as high as it: one whose rate
+/// is its pitch would fall as it's drawn.
+pub(crate) fn keep_pitch(item: &mut Item, source: &Item) {
+    if !item.preserve_pitch {
+        item.preserve_pitch = true;
+        item.pitch = (item.pitch + 12.0 * source.rate.log2()).clamp(-item::MAX_PITCH, item::MAX_PITCH);
+    }
 }
 
 /// `item`, drawn out from `source`, told to turn its phases as the item of `guide` (one
@@ -269,6 +295,7 @@ pub fn part(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64, new_
     rest.cut_to(start, end);
     rest.id = new_id();
     (rest.fade_in, rest.fade_out) = fitted(fade_in, fade_out, end - start);
+    shaped(&mut rest, item);
     ItemAction::AddItem { item: rest }
 }
 

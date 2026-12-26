@@ -394,6 +394,7 @@ pub fn RenderHere() -> Element {
         // Centred by the backdrop's flex, not a transform: what finds an
         // element to point at places it where it's drawn.
         div { style: "position:absolute; inset:0; z-index:60; background:rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center;",
+            crate::delivery::Masters { bounce: bounce() }
             div {
                 "data-render-sheet": "",
                 style: "width:min(980px, calc(100% - 32px)); height:min(720px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);",

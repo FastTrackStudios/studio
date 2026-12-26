@@ -643,6 +643,7 @@ pub fn rating(rating: Rating) -> String {
 /// (content seconds), its kind's own values, its rating and its marks.
 fn take(of: ItemId, take: &Take) -> String {
     let Take {
+        color: tint,
         lane,
         offset,
         data: values,
@@ -656,12 +657,14 @@ fn take(of: ItemId, take: &Take) -> String {
     if !values.is_empty() {
         line.field("data", data(values));
     }
+    line.unless("color", *tint, None, |c| c.map_or_else(String::new, color));
     line.unless("rating", *rated, None, |r| r.map_or_else(String::new, rating));
     if !markers.is_empty() {
         let marks: Vec<String> = markers
             .iter()
             .map(|marker| {
                 let TakeMarker {
+                    length,
                     id,
                     at,
                     name,
@@ -670,6 +673,7 @@ fn take(of: ItemId, take: &Take) -> String {
                 let mut mark = Line::new();
                 mark.field("id", id.0.to_string())
                     .field("at", number(*at))
+                    .unless("length", *length, None, |l| l.map_or_else(String::new, number))
                     .unless("name", name.as_str(), "", text)
                     .unless("color", *shade, None, |shade| shade.map_or_else(String::new, color));
                 mark.done()
@@ -1065,7 +1069,8 @@ fn list(out: &mut String, name: &str, lines: impl IntoIterator<Item = String>) {
 
 /// The project as session text: every part of [`Parts`], each in its
 /// section. (`Parts` is taken apart with no `..`, so a new part doesn't
-/// compile until it has a section.)
+/// compile until it has a section.) An item whose track is gone plays
+/// nowhere and isn't in it: the text would be refused when it's read.
 pub fn to_text(project: &ProjectState) -> String {
     let Parts {
         tracks,
@@ -1102,7 +1107,7 @@ pub fn to_text(project: &ProjectState) -> String {
         live_tracks,
         declared,
         seek_preroll,
-    } = Parts::from(project.clone());
+    } = Parts::from(project.in_place().into_owned());
     let mut out = String::new();
     let _ = writeln!(
         out,

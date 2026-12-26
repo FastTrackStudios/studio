@@ -59,11 +59,12 @@ impl fmt::Display for What {
             What::TakePolarity => write!(f, "a take's flipped polarity: left out (flip its track's instead)"),
             What::ItemsOutsideTracks { count } => write!(f, "{count} items outside any track: left out"),
             What::TakeEffects { names } => write!(f, "effects on a take ({}): it plays without them", names.join(", ")),
-            What::TakeColor => write!(f, "a take's own colour: left out (the item's colour is kept)"),
-            What::TakeMarkers { count, kept: true } => write!(
+            What::RecoveredLength { length } => write!(
                 f,
-                "take markers ({count}): kept where they are, not how far they reach, and not drawn yet"
+                "negative length {length} s: kept muted at its original position with a positive length"
             ),
+            What::NativeClick => write!(f, "CLICK: beats follow the project, played with the built-in click sound"),
+            What::TakeMarkers { count, kept: true } => write!(f, "take markers ({count}): positions and lengths kept, not drawn yet"),
             What::TakeMarkers { count, kept: false } => write!(
                 f,
                 "take markers or ratings ({count}): left out, as the item is on no lane, or this take is the one playing of several"
@@ -82,10 +83,6 @@ impl fmt::Display for What {
                 if *samples { "samples" } else { "s" }
             ),
             What::ProjectRate { rate } => write!(f, "REAPER plays it at rate {rate}: played at 1 here"),
-            What::PooledMidi => write!(
-                f,
-                "pooled MIDI: each item keeps its own copy, so editing one no longer edits the others"
-            ),
             What::NoAudio { source } => write!(f, "no audio to play ({source}): left out"),
             What::VideoSound => write!(f, "a video item: its picture is carried, its sound isn't yet"),
             What::Undecoded { format } => write!(f, "{format} media: kept, but silent until the store decodes it"),

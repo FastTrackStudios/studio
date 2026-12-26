@@ -43,6 +43,7 @@
 extern crate alloc;
 
 use alloc::{
+    borrow::Cow,
     collections::BTreeMap,
     string::{String, ToString},
     vec::Vec,
@@ -684,10 +685,6 @@ pub enum ProjectRefusal {
     NoSuchLane { owner: Owner, lane: comping::LaneId },
     #[error("items sit on lane {}: move or remove them first", lane.0)]
     LaneInUse { lane: comping::LaneId },
-    /// Comping across an edit group: these tracks of it have lanes, but
-    /// none named as the lane the comp takes from.
-    #[error("tracks {tracks:?} of the edit group have no lane {lane:?} to comp from")]
-    LanesDiffer { lane: alloc::string::String, tracks: Vec<TrackId> },
     #[error("item {} has no takes to explode", item.0)]
     NoTakes { item: item::ItemId },
     #[error("exploding needs {expected} new item ids, not {got}")]

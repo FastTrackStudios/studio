@@ -43,7 +43,7 @@
 //! history let go of (a shallow snapshot) can't say who had seen what, and
 //! is taken as seen; of two sets of lanes, modes or envelopes made at once
 //! on a track both had, one stays; and what isn't in [`WATCHED`] (edit
-//! groups, automation items, variant groups, a typed chart's bars, cues) is
+//! groups, variant groups, a typed chart's bars, cues) is
 //! still one or the other when both add one at once.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -61,7 +61,7 @@ use super::*;
 
 /// The maps whose records are made by number (or belong to something that
 /// is), by name.
-const WATCHED: [&str; 18] = [
+const WATCHED: [&str; 20] = [
     TRACKS,
     ITEMS,
     MARKERS,
@@ -69,6 +69,8 @@ const WATCHED: [&str; 18] = [
     SENDS,
     ENVELOPES,
     ENVELOPE_POINTS,
+    POOLS,
+    AUTOMATION_ITEMS,
     COMPINGS,
     GROUPS,
     SNAPSHOTS,
@@ -492,7 +494,7 @@ impl LoroProject {
         let kept = |replaced: &Replaced| {
             let mut kept = Kept::of(replaced.map, &replaced.key, was)?;
             let on = kept.on();
-            if !matches!(kept, Kept::Envelope(_)) && on.is_some_and(|(map, id)| homes.is_moved(map, id)) {
+            if !matches!(kept, Kept::Envelope(..)) && on.is_some_and(|(map, id)| homes.is_moved(map, id)) {
                 return None;
             }
             // Theirs is on something of theirs with the same number, made
@@ -681,6 +683,8 @@ struct Homes {
     regions: Ids,
     sends: Ids,
     envelopes: Ids,
+    pools: Ids,
+    automation_items: Ids,
     blocks: Ids,
     groups: Ids,
     snapshots: Ids,
@@ -762,6 +766,8 @@ impl Homes {
             regions: by_number(regions),
             sends: one(SENDS),
             envelopes: one(ENVELOPES),
+            pools: one(POOLS),
+            automation_items: one(AUTOMATION_ITEMS),
             blocks: one(SIGNAL_BLOCKS),
             groups: free_slots(doc, lost),
             snapshots: one(SNAPSHOTS),
@@ -1288,21 +1294,54 @@ fn put_envelopes_back(was: &ProjectState, lost: &Lost, homes: &Homes, after: &mu
             after.envelopes.push(Envelope { target, ..then.clone() });
         }
     }
-    if !homes.envelopes.is_empty() {
-        let items: Vec<automation::AutomationItem> = after
-            .automation_items
-            .items()
-            .iter()
-            .map(|item| {
-                let mut item = *item;
-                let ours = |then: &automation::AutomationItem| then.id == item.id && then.envelope == item.envelope;
-                if was.automation_items.items().iter().any(ours) {
-                    item.envelope = automation::EnvelopeId(home(&homes.envelopes, item.envelope.0));
-                }
-                item
-            })
-            .collect();
-        after.automation_items = automation::AutomationItems::from_parts(after.automation_items.pools().to_vec(), items);
+    put_automation_items_back(was, homes, after);
+}
+
+/// A lost envelope brings its items back when its target is free
+/// (`Kept::Envelope`). A pool may also serve another envelope.
+fn put_automation_items_back(was: &ProjectState, homes: &Homes, after: &mut Parts) {
+    if homes.pools.is_empty() && homes.automation_items.is_empty() && homes.envelopes.is_empty() {
+        return;
+    }
+    let mut pools = after.automation_items.pools().to_vec();
+    for pool in was.automation_items.pools() {
+        if let Some(id) = homes.pools.get(&pool.id.0) {
+            pools.push(automation::Pool {
+                id: automation::PoolId(*id),
+                ..pool.clone()
+            });
+        }
+    }
+    let mut items = after.automation_items.items().to_vec();
+    // A winning item stays on the winning pool and envelope, even
+    // when all three previously had the same numbers on both copies.
+    items.retain_mut(|item| {
+        if homes.automation_items.contains_key(&item.id.0) {
+            return true;
+        }
+        if let Some(then) = was.automation_items.item(item.id) {
+            if then.envelope == item.envelope && homes.envelopes.contains_key(&item.envelope.0) {
+                return false;
+            }
+            if then.pool == item.pool {
+                item.pool = automation::PoolId(home(&homes.pools, item.pool.0));
+            }
+        }
+        true
+    });
+    for item in was.automation_items.items() {
+        if homes.automation_items.contains_key(&item.id.0) && !homes.envelopes.contains_key(&item.envelope.0) {
+            items.push(homes.automation_item(*item));
+        }
+    }
+    after.automation_items = automation::AutomationItems::from_parts(pools, items);
+}
+
+impl Homes {
+    fn automation_item(&self, mut item: automation::AutomationItem) -> automation::AutomationItem {
+        item.id = automation::AutomationItemId(home(&self.automation_items, item.id.0));
+        item.pool = automation::PoolId(home(&self.pools, item.pool.0));
+        item
     }
 }
 
@@ -1548,7 +1587,7 @@ enum Kept {
     Holds(TrackId, comping::CompHolds),
     /// By its JSON form.
     Leveler(TrackId, serde_json::Value),
-    Envelope(Box<Envelope>),
+    Envelope(Box<Envelope>, Vec<automation::AutomationItem>),
 }
 
 enum Place {
@@ -1580,7 +1619,13 @@ impl Kept {
                 let track = track()?;
                 Kept::Leveler(track, serde_json::to_value(was.levelers.leveler(track)?).ok()?)
             }
-            ENVELOPES => Kept::Envelope(Box::new(was.automation.get(automation::EnvelopeId(key.parse().ok()?))?.clone())),
+            ENVELOPES => {
+                let id = automation::EnvelopeId(key.parse().ok()?);
+                Kept::Envelope(
+                    Box::new(was.automation.get(id)?.clone()),
+                    was.automation_items.on(id).copied().collect(),
+                )
+            }
             _ => return None,
         })
     }
@@ -1592,7 +1637,7 @@ impl Kept {
             Kept::Lanes(lanes::Owner::Track(track), _) | Kept::Mode(track, _) | Kept::Holds(track, _) | Kept::Leveler(track, _) => {
                 Some((TRACKS, track.0))
             }
-            Kept::Envelope(envelope) => {
+            Kept::Envelope(envelope, _) => {
                 let target = serde_json::to_value(&envelope.target).ok()?;
                 [
                     ("/holder/track", TRACKS),
@@ -1617,7 +1662,10 @@ impl Kept {
                 let then = leveler.clone();
                 leveled_items_home(leveler, &then, homes);
             }
-            Kept::Envelope(envelope) => {
+            Kept::Envelope(envelope, items) => {
+                for item in items {
+                    *item = homes.automation_item(*item);
+                }
                 envelope.id = automation::EnvelopeId(home(&homes.envelopes, envelope.id.0));
                 envelope.target = homes.address(&envelope.target);
             }
@@ -1638,7 +1686,7 @@ impl Kept {
             ),
             Kept::Holds(track, _) => (has_track(*track), project.comp_holds.contains_key(track)),
             Kept::Leveler(track, _) => (has_track(*track), project.levelers.leveler(*track).is_some()),
-            Kept::Envelope(envelope) => (
+            Kept::Envelope(envelope, _) => (
                 project.has_target(&envelope.target),
                 project.automation.on(&envelope.target).is_some(),
             ),
@@ -1667,12 +1715,25 @@ impl Kept {
                     parts.levelers = levelers;
                 }
             }
-            Kept::Envelope(mut envelope) => {
+            Kept::Envelope(mut envelope, items) => {
                 // The number it was to have may have been taken since.
                 let mut taken: BTreeSet<u64> = doc.get_map(ENVELOPES).keys().filter_map(|key| number_in(key.as_str())).collect();
                 taken.extend(parts.envelopes.iter().map(|envelope| envelope.id.0));
                 if taken.contains(&envelope.id.0) {
                     envelope.id = automation::EnvelopeId(taken.last().copied().unwrap_or(0).saturating_add(1));
+                }
+                if !items.is_empty() {
+                    let mut all = parts.automation_items.items().to_vec();
+                    let mut taken: BTreeSet<u64> = all.iter().map(|item| item.id.0).collect();
+                    for mut item in items {
+                        item.envelope = envelope.id;
+                        if taken.contains(&item.id.0) {
+                            item.id = automation::AutomationItemId(taken.last().copied().unwrap_or(0).saturating_add(1));
+                        }
+                        taken.insert(item.id.0);
+                        all.push(item);
+                    }
+                    parts.automation_items = automation::AutomationItems::from_parts(parts.automation_items.pools().to_vec(), all);
                 }
                 parts.envelopes.push(*envelope);
             }

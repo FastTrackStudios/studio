@@ -702,6 +702,16 @@ pub enum EditingAction {
     AddEvent { id: EditGroupId, event: Event },
     /// Forget events: their markers go, their sound stays.
     RemoveEditEvents { id: EditGroupId, ids: Vec<EventId> },
+    /// Forget all that is known of what was recorded in `spans`, of `classes`
+    /// (all when empty): another recording is there now. Every event marked
+    /// there goes, a hand's too, with what was refused there (and accepted,
+    /// for all classes), and none is refused for it.
+    ForgetEvents {
+        id: EditGroupId,
+        spans: Vec<Span>,
+        #[serde(default)]
+        classes: Vec<ClassLabel>,
+    },
     /// Move an event's recorded time; it becomes hand-placed.
     MoveEvent { id: EditGroupId, event: EventId, to: Shift },
     /// Set what is known about some events.
@@ -775,6 +785,7 @@ impl EditingAction {
             | EditingAction::RenameEvents { id, .. }
             | EditingAction::ReplaceFound { id, .. }
             | EditingAction::SetPlaced { id, .. }
+            | EditingAction::ForgetEvents { id, .. }
             | EditingAction::AddZone { id, .. }
             | EditingAction::EditZone { id, .. }
             | EditingAction::RemoveZone { id, .. }
@@ -958,6 +969,27 @@ impl Editing {
         Ok(())
     }
 
+    /// [`EditingAction::MoveEvent`], in place; refused, nothing changed.
+    ///
+    /// # Errors
+    ///
+    /// No such group or event, or a time before the song.
+    pub fn move_event(&mut self, id: EditGroupId, event: &EventId, to: &Shift) -> Result<(), EditingError> {
+        to.check()?;
+        let group = self.group_mut(id)?;
+        let e = group.event_mut(event)?;
+        let at = to.from(e.at);
+        check_time(at)?;
+        e.found_at.get_or_insert(e.at);
+        e.at = at;
+        // One approved stays so: moved, it's still held.
+        if e.origin != Origin::Approved {
+            e.origin = Origin::Manual;
+        }
+        group.sort();
+        Ok(())
+    }
+
     /// The editing state after `action`, or why it's refused.
     pub fn apply(&self, action: &EditingAction) -> Result<Editing, EditingError> {
         let mut next = self.clone();
@@ -1128,19 +1160,23 @@ impl Editing {
                     }
                 }
             }
-            EditingAction::MoveEvent { id, event, to } => {
-                to.check()?;
-                let group = next.group_mut(*id)?;
-                let e = group.event_mut(event)?;
-                let at = to.from(e.at);
-                check_time(at)?;
-                e.found_at.get_or_insert(e.at);
-                e.at = at;
-                // One approved stays so: moved, it's still held.
-                if e.origin != Origin::Approved {
-                    e.origin = Origin::Manual;
+            EditingAction::ForgetEvents { id, spans, classes } => {
+                for span in spans {
+                    check_span(span.from, span.to)?;
                 }
-                group.sort();
+                let inside = |at: f64| spans.iter().any(|span| span.contains(at));
+                let group = next.group_mut(*id)?;
+                let of = |class: &ClassLabel| classes.is_empty() || classes.contains(class);
+                group.events.retain(|event| !(inside(event.at) && of(&event.class)));
+                group.refused.retain(|refused| !(inside(refused.at) && of(&refused.class)));
+                group.accepted.retain(|place| !(inside(place.at) && classes.is_empty()));
+                let left: BTreeSet<EventId> = group.events.iter().map(|event| event.id.clone()).collect();
+                for event in &mut group.events {
+                    event.ride.take_if(|ride| !left.contains(&ride.leader));
+                }
+            }
+            EditingAction::MoveEvent { id, event, to } => {
+                next.move_event(*id, event, to)?;
             }
             EditingAction::MarkEvents { id, ids, mark } => {
                 let group = next.group_mut(*id)?;
@@ -1217,6 +1253,8 @@ impl Editing {
                 let (gone, stay) = group.events.drain(..).partition(|e| e.replaceable() && covered(e));
                 let gone: Vec<Event> = gone;
                 group.events = stay;
+                let mut renamed: BTreeMap<EventId, EventId> = BTreeMap::new();
+                let mut heard = Vec::new();
                 for event in events {
                     if !covered(event) {
                         continue;
@@ -1232,11 +1270,26 @@ impl Editing {
                     if kept || refused {
                         continue;
                     }
+                    // One that stays may have the id this has now: it was
+                    // there before it was moved.
                     if group.event(&event.id).is_some() {
-                        return Err(EditingError::EventExists { id: event.id.clone() });
+                        let free = event.id.beside(|id| group.event(id).is_some() || ids.contains(&id));
+                        renamed.insert(event.id.clone(), free);
                     }
                     let was = gone.iter().find(|was| was.is_heard_at(&event.class, event.at));
-                    group.events.push(was.map_or_else(|| event.clone(), |was| event.heard_again(was)));
+                    heard.push(was.map_or_else(|| event.clone(), |was| event.heard_again(was)));
+                }
+                for mut event in heard {
+                    let named = |id: &mut EventId| {
+                        if let Some(free) = renamed.get(id) {
+                            *id = free.clone();
+                        }
+                    };
+                    named(&mut event.id);
+                    if let Some(ride) = &mut event.ride {
+                        named(&mut ride.leader);
+                    }
+                    group.events.push(event);
                 }
                 let ids: BTreeSet<EventId> = group.events.iter().map(|e| e.id.clone()).collect();
                 for e in &mut group.events {

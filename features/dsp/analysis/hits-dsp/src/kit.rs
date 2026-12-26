@@ -46,6 +46,9 @@ pub struct Settings {
     pub gate: Option<Gate>,
     /// The crest a mic with no trigger is read at, dB.
     pub crest_db: f64,
+    /// How long until the next hit can start on a mic with no trigger,
+    /// seconds, when that was asked for: as near as they come otherwise.
+    pub mic_retrig_secs: Option<f64>,
     pub trust: Trust,
     /// Nothing else is heard on its mic (an overdubbed part): no other
     /// piece's strokes are looked for in it.
@@ -70,6 +73,7 @@ impl Default for Settings {
             trigger_under_db: 24.0,
             gate: None,
             crest_db: 5.0,
+            mic_retrig_secs: None,
             trust: Trust::Auto,
             alone: false,
             sensitivity_db: 0.0,
@@ -113,7 +117,7 @@ struct RoundOne {
 
 /// The hits of `g` on a scanned mic: from the scan when the setting is
 /// on its grid, else one more walk.
-fn gate_on(scan: &Scan, mic: &[f32], g: &Gate) -> Vec<usize> {
+pub(crate) fn gate_on(scan: &Scan, mic: &[f32], g: &Gate) -> Vec<usize> {
     scan.gate_at(g).unwrap_or_else(|| gate(mic, scan.rate(), g))
 }
 
@@ -231,7 +235,7 @@ pub fn detect_kit(pieces: &[Piece<'_>], extra: &[&[f32]], rate: f64, settings: &
                     .map(|(_, (samples, strokes))| Other { samples, strokes })
                     .collect();
                 let others = (!own_settings.alone).then_some(others.as_slice());
-                let hits = without_trigger(own.mic, scan, others, own_settings.crest_db, own_settings.sensitivity_db);
+                let hits = without_trigger(own.mic, scan, others, &own_settings);
                 Some((i, hits))
             })
             .collect()

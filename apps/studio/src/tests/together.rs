@@ -462,6 +462,7 @@ fn a_batch_in_a_window_is_sent_once_when_its_step_closes() {
         "the engine hasn't the batch yet"
     );
     step(history::HistoryAction::EndHistoryStep {
+        discard_if_exclusive: false,
         name: "Agent: batch".into(),
         unfinished: false,
     });
@@ -523,6 +524,7 @@ fn a_step_in_a_window_is_ended_by_its_name_or_by_being_left() {
     };
     let end = |name: &str| {
         actions::Action::ProjectHistory(history::HistoryAction::EndHistoryStep {
+            discard_if_exclusive: false,
             name: name.into(),
             unfinished: false,
         })

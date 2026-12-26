@@ -15,6 +15,10 @@
 //! - an item that crosses a changed boundary isn't cut and doesn't move,
 //!   and one that starts in a span taken out stays where it is: each is
 //!   listed in [`Planned::needs_a_look`], for the owner to act on;
+//! - an edit group's recordings, the slices cut from them and the hits
+//!   found in them go as one, or stay as one: a slice goes where the
+//!   recording it was cut from goes, never by where it starts itself. The
+//!   comps go along with their takes;
 //! - moving a section reorders the song: its span, with everything that
 //!   starts in it, goes to its new place and what lay between closes up.
 //!
@@ -24,11 +28,12 @@
 //! envelopes of an item or a take (their times count from the item, so
 //! they go with it).
 
+mod kits;
 mod layout;
-mod tempo;
 
 use automation::{AutomationAction, Envelope, EnvelopeTime};
 use item::{Item, ItemAction, ItemId};
+use item_editing::Landed;
 use marker::{MarkId, MarkerAction, Region};
 use parameters::Holder;
 use project::{ProjectAction, ProjectState};
@@ -36,7 +41,10 @@ use tempo_map::{SAME_TIME, TempoAction, TempoMap};
 use time::{Beats, Seconds};
 use timebase::Timebase;
 
-use self::layout::{Inserted, Layout};
+use self::{
+    kits::Kits,
+    layout::{Inserted, Layout},
+};
 
 /// The ruler lane the song's sections are on (`chart_apply::SECTIONS_LANE`,
 /// old `CoreLane::Sections`).
@@ -344,7 +352,7 @@ fn bars_long(tempo: &TempoMap, at: f64, bars: f64) -> f64 {
 /// Everything in `project` moved as `layout` lays the song, and `added`
 /// put in.
 fn laid_out(project: &ProjectState, layout: &Layout, added: Option<Region>) -> Planned {
-    let tempo = tempo::rebuilt(&project.tempo, layout);
+    let tempo = layout.tempo(&project.tempo);
     let retimed = tempo != project.tempo;
     let items = Items::planned(project, layout, retimed);
     let mut actions = items.unpinned;
@@ -357,6 +365,7 @@ fn laid_out(project: &ProjectState, layout: &Layout, added: Option<Region>) -> P
     }
     actions.extend(items.moves);
     actions.extend(items.repinned);
+    actions.extend(items.along);
     actions.extend(markers(project, layout));
     actions.extend(regions(project, layout));
     let region = added.map(|region| {
@@ -381,23 +390,43 @@ struct Items {
     moves: Vec<ProjectAction>,
     /// Their timebases back, their beats pinned again where they now are.
     repinned: Vec<ProjectAction>,
+    /// The comps and the edit groups, gone along with what they are of.
+    along: Vec<ProjectAction>,
     needs_a_look: Vec<NeedsALook>,
 }
 
 impl Items {
     fn planned(project: &ProjectState, layout: &Layout, retimed: bool) -> Items {
         let mut planned = Items::default();
-        let changes_from = layout.changes_from();
-        for item in project.items.all() {
+        let mut kits = Kits::planned(project, layout);
+        let mut landed = Vec::new();
+        // One whose track is gone plays nowhere, and can't be moved.
+        let placed = project.items.all().iter().filter(|item| project.tracks.get(item.track).is_some());
+        for item in placed {
             let keeps_beats = project.timebases.resolve(item.timebase, item.track).follows_beats();
-            let looked = match where_it_goes(item, layout) {
-                Err(why) => Some(why),
-                Ok(_) if item.locked && retimed && keeps_beats && item.position >= changes_from - SAME_TIME => {
-                    Some("is locked and keeps its beats: the new tempo map may move it".into())
-                }
+            let goes = match kits.fates.remove(&item.id) {
+                Some(fate) => fate.map(|by| (by.abs() > SAME_TIME).then_some(item.position + by)),
+                None => where_it_goes(item, layout).map_err(Some),
+            };
+            let looked = match goes {
+                Err(why) => why,
                 Ok(None) => None,
                 Ok(Some(_)) if item.locked => Some("is locked, so it stays where it was".into()),
                 Ok(Some(position)) => {
+                    // The few ms a slice starts before its hit have no place
+                    // before the song's start.
+                    let before = (-position).max(0.0);
+                    let position = position.max(0.0);
+                    let mut was = item.clone();
+                    if before > 0.0 {
+                        (was.position, was.length) = (item.position + before, item.length - before);
+                        let fade_in = (item.fade_in.seconds - before).max(0.0);
+                        let fade_out = item.fade_out.seconds.min(was.length - fade_in);
+                        let (id, start, end) = (item.id, was.position, item.end());
+                        planned.moves.push(ItemAction::SetFades { id, fade_in, fade_out }.into());
+                        planned.moves.push(ItemAction::TrimItem { id, start, end }.into());
+                    }
+                    landed.push(Landed::moved(&was, &Item { position, ..was.clone() }));
                     planned.moves.push(ProjectAction::Item(ItemAction::MoveItem {
                         id: item.id,
                         track: item.track,
@@ -409,11 +438,16 @@ impl Items {
             if let Some(why) = looked {
                 planned.needs_a_look.push(NeedsALook { item: item.id, why });
             }
-            if retimed && keeps_beats && !item.locked {
+            if retimed && keeps_beats {
+                let lock = |locked| ProjectAction::from(ItemAction::SetItemLock { id: item.id, locked });
+                planned.unpinned.extend(item.locked.then(|| lock(false)));
                 planned.unpinned.push(item_timebase(item.id, Some(Timebase::Time)));
                 planned.repinned.push(item_timebase(item.id, item.timebase));
+                planned.repinned.extend(item.locked.then(|| lock(true)));
             }
         }
+        planned.along = item_editing::go_along(project, &landed);
+        planned.along.extend(item_editing::groups_replaced(project, &kits.groups));
         planned
     }
 }

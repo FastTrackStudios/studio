@@ -38,10 +38,10 @@
 //! The actions are in the order to apply them: removals and trims first,
 //! then each piece's new items in time order.
 
-use alloc::vec::Vec;
+use alloc::{collections::BTreeSet, vec::Vec};
 
 use comping::LaneId;
-use item::Item;
+use item::{Item, ItemId};
 use track::TrackId;
 
 pub use crate::placement::Piece;
@@ -59,6 +59,8 @@ pub struct TrackLanes {
     /// What every track of the group keeps in phase with where it is
     /// drawn out: one track's source lane, the same for all; empty: none.
     pub guide: Vec<Item>,
+    /// The items with an envelope of their own ([`crate::Song::ridden`]).
+    pub ridden: BTreeSet<ItemId>,
 }
 
 /// How seams are joined.

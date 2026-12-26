@@ -32,6 +32,27 @@ impl EventId {
         EventId(id.into())
     }
 
+    /// This id, or the first like it that isn't `taken`: another stroke
+    /// where one was that has gone somewhere else.
+    #[must_use]
+    pub fn beside(&self, taken: impl Fn(&EventId) -> bool) -> EventId {
+        let (stroke, take) = self
+            .0
+            .rsplit_once('~')
+            .map_or((&*self.0, None), |(stroke, take)| (stroke, Some(take)));
+        let other = |n: u32| match take {
+            Some(take) => EventId(alloc::format!("{stroke}+{n}~{take}")),
+            None => EventId(alloc::format!("{stroke}+{n}")),
+        };
+        let mut id = self.clone();
+        let mut n = 0;
+        while taken(&id) {
+            n += 1;
+            id = other(n);
+        }
+        id
+    }
+
     /// The take key the id carries after its last `~`, if any.
     #[must_use]
     pub fn take(&self) -> Option<&str> {

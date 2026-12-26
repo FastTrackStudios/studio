@@ -62,17 +62,30 @@ fn name_of(project: &ProjectState, track: TrackId) -> &str {
 
 /// The kit `track` is in, or is: the nearest folder named as one, or as one
 /// percussion instrument (its mics are one performance; a whole percussion
-/// folder is many, recorded one after another).
+/// folder is many, recorded one after another). What was played over a kit
+/// isn't in it, wherever its track is.
 #[must_use]
 pub fn kit_of(project: &ProjectState, track: TrackId) -> Option<TrackId> {
     let (drums, percussion) = (classes::presets::drums(), classes::presets::percussion());
-    let near = || {
-        std::iter::once(track)
-            .chain(folders(project, track))
-            .filter(|at| project.tracks.all().iter().any(|track| track.parent == Some(*at)))
-    };
-    let kit = near().find(|at| classes::is_group_folder(&drums, name_of(project, *at)));
-    kit.or_else(|| near().find(|at| classes::class_of_name(&percussion, name_of(project, *at)).is_some()))
+    let is_folder = |at: TrackId| project.tracks.all().iter().any(|track| track.parent == Some(at));
+    let (mut instrument, mut played_over) = (None, false);
+    for at in std::iter::once(track).chain(folders(project, track)) {
+        let name = name_of(project, at);
+        if classes::kit::is_percussion_folder(name) {
+            break;
+        }
+        played_over |= classes::kit::is_played_over(&project.tracks, at);
+        if !is_folder(at) {
+            continue;
+        }
+        if classes::is_group_folder(&drums, name) && !played_over {
+            return Some(at);
+        }
+        if classes::class_of_name(&percussion, name).is_some() {
+            instrument = instrument.or(Some(at));
+        }
+    }
+    instrument
 }
 
 /// The tracks inside `folder` that hold audio, in the project's order.
@@ -93,6 +106,23 @@ pub fn audio_in(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
         .map(|track| track.id)
         .filter(|track| audio.contains(track) && inside(*track))
         .collect()
+}
+
+/// The kit `track` is in with its mics: the one its folder makes, or, left
+/// out of that (an electronic kit beside the played one), the largest folder
+/// inside it that makes one with it.
+fn kit_with(project: &ProjectState, track: TrackId) -> Option<TrackId> {
+    let kit = kit_of(project, track)?;
+    let within = folders(project, track).into_iter().take_while(|folder| *folder != kit);
+    let folders: Vec<TrackId> = within.chain([kit]).collect();
+    folders.into_iter().rev().find(|folder| own(project, *folder).contains(&track))
+}
+
+/// The tracks a kit made of `folder` would have: not what was played over it.
+pub(super) fn own(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
+    let preset = classes::kit::preset_of(&project.tracks, folder);
+    let made = classes::kit::group_of_folder(EditGroupId(0), preset, &project.tracks, folder, &|_| true);
+    made.tracks.iter().map(|mic| mic.track).collect()
 }
 
 /// The drum `track` is on by its name and its folders'; none when it only
@@ -167,8 +197,20 @@ fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, pres
     }
 }
 
+/// Whether `folder` is percussion in several parts, each recorded by itself:
+/// one is shown at a time, as each is edited apart from the others.
+fn in_parts(project: &ProjectState, folder: TrackId) -> bool {
+    let spans = |track| project.items.on(track).map(|item| (item.position, item.end())).collect();
+    let mics: Vec<_> = audio_in(project, folder)
+        .into_iter()
+        .map(|track| editing::GroupTrack::new(track, None))
+        .collect();
+    classes::kit::is_percussion_folder(name_of(project, folder)) && classes::kit::performances(&mics, &spans).len() > 1
+}
+
 /// What `selected` opens: the selected audio item's edit group, else the
-/// kit it's in, else its own track; or the folder that was opened.
+/// kit it's in, else its own track; or the folder that was opened, the
+/// first part of one [in parts](in_parts) until an item of another is picked.
 #[must_use]
 pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> Option<Shown> {
     let track = selected
@@ -179,8 +221,15 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
     let opened = view
         .folder
         .filter(|folder| project.tracks.get(*folder).is_some() && track.is_none_or(|track| project.tracks.is_within(track, *folder)));
-    let folder = opened.or_else(|| track.and_then(|track| kit_of(project, track)));
+    let parts = opened.filter(|folder| in_parts(project, *folder));
+    let track = track.or_else(|| audio_in(project, parts?).first().copied());
+    let opened = opened.filter(|_| parts.is_none());
+    let folder = opened.or_else(|| track.and_then(|track| kit_with(project, track)));
     let mut tracks = folder.map(|folder| audio_in(project, folder)).unwrap_or_default();
+    if let (None, Some(folder)) = (opened, folder) {
+        let own = own(project, folder);
+        tracks.retain(|track| own.contains(track));
+    }
     let group = track
         .and_then(|track| project.editing.group_of(track))
         .or_else(|| tracks.iter().find_map(|track| project.editing.group_of(*track)));
@@ -197,7 +246,11 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
         tracks.extend(track);
     }
     let first = *tracks.first()?;
-    let preset = group.map_or_else(classes::presets::drums, |group| group.preset.clone());
+    let preset = match (group, folder) {
+        (Some(group), _) => group.preset.clone(),
+        (None, Some(folder)) => classes::kit::preset_of(&project.tracks, folder),
+        (None, None) => classes::presets::drums(),
+    };
     let name = match (group.filter(|group| opened.is_none() && !group.name.is_empty()), folder) {
         (Some(group), _) => group.name.clone(),
         (None, Some(folder)) => name_of(project, folder).to_owned(),

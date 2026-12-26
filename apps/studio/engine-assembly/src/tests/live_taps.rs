@@ -294,3 +294,55 @@ fn either_side_of_a_reverb_and_a_delay_reads_what_goes_in_and_what_rings_on() {
         assert!(out > -60.0, "{effect}: {out} dB still rings");
     }
 }
+
+#[test]
+fn freeze_aligns_post_fx_and_preserves_the_original_before_fader_and_master() {
+    use project::Project;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sine_track(dir.path());
+    engine.use_media_of(dir.path());
+    run(&engine, "mixer.set_trim", json!({"id":1,"db":-12.0})).unwrap();
+    run(&engine, "mixer.set_volume", json!({"id":"master","gain":0.0})).unwrap();
+    for (owner, id) in [(json!({"track":1}), "4"), (json!("master"), "5")] {
+        run(
+            &engine,
+            "effects.add_block",
+            json!({"owner":owner,"layer":"Main","block":{"id":id,"kind":{"signal":"master-limiter"}}}),
+        )
+        .unwrap();
+    }
+    let before = engine.project.state();
+    let action = engine.freeze_in(TrackId(1), 0.0, dir.path()).unwrap();
+    let ItemAction::AddItem { ref item } = action else { panic!() };
+    let file = AudioItem::from_data(&item.data).unwrap().source;
+    let mut reader = hound::WavReader::open(dir.path().join(file.0)).unwrap();
+    assert_eq!(reader.duration(), 4 * RATE);
+    let gain = 10_f64.powf(-12.0 / 20.0);
+    let mut worst = 0.0_f64;
+    for (i, sample) in reader.samples::<f32>().step_by(2).enumerate() {
+        let expected = gain * (i as f64 / 48.0 * std::f64::consts::TAU).sin();
+        worst = worst.max((f64::from(sample.unwrap()) - expected).abs());
+    }
+    assert!(worst < 1e-5, "post-FX null {worst}");
+    let id = item.id;
+    engine.execute(EngineAction::Project(action.into())).unwrap();
+    engine.wait_for_media();
+    let saved = engine.project.state();
+    assert_eq!(saved.effects, before.effects);
+    assert_eq!(saved.items.get(ItemId(1)), before.items.get(ItemId(1)));
+    assert!(
+        engine.effects().iter().all(|node| node.slot != Some(4)),
+        "track insert left the graph"
+    );
+    let heard = crate::freeze::playback(&saved, Some(dir.path())).unwrap();
+    assert!(heard.effects.block(4).is_none());
+    assert!(heard.effects.block(5).is_some());
+    assert_eq!(heard.mixer.strip(TrackId(1)).trim, 0.0);
+    assert_eq!(heard.items.all().len(), 1);
+    engine.execute(EngineAction::Project(ItemAction::RemoveItem { id }.into())).unwrap();
+    assert_eq!(engine.project.state(), before);
+    assert!(
+        engine.effects().iter().any(|node| node.slot == Some(4)),
+        "unfreeze restores the processor"
+    );
+}

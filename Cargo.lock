@@ -19440,6 +19440,7 @@ dependencies = [
  "eq-dsp",
  "gate",
  "group",
+ "guide",
  "hound",
  "item",
  "marker",
@@ -22136,8 +22137,11 @@ name = "song-structure"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comping",
  "curve",
+ "editing",
  "item",
+ "item-editing",
  "marker",
  "parameters",
  "project",

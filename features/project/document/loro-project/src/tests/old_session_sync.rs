@@ -162,6 +162,7 @@ fn an_edit_to_a_take_marker_whose_key_has_a_slash_is_read_back() {
     let song = ProjectState::from_parts([Track::new(KICK, "Kick")], [take]);
     let mut ours = copy_of(&song, 1);
     let marker = TakeMarker {
+        length: None,
         id: TakeMarkerId(1),
         at: 0.25,
         name: "kick.0001".into(),

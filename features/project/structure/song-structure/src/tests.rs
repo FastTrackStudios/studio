@@ -16,6 +16,8 @@ use track::{Track, TrackId};
 
 use super::*;
 
+mod kits;
+
 const VERSE: MarkId = MarkId(1);
 const CHORUS: MarkId = MarkId(2);
 const BRIDGE: MarkId = MarkId(3);

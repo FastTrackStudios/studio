@@ -82,6 +82,24 @@ pub fn window_ops() -> Vec<Op> {
         let object = |properties: Value| json!({ "type": "object", "properties": properties, "additionalProperties": false });
         let ops = vec![
             Op::new(
+                "listen.deliver_master",
+                Effect::Changes,
+                "Export a stereo float project-rate WAV from listen.start_bounce to 24-bit native and 16/44.1 WAV with JSON reports. Ceiling defaults to -1 dBTP.",
+                json!({"type":"object","required":["input","folder","tags"],"properties":{"input":{"type":"string"},"folder":{"type":"string"},"ceiling":{"type":"number"},"tags":{"type":"object","required":["title","track"],"properties":{"title":{"type":"string"},"album":{"type":"string"},"artist":{"type":"string"},"track":{"type":"integer"},"isrc":{"type":"string"}}}},"additionalProperties":false}),
+            ),
+            Op::new(
+                "mix.freeze_track",
+                Effect::Changes,
+                "Freeze an open track after inserts, before its fader, at project rate. Tail in seconds after the last item (default 0). The editable original remains.",
+                json!({"type":"object","required":["track"],"properties":{"track":{"type":"integer"},"tail":{"type":"number","minimum":0}},"additionalProperties":false}),
+            ),
+            Op::new(
+                "mix.unfreeze_track",
+                Effect::Changes,
+                "Reconnect the original of a frozen track in the open song. One undo step.",
+                json!({"type":"object","required":["track"],"properties":{"track":{"type":"integer"}},"additionalProperties":false}),
+            ),
+            Op::new(
                 "studio.windows",
                 Effect::Reads,
                 "The windows open in this Studio: each one's number, person, screenset, selection and edit cursor.",
@@ -167,6 +185,33 @@ impl Surface for Windows {
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
         let name = self.op(op)?.name.clone();
         match name.as_str() {
+            "listen.deliver_master" => {
+                let path = |k: &str| {
+                    args[k]
+                        .as_str()
+                        .map(std::path::Path::new)
+                        .ok_or_else(|| Fault::bad_arguments(op, k))
+                };
+                let tags = serde_json::from_value(args["tags"].clone()).map_err(|e| Fault::bad_arguments(op, e.to_string()))?;
+                let files =
+                    studio_engine::delivery::deliver(path("input")?, path("folder")?, &tags, args["ceiling"].as_f64().unwrap_or(-1.))
+                        .map_err(|e| Fault::new(Class::Failed, e))?;
+                Ok(json!(files))
+            }
+            "mix.freeze_track" | "mix.unfreeze_track" => {
+                let track = args["track"]
+                    .as_u64()
+                    .ok_or_else(|| Fault::bad_arguments(op, "Expected track number"))?;
+                let tail = args.get("tail").cloned().unwrap_or(json!(0.0));
+                let answer = self
+                    .client
+                    .ask(json!({"freeze_track":track,"thaw":op=="mix.unfreeze_track","tail":tail}))
+                    .map_err(|e| Fault::new(Class::Failed, e.to_string()))?;
+                answer
+                    .get("ok")
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Freeze failed")))
+            }
             "studio.windows" => self.client.windows().map_err(|why| Fault::new(Class::Failed, why.to_string())),
             "studio.use_window" => {
                 let window = self.window_of(&args["window"])?;

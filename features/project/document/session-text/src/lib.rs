@@ -114,9 +114,12 @@ pub fn from_text(text: &str) -> Result<ProjectState, TextError> {
 /// field, a removal for what the text no longer has, an addition for what
 /// it newly has. Run them as one step: one undo.
 pub fn import(text: &str, current: &ProjectState) -> Result<Vec<ProjectAction>, TextError> {
+    // What the text can't say (an item whose track is gone) isn't taken
+    // out for not being in it.
+    let placed = &*current.in_place();
     let read = read::read(text, current)?;
-    let target = kept(&read, current)?;
-    Ok(changes(current, &target))
+    let target = kept(&read, placed)?;
+    Ok(changes(placed, &target))
 }
 
 /// The project the parts make, refused at the first thing the contracts'

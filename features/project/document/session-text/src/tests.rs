@@ -1359,6 +1359,7 @@ fn comping_actions() -> Vec<ProjectAction> {
             id: ItemId(10),
             lane: LaneId(6),
             marker: item::TakeMarker {
+                length: Some(0.2),
                 id: item::TakeMarkerId(1),
                 at: 0.25,
                 name: "hit".into(),
@@ -1367,6 +1368,19 @@ fn comping_actions() -> Vec<ProjectAction> {
         }
         .into(),
     ]
+}
+
+/// An item whose track another person took out plays nowhere: the text is
+/// read back without it, and importing the text doesn't take it out.
+#[test]
+fn an_item_whose_track_is_gone_isnt_in_the_text_and_isnt_taken_out_by_it() {
+    let song = song();
+    let mut parts = Parts::from(song.clone());
+    parts.items.push(Item::new(ItemId(77), TrackId(99), "audio", 3.0, 1.0));
+    let merged = ProjectState::from(parts);
+    let text = to_text(&merged);
+    assert_eq!(from_text(&text).expect("the text reads").items, song.items);
+    assert_eq!(import(&text, &merged), Ok(Vec::new()));
 }
 
 /// The text says what's chosen, whatever is auditioned over it (saved and
@@ -1509,7 +1523,7 @@ fn comping_is_written_one_record_per_owner_and_takes_one_per_line() {
         "{text}"
     );
     assert!(
-        text.contains("{item 10, lane 6, offset 0.5, data {source \"media/kick b.wav\"}, rating 4, markers ({id 1, at 0.25, name hit, color #ff0000})}"),
+        text.contains("{item 10, lane 6, offset 0.5, data {source \"media/kick b.wav\"}, rating 4, markers ({id 1, at 0.25, length 0.2, name hit, color #ff0000})}"),
         "{text}"
     );
     assert!(text.contains(", lane 1, data {"), "the item's lane: {text}");
@@ -2626,11 +2640,13 @@ fn with_comping(mut parts: Parts, (owners, takes): (Vec<CompingSeed>, Vec<TakeSe
             if with_data {
                 take.data.insert("source".into(), KindValue::Text(format!("take {}.wav", lane.0)));
             }
+            take.color = Some(0x345678);
             take.rating = rating.map(|stars| if stars == 0 { item::Rating::Down } else { item::Rating::Up(stars) });
             take.markers = marks
                 .into_iter()
                 .enumerate()
                 .map(|(m, (at, name))| item::TakeMarker {
+                    length: Some(0.2),
                     id: item::TakeMarkerId(m as u64 + 1),
                     at,
                     name,

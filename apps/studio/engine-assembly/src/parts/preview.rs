@@ -90,7 +90,7 @@ impl Engine {
                 did(action, None);
                 continue;
             };
-            self.check_effects(&state, action).map_err(refused)?;
+            self.check_effects(&state.effects, action).map_err(refused)?;
             let mine = document_actions(&self.parts(), &state, &edit).map_err(|why| refused(why.into()))?;
             state = state.apply_all(&mine).map_err(|why| refused(why.into()))?;
             did(action, Some(&state));

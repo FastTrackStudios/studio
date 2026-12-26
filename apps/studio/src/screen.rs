@@ -2132,14 +2132,14 @@ impl Screen {
                 self.run(Edit::Together(actions));
             }
             Asked::Editing(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Editing).collect())),
-            Asked::Engine(asks) => self.run(Edit::Engine(
-                asks.into_iter()
-                    .map(|ask| match ask {
-                        Ask::Editing(action) => EngineAsk::Editing(action),
-                        Ask::Edit(request) => EngineAsk::Edit(request),
-                    })
-                    .collect(),
-            )),
+            Asked::Engine(asks) => {
+                let asks = asks.into_iter().map(|ask| match ask {
+                    Ask::Editing(action) => EngineAsk::Editing(action),
+                    Ask::Edit(request) => EngineAsk::Edit(request),
+                });
+                let asks = timeline_view_model::editing_ui::with_joining(&self.project.peek(), asks.collect());
+                self.run(Edit::Engine(asks));
+            }
             Asked::Read { number, query } => self.read_engine(number, *query),
             Asked::Lanes(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Lanes).collect())),
             Asked::Audition { from, to, looped } => {
@@ -2605,7 +2605,7 @@ impl Screen {
         let mut held = self.engine_asks.borrow_mut();
         let asking = held.get_or_insert_with(EngineAsks::start);
         for (actions, asked) in asks {
-            asking.ask(apart.clone(), actions, asked);
+            asking.ask(apart.clone(), actions, asked, self.platform.studio.borrow().source.get());
         }
     }
 
@@ -2686,131 +2686,138 @@ impl Screen {
         self.follow_open_song();
         let mut answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
         // Of a song no longer open: nobody's now.
-        answers.retain(|(ran, _)| ran.song == self.asked_on.get());
-        let done = answers.iter().filter(|(_, asked)| asked.is_waited_for()).count();
+        answers.retain(|(ran, _, _)| ran.song == self.asked_on.get());
+        let done = answers.iter().filter(|(_, asked, _)| asked.is_waited_for()).count();
         if done > 0 {
             let mut busy = self.engine_busy;
             let left = busy.peek().saturating_sub(done);
             busy.set(left);
         }
-        for (ran, asked) in answers {
-            if asked.changes_the_song() {
-                self.working.set(self.working.get().saturating_sub(1));
-            }
-            if let AskedFor::Preview(number) = asked {
-                // Refused, there's nothing to show: the bar says so by
-                // saying nothing.
-                let said = answered(ran.answer).and_then(|answer| {
-                    if let editing::EditAnswer::Preview(said) = answer {
-                        Some(Rc::new(said))
-                    } else {
-                        None
-                    }
-                });
-                let mut reads = self.audio_reads;
-                reads.write().preview = Some((number, said));
-                continue;
-            }
-            if let AskedFor::Judged(number) = asked {
-                let said = answered(ran.answer).and_then(|answer| {
-                    if let editing::EditAnswer::Judge(said) = answer {
-                        Some(Rc::new(said))
-                    } else {
-                        None
-                    }
-                });
-                let mut reads = self.audio_reads;
-                reads.write().judged = Some((number, said));
-                continue;
-            }
-            if let AskedFor::CleanUp(number) = asked {
-                let report = ran.answer.map_err(|why| why.to_string()).and_then(|value| {
-                    serde_json::from_value(value.unwrap_or_default())
-                        .map(Rc::new)
-                        .map_err(|why| why.to_string())
-                });
-                let mut said = self.clean_up_said;
-                said.set(clean_up_view::Said {
-                    number,
-                    report: Some(report),
-                });
-                continue;
-            }
-            if let Some(before) = ran.stepped_from {
-                self.platform.studio.borrow_mut().stepped_apart(ran.song, before);
-            }
-            if let AskedFor::Notes = asked {
-                let mut hearing = self.tuning_hearing;
-                let left = hearing.peek().saturating_sub(1);
-                hearing.set(left);
-            }
-            match (ran.answer, asked) {
-                (Ok(Some(value)), AskedFor::Sung { item, source, song, tries }) => {
-                    if let Ok(vocal_tuning::TuningAnswer::Curve(curve)) = serde_json::from_value(value) {
-                        let mut heard = self.tuning_heard;
-                        // Another take was chosen here, and the engine hadn't
-                        // heard of it yet: asked again.
-                        if curve.source != source.0 && heard.peek().song() == song && tries < 50 {
-                            self.ask_sung(item, tries + 1);
-                        }
-                        heard
-                            .write()
-                            .take_in(song, media::MediaId(curve.source.clone()), Rc::new((&curve).into()));
-                    }
-                }
-                (Ok(Some(value)), AskedFor::BestComp(folder)) => {
-                    if let Ok(comping::CompAnalysisAnswer::Best { choices, .. }) = serde_json::from_value(value) {
-                        let project = self.platform.studio.borrow().project();
-                        if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
-                            self.run(edit);
-                        }
-                    }
-                }
-                (Ok(Some(value)), AskedFor::Cursor) => {
-                    if let Some(at) = value.get("at").and_then(serde_json::Value::as_f64) {
-                        self.run(timeline::TimelineAction::SetEditCursor { at }.into());
-                    }
-                }
-                // Another song opened while the engine listened.
-                (Ok(_), AskedFor::Staging(song)) if song != self.song_file() => {
-                    let mut refused = self.refused;
-                    refused.set(Some("Another song is open now: no gain was staged".into()));
-                }
-                (Ok(Some(value)), AskedFor::Staging(_)) => {
-                    // Set here, not in the engine: one step this window undoes.
-                    if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
-                        if let Some(peak) = staged.peak_that_held_all() {
-                            let mut refused = self.refused;
-                            let most = staged.target.max_true_peak;
-                            refused.set(Some(format!("Not raised: it peaks at {peak:.1} dB, over {most:.1}")));
-                        } else if staged.none_in_reach() {
-                            let mut refused = self.refused;
-                            refused.set(Some("A trim isn't on what other tracks send here: stage the fader".into()));
-                        }
-                        let made = studio_engine::gain_staged(&staged, &self.platform.studio.borrow().project());
-                        self.run_actions(made.into_iter().filter_map(named).collect());
-                    }
-                }
-                (Ok(Some(value)), AskedFor::MissingMedia) => {
-                    if let Ok(finding) = serde_json::from_value(value) {
-                        self.media_looked_for(finding);
-                    }
-                }
-                (Ok(Some(value)), AskedFor::Pieces(named)) => self.select_made(&named, value),
-                (Ok(Some(value)), AskedFor::Notes) => {
-                    if let Some(why) = unheard(&value) {
-                        let mut refused = self.refused;
-                        refused.set(Some(why));
-                    }
-                }
-                (Ok(_), _) => {}
-                (Err(why), _) => {
-                    let mut refused = self.refused;
-                    refused.set(Some(why.to_string()));
-                }
-            }
-            self.redraw();
+        for (ran, asked, source) in answers {
+            // What comes of it is its asker's, an agent's too, not this
+            // window's person's.
+            self.from(source, || self.take_engine_answer(ran, asked));
         }
+    }
+
+    /// One answer of [`take_engine_answers`](Self::take_engine_answers).
+    fn take_engine_answer(&self, ran: crate::studio::RanApart, asked: AskedFor) {
+        if asked.changes_the_song() {
+            self.working.set(self.working.get().saturating_sub(1));
+        }
+        if let AskedFor::Preview(number) = asked {
+            // Refused, there's nothing to show: the bar says so by
+            // saying nothing.
+            let said = answered(ran.answer).and_then(|answer| {
+                if let editing::EditAnswer::Preview(said) = answer {
+                    Some(Rc::new(said))
+                } else {
+                    None
+                }
+            });
+            let mut reads = self.audio_reads;
+            reads.write().preview = Some((number, said));
+            return;
+        }
+        if let AskedFor::Judged(number) = asked {
+            let said = answered(ran.answer).and_then(|answer| {
+                if let editing::EditAnswer::Judge(said) = answer {
+                    Some(Rc::new(said))
+                } else {
+                    None
+                }
+            });
+            let mut reads = self.audio_reads;
+            reads.write().judged = Some((number, said));
+            return;
+        }
+        if let AskedFor::CleanUp(number) = asked {
+            let report = ran.answer.map_err(|why| why.to_string()).and_then(|value| {
+                serde_json::from_value(value.unwrap_or_default())
+                    .map(Rc::new)
+                    .map_err(|why| why.to_string())
+            });
+            let mut said = self.clean_up_said;
+            said.set(clean_up_view::Said {
+                number,
+                report: Some(report),
+            });
+            return;
+        }
+        if let Some(before) = ran.stepped_from {
+            self.platform.studio.borrow_mut().stepped_apart(ran.song, before);
+        }
+        if let AskedFor::Notes = asked {
+            let mut hearing = self.tuning_hearing;
+            let left = hearing.peek().saturating_sub(1);
+            hearing.set(left);
+        }
+        match (ran.answer, asked) {
+            (Ok(Some(value)), AskedFor::Sung { item, source, song, tries }) => {
+                if let Ok(vocal_tuning::TuningAnswer::Curve(curve)) = serde_json::from_value(value) {
+                    let mut heard = self.tuning_heard;
+                    // Another take was chosen here, and the engine hadn't
+                    // heard of it yet: asked again.
+                    if curve.source != source.0 && heard.peek().song() == song && tries < 50 {
+                        self.ask_sung(item, tries + 1);
+                    }
+                    heard
+                        .write()
+                        .take_in(song, media::MediaId(curve.source.clone()), Rc::new((&curve).into()));
+                }
+            }
+            (Ok(Some(value)), AskedFor::BestComp(folder)) => {
+                if let Ok(comping::CompAnalysisAnswer::Best { choices, .. }) = serde_json::from_value(value) {
+                    let project = self.platform.studio.borrow().project();
+                    if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
+                        self.run(edit);
+                    }
+                }
+            }
+            (Ok(Some(value)), AskedFor::Cursor) => {
+                if let Some(at) = value.get("at").and_then(serde_json::Value::as_f64) {
+                    self.run(timeline::TimelineAction::SetEditCursor { at }.into());
+                }
+            }
+            // Another song opened while the engine listened.
+            (Ok(_), AskedFor::Staging(song)) if song != self.song_file() => {
+                let mut refused = self.refused;
+                refused.set(Some("Another song is open now: no gain was staged".into()));
+            }
+            (Ok(Some(value)), AskedFor::Staging(_)) => {
+                // Set here, not in the engine: one step this window undoes.
+                if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
+                    if let Some(peak) = staged.peak_that_held_all() {
+                        let mut refused = self.refused;
+                        let most = staged.target.max_true_peak;
+                        refused.set(Some(format!("Not raised: it peaks at {peak:.1} dB, over {most:.1}")));
+                    } else if staged.none_in_reach() {
+                        let mut refused = self.refused;
+                        refused.set(Some("A trim isn't on what other tracks send here: stage the fader".into()));
+                    }
+                    let made = studio_engine::gain_staged(&staged, &self.platform.studio.borrow().project());
+                    self.run_actions(made.into_iter().filter_map(named).collect());
+                }
+            }
+            (Ok(Some(value)), AskedFor::MissingMedia) => {
+                if let Ok(finding) = serde_json::from_value(value) {
+                    self.media_looked_for(finding);
+                }
+            }
+            (Ok(Some(value)), AskedFor::Pieces(named)) => self.select_made(&named, value),
+            (Ok(Some(value)), AskedFor::Notes) => {
+                if let Some(why) = unheard(&value) {
+                    let mut refused = self.refused;
+                    refused.set(Some(why));
+                }
+            }
+            (Ok(_), _) => {}
+            (Err(why), _) => {
+                let mut refused = self.refused;
+                refused.set(Some(why.to_string()));
+            }
+        }
+        self.redraw();
     }
 
     /// What the engine came to looking for a song's media as it opened,
@@ -5377,24 +5384,24 @@ fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Opti
     }
 }
 
-/// What an engine ask comes back with, and what it was asked for.
-type EngineAnswer = (crate::studio::RanApart, AskedFor);
+/// What an engine ask comes back with, what it was asked for, and by whom.
+type EngineAnswer = (crate::studio::RanApart, AskedFor, crate::studio::Source);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
 /// window's thread for as long as it took. Each ask brings the copy it's
 /// for: the window may have another song open by the next.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(crate::studio::Apart, Vec<Action>, AskedFor)>,
+    asks: std::sync::mpsc::Sender<(crate::studio::Apart, Vec<Action>, AskedFor, crate::studio::Source)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
 }
 
 impl EngineAsks {
     fn start() -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(crate::studio::Apart, Vec<Action>, AskedFor)>();
+        let (asks, asked) = std::sync::mpsc::channel::<(crate::studio::Apart, Vec<Action>, AskedFor, crate::studio::Source)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (apart, mut actions, wanted) in asked {
+            for (apart, mut actions, wanted, source) in asked {
                 let ran = match actions.pop() {
                     Some(action) if actions.is_empty() => apart.run(action),
                     last => {
@@ -5403,7 +5410,7 @@ impl EngineAsks {
                     }
                 };
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((ran, wanted));
+                let _ = answer.send((ran, wanted, source));
             }
         });
         if let Err(why) = started {
@@ -5412,9 +5419,9 @@ impl EngineAsks {
         EngineAsks { asks, answers }
     }
 
-    fn ask(&self, apart: crate::studio::Apart, actions: Vec<Action>, asked: AskedFor) {
+    fn ask(&self, apart: crate::studio::Apart, actions: Vec<Action>, asked: AskedFor, source: crate::studio::Source) {
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((apart, actions, asked));
+        let _ = self.asks.send((apart, actions, asked, source));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {
@@ -6543,9 +6550,12 @@ pub fn MixerPanelHere() -> Element {
     // Gain staging measures: asked of the engine apart, off this thread.
     let staging = screen.clone();
     let stage = use_callback(move |wanted| staging.stage_gains(wanted));
+    let mut freezing = use_signal(|| None::<track::TrackId>);
+    let freeze = use_callback(move |id| freezing.set(Some(id)));
     let mut transfer_open = use_signal(|| false);
     let transfer = use_callback(move |()| transfer_open.set(true));
     use_context_provider(|| mixer_view::InsertsHost {
+        freeze,
         transfer,
         presets: presets.into(),
         open,
@@ -6593,6 +6603,7 @@ pub fn MixerPanelHere() -> Element {
         }
         crate::reference::LoudnessHere { length }
         if transfer_open() {crate::mix_transfer::Dialog {open:transfer_open}}
+        if let Some(track)=freezing(){crate::freeze::Dialog {track,open:freezing}}
         }
     }
 }
