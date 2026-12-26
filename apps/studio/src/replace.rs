@@ -137,7 +137,11 @@ fn mic(component: &[u8], new: &mut Block) -> String {
         };
         new.params.insert(map.0.into(), map.1);
     }
-    format!("{} mic settings carried · defaults for {}", new.params.len(), unknown.join(", "))
+    format!(
+        "{} mic settings carried · front capsule only without installed model data · defaults for {}",
+        new.params.len(),
+        unknown.join(", ")
+    )
 }
 
 fn counterpart(old: &Block, ride: &automation::Envelope) -> Option<ParameterId> {
@@ -169,6 +173,9 @@ fn offline(owner: Owner, layer: &str, block: &str, unloaded: bool) -> ProjectAct
 }
 
 pub(crate) fn plan(engine: &studio_engine::Engine, song: &ProjectState, choice: &Choice) -> Result<Plan, String> {
+    if choice.restore {
+        return preview(song, &[], choice);
+    }
     let slots = engine.not_running().ok_or("Engine busy. Preview again")?;
     preview(song, &slots, choice)
 }
@@ -372,9 +379,16 @@ pub fn restore(screen: &crate::screen::Screen, choice: Choice) {
 #[component]
 pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
     let screen: crate::screen::Screen = use_context();
+    let keys_home = try_use_context::<components::WindowKeys>();
+    use_drop(move || {
+        if let Some(home) = keys_home {
+            home.0.call(());
+        }
+    });
     let mut file = use_signal(String::new);
     let mut error = use_signal(String::new);
     let mut picked = use_signal(|| None::<u64>);
+    let mut choosing = use_signal(|| false);
     let mut review = use_signal(|| false);
     let mut request = choice.clone();
     if review() {
@@ -390,6 +404,7 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
         Err(why) => (vec![why], BTreeSet::new(), None),
     };
     let disabled = token.is_none();
+    let screen_for_names = screen.clone();
     let apply = move |_| match current(&screen, &request) {
         Ok(plan) if Some(&plan.token) == token.as_ref() => {
             screen.run_actions(plan.actions);
@@ -423,13 +438,17 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
                 }else{
                     div{style:"color:#acbdd4;","Originals stay offline with their settings and automation."}
                     if !prints.is_empty(){
-                        div{style:"display:flex;gap:6px;",
-                            select{style:button,onchange:move|e|picked.set(e.value().parse().ok()),
-                                option{value:"","Print track…"}
+                        if choosing(){
+                            div{style:"display:flex;flex-direction:column;max-height:125px;overflow-y:auto;",
                                 for id in prints{
-                                    option{value:"{id}",selected:picked()==Some(id),"Track {id}"}
+                                    button{style:button,onclick:move |_|{picked.set(Some(id));choosing.set(false);},
+                                        "{id} · " {crate::effects_not_running::place(&screen_for_names.project.peek(), Owner::Track(TrackId(id)))}
+                                    }
                                 }
                             }
+                        }
+                        div{style:"display:flex;gap:6px;",
+                            button{style:button,onclick:move |_| choosing.toggle(),if let Some(id)=picked(){"Track {id} ▾"}else{"Print track…"}}
                             input{style:"flex:1;background:#242933;color:white;padding:7px;",placeholder:"Absolute path to stereo WAV",value:"{file}",oninput:move|e|file.set(e.value())}
                             button{style:button,disabled:picked().is_none()||file().is_empty(),onclick:move |_|review.set(true),"Preview print"}
                         }

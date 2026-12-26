@@ -59,6 +59,7 @@ use crate::screen::{Platform, Screen};
 enum Ask {
     Run(Request),
     Freeze(Box<project::ProjectState>, item::ItemAction),
+    InsertSong,
     Inserts(Box<project::ProjectState>, Vec<actions::Action>),
     /// The effect chains as its copy of the project has them.
     Chains,
@@ -86,6 +87,7 @@ enum Ask {
 
 enum Answer {
     Ran(Result<Option<Value>, Refusal>),
+    InsertSong(Box<project::ProjectState>),
     Changed,
     Chains(effect_chains::EffectChains),
     Described(Value),
@@ -160,6 +162,7 @@ impl Slot {
         let served = jobs.len();
         for job in jobs {
             let answer = match job.ask {
+                Ask::InsertSong => Answer::InsertSong(Box::new(platform.studio.borrow().state())),
                 Ask::Inserts(before, actions) => {
                     if platform.studio.borrow().state() != *before {
                         Answer::Changed
@@ -685,8 +688,22 @@ fn waits_on_the_song(action: &actions::Action) -> bool {
 impl agent_socket::Host for Host {
     fn replace_inserts(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
         use project::Project;
-        let before = self.engine.project.state();
-        let choice = serde_json::from_value(args.clone()).map_err(|e| format!("Invalid selection {e}"))?;
+        // A previous replacement can still be on its way to the graph.
+        // Plan and commit against the same window's document.
+        let before = if self.windows == 0 {
+            self.engine.project.state()
+        } else if let Some(Answer::InsertSong(song)) = self.ask(window.unwrap_or(0), Ask::InsertSong) {
+            *song
+        } else {
+            return Err("Window unavailable".into());
+        };
+        let choice: crate::replace::Choice = serde_json::from_value(args.clone()).map_err(|e| format!("Invalid selection {e}"))?;
+        if !choice.restore {
+            // Only the socket worker can wait for the current graph.
+            self.engine
+                .wait_for_plugins(std::time::Duration::from_secs(10))
+                .map_err(|e| e.to_string())?;
+        }
         let plan = crate::replace::plan(&self.engine, &before, &choice)?;
         let mut report = plan.report();
         if let Some(confirm) = args.get("confirm") {
