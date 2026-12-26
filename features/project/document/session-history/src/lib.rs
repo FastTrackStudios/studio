@@ -848,7 +848,7 @@ impl SessionHistory {
         let opened = folder.read_song(&mut doc, had_history, has_updates)?;
         if recovered {
             folder.recovered(format!(
-                "Recovered {} through the last readable edit. Later damaged updates remain in history.",
+                "Recovered {} from readable history edits. Damaged data was kept.",
                 folder.name
             ));
         }

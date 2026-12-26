@@ -541,3 +541,25 @@ fn a_damaged_last_history_update_keeps_unsaved_steps_before_it() {
     assert_eq!(after.state(), latest);
     assert!(after.take_recovery().is_none());
 }
+
+#[test]
+fn an_unreadable_snapshot_does_not_hide_the_newer_manual_save() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Song");
+    let song = made(&folder);
+    song.execute_all(&[volume(2, 0.5)]).unwrap();
+    song.save().unwrap();
+    song.execute_all(&[volume(1, 0.25)]).unwrap();
+    let expected = song.state();
+    drop(song);
+    let store = crate::Store::open(&folder.join(HISTORY)).unwrap();
+    store
+        .snapshot(store.last_save().unwrap().unwrap().upto, b"damaged snapshot")
+        .unwrap();
+    drop(store);
+    let again = SessionHistory::new(2);
+    again.open(&folder).unwrap();
+    assert_eq!(again.state(), expected);
+    assert!(again.take_recovery().is_some());
+    assert!(folder.join(".session-history.changed-outside").is_file());
+}

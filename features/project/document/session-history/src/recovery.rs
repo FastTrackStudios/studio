@@ -23,6 +23,9 @@ impl SessionHistory {
         // corruption. Turso reports a partial page as a short read.
         let damaged = match why {
             SessionError::NotAHistory { .. } if incomplete => true,
+            SessionError::NotAHistory { .. } => Store::open(&history)
+                .and_then(|store| store.saved_by())
+                .is_ok_and(|version| !version.is_some_and(|version| newer(&version, VERSION))),
             SessionError::History {
                 why: StoreError::Database(turso::Error::Corrupt(_) | turso::Error::NotAdb(_)),
                 ..
@@ -182,6 +185,18 @@ pub(super) fn last_good(store: &Store, history: &Path, all: &[Vec<u8>]) -> Resul
             .take_while(|update| probe.import_all(std::slice::from_ref(*update)).is_ok())
             .count();
         let last = store.last_update()?;
+        if good == 0
+            && store.last_snapshot()? > 0
+            && let Some(complete) = store.without_snapshot(last)?
+        {
+            let mut doc = LoroProject::new(fresh_peer());
+            if doc.import_all(&complete.updates).is_ok() {
+                store.checkpoint()?;
+                keep_history(history).map_err(|why| StoreError::Unwritten(why.to_string()))?;
+                store.snapshot(last, &doc.snapshot())?;
+                return Ok(Some(doc));
+            }
+        }
         if good == 0 || good == all.len() || store.last_save()?.is_some_and(|save| save.upto > last - (all.len() - good) as i64) {
             return Ok(None);
         }
@@ -195,4 +210,25 @@ pub(super) fn last_good(store: &Store, history: &Path, all: &[Vec<u8>]) -> Resul
         Ok(Some(doc))
     };
     read().map_err(history_error(history))
+}
+
+/// Replacing a broken snapshot changes the database in place. Preserve
+/// its bytes first, without replacing an earlier recovery copy.
+fn keep_history(history: &Path) -> std::io::Result<()> {
+    let mut original = fs::File::open(history)?;
+    for number in 1u64.. {
+        let suffix = if number == 1 { String::new() } else { format!("-{number}") };
+        let path = history.with_file_name(format!("{HISTORY}.changed-outside{suffix}"));
+        let mut copy = match fs::File::create_new(&path) {
+            Ok(file) => file,
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(why) => return Err(why),
+        };
+        if let Err(why) = std::io::copy(&mut original, &mut copy).and_then(|_| copy.sync_all()) {
+            let _ = fs::remove_file(path);
+            return Err(why);
+        }
+        return Ok(());
+    }
+    unreachable!("all history backup names taken")
 }
