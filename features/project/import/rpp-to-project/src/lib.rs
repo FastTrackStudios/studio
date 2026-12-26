@@ -972,6 +972,9 @@ fn continuous_comp_seam(track: &rpp::Track, from: &rpp::Item, previous: &mut [It
         let (a, b) = (&pair[0], &pair[1]);
         Some(b.comp_lane) == from.lane
             && a.comp_lane == b.comp_lane
+            && b.source_lane != b.comp_lane
+            && b.fade_in == overlap
+            && a.fade_out == overlap
             && a.source_lane == b.source_lane
             && a.start < b.start
             && b.start == right.position

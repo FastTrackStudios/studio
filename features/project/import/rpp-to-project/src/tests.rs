@@ -1717,4 +1717,5 @@ fn linked_cuts_within_one_continuous_take_sum_to_unity() {
     assert_eq!(incoming(&source), Fade::linear(0.01));
     assert_ne!(incoming(&source.replace("SOFFS 1.99", "SOFFS 2")), Fade::linear(0.01));
     assert_ne!(incoming(&source.replace("4.99 1", "4.99 2")), Fade::linear(0.01));
+    assert_ne!(incoming(&source.replace(" 1 0 -1", " 0 0 -1")), Fade::linear(0.01));
 }
