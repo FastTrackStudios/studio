@@ -301,8 +301,29 @@ pub fn profile(bindings: &Bindings) -> Profile {
                 .drags
                 .iter()
                 .filter(move |binding| binding.place == *place)
-                .flat_map(move |binding| drag_from(binding.place, binding.held, DRAG.to_owned()));
-            yours.chain(drags)
+                .flat_map(move |binding| {
+                    drag_from(
+                        binding.place,
+                        binding.held,
+                        if binding.place == Place::EmptyLane && bindings.gesture("empty_lane", binding.held) == Some("drag.zoom") {
+                            ZOOM.to_owned()
+                        } else {
+                            DRAG.to_owned()
+                        },
+                    )
+                });
+            // A click may have no drag for the same modifiers.
+            let clicks = bindings
+                .gestures
+                .iter()
+                .filter(move |b| {
+                    matches!(
+                        (place, b.place.as_str()),
+                        (Place::EmptyLane, "empty_lane.click") | (Place::Item, "item.click")
+                    )
+                })
+                .flat_map(move |b| drag_from(*place, Held::of(b.held), DRAG.to_owned()));
+            yours.chain(drags).chain(clicks)
         })
         // The ruler, an envelope lane's foot and the lane, whatever keys are held.
         .chain([
@@ -519,6 +540,7 @@ fn down_box(geometry: &Geometry, item: item::ItemId, at: Point) -> Option<f64> {
 pub struct Drag {
     scene: SceneRef,
     grab: Option<Grab>,
+    drawing_on: Option<TrackId>,
     /// Where it was pressed, until the pointer has moved off it: a click.
     still: Option<Point>,
     /// The last pointer, for a release the window gives no place for.
@@ -534,6 +556,7 @@ impl Drag {
         Drag {
             scene,
             grab: None,
+            drawing_on: None,
             still: None,
             last: None,
         }
@@ -563,7 +586,8 @@ impl Drag {
             grab,
             Grab::Move { .. } | Grab::Trim { .. } | Grab::Stretch { .. } | Grab::Roll { .. }
         );
-        let bypass = (held.ctrl && !ctrl_is_its_own) || (held.shift && on_items);
+        let reaper = !scene.bindings.wheel.is_empty();
+        let bypass = (held.ctrl && !ctrl_is_its_own && !reaper) || (held.shift && (on_items || reaper));
         let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), bypass);
         let gridded = crate::snapping::pointer(grab, at, snapping);
         if snapping.step.is_none() {
@@ -593,6 +617,11 @@ impl Drag {
         self.still = Some(at);
         self.last = Some((self.pointer(geometry, at), keys));
         let mut scene = self.scene.borrow_mut();
+        self.drawing_on = self.last.and_then(|(point, held)| {
+            point
+                .track
+                .filter(|_| scene.bindings.gesture("empty_lane", held) == Some("drag.draw_midi"))
+        });
         scene.holding = grab.as_ref().map(drag::tool_of);
         scene.cursor = grab.and_then(|grab| grab.cursor());
     }
@@ -659,6 +688,21 @@ impl Drag {
             .still
             .is_some_and(|from| (at.x - from.x).abs() <= CLICK_PX && (at.y - from.y).abs() <= CLICK_PX);
         let mut edits = match self.grab {
+            Some(Grab::Range { from }) if !clicked_only && self.drawing_on.is_some() => {
+                let scene = self.scene.borrow();
+                let pointer = self.pointer(geometry, at);
+                let snap = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), keys.shift);
+                let (a, b) = (snap.time(from), snap.time(pointer.seconds));
+                if let Some(track) = self.drawing_on
+                    && a != b
+                {
+                    let id = item::ItemId(crate::commands::fresh_ids(scene.project.items.all().iter().map(|i| i.id.0))());
+                    let item = midi_item::MidiItem::new().item(id, track, a.min(b), (a - b).abs());
+                    vec![Edit::Project(item::ItemAction::AddItem { item }.into())]
+                } else {
+                    Vec::new()
+                }
+            }
             // A click on a take chooses it, where it was pressed (off the grid).
             Some(grab @ Grab::Swipe { from, .. }) if clicked_only => {
                 let scene = self.scene.borrow();
@@ -687,8 +731,49 @@ impl Drag {
             let scene = self.scene.borrow();
             let add = keys == scene.bindings.add_to_selection;
             let under = item_under(&scene, geometry, at).and_then(|anchor| anchor.id.strip_prefix("item:"));
-            edits.push(clicked(&scene, under, add));
-            edits.extend(drag::razor_gone(&scene.timeline, add));
+            let click = scene
+                .bindings
+                .gesture(if under.is_some() { "item.click" } else { "empty_lane.click" }, keys);
+            let pointer = self.pointer(geometry, at);
+            if click == Some("click.extend_razor")
+                && let Some(track) = pointer.track
+            {
+                let anchor = scene
+                    .timeline
+                    .presence
+                    .razor
+                    .last()
+                    .map_or(scene.timeline.presence.edit_cursor, |r| r.range.start);
+                let range = timeline::Range {
+                    start: anchor.min(pointer.seconds),
+                    end: anchor.max(pointer.seconds),
+                };
+                if range.start < range.end {
+                    edits.push(
+                        timeline::TimelineAction::SetRazor {
+                            areas: vec![timeline::RazorArea { track, range }],
+                            how: timeline::Pick::Add,
+                        }
+                        .into(),
+                    );
+                }
+            } else {
+                if matches!(click, Some("click.cursor" | "click.cursor_free")) {
+                    let snap = crate::snapping::Snapping::of(
+                        &scene.timeline.view,
+                        crate::ruler(&scene.project),
+                        click == Some("click.cursor_free"),
+                    );
+                    edits.push(
+                        timeline::TimelineAction::SetEditCursor {
+                            at: snap.time(pointer.seconds),
+                        }
+                        .into(),
+                    );
+                }
+                edits.push(clicked(&scene, under, add));
+                edits.extend(drag::razor_gone(&scene.timeline, add));
+            }
         }
         self.done();
         if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
@@ -696,6 +781,7 @@ impl Drag {
 
     /// Nothing held any more.
     fn done(&mut self) {
+        self.drawing_on = None;
         (self.grab, self.still, self.last) = (None, None, None);
         let mut scene = self.scene.borrow_mut();
         (scene.gesture, scene.holding, scene.cursor) = (None, None, None);
@@ -776,18 +862,23 @@ pub const RULER: &str = "fts.ruler";
 pub struct Ruler {
     scene: SceneRef,
     from: Option<f64>,
+    free: bool,
 }
 
 impl Ruler {
     #[must_use]
     pub fn new(scene: SceneRef) -> Ruler {
-        Ruler { scene, from: None }
+        Ruler {
+            scene,
+            from: None,
+            free: false,
+        }
     }
 
     fn selects(&self, to: f64) -> Vec<Edit> {
         let scene = self.scene.borrow();
         // The view's grid, as every gesture snaps (`snapping`).
-        let grid = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), false).step;
+        let grid = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), self.free).step;
         self.from
             .map_or_else(Vec::new, |from| crate::gesture::loop_drag(from, to, scene.pixels_per_second, grid))
     }
@@ -806,8 +897,11 @@ impl Tool for Ruler {
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         match input {
-            Input::Press { at, .. } => {
-                self.from = Some(at.x);
+            Input::Press { at, held: keys, .. } => {
+                let scene = self.scene.borrow();
+                let action = scene.bindings.gesture("ruler", held(*keys));
+                self.free = action == Some("drag.loop_free");
+                self.from = (action != Some("drag.ignore")).then_some(at.x);
                 Out::Nothing
             }
             // The loop range and the selection follow the drag, applied as
@@ -1261,6 +1355,7 @@ struct Pressed {
     at: Point,
     from: (f64, f64),
     height: f64,
+    free: bool,
 }
 
 /// The envelope lane's id.
@@ -1292,7 +1387,7 @@ impl Envelope {
     /// What letting go of `held` at `at` does, and the lane height there.
     fn landing(scene: &Scene, held: &Pressed, at: Point) -> (Option<Edit>, f64) {
         let pps = scene.pixels_per_second.max(f64::EPSILON);
-        let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), false);
+        let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), held.free);
         let seconds = held.from.0 + (at.x - held.at.x) / pps;
         // As far up as the hand went, from where it took hold: a press a
         // little off a point moves it nowhere.
@@ -1365,10 +1460,16 @@ impl Tool for Envelope {
                     scene.pixels_per_second.max(f64::EPSILON),
                     lane.h,
                 );
+                let binding = scene.bindings.gesture("envelope_point", held(*keys));
                 let holds = match point {
+                    Some(index) if binding == Some("drag.delete_point") => {
+                        return commit(crate::envelope::delete_point(&scene.project, id, index));
+                    }
                     _ if keys.ctrl || keys.meta => Holding::Line,
                     Some(_) if double && made == Some(id) => return Out::Nothing,
-                    Some(index) if keys.alt => return commit(crate::envelope::delete_point(&scene.project, id, index)),
+                    Some(index) if keys.alt && binding.is_none() => {
+                        return commit(crate::envelope::delete_point(&scene.project, id, index));
+                    }
                     Some(index) if double => return commit(crate::envelope::reset_point(&scene.project, id, index)),
                     Some(index) => {
                         let ids = scene.project.automation.get(id).map(|envelope| &envelope.point_ids);
@@ -1391,6 +1492,7 @@ impl Tool for Envelope {
                     at: *at,
                     from: (seconds, on_the_curve.unwrap_or(value)),
                     height: lane.h,
+                    free: binding == Some("drag.point_free"),
                 });
                 Out::Nothing
             }

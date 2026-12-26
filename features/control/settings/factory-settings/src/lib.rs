@@ -8,3 +8,4 @@
 
 pub mod keymaps;
 pub mod reaper;
+pub mod reaper_mouse;

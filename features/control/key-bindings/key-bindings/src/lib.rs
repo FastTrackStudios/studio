@@ -468,6 +468,8 @@ pub struct MouseBinding {
 /// Imported overrides over the REAPER defaults, below personal bindings.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ReaperKeys {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mouse: Vec<MouseBinding>,
     #[serde(default)]
     pub bindings: Vec<Binding>,
     #[serde(default)]

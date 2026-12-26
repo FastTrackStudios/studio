@@ -1719,3 +1719,60 @@ fn a_press_on_the_curve_makes_a_point_alt_deletes_one_and_a_double_click_resets_
     assert_eq!(tool.input(&geometry, &press(off, none)), Out::Nothing);
     assert_eq!(pan_after(&scene, &tool.input(&geometry, &press_n(off, none, 2))).len(), 3);
 }
+
+#[test]
+fn mouse_import_draws_on_the_pressed_track_and_respects_click_only_and_disabled_modifiers() {
+    let scene = scene();
+    let binding = |place: &str, held: Held, does: &str| key_bindings::MouseBinding {
+        place: place.into(),
+        held: held.modifiers(),
+        does: does.into(),
+    };
+    let click = Held {
+        alt: true,
+        shift: true,
+        ctrl: false,
+    };
+    let (bindings, refused) = Bindings::default().with(&[
+        binding("empty_lane", Held::CTRL, "drag.draw_midi"),
+        binding("empty_lane.click", click, "click.cursor_free"),
+        binding("ruler", Held::CTRL, "drag.ignore"),
+        binding("item_lower", Held::NONE, "drag.razor"),
+    ]);
+    assert!(refused.is_empty());
+    let g = geometry();
+    let from = Point { x: 810., y: 30. };
+    let to = Point { x: 914., y: 95. };
+    let ctrl = tool::Held {
+        ctrl: true,
+        ..Default::default()
+    };
+    let shift_alt = tool::Held {
+        shift: true,
+        alt: true,
+        ..Default::default()
+    };
+    assert_eq!(profile(&bindings).pick(&g, from, shift_alt), Some(DRAG));
+    scene.borrow_mut().bindings = bindings;
+    let mut drag = Drag::new(scene.clone());
+    drag.input(&g, &press(from, ctrl));
+    drag.input(&g, &Input::Move { at: to, held: ctrl });
+    let Out::Commit(edits) = drag.input(&g, &Input::Release { at: to, held: ctrl }) else {
+        panic!("expected MIDI item")
+    };
+    assert!(
+        matches!(edits.as_slice(), [Act::Edit(Edit::Project(ProjectAction::Item(ItemAction::AddItem { item })))] if item.track == GUITAR && item.kind == midi_item::KIND)
+    );
+    drag.input(&g, &press(from, shift_alt));
+    let Out::Commit(clicks) = drag.input(&g, &Input::Release { at: from, held: shift_alt }) else {
+        panic!("expected cursor")
+    };
+    assert!(clicks.contains(&Act::Edit(Edit::Timeline(timeline::TimelineAction::SetEditCursor { at: 8.1 }))));
+    let body = |y| taken(&scene.borrow(), &g, Point { x: 310., y }, Held::NONE);
+    assert!(matches!(body(15.), Some(Grab::Move { .. })));
+    assert!(matches!(body(54.), Some(Grab::Razor { .. })));
+    let mut ruler = Ruler::new(scene);
+    let at = Point { x: 310., y: -110. };
+    ruler.input(&g, &press(at, ctrl));
+    assert_eq!(ruler.input(&g, &Input::Release { at, held: ctrl }), Out::Nothing);
+}

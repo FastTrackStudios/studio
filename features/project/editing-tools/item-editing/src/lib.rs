@@ -320,6 +320,13 @@ pub enum ArrangeRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ArrangeQuery {
+    /// Closest zero crossing in the direction requested, in project seconds.
+    ZeroCrossing {
+        tracks: Vec<TrackId>,
+        at: f64,
+        #[serde(default)]
+        back: bool,
+    },
     /// What an edit would do, place by place.
     PreviewEdit { request: ArrangeRequest },
     /// The next note or word after `at` on these tracks (`back`: the one before).

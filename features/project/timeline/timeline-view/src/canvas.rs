@@ -425,7 +425,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     item.offset.as_seconds().to_bits(),
                     item.rate.to_bits(),
                     item.fade_in.to_bits(),
-                    item.level.key(),
+                    (item.level.key(), waves.map_or(0, |w| w.scale.to_bits())),
                     item.lane.map(|lane| lane.0),
                     item.warp.as_ref().map(|warp| key_of(format!("{warp:?}"))),
                 ),
@@ -520,7 +520,10 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                             warp: item.plays(),
                             length: item.length.as_seconds(),
                         }),
-                        item.level,
+                        timeline_view_model::level::Level {
+                            gain: item.level.gain * waves.scale,
+                            ..item.level
+                        },
                         item.warp
                             .as_ref()
                             .map_or_else(Vec::new, |warp| crate::levelled::pins(warp, item.length.as_seconds())),
@@ -684,6 +687,7 @@ pub(crate) fn track_lanes(project: &project::ProjectState) -> HashMap<String, Tr
 /// Where an item's waveform and whether its media is here are read from.
 #[derive(Clone, Copy)]
 pub struct Stores<'a> {
+    pub scale: f64,
     pub store: &'a media::PeakStoreRef,
     pub media: Option<&'a media::MediaStoreRef>,
 }
@@ -862,7 +866,10 @@ fn folded_wave(
                 warp: item.plays(),
                 length: item.length.as_seconds(),
             }),
-            item.level,
+            timeline_view_model::level::Level {
+                gain: item.level.gain * waves.scale,
+                ..item.level
+            },
             Vec::new(),
         );
         let at = item.position.as_seconds() - span.start;

@@ -42,7 +42,7 @@ pub(crate) struct Job {
     pub plan: Vec<(ArrangeRowKind, f32, f32)>,
     pub takes: Vec<LaneBand>,
     pub envelopes: HashMap<String, Vec<EnvelopeLaneView>>,
-    pub waves: Option<(media::PeakStoreRef, Option<media::MediaStoreRef>, u64)>,
+    pub waves: Option<(media::PeakStoreRef, Option<media::MediaStoreRef>, u64, f64)>,
     /// Where lighting items' pictures come from (the host's maker).
     pub pictures: Option<crate::arrangement_view::ItemPictures>,
 }
@@ -159,9 +159,10 @@ fn build(job: &Job, revision: u64, items: &mut timeline_view_model::ItemsMemo, s
         pictures: job.pictures.as_ref().zip(derived.show.as_ref()),
         concert: job.timeline.view.concert,
     };
-    let waves = job.waves.as_ref().map(|(store, media, version)| {
+    let waves = job.waves.as_ref().map(|(store, media, version, scale)| {
         (
             Stores {
+                scale: *scale,
                 store,
                 media: media.as_ref(),
             },

@@ -29,6 +29,7 @@ pub fn says(finding: &Finding) -> Option<String> {
 /// The line under the bars, while there's something to say.
 #[component]
 pub fn MissingMediaHere() -> Element {
+    let home = try_use_context::<components::WindowKeys>();
     let screen: Screen = use_context();
     let mut told = screen.missing_media;
     let mut listing = use_signal(|| false);
@@ -80,7 +81,7 @@ pub fn MissingMediaHere() -> Element {
                     "data-testid": "missing-media-close",
                     title: "Close",
                     style: "flex:0 0 auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-size:16px; color:#a1a1aa; cursor:pointer;",
-                    onclick: move |_| told.set(None),
+                    onclick: move |_| { told.set(None); if let Some(home) = home { home.0.call(()); } },
                     "×"
                 }
             }

@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 /// are others.
 #[component]
 pub fn ListedLine(name: &'static str, says: Option<String>, rows: Vec<String>, onreview: Option<EventHandler<()>>) -> Element {
+    let home = try_use_context::<components::WindowKeys>();
     let mut closed = use_signal(Vec::new);
     let mut listing = use_signal(|| false);
     let Some(says) = says.filter(|_| *closed.read() != rows) else {
@@ -32,7 +33,7 @@ pub fn ListedLine(name: &'static str, says: Option<String>, rows: Vec<String>, o
                     "data-testid": "{name}-close",
                     title: "Close",
                     style: "flex:0 0 auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-size:16px; color:#a1a1aa; cursor:pointer;",
-                    onclick: move |_| closed.set(rows.clone()),
+                    onclick: move |_| { closed.set(rows.clone()); if let Some(home) = home { home.0.call(()); } },
                     "×"
                 }
             }

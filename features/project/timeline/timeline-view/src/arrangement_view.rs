@@ -38,6 +38,10 @@ use timeline_view_model::{
 // contracts. An audio item's waveform is drawn from its media's peaks
 // (`Waves`, the host's peak store), through the view model's `waveform`.
 
+/// Display gain in half octaves, independent of the item's audio gain.
+#[derive(Clone)]
+pub struct PeakZoom(pub Signal<i8>);
+
 /// Where waveforms come from: the media's peaks, and a count that moves
 /// when new ones are held (the host sets it from `PeakStore::version`).
 /// Provided as context by the host; without it, items draw plain blocks.
@@ -1041,7 +1045,9 @@ pub fn ArrangementView(
     let previews = derived.previews.clone();
     let waves: Option<Waves> = try_use_context();
     let pictures: Option<ItemPictures> = try_use_context();
-    let wave_version = waves.as_ref().map_or(0, |waves| *waves.version.read());
+    let zoom = try_use_context::<PeakZoom>().map_or(0, |w| *w.0.read());
+    let scale = 2.0_f64.powf(f64::from(zoom) / 2.0);
+    let wave_version = waves.as_ref().map_or(0, |waves| key_of_parts((*waves.version.read(), zoom)));
     // The bars as far as the song and as long again (ten minutes at least):
     // never read from the zoom, so a zoom never lays the lanes out again.
     let bars_to = (derived.end * 2.0).max(600.0);
@@ -1123,7 +1129,9 @@ pub fn ArrangementView(
                     plan: base_plan.clone(),
                     takes: lane_bands.clone(),
                     envelopes: env_lanes_snapshot.clone(),
-                    waves: waves.as_ref().map(|waves| (waves.store.clone(), waves.media.clone(), wave_version)),
+                    waves: waves
+                        .as_ref()
+                        .map(|waves| (waves.store.clone(), waves.media.clone(), wave_version, scale)),
                     pictures: pictures.clone(),
                 });
                 *asked = Some((derived_from.clone(), items_from_now, number));
@@ -1204,6 +1212,7 @@ pub fn ArrangementView(
                         (
                             crate::canvas::Stores {
                                 store: &waves.store,
+                                scale,
                                 media: waves.media.as_ref(),
                             },
                             wave_version,
@@ -3162,7 +3171,14 @@ pub fn lanes_for(
         &derived.spans,
         &derived.previews,
         &below,
-        Some((crate::canvas::Stores { store: peaks, media: None }, 1)),
+        Some((
+            crate::canvas::Stores {
+                store: peaks,
+                media: None,
+                scale: 1.0,
+            },
+            1,
+        )),
         None,
         (
             derived.revision,

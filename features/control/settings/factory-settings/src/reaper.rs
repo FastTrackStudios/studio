@@ -2,6 +2,13 @@
 use key_bindings::{Binding, Chord, Context, Keys, Modifiers, Profile, ReaperKeys, WheelBinding, WheelMotion};
 
 const MAIN: &[(u32, &str, &str)] = &[
+    (40406, "v", "command.toggle_volume_envelope"),
+    (40407, "p", "command.toggle_pan_envelope"),
+    (40155, "<S-up>", "command.peaks_up"),
+    (40156, "<S-down>", "command.peaks_down"),
+    (40791, "z", "command.next_zero"),
+    (40790, "Z", "command.previous_zero"),
+    (41342, "y", "command.play_hovered_take"),
     (40037, "<", "command.shift_range_left"),
     (40038, ">", "command.shift_range_right"),
     (40108, "<C-S-n>", "command.normalize_peaks"),
@@ -139,12 +146,15 @@ fn binding(keys: Keys, context: Context, action: &str) -> Binding {
 pub fn layer(mut profile: Profile, set: &ReaperKeys, personal: &Profile) -> Profile {
     // REAPER adjusts the waveform display here. Never change audio gain
     // or switch snapping while someone is trying to change a view.
-    for keys in ["<S-up>", "<S-down>", "n", "f"] {
+    for keys in ["n", "f"] {
         let Some(keys) = Keys::parse(keys) else { continue };
         profile
             .bindings
             .retain(|b| b.keys != keys || b.context != Context::Global || personal.bindings.contains(b));
     }
+    profile
+        .bindings
+        .retain(|b| !(b.is_held() && b.keys.to_string() == "z" && b.context == Context::Main) || personal.bindings.contains(b));
     let defaults = MAIN
         .iter()
         .filter_map(|(_, keys, action)| Some(binding(Keys::parse(keys)?, Context::Global, action)));
@@ -427,7 +437,7 @@ mod tests {
         };
         assert_eq!(read("s"), Some("command.undo"));
         assert_eq!(read("r"), Some("command.redo"));
-        assert_eq!(read("<S-up>"), None);
+        assert_eq!(read("<S-up>"), Some("command.peaks_up"));
         assert_eq!(read("<C-delete>"), Some("command.cut_area"));
         assert_eq!(factory, crate::keymaps::keymap(None).0);
         assert_eq!(Keys::parse("<F2>"), chord(1, 113));

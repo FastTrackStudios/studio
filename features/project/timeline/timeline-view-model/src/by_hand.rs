@@ -735,6 +735,13 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
         Command::FadeOutFromCursor => return Some(fade_to_cursor(now, false)),
         Command::DeleteSelectedItems if !picked(now.timeline) => return None,
         Command::PasteItems => return Some(paste(now)),
+        Command::NextZero | Command::PreviousZero => {
+            return Some(vec![Asked::Edit(Edit::Engine(vec![EngineAsk::ZeroCrossing {
+                tracks: tracks_heard(now),
+                at: now.timeline.presence.edit_cursor,
+                back: command == Command::PreviousZero,
+            }]))]);
+        }
         Command::NextAttack { back } => {
             let tracks = tracks_heard(now);
             let ask = EngineAsk::NextAttack {
@@ -775,7 +782,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
 
 /// The tracks tab to transient listens to: the selected ones, or the
 /// selected items'.
-fn tracks_heard(now: &Now<'_>) -> Vec<TrackId> {
+pub(crate) fn tracks_heard(now: &Now<'_>) -> Vec<TrackId> {
     let presence = &now.timeline.presence;
     if !presence.tracks.is_empty() {
         return presence.tracks.clone();

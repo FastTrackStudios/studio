@@ -76,6 +76,8 @@ fn Actions(rows: Vec<ActionRow>, ask: EventHandler<Ask>) -> Element {
                 "data-action-filter": "",
                 placeholder: "Find an action or a key",
                 value: "{showing.read().query}",
+                onkeydown: move |e| e.stop_propagation(),
+                onkeyup: move |e| e.stop_propagation(),
                 onfocusin: move |_| TYPING.set(true),
                 onfocusout: move |_| TYPING.set(false),
                 oninput: move |event| showing.write().query = event.value(),

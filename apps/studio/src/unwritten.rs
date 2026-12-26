@@ -18,6 +18,7 @@ const LINE: &str = "flex:0 0 auto; min-height:40px; display:flex; align-items:ce
 /// What happened by itself, under the bars until it's closed.
 #[component]
 pub fn ToldHere() -> Element {
+    let home = try_use_context::<components::WindowKeys>();
     let screen: Screen = use_context();
     let mut told = screen.told;
     let Some(says) = told() else {
@@ -33,7 +34,7 @@ pub fn ToldHere() -> Element {
                 "data-testid": "told-close",
                 title: "Close",
                 style: "flex:0 0 auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-size:16px; color:#a1a1aa; cursor:pointer;",
-                onclick: move |_| told.set(None),
+                onclick: move |_| { told.set(None); if let Some(home) = home { home.0.call(()); } },
                 "×"
             }
         }

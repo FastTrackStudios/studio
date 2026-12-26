@@ -271,6 +271,17 @@ pub fn RenderHere() -> Element {
             past.set(listed);
         }
     });
+    let home = try_use_context::<components::WindowKeys>();
+    let mut was_open = use_signal(|| false);
+    use_effect(move || {
+        let open = sheet.read().open;
+        if open != *was_open.peek() {
+            was_open.set(open);
+            if !open && let Some(home) = home {
+                home.0.call(());
+            }
+        }
+    });
     let now = sheet();
     if !now.open {
         return rsx! {};

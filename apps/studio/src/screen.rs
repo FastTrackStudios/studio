@@ -475,6 +475,7 @@ pub struct Screen {
     /// The engine's peak store's version as last seen: what the
     /// arrangement's waveforms watch (with an engine in this process).
     pub peaks: Signal<u64>,
+    peak_zoom: Signal<i8>,
     /// When `peaks` was last told (ms): it's told at most every
     /// [`PEAKS_EVERY_MS`].
     peaks_told: Rc<Cell<f64>>,
@@ -754,6 +755,7 @@ impl Screen {
             docked: Signal::new(0),
             hidden: Rc::default(),
             peaks: Signal::new(0),
+            peak_zoom: Signal::new(0),
             peaks_told: Rc::new(Cell::new(f64::NEG_INFINITY)),
             picture: Signal::new(None),
             stage: Signal::new(None),
@@ -2399,6 +2401,34 @@ impl Screen {
     fn run_window_command(&self, command: key_bindings::Command) -> bool {
         use key_bindings::Command;
         match command {
+            Command::PeaksUp | Command::PeaksDown => {
+                let mut zoom = self.peak_zoom;
+                let delta = if command == Command::PeaksUp { 1 } else { -1 };
+                zoom.with_mut(|z| *z = (*z + delta).clamp(-6, 12));
+            }
+            Command::PlayHoveredTake => {
+                let edit = self.pointer.peek().as_ref().and_then(|at| {
+                    let track = at.track?;
+                    let geometry = self.geometry.borrow();
+                    let row = geometry
+                        .as_ref()?
+                        .anchors
+                        .iter()
+                        .find(|a| a.kind == "lane" && a.num("track") as u64 == track.0)?;
+                    let studio = self.platform.studio.borrow();
+                    timeline_view_model::commands::hovered_take(
+                        &studio.project(),
+                        studio.timeline(),
+                        track,
+                        at.seconds,
+                        at.down,
+                        row.rect.h,
+                    )
+                });
+                if let Some(edit) = edit {
+                    self.run(edit);
+                }
+            }
             Command::OpenSettings | Command::OpenAudioSettings => {
                 let section = (command == Command::OpenAudioSettings).then_some(crate::settings::Section::Audio);
                 if let Some(open) = self.open_settings.get() {
@@ -2706,6 +2736,10 @@ impl Screen {
                 let asked = AskedFor::step_of(&action);
                 (action, asked)
             }
+            EngineAsk::ZeroCrossing { tracks, at, back } => (
+                Action::ArrangeRead(item_editing::ArrangeQuery::ZeroCrossing { tracks, at, back }),
+                AskedFor::Cursor,
+            ),
             EngineAsk::NextAttack { tracks, at, back } => (
                 Action::ArrangeRead(item_editing::ArrangeQuery::NextAttack { tracks, at, back }),
                 AskedFor::Cursor,
@@ -3753,10 +3787,14 @@ impl Screen {
         *self.keys.borrow_mut() = crate::keys::configured(self.platform.keymaps.as_deref(), now.0.as_ref(), now.3.as_ref());
         // A value control's place is the value map's, a `midi.` place the
         // MIDI editor's; every other the arrangement's.
-        let (values, rest): (Vec<_>, Vec<_>) = now
-            .2
-            .iter()
-            .cloned()
+        let mut gestures = now
+            .3
+            .as_ref()
+            .map(|set| factory_settings::reaper_mouse::layout(set, &now.2))
+            .unwrap_or_default();
+        gestures.extend(now.2.iter().cloned());
+        let (values, rest): (Vec<_>, Vec<_>) = gestures
+            .into_iter()
             .partition(|change| value_drag::ValueBindings::owns(&change.place));
         let (midi, lanes): (Vec<_>, Vec<_>) = rest
             .into_iter()
@@ -3764,6 +3802,12 @@ impl Screen {
         let (mut mouse, unapplied) = timeline_view_model::bindings::Bindings::default().with(&lanes);
         if let Some(set) = &now.3 {
             mouse.wheel = factory_settings::reaper::wheels(set);
+            use timeline_view_model::bindings::{Does, Held, Place};
+            mouse.copy_while_dragging = if mouse.does(Place::Item, Held::ALT) == Some(Does::CopyItem) {
+                Held::ALT
+            } else {
+                Held::CTRL
+            };
         }
         let (value_map, value_unapplied) = value_drag::ValueBindings::default().with(&values);
         let (midi_map, midi_unapplied) = midi_editor_view::model::mouse::MidiBindings::default().with(&midi);
@@ -6714,6 +6758,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.arrangement);
     // Waveforms from the engine's peaks, when it's in this process.
+    use_context_provider(|| timeline_view::arrangement_view::PeakZoom(screen.peak_zoom));
     let waves = use_hook(|| {
         screen.peak_store().map(|(store, media)| timeline_view::Waves {
             store,

@@ -31,6 +31,12 @@ pub enum EngineAsk {
     },
     /// An edit of items that listens to them first.
     Arrange(item_editing::ArrangeRequest),
+    /// Adjacent sign change in the audio at the edit cursor.
+    ZeroCrossing {
+        tracks: Vec<TrackId>,
+        at: f64,
+        back: bool,
+    },
     /// The next (or last) note, word or edge on these tracks, for the edit cursor.
     NextAttack {
         tracks: Vec<TrackId>,
@@ -45,7 +51,7 @@ impl EngineAsk {
         match self {
             EngineAsk::Editing(action) => Some(action.group()),
             EngineAsk::Edit(request) => Some(request.group()),
-            EngineAsk::CompAnalysis { .. } | EngineAsk::Arrange(_) | EngineAsk::NextAttack { .. } => None,
+            EngineAsk::CompAnalysis { .. } | EngineAsk::Arrange(_) | EngineAsk::NextAttack { .. } | EngineAsk::ZeroCrossing { .. } => None,
         }
     }
 }
