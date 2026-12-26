@@ -1,6 +1,7 @@
 //! What an envelope's point times count: seconds or beats. A beats
 //! envelope's points stay on their beats through a tempo change; a seconds
-//! envelope's stay at their times. The engine plays seconds, so a beats
+//! envelope's stay at their times, unless its track follows the beats: the
+//! project then moves them. The engine plays seconds, so a beats
 //! envelope is turned into seconds through the tempo map where its lane is
 //! built, on the control side, and built again when the map changes.
 

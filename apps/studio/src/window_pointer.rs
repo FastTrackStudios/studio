@@ -300,7 +300,12 @@ fn events(input: &PointerInput, moment: Moment, held: tool::Held) -> Vec<UiEvent
             } else {
                 vec![down()]
             };
-            go_there.into_iter().chain(presses).collect()
+            // A new press after a missed release ends the old gesture at
+            // its last position, before moving to the new control.
+            let release =
+                pressing.map(|old| UiEvent::PointerUp(pointer_event(from.unwrap_or(at), button_of(old), MouseEventButtons::None, mods)));
+            let hover = moved.then(|| UiEvent::PointerMove(pointer(MouseEventButton::Main, MouseEventButtons::None)));
+            release.into_iter().chain(hover).chain(presses).collect()
         }
         PointerInput::Release { .. } => {
             let which = pressing.map_or(MouseEventButton::Main, button_of);

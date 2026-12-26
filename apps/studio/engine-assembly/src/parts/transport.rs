@@ -317,12 +317,16 @@ impl Engine {
         // Detached, Studio plays by itself and is heard.
         let following = follow.is_some() && link.follows();
         let newly_followed = following && !mix.following;
+        let detached = mix.following && !following;
         mix.following = following;
         // Following any clock (OSC included), the play rate is drift
         // correction: never heard as pitch.
         mix.keep_pitch.set(link.follows() || mix.chasing);
         mix.follow(&self.project.state());
         drop(mix);
+        if detached {
+            self.song_transport.resume(&self.project.state());
+        }
         // Practised slower before: a clock's place is only kept with at the
         // song's own speed.
         if newly_followed && transport::Transport::sent(&*self.transport).play_rate != 1.0 {

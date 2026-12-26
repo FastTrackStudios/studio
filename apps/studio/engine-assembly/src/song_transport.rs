@@ -66,6 +66,12 @@ impl SongTransport {
         self.follow(project);
     }
 
+    /// A clock may have changed the transport without changing the song.
+    pub(crate) fn resume(&self, project: &ProjectState) {
+        self.opens(true);
+        self.follow(project);
+    }
+
     /// The project changed: its tempo and its click, told to the transport
     /// only when they changed.
     #[tracing::instrument(skip_all, name = "song_transport.follow")]

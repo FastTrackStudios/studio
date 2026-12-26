@@ -22,6 +22,7 @@ tempo-map.workspace = true
 schemars.workspace = true
 serde.workspace = true
 signal.workspace = true
+song-key.workspace = true
 thiserror.workspace = true
 time.workspace = true
 timebase.workspace = true

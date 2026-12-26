@@ -133,10 +133,20 @@ pub fn DragNumber(
     ondrag: EventHandler<Option<i32>>,
     #[props(default)] onreset: Option<EventHandler<()>>,
     #[props(default)] ontype: Option<EventHandler<()>>,
+    /// Told when a drag begins (before its first `None`) and when it ends.
+    #[props(default)]
+    onheld: Option<EventHandler<bool>>,
     children: Element,
 ) -> Element {
     let values = try_use_context::<value_drag::ValueMap>().unwrap_or_default();
     let mut from = use_signal(|| None::<(f64, i32, value_drag::Does)>);
+    let mut let_go = move || {
+        let dragged = from.peek().is_some();
+        from.set(None);
+        if let Some(held) = onheld.filter(|_| dragged) {
+            held.call(false);
+        }
+    };
     // The last press, to tell a double press: Blitz sends no `dblclick` for
     // a press it was told to prevent, and a browser's would come late.
     let mut last = use_signal(|| None::<Press>);
@@ -159,6 +169,7 @@ pub fn DragNumber(
             onpointerdown: move |event| {
                 event.prevent_default();
                 event.stop_propagation();
+                let_go();
                 let at = event.client_coordinates();
                 let press = Press { at: (at.x, at.y), when: web_time::Instant::now(), dragged: false };
                 let keys = held(event.modifiers());
@@ -177,6 +188,9 @@ pub fn DragNumber(
                 last.set(Some(press));
                 let Some(does) = values.drag(place, keys) else { return };
                 from.set(Some((at.y, 0, does)));
+                if let Some(held) = onheld {
+                    held.call(true);
+                }
                 ondrag.call(None);
             },
             onpointermove: move |event| {
@@ -190,7 +204,10 @@ pub fn DragNumber(
                     ondrag.call(Some(steps));
                 }
             },
-            onpointerup: move |_| from.set(None),
+            onpointerup: move |_| let_go(),
+            onpointercancel: move |_| let_go(),
+            onlostpointercapture: move |_| let_go(),
+            onblur: move |_| let_go(),
             {children}
         }
     }
@@ -240,6 +257,9 @@ pub fn TypedFace(
     /// What a double press asks when the mouse map says reset.
     #[props(default)]
     onreset: Option<EventHandler<()>>,
+    /// Told when a drag begins and when it ends.
+    #[props(default)]
+    onheld: Option<EventHandler<bool>>,
     /// Told when Enter or Escape has let go of the keyboard.
     #[props(default)]
     onleft: Option<EventHandler<()>>,
@@ -272,7 +292,7 @@ pub fn TypedFace(
         div { "data-title-typed": "{mark}", title: "{title}", style: "position:relative; flex:none; width:{width}px; display:flex; align-items:center; justify-content:center; padding:0 8px;",
             onpointerdown: move |event| event.stop_propagation(),
             if let (Some(ondrag), Some(place)) = (ondrag, place) {
-                DragNumber { mark, place, px, ondrag, onreset, ontype: EventHandler::new({
+                DragNumber { mark, place, px, ondrag, onreset, onheld, ontype: EventHandler::new({
                     let mut start_typing = start_typing;
                     move |()| start_typing()
                 }),
@@ -337,11 +357,13 @@ pub struct Song {
 
 /// What the display asks for. `note`: the note pressed, at `x` across the
 /// window (its menu's the app's); `tempo` in quarter notes a minute (a drag
-/// asks at every step); `meter` and `key` as typed and read (`7/8`, `F#m`).
+/// asks at every step, between `held` told true and false: one change to
+/// undo); `meter` and `key` as typed and read (`7/8`, `F#m`).
 #[derive(Clone, Copy, PartialEq)]
 pub struct Asks {
     pub note: Option<EventHandler<f64>>,
     pub tempo: EventHandler<f64>,
+    pub held: Option<EventHandler<bool>>,
     pub meter: EventHandler<(u16, u16)>,
     pub key: EventHandler<String>,
     /// A cell's typing has ended by a key: the keyboard is free. None: it's
@@ -382,7 +404,7 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
             TypedFace {
                 mark: "tempo",
                 place: value_drag::Place::TitleTempo,
-                title: "Tempo: drag it up or down (Shift: finely); a double press goes back to the song's, Alt types it",
+                title: "Drag to change tempo. Hold Shift for fine steps. Double-click to reset or Alt-double-click to type.",
                 shown: format!("{:.0}", shown_bpm(bpm, note)),
                 width: 44,
                 px: 3.0,
@@ -400,6 +422,7 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
                     }
                 },
                 onreset: EventHandler::new(move |()| asks.tempo.call(home_bpm)),
+                onheld: asks.held,
                 onleft: asks.typed,
                 span { style: "font-size:17px; line-height:20px; font-weight:600; font-variant-numeric:tabular-nums; color:{INK};", "{shown_bpm(bpm, note):.0}" }
             }

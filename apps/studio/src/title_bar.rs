@@ -10,8 +10,11 @@
 //! (the clock's units, the note value, the timebase), so an iPad needs no
 //! right-click.
 
+use std::{cell::Cell, rc::Rc};
+
 use dioxus::prelude::*;
 use tempo_map::BarPosition;
+use timeline_view_model::song_lanes::{InEffect, in_effect, set_signature};
 
 use crate::presses::Press;
 use crate::screen::{Screen, ScreenHandle, Shown};
@@ -340,18 +343,48 @@ fn Position(screen: ScreenHandle) -> Element {
 
 /// The tempo (its note value's menu on a press of the note, the BPM
 /// dragged or typed), the time signature and the key (typed): the family's
-/// display (`app_frame::song`), told the song's and doing what it asks.
+/// display (`app_frame::song`), told the song's where the playhead is and
+/// doing what it asks to that: the tempo change in effect there, or the
+/// song's own tempo. While another program's clock is followed they are the
+/// transport's, which is that program's.
 #[component]
 fn TempoAndMeter(screen: ScreenHandle) -> Element {
     let screen = screen.0;
-    let Shown {
-        bpm,
-        numerator,
-        denominator,
-        ..
-    } = (screen.transport)();
+    let (project, playhead, link) = (screen.project, screen.playhead, screen.link);
+    let follows = use_memo(move || crate::link_mode::follows(&link.read()));
+    // Worked out at every frame, drawn only when it changes.
+    let here = use_memo(move || in_effect(&project.read().tempo, f64::from(playhead())));
+    // The tempo change a drag began on: the song may play on past the next.
+    let grabbed = use_hook(|| Rc::new(Cell::new(None::<InEffect>)));
+    let shown = (screen.transport)();
+    let (bpm, numerator, denominator) = if follows() {
+        (shown.bpm, shown.numerator, shown.denominator)
+    } else {
+        let InEffect { bpm, signature, .. } = here();
+        let count = |count: u32| u16::try_from(count).unwrap_or(u16::MAX);
+        (bpm, count(signature.numerator), count(signature.denominator))
+    };
     let prefs = (screen.title_prefs)();
     let (noting, setting, metering, keying) = (screen.clone(), screen.clone(), screen.clone(), screen.clone());
+    let held = {
+        let (screen, grabbed) = (screen.clone(), grabbed.clone());
+        move |on: bool| {
+            grabbed.set(on.then(|| *here.peek()));
+            screen.platform.studio.borrow_mut().drag(on);
+        }
+    };
+    // Gone with the tempo still held: that drag is over.
+    use_drop({
+        let screen = screen.clone();
+        let grabbed = grabbed.clone();
+        move || {
+            if grabbed.take().is_some()
+                && let Ok(mut studio) = screen.platform.studio.try_borrow_mut()
+            {
+                studio.drag(false);
+            }
+        }
+    });
     // The key where the playhead is (read as the transport redraws this,
     // not at every frame).
     let key = {
@@ -362,17 +395,32 @@ fn TempoAndMeter(screen: ScreenHandle) -> Element {
         )
     };
     let key_shown = key.as_ref().map_or_else(String::new, |(_, name)| name.clone());
-    // The song's own tempo at its start, what a double click goes back to.
-    let home_bpm = app_frame::song::home_bpm(screen.project.read().tempo.tempo_at(time::Seconds(0.0)));
+    let home_bpm = 120.0;
     let key_from = key.as_ref().map_or(0.0, |(at, _)| *at);
     rsx! {
         SongDisplay {
             song: Song { bpm, home_bpm, numerator, denominator, key: key_shown, note: prefs.note },
             asks: Asks {
                 note: Some(EventHandler::new(move |x: f64| toggle_menu(&noting, Menu::Note, x))),
-                tempo: EventHandler::new(move |bpm: f64| setting.run_action(transport::TransportAction::SetTempo { bpm }.into())),
+                tempo: EventHandler::new(move |bpm: f64| {
+                    if *follows.peek() {
+                        setting.run_action(transport::TransportAction::SetTempo { bpm }.into());
+                    } else {
+                        let on = grabbed.get().unwrap_or(*here.peek());
+                        let edit = on.dragged(&setting.project.peek().tempo, bpm.clamp(tempo_map::MIN_BPM, tempo_map::MAX_BPM));
+                        if let Some(edit) = edit {
+                            setting.run(edit);
+                        }
+                    }
+                }),
+                held: Some(EventHandler::new(held)),
                 meter: EventHandler::new(move |(numerator, denominator): (u16, u16)| {
-                    metering.run_action(transport::TransportAction::SetMeter { numerator, denominator }.into());
+                    if *follows.peek() {
+                        metering.run_action(transport::TransportAction::SetMeter { numerator, denominator }.into());
+                    } else {
+                        let signature = tempo_map::TimeSignature::new(numerator.into(), denominator.into());
+                        metering.run(set_signature(here.peek().signature_of, signature));
+                    }
                 }),
                 key: EventHandler::new(move |text: String| {
                     if let Some(key) = timeline_view_model::song_lanes::parse_key(&text) {

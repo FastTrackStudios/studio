@@ -59,6 +59,15 @@ pub fn mode(following: &Following) -> Mode {
     }
 }
 
+/// Whether another program's clock is followed: the tempo is then its, not
+/// the song's.
+pub fn follows(following: &Following) -> bool {
+    match mode(following) {
+        Mode::Follow | Mode::Remote => true,
+        Mode::Local | Mode::Detached => false,
+    }
+}
+
 /// The mode now as the device modes name it (Control · Synced · Follow ·
 /// Full, `docs/devices-and-modes.md`): Remote Ableton and Detached are
 /// settings inside Follow and Full, the Reference toggle rides in both.

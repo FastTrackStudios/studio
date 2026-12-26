@@ -231,6 +231,13 @@ impl Placed {
                     tempo.seconds_at(Beats(beats.position + beats.length)).0,
                 );
                 next.length = end - start;
+                // Keep each fade's share of the item through the whole
+                // drag, including the way back to the original tempo.
+                if self.length > 0.0 && next.length > 0.0 {
+                    let stretch = next.length / self.length;
+                    next.fade_in *= stretch;
+                    next.fade_out *= stretch;
+                }
                 if next.length > 0.0 && self.ruler != Ruler::Project {
                     next.rate = (self.rate * self.length / next.length).clamp(MIN_RATE, MAX_RATE);
                 }
