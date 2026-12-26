@@ -27,6 +27,17 @@ fn person() -> (Room, Rc<RefCell<Studio>>) {
     (room, cody)
 }
 
+#[test]
+fn closing_the_window_releases_its_studio_and_hub() {
+    let (studio, hub) = {
+        let (room, studio) = person();
+        let _window = Window::open(studio.clone(), Some(room.hub.clone()));
+        (Rc::downgrade(&studio), Rc::downgrade(&room.hub))
+    };
+    assert!(studio.upgrade().is_none());
+    assert!(hub.upgrade().is_none());
+}
+
 fn recall(screenset: ScreensetRef) -> actions::Action {
     WorkspaceAction::RecallScreenset { screenset }.into()
 }

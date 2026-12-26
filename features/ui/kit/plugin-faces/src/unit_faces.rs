@@ -1,5 +1,5 @@
 //! Faces for the blocks no hardware face was drawn for (saturation, the
-//! limiter, the transient shaper, the drum trigger): a rack unit in the
+//! limiter, pitch correction, transient shaper, drum trigger): a rack unit in the
 //! Time faces' kit — its panel, a picture of what it does in its well, a
 //! knob for each of its controls and its name lettered on it — one for
 //! each algorithm, so each is told apart by its name and its picture, in
@@ -282,6 +282,20 @@ pub const LIMITER: Kind = Kind {
     accent: "#f87171",
 };
 
+pub const PITCH_CORRECTION: Kind = Kind {
+    section: "pitch-correction",
+    ns: "tune",
+    controls: &[
+        control("speed", "Speed", || Range::linear(0.0, 400.0, Units::Milliseconds), 25.0),
+        control("humanise", "Humanise", percent, 0.0),
+        control("vibrato", "Keep Vib", percent, 1.0),
+        control("amount", "Amount", percent, 1.0),
+        control("mix", "Mix", percent, 1.0),
+        control("output", "Output", || db(-24.0, 24.0), 0.0),
+    ],
+    accent: "#facc15",
+};
+
 pub const TRANSIENT: Kind = Kind {
     section: "transient",
     ns: "trans",
@@ -406,6 +420,15 @@ pub const TRIGGERS: &[Unit] = &[
     unit("Mod KL", 6, "134-trig-mod-kl", hits, &[0.1]),
 ];
 
+/// A rising pitch settling on each note.
+pub const CORRECTION: &[Unit] = &[unit(
+    "Pitch Correction",
+    0,
+    "135-pitch-correction",
+    |x| (x * 3.0).round() / 3.0,
+    &[],
+)];
+
 /// Three hits decaying, crossing a threshold line.
 fn hits(x: f64) -> f64 {
     let t = (x + 1.0) * 1.5;
@@ -417,6 +440,7 @@ fn hits(x: f64) -> f64 {
 pub const ALL: &[(&Kind, &[Unit])] = &[
     (&SATURATION, SATURATIONS),
     (&LIMITER, LIMITERS),
+    (&PITCH_CORRECTION, CORRECTION),
     (&TRANSIENT, TRANSIENTS),
     (&DRUM_TRIGGER, TRIGGERS),
 ];

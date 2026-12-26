@@ -702,7 +702,7 @@ fn the_unit_faces_are_their_blocks_algorithms_and_parameters() {
     let faces = plugin_faces::all();
     for kind in kinds()
         .iter()
-        .filter(|k| ["saturation", "limiter", "transient", "drum-trigger"].contains(&k.id))
+        .filter(|k| ["saturation", "limiter", "pitch-correction", "transient", "drum-trigger"].contains(&k.id))
     {
         let parameters = (kind.parameters)();
         let names = algorithm_names(kind, &parameters);

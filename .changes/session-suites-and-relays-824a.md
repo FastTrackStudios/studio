@@ -2,6 +2,11 @@
 "loopback-carrier" = "patch"
 "studio-engine" = "patch"
 "studio-web" = "patch"
+"studio" = "patch"
+"block-faces" = "patch"
+"plugin-faces" = "patch"
+"signal-app" = "patch"
 ---
 
-Close the loopback listener when a session ends and keep the live rig laid out when opening Setlists. Exercise the album, bounce and mastering limiter in the engine checks.
+Release the engine when a window closes, close the loopback listener when a session ends and keep the live rig laid out when opening Setlists. Exercise the album, bounce and mastering limiter in the engine checks.
+Signal’s Pitch Correction rack now has Speed, Humanise, Keep Vibrato, Amount, Mix and Output controls.

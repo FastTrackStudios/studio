@@ -3306,7 +3306,13 @@ impl Screen {
         // Its signals belong to the window's root, not to whichever part
         // made it first: a part that mounts again (a hot-patch, a remount)
         // finds this same screen, its signals still there.
-        let screen = dioxus::dioxus_vdom::Runtime::current().in_scope(ScopeId::ROOT, || Screen::new(platform.clone()));
+        // The host owns the slot. Keeping that slot in the Screen it holds
+        // would keep the Studio, hub and engine alive after the window closes.
+        let window = Platform {
+            screen: Default::default(),
+            ..platform.clone()
+        };
+        let screen = dioxus::dioxus_vdom::Runtime::current().in_scope(ScopeId::ROOT, || Screen::new(window));
         *platform.screen.borrow_mut() = Some(screen.clone());
         screen
     }
