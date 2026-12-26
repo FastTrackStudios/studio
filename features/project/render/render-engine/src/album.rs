@@ -26,7 +26,8 @@ struct Track {
 }
 
 #[derive(Default)]
-struct Prepared {
+pub struct Prepared {
+    rate: u32,
     audio: Vec<f32>,
     tracks: Vec<Track>,
     album_end: usize,
@@ -53,7 +54,27 @@ fn fade(samples: &mut [f32], head: usize, tail: usize) {
 }
 
 impl Prepared {
+    /// Project sample rate in Hz.
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    /// Interleaved stereo, including gaps and fades, excluding the reference.
+    pub fn samples(&self) -> &[f32] {
+        &self.audio[..self.album_end * 2]
+    }
+
+    /// In set order, each entry and its stereo frame range in samples().
+    /// The following gap is outside that range.
+    pub fn songs(&self) -> impl Iterator<Item = (&AlbumMeasurement, std::ops::Range<usize>)> {
+        self.tracks
+            .iter()
+            .filter(|track| track.stats.entry.is_some())
+            .map(|track| (&track.stats, track.start..track.end))
+    }
+
     fn append(&mut self, source: Source, rate: u32) -> Result<(), String> {
+        self.rate = rate;
         let (mix, chain) = (source.load)()?;
         let song = mix.song();
         let span = source
@@ -250,6 +271,11 @@ pub fn album(rate: u32) -> (Album, Monitor) {
 }
 
 impl Album {
+    /// Hold this exact preparation across a new audition or render.
+    pub fn prepared(&self) -> Option<Arc<Prepared>> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).prepared.clone()
+    }
+
     pub fn read(&self) -> AlbumReport {
         self.state.lock().unwrap_or_else(PoisonError::into_inner).report.clone()
     }
@@ -375,6 +401,22 @@ mod tests {
         assert_eq!(ready.tracks[1].start, next);
         assert!(ready.audio[(rate - 1) * 2..(next + 1) * 2].iter().all(|s| *s == 0.0));
         assert!(ready.audio[2 * next + 1000].abs() > 0.01);
+        let reference = Track {
+            start: ready.album_end,
+            end: ready.album_end + 1,
+            stats: AlbumMeasurement {
+                entry: None,
+                ..ready.tracks[0].stats.clone()
+            },
+        };
+        ready.tracks.push(reference);
+        ready.audio.extend([0.8, -0.8]);
+        assert_eq!(ready.rate(), RATE);
+        assert_eq!(ready.samples().len(), next * 4);
+        assert_eq!(
+            ready.songs().map(|(_, range)| range).collect::<Vec<_>>(),
+            [0..rate, next..next + rate]
+        );
         let ready = Arc::new(ready);
         assert!((ready.cue(Some(1), 0, true).unwrap().gain - 0.5).abs() < 0.005);
         assert_eq!(ready.cue(Some(2), 0, true).unwrap().gain, 1.0);
