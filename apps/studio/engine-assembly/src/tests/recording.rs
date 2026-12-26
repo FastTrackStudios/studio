@@ -626,3 +626,25 @@ fn a_song_that_doesnt_open_leaves_the_open_ones_media_where_it_was() {
     run(&engine, "recorder.stop_recording", json!({})).unwrap();
     assert!(song.join("Mic-01.wav").exists());
 }
+
+#[test]
+fn freezing_or_recording_cannot_write_to_a_replacement_drive() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Song");
+    let engine = engine(&folder);
+    click_and_mic(&engine);
+    let away = root.path().join("Away");
+    std::fs::rename(&folder, &away).unwrap();
+    let freeze = engine.freeze_track(TrackId(1), 0.0);
+    assert!(!folder.exists(), "freeze recreated a missing mount");
+    assert!(freeze.unwrap_err().contains("missing or replaced"));
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join(".session-history"), b"another song").unwrap();
+    assert!(run(&engine, "recorder.start_recording", json!({})).is_err());
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    std::fs::rename(&folder, root.path().join("Replacement")).unwrap();
+    std::fs::rename(&away, &folder).unwrap();
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    engine.render_wav(4 * u64::from(BLOCK)).unwrap();
+    run(&engine, "recorder.stop_recording", json!({})).unwrap();
+}
