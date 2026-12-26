@@ -542,7 +542,7 @@ fn the_ruler_seeks_on_a_click_and_selects_time_on_a_drag() {
                 held: none
             }
         ),
-        commit(vec![crate::gesture::seek(300.0, PPS as f32)]),
+        commit(crate::gesture::seek(300.0, PPS)),
         "a click seeks"
     );
     ruler.input(&geometry, &press(on_ruler(200.0), none));
@@ -746,6 +746,14 @@ fn a_zoom_holds_still_what_the_settings_say() {
         held: ctrl,
     };
     let view = scene.borrow().timeline.view.clone();
+    scene.borrow_mut().timeline.view.zoom = 2.0 * PPS;
+    let zoomed = scene.borrow().timeline.view.clone();
+    assert_eq!(
+        arrange.input(&geometry, &pinch),
+        commit(vec![drag::zoom_around(&zoomed, 1.25, 1.5)]),
+        "the next wheel turn uses the live scale before geometry catches up"
+    );
+    scene.borrow_mut().timeline.view.zoom = PPS;
     scene.borrow_mut().zooming.time = ZoomCenter::EditCursor;
     assert_eq!(
         arrange.input(&geometry, &pinch),
@@ -1382,7 +1390,7 @@ fn a_click_on_the_markers_band_seeks_and_double_clicks_on_the_song_bands_type_or
     let geometry = bands_geometry();
     assert_eq!(
         bands.input(&geometry, &press(Point { x: 350.0, y: -70.0 }, none)),
-        Out::Commit(vec![Act::Edit(crate::gesture::seek(350.0, PPS as f32))])
+        commit(crate::gesture::seek(350.0, PPS))
     );
     let typing = |out: Out<Act>| match out {
         Out::Commit(acts) => match acts.as_slice() {

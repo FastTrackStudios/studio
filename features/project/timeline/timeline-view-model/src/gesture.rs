@@ -14,11 +14,14 @@ use transport::TransportAction;
 use crate::Edit;
 
 /// A plain click on the ruler (or the marker and region bands) at `x`
-/// pixels into the canvas: the playhead goes there (old `seek_to_seconds`,
+/// pixels into the canvas: the edit cursor and playhead go there (old `seek_to_seconds`,
 /// REAPER's `MM_CTX_RULER_CLK`). Never before the start.
-pub fn seek(x: f32, pixels_per_second: f32) -> Edit {
-    let seconds = (f64::from(x) / f64::from(pixels_per_second.max(f32::EPSILON))).max(0.0);
-    TransportAction::Seek { seconds }.into()
+pub fn seek(x: f64, pixels_per_second: f64) -> Vec<Edit> {
+    let seconds = (x / pixels_per_second.max(f64::EPSILON)).max(0.0);
+    vec![
+        TimelineAction::SetEditCursor { at: seconds }.into(),
+        TransportAction::Seek { seconds }.into(),
+    ]
 }
 
 /// A plain click on an item: it, and nothing else, selected (old
