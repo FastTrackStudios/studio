@@ -424,3 +424,20 @@ fn a_solo_is_said_before_the_master_is_rendered() {
     assert!(setup_with(names(&["Kick", "Snare"])).contains("Solo: Kick, Snare<"));
     assert!(setup_with(names(&["Kick", "Snare", "Bass", "Vox"])).contains("Solo: Kick, Snare and 2 more"));
 }
+
+#[test]
+fn exact_bounds_are_opt_in_and_require_both_times_in_order() {
+    let mut setup = Setup {
+        over: Over::Seconds,
+        start: "1.25".into(),
+        ..Setup::default()
+    };
+    for end in ["", "1.25", "0", "NaN", "inf"] {
+        setup.end = end.into();
+        assert!(setup.span().is_none());
+    }
+    setup.end = "149.428".into();
+    assert_eq!(setup.request(&[]).range, Range::Span { from: 1.25, to: 149.428 });
+    setup.over = Over::WholeSong;
+    assert_eq!(setup.request(&[]).range, Range::WholeSong);
+}

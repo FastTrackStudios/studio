@@ -33,6 +33,7 @@ pub enum Over {
     #[default]
     WholeSong,
     TimeSelection,
+    Seconds,
     /// A file per region.
     EachRegion,
 }
@@ -54,6 +55,8 @@ pub struct Setup {
     pub songs: Songs,
     pub heard: Heard,
     pub over: Over,
+    pub start: String,
+    pub end: String,
     pub sample: Sample,
     pub rate: u32,
     /// A bounce's rate; none: the project's.
@@ -76,6 +79,8 @@ impl Default for Setup {
             songs: Songs::This,
             heard: Heard::Master,
             over: Over::WholeSong,
+            start: "0".into(),
+            end: String::new(),
             sample: Sample::Int24,
             rate: 48_000,
             bounce_rate: None,
@@ -96,10 +101,11 @@ pub const HEARD: [(Heard, &str); 3] = [
     (Heard::Stems, "Stems (each track)"),
 ];
 pub const TAIL: [(bool, &str); 2] = [(true, "Until it has rung out"), (false, "None")];
-pub const OVER: [(Over, &str); 3] = [
+pub const OVER: [(Over, &str); 4] = [
     (Over::WholeSong, "Entire song"),
     (Over::TimeSelection, "Time selection"),
     (Over::EachRegion, "Each region"),
+    (Over::Seconds, "Start / end"),
 ];
 pub const SAMPLES: [(Sample, &str); 4] = [
     (Sample::Int16, "16-bit PCM"),
@@ -114,6 +120,13 @@ pub const LEVELS: [(Level, &str); 3] = [
 ];
 
 impl Setup {
+    /// The two boxes must give a complete, finite span before Render is enabled.
+    pub fn span(&self) -> Option<Range> {
+        let from = self.start.parse::<f64>().ok()?;
+        let to = self.end.parse::<f64>().ok()?;
+        (0.0 <= from && from < to && to.is_finite()).then_some(Range::Span { from, to })
+    }
+
     /// The bounce the form asks for, when it's one: a whole set, or the mix
     /// and its buses together. The bounds, channels, level and names are a
     /// render's: a bounce is each whole song, stereo, as it is, under its
@@ -151,6 +164,7 @@ impl Setup {
         let range = match self.over {
             Over::WholeSong => Range::WholeSong,
             Over::TimeSelection => Range::TimeSelection,
+            Over::Seconds => self.span().unwrap_or(Range::Span { from: 0.0, to: 0.0 }),
             Over::EachRegion => Range::EachRegion,
         };
         let normalize = match self.level {

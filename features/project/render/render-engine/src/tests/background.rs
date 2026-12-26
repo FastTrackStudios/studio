@@ -176,3 +176,21 @@ fn a_render_cancelled_stops_and_writes_no_file() {
     assert!(!engine.cancel_render(started.id), "a render that has stopped can't be stopped");
     assert!(engine.read_render(Some(99), false, None).is_err(), "no render 99");
 }
+
+#[test]
+fn a_clean_normalized_file_replaces_the_clipped_live_peak() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = RenderEngine::new(song(dir.path()));
+    let started = engine
+        .start_render(mix(RenderRequest {
+            normalize: render::Normalize::Peak { dbfs: -1.0 },
+            ..RenderRequest::default()
+        }))
+        .unwrap();
+    engine.wait_render(started.id);
+    let done = engine.read_render(Some(started.id), true, None).unwrap();
+    let stats = done.files[0].stats.as_ref().unwrap();
+    assert_eq!(stats.clips, 0);
+    assert!(!done.meter.clipped);
+    assert!((done.meter.hold_db[0] + 1.0).abs() < 0.001);
+}

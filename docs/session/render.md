@@ -14,7 +14,9 @@ the Render window over the window.
 - **Setup:**
   - what's heard (the master mix, or a stem for each selected track, every
     track when none is);
-  - over what (the whole song, the time selection, a file per region);
+  - over what (the whole song, the time selection, a file per region, or
+    **Start / end** in seconds for a precise excerpt). A whole song follows
+    `=START` and `=END` markers where present. Silence is never trimmed automatically;
   - the format (16-, 24-, 32-bit PCM or 32-bit float WAV, 44.1 to 96 kHz,
     stereo or mono);
   - the level (as it is, −14 LUFS with a −1 dBTP ceiling, or peak −1 dBFS);

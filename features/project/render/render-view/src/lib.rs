@@ -23,7 +23,7 @@ use track::TrackId;
 
 use crate::bounce::BounceStatus;
 use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, waveform};
-use crate::setup::{HEARD, Heard, LEVELS, OVER, SAMPLES, SONGS, Setup, Songs, TAIL};
+use crate::setup::{HEARD, Heard, LEVELS, OVER, Over, SAMPLES, SONGS, Setup, Songs, TAIL};
 
 /// What a press in the window asks of its host.
 #[derive(Debug, Clone, PartialEq)]
@@ -171,6 +171,7 @@ fn SetupPage(tracks: Vec<TrackId>, soloed: Vec<String>, in_a_set: bool, past: Ve
     let request = now.request(&tracks);
     let bounce = now.bounce();
     let bouncing = bounce.is_some();
+    let seconds = !bouncing && now.over == Over::Seconds;
     // A set's songs share no tracks: each its own buses.
     let heard: &[(Heard, &str)] = if now.songs == Songs::Set { &HEARD[..2] } else { &HEARD };
     let go = match bounce {
@@ -199,6 +200,20 @@ fn SetupPage(tracks: Vec<TrackId>, soloed: Vec<String>, in_a_set: bool, past: Ve
             }
             if !bouncing {
                 {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
+            }
+            if seconds {
+                div { style: "display:flex; gap:8px; align-items:center; padding-left:104px;",
+                    label { "Start (s) "
+                        input { r#type: "number", min: "0", step: "any", value: "{now.start}",
+                            style: "width:108px; padding:4px; background:{GROUND}; color:{INK}; border:1px solid {RIM};",
+                            oninput: move |event| setup.write().start = event.value() }
+                    }
+                    label { "End (s) "
+                        input { r#type: "number", min: "0", step: "any", value: "{now.end}",
+                            style: "width:108px; padding:4px; background:{GROUND}; color:{INK}; border:1px solid {RIM};",
+                            oninput: move |event| setup.write().end = event.value() }
+                    }
+                }
             }
             if bouncing {
                 {choices("Tail", &TAIL, now.tail, move |tail| setup.write().tail = tail)}
@@ -254,7 +269,12 @@ fn SetupPage(tracks: Vec<TrackId>, soloed: Vec<String>, in_a_set: bool, past: Ve
         div { style: "flex:1;" }
         div { style: "display:flex; justify-content:flex-end; gap:8px;",
             {button("Close", "close", false, move |_| on.call(Ask::Close))}
-            {button("Render", "render", true, move |_| on.call(go.clone()))}
+            button {
+                "data-render-button": "render",
+                disabled: seconds && now.span().is_none(),
+                style: "padding:6px 14px; border-radius:6px; border:1px solid {RIM}; background:{ACCENT}; color:{INK}; cursor:pointer;",
+                onclick: move |_| on.call(go.clone()), "Render"
+            }
         }
     }
 }

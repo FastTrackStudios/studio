@@ -147,6 +147,8 @@ pub struct Watcher {
     file: usize,
     slicer: Option<Slicer>,
     meter: Meter,
+    /// Only completed files, after normalization and channel conversion.
+    written: Meter,
     /// Frames heard, and how many the whole render is.
     heard: u64,
     total: u64,
@@ -167,6 +169,7 @@ impl Watcher {
             file: 0,
             slicer: None,
             meter: Meter::silent(2),
+            written: Meter::silent(2),
             heard: 0,
             total,
         }
@@ -238,7 +241,8 @@ impl crate::Watch for Watcher {
 
     fn file_written(&mut self, index: usize, written: &[f32], channels: usize, rate: u32) {
         let (series, stats) = file_stats(written, channels, rate);
-        let meter = self.meter.clone();
+        self.written = meter_after(&self.written, written, channels);
+        let meter = self.written.clone();
         self.tell(|report| {
             report.meter = meter;
             if let Some(file) = report.files.get_mut(index) {
