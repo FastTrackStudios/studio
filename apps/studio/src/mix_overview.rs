@@ -1,15 +1,16 @@
 //! Inspect a folded mix without changing selection, solo or visibility.
 use dioxus::prelude::*;
-use mixer_view_model::{db_label, sends};
+use mixer_view_model::{db_label, output, sends};
 use project::ProjectState;
 
 #[derive(PartialEq)]
 struct Line {
+    strip: mixer::StripId,
     depth: u32,
     cells: [String; 5],
 }
 
-fn lines(song: &ProjectState, missing: &[u64]) -> Vec<Line> {
+fn lines(song: &ProjectState, missing: &[u64], width: u16) -> Vec<Line> {
     use automation::ModeOwner;
     use effect_chains::Owner;
     let master = mixer_view_model::master(song);
@@ -30,7 +31,12 @@ fn lines(song: &ProjectState, missing: &[u64]) -> Vec<Line> {
                             "MIDI".into()
                         };
                         let mute = if send.muted { " muted" } else { "" };
-                        routes.push(format!("→ {}{channels} {level}{mute}", send.name));
+                        let absent = if output::unavailable(song, send.id, width) {
+                            " · unavailable"
+                        } else {
+                            ""
+                        };
+                        routes.push(format!("→ {}{channels} {level}{mute}{absent}", send.name));
                     }
                     let folder = if strip.is_folder { "▾ " } else { "" };
                     (
@@ -49,7 +55,12 @@ fn lines(song: &ProjectState, missing: &[u64]) -> Vec<Line> {
                         .iter()
                         .map(|out| {
                             let mute = if out.muted { " muted" } else { "" };
-                            format!("Outputs {} · {} dB{mute}", sends::channels(out.outputs), db_label(out.gain))
+                            let absent = if output::available(out.outputs.start, out.outputs.count, width) {
+                                ""
+                            } else {
+                                " · unavailable"
+                            };
+                            format!("Outputs {} · {} dB{mute}{absent}", sends::channels(out.outputs), db_label(out.gain))
                         })
                         .collect(),
                 ),
@@ -93,6 +104,7 @@ fn lines(song: &ProjectState, missing: &[u64]) -> Vec<Line> {
             };
             let level = format!("{} dB{pan}{mute}", db_label(strip.volume));
             Line {
+                strip: strip.id,
                 depth: strip.depth,
                 cells: [name, level, routes.join("\n"), effects.join(" › "), lanes.join(", ")],
             }
@@ -110,7 +122,15 @@ pub fn Overview(mut open: Signal<bool>) -> Element {
             keys.0.call(())
         }
     });
-    let rows = use_memo(move || lines(&screen.project.read(), &screen.unavailable_slots.read()));
+    let mut editing = use_signal(|| None::<mixer::StripId>);
+    let width = screen
+        .platform
+        .hub
+        .as_ref()
+        .map_or(2, |hub| hub.borrow().engine().output_channels());
+    let rows = use_memo(use_reactive((&width,), move |(width,)| {
+        lines(&screen.project.read(), &screen.unavailable_slots.read(), width)
+    }));
     let query = filter().to_lowercase();
     let grid = "display:grid;grid-template-columns:1.5fr 1fr 2fr 2.4fr 1.4fr;gap:10px;padding:8px;border-bottom:1px solid #363a43;";
     rsx! {
@@ -118,16 +138,26 @@ pub fn Overview(mut open: Signal<bool>) -> Element {
             onkeydown:move|e|{e.stop_propagation();if e.key()==Key::Named(NamedKey::Escape){open.set(false);}},
             div{style:"background:#181a20;padding:16px;border-radius:8px;width:min(1250px,90vw);",
                 div{style:"display:flex;align-items:center;gap:16px;padding-bottom:10px;",
-                    strong{"Mix overview"}
+                    strong{"Mix overview · {width} outputs"}
                     input{style:"flex:1;padding:8px;background:#252933;color:white;",placeholder:"Filter tracks, routes, inserts or automation",onmounted:move|e:MountedEvent|async move{let _=e.set_focus(true).await;},oninput:move|e|filter.set(e.value())}
                     button{style:"padding:8px 14px;background:#313640;color:white;",onclick:move |_|open.set(false),"Close"}
+                }
+                if let Some(strip)=editing(){
+                    HardwarePicker{strip,width,editing}
                 }
                 div{style:"{grid}color:#96bdf5;",for label in ["Track","Fader","Output and sends","Inserts","Automation"]{strong{"{label}"}}}
                 div{style:"height:65vh;overflow:auto;",
                     for row in rows.read().iter().filter(|row|row.cells.iter().any(|s|s.to_lowercase().contains(&query))){
                         div{style:"{grid}white-space:pre-line;overflow-wrap:anywhere;",
                             for (i,cell) in row.cells.iter().enumerate(){
-                                span{style:if i==0{"padding-left:{row.depth*10}px;"}else if i==3 && cell.contains("(missing)"){"color:#ffbc71;"}else{""},"{cell}"}
+                                if i==2 {
+                                    {
+                                        let strip=row.strip;
+                                        let color=if cell.contains("unavailable"){"#ffbc71"}else{"#96bdf5"};
+                                        rsx!{button{style:"background:transparent;text-align:left;color:{color};",title:"Hardware outputs and sends",onclick:move |_|editing.set(Some(strip)),"{cell}  ▾"}}
+                                    }
+                                }else{
+                                span{style:if i==0{"padding-left:{row.depth*10}px;"}else if i==3 && cell.contains("(missing)"){"color:#ffbc71;"}else{""},"{cell}"} }
                             }
                         }
                     }
@@ -150,9 +180,61 @@ fn overview_shows_the_parent_even_when_folded() {
         ],
         [],
     );
-    let rows = lines(&song, &[]);
+    let rows = lines(&song, &[], 2);
     assert!(rows[0].cells[2].contains("1/2"));
+    assert!(lines(&song, &[], 1)[0].cells[2].contains("unavailable"));
     assert_eq!(rows[2].cells[2], "Bus");
     assert_eq!(rows[2].depth, 1);
     assert!(rows[1].cells[0].contains("▾ Bus"));
+}
+
+#[component]
+fn HardwarePicker(strip: mixer::StripId, width: u16, mut editing: Signal<Option<mixer::StripId>>) -> Element {
+    let screen: crate::screen::Screen = use_context();
+    let mut mono = use_signal(|| false);
+    let mut send = use_signal(|| false);
+    let count = if mono() { 1 } else { 2 };
+    let project = screen.project;
+    let song = project.read();
+    let name = match strip {
+        mixer::StripId::Track(id) => {
+            let Some(t) = song.tracks.get(id) else { return rsx! {} };
+            t.name.clone()
+        }
+        _ => "Master".to_string(),
+    };
+    let master = strip == mixer::StripId::MASTER;
+    let button = "padding:5px 10px;background:#313640;color:white;border-radius:3px;";
+    let pick = use_callback(move |start: u32| {
+        let actions = output::hardware(&project.peek(), strip, start, if mono() { 1 } else { 2 }, !send());
+        screen.run_actions(
+            actions
+                .into_iter()
+                .map(|a| crate::studio::named(a).expect("mixer and routing actions"))
+                .collect(),
+        );
+        editing.set(None);
+    });
+    rsx! {
+        div{style:"display:flex;gap:8px;align-items:center;padding-bottom:6px;",
+            strong{"{name}"}
+            if master { "Toggle output" }else{
+                button{style:"{button}",onclick:move |_|send.toggle(),if send(){"Add send ▾"}else{"Move output ▾"}}
+            }
+            button{style:"{button}",onclick:move |_|mono.toggle(),if mono(){"Mono ▾"}else{"Stereo ▾"}}
+            button{style:"{button}",onclick:move |_|editing.set(None),"Cancel"}
+        }
+        div{style:"display:flex;flex-wrap:wrap;gap:4px;max-height:90px;overflow:auto;",
+            for start in 0..=output::OUTPUTS-count {
+                {
+                    let active=master && song.mixer.master_outputs.iter().any(|o|o.outputs.start==start&&o.outputs.count==count);
+                    let mark=if active{"✓ "}else{""};
+                    let color=if output::available(start,count,width){"#96bdf5"}else{"#ffbc71"};
+                    let label=if mono(){format!("{}",start+1)}else{format!("{}/{}",start+1,start+2)};
+                    let status=if output::available(start,count,width){""}else{" · unavailable"};
+                    rsx!{button{style:"{button}color:{color};",title:"{label}{status}",onclick:move |_|pick.call(start),"{mark}{label}"}}
+                }
+            }
+        }
+    }
 }

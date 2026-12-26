@@ -21,7 +21,6 @@ use std::{
         Arc, Condvar, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
-    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
@@ -130,50 +129,43 @@ impl Splash {
     pub fn follow(self, feed: Feed, started: Instant) -> Following {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
-        let thread = std::thread::Builder::new()
-            .name("splash".into())
-            .spawn(move || {
-                let mut splash = self;
-                let (mut showing, mut told) = (false, u64::MAX);
-                while !stopping.load(Ordering::Acquire) {
-                    let version = feed.version();
-                    if (version != told || !showing)
-                        && let Some(line) = feed
-                            .progress()
-                            .and_then(|progress| next_line(&progress, showing, started.elapsed().as_secs_f64() * 1_000.0))
-                    {
-                        showing |= matches!(line, Line::Show { .. });
-                        if !splash.say(&line) {
-                            break;
-                        }
-                        told = version;
+        let _ = std::thread::Builder::new().name("splash".into()).spawn(move || {
+            let mut splash = self;
+            let (mut showing, mut told) = (false, u64::MAX);
+            while !stopping.load(Ordering::Acquire) {
+                let version = feed.version();
+                if (version != told || !showing)
+                    && let Some(line) = feed
+                        .progress()
+                        .and_then(|progress| next_line(&progress, showing, started.elapsed().as_secs_f64() * 1_000.0))
+                {
+                    showing |= matches!(line, Line::Show { .. });
+                    if !splash.say(&line) {
+                        break;
                     }
-                    std::thread::sleep(Duration::from_millis(30));
+                    told = version;
                 }
-                splash
-            })
-            .ok();
-        Following { stop, thread }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            // Reap here. Neither a blocked pipe nor a driver core dump
+            // can hold up the first frame in the parent.
+            let _ = splash.say(&Line::Close);
+            drop(splash.stdin);
+            let _ = splash.child.wait();
+        });
+        Following { stop }
     }
 }
 
 /// A splash being told the load.
 pub struct Following {
     stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<Splash>>,
 }
 
 impl Following {
     /// The windows are up: the splash goes.
     pub fn close(self) {
         self.stop.store(true, Ordering::Release);
-        if let Some(mut splash) = self.thread.and_then(|thread| thread.join().ok()) {
-            // Gone already (closed by hand): nothing to tell.
-            let _ = splash.say(&Line::Close);
-            drop(splash.stdin);
-            // It exits on Close; never left behind.
-            let _ = splash.child.wait();
-        }
     }
 }
 
@@ -239,6 +231,14 @@ pub fn run(name: &str) -> Result<(), String> {
                 wake.notify_all();
             }
             // Closed, or the app is gone: so is the splash.
+            // The render thread can still be in EGL. exit() would run
+            // driver atexit handlers concurrently with that thread.
+            #[cfg(unix)]
+            // SAFETY: dedicated disposable child, no files to flush.
+            unsafe {
+                libc::_exit(0)
+            }
+            #[cfg(not(unix))]
             std::process::exit(0);
         })
         .map_err(|why| why.to_string())?;

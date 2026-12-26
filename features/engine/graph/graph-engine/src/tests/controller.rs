@@ -316,3 +316,45 @@ fn a_held_commit_is_taken_on_the_first_block_from_its_frame() {
     processor.process(&block(320)).unwrap();
     assert_eq!((first.load(Ordering::Relaxed), second.load(Ordering::Relaxed)), (1, 1));
 }
+
+#[test]
+fn stereo_device_has_no_extra_outlet_or_sample_pass() {
+    let (mut graph, mut player) = graph(
+        Format {
+            channels: 2,
+            max_frames: 256,
+            ..FORMAT
+        },
+        4,
+    );
+    let main = graph.add_outlet::<Audio>().unwrap();
+    graph.commit().unwrap();
+    let mut out = audio::AudioBuffer::new(2, 256);
+    for frames in [128, 256] {
+        let block = Block::new(0, frames, BLOCK.rate);
+        player.process_into::<Audio>(&block, main, &mut out).unwrap();
+        // SAFETY: the test owns the processor and runs no workers.
+        let schedule = unsafe { &*player.core.schedule.get() };
+        assert!(schedule.hardware.is_empty());
+        assert_eq!(schedule.steps.len(), 1);
+        let mut timings = [Vec::new(), Vec::new()];
+        for i in 0..22 {
+            let start = std::time::Instant::now();
+            for _ in 0..10000 {
+                player.process_into::<Audio>(&block, main, &mut out).unwrap();
+                if i % 2 == 1 {
+                    player.mix_device_outputs(&mut out, frames);
+                }
+                std::hint::black_box(&out);
+            }
+            timings[i % 2].push(start.elapsed().as_nanos() / 10000);
+        }
+        for t in &mut timings {
+            t.sort_unstable();
+        }
+        println!(
+            "{frames} frames, median ns/block: plain {}, device {}",
+            timings[0][5], timings[1][5]
+        );
+    }
+}

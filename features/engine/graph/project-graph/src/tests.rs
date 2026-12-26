@@ -779,7 +779,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     Some(match role {
         Role::Transport => TRANSPORT,
         Role::Metronome => METRONOME,
-        Role::Outlet => AUDIO_THROUGH,
+        Role::Outlet | Role::Hardware { .. } => AUDIO_THROUGH,
         Role::Effect(_) => FADER,
         Role::Master | Role::Fader(_) | Role::PreFx(_) | Role::Trim(_) | Role::Send(_) => FADER,
         Role::Player { kind: "midi", .. } => midi_player,

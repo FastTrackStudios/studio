@@ -32,6 +32,7 @@ pub fn MasterLoudness(
     /// match, dB; none in a song without one.
     #[props(default)]
     reference: Option<(bool, f64)>,
+    #[props(default)] matching_status: Option<String>,
     /// The reference (`true`) or the mix pressed.
     #[props(default)]
     on_reference: EventHandler<bool>,
@@ -138,7 +139,10 @@ pub fn MasterLoudness(
                     }
                 }
                 if on {
-                    div { "data-reading": "matched", style: "font-size:11px; color:{faint}; text-align:right;", "{db:+.1} dB" }
+                    if let Some(status)=matching_status {
+                        div { "data-reading":"pending",style:"font-size:11px;color:{faint};text-align:right;","{status}" }
+                    } else {
+                    div { "data-reading": "matched", style: "font-size:11px; color:{faint}; text-align:right;", "{db:+.1} dB" } }
                 }
             }
             if let Some(overview)=on_overview{

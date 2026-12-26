@@ -604,7 +604,11 @@ fn start_shared(
         max_frames: config
             .buffer_guard
             .map_or(config.block_frames, |guard| guard.block.max(config.block_frames)),
-        channels: config.channels,
+        channels: if matches!(config.output, Output::Offline) {
+            config.channels
+        } else {
+            2
+        },
         events: EVENTS_PER_BLOCK,
     };
     let workers = config.workers.unwrap_or_else(graph_engine::workers_for_this_machine);
@@ -765,6 +769,11 @@ fn start_shared(
                 let _ = player.process_into::<Audio>(block, outlet, out);
             }
         }
+        // Never play half of an unavailable stereo pair on a mono card.
+        if format.channels == 2 && out.channels() == 1 {
+            out.channel_mut(0)[..block.frames as usize].fill(0.);
+        }
+        player.mix_device_outputs(out, block.frames);
         album_monitor.process(out, block.frames as usize);
         // What nodes sent to the MIDI ports this block, stamped to it.
         midi_in.after(block.frames, block.rate.hz());
@@ -779,7 +788,8 @@ fn start_shared(
         (Output::SoundCard, _) => Device::SoundCard(
             config
                 .sound_card
-                .map_or_else(SoundCard::new, |choice| SoundCard::choosing(choice.clone())),
+                .map_or_else(SoundCard::new, |choice| SoundCard::choosing(choice.clone()))
+                .all_outputs(),
         ),
         (Output::Null, _) => Device::Null(
             config
@@ -944,7 +954,7 @@ fn start_shared(
             built_ins
         },
         max_frames: format.max_frames,
-        channels: config.channels,
+        channels: format.channels,
         rendering,
         uncommitted: false,
         guard: guard.as_ref().map(|guard| guard.shared.clone()),
