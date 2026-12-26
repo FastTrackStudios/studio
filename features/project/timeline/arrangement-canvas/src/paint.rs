@@ -981,6 +981,46 @@ impl Painter {
                     recorders.ask(wanted.into_iter().map(|(_, job)| job));
                 }
             }
+            if !lanes.overlays.is_empty() && !self.keep_items {
+                let bounds = Rect::new(0.0, lanes.top, camera.width, camera.height);
+                for index in rows.clone() {
+                    let (row_top, height) = plan.span(index);
+                    let share = plan.share(index);
+                    let folded = lanes.rows[index]
+                        .layers
+                        .first()
+                        .is_some_and(|layer| layer.height * share < crate::model::LANE_MIN_PX);
+                    for item in &lanes.items[lanes.items_on(index)] {
+                        if (folded && !item.plays) || item.start >= right_s || item.start + item.length <= left_s {
+                            continue;
+                        }
+                        let Some(draw) = lanes.overlays.get(&item.id) else { continue };
+                        let (top, tall) = item
+                            .band
+                            .filter(|_| !folded)
+                            .map_or((1., height - 3.), |(top, h)| (top * share, h * share));
+                        let y = y0 + row_top + top;
+                        let rect = Rect::new(camera.x_of(item.start), y, camera.x_of(item.start + item.length), y + tall).intersect(bounds);
+                        if rect.is_zero_area() {
+                            continue;
+                        }
+                        if let Some(instanced) = &self.instanced {
+                            instanced
+                                .borrow_mut()
+                                .item_overlay(draw, device, rect, camera, device.transform_rect_bbox(rect));
+                        } else {
+                            scene.push_clip_layer(peniko::Fill::NonZero, device, &rect);
+                            draw(
+                                &mut crate::picture::Painting(frame::theme::runtime::AnyRender(scene)),
+                                device,
+                                rect,
+                                camera,
+                            );
+                            scene.pop_layer();
+                        }
+                    }
+                }
+            }
             // The hits over the items (old Studio's hit overlay).
             if !lanes.hits.is_empty() && !self.keep_items {
                 self.paint_hits(lanes, (&plan, rows.clone()), camera, (device, y0), scene);

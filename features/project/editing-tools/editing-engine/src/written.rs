@@ -689,7 +689,9 @@ fn bars_over(song: &Song, group: &EditGroup, span: (f64, f64)) -> Vec<BarLine> {
     let mut out = Vec::new();
     loop {
         let (from, next) = (at(bar), at(bar + 1));
-        let signature = song.tempo.signature_at(Seconds(from));
+        // A bar start converted back to seconds can land a rounding before
+        // the meter change. The meter is constant inside the bar.
+        let signature = song.tempo.signature_at(Seconds(f64::midpoint(from, next)));
         let beats = signature.numerator.max(1);
         out.push(BarLine {
             bar,
@@ -838,7 +840,13 @@ fn beats(song: &Song, (first, last): (f64, f64)) -> Vec<quantize_dsp::fills::Bea
     let mut out = Vec::new();
     loop {
         let from = at(bar, beat);
-        let per_bar = i32::try_from(song.tempo.signature_at(Seconds(from)).numerator.max(1)).unwrap_or(4);
+        let per_bar = i32::try_from(
+            song.tempo
+                .signature_at(Seconds(f64::midpoint(from, at(bar + 1, 1))))
+                .numerator
+                .max(1),
+        )
+        .unwrap_or(4);
         let (next_bar, next_beat) = if beat >= per_bar { (bar + 1, 1) } else { (bar, beat + 1) };
         let to = at(next_bar, next_beat);
         if from > last || to <= from || out.len() > 100_000 {
@@ -975,4 +983,31 @@ pub fn decisions(plan: &editing::plan::Plan) -> slip_dsp::solve::Edit {
         delete: plan.delete.iter().cloned().collect(),
         rides: plan.rides.clone(),
     }
+}
+
+#[test]
+fn planning_counts_the_whole_first_bar_after_a_meter_change() {
+    use tempo_map::{TempoMap, TempoPoint, TimeSignature};
+    let meter = TimeSignature::new(4, 4);
+    let tempo = TempoMap::from_points(
+        180.,
+        meter,
+        [
+            TempoPoint::new(76., 142.5),
+            TempoPoint {
+                signature: Some(TimeSignature::new(7, 4)),
+                ..TempoPoint::new(148.421052631579, 142.5)
+            },
+            TempoPoint {
+                signature: Some(meter),
+                ..TempoPoint::new(160.210526315789, 142.5)
+            },
+        ],
+    );
+    let song = Song { tempo, ..Song::default() };
+    let group = EditGroup::new(editing::EditGroupId(1), "Drums", edit_classes_dsp::presets::drums());
+    let bars = bars_over(&song, &group, (0., 170.));
+    assert_eq!(bars[100].beats, 7);
+    assert_eq!(bars[104].beats, 4);
+    assert!(beats_of(&song, &bars).is_empty(), "every beat within each bar is even");
 }

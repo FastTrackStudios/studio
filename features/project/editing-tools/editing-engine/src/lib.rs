@@ -266,17 +266,30 @@ impl EditingEngine {
         let Some(group) = song.group(request.group()).ok().filter(|_| hears) else {
             return Ok(None);
         };
-        let Some(taken_in::TakenIn { mut outcome, heard }) = taken_in::taken_in(song, group)? else {
+        let Some(taken_in::TakenIn {
+            mut outcome,
+            heard,
+            replaced,
+        }) = taken_in::taken_in(song, group)?
+        else {
             return Ok(None);
         };
         let mut song = song.after(&outcome)?;
         for (span, classes) in heard {
-            let group = song.group(request.group())?;
-            // One that can't be heard is moved by what is marked, as before.
-            match self.detect(&song, group, Some(span), &classes, &editing::DetectPatch::default()) {
-                Ok(found) => {
+            // A trigger with no matching take still holds the old performance.
+            // In a quiet swipe even its noise can become the loudest spike.
+            let mut group = song.group(request.group())?.clone();
+            group.tracks.retain(|mic| {
+                replaced
+                    .iter()
+                    .any(|(part, track)| mic.track == *track && part.from < span.to && span.from < part.to)
+            });
+            match detect::detect(&self.media, &song, &group, Some(span), &classes, &editing::DetectPatch::default()) {
+                Ok((found, notes)) => {
+                    let found = editing_only(vec![found]);
                     song = song.after(&found)?;
                     outcome.editing.extend(found.editing);
+                    outcome.report.notes.extend(notes);
                 }
                 Err(why) => outcome.report.notes.push(format!("no hits found in it: {why}")),
             }

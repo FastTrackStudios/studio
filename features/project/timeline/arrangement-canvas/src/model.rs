@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+pub type ItemOverlay = Arc<dyn Fn(&mut dyn PageCanvas, kurbo::Affine, kurbo::Rect, &Camera) + Send + Sync>;
+
 use theme::pages::{Canvas as PageCanvas, Pages, SlotAt, Values};
 
 /// What fills an item page's slots (`%peaks`, `%notes`): painted once, when
@@ -220,6 +222,8 @@ pub struct Run {
 /// Items are sorted by row, then by start.
 #[derive(Clone)]
 pub struct Lanes {
+    /// Paint on top of the item in its actual lane, even when items join in a run.
+    pub overlays: std::collections::HashMap<Arc<str>, ItemOverlay>,
     pub pages: Pages,
     /// A slot's ink when its page names none.
     pub ink: peniko::Color,
@@ -292,6 +296,7 @@ impl Lanes {
             bands: Vec::new(),
             marks: Vec::new(),
             drops: Vec::new(),
+            overlays: Default::default(),
             hits: Vec::new(),
             edit: None,
             selection: None,

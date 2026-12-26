@@ -1259,6 +1259,26 @@ impl Screen {
         };
         self.hear(|| serde_json::to_value(&action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
         self.waits(&action)?;
+        // A kit can add tens of thousands of slices in one step. Undo and
+        // redo can each take seconds, just like making the edit. Keep a
+        // socket request synchronous so its next read sees the result.
+        if matches!(action, Action::History(_))
+            && matches!(
+                self.platform.studio.borrow().source.get(),
+                crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
+            )
+            && self
+                .project
+                .peek()
+                .editing
+                .groups()
+                .iter()
+                .any(|group| group.events.len().saturating_mul(group.tracks.len()) >= 4096)
+            && let Some(apart) = self.platform.studio.borrow().apart()
+        {
+            self.send_asks(&apart, vec![(action, AskedFor::Done)]);
+            return Ok(None);
+        }
         if let Some(why) = self.not_shown_here(&action) {
             return Err(actions::Refusal::Action(actions::ActionError::BadArguments {
                 name: action.name().to_string(),

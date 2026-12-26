@@ -179,6 +179,16 @@ pub(crate) fn lanes(
         meter: None,
     });
     lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
+    for item in items.iter().filter(|item| !item.take_marks.is_empty()) {
+        let marks = item.take_marks.clone();
+        let accent = ::theme::pages::paint_of(look.chrome.accent);
+        lanes.overlays.insert(
+            item.guid.clone(),
+            Arc::new(move |canvas, at, rect, camera| {
+                take_marks(canvas, at, rect, camera, &marks, accent);
+            }),
+        );
+    }
     // The hits, on the rows of their tracks shown, in their drum's ink.
     {
         let kit = look.hues.kit.map(::theme::pages::paint_of);
@@ -897,5 +907,39 @@ mod send_probe {
         sendable::<timeline_view_model::ItemPreview>();
         sendable::<media::PeakStoreRef>();
         sendable::<media::MediaStoreRef>();
+    }
+}
+
+/// A bracket for a marked range or a single flag for a point. Scrolling
+/// through a long range keeps its rail, without inventing another start.
+fn take_marks(
+    canvas: &mut dyn ::theme::pages::Canvas,
+    at: kurbo::Affine,
+    rect: kurbo::Rect,
+    camera: &arrangement_canvas::Camera,
+    marks: &[timeline_view_model::take_marks::TakeMark],
+    accent: peniko::Color,
+) {
+    use kurbo::{Rect, Shape as _};
+    for (i, mark) in marks.iter().enumerate() {
+        let (a, b) = (camera.x_of(mark.from), camera.x_of(mark.to));
+        if a > rect.x1 || b < rect.x0 {
+            continue;
+        }
+        let ink = mark.color.map_or(accent, |color| ::theme::pages::paint_of(rgb(color)));
+        let y = rect.y1 - 2.;
+        let mut fill = |box_: Rect| canvas.fill(at, peniko::Fill::NonZero, &peniko::Brush::Solid(ink), None, &box_.to_path(0.1));
+        fill(Rect::new(a - 1., y - 7., a + 1., y + 1.));
+        if b > a {
+            fill(Rect::new(a.max(rect.x0), y - 1., b.min(rect.x1), y + 1.));
+            fill(Rect::new(b - 1., y - 7., b + 1., y + 1.));
+        } else {
+            fill(Rect::new(a, y - 7., a + 5., y - 4.));
+        }
+        let next = marks.get(i + 1).map_or(rect.x1, |m| camera.x_of(m.from));
+        let left = a.max(rect.x0) + 4.;
+        if rect.height() >= 22. && !mark.name.is_empty() && next.min(rect.x1) - left > mark.name.chars().count() as f64 * 8. {
+            ::theme::pages::text(canvas, at, (left, y - 14.), 10., ink, &mark.name);
+        }
     }
 }

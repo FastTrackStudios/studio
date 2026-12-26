@@ -56,6 +56,7 @@ pub fn QuantiseBar(
     let ready = comes.is_some_and(|comes| comes.moves > 0) && !busy;
     let does = match comes {
         _ if busy => "Quantising\u{2026}".to_owned(),
+        Some(comes) if comes.moves == 1 => "Move 1 hit".to_owned(),
         Some(comes) if comes.moves > 0 => format!("Move {} hits", counted(comes.moves)),
         None if working => "Working it out\u{2026}".to_owned(),
         _ => "Nothing to move".to_owned(),

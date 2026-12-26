@@ -1261,6 +1261,10 @@ impl Instanced {
         self.to_overlay = false;
     }
 
+    pub(crate) fn item_overlay(&mut self, draw: &crate::model::ItemOverlay, at: Affine, rect: Rect, camera: &crate::Camera, clip: Rect) {
+        draw(&mut Instancing::new(self, clip, 1.0), at, rect, camera);
+    }
+
     /// `detail`'s start kept at `left` (under `at`) over the items placed
     /// so far ([`crate::Detail::start`]).
     pub(crate) fn detail_start(&mut self, detail: &Arc<dyn crate::Detail>, (at, left): (Affine, f64), whole: Rect, zoom: f64, clip: Rect) {
