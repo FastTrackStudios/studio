@@ -4262,6 +4262,7 @@ pub fn App() -> Element {
                 // Over the work area's foot, inside the window whatever the
                 // dock holds: a line after the dock went below a tall mixer.
                 RefusedLine {}
+                crate::freeze::LoadWarning {}
             }
             KeyLine {}
             PerfLine {}

@@ -191,6 +191,14 @@ impl Engine {
         let record_from = state.recording.mode.records_from(at);
         let measure_seconds = measure_before(&state.tempo, record_from, state.recording.pre_roll.lead_measures());
         let (folder, song) = (self.media_folder_now(), self.session.folder());
+        if let Some(path) = song.as_deref() {
+            self.session
+                .check_media_folder(path)
+                .map_err(|why| recording::RecordingError::Write {
+                    path: path.display().to_string(),
+                    why: why.to_string(),
+                })?;
+        }
         let mut named: Vec<String> = audio_item::sources(state.items.all()).map(str::to_owned).collect();
         named.extend(self.names_brought());
         named.extend(song.iter().flat_map(|song| names_in(&song.join(media::ASIDE))));

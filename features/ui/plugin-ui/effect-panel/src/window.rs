@@ -771,10 +771,15 @@ fn Drawn(
         played.borrow_mut().panel.feed(feed, values, t);
     }
     let attr = use_hook(|| {
-        dioxus_native_dom::CustomWidgetAttr::new(Painted {
+        let widget = Painted {
             played: Rc::clone(&played),
             view: Affine::IDENTITY,
-        })
+        };
+        // A meter or playhead elsewhere can repaint the whole page. Reuse
+        // this panel's texture until it has a change of its own.
+        #[cfg(not(target_arch = "wasm32"))]
+        let widget = fts_audio_ui::widget::Rasterized::new(widget);
+        dioxus_native_dom::CustomWidgetAttr::new(widget)
     });
     let taken = std::mem::take(&mut played.borrow_mut().heard);
     if !taken.is_empty() {

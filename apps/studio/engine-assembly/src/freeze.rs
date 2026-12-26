@@ -212,6 +212,7 @@ impl crate::Engine {
             track,
             at: render::Tap::PostFx,
         };
+        self.session.check_media_folder(folder).map_err(|why| why.to_string())?;
         if !render_engine::files::tapped(&*self.mixdown, &[point], 0.0, frames, std::slice::from_ref(&path), None)
             .map_err(|e| e.to_string())?
         {

@@ -870,6 +870,24 @@ impl SessionHistory {
         self.inner().doc.state()
     }
 
+    /// Check the song's identity before creating new media in its folder.
+    /// An untitled project can still record in its temporary location.
+    ///
+    /// # Errors
+    /// The folder changed or the original drive is no longer mounted.
+    pub fn check_media_folder(&self, path: &Path) -> Result<(), SessionError> {
+        let history = path.join(HISTORY);
+        let opened = {
+            let inner = self.inner();
+            let Some(folder) = &inner.folder else { return Ok(()) };
+            if folder.path != path {
+                return Err(file_error(path)(std::io::Error::other("the open song changed")));
+            }
+            folder.file
+        };
+        Folder::check_drive(&history, opened).map_err(history_error(&history))
+    }
+
     /// The folder open, if one is.
     pub fn folder(&self) -> Option<PathBuf> {
         self.shared.folder_now.lock().unwrap_or_else(PoisonError::into_inner).clone()

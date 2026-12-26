@@ -1016,7 +1016,7 @@ fn configure_envelope(env: &mut AdaptiveEnvelope, c: &ProCControls, spec: &Style
 }
 
 /// Smoothed scalar state for click-free real-time automation of Pro-C controls.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct ProCSmoothState {
     coeff: f64,
     input_gain_db: f64,
@@ -1080,7 +1080,7 @@ impl ProCSmoothState {
     }
 
     #[inline]
-    fn advance(&mut self, config: &CompressorConfig, c: &ProCControls) -> (f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64) {
+    fn advance(&mut self, config: &CompressorConfig, c: &ProCControls) -> [f64; 11] {
         let spec = style_spec(c.style);
         let curve = c.effective_curve();
         let coeff = self.coeff;
@@ -1122,7 +1122,7 @@ impl ProCSmoothState {
             DynamicsMode::DownwardExp | DynamicsMode::UpwardExp => exp_ratio,
         };
 
-        (in_db, out_db, auto_db, mix, thresh, effective_ratio, knee, range, link, rms, fb)
+        [in_db, out_db, auto_db, mix, thresh, effective_ratio, knee, range, link, rms, fb]
     }
 }
 
@@ -1138,6 +1138,7 @@ pub struct CompressorProcessor {
     oversampler: StereoOversampler,
     key: KeyPath,
     smooth: Option<ProCSmoothState>,
+    settled: Option<[f64; 11]>,
     feedback: [f64; 2],
     meter: MeterSnapshot,
     in_gain_memo: (f64, f64),
@@ -1196,6 +1197,7 @@ impl CompressorProcessor {
             oversampler,
             key: KeyPath::new(prepared.sc_filters.clone(), prepared.config.key_level_db()),
             smooth,
+            settled: None,
             feedback: [0.0; 2],
             meter: MeterSnapshot::default(),
             in_gain_memo: (0.0, 1.0),
@@ -1294,6 +1296,7 @@ impl CompressorProcessor {
                 }
             }
         }
+        self.settled = None;
         self.config = prepared.config;
         Ok(())
     }
@@ -1353,6 +1356,7 @@ impl CompressorProcessor {
         self.meter = MeterSnapshot::default();
         if let Model::ProC(c) = self.config.model {
             let effective_sr = self.spec.sample_rate * self.oversampler.factor().ratio() as f64;
+            self.settled = None;
             self.smooth = Some(ProCSmoothState::from_config(&self.config, &c, effective_sr));
             for channel in &mut self.channels {
                 if let ChannelModel::ProC(core) = channel {
@@ -1550,11 +1554,20 @@ impl CompressorProcessor {
     // Both block paths accumulate input and output peaks in amplitude and
     // convert once at the end. Only reduction is read between frames.
     fn process_proc_core_frame(&mut self, audio_in: [f64; 2], key_in: [f64; 2], c: &ProCControls, external_key: bool) -> [f64; 2] {
-        let Some(mut sm) = self.smooth else {
-            return audio_in;
+        // With fixed controls, a step that no longer changes the state
+        // will repeat exactly until apply or reset. Keep running the key,
+        // detector, gain cell and meters, including through silence.
+        let [in_db, out_db, auto_db, mix, thresh, ratio, knee, range, link, rms_mix, feedback] = if let Some(values) = self.settled {
+            values
+        } else {
+            let Some(sm) = &mut self.smooth else { return audio_in };
+            let previous = *sm;
+            let values = sm.advance(&self.config, c);
+            if previous == *sm {
+                self.settled = Some(values);
+            }
+            values
         };
-        let (in_db, out_db, auto_db, mix, thresh, ratio, knee, range, link, rms_mix, feedback) = sm.advance(&self.config, c);
-        self.smooth = Some(sm);
 
         let in_gain = self.cached_in_gain(in_db);
         let dry_lr = [audio_in[0] * in_gain, audio_in[1] * in_gain];
@@ -1885,4 +1898,36 @@ impl CompressorProcessor {
 #[inline]
 fn amp_to_db(amp: f64) -> f64 {
     if amp <= 1e-6 { -120.0 } else { (20.0 * amp.log10()).max(-120.0) }
+}
+
+#[test]
+fn settled_controls_follow_every_sample_across_automation_and_reset() {
+    let spec = ProcessSpec::new(48000.0, 256).unwrap();
+    let prepare = |threshold_db, ratio| {
+        CompressorConfig::new(Model::ProC(ProCControls {
+            threshold_db,
+            ratio,
+            auto_makeup: true,
+            ..Default::default()
+        }))
+        .prepare(spec)
+        .unwrap()
+    };
+    let mut cached = prepare(-12., 4.).processor();
+    let mut direct = prepare(-12., 4.).processor();
+    for settings in [None, Some(prepare(-23., f64::INFINITY)), Some(prepare(-8., 2.))] {
+        if let Some(next) = settings {
+            for processor in [&mut cached, &mut direct] {
+                processor.apply(&next).unwrap();
+            }
+        }
+        for i in 0..36000 {
+            let x = (i % 31) as f64 / 32.;
+            direct.settled = None;
+            assert_eq!(cached.process_frame([x, -x]), direct.process_frame([x, -x]));
+        }
+        assert!(cached.settled.is_some());
+    }
+    cached.reset();
+    assert!(cached.settled.is_none());
 }
