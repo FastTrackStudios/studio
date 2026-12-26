@@ -778,6 +778,97 @@ fn a_touch_on_a_fader_never_automated_writes_an_envelope_of_its_own_as_one_step(
     assert_eq!(engine.project.state().mixer.strip(TrackId(1)).gain, 0.5, "and the strip's level");
 }
 
+/// A track whose envelopes were shown before it was ever ridden, one with
+/// nothing in it: the ride is the first of it, from the fader's own value,
+/// one undo step. And one counted in beats is written where it's played.
+#[test]
+fn a_ride_is_written_in_an_envelope_shown_with_nothing_in_it_and_in_one_that_counts_beats() {
+    use automation_writing::WritingAction;
+    let volume: parameters::Address = Target::Volume(TrackId(1)).into();
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: 256,
+        ..Config::default()
+    })
+    .expect("offline opens");
+    let run = |action: WritingAction| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::AutomationWriting(action),
+            })
+            .expect("writes")
+    };
+    let ride = |from: f64, value: f64| {
+        let begin = WritingAction::BeginTouch {
+            address: volume.clone(),
+            at: Some(from),
+        };
+        let touch: automation_writing::Touch = serde_json::from_value(run(begin).expect("a touch")).expect("a touch");
+        for (at, value) in [(from, value), (from + 0.1, value)] {
+            run(WritingAction::TouchValue {
+                touch,
+                value,
+                at: Some(at),
+            });
+        }
+        run(WritingAction::EndTouch {
+            touch,
+            at: Some(from + 0.2),
+        });
+    };
+    let heard = |at: f64| {
+        let state = engine.project.state();
+        let points = state.automation.on(&volume).expect("its envelope").points_in_seconds(&state.tempo);
+        curve::value_at(&points, at).expect("a value")
+    };
+    super_run(
+        &engine,
+        ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Steady"),
+        }),
+    );
+    super_run(
+        &engine,
+        ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+            id: mixer::StripId::Track(TrackId(1)),
+            gain: 0.5,
+        }),
+    );
+    // Unarmed, as it was made before: nothing in it to keep.
+    let envelope = Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)));
+    super_run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+    super_run(
+        &engine,
+        ProjectAction::Automation(AutomationAction::SetTrackMode {
+            owner: automation::ModeOwner::Track(TrackId(1)),
+            mode: Mode::Touch,
+        }),
+    );
+    let before = engine.project.state().automation.clone();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    ride(1.0, 0.25);
+    let written = engine.project.state();
+    assert_eq!(written.automation.envelopes().len(), 1, "in the one shown");
+    assert!(written.automation.get(EnvelopeId(1)).unwrap().armed);
+    assert_eq!((heard(0.5), heard(1.1), heard(3.0)), (0.5, 0.25, 0.5));
+    assert_eq!(written.mixer.strip(TrackId(1)).gain, 1.0, "its level is the envelope's now");
+    super_run(&engine, ProjectAction::History(project::HistoryAction::Undo));
+    assert_eq!(engine.project.state().automation, before, "one undo takes the ride back");
+    super_run(&engine, ProjectAction::History(project::HistoryAction::Redo));
+
+    super_run(
+        &engine,
+        ProjectAction::Automation(AutomationAction::SetEnvelopeTime {
+            id: EnvelopeId(1),
+            time: automation::EnvelopeTime::Beats,
+            tempo: written.tempo.clone(),
+        }),
+    );
+    ride(4.0, 0.125);
+    assert_eq!((heard(1.1), heard(3.9), heard(4.1), heard(8.0)), (0.25, 0.5, 0.125, 0.5));
+}
+
 /// A fader at a half, ridden to a quarter: before, under and after the hand
 /// the track is heard at what the fader showed, never at the two multiplied;
 /// and a second ride, over the envelope of a strip not at unity, is held at

@@ -28,15 +28,17 @@
 //! envelopes of an item or a take (their times count from the item, so
 //! they go with it).
 
+mod edges;
 mod kits;
 mod layout;
 
-use automation::{AutomationAction, Envelope, EnvelopeTime};
+use automation::{AutomationAction, Envelope, EnvelopeTime, PointId};
 use item::{Item, ItemAction, ItemId};
 use item_editing::Landed;
 use marker::{MarkId, MarkerAction, Region};
 use parameters::Holder;
 use project::{ProjectAction, ProjectState};
+use std::collections::BTreeSet;
 use tempo_map::{SAME_TIME, TempoAction, TempoMap};
 use time::{Beats, Seconds};
 use timebase::Timebase;
@@ -500,34 +502,61 @@ fn regions(project: &ProjectState, layout: &Layout) -> Vec<ProjectAction> {
         .collect()
 }
 
-/// Each automation point moved, or deleted with the span it was in. An
-/// envelope counted in beats keeps beats, read through the old map and
-/// written through the new.
+/// Each automation point moved, or deleted with the span it was in, and a
+/// point at each edge where the curve would else be another than it was
+/// there ([`edges`]). An envelope counted in beats is laid in seconds, as
+/// it's played: read through the old map and written through the new.
 fn automation(project: &ProjectState, layout: &Layout, tempo: &TempoMap) -> Vec<ProjectAction> {
     let follows_its_item = |envelope: &&Envelope| matches!(envelope.target.holder, Holder::Item(_) | Holder::Take { .. });
     let mut actions = Vec::new();
     for envelope in project.automation.envelopes().iter().filter(|envelope| !follows_its_item(envelope)) {
-        let seconds = |at: f64| match envelope.time {
-            EnvelopeTime::Seconds => at,
-            EnvelopeTime::Beats => project.tempo.seconds_at(Beats(at)).0,
-        };
+        let id = envelope.id;
         let counted = |at: f64| match envelope.time {
             EnvelopeTime::Seconds => at,
             EnvelopeTime::Beats => tempo.beats_at(Seconds(at)).0,
         };
-        for (point_id, point) in envelope.identified() {
-            match layout.start(seconds(point.at)).map(counted) {
-                None => actions.push(AutomationAction::DeletePoint {
-                    id: envelope.id,
-                    point: point_id,
-                }),
-                Some(at) if (at - point.at).abs() > SAME_TIME => actions.push(AutomationAction::MovePoint {
-                    id: envelope.id,
-                    point: point_id,
-                    to: curve::Point { at, ..*point },
-                }),
-                Some(_) => {}
+        let played = envelope.points_in_seconds(&project.tempo);
+        let laid = edges::laid(&played, &layout.blocks);
+        let ids: Vec<PointId> = envelope.identified().map(|(id, _)| id).collect();
+        let stays: BTreeSet<usize> = laid.iter().filter_map(|laid| laid.was).collect();
+        let gone = ids.iter().enumerate().filter(|(n, _)| !stays.contains(n));
+        actions.extend(gone.map(|(_, point)| AutomationAction::DeletePoint { id, point: *point }));
+
+        // Past every one there was, so none is taken for one deleted.
+        let mut fresh = ids.iter().map(|id| id.0).max().unwrap_or(0);
+        let mut put = false;
+        for (n, now) in laid.iter().enumerate() {
+            let at_ones_time = |other: Option<&edges::Laid>| other.is_some_and(|other| other.point.at == now.point.at);
+            let after_one = n.checked_sub(1).is_some_and(|before| at_ones_time(laid.get(before)));
+            let was = now.was.and_then(|n| Some((*ids.get(n)?, *envelope.points.get(n)?)));
+            let mut to = curve::Point {
+                at: counted(now.point.at),
+                ..now.point
+            };
+            // Not a rounding off where it was, but at the very time of
+            // another there: they're in the order they're put in.
+            if let Some((_, was)) = was.filter(|(_, was)| (was.at - to.at).abs() <= SAME_TIME)
+                && !after_one
+                && !at_ones_time(laid.get(n + 1))
+            {
+                to.at = was.at;
             }
+            put = match was {
+                Some((_, was)) if was == to && !(after_one && put) => false,
+                Some((point, _)) => {
+                    actions.push(AutomationAction::MovePoint { id, point, to });
+                    true
+                }
+                None => {
+                    fresh += 1;
+                    actions.push(AutomationAction::PlacePoint {
+                        id,
+                        point_id: PointId(fresh),
+                        point: to,
+                    });
+                    true
+                }
+            };
         }
     }
     actions.into_iter().map(ProjectAction::Automation).collect()
