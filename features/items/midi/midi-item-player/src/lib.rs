@@ -361,8 +361,9 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
     let at = |ticks: f64| {
         placed.time_of_content_beats(tempo, beat_of(ticks)).map(|time| {
             if click {
-                // Ignore sub-nanosecond error on an exact frame boundary.
-                ((time.0 - 1e-10) * f64::from(rate.hz())).ceil() as i64
+                // REAPER treats a beat within half a microsecond of a frame
+                // as on that frame (0.024 samples at 48 kHz).
+                ((time.0 - 0.5e-6) * f64::from(rate.hz())).ceil() as i64
             } else {
                 frame(time)
             }
