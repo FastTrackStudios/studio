@@ -11,9 +11,10 @@ kind = "ui"
 
 [features]
 # The panel in a Blitz window (`window::EffectPanel`).
-window = ["dep:dioxus", "dep:blitz-dom", "dep:blitz-traits", "dep:anyrender", "dep:dioxus-native-dom", "dep:futures-timer", "dep:web-time", "dep:tracing", "dep:fontique", "dep:keyboard-focus", "dep:key-bindings", "frame/host-scene"]
+window = ["dep:fts-audio-ui", "dep:dioxus", "dep:blitz-dom", "dep:blitz-traits", "dep:anyrender", "dep:dioxus-native-dom", "dep:futures-timer", "dep:web-time", "dep:tracing", "dep:fontique", "dep:keyboard-focus", "dep:key-bindings", "frame/host-scene"]
 
 [dependencies]
+fts-audio-ui = {workspace = true, optional = true}
 dioxus = { workspace = true, optional = true }
 blitz-dom = { workspace = true, optional = true }
 blitz-traits = { workspace = true, optional = true }
