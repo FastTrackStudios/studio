@@ -92,8 +92,10 @@ pub fn reading(engine: &studio_engine::Engine, others: Vec<(String, String)>) ->
         block: status.config.map(|config| config.block_frames),
         xruns: status.xruns,
         latency_ms: rate.map(|hz| f64::from(frames) * 1000.0 / f64::from(hz)),
-        outputs: engine.output_devices(),
-        inputs: engine.input_devices(),
+        // Only Settings offers a choice. Listing hardware here blocks
+        // the window every second, even during playback.
+        outputs: Vec::new(),
+        inputs: Vec::new(),
         midi: engine.midi_inputs(),
         others,
         seek_preroll: {
