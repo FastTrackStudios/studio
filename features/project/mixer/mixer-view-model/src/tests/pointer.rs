@@ -341,3 +341,23 @@ fn fader_rig() -> FaderRig {
 }
 
 tool_conformance::suite!(fader_rig);
+
+#[test]
+fn mixer_name_selects_then_renames() {
+    let mut tool = MixerTool::new(scene());
+    assert_eq!(
+        press(&mut tool, "name", 0.0, Held::NONE, 1),
+        Out::Commit(vec![Act::Select {
+            track: TrackId(1),
+            range: false,
+            toggle: false
+        }])
+    );
+    assert_eq!(
+        press(&mut tool, "name", 0.0, Held::NONE, 2),
+        Out::Commit(vec![Act::Type {
+            guid: "1".into(),
+            entry: Entry::Name
+        }])
+    );
+}

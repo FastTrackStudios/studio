@@ -118,12 +118,13 @@ pub struct InsertsShown(pub Signal<Vec<BlockId>>);
 pub struct FadersShown(pub Signal<Option<TrackId>>);
 
 /// What a strip needs under the rack for a fader a hand can ride.
-const STRIP: f64 = 300.0;
+const STRIP: f64 = 240.0;
 
 /// How tall the rack is in a mixer `room` tall, its rows `height`: under half
 /// of it, and in a low mixer what the strips leave (it scrolls).
 fn rack_height(height: f64, room: f64) -> f64 {
-    height.min((room * 0.45).min(room - STRIP).max(ROW))
+    let available = (room * 0.45).min(room - STRIP);
+    height.min((available / ROW).floor().max(2.0) * ROW)
 }
 
 /// The rack over the strips shown (`owners`, in order), scrolled with them
@@ -173,6 +174,8 @@ pub(super) fn InsertRack(
     let rack = std::rc::Rc::new(of(owners));
     let height = rack.height().max(of(beside).height());
     let total = rack.columns.len() as f64 * width;
+    // The add target stays outside the scroll area. Adding a processor
+    // cannot put its name under the next press on +.
     let tall = rack_height(height, room.1);
     let ground = look.mixer.strip.css();
     let (ink, faint, accent) = (look.chrome.text.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
@@ -198,8 +201,8 @@ pub(super) fn InsertRack(
                         host.open.call(insert);
                     }
                 }
-                Some(Does::List(insert)) => list.set(Some((Listed::Insert(insert), was.at.0 - left, was.at.1 - down()))),
-                Some(Does::Add(owner)) => list.set(Some((Listed::Add(owner), was.at.0 - left, was.at.1 - down()))),
+                Some(Does::List(insert)) => list.set(Some((Listed::Insert(insert), was.at.0 - left, was.at.1 + ROW - down()))),
+                Some(Does::Add(owner)) => list.set(Some((Listed::Add(owner), was.at.0 - left, was.at.1 + ROW - down()))),
                 None => {}
             }
         }
@@ -209,17 +212,30 @@ pub(super) fn InsertRack(
 
     rsx! {
         div { "data-inserts": "", style: "position:relative; z-index:4; flex:0 0 {tall}px; height:{tall}px; background:{ground}; border-bottom:1px solid {rule};",
+            div {style:"position:absolute; left:0; right:0; top:0; height:{ROW}px; overflow:hidden;",
+                for (index,column) in rack.columns.iter().enumerate().filter(|(index,_)|near(*index)){
+                    {
+                        let owner=column.owner;
+                        let left=index as f64*width-at;
+                        let count=column.rows.len();
+                        let label=if (count+1) as f64*ROW>tall {format!("+   {count} FX ↕")}else{"+".to_owned()};
+                        let names=column.rows.iter().map(|row|row.name.as_str()).collect::<Vec<_>>().join(" · ");
+                        rsx!{button{key:"{owner:?}", "data-fx-add":"{owner:?}",title:"Add effect  {names}",style:"position:absolute; left:{left}px; top:0; width:{width}px; height:{ROW}px; background:transparent; border:0; border-right:1px solid {rule}; color:{ink}; font-size:12px;",
+                            onclick:move |_|list.set(Some((Listed::Add(owner),left,ROW))),"{label}"}}
+                    }
+                }
+            }
             div {
-                style: "position:absolute; inset:0; overflow-x:hidden; overflow-y:auto;",
+                style: "position:absolute; inset:{ROW}px 0 0; overflow-x:hidden; overflow-y:auto;",
                 onscroll: move |evt| down.set(evt.scroll_top()),
-                div { style: "position:relative; width:{total}px; height:{height}px; margin-left:-{at}px;",
+                div { style: "position:relative; width:{total}px; height:{height - ROW}px; margin-left:-{at}px;",
                     for (index, column) in rack.columns.iter().enumerate().filter(|(index, _)| near(*index)) {
                         {
                             let tops = rack.tops(column);
                             let left = index as f64 * width;
-                            let add = tops[column.rows.len()];
+
                             rsx! {
-                                div { key: "{column.owner:?}", style: "position:absolute; left:{left}px; top:0; width:{width}px; height:{height}px; box-sizing:border-box; border-right:1px solid {rule}; pointer-events:none;",
+                                div { key: "{column.owner:?}", style: "position:absolute; left:{left}px; top:0; width:{width}px; height:{height - ROW}px; box-sizing:border-box; border-right:1px solid {rule}; pointer-events:none;",
                                     for (row, top, (lamp, fill, text), opacity) in column.rows.iter().zip(&tops).map(|(row, top)| (row, top, if row.enabled { (&accent, accent.as_str(), &ink) } else { (&faint, "transparent", &faint) }, if dragged == Some(row.slot) { 0.4 } else { 1.0 })) {
                                         div {
                                             key: "{row.guid}",
@@ -230,11 +246,10 @@ pub(super) fn InsertRack(
                                             div { style: "flex:0 0 18px; display:flex; justify-content:center;",
                                                 div { style: "width:7px; height:7px; border-radius:50%; box-sizing:border-box; border:1px solid {lamp}; background:{fill};" }
                                             }
-                                            div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{row.name}" }
+                                            div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", match row.name.as_str(){"Mic modelling"=>rsx!{"Mic model"},"Compressor"=>rsx!{"Comp"},name=>rsx!{"{name}"}} }
                                             div { "data-fx-slot-list": "{row.name}", style: "flex:0 0 18px; text-align:center; color:{faint};", "⋮" }
                                         }
                                     }
-                                    div { "data-fx-add": "{column.owner:?}", style: "position:absolute; left:0; right:0; top:{add}px; height:{ROW}px; display:flex; align-items:center; justify-content:center; font-size:13px; color:{faint};", "+" }
                                 }
                             }
                         }
@@ -261,8 +276,8 @@ pub(super) fn InsertRack(
                             held.set(None);
                             let on = evt.element_coordinates();
                             match rack_menu.at(on.x, on.y) {
-                                Some(Spot::Lamp(insert) | Spot::Name(insert) | Spot::More(insert)) => list.set(Some((Listed::Insert(insert), on.x - at, on.y - down()))),
-                                Some(Spot::Add(owner)) => list.set(Some((Listed::Add(owner), on.x - at, on.y - down()))),
+                                Some(Spot::Lamp(insert) | Spot::Name(insert) | Spot::More(insert)) => list.set(Some((Listed::Insert(insert), on.x - at, on.y + ROW - down()))),
+                                Some(Spot::Add(owner)) => list.set(Some((Listed::Add(owner), on.x - at, on.y + ROW - down()))),
                                 None => {}
                             }
                         },
@@ -396,9 +411,9 @@ mod tests {
     /// The mixer docked low shows its faders: the rack gives way first.
     #[test]
     fn a_low_mixer_keeps_room_for_its_faders() {
-        assert_eq!(rack_height(180.0, 340.0), 40.0);
-        assert_eq!(rack_height(180.0, 280.0), ROW, "a row at least");
+        assert_eq!(rack_height(180.0, 340.0), 100.0);
+        assert_eq!(rack_height(180.0, 280.0), 2.0 * ROW, "add and one insert at least");
         assert_eq!(rack_height(180.0, 600.0), 180.0, "all of it where there's room");
-        assert_eq!(rack_height(900.0, 1000.0), 450.0);
+        assert_eq!(rack_height(900.0, 1000.0), 440.0);
     }
 }

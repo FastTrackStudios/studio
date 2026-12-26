@@ -334,3 +334,15 @@ fn a_preset_loaded_listens_as_its_track_has_it() {
         }
     }
 }
+
+#[test]
+fn source_picker_flattens_folders_and_pages() {
+    let tracks = (1..=48).map(|n| Track {
+        parent: (n > 3).then_some(KICK),
+        ..Track::new(TrackId(n), format!("Input {n}"))
+    });
+    let (id, project) = with(&ProjectState::from_parts(tracks, []), "fts:comp");
+    let (_, choices) = inserts::key_choices(&project, id.0).unwrap();
+    assert_eq!(choices.len(), 47);
+    assert!(choices.iter().all(|row| matches!(row, Row::Pick { .. })));
+}

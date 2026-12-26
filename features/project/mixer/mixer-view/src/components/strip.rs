@@ -147,12 +147,18 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
         .num("track.pan_right", track.dual.right)
         .flag("track.solo_safe", track.solo_safe)
         .num("track.trim", track.trim)
-        .text("track.trim_label", &format!("{:+.1}", track.trim))
+        .text(
+            "track.trim_label",
+            &if track.is_track() {
+                format!("{:+.1}", track.trim)
+            } else {
+                String::new()
+            },
+        )
         .text("track.output", &track.output)
-        // Empty in the mode every track starts in: the button's own mark.
         .text(
             "track.automation",
-            mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or(""),
+            mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or("Trim"),
         )
         .flag("track.has_notes", track.notes.is_some())
         .text("ui.hover", hover.unwrap_or(""))

@@ -234,7 +234,14 @@ pub fn MixerPanel(
     // that changes, or a panel made wider had strips that took no press.
     let mut measured_w = use_signal(|| 0.0f64);
     let _ = measured_w();
+    let reveal = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
     let length = canvas_strips.length();
+    if let Some(id) = reveal.get()
+        && project.tracks.get(id).is_some()
+    {
+        reveal.set(None);
+        scroll.set(length);
+    }
     {
         let at = scroll.get().clamp(0.0, (length - view_w.get()).max(0.0));
         scroll.set(at);
@@ -316,11 +323,14 @@ pub fn MixerPanel(
     // Worked out from the project, or from it as the faders have it.
     let song = std::rc::Rc::new(project.clone());
     let sent = sends_to.map(|to| std::rc::Rc::new(mixer_view_model::faders::song(&project, to)));
+    let mut anchor = use_signal(|| None::<track::TrackId>);
+    let picked = if sends_to.is_none() { selected.clone() } else { Vec::new() };
     let grouped = {
+        let picked = picked.clone();
         let (song, sent) = (song.clone(), sent.clone());
         move |edit: Edit, alone: bool| match &sent {
             Some(_) if mixer_view_model::faders::is_of_a_send(&edit) => edit,
-            _ => gang::edit(&song, edit, alone),
+            _ => gang::selected(&song, &picked, edit, alone),
         }
     };
     let gripped = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<Gripped>)));
@@ -350,7 +360,7 @@ pub fn MixerPanel(
                 if gripped.sends_to != sends_to || sends_to.is_some_and(|to| !mixer_view_model::faders::moves(&song, to, id, drag)) {
                     return (Vec::new(), Vec::new());
                 }
-                let moved = gang::held_riding(from(drag), &gripped.rides, id, drag, value, alone);
+                let moved = gang::held_selection(from(drag), &gripped.rides, id, drag, value, alone, &picked);
                 let written = touch(
                     touches,
                     Touching::Held(moved.iter().filter_map(|moved| Some((moved.id, drag, moved.told?))).collect()),
@@ -391,7 +401,7 @@ pub fn MixerPanel(
                     pointer::Act::Set { guid, drag, value, alone } => {
                         let what = crate::controls::Held::of(drag);
                         let (moved, written) = hold(&guid, drag, value, alone);
-                        let edit = gang::let_go(from(drag), &moved, drag, &written, alone);
+                        let edit = gang::release(from(drag), &moved, drag, &written, alone, &picked);
                         // Written to their envelopes, or nothing of their own to
                         // set: the strips' own levels stay.
                         let kept = |moved: &gang::Moved| edit.is_none() || written.contains(&moved.id);
@@ -410,6 +420,20 @@ pub fn MixerPanel(
                         // After the level's in the project: the fader glides to it.
                         touch(touches, Touching::LetGo);
                         gripped.take();
+                    }
+                    pointer::Act::Select { track, range, toggle } => {
+                        let visible: Vec<_> = shown
+                            .iter()
+                            .filter_map(|(row, ..)| match row.id {
+                                StripId::Track(id) => Some(id),
+                                _ => None,
+                            })
+                            .collect();
+                        let selection = timeline.as_ref().map(|t| t.presence.tracks.as_slice()).unwrap_or_default();
+                        let start = anchor().filter(|id| selection.contains(id)).or_else(|| selection.last().copied());
+                        let (action, next) = mixer_view_model::select_name(track, range, toggle, start, &visible);
+                        anchor.set(Some(next));
+                        run(execute, "select", Edit::Timeline(action));
                     }
                     pointer::Act::Fold { guid } => {
                         let Some(track) = strip(&guid) else { continue };
@@ -781,7 +805,12 @@ pub fn MixerPanel(
                         aside,
                         onpick: {
                             let project = project.clone();
+                            let reveal=reveal.clone();
                             move |ask: Ask| match ask {
+                                Ask::Edit(Edit::Together(ref actions)) if matches!(actions.first(),Some(project::ProjectAction::Track(track::TrackAction::AddTrack{..})))=>{
+                                    if let Some(project::ProjectAction::Track(track::TrackAction::AddTrack{track}))=actions.first(){reveal.set(Some(track.id));}
+                                    super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming);
+                                }
                                 Ask::Faders(to) => faders.set(to),
                                 ask => super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming),
                             }
