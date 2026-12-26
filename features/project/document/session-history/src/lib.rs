@@ -32,6 +32,7 @@
 
 mod disk;
 mod kept;
+mod recovery;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -280,6 +281,7 @@ struct Folder {
     /// The history file as the disk numbers it: another at the same path
     /// since is another song ([`Folder::is_replaced`]).
     file: Option<FileId>,
+    recovery: Option<String>,
     /// A renamed folder can still accept history writes on the old handle.
     /// Wait for the original path before confirming them to another window.
     away: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -809,7 +811,7 @@ impl SessionHistory {
     }
 
     /// Opened the way [`open`](Self::open) opens it, not yet in place.
-    fn read(folder: &Path, before: &project_file::ProjectFile) -> Result<(Inner, Opened), SessionError> {
+    fn read_once(folder: &Path, before: &project_file::ProjectFile) -> Result<(Inner, Opened), SessionError> {
         if !folder.join(HISTORY).exists() && old_studio(folder) {
             return Err(SessionError::OldStudio { path: shown(folder) });
         }
@@ -835,31 +837,8 @@ impl SessionHistory {
             .and_then(|last| Ok(last - store.last_snapshot()?))
             .map_err(history_error(&history))?;
         let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
-        let own = folder.text_file();
-        let elsewhere = if had_history || own.exists() {
-            None
-        } else {
-            lone_text(&folder.path)
-        };
-        let (mut stamps, disk) = OnDisk::read(&folder.path, elsewhere.as_ref().unwrap_or(&own))?;
-        if elsewhere.is_some() {
-            // Left as it is: the song's own is written when it's saved.
-            stamps.song = None;
-        }
-        folder.seen = stamps;
-        let opened = match disk {
-            Some(disk) => {
-                folder.show = disk.show_name().map(str::to_owned);
-                let taken = disk::take_in(&mut doc, &mut folder, &disk)?;
-                match (had_history, taken) {
-                    (_, None) => Opened::History,
-                    (true, Some(actions)) => Opened::HistoryAndText { actions },
-                    (false, Some(_)) => Opened::Text,
-                }
-            }
-            None if had_history => Opened::History,
-            None => Opened::New,
-        };
+        let has_updates = doc.version().len() > 1;
+        let opened = folder.read_song(&mut doc, had_history, has_updates)?;
         disk::local_media(&mut doc, &mut folder)?;
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
         Ok((
@@ -1773,6 +1752,7 @@ impl Folder {
             path: path.to_path_buf(),
             name: name_of(path),
             file: file_id(&path.join(HISTORY)),
+            recovery: None,
             away: Default::default(),
             store: writer::Writer::new(store),
             confirmed: std::sync::Arc::new(Mutex::new(kept.clone())),

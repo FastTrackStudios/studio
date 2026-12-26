@@ -59,6 +59,21 @@ pub(crate) struct OnDisk {
 }
 
 impl OnDisk {
+    /// A file cut at a complete line can still parse. Treat a strict
+    /// prefix of a known save as damage, never a mass deletion.
+    pub(crate) fn truncated(&self, folder: &Folder) -> Result<bool, SessionError> {
+        let saved = writes(folder)?;
+        if saved.iter().any(|(_, written)| written.song == self.song_hash) {
+            return Ok(false);
+        }
+        let body = |s: &str| s.find("version ").unwrap_or(0);
+        let text = &self.song[body(&self.song)..];
+        Ok(saved.iter().any(|(_, written)| {
+            let whole = &written.text[body(&written.text)..];
+            whole.len() > text.len() && whole.starts_with(text)
+        }))
+    }
+
     /// The folder's text files and their stamps from just before they were
     /// read, or `None` with no text. An empty file is none too: a write cut
     /// short by the machine going down, never a song.

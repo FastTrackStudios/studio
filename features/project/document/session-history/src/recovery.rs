@@ -1,0 +1,170 @@
+//! Recover one damaged representation only when the other is readable.
+use super::*;
+
+impl SessionHistory {
+    /// What this opening recovered, for the window to say once.
+    pub fn take_recovery(&self) -> Option<String> {
+        self.shared.inner.try_lock().ok()?.folder.as_mut()?.recovery.take()
+    }
+
+    pub(super) fn read(folder: &Path, before: &project_file::ProjectFile) -> Result<(Inner, Opened), SessionError> {
+        let history = folder.join(HISTORY);
+        let incomplete = torn(&history)?;
+        let result = if incomplete {
+            Err(SessionError::NotAHistory {
+                path: shown(&history),
+                why: "incomplete history file".into(),
+            })
+        } else {
+            Self::read_once(folder, before)
+        };
+        let Err(why) = &result else { return result };
+        // Never mistake a lock, an unsupported schema or a full drive for
+        // corruption. Turso reports a partial page as a short read.
+        let damaged = match why {
+            SessionError::NotAHistory { .. } if incomplete => true,
+            SessionError::History {
+                why: StoreError::Database(turso::Error::Corrupt(_) | turso::Error::NotAdb(_)),
+                ..
+            } => true,
+            SessionError::History {
+                why: StoreError::Database(error),
+                ..
+            } => error.to_string().contains("short read on page"),
+            _ => false,
+        };
+        if !damaged {
+            return result;
+        }
+        let own = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
+        let Some(file) = own.is_file().then_some(own).or_else(|| lone_text(folder)) else {
+            return result;
+        };
+        let (_, Some(disk)) = OnDisk::read(folder, &file)? else {
+            return result;
+        };
+        let text = disk.joined(folder, &ProjectState::default())?;
+        if session_text::from_text(&text).is_err() {
+            return result;
+        }
+        disk::keep_aside([
+            history,
+            folder.join(format!("{HISTORY}-wal")),
+            folder.join(format!("{HISTORY}-shm")),
+        ])?;
+        let (mut inner, opened) = Self::read_once(folder, before)?;
+        if let Some(open) = inner.folder.as_mut() {
+            open.recovered(format!(
+                "Recovered {} from the saved song. The damaged history was kept beside it.",
+                open.name
+            ));
+        }
+        Ok((inner, opened))
+    }
+}
+
+impl Folder {
+    fn recovered(&mut self, message: String) {
+        tracing::warn!(folder=%self.path.display(),%message);
+        self.recovery = Some(message);
+    }
+
+    pub(super) fn read_song(&mut self, doc: &mut LoroProject, had_history: bool, has_updates: bool) -> Result<Opened, SessionError> {
+        let own = self.text_file();
+        let elsewhere = if had_history || own.exists() { None } else { lone_text(&self.path) };
+        let file = elsewhere.as_ref().unwrap_or(&own);
+        let read = OnDisk::read(&self.path, file);
+        let recover = has_updates
+            && !self
+                .store
+                .store()
+                .saved_by()
+                .map_err(history_error(&self.path.join(HISTORY)))?
+                .is_some_and(|version| newer(&version, VERSION));
+        let opened = (|| {
+            let (mut stamps, disk) = read?;
+            if elsewhere.is_some() {
+                stamps.song = None;
+            }
+            self.seen = stamps;
+            let Some(disk) = disk else {
+                if recover && stamps.song.is_some() {
+                    return self.recover_text(&own);
+                }
+                return Ok(if had_history { Opened::History } else { Opened::New });
+            };
+            self.show = disk.show_name().map(str::to_owned);
+            if recover && disk.truncated(self)? {
+                return self.recover_text(&own);
+            }
+            let taken = disk::take_in(doc, self, &disk)?;
+            Ok(match (had_history, taken) {
+                (_, None) => Opened::History,
+                (true, Some(actions)) => Opened::HistoryAndText { actions },
+                (false, Some(_)) => Opened::Text,
+            })
+        })();
+        match opened {
+            Err(SessionError::Text { path, error })
+                if recover && path == shown(&own) && !matches!(error.problem, session_text::Problem::Version { .. }) =>
+            {
+                self.recover_text(&own)
+            }
+            // InvalidData also reports an unsafe show path. A malformed
+            // encoding is recoverable, a path violation remains a refusal.
+            Err(SessionError::File { path, why })
+                if recover
+                    && path == shown(&own)
+                    && why.kind() == std::io::ErrorKind::InvalidData
+                    && fs::read(&own).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_err()) =>
+            {
+                self.recover_text(&own)
+            }
+            other => other,
+        }
+    }
+
+    fn recover_text(&mut self, file: &Path) -> Result<Opened, SessionError> {
+        disk::keep_aside([file.to_path_buf()])?;
+        self.seen = Stamps::of(self);
+        self.recovered(format!(
+            "Recovered {} from history. The damaged song text was kept beside it.",
+            self.name
+        ));
+        Ok(Opened::History)
+    }
+}
+
+/// A zero-length file looks like a new database to the driver. A file
+/// truncated exactly between pages may still have a readable schema.
+/// Let the database replay any live journal before judging its contents.
+fn torn(history: &Path) -> Result<bool, SessionError> {
+    use std::io::Read;
+    let mut file = match fs::File::open(history) {
+        Ok(file) => file,
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(why) => return Err(file_error(history)(why)),
+    };
+    if history
+        .with_file_name(format!("{HISTORY}-wal"))
+        .metadata()
+        .is_ok_and(|meta| meta.len() > 0)
+    {
+        return Ok(false);
+    }
+    let size = file.metadata().map_err(file_error(history))?.len();
+    if size < 512 {
+        return Ok(true);
+    }
+    let mut header = [0; 100];
+    file.read_exact(&mut header).map_err(file_error(history))?;
+    if &header[..16] != b"SQLite format 3\0" {
+        return Ok(true);
+    }
+    let page = match u16::from_be_bytes([header[16], header[17]]) {
+        1 => 65536,
+        n => u64::from(n),
+    };
+    let pages = u32::from_be_bytes([header[28], header[29], header[30], header[31]]);
+    Ok(header[24..28] == header[92..96] && size < page * u64::from(pages))
+}

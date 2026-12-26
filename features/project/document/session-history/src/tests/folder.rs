@@ -449,3 +449,46 @@ fn a_copied_song_plays_its_own_audio_even_when_the_original_is_online() {
     let saved = again.save().unwrap();
     assert!(!fs::read_to_string(saved).unwrap().contains(&folder.display().to_string()));
 }
+
+#[test]
+fn torn_song_text_recovers_the_latest_edit_and_preserves_the_damage() {
+    for left in [b"version 1\ntracks (".as_slice(), b"version 1\n", &[0xff, 0xfe], b""] {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Song");
+        let session = made(&folder);
+        let file = session.save().unwrap();
+        session.execute_all(&[volume(1, 0.625)]).unwrap();
+        let wanted = session.state();
+        drop(session);
+        fs::write(&file, left).unwrap();
+        let again = SessionHistory::new(2);
+        assert_eq!(again.open(&folder).unwrap(), Opened::History);
+        assert_eq!(again.state(), wanted);
+        assert!(again.take_recovery().unwrap().contains("Recovered"));
+        assert!(again.take_recovery().is_none());
+        again.save().unwrap();
+        assert_eq!(fs::read(folder.join("Song.session.changed-outside")).unwrap(), left);
+    }
+}
+
+#[test]
+fn torn_history_recovers_from_the_song_without_destroying_the_history() {
+    for size in [100, 0, 4096] {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Song");
+        let session = made(&folder);
+        session.save().unwrap();
+        let wanted = session.state();
+        drop(session);
+        let history = folder.join(HISTORY);
+        let left = fs::read(&history).unwrap()[..size].to_owned();
+        fs::write(&history, &left).unwrap();
+        let again = SessionHistory::new(2);
+        again.open(&folder).unwrap();
+        assert_eq!(again.state(), wanted);
+        assert!(again.take_recovery().unwrap().contains("Recovered"));
+        assert!(again.take_recovery().is_none());
+        assert_eq!(fs::read(folder.join(".session-history.changed-outside")).unwrap(), left);
+        again.save().unwrap();
+    }
+}
