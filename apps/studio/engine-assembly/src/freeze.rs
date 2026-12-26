@@ -24,11 +24,64 @@ pub fn frozen(song: &ProjectState, track: TrackId) -> Option<ItemId> {
     song.items.all().iter().find(|i| i.track == track && cache(i)).map(|i| i.id)
 }
 
+const INPUTS: &str = "freeze_inputs";
+
+/// Include the upstream sum, but leave this track's fader and downstream mix live.
+/// A changed representation in a later build can only reconnect the original.
+fn inputs(song: &ProjectState, item: &Item) -> Option<item::KindValue> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    let mut descriptor = item.clone();
+    descriptor.data.remove(INPUTS);
+    serde_json::to_vec(&(
+        &descriptor,
+        &song.tempo,
+        &song.automation,
+        &song.automation_items,
+        &song.groups,
+        &song.comp_holds,
+    ))
+    .ok()?
+    .hash(&mut hash);
+    let mut queue = vec![item.track];
+    let mut visited = BTreeSet::new();
+    while let Some(id) = queue.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        let strip = song.mixer.strip(id);
+        let upstream = (id != item.track).then_some(&strip);
+        let incoming = song.routing.receives(id).collect::<Vec<_>>();
+        queue.extend(incoming.iter().map(|s| s.from));
+        queue.extend(
+            song.tracks
+                .all()
+                .iter()
+                .filter(|t| t.parent == Some(id) && song.routing.parent_send(t.id))
+                .map(|t| t.id),
+        );
+        let fx = song.effects.chain(Owner::Track(id));
+        let lanes = song.compings.get(project::lanes::Owner::Track(id));
+        serde_json::to_vec(&(id, strip.trim, upstream, incoming, fx, lanes))
+            .ok()?
+            .hash(&mut hash);
+        for original in song.items.on(id).filter(|i| !cache(i)) {
+            let takes = song.compings.get(project::lanes::Owner::Item(original.id));
+            let inserts = song.effects.chain(Owner::Item(original.id));
+            serde_json::to_vec(&(original, takes, inserts)).ok()?.hash(&mut hash);
+        }
+    }
+    Some(item::KindValue::Text(format!("{:016x}", hash.finish())))
+}
+
 /// A cache may include a folder sum or receives. Keep those sources
 /// playing on their other paths, and keep every post-FX send and ride.
 pub(crate) fn playback(song: &ProjectState, folder: Option<&Path>) -> Option<ProjectState> {
     // An absent file or a muted freeze item reconnects the original.
-    let cached: BTreeSet<_> = song
+    if !song.items.all().iter().any(cache) {
+        return None;
+    }
+    let cached: std::collections::BTreeMap<_, _> = song
         .items
         .all()
         .iter()
@@ -36,16 +89,29 @@ pub(crate) fn playback(song: &ProjectState, folder: Option<&Path>) -> Option<Pro
         .filter_map(|i| {
             let source = AudioItem::from_data(&i.data)?.source;
             let path = folder.unwrap_or(Path::new(".")).join(source.0);
-            path.is_file().then_some(i.track)
+            if !path.is_file() || i.data.get(INPUTS)? != &inputs(song, i)? {
+                return None;
+            }
+            Some((i.track, i.id))
         })
         .collect();
-    if cached.is_empty() {
-        return None;
-    }
+
     let mut heard = song.clone();
-    heard.items = Items::from_items(song.items.all().iter().filter(|i| !cached.contains(&i.track) || cache(i)).cloned());
+    heard.items = Items::from_items(
+        song.items
+            .all()
+            .iter()
+            .filter(|i| {
+                if cache(i) {
+                    cached.get(&i.track) == Some(&i.id)
+                } else {
+                    !cached.contains_key(&i.track)
+                }
+            })
+            .cloned(),
+    );
     heard.effects = song.effects.with_owners(|owner| match owner {
-        Owner::Track(t) => !cached.contains(&t),
+        Owner::Track(t) => !cached.contains_key(&t),
         Owner::Item(id) => heard.items.get(id).is_some(),
         _ => true,
     });
@@ -53,17 +119,17 @@ pub(crate) fn playback(song: &ProjectState, folder: Option<&Path>) -> Option<Pro
         .tracks
         .all()
         .iter()
-        .filter(|t| t.parent.is_some_and(|p| cached.contains(&p)))
+        .filter(|t| t.parent.is_some_and(|p| cached.contains_key(&p)))
         .map(|t| t.id);
     let off = song.routing.parent_send_off().iter().copied().chain(children);
     let routes = song
         .routing
         .sends()
         .iter()
-        .filter(|s| !s.to_track_id().is_some_and(|t| cached.contains(&t)))
+        .filter(|s| !s.to_track_id().is_some_and(|t| cached.contains_key(&t)))
         .cloned();
     heard.routing = routing::Routing::from_parts(routes, off, &song.tracks);
-    for id in cached {
+    for id in cached.into_keys() {
         heard.mixer = heard
             .mixer
             .apply(&song.tracks, &mixer::MixerAction::SetTrim { id, db: 0.0 })
@@ -160,6 +226,8 @@ impl crate::Engine {
         let mut item = AudioItem::new(format!("Media/Freeze/{name}")).item(ItemId(next), track, 0.0, frames as f64 / f64::from(rate));
         item.data.insert(MARK.into(), item::KindValue::Flag(true));
         item.timebase = Some(Default::default());
+        let source = inputs(&song, &item).ok_or("Cannot identify the freeze inputs")?;
+        item.data.insert(INPUTS.into(), source);
         Ok(ItemAction::AddItem { item })
     }
 }
