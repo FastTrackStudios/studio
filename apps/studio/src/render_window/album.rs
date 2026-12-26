@@ -161,13 +161,20 @@ fn Editor(set: Setlist, id: EntryId, commit: EventHandler<Result<Edit, String>>)
 pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
     let screen: Screen = use_context();
     let mut library = use_signal(|| sets(&screen));
-    let mut chosen = use_signal(|| screen.setlists.peek().iter().find(|s| s.shown).map(|s| s.id.clone()));
+    let mut status = use_signal(|| monitor(&screen, AlbumCommand::Read).unwrap_or_default());
+    let mut chosen = use_signal(|| {
+        let id = status.peek().setlist.clone();
+        if id.is_empty() {
+            screen.setlists.peek().iter().find(|s| s.shown).map(|s| s.id.clone())
+        } else {
+            Some(SetlistId(id))
+        }
+    });
     let mut selected = use_signal(|| None::<EntryId>);
     let mut past = use_signal(Vec::<Edit>::new);
     let mut future = use_signal(Vec::<Edit>::new);
     let mut reference = use_signal(String::new);
     let mut offset = use_signal(|| "0".to_owned());
-    let mut status = use_signal(AlbumReport::default);
     let mut error = use_signal(String::new);
     let mut revision = use_signal(|| 0u64);
     let audition = use_callback({
@@ -273,7 +280,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
         div {class:"album", "data-album":"",onkeyup:move|e|e.stop_propagation(),onkeydown:move|e|{
             e.stop_propagation();
             match e.key(){
-                Key::Escape=>on.call(Ask::Back),
+                Key::Named(NamedKey::Escape)=>on.call(Ask::Back),
                 Key::Character(c) if (e.modifiers().ctrl()||e.modifiers().meta()) && c.eq_ignore_ascii_case("z")=>{
                     e.prevent_default();if e.modifiers().shift(){redo()}else{undo()}
                 }
@@ -310,6 +317,17 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
             table {
                 thead {tr {for h in ["#","Song / master","Time","Gap ms","LUFS-I","LUFS-S max","dBTP","Compare","Order"]{ th {"{h}"} }}}
                 tbody {
+                    if let Some(track) = report.measured.iter().find(|track|track.entry.is_none()) {
+                        tr {
+                            td {"Ref"}
+                            td {"{track.title}"}
+                            td {"{track.to:.3}"} td {"—"}
+                            td {"{track.loudness.integrated_lufs:.1}"}
+                            td {"{track.loudness.short_term_max_lufs:.1}"}
+                            td {"{track.loudness.true_peak_dbtp:.1}"}
+                            td {colspan:"2"}
+                        }
+                    }
                     for (i,(at,entry)) in songs.iter().enumerate(){
                         {
                             let Piece::Song{title,plan,part,..}=&entry.piece else {unreachable!()};
@@ -335,8 +353,8 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
                                         button {disabled:!ready,onclick:move |_|play(Some(entry_id.0),true),"A/B"}
                                     }
                                     td {
-                                        button {disabled:busy||up.is_none(),onclick:move |_|change.call((up.clone().ok_or("First song".into()),0)),"↑"}
-                                        button {disabled:busy||down.is_none(),onclick:move |_|change.call((down.clone().ok_or("Last song".into()),0)),"↓"}
+                                        button {aria_label:"Move {title} up",disabled:busy||up.is_none(),onclick:move |_|change.call((up.clone().ok_or("First song".into()),0)),"↑"}
+                                        button {aria_label:"Move {title} down",disabled:busy||down.is_none(),onclick:move |_|change.call((down.clone().ok_or("Last song".into()),0)),"↓"}
                                     }
                                 }
                             }

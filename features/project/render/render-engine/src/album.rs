@@ -241,6 +241,7 @@ impl Monitor {
 
 #[derive(Default)]
 struct State {
+    revision: u64,
     report: AlbumReport,
     prepared: Option<Arc<Prepared>>,
 }
@@ -274,6 +275,18 @@ impl Album {
     /// Hold this exact preparation across a new audition or render.
     pub fn prepared(&self) -> Option<Arc<Prepared>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner).prepared.clone()
+    }
+
+    /// A set edit must not leave yesterday's running order available to export.
+    pub fn invalidate(&self, setlist: &str) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.report.setlist == setlist {
+            *state = State {
+                revision: state.revision.wrapping_add(1),
+                ..State::default()
+            };
+            let _ = self.stop();
+        }
     }
 
     pub fn read(&self) -> AlbumReport {
@@ -315,7 +328,9 @@ impl Album {
             return Err("an album is already being prepared".into());
         }
         self.stop()?;
+        let revision = held.revision;
         *held = State {
+            revision,
             report: AlbumReport {
                 setlist,
                 preparing: true,
@@ -326,32 +341,33 @@ impl Album {
         let state = self.state.clone();
         let rate = self.rate;
         let worker = std::thread::Builder::new().name("album".into()).spawn(move || {
+            let publish = |prepared: &Prepared| -> Result<(), String> {
+                let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+                if state.revision != revision {
+                    return Err("set changed".into());
+                }
+                state.report.measured.push(prepared.tracks.last().unwrap().stats.clone());
+                Ok(())
+            };
             let render = || -> Result<Prepared, String> {
                 let mut prepared = Prepared::default();
                 for song in sources {
                     let title = song.title.clone();
                     prepared.append(song, rate).map_err(|e| format!("{title}: {e}"))?;
-                    state
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .report
-                        .measured
-                        .push(prepared.tracks.last().unwrap().stats.clone());
+                    publish(&prepared)?;
                 }
                 if let Some(path) = reference {
                     prepared.reference(Path::new(&path), rate)?;
-                    state
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .report
-                        .measured
-                        .push(prepared.tracks.last().unwrap().stats.clone());
+                    publish(&prepared)?;
                 }
                 Ok(prepared)
             };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
                 .unwrap_or_else(|_| Err("album render stopped unexpectedly".into()));
             let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.revision != revision {
+                return;
+            }
             state.report.preparing = false;
             match result {
                 Ok(prepared) => state.prepared = Some(Arc::new(prepared)),

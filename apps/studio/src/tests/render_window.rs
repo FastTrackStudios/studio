@@ -58,3 +58,50 @@ fn a_bounce_is_followed_on_its_own_page() {
     assert_eq!(open.after(&asked, Some(1)).page, Page::Bounce);
     assert_eq!(open.after(&asked, None).page, Page::Setup, "one refused leaves the setup up");
 }
+
+#[test]
+fn album_returns_to_setup_without_starting_a_render() {
+    let setup = RenderSheet::default().opened();
+    let album = setup.after(&Ask::Album, None);
+    assert_eq!(album.page, Page::Album);
+    assert_eq!(album.after(&Ask::Back, None), setup);
+    assert!(!album.after(&Ask::Close, None).open);
+}
+
+#[test]
+fn album_window_reads_the_saved_order_and_entry_controls() {
+    use super::common::{Room, Window, engine};
+    use dioxus::prelude::*;
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Setlists");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("record.setlist"),
+        "version 1\nid record\nname \"Record\"\nentries (\n    {id 1, song second, title \"Second cut\"}\n    {id 2, song first, title \"First cut\"}\n)\n").unwrap();
+    let config = root.path().join("studio.styx");
+    std::fs::write(&config, "version 1\nsongs \"Songs\"\nsetlists \"Setlists\"\n").unwrap();
+    let env = |name: &str| (name == studio_config::ENV_CONFIG).then(|| config.display().to_string());
+    let engine = engine();
+    crate::library::open(&engine, &env, &studio_config::Platform::default(), &crate::library::read_file).unwrap();
+    let mut room = Room::new(engine, 0);
+    let studio = room.join(1, "Someone");
+    room.pump();
+    let mut window = Window::open_on(studio, Some(room.hub.clone()), "Session");
+    window.does(|screen| {
+        let mut sheet = screen.render_sheet;
+        sheet.set(RenderSheet::default().opened().after(&Ask::Album, None));
+    });
+    window.settle();
+    let html = window.html();
+    let page = html.split_once("data-album").expect("album page").1;
+    assert!(page.find("Second cut").unwrap() < page.find("First cut").unwrap());
+    for control in [
+        "Prepare album",
+        "Gap (ms)",
+        "Start (s)",
+        "Fade out (ms)",
+        "Drive (dB)",
+        "Reference A/B",
+    ] {
+        assert!(page.contains(control), "{control}");
+    }
+}

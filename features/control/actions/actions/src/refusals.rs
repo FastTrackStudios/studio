@@ -560,7 +560,7 @@ reasons! {
         Refused: NotAnId NoName NotACapo NotACountIn NoTracksNamed RigTwice RepeatedEntry NotASong NestedOccurrence MeetingWithoutADate RecurringOccurrence
             RecurringHasNoOrder SetlistTwice PastTheEnd NotADate NotATime NotAWeekday NotAColour NoSuchRoot NotATempo NotALength
             UnnamedArrangement SeatTwice HandOverOutOfOrder NoSongsInACrew NotInLineup PlayerTwice NothingToPublish NotPublished
-            People;
+            InvalidMaster People;
         Failed: Files;
         => inside: Song;
     }
