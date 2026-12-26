@@ -47,6 +47,8 @@ mod cockos;
 mod midi;
 mod moved;
 mod notation;
+mod pro_c;
+pub use pro_c::studio_compressor_settings;
 mod pro_q;
 /// Translate the component saved in a project, using the same checks as import.
 pub fn studio_eq_settings(component: &[u8]) -> Result<Vec<(String, f64)>, &'static str> {

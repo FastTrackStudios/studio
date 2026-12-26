@@ -85,7 +85,11 @@ fn settings(old: &Block, new: &mut Block) -> String {
             Err(why) => format!("EQ defaults · {why}"),
         },
         "mic-modeling" => mic(component, new),
-        "comp" => "Default Clean compressor · saved mode, dynamics and timing values have no verified field map".into(),
+        "comp" => {
+            let (values, report) = rpp_to_project::studio_compressor_settings(&old.kind.processor().id, component);
+            new.params.extend(values);
+            report
+        }
         _ => "Default settings · no verified mapping for saved parameters".into(),
     }
 }
@@ -267,7 +271,7 @@ fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Res
                             block.params.insert("output_gain".into(), db);
                             line.push_str(&format!(" · output {db:.2} dB"));
                         } else {
-                            line.push_str(&format!(" · original only {key}"));
+                            line.push_str(&format!(" · original only {key}={value}"));
                         }
                     }
                     for ride in song.automation.envelopes().iter().filter(|e| e.target.holder == Holder::Slot(id)) {
@@ -388,6 +392,7 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
     let mut picked = use_signal(|| None::<u64>);
     let mut choosing = use_signal(|| false);
     let mut review = use_signal(|| false);
+    let mut expanded = use_signal(|| None::<usize>);
     let mut request = choice.clone();
     if review() {
         request = Choice {
@@ -429,7 +434,18 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
                     }
                 }
                 div{style:"overflow-y:auto;min-height:70px;max-height:44vh;",
-                    for line in lines{div{style:"padding:9px 0;border-bottom:1px solid #333943;line-height:1.45;","{line}"}}
+                    for (index,line) in lines.iter().enumerate(){
+                        div{style:"padding:9px 0;border-bottom:1px solid #333943;line-height:1.45;overflow-wrap:anywhere;",
+                            if let Some((label,fields))=line.split_once(" · saved fields "){
+                                "{label} "
+                                button{style:button,onclick:move |_|{
+                                    let next=(expanded()!=Some(index)).then_some(index);
+                                    expanded.set(next);
+                                },if expanded()==Some(index){"Hide saved fields"}else{"Saved fields"}}
+                                if expanded()==Some(index){div{style:"padding-top:6px;color:#acbdd4;","{fields}"}}
+                            }else{"{line}"}
+                        }
+                    }
                 }
                 if review(){
                     button{style:button,onclick:move |_|review.set(false),"Back"}
