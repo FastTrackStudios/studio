@@ -84,7 +84,13 @@ pub struct Source {
 impl Source {
     /// The audio as it is now.
     pub fn reading(&self) -> Reading {
-        crate::status_icons::reading(self.hub.borrow().engine(), Vec::new())
+        let hub = self.hub.borrow();
+        let engine = hub.engine();
+        Reading {
+            outputs: engine.output_devices(),
+            inputs: engine.input_devices(),
+            ..crate::status_icons::reading(engine, Vec::new())
+        }
     }
 
     /// `change` run on the engine. A refusal is said on the span; the

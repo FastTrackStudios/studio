@@ -203,7 +203,16 @@ impl ProjectState {
             return Err(ProjectRefusal::NoTrackForItem { track }.into());
         }
         if let ItemAction::SetTake { id, take } = action {
-            self.check_take_lane(*id, take.lane)?;
+            // A cut can retain a take without the item's comping. Save As
+            // still needs to relink its media. Only its data may change.
+            let data_only = self
+                .items
+                .get(*id)
+                .and_then(|item| item.take(take.lane))
+                .is_some_and(|old| old.offset == take.offset && old.rating == take.rating && old.markers == take.markers);
+            if !data_only {
+                self.check_take_lane(*id, take.lane)?;
+            }
         }
         // Before the change: the second part of a split gets the first's takes.
         let split_takes = match action {

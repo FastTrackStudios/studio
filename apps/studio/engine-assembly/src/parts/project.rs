@@ -62,9 +62,9 @@ impl Engine {
             // A snapshot put back says what it has that the song no longer
             // does: gone, or its number another's now. That was left alone.
             Action::MixSnapshot(snapshot) => {
-                let missing = missing_from(&self.project.state(), snapshot);
+                let report = snapshot_report(&self.project.state(), snapshot);
                 self.execute(EngineAction::Project(ProjectAction::Snapshot(snapshot.clone())))?;
-                Ok((!missing.is_empty()).then(|| serde_json::json!({ "missing": missing })))
+                Ok(report)
             }
             Action::AudioItem(action) => self
                 .execute(EngineAction::AudioItem(action.clone()))
@@ -587,18 +587,16 @@ pub(crate) fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
 
 /// What a snapshot `action` puts back that `state` doesn't have; nothing when
 /// it's refused, or puts nothing back.
-fn missing_from(state: &ProjectState, action: &mix_snapshot::SnapshotAction) -> Vec<mix_snapshot::Missing> {
-    let mix = mix_snapshot::Mix {
-        tracks: &state.tracks,
-        mixer: &state.mixer,
-        routing: &state.routing,
-        effects: &state.effects,
-    };
-    state
-        .snapshots
-        .apply(action, mix)
-        .map(|(_, recall)| recall.missing)
-        .unwrap_or_default()
+#[must_use]
+pub fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) -> Option<serde_json::Value> {
+    if !matches!(
+        action,
+        mix_snapshot::SnapshotAction::RecallSnapshot { .. } | mix_snapshot::SnapshotAction::CompareSnapshot { .. }
+    ) {
+        return None;
+    }
+    let (_, recall) = state.snapshots.apply(action, state.mix()).ok()?;
+    (!recall.missing.is_empty()).then(|| serde_json::json!({ "missing": recall.missing }))
 }
 
 /// The comping of an item's own takes, by the item: which of them is heard.

@@ -667,6 +667,35 @@ impl EffectSlot {
     }
 }
 
+/// In place of a two-capsule microphone whose models are missing.
+/// The rear capsule is a second measurement, not the right of a stereo pair.
+pub struct FrontCapsule;
+
+impl Processor for FrontCapsule {
+    fn name(&self) -> &'static str {
+        "front capsule"
+    }
+
+    fn ports(&self) -> &[Port] {
+        const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+        PORTS
+    }
+
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        if input.channels() == 0 {
+            return;
+        }
+        let frames = (block.frames as usize).min(input.frames()).min(out.frames());
+        let front = &input.channel(0)[..frames];
+        for channel in 0..out.channels().min(2) {
+            out.channel_mut(channel)[..frames].copy_from_slice(front);
+        }
+    }
+}
+
 /// The node for an effect that couldn't be made: whatever sound comes in
 /// passes through, and it has the ports the slot was wired for (an
 /// instrument's `midi`, with no sound in, plays silence).

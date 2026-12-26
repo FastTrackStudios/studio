@@ -9,6 +9,16 @@ use render::{Listening as _, Point, ReadTaps, Tap};
 use studio_engine::Engine;
 use track::TrackId;
 
+/// A floating effect can show a different slot from the Signal panel.
+/// Read only that slot, without moving the chain's taps.
+pub fn effect(engine: &Engine, slot: u64) -> signal_view::Live {
+    let mut live = signal_view::Live::default();
+    if let Some(readings) = engine.compressor_meters(slot) {
+        live.compressors.push((slot.to_string(), readings));
+    }
+    live
+}
+
 /// The chain the panel shows: whose track, and how many blocks it has (a
 /// tap out of each).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

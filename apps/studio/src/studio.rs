@@ -861,6 +861,13 @@ impl Studio {
         if let Some(project) = action.project() {
             let state = self.project.state();
             studio_engine::unless_compared(&state, std::slice::from_ref(&project))?;
+            // The window owns this undo step. Give its caller the same
+            // missing tracks, sends and effects as a standalone engine.
+            let report = if let project::ProjectAction::Snapshot(snapshot) = &project {
+                studio_engine::snapshot_report(&state, snapshot)
+            } else {
+                None
+            };
             let mut actions = studio_engine::with_written_notes(&state, vec![project]);
             match actions.len() {
                 1 => self.project.execute(actions.remove(0))?,
@@ -868,7 +875,7 @@ impl Studio {
             }
             self.named = self.named.joined(now);
             self.stepped(before);
-            return Ok(None);
+            return Ok(report);
         }
         let answer = |value: Result<Value, serde_json::Error>| Ok(Some(value.expect("our own values serialize")));
         match action {

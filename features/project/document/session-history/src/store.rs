@@ -125,7 +125,9 @@ impl Store {
     pub fn open(path: &Path) -> StoreResult<Store> {
         run(async {
             let db = turso::Builder::new_local(&path.to_string_lossy()).build().await?;
-            let conn = db.connect()?;
+            let mut conn = db.connect()?;
+            // A first save needs just one durable commit for all the tables and their version.
+            let schema = conn.transaction().await?;
             for sql in [
                 "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS updates (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, data BLOB NOT NULL)",
@@ -139,15 +141,13 @@ impl Store {
                 "CREATE TABLE IF NOT EXISTS writes (seq INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, \
                  song TEXT NOT NULL, show TEXT, taken_after INTEGER)",
             ] {
-                conn.execute(sql, ()).await?;
+                schema.execute(sql, ()).await?;
             }
-            let store = Store { conn, _db: db };
-            let mut rows = store.conn.query("SELECT value FROM meta WHERE key = 'schema'", ()).await?;
+            let mut rows = schema.query("SELECT value FROM meta WHERE key = 'schema'", ()).await?;
             match rows.next().await? {
                 None => {
                     drop(rows);
-                    store
-                        .conn
+                    schema
                         .execute("INSERT INTO meta (key, value) VALUES ('schema', ?1)", (SCHEMA.to_string(),))
                         .await?;
                 }
@@ -158,7 +158,8 @@ impl Store {
                     }
                 }
             }
-            Ok(store)
+            schema.commit().await?;
+            Ok(Store { conn, _db: db })
         })
     }
 
@@ -642,4 +643,31 @@ pub struct Checkpoint {
     pub text: String,
     /// Seconds since 1970.
     pub when: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refusing_a_newer_schema_leaves_its_tables_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+        run(async {
+            let db = turso::Builder::new_local(&path.to_string_lossy()).build().await.unwrap();
+            let conn = db.connect().unwrap();
+            conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)", ())
+                .await
+                .unwrap();
+            conn.execute("INSERT INTO meta VALUES ('schema', ?1)", ((SCHEMA + 1).to_string(),))
+                .await
+                .unwrap();
+            assert!(matches!(Store::open(&path), Err(StoreError::Schema { found }) if found == SCHEMA + 1));
+            let mut rows = conn
+                .query("SELECT name FROM sqlite_schema WHERE name = 'updates'", ())
+                .await
+                .unwrap();
+            assert!(rows.next().await.unwrap().is_none());
+        });
+    }
 }

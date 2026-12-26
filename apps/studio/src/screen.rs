@@ -6251,13 +6251,15 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let running = screen.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
     let (turn, hold) = use_face_hand(&screen);
-    if screen.platform.hub.is_some() {
-        let reading = screen.clone();
-        let of = use_callback(move |block: String| {
-            let hub = reading.platform.hub.as_ref()?.borrow();
-            hub.engine().effect_feeds(block.parse().ok()?)
-        });
+    if let Some(listening) = screen.platform.hub.clone() {
+        let reading = listening.clone();
+        let of = use_callback(move |block: String| reading.borrow().engine().effect_feeds(block.parse().ok()?));
         let beat = screen.live_beat;
+        let tapped = use_memo(move || {
+            let _ = beat.read();
+            crate::live::effect(listening.borrow().engine(), block())
+        });
+        use_context_provider(|| signal_view::LiveTaps(tapped.into()));
         use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
     }
     rsx! {

@@ -15,3 +15,7 @@ mod slot {
 mod unavailable {
     processor_conformance::suite!(|| crate::Unavailable::new(false, true));
 }
+
+mod front_capsule {
+    processor_conformance::suite!(|| crate::FrontCapsule);
+}
