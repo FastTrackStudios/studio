@@ -183,7 +183,12 @@ pub(super) fn Rack(
     let freeze = use_callback(|_| {});
     let stage = use_callback(|_| {});
     let played = use_signal(Vec::new);
+    // The engine lists the open song's offline effects. This rack can show
+    // another song, whose block ids may be the same.
+    let unavailable = use_signal(Vec::<u64>::new);
     use_context_provider(|| mixer_view::InsertsHost {
+        refused: screen.refused,
+        unavailable: unavailable.into(),
         song: song.into(),
         timeline: timeline.into(),
         replace,
