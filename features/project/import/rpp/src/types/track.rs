@@ -639,6 +639,9 @@ pub struct Track {
     /// balance, 5 stereo pan, 6 dual pan; -1 or none, the project's).
     #[serde(default)]
     pub pan_mode: Option<i32>,
+    /// WIDTH in stereo pan mode, from swapped (-1) through mono to normal (1).
+    #[serde(default)]
+    pub width: Option<f64>,
 
     // Volume and pan
     pub volpan: Option<VolPanSettings>, // VOLPAN - Volume/Pan settings
@@ -836,6 +839,7 @@ impl Default for Track {
             beat: None,
             automation_mode: AutomationMode::TrimRead,
             pan_mode: None,
+            width: None,
             volpan: None,
             mutesolo: None,
             invert_phase: false,
@@ -969,6 +973,7 @@ impl Track {
                 | "BEAT"
                 | "AUTOMODE"
                 | "PANMODE"
+                | "WIDTH"
                 | "VOLPAN"
                 | "MUTESOLO"
                 | "IPHASE"
@@ -1091,6 +1096,9 @@ impl Track {
             }
             "PANMODE" if tokens.len() > 1 => {
                 track.pan_mode = Some(Self::parse_int(&tokens[1])?);
+            }
+            "WIDTH" if tokens.len() > 1 => {
+                track.width = Some(Self::parse_float(&tokens[1])?);
             }
             "AUTOMODE" if tokens.len() > 1 => {
                 track.automation_mode = AutomationMode::from(Self::parse_int(&tokens[1])?);
@@ -1341,6 +1349,7 @@ impl Track {
             beat: None,
             automation_mode: AutomationMode::TrimRead,
             pan_mode: None,
+            width: None,
             volpan: None,
             mutesolo: None,
             invert_phase: false,
@@ -1497,6 +1506,7 @@ impl Track {
             beat: None,
             automation_mode: AutomationMode::TrimRead,
             pan_mode: None,
+            width: None,
             volpan: None,
             mutesolo: None,
             invert_phase: false,

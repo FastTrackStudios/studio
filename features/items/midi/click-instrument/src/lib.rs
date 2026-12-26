@@ -4,7 +4,7 @@
 //! numbers as `metronome`) for every click note (`midi_conventions::click`:
 //! accent, beat, eighth, sixteenth, triplet), starting on the note's own
 //! frame, as loud as its velocity (127 is the metronome's level). Any other
-//! note, and every other message, is ignored. A new click cuts the one
+//! note except the short A6 and A5 sine clicks is ignored. A new click cuts the one
 //! sounding, as the metronome's does.
 //!
 //! The tone is worked out here rather than taken from `metronome`, which is
@@ -30,7 +30,10 @@ pub const SECONDS: f64 = 0.02;
 
 /// Whether `note` is one the click plays.
 pub fn is_click(note: u8) -> bool {
-    [click::ACCENT, click::BEAT, click::EIGHTH, click::SIXTEENTH, click::TRIPLET].contains(&note)
+    matches!(
+        note,
+        click::ACCENT | click::BEAT | click::EIGHTH | click::SIXTEENTH | click::TRIPLET | click::HIGH_TONE | click::LOW_TONE
+    )
 }
 
 /// Sample `n` of a click `length` frames long at `rate`, at full level.
@@ -40,12 +43,22 @@ fn click_sample(n: usize, length: usize, rate: SampleRate) -> f32 {
     (f64::from(LEVEL) * fade * tone) as f32
 }
 
+/// Short tonal click. End on the first zero crossing after four milliseconds.
+fn tone(rate: SampleRate, hz: f64, level: f64) -> Box<[f32]> {
+    let half_cycles = (0.004 * hz * 2.0).ceil();
+    let step = core::f64::consts::TAU * hz / f64::from(rate.hz());
+    let length = (half_cycles * core::f64::consts::PI / step).round() as usize;
+    (0..length).map(|n| (level * (step * n as f64).sin()) as f32).collect()
+}
+
 /// The click instrument's processor.
 pub struct ClickInstrument {
     /// The click at full level, worked out once.
     click: Box<[f32]>,
-    /// How far into the click it's sounding, and how loud, if it is.
-    sounding: Option<(usize, f32)>,
+    high: Box<[f32]>,
+    low: Box<[f32]>,
+    /// Note, frame within it and level.
+    sounding: Option<(u8, usize, f32)>,
 }
 
 impl ClickInstrument {
@@ -54,6 +67,8 @@ impl ClickInstrument {
         let length = (SECONDS * f64::from(rate.hz())) as usize;
         ClickInstrument {
             click: (0..length).map(|n| click_sample(n, length, rate)).collect(),
+            high: tone(rate, 1760.0, 0.5),
+            low: tone(rate, 880.0, 0.25),
             sounding: None,
         }
     }
@@ -81,21 +96,26 @@ impl Processor for ClickInstrument {
                 event
                     .started_note()
                     .filter(|(note, _)| is_click(*note))
-                    .map(|(_, velocity)| (event.offset, velocity))
+                    .map(|(note, velocity)| (event.offset, note, velocity))
             })
             .peekable();
         for frame in 0..block.frames {
-            while let Some((_, velocity)) = clicks.next_if(|(offset, _)| *offset <= frame) {
-                self.sounding = Some((0, f32::from(velocity) / 127.0));
+            while let Some((_, note, velocity)) = clicks.next_if(|(offset, ..)| *offset <= frame) {
+                self.sounding = Some((note, 0, f32::from(velocity) / 127.0));
             }
-            let Some((n, level)) = self.sounding else { continue };
-            let sample = self.click.get(n).copied().unwrap_or(0.0) * level;
+            let Some((note, n, level)) = self.sounding else { continue };
+            let sound = match note {
+                click::HIGH_TONE => &self.high,
+                click::LOW_TONE => &self.low,
+                _ => &self.click,
+            };
+            let sample = sound.get(n).copied().unwrap_or(0.0) * level;
             for channel in out.channels_mut() {
                 if let Some(out) = channel.get_mut(frame as usize) {
                     *out += sample;
                 }
             }
-            self.sounding = (n + 1 < self.click.len()).then_some((n + 1, level));
+            self.sounding = (n + 1 < sound.len()).then_some((note, n + 1, level));
         }
     }
 }

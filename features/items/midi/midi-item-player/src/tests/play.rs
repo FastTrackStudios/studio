@@ -589,3 +589,15 @@ fn a_patch_is_caught_up_over_blocks_with_room_for_the_notes() {
     let at = player.at;
     assert_eq!(player.block_with(&[(0, at)]).len(), 0);
 }
+
+#[test]
+fn a_generated_tone_starts_on_the_first_frame_at_or_after_the_beat() {
+    let mut notes = midi(0.0, 2.0, &[(Q, Q, 81)]);
+    let tempo = TempoMap::from_points(140.0, TimeSignature::COMMON, []);
+    for (tone, frame) in [(false, 20571), (true, 20572)] {
+        notes.data.insert(midi_item::ON_OR_AFTER_BEAT.into(), item::KindValue::Flag(tone));
+        let mut player = Player::new(256);
+        player.follow(std::slice::from_ref(&notes), &tempo);
+        assert_eq!(player.run_to(48_000)[0], (frame, on(81)));
+    }
+}

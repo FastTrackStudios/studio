@@ -357,7 +357,17 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
     let frame = |seconds: Seconds| rate.samples(seconds).0;
     let (first, end) = (frame(Seconds(item.position)), frame(Seconds(item.end())));
     let beat_of = |ticks: f64| Beats(ticks / TICKS_PER_QUARTER as f64);
-    let at = |ticks: f64| placed.time_of_content_beats(tempo, beat_of(ticks)).map(frame);
+    let click = item.data.get(midi_item::ON_OR_AFTER_BEAT) == Some(&item::KindValue::Flag(true));
+    let at = |ticks: f64| {
+        placed.time_of_content_beats(tempo, beat_of(ticks)).map(|time| {
+            if click {
+                // Ignore sub-nanosecond error on an exact frame boundary.
+                ((time.0 - 1e-10) * f64::from(rate.hz())).ceil() as i64
+            } else {
+                frame(time)
+            }
+        })
+    };
     let content_ticks = |seconds: f64| {
         placed
             .content_beats_at(tempo, Seconds(seconds))

@@ -111,6 +111,9 @@ pub mod click {
     pub const EIGHTH: u8 = 62;
     pub const SIXTEENTH: u8 = 63;
     pub const TRIPLET: u8 = 65;
+    /// Short sine clicks on their sounding pitches, A6 and A5.
+    pub const HIGH_TONE: u8 = 93;
+    pub const LOW_TONE: u8 = 81;
     pub const ACCENT_VELOCITY: u8 = 112;
     pub const VELOCITY: u8 = 96;
     /// Below this tempo an automatic click plays eighths (`midi.rs:185`).
