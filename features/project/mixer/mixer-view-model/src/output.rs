@@ -173,6 +173,28 @@ pub fn new_bus(project: &ProjectState, tracks: &[TrackId]) -> Edit {
     Edit::Together([vec![add], put(project, tracks, To::Bus(id))].concat())
 }
 
+/// Send alongside each dry output. Start with the return down, so adding
+/// it before inserting an effect never doubles the level of the dry mix.
+fn parallel(project: &ProjectState, tracks: &[TrackId]) -> Edit {
+    let id = crate::fresh_track(project);
+    let track = Track::new(id, crate::fresh_name(project, "Return"));
+    let mut actions = vec![
+        ProjectAction::Track(TrackAction::AddTrack { track }),
+        mixer::MixerAction::SetVolume { id: id.into(), gain: 0.0 }.into(),
+    ];
+    let first = sends::fresh(project);
+    let free = (first.0..=u64::MAX)
+        .chain(1..first.0)
+        .map(SendId)
+        .filter(|id| project.routing.send(*id).is_none());
+    actions.extend(tracks.iter().zip(free).map(|(&from, send)| {
+        ProjectAction::Routing(RoutingAction::AddSend {
+            send: Send::to_track(send, from, id).beside(),
+        })
+    }));
+    Edit::Together(actions)
+}
+
 /// The buses among the tracks `going` taken away: every other track whose
 /// way out was one of them is on its folder or the master again, or it would
 /// be left silent.
@@ -238,6 +260,11 @@ pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<R
         label: "New bus".into(),
         checked: false,
         edit: new_bus(project, &tracks),
+    });
+    rows.push(Row::Pick {
+        label: "New parallel return".into(),
+        checked: false,
+        edit: parallel(project, &tracks),
     });
     let any = sends::target_rows(project, track, |to| Edit::Together(put(project, &tracks, To::Bus(to))));
     rows.push(Row::Sub(
@@ -318,6 +345,28 @@ mod tests {
         );
         let back = done(&card, &picked(&menu(&card, id(3), &[]), "Master"));
         assert_eq!((output(&back, id(3)), back.routing.sends().len()), (Output::Parent, 0));
+    }
+
+    #[test]
+    fn a_parallel_return_keeps_every_output_and_starts_silent() {
+        let song = song();
+        let dry = done(&song, &new_bus(&song, &[id(3)]));
+        let wet = done(&dry, &picked(&menu(&dry, id(2), &[id(2), id(3)]), "New parallel return"));
+        let bus = wet.tracks.all().last().unwrap();
+        assert_eq!(bus.name, "Return");
+        assert_eq!(wet.mixer.strip(bus.id).gain, 0.0);
+        assert_eq!(wet.routing.receives(bus.id).count(), 2);
+        for from in [id(2), id(3)] {
+            assert_eq!(output(&wet, from), output(&dry, from));
+            let send = crate::faders::send(&wet, bus.id, from).unwrap();
+            assert_eq!(send.output, Some(false));
+            assert_eq!(send.tap, Tap::PostFader);
+            assert_eq!(send.gain, 1.0);
+        }
+        let again = done(&wet, &picked(&menu(&wet, id(4), &[id(2), id(3)]), "New parallel return"));
+        let next = again.tracks.all().last().unwrap();
+        assert_eq!(next.name, "Return 2");
+        assert_eq!(again.routing.receives(next.id).count(), 1);
     }
 
     #[test]

@@ -156,3 +156,19 @@ fn what_waits_on_the_song_never_waits_on_the_window() {
         Err(actions::Refusal::GainStaging(gain_staging::Refused::NoSuchTrack { track: SNARE }))
     );
 }
+
+#[test]
+fn a_window_reports_what_a_mix_recall_could_not_restore() {
+    use serde_json::json;
+
+    let mut room = Room::new(engine(), 0);
+    let studio = room.join(1, "Mixer");
+    room.pump();
+    let ask = |value| run(&studio, Action::from_value(serde_json::from_value(value).unwrap()).unwrap()).unwrap();
+    ask(json!({"action":"track.add_track","track":{"id":7,"name":"Return"}}));
+    ask(json!({"action":"mix_snapshot.take_snapshot","id":1,"name":"Before"}));
+    let recall = || ask(json!({"action":"mix_snapshot.recall_snapshot","id":1,"only":["volume"]}));
+    assert_eq!(recall(), None);
+    ask(json!({"action":"track.remove_track","id":7}));
+    assert_eq!(recall(), Some(json!({"missing":[{"track":7}]})));
+}

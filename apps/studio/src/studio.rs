@@ -859,11 +859,19 @@ impl Studio {
         let before = self.shared.version();
         let action = self.name_ports(action);
         if let Some(project) = action.project() {
-            studio_engine::unless_compared(&self.project.state(), std::slice::from_ref(&project))?;
+            let state = self.project.state();
+            studio_engine::unless_compared(&state, std::slice::from_ref(&project))?;
+            // The window owns this undo step. Give its caller the same
+            // missing tracks, sends and effects as a standalone engine.
+            let report = if let project::ProjectAction::Snapshot(snapshot) = &project {
+                studio_engine::snapshot_report(&state, snapshot)
+            } else {
+                None
+            };
             self.project.execute(project)?;
             self.named = self.named.joined(now);
             self.stepped(before);
-            return Ok(None);
+            return Ok(report);
         }
         let answer = |value: Result<Value, serde_json::Error>| Ok(Some(value.expect("our own values serialize")));
         match action {

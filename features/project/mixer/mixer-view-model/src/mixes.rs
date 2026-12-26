@@ -2,11 +2,79 @@
 //! next name, and each kept one put back, heard against the mix as it is,
 //! kept over, or taken away. A mix put back is one step to undo.
 
-use mix_snapshot::{SnapshotAction, SnapshotId};
+use effect_chains::Owner;
+use mix_snapshot::{Category, Missing, Snapshot, SnapshotAction, SnapshotId};
 use project::ProjectState;
 
 use crate::Edit;
-use crate::list::Row;
+use crate::list::{MOST, Row, folded};
+
+/// The saved controls a partial recall can restore, in console order.
+fn parts(id: SnapshotId, snapshot: &Snapshot) -> Vec<Row> {
+    use Category::{Mute, Pan, Polarity, Sends, Solo, Volume, Width};
+
+    let groups: &[(&str, &[Category])] = &[
+        ("Faders and trims", &[Volume]),
+        ("Pan and width", &[Pan, Width]),
+        ("Mute and solo", &[Mute, Solo]),
+        ("Polarity", &[Polarity]),
+        ("Sends and outputs", &[Sends]),
+        ("Effects", &[Category::FxEnabled, Category::FxParams, Category::FxState]),
+    ];
+    groups
+        .iter()
+        .filter_map(|(name, group)| {
+            let only: std::collections::BTreeSet<_> = group.iter().copied().filter(|part| snapshot.only.contains(part)).collect();
+            (!only.is_empty() && only != snapshot.only).then(|| Row::Pick {
+                label: (*name).into(),
+                checked: false,
+                edit: Edit::Project(SnapshotAction::RecallSnapshot { id, only: Some(only) }.into()),
+            })
+        })
+        .collect()
+}
+
+/// A track's number survives in the snapshot even if its name is gone.
+fn missing(project: &ProjectState, snapshot: &Snapshot, gone: Missing) -> String {
+    let track = |id: track::TrackId| {
+        project
+            .tracks
+            .get(id)
+            .filter(|t| !t.name.is_empty())
+            .map_or_else(|| format!("Track #{}", id.0), |t| t.name.clone())
+    };
+    match gone {
+        Missing::Track(id) => track(id),
+        Missing::Send(id) => {
+            let send = snapshot
+                .sends
+                .iter()
+                .find(|s| s.id == id)
+                .expect("a missing send belongs to the snapshot");
+            let to = match send.to {
+                routing::Destination::Track { track: id, .. } => track(id),
+                routing::Destination::Hardware { outputs } => format!("Out {}", crate::sends::channels(outputs)),
+            };
+            format!("Send #{} · {} → {to}", id.0, track(send.from))
+        }
+        Missing::Effect(id) => {
+            let effect = &snapshot.fx[&id];
+            let name = if effect.name.is_empty() {
+                effect.processor.as_deref().unwrap_or("Effect")
+            } else {
+                &effect.name
+            };
+            let place = match effect.chain {
+                Owner::Track(id) => track(id),
+                Owner::Input(id) => format!("{} input", track(id)),
+                Owner::Master => "Master".into(),
+                Owner::Monitoring => "Monitor".into(),
+                Owner::Item(id) => format!("Item #{}", id.0),
+            };
+            format!("{place} · {name} #{}", id.0)
+        }
+    }
+}
 
 /// What the master's strip offers for the song's kept mixes.
 #[must_use]
@@ -37,21 +105,30 @@ pub fn menu(project: &ProjectState) -> Vec<Row> {
     // The newest first.
     let mut mixes: Vec<_> = kept.all().collect();
     mixes.reverse();
-    list.extend(mixes.into_iter().map(|(id, snapshot)| {
-        let mut rows = vec![
-            pick("Go back to it", false, SnapshotAction::RecallSnapshot { id, only: None }),
-            pick("Compare", heard == Some(id), SnapshotAction::CompareSnapshot { id }),
-            pick("Keep the mix as it is now", false, SnapshotAction::UpdateSnapshot { id }),
-            Row::Separator,
-            pick("Delete", false, SnapshotAction::DeleteSnapshot { id }),
-        ];
-        match mix_snapshot::recall(snapshot, None, project.mix()).missing.len() {
-            0 => {}
-            1 => rows.insert(0, Row::Dim("1 thing in it is gone".into())),
-            gone => rows.insert(0, Row::Dim(format!("{gone} things in it are gone"))),
-        }
-        Row::Sub(snapshot.name.clone(), rows)
-    }));
+    let versions = mixes
+        .into_iter()
+        .map(|(id, snapshot)| {
+            let mut rows = vec![
+                pick("Go back to it", false, SnapshotAction::RecallSnapshot { id, only: None }),
+                pick("Compare", heard == Some(id), SnapshotAction::CompareSnapshot { id }),
+                pick("Keep the mix as it is now", false, SnapshotAction::UpdateSnapshot { id }),
+                Row::Separator,
+                pick("Delete", false, SnapshotAction::DeleteSnapshot { id }),
+            ];
+            let choices = parts(id, snapshot);
+            if !choices.is_empty() {
+                rows.insert(1, Row::Sub("Recall only".into(), choices));
+            }
+            let gone = mix_snapshot::recall(snapshot, None, project.mix()).missing;
+            if !gone.is_empty() {
+                let label = format!("Missing ({})", gone.len());
+                let details = gone.into_iter().map(|part| Row::Dim(missing(project, snapshot, part))).collect();
+                rows.insert(0, Row::Sub(label, folded(details, MOST)));
+            }
+            Row::Sub(snapshot.name.clone(), rows)
+        })
+        .collect();
+    list.extend(folded(versions, MOST - 2));
     list
 }
 
@@ -111,6 +188,61 @@ mod tests {
         let Some(Row::Sub(_, rows)) = menu(&gone).pop() else {
             panic!("Mix 1's list")
         };
-        assert_eq!(rows[0].label(), "1 thing in it is gone");
+        let Row::Sub(label, missing) = &rows[0] else {
+            panic!("missing list")
+        };
+        assert_eq!(label, "Missing (1)");
+        assert_eq!(missing[0].label(), "Track #1");
+    }
+
+    #[test]
+    fn recall_names_the_lost_send_and_effect_on_a_removed_return() {
+        let bus = TrackId(2);
+        let song = ProjectState::from_parts([Track::new(VOX, "Vox"), Track::new(bus, "Hall")], []);
+        let Edit::Project(send) = crate::sends::add(&song, VOX, bus) else {
+            panic!("send")
+        };
+        let Some((id, Edit::Project(add))) = crate::inserts::add(&song, Owner::Track(bus), "fts:reverb") else {
+            panic!("reverb")
+        };
+        let kept = picked(&song.apply_all(&[send, add]).unwrap(), &["Keep as Mix 1"]);
+        let gone = kept.apply(&TrackAction::RemoveTrack { id: bus }.into()).unwrap();
+        let Some(Row::Sub(_, rows)) = menu(&gone).pop() else {
+            panic!("Mix 1")
+        };
+        let Row::Sub(label, missing) = &rows[0] else {
+            panic!("missing list")
+        };
+        assert_eq!(label, "Missing (3)");
+        let names = missing.iter().map(Row::label).collect::<Vec<_>>();
+        assert!(names.contains(&"Send #1 · Vox → Track #2"), "{names:?}");
+        assert!(
+            names
+                .iter()
+                .any(|name| name.contains("Track #2") && name.to_lowercase().contains("reverb") && name.ends_with(&format!("#{}", id.0))),
+            "{names:?}"
+        );
+    }
+
+    #[test]
+    fn recalling_only_levels_leaves_the_new_pan() {
+        let song = ProjectState::from_parts([Track::new(VOX, "Vox")], []);
+        let kept = picked(&song, &["Keep as Mix 1"]);
+        let moved = kept
+            .apply_all(&[
+                MixerAction::SetVolume { id: VOX.into(), gain: 0.2 }.into(),
+                MixerAction::SetPan {
+                    id: VOX.into(),
+                    pan: -0.75,
+                }
+                .into(),
+            ])
+            .unwrap();
+        let back = picked(&moved, &["Mix 1", "Recall only", "Faders and trims"]);
+        assert_eq!(back.mixer.strip(VOX).gain, 1.0);
+        assert_eq!(back.mixer.strip(VOX).pan, -0.75);
+        let panned = picked(&moved, &["Mix 1", "Recall only", "Pan and width"]);
+        assert_eq!(panned.mixer.strip(VOX).gain, 0.2);
+        assert_eq!(panned.mixer.strip(VOX).pan, 0.0);
     }
 }
