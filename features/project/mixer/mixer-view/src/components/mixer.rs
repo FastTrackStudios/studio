@@ -947,7 +947,18 @@ fn rows_of(
             };
             let mixes = match strip {
                 StripId::Track(_) => Vec::new(),
-                StripId::Master(_) => edits(mixer_view_model::mixes::menu(project)),
+                StripId::Master(_) => {
+                    let mut rows = edits(mixer_view_model::mixes::menu(project));
+                    rows.insert(
+                        0,
+                        Row::Pick {
+                            label: "Copy mix from song…".into(),
+                            checked: false,
+                            edit: Ask::TransferMix,
+                        },
+                    );
+                    rows
+                }
             };
             lists
                 .chain([("Gain stage", staging), ("Mixes", mixes)])

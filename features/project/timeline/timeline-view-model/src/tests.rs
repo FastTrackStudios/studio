@@ -177,9 +177,16 @@ fn keys_go_both_ways() {
 // ── gestures ───────────────────────────────────────────────────────
 
 #[test]
-fn clicking_the_ruler_moves_the_playhead_there() {
-    assert_eq!(gesture::seek(80.0, 40.0), Edit::Transport(TransportAction::Seek { seconds: 2.0 }));
-    assert_eq!(gesture::seek(-5.0, 40.0), Edit::Transport(TransportAction::Seek { seconds: 0.0 }));
+fn clicking_the_ruler_places_the_edit_cursor_at_the_playhead() {
+    for (x, seconds) in [(80.0, 2.0), (-5.0, 0.0)] {
+        assert_eq!(
+            gesture::seek(x, 40.0),
+            vec![
+                Edit::Timeline(timeline::TimelineAction::SetEditCursor { at: seconds }),
+                Edit::Transport(TransportAction::Seek { seconds }),
+            ]
+        );
+    }
 }
 
 #[test]

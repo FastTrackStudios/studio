@@ -8,6 +8,7 @@
 //! studio do <action> [field=value…] [--json '{…}'] [--window <n>] [song=<title|entry|folder>]
 //! studio do read.describe_action name=<action>   an action's argument schema
 //! studio script <file.luau | -> [--args '{…}'] [--song <title|entry|folder>]   Luau, one undo step
+//! studio bounce [song]… [--set [name]] [--stems] [--to <folder>]   mixes and stems as files, each measured
 //! studio plan [<plan.json>] [--cues <cues.json>] [--song <title|entry|folder>]   a song's Ignition plan and cues into its session
 //! studio look [--out picture.png] [--window <n>] [--width 1440] [--height 900]
 //! ```
@@ -244,6 +245,7 @@ pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
     surfaces.extend(lights(&actions));
     surfaces.push(signal);
     surfaces.push(notes);
+    surfaces.push(Arc::new(crate::mix_transfer::Tools::new(actions.clone())));
     crate::scripting::with_scripting(Arc::new(Joined::new(surfaces)))
 }
 
@@ -621,6 +623,7 @@ pub fn without_app() -> Arc<dyn Surface> {
     surfaces.extend(lights(&actions));
     surfaces.push(signal);
     surfaces.push(notes);
+    surfaces.push(Arc::new(crate::mix_transfer::Tools::new(actions.clone())));
     crate::scripting::with_scripting(Arc::new(Joined::new(surfaces)))
 }
 
@@ -676,6 +679,7 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     surfaces.extend(lights(&actions));
     surfaces.push(signal);
     surfaces.push(notes);
+    surfaces.push(Arc::new(crate::mix_transfer::Tools::new(actions.clone())));
     Ok(crate::scripting::with_scripting(Arc::new(Joined::new(surfaces))))
 }
 

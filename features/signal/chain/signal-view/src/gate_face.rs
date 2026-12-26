@@ -115,7 +115,7 @@ fn Meter(bypassed: bool, trim: f64) -> Element {
 }
 
 #[component]
-fn Control(
+pub(crate) fn Control(
     name: &'static str,
     parameter: Parameter,
     value: f64,

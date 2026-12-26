@@ -58,6 +58,7 @@ pub mod rack;
 pub mod rides;
 pub mod sends;
 pub mod staging;
+pub mod transfer;
 
 /// One channel strip as the mixer draws it: old `daw_proto::Track`'s
 /// fields that the strip reads, under their old names.

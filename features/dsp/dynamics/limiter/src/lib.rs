@@ -87,3 +87,16 @@ mod tests {
         assert_eq!(parameters()[4].default, 1.0);
     }
 }
+
+/// The mastering insert shares the brickwall's first three controls.
+/// Lookahead and fourfold detection are always on.
+#[must_use]
+pub fn master_parameters() -> Vec<Parameter> {
+    let mut list = parameters();
+    list.truncate(3);
+    list[1].default = -1.0;
+    list.push(Parameter::toggle("match", "Match loudness", false));
+    list.push(Parameter::new("width", "Width", Unit::Percent, 0.0, 2.0, 1.0));
+    list.push(Parameter::new("mono_bass", "Mono bass", Unit::Hertz, 0.0, 400.0, 0.0));
+    list
+}

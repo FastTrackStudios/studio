@@ -6543,7 +6543,10 @@ pub fn MixerPanelHere() -> Element {
     // Gain staging measures: asked of the engine apart, off this thread.
     let staging = screen.clone();
     let stage = use_callback(move |wanted| staging.stage_gains(wanted));
+    let mut transfer_open = use_signal(|| false);
+    let transfer = use_callback(move |()| transfer_open.set(true));
     use_context_provider(|| mixer_view::InsertsHost {
+        transfer,
         presets: presets.into(),
         open,
         stage,
@@ -6589,6 +6592,7 @@ pub fn MixerPanelHere() -> Element {
             MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
         }
         crate::reference::LoudnessHere { length }
+        if transfer_open() {crate::mix_transfer::Dialog {open:transfer_open}}
         }
     }
 }

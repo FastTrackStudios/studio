@@ -205,3 +205,17 @@ fn a_session_shared_blank_and_joined_blank_loses_neithers_first_edit() {
     blank.is_shared();
     assert_eq!(blank.receive_of(99, Vec::new()), Ok(false));
 }
+
+#[test]
+fn an_edit_read_from_an_instance_only_applies_to_its_document() {
+    let session = SessionHistory::new(1);
+    let first = session.document();
+    let step = [ProjectAction::Track(TrackAction::AddTrack {
+        track: Track::new(TrackId(1), "Keys"),
+    })];
+    session.execute_in(first, &step).unwrap();
+    assert_eq!(names(&session), ["Keys"]);
+    session.start_over();
+    session.execute_in(first, &step).unwrap();
+    assert!(names(&session).is_empty());
+}

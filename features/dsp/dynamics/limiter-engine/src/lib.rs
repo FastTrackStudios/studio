@@ -241,5 +241,7 @@ impl Processor for LimiterProcessor {
     }
 }
 
+mod master;
 #[cfg(test)]
 mod tests;
+pub use master::MasterLimiter;

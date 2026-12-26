@@ -22,7 +22,7 @@ use crate::{Work, measure};
 const BLOCK: u64 = 8_192;
 
 /// Interleaved stereo at `from`'s rate as `to`'s, `frames` long there.
-fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f32>, ListenError> {
+pub(crate) fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f32>, ListenError> {
     use rubato::{FftFixedIn, Resampler};
     if from == to {
         let mut same = samples.to_vec();
@@ -128,6 +128,15 @@ pub fn on_disk(folder: &str, path: &str) -> PathBuf {
 ///
 /// The folder or file couldn't be made, or a file type not written yet.
 pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenError> {
+    write_wav(path, samples, format, true)
+}
+
+/// Publish a bounce only if nobody else took this name while it rendered.
+pub(crate) fn write_new(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenError> {
+    write_wav(path, samples, format, false)
+}
+
+fn write_wav(path: &Path, samples: &[f32], format: Format, replace: bool) -> Result<(), ListenError> {
     let failed = |why: String| ListenError::Failed {
         why: format!("{}: {why}", path.display()),
     };
@@ -139,7 +148,7 @@ pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenE
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|why| failed(why.to_string()))?;
     }
-    let part = path.with_extension("wav.part");
+    let mut part = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(|why| failed(why.to_string()))?;
     let (bits, float) = match format.sample {
         Sample::Int16 => (16, false),
         Sample::Int24 => (24, false),
@@ -160,7 +169,7 @@ pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenE
         },
     };
     let written = (|| -> Result<(), hound::Error> {
-        let mut writer = hound::WavWriter::create(&part, spec)?;
+        let mut writer = hound::WavWriter::new(std::io::BufWriter::new(part.as_file_mut()), spec)?;
         let full = |bits: u16| f64::from((1_u32 << (bits - 1)) - 1);
         for &s in samples {
             if float {
@@ -172,16 +181,14 @@ pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenE
         }
         writer.finalize()
     })();
-    match written
-        .map_err(|why| why.to_string())
-        .and_then(|()| std::fs::rename(&part, path).map_err(|why| why.to_string()))
-    {
-        Ok(()) => Ok(()),
-        Err(why) => {
-            let _ = std::fs::remove_file(&part);
-            Err(failed(why))
-        }
+    written.map_err(|why| failed(why.to_string()))?;
+    if replace {
+        part.persist(path)
+    } else {
+        part.persist_noclobber(path)
     }
+    .map(drop)
+    .map_err(|why| failed(why.error.to_string()))
 }
 
 /// A 32-bit float WAV file's samples, interleaved, as [`tapped`] wrote it.

@@ -825,7 +825,7 @@ impl Tool for Ruler {
                 // A drag selects that time; a click (no drag) seeks.
                 let mut edits: Vec<Edit> = self.selects(at.x);
                 if edits.is_empty() {
-                    edits.push(crate::gesture::seek(at.x as f32, self.scene.borrow().pixels_per_second as f32));
+                    edits = crate::gesture::seek(at.x, self.scene.borrow().pixels_per_second);
                 }
                 self.from = None;
                 if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
@@ -869,7 +869,7 @@ impl Tool for Arrange {
         Vec::new()
     }
 
-    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+    fn input(&mut self, _: &Geometry, input: &Input) -> Out<Act> {
         let scene = self.scene.borrow();
         match input {
             Input::Wheel {
@@ -898,7 +898,9 @@ impl Tool for Arrange {
                     // surface, each put the view back and the zoom slid off
                     // the pointer).
                     let held_still = match scene.zooming.time {
-                        ZoomCenter::Pointer => geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0),
+                        // The pointer includes the live scroll. Published geometry
+                        // can still have the scale from several wheel turns ago.
+                        ZoomCenter::Pointer => at.x / view.zoom.max(f64::EPSILON),
                         ZoomCenter::EditCursor => scene.timeline.presence.edit_cursor,
                         ZoomCenter::ViewCenter => view.scroll + scene.lanes_px / 2.0 / view.zoom.max(f64::EPSILON),
                     };
@@ -1930,7 +1932,7 @@ impl Tool for Bands {
             })])
         };
         match (band.as_str(), *clicks) {
-            ("regions" | "markers", 1) => Out::Commit(vec![Act::Edit(crate::gesture::seek(at.x as f32, scene.pixels_per_second as f32))]),
+            ("regions" | "markers", 1) => Out::Commit(acts(crate::gesture::seek(at.x, scene.pixels_per_second))),
             ("tempo", 2) => match (index("band@signature"), index("band@tempo")) {
                 (Some(index), _) => retype(crate::song_lanes::Retype::Signature { index }),
                 (None, Some(index)) => retype(crate::song_lanes::Retype::Tempo { index }),

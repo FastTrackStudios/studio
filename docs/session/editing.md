@@ -8,6 +8,7 @@ An edit works on the selected items. With none selected it takes what plays on t
 
 | Key | Does |
 |---|---|
+| S | split selected items at the edit cursor (click the ruler to place it) |
 | Ctrl/Cmd C, X, V, D | copy, cut, paste at the cursor, duplicate |
 | Shift ←/→ | nudge by the grid |
 | Ctrl ←/→ | nudge 1 ms |

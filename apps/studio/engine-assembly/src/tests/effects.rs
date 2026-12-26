@@ -2146,3 +2146,144 @@ fn undoing_a_window_edit_puts_the_running_plug_in_back() {
     }
     assert_eq!(host.value(the_one_instance(&host), gain).unwrap(), before);
 }
+
+/// An envelope taken away leaves a hosted plug-in where its state has it (or
+/// its default), not where the envelope had got to; or at the value its slot
+/// sets.
+#[test]
+fn an_envelope_taken_away_puts_the_running_plug_in_back() {
+    use base64::Engine as _;
+    for (kept, set) in [(true, false), (false, false), (true, true)] {
+        let host = Arc::new(FakeHost::new());
+        let engine = engine(Some(&host));
+        click_track(&engine, 1, 0.0);
+        let apart = host.instantiate(plugin_host_fake::gain()).unwrap();
+        let gain = host.parameters(apart).unwrap().remove(0).id;
+        let mut block = slot(10, "clap:com.example.gain");
+        if kept {
+            host.set_value(apart, gain.clone(), parameters::Normalized::new(0.25)).unwrap();
+            block.state = Some(base64::engine::general_purpose::STANDARD.encode(host.save_state(apart).unwrap().0));
+        }
+        let starts = host.value(apart, gain.clone()).unwrap();
+        host.release(apart).unwrap();
+        add(&engine, 1, block);
+        let running = the_one_instance(&host);
+        if set {
+            set_value(&engine, 10, 0, 0.5);
+        }
+        let before = host.value(running, gain.clone()).unwrap();
+        assert_eq!(before == starts, !set);
+
+        let id = automation::EnvelopeId(1);
+        let address = parameters::Address::new(parameters::Holder::Slot(10), gain.clone());
+        let envelope = automation::Envelope {
+            points: vec![curve::Point::new(0.0, 0.1)],
+            ..automation::Envelope::new(id, address)
+        };
+        let automate = |action| engine.project.execute(ProjectAction::Automation(action)).unwrap();
+        automate(automation::AutomationAction::AddEnvelope { envelope });
+        // Where the envelope left it.
+        host.set_value(running, gain.clone(), parameters::Normalized::new(0.1)).unwrap();
+        automate(automation::AutomationAction::RemoveEnvelope { id });
+        assert_eq!(
+            host.value(the_one_instance(&host), gain).unwrap(),
+            before,
+            "with a state: {kept}, with a value: {set}"
+        );
+        assert_eq!(the_one_instance(&host), running, "never made again");
+    }
+}
+
+#[test]
+fn a_new_window_edit_supersedes_a_pass_even_when_the_opener_left() {
+    let (engine, _, _, _, _, _folder) = a_window_edit();
+    engine.take_passes(session::Author::LOCAL);
+    let writing = &engine.writing;
+    writing.left_for_opener(10, "first".into(), vec![]).unwrap();
+    writing.opened_by(
+        10,
+        session::Author {
+            person: session::PersonId(3),
+            device: session::DeviceId(4),
+        },
+    );
+    assert!(writing.left_for_opener(10, "second".into(), vec![]).is_err());
+    assert!(writing.take_window_edits(None).is_empty());
+}
+
+#[test]
+fn a_state_loaded_under_an_open_editor_is_not_an_edit() {
+    use base64::Engine as _;
+    let (engine, host, instance, _, _, _folder) = a_window_edit();
+    // A preset that names its first value twice. The instance writes it once.
+    let mut bytes = host.save_state(instance).unwrap().0;
+    bytes.extend_from_within(..12);
+    let preset = base64::engine::general_purpose::STANDARD.encode(bytes);
+    change(&engine, 10, |layer, block| ChainAction::SetBlockState {
+        layer,
+        block,
+        state: Some(preset.clone()),
+    });
+    engine.save().unwrap();
+    assert_eq!(engine.project.state().effects.block(10).unwrap().2.state, Some(preset));
+}
+
+#[test]
+fn a_block_value_waits_for_its_envelope_to_leave() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    let id = automation::EnvelopeId(1);
+    let envelope = automation::Envelope {
+        points: vec![curve::Point::new(0.0, 0.1)],
+        ..automation::Envelope::new(id, parameters::Address::new(parameters::Holder::Slot(10), gain.clone()))
+    };
+    engine
+        .project
+        .execute(ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }))
+        .unwrap();
+    let playing = parameters::Normalized::new(0.1);
+    host.set_value(instance, gain.clone(), playing).unwrap();
+    let playing = host.value(instance, gain.clone()).unwrap();
+    set_value(&engine, 10, 0, 0.7);
+    assert_eq!(host.value(instance, gain.clone()).unwrap(), playing);
+    engine
+        .project
+        .execute(ProjectAction::Automation(automation::AutomationAction::RemoveEnvelope { id }))
+        .unwrap();
+    assert_eq!(host.value(instance, gain).unwrap(), parameters::Normalized::new(0.7));
+}
+
+#[test]
+fn keeping_a_window_state_preserves_the_value_before_automation() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    let before = host.value(instance, gain.clone()).unwrap();
+    let id = automation::EnvelopeId(1);
+    let envelope = automation::Envelope {
+        points: vec![curve::Point::new(0.0, 0.1)],
+        ..automation::Envelope::new(id, parameters::Address::new(parameters::Holder::Slot(10), gain.clone()))
+    };
+    engine
+        .project
+        .execute(ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }))
+        .unwrap();
+    host.set_value(instance, gain.clone(), parameters::Normalized::new(0.1)).unwrap();
+    engine.keep_window_edits(&[10]);
+    engine
+        .project
+        .execute(ProjectAction::Automation(automation::AutomationAction::RemoveEnvelope { id }))
+        .unwrap();
+    assert_eq!(host.value(instance, gain).unwrap(), before);
+}
+
+#[test]
+fn a_window_tick_that_finishes_in_another_song_cannot_write_there() {
+    let (engine, _host, _, _, _, folder) = a_window_edit();
+    let document = engine.session.document();
+    let edits = engine.writing.plugin_states(&engine.project, &engine.mix, &[10]);
+    assert_eq!(edits.len(), 1);
+    engine.new_session(&folder.path().join("Other")).unwrap();
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    let before = engine.project.state();
+    engine.deliver_window_edits(document, edits);
+    assert_eq!(engine.project.state(), before);
+}

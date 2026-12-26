@@ -161,6 +161,7 @@ impl Engine {
         };
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).cooked_ahead = Some(cooking.clone());
         let stage = SetStage {
+            media_folder: self.media_folder.clone(),
             lighting: cooking.clone(),
             mix: self.mix.clone(),
             hearing_now: self.hearing_now.clone(),
@@ -927,6 +928,8 @@ fn copy_lighting(session: &SessionHistory, source: &ProjectState, open: &Path, s
 
 /// The engine as playing a setlist needs it: handles on its own parts.
 pub(crate) struct SetStage {
+    /// The same base for relative recordings in offline renders as in playback.
+    media_folder: Arc<Mutex<String>>,
     pub(crate) session: SessionHistory,
     pub(crate) project: ProjectRef,
     pub(crate) transport: TransportRef,
@@ -982,6 +985,12 @@ impl SetStage {
 
 impl set_performance::Engine for SetStage {
     fn load(&self, folder: &Path) -> Result<(), String> {
+        let at = super::transport::playhead_of(&*self.transport);
+        // What a plug-in's window did and nobody has kept yet is the song's
+        // before. A preset may have changed without a notification.
+        self.writing.hear_editors(&self.project, &self.mix, at, std::time::Instant::now());
+        let open = self.writing.blocks_with_open_editors(&self.mix);
+        self.writing.keep_changes(&self.session, &self.project, &self.mix, open);
         self.media_moves(folder);
         // Its lights built ahead, offered to the build its coming in makes.
         if let Some(cooked) = self.lighting.take(folder) {
@@ -993,8 +1002,7 @@ impl set_performance::Engine for SetStage {
         self.recorder.cut(*self.land_on.lock().unwrap_or_else(PoisonError::into_inner));
         let outgoing = self.session.folder();
         self.song_transport.opens(true);
-        self.writing
-            .end_rides(&self.project, &self.mix, super::transport::playhead_of(&*self.transport));
+        self.writing.end_rides(&self.project, &self.mix, at);
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
         self.loading
@@ -1008,6 +1016,7 @@ impl set_performance::Engine for SetStage {
                 }
                 why.to_string()
             })?;
+        *self.media_folder.lock().unwrap_or_else(PoisonError::into_inner) = folder.display().to_string();
         if !self.prepare_set {
             // Only the songs in play kept: the files of those left behind
             // (the one before, once its players are gone) let go, and the

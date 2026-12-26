@@ -22,6 +22,7 @@ use crate::list::{MOST, Row, folded};
 /// What a choice in an insert's list asks of the screen.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
+    TransferMix,
     Edit(Edit),
     /// These blocks of a chain copied to the end of each of these, by
     /// [`copied`] once it's picked: a plug-in's state is long, and a list
@@ -47,13 +48,14 @@ pub enum Ask {
 
 /// The effects a strip offers to add, as `(id, name)`: what a mix is made
 /// with first, then what plays a sound.
-pub const OFFERED: [(&str, &str); 17] = [
+pub const OFFERED: [(&str, &str); 18] = [
     ("fts:eq", "EQ"),
     ("fts:comp", "Compressor"),
     ("fts:saturation", "Saturation"),
     ("fts:de-esser", "De-esser"),
     ("fts:gate", "Gate"),
     ("fts:limiter", "Limiter"),
+    ("fts:master-limiter", "True peak limiter"),
     ("fts:transient", "Transient shaper"),
     ("fts:reverb", "Reverb"),
     ("fts:delay", "Delay"),

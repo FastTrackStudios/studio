@@ -22,6 +22,7 @@ pub fn built_in() -> Vec<Processor> {
         processor("de-esser", deesser::parameters()),
         processor("gate", gate::parameters()),
         processor("limiter", limiter::parameters()),
+        processor("master-limiter", limiter::master_parameters()),
         processor("transient", transient::parameters()),
         processor("saturation", saturation::parameters()),
         processor("modulation", modulation::parameters()),
@@ -68,6 +69,7 @@ pub fn registry() -> Registry {
         .with(&reverb_view::ui::forms::FACES)
         .with(&dynamics_view::registered::FACES)
         .with(&crate::gate_face::FACES)
+        .with(&crate::master_face::FACES)
         .with(&deesser_view::FACES)
         .with(&eq_view::registered::FACES)
         .with(&delay_view::registered::FACES)

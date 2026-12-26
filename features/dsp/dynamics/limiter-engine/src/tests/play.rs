@@ -260,3 +260,30 @@ fn no_parameter_allocates_on_the_audio_thread() {
     }
     assert!(allocated.is_empty(), "{}", allocated.join("\n"));
 }
+
+#[test]
+fn master_lookahead_nulls_and_limits_without_allocating() {
+    let (controller, mut processor) = crate::MasterLimiter::new(RATE, FRAMES);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    let delay = processor.latency() as usize;
+    assert_eq!(delay, 288);
+    for n in 0..18 {
+        if n == 6 {
+            controller.set_all([(0, Normalized::new(1.0)), (1, Normalized::new(0.7))]);
+        }
+        rig.clear_inputs(FRAMES);
+        for (i, x) in rig.input::<Audio>(0).unwrap().channel_mut(0).iter_mut().enumerate() {
+            *x = input(n * 256 + i, 0) * 0.2;
+        }
+        architect::rt::assert_no_alloc(|| rig.run(&mut processor, &block));
+        for (i, &sample) in rig.output::<Audio>(0).unwrap().channel(0).iter().enumerate() {
+            if n < 6 {
+                assert_eq!(sample, (n * 256 + i).checked_sub(delay).map_or(0.0, |j| input(j, 0) * 0.2));
+            } else if n > 10 {
+                assert!(sample.abs() <= 0.502);
+            }
+        }
+        block = block.next();
+    }
+}

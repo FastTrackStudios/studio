@@ -50,3 +50,11 @@ fn a_reports_file_is_played_never_started() {
     }
     assert!(is_program(Path::new("/songs/Fire/Fire.app")) && !is_program(Path::new("/songs/Fire/Renders")));
 }
+
+#[test]
+fn a_bounce_is_followed_on_its_own_page() {
+    let open = RenderSheet::default().opened();
+    let asked = Ask::Bounce(render::BounceRequest::default());
+    assert_eq!(open.after(&asked, Some(1)).page, Page::Bounce);
+    assert_eq!(open.after(&asked, None).page, Page::Setup, "one refused leaves the setup up");
+}
