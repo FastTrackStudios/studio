@@ -30,7 +30,11 @@ impl Engine {
                     .cloned()
                     .collect();
                 meter.tracks = order;
-                Ok(answer(serde_json::to_value(meter)))
+                let mut result = serde_json::to_value(meter).expect("performance meter");
+                // Cumulative processor counters let a profiler subtract its
+                // own interval without resetting the dropout monitor.
+                result["processors"] = serde_json::to_value(self.meters()).expect("processor meters");
+                Ok(Some(result))
             }
             Action::Read(ReadAction::GetAudioHealth) => Ok(answer(serde_json::to_value(self.audio_health()))),
             _ => unreachable!("routed here by `run`"),
@@ -289,12 +293,24 @@ impl Engine {
         mix.report_light_safety();
         mix.graph.report();
         drop(mix);
+        let readings = self.readings();
+        let budget = self.reading_device().block_ms() * 1000.;
+        self.effect_load
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .observe(&readings, budget);
         let status = self.device_status();
         tracing::info!(
             { telemetry::metric::DEVICE_XRUNS } = status.xruns,
             frames = status.frames,
             "device report"
         );
+    }
+
+    /// The most expensive track if its effects alone exceeded the device
+    /// deadline on average over the last reporting interval.
+    pub fn overloaded_track(&self) -> Option<(TrackId, u32)> {
+        self.effect_load.try_lock().ok()?.worst
     }
 
     /// Every hosted plug-in putting out only silence while it hears sound
@@ -336,4 +352,66 @@ pub(crate) fn looping_of(transport: &transport::TransportState) -> Option<(f64, 
         .loop_range
         .filter(|_| transport.looping)
         .map(|range| (seconds(range.start), seconds(range.end)))
+}
+
+/// Sample on the keeper thread, independently of audio health reads.
+/// Charge sleeping inserts zero by dividing by elapsed graph blocks.
+#[derive(Default)]
+pub(crate) struct EffectLoad {
+    blocks: u64,
+    micros: BTreeMap<TrackId, f64>,
+    worst: Option<(TrackId, u32)>,
+}
+
+impl EffectLoad {
+    fn observe(&mut self, readings: &[engine_readings::Reading], budget: f64) {
+        use engine_readings::Part;
+        let mut blocks = 0;
+        let mut micros = BTreeMap::new();
+        for r in readings {
+            match r.part {
+                Part::Graph => blocks = r.stats.blocks,
+                Part::Effect { track } => *micros.entry(TrackId(track)).or_insert(0.) += r.stats.mean_micros * r.stats.blocks as f64,
+                _ => {}
+            }
+        }
+        let available = blocks.saturating_sub(self.blocks) as f64 * budget;
+        self.worst = micros
+            .iter()
+            .filter_map(|(&track, &total)| {
+                let used = total - self.micros.get(&track)?;
+                (available > 0. && used >= available).then(|| (track, (used / available * 100.).round() as u32))
+            })
+            .max_by_key(|&(_, percent)| percent);
+        self.blocks = blocks;
+        self.micros = micros;
+    }
+}
+
+#[test]
+fn identifies_overloaded_chain_and_forgets_old_spikes() {
+    use engine_readings::{Part, Reading};
+    let mut monitor = EffectLoad::default();
+    let sample = |blocks, mean_micros| {
+        let reading = |part, mean_micros| Reading {
+            part,
+            stats: architect::rt::BlockStats {
+                blocks,
+                mean_micros,
+                ..Default::default()
+            },
+            latency_frames: 0,
+        };
+        [
+            reading(Part::Graph, 0.),
+            reading(Part::Effect { track: 4 }, mean_micros),
+            reading(Part::Effect { track: 4 }, mean_micros),
+            reading(Part::Media { track: 3 }, 5000.),
+        ]
+    };
+    monitor.observe(&sample(100, 100.), 1000.);
+    monitor.observe(&sample(200, 350.), 1000.);
+    assert_eq!(monitor.worst, Some((TrackId(4), 120)));
+    monitor.observe(&sample(300, 300.), 1000.);
+    assert_eq!(monitor.worst, None);
 }
