@@ -134,3 +134,32 @@ fn a_file_found_is_this_windows_step_and_the_first_save_asks_where() {
     window.settle();
     assert!(to.is_dir(), "saved: {:?}", window.does(|screen| screen.refused.peek().clone()));
 }
+
+#[test]
+fn open_project_lists_only_songs_and_reaper_projects() {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["mix.RPP", "Song.session", ".hidden.rpp", "take.wav", "mix.rpp-bak"] {
+        std::fs::write(root.path().join(name), b"").unwrap();
+    }
+    std::fs::create_dir(root.path().join("folder.rpp")).unwrap();
+    let files = crate::folder_pick::projects_in(root.path());
+    assert_eq!(files, [root.path().join("mix.RPP"), root.path().join("Song.session")]);
+    for path in files {
+        assert_eq!(
+            Pick {
+                what: For::OpenProject,
+                at: path.clone()
+            }
+            .takes(),
+            Some(path)
+        );
+    }
+    assert!(
+        Pick {
+            what: For::OpenProject,
+            at: root.path().to_path_buf()
+        }
+        .takes()
+        .is_none()
+    );
+}

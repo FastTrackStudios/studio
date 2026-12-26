@@ -2289,10 +2289,8 @@ impl Screen {
                 sheet.set(opened);
             }
             Command::NewProject if self.platform.home.is_some() => crate::launcher::press_new(self),
-            Command::OpenProject => {
-                let mut listing = self.sessions_menu;
-                listing.toggle();
-            }
+            Command::OpenProject if self.platform.home.is_some() => self.choose_project(),
+            Command::OpenProject => return false,
             Command::ToggleLightsManual if crate::launch::product() == crate::launch::Product::Ignition => {
                 let on = !self.desk_live().manual;
                 let _ = self.run_playback(playback::PlaybackAction::SetManual { on });
@@ -3059,7 +3057,9 @@ impl Screen {
             .home
             .as_ref()
             .map(|home| home.home.songs.clone())
-            .filter(|songs| songs.is_dir());
+            // A fresh profile has no Songs folder yet. The first save
+            // creates it along with the song, where Add songs looks.
+            .filter(|songs| !songs.exists() || songs.is_dir());
         let mut picking = self.picking;
         picking.set(Some(crate::folder_pick::Pick {
             what: crate::folder_pick::For::FirstSave { name },
@@ -3067,11 +3067,41 @@ impl Screen {
         }));
     }
 
+    pub(crate) fn choose_project(&self) {
+        let at = std::env::home_dir().unwrap_or_else(|| self.folder_to_start_in());
+        let mut picking = self.picking;
+        picking.set(Some(crate::folder_pick::Pick {
+            what: crate::folder_pick::For::OpenProject,
+            at,
+        }));
+    }
+
     /// The folder chosen, used for what it was chosen for.
     pub fn folder_picked(&self, what: &crate::folder_pick::For, folder: &std::path::Path) {
         match what {
+            crate::folder_pick::For::OpenProject => {
+                let path = if folder.extension().is_some_and(|e| e.eq_ignore_ascii_case("session")) {
+                    folder.parent().unwrap_or(folder)
+                } else {
+                    folder
+                };
+                crate::launcher::press_open(self, &path.display().to_string());
+            }
+            crate::folder_pick::For::Masters(chosen) => chosen.call(folder.to_owned()),
             crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
             crate::folder_pick::For::FirstSave { .. } => {
+                // Use the same folder lock and recent-project registration as
+                // an automatic first save. Finish before the next File > Open.
+                if let (Some(places), Some(hub)) = (&self.platform.home, &self.platform.hub) {
+                    let engine = hub.borrow().engine().clone();
+                    let saved = places
+                        .locks
+                        .take(folder)
+                        .and_then(|()| engine.keep_untitled(folder).map_err(|why| why.to_string()));
+                    let mut refused = self.refused;
+                    refused.set(saved.err());
+                    return;
+                }
                 self.run_action(
                     project_file::ProjectFileAction::SaveSession {
                         to: Some(folder.display().to_string()),

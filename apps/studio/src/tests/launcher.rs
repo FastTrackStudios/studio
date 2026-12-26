@@ -538,3 +538,33 @@ fn browsing_another_set_leaves_the_loaded_set_and_only_play_replaces_it() {
     assert_eq!(hub.sets().shown.as_ref(), Some(&friday));
     assert!(hub.engine().session_folder().is_some_and(|folder| folder.ends_with("Song 3")));
 }
+
+#[test]
+fn opening_a_reaper_file_from_the_window_imports_without_claiming_its_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let places = std::rc::Rc::new(places(root.path()));
+    places.locks.share_on(root.path().join("relay.sock"));
+    let mut hub = hub();
+    home::new_project(&mut hub, &places, 0.0).unwrap();
+    let file = hub.engine().save().unwrap();
+    let original = std::fs::read(&file).unwrap();
+    let document = hub.engine().document();
+    let rpp = root.path().join("Band.RPP");
+    std::fs::write(&rpp, "<REAPER_PROJECT\n>\n").unwrap();
+    home::open_project(&mut hub, &places, &rpp, 0.0).unwrap();
+    opened(&mut hub).unwrap();
+    assert_eq!(hub.engine().imported_from().as_deref(), Some(rpp.as_path()));
+    assert!(places.locks.held().is_none());
+    assert_eq!(places.recents().list().len(), 1);
+    assert!(hub.engine().session_folder().is_none());
+    assert_ne!(hub.engine().document(), document);
+    assert_eq!(std::fs::read(file).unwrap(), original);
+    assert!(!root.path().join(".session-host").exists());
+}
+
+#[test]
+fn session_opens_the_setlist_editor_without_changing_studio_home() {
+    use launcher_model::navigation::{App, Place};
+    assert_eq!(home::first_page(App::Session).place, Place::Setlists);
+    assert_eq!(home::first_page(App::Studio).place, Place::Home);
+}

@@ -279,6 +279,16 @@ impl Engine {
     /// and so is a `.session` in another song's folder
     /// ([`refuse_in_another_songs_folder`]).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
+        self.open_path(path, false)
+    }
+
+    /// File > Open switches songs. An imported file gets a fresh document,
+    /// even when a named session was open. Parse it before leaving that document.
+    pub fn open_song_file(&self, path: &Path) -> Result<Open, OpenError> {
+        self.open_path(path, true)
+    }
+
+    fn open_path(&self, path: &Path, new_document: bool) -> Result<Open, OpenError> {
         self.refuse_old(path)?;
         refuse_in_another_songs_folder(path)?;
         self.leave_song()?;
@@ -292,7 +302,7 @@ impl Engine {
             loading::Opening::Import
         };
         let own = self.loading.begin_unless_loading(&name, opening);
-        let opened = self.open_reported(path);
+        let opened = self.open_reported(path, new_document);
         if let Err(why) = &opened {
             self.loading
                 .problem_once(loading::Stage::Reading, &name, loading::ProblemKind::Unreadable, why.to_string());
@@ -305,7 +315,7 @@ impl Engine {
     }
 
     /// [`open`](Self::open)'s work, reported into the load going on.
-    fn open_reported(&self, path: &Path) -> Result<Open, OpenError> {
+    fn open_reported(&self, path: &Path, new_document: bool) -> Result<Open, OpenError> {
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
         if path.is_dir() || is(session_history::EXTENSION) {
             let folder = if path.is_dir() {
@@ -347,9 +357,9 @@ impl Engine {
             (opened.building_actions(), Vec::new(), BTreeMap::new())
         };
         let was = self.song_opens_in(path.parent().unwrap_or(Path::new("")));
-        // The song open is one that had no folder and was given one here: an
-        // import goes in a song of its own, not over that one.
-        if self.is_kept_here() {
+        // File > Open and imports over an automatically kept song both
+        // leave the previous history and save destination behind.
+        if new_document || self.is_kept_here() {
             {
                 let _step = self.recording_step();
                 self.session.blank();

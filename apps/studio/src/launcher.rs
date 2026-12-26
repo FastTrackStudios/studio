@@ -352,8 +352,8 @@ pub fn keep_untitled(
     Ok(Keeping { document, folder, done })
 }
 
-/// Open the session folder `path` (a recent project), every window
-/// following it, and note it first in the recent projects.
+/// Open a session folder or import a REAPER file, every window following.
+/// Only session folders belong in the recent list.
 ///
 /// The one way Home opens a project: the engine opens it apart from the
 /// window's frames, the load laid over the window as it goes
@@ -365,7 +365,10 @@ pub fn keep_untitled(
 /// said in the window when it's known.
 pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, now_ms: f64) -> Result<(), String> {
     let _span = tracing::info_span!("home.open_project", folder = %path.display()).entered();
-    places.locks.take(path)?;
+    let import = !path.is_dir() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpp"));
+    if !import {
+        places.locks.take(path)?;
+    }
     leave_setlist(hub, now_ms);
     let name = path
         .file_stem()
@@ -373,11 +376,21 @@ pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, no
     let (folder, noted) = (path.to_path_buf(), (places.clone(), path.to_path_buf()));
     hub.open_apart(
         &name,
-        loading::Opening::Session,
-        move |engine| engine.open(&folder).map(drop).map_err(|why| why.to_string()),
+        if import {
+            loading::Opening::Import
+        } else {
+            loading::Opening::Session
+        },
+        move |engine| engine.open_song_file(&folder).map(drop).map_err(|why| why.to_string()),
         Box::new(move |hub, now_ms| {
             hub.follow(now_ms);
-            noted.0.note(&noted.1, unix_ms());
+            if import {
+                // An import has no session folder until its first save. Release
+                // the previous song only once the import has succeeded.
+                noted.0.locks.locks().held = None;
+            } else {
+                noted.0.note(&noted.1, unix_ms());
+            }
             Ok(())
         }),
     )
@@ -444,7 +457,7 @@ pub fn screenset_of(more: Option<More>) -> &'static str {
     }
 }
 
-fn recall(screen: &Screen, name: &str) {
+pub(crate) fn recall(screen: &Screen, name: &str) {
     screen.run_action(
         workspace::WorkspaceAction::RecallScreenset {
             screenset: workspace::ScreensetRef::Name(name.into()),
@@ -732,6 +745,16 @@ fn project_name(screen: &Screen) -> Option<String> {
     folder.file_name().map(|name| name.to_string_lossy().into_owned())
 }
 
+/// Session opens directly into the song. Its + menu opens the setlist editor.
+pub(crate) fn first_page(app: App) -> Where {
+    use launcher_model::navigation::Place;
+    if app == App::Session {
+        Where::at(Place::Setlists).within(app)
+    } else {
+        Where::default().within(app)
+    }
+}
+
 /// The Home screenset's panel: [`launcher_view::LauncherPage`], read from the
 /// files as each page is opened, each press done here.
 #[component]
@@ -773,13 +796,7 @@ pub fn LauncherPanel() -> Element {
     // In this process's app (Ignition: the Overview and the lights' sets
     // alone), kept on every move (`go`).
     // As the app has it from the first frame: Ignition on its lighting view.
-    let mut at = use_signal(|| {
-        Where {
-            app: crate::launch::app(),
-            ..Where::default()
-        }
-        .within(crate::launch::app())
-    });
+    let mut at = use_signal(|| first_page(crate::launch::app()));
     let mut order = use_signal(|| None::<RunningOrder>);
     let mut session = use_signal(|| None::<SessionFacts>);
     let mut song = use_signal(|| None::<SongSheet>);

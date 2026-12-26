@@ -82,7 +82,7 @@ fn TabStripBody(screen: ScreenHandle, title: String) -> Element {
                 TabFace { key: "{n}", tab, screen: ScreenHandle(screen.clone()) }
             }
             app_frame::tabs::NewTab {
-                title: "Open another song or project",
+                title: "New, open, setlists and render",
                 onpress: move |x: f64| {
                     menu_at.set(x);
                     listing.toggle();
@@ -142,9 +142,17 @@ pub fn TopMenus(screen: ScreenHandle) -> Element {
     };
     let mut rows = vec![
         components::MenuRow::item("New Session…", false),
-        components::MenuRow::Separator,
-        components::MenuRow::Heading("Open recent".into()),
+        components::MenuRow::item("Open Session or REAPER project…", false),
     ];
+    let in_sets = screen.screenset_read().as_deref() == Some(crate::launcher::LAUNCHER);
+    let session = crate::launch::product() == crate::launch::Product::Session;
+    if session {
+        rows.push(components::MenuRow::item(if in_sets { "Back to song" } else { "Setlists…" }, false));
+        rows.push(components::MenuRow::item("Render…", false));
+    }
+    rows.push(components::MenuRow::Separator);
+    rows.push(components::MenuRow::Heading("Open recent".into()));
+    let first_recent = rows.len();
     if sessions.is_empty() {
         rows.push(components::MenuRow::Item {
             label: "No sessions yet".into(),
@@ -172,12 +180,15 @@ pub fn TopMenus(screen: ScreenHandle) -> Element {
                     width: SESSIONS_W,
                     on_pick: move |n: usize| match n {
                         0 => crate::launcher::press_new(&picking),
-                        // Past New, the line and the heading: the recent ones.
-                        n => {
-                            if let Some((_, path)) = sessions.get(n - 3) {
+                        1 => picking.choose_project(),
+                        2 if session => crate::launcher::recall(&picking, if in_sets {crate::launcher::PROJECT} else {crate::launcher::LAUNCHER}),
+                        3 if session => picking.run_named("command.open_render"),
+                        n if n >= first_recent => {
+                            if let Some((_, path)) = sessions.get(n - first_recent) {
                                 crate::launcher::press_open(&picking, path);
                             }
                         }
+                        _ => {}
                     },
                     on_close: move |()| listing.set(false),
                 }
