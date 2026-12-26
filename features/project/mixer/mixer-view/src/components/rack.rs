@@ -18,6 +18,8 @@ use track::TrackId;
 /// and a press on a name does nothing.
 #[derive(Clone, Copy)]
 pub struct InsertsHost {
+    pub song: ReadSignal<ProjectState>,
+    pub timeline: ReadSignal<timeline::Timeline>,
     pub replace: Callback<Option<BlockId>>,
     pub transfer: Callback<()>,
     pub freeze: Callback<TrackId>,

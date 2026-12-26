@@ -546,5 +546,6 @@ impl From<TimelineAction> for Edit {
     }
 }
 
+pub mod passes;
 #[cfg(test)]
 mod tests;

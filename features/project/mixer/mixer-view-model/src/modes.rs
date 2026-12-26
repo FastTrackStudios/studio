@@ -146,6 +146,27 @@ pub fn automation_menu(project: &ProjectState, id: StripId, picked: &[TrackId]) 
     std::iter::once(Row::Heading("Automation".into())).chain(MODES.map(row)).collect()
 }
 
+/// One colour for the clicked track or its selection, in one undo step.
+pub fn colours(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<Row> {
+    let tracks = chosen(track, picked);
+    [
+        ("Blue", Some(0x428de5)),
+        ("Teal", Some(0x32a49b)),
+        ("Green", Some(0x78a74a)),
+        ("Amber", Some(0xd7a044)),
+        ("Red", Some(0xd45a61)),
+        ("Purple", Some(0x9871d6)),
+        ("None", None),
+    ]
+    .into_iter()
+    .map(|(label, color)| Row::Pick {
+        label: label.into(),
+        checked: tracks.iter().all(|id| project.mixer.look(*id).color == color),
+        edit: Edit::Together(tracks.iter().map(|&id| MixerAction::SetColor { id, color }.into()).collect()),
+    })
+    .collect()
+}
+
 /// What a list calls a pan mode.
 #[must_use]
 pub fn pan_mode_name(mode: PanMode) -> &'static str {
@@ -210,6 +231,16 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    #[test]
+    fn colour_is_one_edit_for_the_selection_or_the_clicked_track() {
+        let [a, b, c] = [1, 2, 3].map(TrackId);
+        let song = ProjectState::from_parts([Track::new(a, "A"), Track::new(b, "B"), Track::new(c, "C")], []);
+        let set = song.apply_all(&pick(&colours(&song, a, &[a, b]), "Teal")).unwrap();
+        assert_eq!(ticked(&colours(&set, b, &[a, b])), ["Teal"]);
+        assert_eq!(ticked(&colours(&set, c, &[a, b])), ["None"]);
+        assert_eq!(set.apply_all(&pick(&colours(&set, a, &[a, b]), "None")).unwrap(), song);
     }
 
     #[test]

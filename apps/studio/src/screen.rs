@@ -6575,6 +6575,13 @@ pub fn MixerPanelHere() -> Element {
     let (project, timeline) = (project.read().clone(), timeline.read().clone());
     let running = screen.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| {
+        let hidden = !running.timeline.peek().view.automation;
+        if hidden && let Some(show) = mixer_view_model::passes::reveal(&edit) {
+            running.run(timeline::TimelineAction::ShowAllAutomation { on: true }.into());
+            if !show {
+                return Ok(());
+            }
+        }
         let edit = mixer_view_model::modes::armed(&running.project.peek(), edit);
         running
             .answered(|screen| screen.run(edit.into()))
@@ -6614,6 +6621,8 @@ pub fn MixerPanelHere() -> Element {
     let mut transfer_open = use_signal(|| false);
     let transfer = use_callback(move |()| transfer_open.set(true));
     use_context_provider(|| mixer_view::InsertsHost {
+        song: project_now.into(),
+        timeline: timeline_now.into(),
         replace,
         freeze,
         transfer,
