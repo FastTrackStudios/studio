@@ -49,7 +49,9 @@ pub(super) fn carried(
     by_hand: bool,
 ) -> Result<Vec<ProjectAction>, editing::RequestError> {
     let rides = rides(project);
-    if rides.is_empty() {
+    let long =
+        |item: &item::Item| item.fade_in.seconds > editing::render::SEAM_LIMIT || item.fade_out.seconds > editing::render::SEAM_LIMIT;
+    if rides.is_empty() && !song.items.all().iter().any(long) {
         return Ok(Vec::new());
     }
     let next = project
@@ -60,10 +62,26 @@ pub(super) fn carried(
         .max()
         .unwrap_or(0)
         + 1;
+    // The old edit can itself still be one whole recording. Compare
+    // what it played, including its fade, with the proposed slice.
+    let lines_for = |new: &Carried| {
+        let mut lines = rides.get(&new.from).map_or_else(Vec::new, |rides| rides.over(song, new));
+        if let Some(source) = song.items.get(new.from).filter(|item| long(item))
+            && let Some(fade) = fade_line(source, new)
+        {
+            match lines.iter_mut().find(|line| line.target == fade.target) {
+                Some(line) if project.plays(line) => *line = both(line.clone(), &fade),
+                Some(line) => *line = fade,
+                None => lines.push(fade),
+            }
+        }
+        lines
+    };
     let mut made: BTreeMap<ItemId, Vec<Envelope>> = BTreeMap::new();
     for new in editing_engine::comps::carried(song, outcome)? {
-        if let Some(rides) = rides.get(&new.from) {
-            made.insert(new.to, rides.over(song, &new));
+        let lines = lines_for(&new);
+        if !lines.is_empty() {
+            made.insert(new.to, lines);
         }
     }
     let before = if by_hand {
@@ -72,7 +90,10 @@ pub(super) fn carried(
         Vec::new()
     };
     for new in before {
-        let Some(rides) = rides.get(&new.from) else { continue };
+        let lines = lines_for(&new);
+        if lines.is_empty() {
+            continue;
+        }
         let length = song.items.get(new.from).map_or(0.0, |was| was.length);
         // Where the new slice plays what the old one did, from its start.
         let shared = (
@@ -80,7 +101,7 @@ pub(super) fn carried(
             ((length - new.starts) / new.rate).min(new.lasts / new.rate),
         );
         let own = made.entry(new.to).or_default();
-        for ride in rides.over(song, &new) {
+        for ride in lines {
             match own.iter_mut().find(|other| other.target == ride.target) {
                 Some(other) if alike(other, &ride, shared) => {}
                 Some(other) => *other = ride,
@@ -299,4 +320,37 @@ fn both(own: Envelope, take: &Envelope) -> Envelope {
         scaling: Scaling::Amplitude,
         ..own
     }
+}
+
+/// The recording's gain at each slice time, including the part of a
+/// curved fade already played by preceding slices.
+fn fade_line(source: &item::Item, new: &Carried) -> Option<Envelope> {
+    let end = new.starts + new.lasts;
+    let (head, tail) = editing::render::partial_fades(source, new.starts, end);
+    if !head && !tail {
+        return None;
+    }
+    let (a, b) = (source.fade_in, source.fade_out);
+    let mut points = Vec::new();
+    // Only subdivide the part inside the fade. Sampling a steep curve
+    // at 128 intervals over its full duration keeps interpolation error small.
+    let mut draw = |from: f64, to: f64, fade: item::Fade, out: bool| {
+        let steps = ((to - from) / fade.seconds * 128.0).ceil().max(1.0) as usize;
+        for n in 0..=steps {
+            let at = from + (to - from) * n as f64 / steps as f64;
+            let (elapsed, bend) = if out { (source.length - at, -fade.curve) } else { (at, fade.curve) };
+            let level = fade.shape.bent(elapsed / fade.seconds, bend);
+            points.push(Point::new((at - new.starts) / new.rate, level));
+        }
+    };
+    if head {
+        draw(new.starts, end.min(a.seconds), a, false);
+    }
+    if tail {
+        draw(new.starts.max(source.length - b.seconds), end, b, true);
+    }
+    Some(Envelope {
+        points,
+        ..Envelope::new(EnvelopeId(0), Target::ItemVolume(new.to))
+    })
 }
