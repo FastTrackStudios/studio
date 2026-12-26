@@ -91,6 +91,15 @@ impl Source {
     }
 }
 
+/// Who edited in a history step open on this copy.
+#[derive(Debug, Clone, Copy, Default)]
+struct GroupedEdits {
+    /// An agent, through the control socket.
+    agents: bool,
+    /// This window's person, by hand.
+    persons: bool,
+}
+
 /// What runs apart from a window's frames, on any thread: edits the
 /// engine works out from this window's copy of the project and made on
 /// that copy, so each is this person's own step, theirs to undo.
@@ -271,6 +280,8 @@ pub struct Studio {
     grouped: Option<(sync::Version, std::time::Instant)>,
     /// A finger's drag is on ([`Studio::drag`]).
     dragging: bool,
+    /// Whose edits the open step holds: one undo of it takes back all of them.
+    grouped_edits: GroupedEdits,
     /// Which step that is, by the history's own rule (no steps kept here):
     /// another isn't begun over it, nor it ended by another's name, and one
     /// left open ends by itself, or the next undo takes a person's own work
@@ -549,6 +560,7 @@ impl Studio {
             left_loop: None,
             grouped: None,
             dragging: false,
+            grouped_edits: GroupedEdits::default(),
             named: history::History::default(),
             heard: 0,
             source: std::cell::Cell::default(),
@@ -951,8 +963,11 @@ impl Studio {
             }
             Action::ProjectHistory(end @ history::HistoryAction::EndHistoryStep { .. }) => {
                 self.named = self.named.apply(&end, history::By::default(), now)?;
+                // Said to the agent ending it: whether an undo now takes back
+                // its edits and nothing else.
+                let GroupedEdits { agents, persons } = self.grouped_edits;
                 self.end_step();
-                Ok(None)
+                Ok(Some(serde_json::json!({ "undo_is_this_step": agents && !persons })))
             }
             Action::Workspace(action) => {
                 self.workspace = self.workspace.apply(&action)?;
@@ -1141,6 +1156,7 @@ impl Studio {
     /// sent to everyone.
     fn end_step(&mut self) {
         self.project.end_group();
+        self.grouped_edits = GroupedEdits::default();
         if let Some((opened, _)) = self.grouped.take() {
             self.host.announce_since(opened);
             self.prune();
@@ -1152,6 +1168,12 @@ impl Studio {
     /// with the rest when it closes (or once it's been open
     /// [`HOLD_AT_MOST`], so one never closed doesn't keep it from them).
     fn stepped(&mut self, before: sync::Version) {
+        if self.grouped.is_some() && self.shared.version() != before {
+            match self.source.get() {
+                Source::Socket | Source::AgentPointer => self.grouped_edits.agents = true,
+                Source::Window | Source::Key | Source::Menu | Source::YourTool => self.grouped_edits.persons = true,
+            }
+        }
         match self.grouped.clone() {
             Some((_, since)) if since.elapsed() < HOLD_AT_MOST => return,
             Some((opened, _)) => {

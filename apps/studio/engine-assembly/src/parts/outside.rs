@@ -8,8 +8,9 @@
 //! Part of [`Engine`] (see the crate's README for what goes where).
 
 use actions::{Action, Refusal, Request};
+use effect_chains::EffectChains;
 use effect_making::{Holds, Vocabulary};
-use project::{Project as _, ProjectState};
+use project::Project as _;
 use signal::Block;
 
 use crate::{Engine, effects::BLOCKS, rig};
@@ -32,24 +33,24 @@ impl Engine {
     /// An effect or a parameter nothing here has.
     pub fn check_from_outside(&self, action: &Action) -> Result<(), Refusal> {
         if matches!(action, Action::Effects(_)) {
-            self.check_effects(&self.project.state(), action)
+            self.check_effects(&self.project.state().effects, action)
         } else {
             Ok(())
         }
     }
 
-    /// [`check_from_outside`](Self::check_from_outside) against `state`, a
-    /// window's own copy, which may hold edits the engine hasn't yet.
+    /// [`check_from_outside`](Self::check_from_outside) against `chains`,
+    /// a window's own, which may hold edits the engine hasn't yet.
     ///
     /// # Errors
     /// An effect or a parameter nothing here has.
-    pub fn check_from_outside_on(&self, state: &ProjectState, action: &Action) -> Result<(), Refusal> {
-        self.check_effects(state, action)
+    pub fn check_from_outside_on(&self, chains: &EffectChains, action: &Action) -> Result<(), Refusal> {
+        self.check_effects(chains, action)
     }
 
-    /// `action` on the project `state`: whether the effects and parameters
+    /// `action` on the project's `chains`: whether the effects and parameters
     /// it adds are ones this engine has.
-    pub(crate) fn check_effects(&self, state: &ProjectState, action: &Action) -> Result<(), Refusal> {
+    pub(crate) fn check_effects(&self, chains: &EffectChains, action: &Action) -> Result<(), Refusal> {
         let Action::Effects(action) = action else { return Ok(()) };
         let built_ins = self.built_ins();
         // What the engine makes itself, beside the app's.
@@ -66,7 +67,7 @@ impl Engine {
             hosted: &hosted,
             holds: &holds,
         };
-        vocabulary.check(&state.effects, action).map_err(Refusal::Effects)
+        vocabulary.check(chains, action).map_err(Refusal::Effects)
     }
 }
 
