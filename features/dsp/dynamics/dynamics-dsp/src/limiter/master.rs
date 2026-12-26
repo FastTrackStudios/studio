@@ -89,6 +89,7 @@ pub struct Master {
     dry: Power,
     wet: Power,
     matched: Glide,
+    minimum: f64,
 }
 
 impl Master {
@@ -116,6 +117,7 @@ impl Master {
             dry: Power::new(rate),
             wet: Power::new(rate),
             matched: Glide::new(rate),
+            minimum: 1.,
         }
     }
 
@@ -170,9 +172,15 @@ impl Master {
         [l + delta, r - delta]
     }
 
+    /// Largest linked reduction in the last processed block, in dB.
+    pub fn reduction_db(&self) -> f32 {
+        (-20. * self.minimum.max(1e-12).log10()) as f32
+    }
+
     /// Match attenuates the wet side for audition. Never boost
     /// it past the ceiling. Ordinary slot bypass supplies aligned dry audio.
     pub fn process(&mut self, left: &mut [f64], right: &mut [f64], [input_db, ceiling_db, release_ms, matched, width, hz]: [f64; 6]) {
+        self.minimum = 1.;
         let drive = super::gain(input_db);
         // Reserve margin for differences between reconstruction filters.
         let ceiling = super::gain(ceiling_db - 0.35);
@@ -187,6 +195,7 @@ impl Master {
             let index = self.clock % self.delay.len();
             let (dry, delayed) = std::mem::replace(&mut self.delay[index], (input, driven));
             self.clock += 1;
+            self.minimum = self.minimum.min(limit);
             let wet = delayed.map(|x| x * limit);
             let before = self.dry.push(dry, weight);
             let after = self.wet.push(wet, weight);
@@ -215,6 +224,7 @@ mod tests {
             for (a, b) in l.chunks_mut(71).zip(r.chunks_mut(71)) {
                 engine.process(a, b, [0.0, -1.0, 100.0, 0.0, 1.0, 0.0]);
             }
+            assert!((2.0..3.5).contains(&engine.reduction_db()));
             for (&a, &b) in l[4096..].iter().zip(&r[4096..]) {
                 let crest = a.abs() * std::f64::consts::SQRT_2;
                 assert!((0.84..=super::super::gain(-1.0)).contains(&crest), "{crest}");

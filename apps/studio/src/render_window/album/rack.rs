@@ -37,6 +37,17 @@ fn paste(chain: &mut signal::Chain, fx: CopyFx) {
     }
 }
 
+fn offline_slots(effects: &EffectChains, missing: &[(Option<u64>, String)]) -> Vec<u64> {
+    missing
+        .iter()
+        .filter_map(|(id, name)| {
+            let slot = (*id)?;
+            let (_, _, block) = effects.block(slot)?;
+            (block.shown_name() == name).then_some(slot)
+        })
+        .collect()
+}
+
 /// The numeric controls and the limiter face edit one block. A drive
 /// typed after saving an EQ chain also adds the limiter to that chain.
 pub(super) fn output(chain: &mut signal::Chain, album: &setlist::AlbumTrack, reset: bool) {
@@ -63,7 +74,10 @@ pub(super) fn Rack(
     set: Setlist,
     id: EntryId,
     original: String,
+    offline: ReadSignal<Vec<(Option<u64>, String)>>,
     clipboard: Signal<Option<CopyFx>>,
+    mut opened: Signal<Option<u64>>,
+    meters: Element,
     hold: EventHandler<bool>,
     compare: EventHandler<()>,
     commit: EventHandler<Result<Edit, String>>,
@@ -174,7 +188,7 @@ pub(super) fn Rack(
     });
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
-    let mut opened = use_signal(|| None::<u64>);
+
     let mut pins = use_signal(Vec::<u64>::new);
     let open = use_callback(move |id: BlockId| opened.set(Some(id.0)));
     let timeline = use_signal(timeline::Timeline::default);
@@ -185,7 +199,7 @@ pub(super) fn Rack(
     let played = use_signal(Vec::new);
     // The engine lists the open song's offline effects. This rack can show
     // another song, whose block ids may be the same.
-    let unavailable = use_signal(Vec::<u64>::new);
+    let unavailable = use_memo(move || offline_slots(&song.read().effects, &offline.read()));
     use_context_provider(|| mixer_view::InsertsHost {
         refused: screen.refused,
         unavailable: unavailable.into(),
@@ -208,9 +222,9 @@ pub(super) fn Rack(
     rsx! {
         div {style:"width:236px;display:grid;gap:6px",
             div {style:"display:flex;gap:6px;align-items:center",
-                strong {style:"flex:1","Master FX"}
+                strong {style:"flex:1","Master"}
                 for next in [false,true]{
-                    {let chain=switch.clone();rsx!{button {class:if next==b{"primary"}else{""},onclick:move |_|if next!=b{let _=save.call((chain.clone(),next));},if next{"B"}else{"A"}}}}
+                    {let chain=switch.clone();rsx!{button {class:if next==b{"primary"}else{""},onclick:move |_|if next!=b{let _=save.call((chain.clone(),next));},if next{"Take B"}else{"Take A"}}}}
                 }
             }
             div {class:"fx-host",mixer_view::components::rack::MasterRack{project:doc.clone(),execute}}
@@ -219,19 +233,23 @@ pub(super) fn Rack(
                 button {disabled:clipboard.read().is_none(),onclick:move |_|if let Some(fx)=clipboard(){let mut to=chain.clone();paste(&mut to,fx);let _=save.call((to,b));},"Paste"}
             }
         }
-        div {class:"fx-host",style:"position:absolute;right:260px;top:0;display:flex;flex-direction:column;max-height:100%;overflow:auto;z-index:3",
+        div {class:"fx-host",
             for block in windows{
                 if let Some((_,_,effect))=doc.effects.block(block){
                     {let fx=effect.clone();let pinned=pins.read().contains(&block);rsx!{
-                        div {key:"{block}",style:"width:min(900px,67vw);height:390px;flex:none;background:#161a20;box-shadow:0 5px 22px #0009",
+                        div {key:"{block}",class:if pinned{"pinned"}else{"processor"},
+                            div{class:"panel","data-limit":if effect.kind.processor().id=="master-limiter"{"true"}else{"false"},
+                            div{style:if effect.kind.processor().id=="master-limiter"{"height:100%;min-height:230px"}else{"height:100%;min-height:530px"},
                             signal_view::window::EffectWindow{chains:doc.effects.clone(),block,track:title.clone(),registry:registry.clone(),catalog:catalog.clone(),execute:turn,turn,hold,played,
                                 onshow:move|id|opened.set(Some(id)),
                                 tools:rsx!{
-                                    button {onclick:move |_|clipboard.set(Some(CopyFx::One(fx.clone()))),"Copy FX"}
-                                    button {onclick:move |_|if pinned{pins.write().retain(|p|*p!=block);opened.set(Some(block));}else{pins.write().push(block);},if pinned{"Unpin"}else{"Pin"}}
-                                    button {onclick:move |_|{pins.write().retain(|p|*p!=block);if opened()==Some(block){opened.set(None);}},"×"}
+                                    button {class:"tool",onclick:move |_|clipboard.set(Some(CopyFx::One(fx.clone()))),"Copy FX"}
+                                    button {class:"tool",onclick:move |_|if pinned{pins.write().retain(|p|*p!=block);opened.set(Some(block));}else{pins.write().push(block);},if pinned{"Unpin"}else{"Pin"}}
+                                    button {class:"tool",onclick:move |_|{pins.write().retain(|p|*p!=block);if opened()==Some(block){opened.set(None);}},"×"}
                                 }
                             }
+                            }}
+                            if !pinned{{meters.clone()}}
                         }
                     }}
                 }
@@ -243,6 +261,22 @@ pub(super) fn Rack(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn album_offline_slots_belong_to_this_song_and_this_effect() {
+        let mut chain = effect_chains::new_chain(Owner::Master);
+        chain.lanes[0].blocks.push(signal::Block::signal("1", "eq"));
+        let doc = EffectChains::from_parts(
+            [OwnedChain {
+                owner: Owner::Master,
+                chain,
+            }],
+            |_| true,
+        );
+        assert_eq!(offline_slots(&doc, &[(Some(1), "eq".into())]), vec![1]);
+        assert!(offline_slots(&doc, &[]).is_empty());
+        assert!(offline_slots(&doc, &[(Some(1), "comp".into()), (None, "eq".into())]).is_empty());
+    }
+
     #[test]
     fn album_output_controls_create_and_reset_the_visible_limiter() {
         let mut chain = signal::Chain::serial("master", vec![signal::Block::signal("1", "eq")]);

@@ -587,6 +587,19 @@ impl render::TappedMixing for TappedCopy {
 }
 
 impl Mixing for Copy {
+    fn unavailable(&self) -> Vec<(Option<u64>, String)> {
+        // This private render is finished, so no other graph owns the lock.
+        // Only master slots can be addressed by the album's insert host.
+        let missing = self.engine.not_running().unwrap_or_default();
+        let effects = self.engine.project.state().effects;
+        missing
+            .into_iter()
+            .filter_map(|(id, _)| {
+                let (owner, _, block) = effects.block(id)?;
+                Some(((owner == Chain::Master).then_some(id), block.shown_name().to_owned()))
+            })
+            .collect()
+    }
     /// The next `frames` frames. The first time, the graph's latency is
     /// played and dropped first, as the old engine's render did (its
     /// master `line_up` by the song's latency, `listen/render.rs`): the

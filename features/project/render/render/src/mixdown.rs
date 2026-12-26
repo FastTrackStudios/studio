@@ -45,6 +45,9 @@ impl SongNow {
 
 /// One mix rendering, from where it started, block after block.
 pub trait Mixing {
+    fn unavailable(&self) -> Vec<(Option<u64>, String)> {
+        Vec::new()
+    }
     /// The next `frames` frames, interleaved stereo, appended to `out`.
     ///
     /// # Errors
