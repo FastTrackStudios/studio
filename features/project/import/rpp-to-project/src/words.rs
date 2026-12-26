@@ -63,6 +63,10 @@ impl fmt::Display for What {
                 f,
                 "negative length {length} s: kept muted at its original position with a positive length"
             ),
+            What::ShadowedCompItem => write!(
+                f,
+                "Two comp links start together. The longer copy is muted as in REAPER. Unmute to hear it."
+            ),
             What::NativeClick => write!(f, "CLICK: beats follow the project, played with the built-in click sound"),
             What::TakeMarkers { count, kept: true } => write!(f, "take markers ({count}): positions and lengths kept"),
             What::TakeMarkers { count, kept: false } => write!(

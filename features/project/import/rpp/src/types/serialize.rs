@@ -695,6 +695,10 @@ impl RppSerialize for Track {
             out.push_str(&format!("{}PANMODE {}\n", inner, mode));
         }
 
+        if let Some(width) = self.width {
+            out.push_str(&format!("{}WIDTH {}\n", inner, width));
+        }
+
         if let Some(vp) = &self.volpan {
             // REAPER's TRACK-level VOLPAN takes 5 fields:
             //   vol pan pan_law pan_mode_2 show_pan_widget

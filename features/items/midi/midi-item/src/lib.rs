@@ -82,6 +82,8 @@ pub const DEFAULT_RELEASE: u8 = 64;
 
 /// Shared MIDI source identity. Positions and offsets remain per item.
 pub const POOL: &str = "midi_pool";
+/// Generated tonal clicks start on the first frame at or after each beat.
+pub const ON_OR_AFTER_BEAT: &str = "on_or_after_beat";
 
 const LENGTH: &str = "length";
 const NOTE: &str = "note:";

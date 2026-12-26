@@ -174,6 +174,8 @@ pub enum What {
     RecoveredLength { length: f64 },
     /// CLICK is played by the native click instrument.
     NativeClick,
+    /// Two links from the same take start together on the comp lane.
+    ShadowedCompItem,
     /// Take markers, ratings of only a place or a part of a take among
     /// them: `kept` where they are, by the take, which the timeline doesn't
     /// draw yet; or left out, the item being on no lane or the take the
@@ -381,6 +383,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                 mode,
             });
         }
+        let first_item = parts.items.len();
         for item in &from.items {
             let place = Place::Item {
                 track: n + 1,
@@ -400,13 +403,29 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             if !names.is_empty() {
                 notes.add(&place, What::TakeEffects { names: names.clone() });
             }
+            let track = from;
+            let shadowed = lane.is_some() && shadowed_comp_item(from, item);
             let from = item;
             let carried = if let Some(take) = playing_take(from)
                 && let Some(source) = &take.source
                 && matches!(&source.source_type, SourceType::Unknown(kind) if kind == "CLICK")
             {
+                // AUTO follows the project grid even when a click item was
+                // cut mid-beat. Its source offset is not a MIDI loop offset.
+                let auto = source
+                    .raw_content
+                    .lines()
+                    .any(|line| line.split_whitespace().take(2).eq(["AUTO", "1"]));
+                let at = time::Seconds(from.position);
+                let tempo = &parts.tempo;
+                let start = if auto {
+                    tempo.seconds_at_bar(tempo_map::BarPosition::in_bar(tempo.bar_at(at).bar, 0, 1))
+                } else {
+                    at
+                };
+                let skip = (tempo.beats_at(at).0 - tempo.beats_at(start).0).max(0.0);
                 let song = guide::Song {
-                    start: from.position,
+                    start: start.0,
                     end: from.position + from.length,
                     count_in: None,
                     sections: Vec::new(),
@@ -418,16 +437,49 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                     ..Default::default()
                 };
                 let click = guide::items(&song, &parts.tempo, &options).into_iter().next();
-                click.and_then(|click| {
+                click.and_then(|mut click| {
+                    if auto {
+                        let tick = skip * midi_item::TICKS_PER_QUARTER as f64;
+                        click.content.notes.retain(|_, note| note.start as f64 >= tick - 1e-6);
+                    }
+                    let tonal = tonal_click(&source.raw_content);
+                    if tonal {
+                        use midi_conventions::click;
+                        for note in click.content.notes.values_mut() {
+                            note.pitch = if note.pitch == click::ACCENT {
+                                click::HIGH_TONE
+                            } else {
+                                click::LOW_TONE
+                            };
+                            note.velocity = 127;
+                        }
+                    }
                     let mut item = click.item(next, id);
                     item.lane = lane;
+                    item.position = from.position;
+                    item.length = from.length;
                     notes.add(&place, What::NativeClick);
-                    common(from, take, &mut item, &place, &mut notes).then_some((item, None))
+                    if !common(from, take, &mut item, &place, &mut notes) {
+                        return None;
+                    }
+                    if auto {
+                        item.offset = skip * 60.0 / tempo.tempo_at(at);
+                        item.loop_source = false;
+                        item.rate = 1.0;
+                    }
+                    if tonal {
+                        item.data.insert(midi_item::ON_OR_AFTER_BEAT.into(), item::KindValue::Flag(true));
+                    }
+                    Some((item, None))
                 })
             } else {
                 carried_item(from, next, id, lane, &mut numbers, &place, &mut notes)
             };
             if let Some((mut item, takes)) = carried {
+                if shadowed && !item.muted {
+                    item.muted = true;
+                    notes.add(&place, What::ShadowedCompItem);
+                }
                 if !names.is_empty() {
                     item.data
                         .insert("unavailable_take_fx".into(), item::KindValue::Text(names.join(", ")));
@@ -446,6 +498,9 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                         owner: Owner::Item(item.id),
                         comping,
                     });
+                }
+                if lane.is_some() && !track.comp_areas.is_empty() {
+                    continuous_comp_seam(track, from, &mut parts.items[first_item..], &mut item);
                 }
                 parts.items.push(item);
             }
@@ -904,6 +959,74 @@ fn take_gain(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) ->
 /// turned its right down to 0.7, −3.10 dB).
 fn take_pan(take: &Take) -> f64 {
     take.volpan.as_ref().map_or(0.0, |volpan| volpan.take_pan.clamp(-1.0, 1.0))
+}
+
+/// REAPER reads straight through a linked cut within one take. The
+/// cached comp copies can have mismatched curves that would boost it.
+fn continuous_comp_seam(track: &rpp::Track, from: &rpp::Item, previous: &mut [Item], right: &mut Item) {
+    let overlap = right.fade_in.seconds;
+    if overlap <= 0.0 || right.muted || !right.data.contains_key(audio_item::SOURCE) {
+        return;
+    }
+    let linked = track.comp_areas.windows(2).any(|pair| {
+        let (a, b) = (&pair[0], &pair[1]);
+        Some(b.comp_lane) == from.lane
+            && a.comp_lane == b.comp_lane
+            && b.source_lane != b.comp_lane
+            && b.fade_in == overlap
+            && a.fade_out == overlap
+            && a.source_lane == b.source_lane
+            && a.start < b.start
+            && b.start == right.position
+            && (a.end - b.start - overlap).abs() < 1e-9
+    });
+    if !linked {
+        return;
+    }
+    if let Some(left) = previous.iter_mut().rev().find(|left| {
+        left.lane == right.lane
+            && !left.muted
+            && left.rate == right.rate
+            && left.data.get(audio_item::SOURCE) == right.data.get(audio_item::SOURCE)
+            && (left.position + left.length - right.position - overlap).abs() < 1e-9
+            && (left.offset + (right.position - left.position) * left.rate - right.offset).abs() < 1e-9
+            && left.fade_out.seconds == overlap
+    }) {
+        left.fade_out = Fade::linear(overlap);
+        right.fade_in = Fade::linear(overlap);
+    }
+}
+
+/// When two links from the same lane begin together, REAPER does not
+/// play the long comp copy behind the shorter link. Keep it recoverable
+/// with Unmute. Ordinary overlaps and the source lane still play.
+fn shadowed_comp_item(track: &rpp::Track, item: &rpp::Item) -> bool {
+    let mut links = track
+        .comp_areas
+        .iter()
+        .filter(|area| Some(area.comp_lane) == item.lane && area.start == item.position && area.end > area.start);
+    let Some(first) = links.next() else { return false };
+    links.any(|other| {
+        other.source_lane == first.source_lane && first.end < other.end && (item.position + item.length - other.end).abs() < 1e-9
+    })
+}
+
+/// The standard A6/A5 pair. A custom sample or a different sound keeps
+/// the ordinary guide click and its import notice.
+fn tonal_click(source: &str) -> bool {
+    let mut frequency = false;
+    let mut level = false;
+    for line in source.lines() {
+        let mut fields = line.split_whitespace();
+        match fields.next() {
+            Some("FREQ") => frequency = fields.eq(["1760", "880", "1"]),
+            Some("VOL") => level = fields.eq(["0.5", "0.25"]),
+            Some("SAMPLES") if fields.any(|file| file != "\"\"") => return false,
+            Some("PATTERNSTR") if fields.next() != Some("ABBB") => return false,
+            _ => {}
+        }
+    }
+    frequency && level
 }
 
 /// `CHANMODE`, as the audio item's channel mode (`render/item_mix.rs:127-154`

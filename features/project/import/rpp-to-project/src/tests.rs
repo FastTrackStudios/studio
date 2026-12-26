@@ -689,6 +689,7 @@ fn groups_vcas_and_the_mixers_settings_are_carried() {
   <TRACK
     NAME Kick
     PEAKCOL 16777471
+    WIDTH -1
     VOLPAN 1 0 0.5 -1
     MUTESOLO 0 0 1
     MAINSEND 1 2
@@ -720,6 +721,8 @@ fn groups_vcas_and_the_mixers_settings_are_carried() {
     assert!(strip.solo_safe);
     assert_eq!(strip.pan_law, Some(0.5));
     assert_eq!(strip.parent_offset, 2);
+    assert_eq!(strip.width, -1.0, "swapped stereo");
+    assert_eq!(state.mixer.strip(snare).width, 1.0, "normal by default");
     assert_eq!(state.mixer.strip(snare).pan_law, None, "-1 is the project's");
     assert_eq!(state.mixer.look(kick).color, Some(0xFF_00_00), "PEAKCOL 0x010000FF: red");
     assert_eq!(state.mixer.pan_mode, mixer::PanMode::StereoPan);
@@ -1655,4 +1658,64 @@ fn the_playing_take_keeps_its_colour_without_a_second_source() {
     let item = &state.items.all()[0];
     assert_eq!(item.data["take_color"], item::KindValue::Number(65536.0));
     assert!(item.takes.is_empty());
+}
+
+#[test]
+fn a_tonal_click_keeps_its_two_pitches_but_a_sample_does_not_claim_them() {
+    use midi_conventions::click;
+    let source = one_item("").replace("<SOURCE WAVE\n        FILE \"Media/a.wav\"", "<SOURCE CLICK\n        AUTO 1 0\n        VOL 0.5 0.25\n        FREQ 1760 880 1\n        SAMPLES \"\" \"\" \"\" \"\"\n        PATTERNSTR ABBB");
+    let pitches = |file: &str| {
+        let (state, _) = opened(file);
+        let midi = midi_item::MidiItem::of(&state.items.all()[0]).unwrap();
+        midi.notes.values().map(|n| n.pitch).collect::<Vec<_>>()
+    };
+    let notes = pitches(&source);
+    assert!(notes.contains(&click::HIGH_TONE) && notes.contains(&click::LOW_TONE), "{notes:?}");
+    assert!(pitches(&source.replace("SAMPLES \"\"", "SAMPLES \"custom.wav\"")).contains(&click::ACCENT));
+}
+
+#[test]
+fn coincident_comp_links_keep_the_silent_copy_available_to_unmute() {
+    let file = one_item("      YPOS 0 0.5 2").replace("    <ITEM", "    FREEMODE 2\n    FIXEDLANES 9 0 1 0 2\n    LANESOLO 1 0 0 0 0 0 0 0\n    ITEMLANES 2\n    LINKEDLANE 1 1.01 1 0 -1 0.01 0.01\n    LINKEDLANE 1 3 1 0 -1 0.01 0.01\n    <ITEM");
+    let (state, notes) = opened(&file);
+    assert!(state.items.all()[0].muted);
+    assert!(whats(&notes).contains(&&What::ShadowedCompItem));
+    for other in [
+        file.replace("YPOS 0 ", "YPOS 0.5 "),
+        file.replace("1 1.01", "0.99 1.01"),
+        file.replace("1.01 1 0", "1.01 2 0"),
+    ] {
+        assert!(!opened(&other).0.items.all()[0].muted);
+    }
+}
+
+#[test]
+fn a_split_auto_click_stays_on_the_grid_without_looping_the_file_offset() {
+    let file = one_item("      LOOP 1\n      SOFFS 426.582")
+        .replace("POSITION 1", "POSITION 1.1")
+        .replace("<SOURCE WAVE\n        FILE \"Media/a.wav\"", "<SOURCE CLICK\n        AUTO 1 0");
+    let (state, _) = opened(&file);
+    let item = &state.items.all()[0];
+    assert_eq!((item.position, item.length, item.loop_source), (1.1, 2.0, false));
+    assert!((item.offset - 1.1).abs() < 1e-9);
+    let notes = midi_item::MidiItem::of(item).unwrap().notes;
+    assert_eq!(notes.values().next().unwrap().start, 3 * midi_item::TICKS_PER_QUARTER);
+}
+
+#[test]
+fn linked_cuts_within_one_continuous_take_sum_to_unity() {
+    let file = one_item("      YPOS 0 0.5 2\n      FADEOUT 0 0.01 0.01 1 1 0 0");
+    let (head, rest) = file.split_once("    <ITEM").unwrap();
+    let (left, _) = rest.split_once("\n  >").unwrap();
+    let right = rest
+        .replace("POSITION 1", "POSITION 2.99\n      SOFFS 1.99")
+        .replace("FADEOUT 0", "FADEIN 1");
+    let source = format!(
+        "{head}    FREEMODE 2\n    FIXEDLANES 9 0 1 0 2\n    ITEMLANES 2\n    LINKEDLANE 1 3 1 0 -1 0.01 0.01\n    LINKEDLANE 2.99 4.99 1 0 -1 0.01 0.01\n    <ITEM{left}\n    <ITEM{right}"
+    );
+    let incoming = |s: &str| opened(s).0.items.all()[1].fade_in;
+    assert_eq!(incoming(&source), Fade::linear(0.01));
+    assert_ne!(incoming(&source.replace("SOFFS 1.99", "SOFFS 2")), Fade::linear(0.01));
+    assert_ne!(incoming(&source.replace("4.99 1", "4.99 2")), Fade::linear(0.01));
+    assert_ne!(incoming(&source.replace(" 1 0 -1", " 0 0 -1")), Fade::linear(0.01));
 }

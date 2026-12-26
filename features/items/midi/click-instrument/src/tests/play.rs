@@ -104,3 +104,18 @@ fn a_block_allocates_nothing_while_notes_start_cut_and_end() {
         12,
     );
 }
+
+#[test]
+fn short_sine_notes_keep_their_frequency_level_and_end() {
+    for (note, hz, gain, frames) in [(click::HIGH_TONE, 1760.0_f64, 0.5, 205), (click::LOW_TONE, 880.0, 0.25, 218)] {
+        let left = run(&[(240, MidiEvent::note_on(0, 0, note, 127))], 2);
+        for (n, sample) in left[240..].iter().enumerate() {
+            let want = if n < frames {
+                gain * (std::f64::consts::TAU * hz * n as f64 / 48000.0).sin()
+            } else {
+                0.0
+            };
+            assert!((f64::from(*sample) - want).abs() < 1e-6);
+        }
+    }
+}

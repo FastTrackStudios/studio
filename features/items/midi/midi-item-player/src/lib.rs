@@ -357,7 +357,18 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
     let frame = |seconds: Seconds| rate.samples(seconds).0;
     let (first, end) = (frame(Seconds(item.position)), frame(Seconds(item.end())));
     let beat_of = |ticks: f64| Beats(ticks / TICKS_PER_QUARTER as f64);
-    let at = |ticks: f64| placed.time_of_content_beats(tempo, beat_of(ticks)).map(frame);
+    let click = item.data.get(midi_item::ON_OR_AFTER_BEAT) == Some(&item::KindValue::Flag(true));
+    let at = |ticks: f64| {
+        placed.time_of_content_beats(tempo, beat_of(ticks)).map(|time| {
+            if click {
+                // REAPER treats a beat within half a microsecond of a frame
+                // as on that frame (0.024 samples at 48 kHz).
+                ((time.0 - 0.5e-6) * f64::from(rate.hz())).ceil() as i64
+            } else {
+                frame(time)
+            }
+        })
+    };
     let content_ticks = |seconds: f64| {
         placed
             .content_beats_at(tempo, Seconds(seconds))

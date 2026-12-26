@@ -1433,7 +1433,8 @@ impl Item {
             .map(SourceType::from)
             .unwrap_or_else(|| SourceType::Unknown(String::new()));
 
-        if source_type == SourceType::Midi {
+        // A tonal CLICK has no FILE. Its sound is in FREQ and VOL.
+        if source_type == SourceType::Midi || matches!(&source_type, SourceType::Unknown(kind) if kind == "CLICK") {
             return Self::parse_source_block(&block.to_string());
         }
 

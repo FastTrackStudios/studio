@@ -226,6 +226,7 @@ pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Stri
         solo_safe: from.mutesolo.as_ref().is_some_and(|mutesolo| mutesolo.solo_defeat),
         // `PANMODE`: its own; -1 or none, the project's.
         pan_mode: from.pan_mode.and_then(PanMode::from_reaper),
+        width: from.width.unwrap_or(1.0).clamp(-1.0, 1.0),
         // `VOLPAN`'s fourth and fifth fields.
         dual: from.volpan.as_ref().map_or_else(mixer::DualPan::default, |volpan| mixer::DualPan {
             left: volpan.dual_left.clamp(-1.0, 1.0),

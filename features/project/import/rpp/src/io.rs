@@ -73,6 +73,7 @@ fn parse_track_block_lenient(block: &RppBlock) -> RppTrack {
         beat: None,
         automation_mode: crate::types::track::AutomationMode::TrimRead,
         pan_mode: None,
+        width: None,
         volpan: None,
         mutesolo: None,
         invert_phase: false,
