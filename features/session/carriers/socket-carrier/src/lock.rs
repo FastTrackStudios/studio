@@ -9,6 +9,8 @@
 //!   check: a connect, never a pid, so a reused pid can't fool it). Its
 //!   relay is listening before the lock is taken, so a live host's lock
 //!   always answers.
+//! - On a shared volume another machine cannot reach our local socket.
+//!   A file lock held for the relay’s lifetime prevents it from taking over.
 //! - **A stale lock** (its process died: the socket is gone or refuses) is
 //!   moved aside under a name of the taker's, so only one taker wins, and
 //!   removed; then the lock is taken as above.
@@ -133,6 +135,7 @@ pub enum Claim {
 pub struct HostLock {
     path: PathBuf,
     holder: Holder,
+    _lease: fs::File,
     /// Taken over from a host whose process had died.
     pub took_over: Option<Holder>,
 }
@@ -182,8 +185,13 @@ pub fn claim(folder: &Path, socket: &Path) -> io::Result<Claim> {
     // stale lock (one at most per round): a few rounds settle any race.
     for _ in 0..8 {
         match take(&path, &holder) {
-            Ok(()) => {
-                return Ok(Claim::Host(HostLock { path, holder, took_over }));
+            Ok(lease) => {
+                return Ok(Claim::Host(HostLock {
+                    path,
+                    holder,
+                    took_over,
+                    _lease: lease,
+                }));
             }
             Err(why) if why.kind() == io::ErrorKind::AlreadyExists => {}
             Err(why) => return Err(why),
@@ -191,6 +199,33 @@ pub fn claim(folder: &Path, socket: &Path) -> io::Result<Claim> {
         match read(&path) {
             Some(there) if there.is_for(holder.folder.as_ref()) && there.answers() => return Ok(Claim::Join(there)),
             there => {
+                // A dead socket only proves that we cannot join locally.
+                // A crash releases the file lock, even on a shared mount.
+                let lease = match fs::OpenOptions::new().read(true).write(true).open(&path) {
+                    Ok(file) => file,
+                    Err(why) if why.kind() == io::ErrorKind::NotFound => continue,
+                    Err(why) => return Err(why),
+                };
+                match lease.try_lock() {
+                    Ok(()) => {}
+                    Err(fs::TryLockError::WouldBlock) => {
+                        if let Some(live) = hosted(folder) {
+                            return Ok(Claim::Join(live));
+                        }
+                        return Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            "another Session is using this song on a different machine",
+                        ));
+                    }
+                    Err(fs::TryLockError::Error(why)) => return Err(why),
+                }
+                if !fs::metadata(&path).is_ok_and(|now| {
+                    lease
+                        .metadata()
+                        .is_ok_and(|held| (now.dev(), now.ino()) == (held.dev(), held.ino()))
+                }) {
+                    continue;
+                }
                 // Stale (or torn): moved aside under this taker's name, so
                 // only one of several takers removes it.
                 let aside = folder.join(format!("{LOCK}.stale.{}", own_name()));
@@ -214,16 +249,24 @@ pub fn claim(folder: &Path, socket: &Path) -> io::Result<Claim> {
 /// Staged and hard-linked in, so it appears whole. A folder whose file
 /// system has no hard links (a FUSE mount such as Drive's) gets it created
 /// only if absent and written at once instead.
-fn take(path: &Path, holder: &Holder) -> io::Result<()> {
-    let mut staged = path.as_os_str().to_owned();
-    staged.push(format!(".{}", own_name()));
-    let staged = PathBuf::from(staged);
-    fs::write(&staged, holder.text())?;
+fn take(path: &Path, holder: &Holder) -> io::Result<fs::File> {
+    // Another machine can have the same pid and counter. Never open
+    // its staging file for writing or mistake it for the published lock.
+    let (staged, lease) = loop {
+        let mut staged = path.as_os_str().to_owned();
+        staged.push(format!(".{}", own_name()));
+        let staged = PathBuf::from(staged);
+        match create_new(&staged, &holder.text()) {
+            Ok(file) => break (staged, file),
+            Err(why) if why.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(why) => return Err(why),
+        }
+    };
     let linked = fs::hard_link(&staged, path);
     let _ = fs::remove_file(&staged);
     match linked {
         Err(why) if no_hard_links(&why) => create_new(path, &holder.text()),
-        linked => linked,
+        linked => linked.map(|()| lease),
     }
 }
 
@@ -233,13 +276,18 @@ fn no_hard_links(why: &io::Error) -> bool {
 }
 
 /// `text` at `path` in one write, if nothing is there (`AlreadyExists` if it is).
-fn create_new(path: &Path, text: &str) -> io::Result<()> {
+fn create_new(path: &Path, text: &str) -> io::Result<fs::File> {
     use std::io::Write;
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?
-        .write_all(text.as_bytes())
+    let mut file = fs::File::create_new(path)?;
+    if let Err(why) = file
+        .try_lock()
+        .map_err(io::Error::from)
+        .and_then(|()| file.write_all(text.as_bytes()))
+    {
+        let _ = fs::remove_file(path);
+        return Err(why);
+    }
+    Ok(file)
 }
 
 /// A name no other call, in this process or another, uses now: the pid

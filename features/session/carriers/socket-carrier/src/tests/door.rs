@@ -344,3 +344,23 @@ fn sockets_left_by_a_process_that_is_gone_are_cleared_and_others_left() {
     expected.sort();
     assert_eq!(left, expected);
 }
+
+#[test]
+fn a_live_writer_on_a_shared_drive_is_not_stale_when_its_local_socket_is_unreachable() {
+    let session = tempfile::tempdir().unwrap();
+    let runtime = private();
+    let elsewhere = runtime.path().join("another-machine.sock");
+    let Claim::Host(held) = lock::claim(session.path(), &elsewhere).unwrap() else {
+        panic!("the first hosts")
+    };
+    let local = runtime.path().join("here.sock");
+    let why = lock::claim(session.path(), &local).unwrap_err();
+    assert!(why.to_string().contains("another Session"));
+    assert!(
+        std::fs::read_to_string(session.path().join(LOCK))
+            .unwrap()
+            .contains("another-machine.sock")
+    );
+    drop(held);
+    assert!(matches!(lock::claim(session.path(), &local), Ok(Claim::Host(_))));
+}
