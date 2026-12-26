@@ -346,3 +346,40 @@ fn freeze_aligns_post_fx_and_preserves_the_original_before_fader_and_master() {
         "unfreeze restores the processor"
     );
 }
+
+#[test]
+fn freeze_reconnects_edits_and_missing_media_without_doubling() {
+    use project::Project;
+    let old = tempfile::tempdir().unwrap();
+    let moved = tempfile::tempdir().unwrap();
+    let engine = sine_track(old.path());
+    engine.use_media_of(old.path());
+    let original = engine.project.state();
+    let action = engine.freeze_in(TrackId(1), 0., old.path()).unwrap();
+    let frozen = original.apply(&action.into()).unwrap();
+    let hear = |song: &project::ProjectState| crate::freeze::playback(song, Some(moved.path())).unwrap();
+    assert_eq!(hear(&frozen), original, "a collaborator without the file hears the original");
+    std::fs::rename(old.path().join("Media"), moved.path().join("Media")).unwrap();
+    let replay: project::ProjectState = serde_json::from_slice(&serde_json::to_vec(&frozen).unwrap()).unwrap();
+    assert!(hear(&replay).items.get(ItemId(1)).is_none(), "moved song still uses the cache");
+    let fader = MixerAction::SetVolume {
+        id: StripId::Track(TrackId(1)),
+        gain: 0.25,
+    };
+    let quieter = hear(&replay.apply(&fader.into()).unwrap());
+    assert_eq!(quieter.mixer.strip(TrackId(1)).gain, 0.25);
+    assert!(quieter.items.get(ItemId(1)).is_none());
+    for edit in [
+        ProjectAction::Item(ItemAction::MoveItem {
+            id: ItemId(1),
+            track: TrackId(1),
+            position: 0.25,
+        }),
+        tempo_map::TempoAction::SetSongTempo { bpm: 95. }.into(),
+        MixerAction::SetTrim { id: TrackId(1), db: -3. }.into(),
+    ] {
+        let edited = replay.apply(&edit).unwrap();
+        assert_eq!(hear(&edited), original.apply(&edit).unwrap());
+        assert!(hear(&replay).items.get(ItemId(1)).is_none(), "undo reuses the cache");
+    }
+}
