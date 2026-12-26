@@ -1,5 +1,6 @@
 //! Linked true-peak limiting. Only the detector is resampled. The programme
 //! stays at project rate and below threshold has exactly a delay's transfer.
+use dsp_core::audio::biquad::{Biquad, FilterType};
 use std::collections::VecDeque;
 use std::f64::consts::PI;
 
@@ -80,6 +81,10 @@ pub struct Master {
     hold: usize,
     envelope: f64,
     attack: [Average; 2],
+    width: Glide,
+    cutoff: Glide,
+    bass: Glide,
+    side: [Biquad; 2],
     drive: Glide,
     dry: Power,
     wet: Power,
@@ -103,6 +108,10 @@ impl Master {
             hold,
             envelope: 1.0,
             attack: [Average::new(ramp), Average::new(ramp)],
+            width: Glide::new(rate),
+            cutoff: Glide::new(rate),
+            bass: Glide::new(rate),
+            side: [Biquad::new(), Biquad::new()],
             drive: Glide::new(rate),
             dry: Power::new(rate),
             wet: Power::new(rate),
@@ -146,9 +155,24 @@ impl Master {
         self.attack[1].push(first)
     }
 
-    /// The final control attenuates the wet side for audition. Never boost
+    // Only the difference changes. The mono sum is independent of both
+    // controls. Keep the side filters primed while fading to full bandwidth.
+    fn image(&mut self, [l, r]: Stereo, width: f64, hz: f64) -> Stereo {
+        let side = (l - r) * 0.5;
+        let mut high = side;
+        let cutoff = self.cutoff.next(hz.max(1.0));
+        for (filter, q) in self.side.iter_mut().zip([0.5411961, 1.306563]) {
+            filter.set(FilterType::Highpass, cutoff, q, self.rate);
+            high = filter.tick(high, 0);
+        }
+        let amount = self.bass.next(if hz > 0.0 { 1.0 } else { 0.0 });
+        let delta = (side + amount * (high - side)) * self.width.next(width) - side;
+        [l + delta, r - delta]
+    }
+
+    /// Match attenuates the wet side for audition. Never boost
     /// it past the ceiling. Ordinary slot bypass supplies aligned dry audio.
-    pub fn process(&mut self, left: &mut [f64], right: &mut [f64], [input_db, ceiling_db, release_ms, matched]: [f64; 4]) {
+    pub fn process(&mut self, left: &mut [f64], right: &mut [f64], [input_db, ceiling_db, release_ms, matched, width, hz]: [f64; 6]) {
         let drive = super::gain(input_db);
         // Reserve margin for differences between reconstruction filters.
         let ceiling = super::gain(ceiling_db - 0.35);
@@ -157,7 +181,7 @@ impl Master {
         for (l, r) in left.iter_mut().zip(right) {
             let input = [*l, *r];
             let gain = self.drive.next(drive);
-            let driven = input.map(|x| x * gain);
+            let driven = self.image(input, width, hz).map(|x| x * gain);
             let peak = self.peak(driven);
             let limit = self.reduction(ceiling / peak.max(ceiling), recovery);
             let index = self.clock % self.delay.len();
@@ -189,7 +213,7 @@ mod tests {
             let mut l: Vec<_> = (0..8192).map(|i| if i % 4 < 2 { 0.85 } else { -0.85 }).collect();
             let mut r = l.iter().map(|x| x * -0.25).collect::<Vec<_>>();
             for (a, b) in l.chunks_mut(71).zip(r.chunks_mut(71)) {
-                engine.process(a, b, [0.0, -1.0, 100.0, 0.0]);
+                engine.process(a, b, [0.0, -1.0, 100.0, 0.0, 1.0, 0.0]);
             }
             for (&a, &b) in l[4096..].iter().zip(&r[4096..]) {
                 let crest = a.abs() * std::f64::consts::SQRT_2;
@@ -205,9 +229,30 @@ mod tests {
         let mut l: Vec<_> = (0..24000).map(|i| 0.05 * (i as f64 * 0.2).sin()).collect();
         let dry = l.clone();
         let mut r = l.clone();
-        engine.process(&mut l, &mut r, [12.0, -1.0, 100.0, 1.0]);
+        engine.process(&mut l, &mut r, [12.0, -1.0, 100.0, 1.0, 1.0, 0.0]);
         for i in 12000..l.len() {
             assert!((l[i] - dry[i - engine.latency() as usize]).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn stereo_keeps_the_sum_and_centres_only_the_low_end() {
+        for tone in [30.0, 3000.0] {
+            let mut engine = Master::new(48000.0);
+            let mut peak = 0.0_f64;
+            for i in 0..12000 {
+                let x = 0.1 * (2.0 * PI * tone * i as f64 / 48000.0).sin();
+                let [l, r] = engine.image([0.25 + x, 0.25 - x], 1.5, 120.0);
+                assert!((l + r - 0.5).abs() < 1e-12);
+                if i >= 6000 {
+                    peak = peak.max((l - r).abs() * 0.5);
+                }
+            }
+            if tone < 120.0 {
+                assert!(peak < 0.0006, "{peak}");
+            } else {
+                assert!((0.147..=0.151).contains(&peak), "{peak}");
+            }
         }
     }
 }

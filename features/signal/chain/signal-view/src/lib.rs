@@ -30,6 +30,7 @@
 
 pub mod builtin;
 mod gate_face;
+mod master_face;
 pub mod strip;
 pub mod window;
 
