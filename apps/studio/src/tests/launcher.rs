@@ -550,7 +550,7 @@ fn opening_a_reaper_file_from_the_window_imports_without_claiming_its_folder() {
     let original = std::fs::read(&file).unwrap();
     let document = hub.engine().document();
     let rpp = root.path().join("Band.RPP");
-    std::fs::write(&rpp, "<REAPER_PROJECT\n>\n").unwrap();
+    std::fs::write(&rpp, "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\nNAME Vox\n>\n>\n").unwrap();
     home::open_project(&mut hub, &places, &rpp, 0.0).unwrap();
     opened(&mut hub).unwrap();
     assert_eq!(hub.engine().imported_from().as_deref(), Some(rpp.as_path()));
