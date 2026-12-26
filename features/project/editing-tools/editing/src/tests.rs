@@ -637,6 +637,36 @@ fn marking_refuses_a_ride_on_itself_or_on_nothing() {
     );
 }
 
+/// A checked hit moved away keeps its id, which says where it was: what is
+/// found there now has one of its own, and what rides it rides that.
+#[test]
+fn what_is_found_where_a_moved_hit_was_has_an_id_of_its_own() {
+    let moved = Event {
+        origin: Origin::Approved,
+        ..ev("a~t1", "A", 5.0)
+    };
+    let e = with_events(vec![moved.clone()]);
+    let rider = Event {
+        ride: Some(Ride {
+            leader: id("a~t1"),
+            kind: RideKind::Grace,
+        }),
+        ..ev("r", "A", 1.02)
+    };
+    let found = EditingAction::ReplaceFound {
+        id: G,
+        span: None,
+        classes: vec![],
+        events: vec![ev("a~t1", "A", 1.0), rider],
+    };
+    let e = e.apply(&found).expect("found");
+    let new = g(&e).event(&id("a+1~t1")).expect("under its own id");
+    assert_eq!((new.at, new.id.take()), (1.0, Some("t1")));
+    assert_eq!(g(&e).event(&id("a~t1")), Some(&moved));
+    let rider = g(&e).event(&id("r")).expect("the rider");
+    assert_eq!(rider.ride.as_ref().map(|ride| &ride.leader), Some(&id("a+1~t1")));
+}
+
 #[test]
 fn renaming_keeps_everything_but_the_id_and_follows_rides() {
     let rider = Event {
@@ -1972,6 +2002,46 @@ fn a_place_accepted_stays_accepted_until_its_listed_again() {
         e.apply(&accept(vec![place(f64::NAN)], false)),
         Err(EditingError::NotATime { .. })
     ));
+}
+
+/// Another recording is there now: nothing known of the one before is left,
+/// a hand's word neither, and its strokes can be found.
+#[test]
+fn a_stretch_recorded_again_forgets_what_was_marked_there() {
+    let mut kept = group();
+    kept.events = vec![ev("e1", "A", 1.0), ev("e2", "A", 3.0), ev("e3", "B", 6.0)];
+    kept.events[1].origin = Origin::Manual;
+    kept.events[2].ride = Some(Ride {
+        leader: id("e2"),
+        kind: RideKind::Pair,
+    });
+    let refused = |at| Refused {
+        class: ClassLabel::new("A"),
+        at,
+    };
+    kept.refused = vec![refused(2.5), refused(8.0)];
+    let place = |at| Accepted { kind: SpotKind::Gap, at };
+    kept.accepted = vec![place(3.0), place(5.0)];
+    let song = Editing::default().apply(&EditingAction::AddEditGroup { group: kept }).unwrap();
+    let forget = |from, to| EditingAction::ForgetEvents {
+        id: G,
+        spans: vec![Span { from, to }],
+        classes: Vec::new(),
+    };
+    let of_b = EditingAction::ForgetEvents {
+        id: G,
+        spans: vec![Span { from: 2.0, to: 7.0 }],
+        classes: vec![ClassLabel::new("B")],
+    };
+    let of_b = song.apply(&of_b).unwrap();
+    assert_eq!((g(&of_b).events.len(), g(&of_b).refused.len(), g(&of_b).accepted.len()), (2, 2, 2));
+    let after = song.apply(&forget(2.0, 4.0)).unwrap();
+    let left: Vec<&str> = g(&after).events.iter().map(|event| event.id.0.as_str()).collect();
+    assert_eq!(left, ["e1", "e3"]);
+    assert_eq!(g(&after).events[1].ride, None);
+    assert_eq!(g(&after).refused, [refused(8.0)]);
+    assert_eq!(g(&after).accepted, [place(5.0)]);
+    assert!(matches!(song.apply(&forget(4.0, 4.0)), Err(EditingError::EmptySpan { .. })));
 }
 
 #[test]

@@ -868,7 +868,11 @@ impl Studio {
             } else {
                 None
             };
-            self.project.execute(project)?;
+            let mut actions = studio_engine::with_written_notes(&state, vec![project]);
+            match actions.len() {
+                1 => self.project.execute(actions.remove(0))?,
+                _ => self.project.execute_all(actions)?,
+            }
             self.named = self.named.joined(now);
             self.stepped(before);
             return Ok(report);
@@ -1080,7 +1084,9 @@ impl Studio {
         if project.is_empty() {
             return Ok(());
         }
-        studio_engine::unless_compared(&self.project.state(), &project)?;
+        let state = self.project.state();
+        studio_engine::unless_compared(&state, &project)?;
+        let project = studio_engine::with_written_notes(&state, project);
         let before = self.shared.version();
         self.project.execute_all(project)?;
         self.stepped(before);

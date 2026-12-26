@@ -97,6 +97,7 @@ fn lanes(source: Vec<Item>) -> TrackLanes {
         edit: Vec::new(),
         source,
         guide: Vec::new(),
+        ridden: Default::default(),
     }
 }
 
@@ -434,6 +435,7 @@ fn two_click_tracks_of_a_group_are_cut_alike_with_no_class_or_name_in_sight() {
             edit: edit.clone(),
             source: source.clone(),
             guide: Vec::new(),
+            ridden: Default::default(),
         };
         let actions = render(&lanes, &pieces, (0.0, 2.0), Joins::default(), &mut ids());
         let start: Vec<Item> = source.into_iter().chain(edit).collect();

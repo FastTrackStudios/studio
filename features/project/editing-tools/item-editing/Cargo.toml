@@ -24,10 +24,10 @@ serde.workspace = true
 signal.workspace = true
 thiserror.workspace = true
 time.workspace = true
+timebase.workspace = true
 track.workspace = true
 
 [dev-dependencies]
 audio-item.workspace = true
-timebase.workspace = true
 curve.workspace = true
 serde_json.workspace = true

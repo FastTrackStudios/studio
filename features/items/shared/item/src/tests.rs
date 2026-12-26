@@ -29,6 +29,26 @@ fn after(action: ItemAction) -> Item {
 }
 
 #[test]
+fn actions_applied_together_leave_what_each_in_turn_does() {
+    let song = Items::from_items((1..=6).map(|n| Item::new(id(n), TrackId(1), "audio", n as f64, 1.0)));
+    let new = |n| Item::new(id(n), TrackId(1), "audio", 20.0, 1.0);
+    let actions = [
+        RemoveItem { id: id(2) },
+        RemoveItem { id: id(5) },
+        AddItem { item: new(9) },
+        RemoveItem { id: id(1) },
+        RemoveItem { id: id(9) },
+        AddItem { item: new(2) },
+    ];
+    let one_by_one = actions.iter().fold(song.clone(), |items, action| items.apply(action).unwrap());
+    let mut together = song.clone();
+    together.apply_each(&actions).unwrap();
+    assert_eq!(together, one_by_one);
+    let twice = [RemoveItem { id: id(3) }, RemoveItem { id: id(3) }];
+    assert_eq!(song.clone().apply_each(&twice), Err(ItemError::NoSuchItem { id: id(3) }));
+}
+
+#[test]
 fn add_puts_an_item_in_id_order() {
     let added = items()
         .apply(&AddItem {

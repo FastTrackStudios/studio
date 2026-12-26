@@ -45,10 +45,12 @@ impl Asked<'_> {
     /// picked out, by a step of the plan too, is quantized with what a hand
     /// placed in it).
     #[must_use]
-    pub fn leaves(&self, event: &Event) -> bool {
+    pub fn leaves(&self, song: &Song, event: &Event) -> bool {
         let picked = || {
             let steps = self.plan.iter().map(|step| &step.place);
-            steps.chain([self.place]).any(|place| inside(&place.spans, event.at))
+            steps
+                .chain([self.place])
+                .any(|place| by_hand(song, place).any(|span| span.contains(event.at)))
         };
         self.base == Base::Now && (event.origin == Origin::Approved || (event.placed.is_some() && !picked()))
     }
@@ -67,21 +69,47 @@ fn inside(spans: &[Span], at: f64) -> bool {
     spans.iter().any(|s| s.contains(at))
 }
 
+/// Whether `at` is on a beat of the song: put there by the grid, not by
+/// chance beside it.
+fn on_a_beat(song: &Song, at: f64) -> bool {
+    let into = song.tempo.bar_at(Seconds(at)).fraction;
+    at.is_finite() && into.min(1.0 - into) < 1e-5
+}
+
+/// `at`, three quarters of a thirty-second early.
+fn early(song: &Song, at: f64) -> f64 {
+    at - written::sixteenth(song, at) * 0.375
+}
+
+/// The stretches of `place` picked by hand: one from a beat to a beat is
+/// those beats as they were played.
+fn by_hand<'a>(song: &'a Song, place: &'a Where) -> impl Iterator<Item = Span> + 'a {
+    place.spans.iter().map(|span| {
+        if on_a_beat(song, span.from) && on_a_beat(song, span.to) {
+            Span {
+                from: early(song, span.from),
+                to: early(song, span.to),
+            }
+        } else {
+            *span
+        }
+    })
+}
+
 /// The stretches of `place`. A section starts three quarters of a
 /// thirty-second early and ends so: its first hit played ahead of the line
 /// is its own and the next one's isn't, and a roll's last stroke stays on
-/// its side.
+/// its side. So does a stretch picked by hand from a beat to a beat.
 pub(crate) fn reached_by(song: &Song, place: &Where) -> Result<Vec<Span>, RequestError> {
-    let early = |at: f64| at - written::sixteenth(song, at) * 0.375;
     let sections = Where {
         spans: Vec::new(),
         ..place.clone()
     };
     let named = song.spans(&sections)?.into_iter().map(|section| Span {
-        from: early(section.from),
-        to: early(section.to),
+        from: early(song, section.from),
+        to: early(song, section.to),
     });
-    Ok(place.spans.iter().copied().chain(named).collect())
+    Ok(by_hand(song, place).chain(named).collect())
 }
 
 /// The stretches `asked` reaches, its plan's steps' among them; none:
@@ -132,7 +160,7 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
         staying: group
             .events
             .iter()
-            .filter(|e| asked.leaves(e))
+            .filter(|e| asked.leaves(song, e))
             .flat_map(|e| [Some(&e.id), e.ride.as_ref().map(|ride| &ride.leader)])
             .flatten()
             .map(|id| id.0.clone())

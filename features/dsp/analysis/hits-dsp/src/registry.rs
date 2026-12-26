@@ -144,6 +144,7 @@ impl HitDetector for KitFusionDetector {
             crest_db: input.crest_db,
             retrig_secs: input.retrig_ms / 1000.0,
             trigger_under_db: 28.0,
+            mic_retrig_secs: None,
             alone: false,
             sensitivity_db: 0.0,
         };

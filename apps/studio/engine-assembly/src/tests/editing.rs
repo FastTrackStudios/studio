@@ -186,6 +186,7 @@ fn song(engine: &Engine) -> Song {
         items: state.items,
         tempo: state.tempo,
         sections: Vec::new(),
+        ..Song::default()
     }
 }
 
@@ -347,6 +348,29 @@ fn slices_keep_the_volume_ride_of_the_item_they_are_cut_from() {
             ride(slice.offset)
         );
     }
+}
+
+/// Its marker deleted, as the drum editor or an agent does: a false hit
+/// fires no sample.
+#[test]
+fn a_hit_deleted_takes_the_note_written_from_it_away() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, _) = kit(dir.path());
+    run(&engine, "edit.detect", json!({})).expect("detect");
+    run(&engine, "edit.events_to_notes", json!({"track": 4})).expect("written");
+    let notes = || -> usize {
+        let song = song(&engine);
+        let on = song.items.on(TrackId(4));
+        on.filter_map(midi_item::MidiItem::of).map(|content| content.notes.len()).sum()
+    };
+    let written = notes();
+    let song = song(&engine);
+    let group = song.editing.group(GROUP).expect("the kit");
+    let noted = |event: &&editing::Event| group.note_of(&event.class).is_some() && !event.has(editing::Flag::Bleed);
+    let ids = vec![group.events.iter().find(noted).expect("a hit").id.clone()];
+    let delete = ProjectAction::Editing(editing::EditingAction::RemoveEditEvents { id: GROUP, ids });
+    engine.execute(EngineAction::Project(delete)).expect("deleted");
+    assert_eq!(notes(), written - 1);
 }
 
 /// A slice turned down and tuned by hand, then its hit moved: the slice cut

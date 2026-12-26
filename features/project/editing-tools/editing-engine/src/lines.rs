@@ -147,7 +147,7 @@ fn nearest(list: &[f64], at: f64) -> Option<f64> {
 }
 
 /// When `track` plays: its notes when it is written, else its attacks.
-fn plays(media: &MediaStoreRef, song: &Song, track: TrackId) -> Result<Vec<f64>, RequestError> {
+pub(crate) fn plays(media: &MediaStoreRef, song: &Song, track: TrackId) -> Result<Vec<f64>, RequestError> {
     let notes = written::notes(song, track);
     if !notes.is_empty() {
         let mut times: Vec<f64> = notes.iter().map(|n| n.time).collect();
@@ -160,7 +160,12 @@ fn plays(media: &MediaStoreRef, song: &Song, track: TrackId) -> Result<Vec<f64>,
     };
     let heard = audio::hear(media, &audio::chosen(song, &items), (0.0, end))?;
     let scan = hits_dsp::gate::Scan::of(&heard.samples, heard.rate);
-    let (attacks, _) = hits_dsp::bleed::confident(&heard.samples, &scan, 5.0, 0.0);
+    let attacks = if edit_classes_dsp::kit::is_percussion(&song.tracks, track) {
+        // Played over: its soft strokes are the groove as its accents are.
+        hits_dsp::bleed::alone(&heard.samples, &scan, 5.0, 0.0)
+    } else {
+        hits_dsp::bleed::confident(&heard.samples, &scan, 5.0, 0.0).0
+    };
     let mut times: Vec<f64> = attacks
         .into_iter()
         .map(|at| heard.time(hits_dsp::attack::attack_start(&heard.samples, heard.rate, at)))

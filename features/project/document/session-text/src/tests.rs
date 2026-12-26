@@ -1369,6 +1369,19 @@ fn comping_actions() -> Vec<ProjectAction> {
     ]
 }
 
+/// An item whose track another person took out plays nowhere: the text is
+/// read back without it, and importing the text doesn't take it out.
+#[test]
+fn an_item_whose_track_is_gone_isnt_in_the_text_and_isnt_taken_out_by_it() {
+    let song = song();
+    let mut parts = Parts::from(song.clone());
+    parts.items.push(Item::new(ItemId(77), TrackId(99), "audio", 3.0, 1.0));
+    let merged = ProjectState::from(parts);
+    let text = to_text(&merged);
+    assert_eq!(from_text(&text).expect("the text reads").items, song.items);
+    assert_eq!(import(&text, &merged), Ok(Vec::new()));
+}
+
 /// The text says what's chosen, whatever is auditioned over it (saved and
 /// opened again, the comp is still the choice): the song's own text taken in
 /// changes nothing, and going back to a project brings its choice and its

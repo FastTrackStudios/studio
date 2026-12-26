@@ -2,7 +2,7 @@
 //! song cut at the changed boundaries into blocks, each moved whole, with
 //! perhaps a span inserted or one gone.
 
-use tempo_map::SAME_TIME;
+use tempo_map::{SAME_TIME, Stretch, TempoMap};
 
 /// A stretch of the old song, `[from, to)` in seconds, put at `at`.
 #[derive(Debug, Clone, PartialEq)]
@@ -111,6 +111,16 @@ impl Layout {
         }
     }
 
+    /// `map` laid out as the song is.
+    pub(crate) fn tempo(&self, map: &TempoMap) -> TempoMap {
+        let blocks = self.blocks.iter().map(|block| {
+            let (from, to) = (block.from, block.to);
+            (block.at, Stretch::Old { from, to })
+        });
+        let inserted = self.inserted.map(|inserted| (inserted.at, Stretch::New { like: inserted.like }));
+        map.laid_out(blocks.chain(inserted))
+    }
+
     /// The block something starting at `t` is in: none in a removed span.
     pub(crate) fn block_of(&self, t: f64) -> Option<&Block> {
         self.blocks
@@ -145,17 +155,5 @@ impl Layout {
             .chain(blocks)
             .chain(grown)
             .reduce(|(a_start, a_end), (b_start, b_end)| (a_start.min(b_start), a_end.max(b_end)))
-    }
-
-    /// The earliest old time anything moves from.
-    pub(crate) fn changes_from(&self) -> f64 {
-        let moved = self
-            .blocks
-            .iter()
-            .filter(|block| (block.at - block.from).abs() > SAME_TIME)
-            .map(|block| block.from);
-        let removed = self.removed.iter().map(|removed| removed.from);
-        let inserted = self.inserted.iter().map(|inserted| inserted.at);
-        moved.chain(removed).chain(inserted).fold(f64::INFINITY, f64::min)
     }
 }

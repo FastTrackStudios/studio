@@ -252,6 +252,7 @@ impl ProjectAction {
                 | EditingAction::SetPlan { .. } => "Edit settings",
                 EditingAction::AddEvent { .. }
                 | EditingAction::RemoveEditEvents { .. }
+                | EditingAction::ForgetEvents { .. }
                 | EditingAction::MoveEvent { .. }
                 | EditingAction::MarkEvents { .. }
                 | EditingAction::RenameEvents { .. }
