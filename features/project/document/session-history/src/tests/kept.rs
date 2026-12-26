@@ -424,6 +424,7 @@ fn a_named_step_undoes_as_one() {
     session
         .apply(
             HistoryAction::EndHistoryStep {
+                discard_if_exclusive: false,
                 name: "Agent: build".into(),
                 unfinished: false,
             },

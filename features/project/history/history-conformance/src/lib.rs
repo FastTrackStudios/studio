@@ -93,6 +93,7 @@ pub fn a_named_step_gathers_what_is_recorded_while_it_is_open<S: HistoryStore>(n
     store
         .apply(
             HistoryAction::EndHistoryStep {
+                discard_if_exclusive: false,
                 name: "Agent: tidy".into(),
                 unfinished: false,
             },
@@ -154,6 +155,7 @@ pub fn what_the_rules_refuse_is_refused<S: HistoryStore>(new: impl Fn() -> S) {
     assert_eq!(
         store.apply(
             HistoryAction::EndHistoryStep {
+                discard_if_exclusive: false,
                 name: "x".into(),
                 unfinished: false
             },

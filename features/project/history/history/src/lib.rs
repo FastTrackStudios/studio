@@ -443,7 +443,7 @@ impl History {
                     }
                 }
             }
-            HistoryAction::EndHistoryStep { name, unfinished } => match &next.open {
+            HistoryAction::EndHistoryStep { name, unfinished, .. } => match &next.open {
                 Some(open) if open.name == *name && *unfinished => next.close_unfinished(),
                 Some(open) if open.name == *name => next.open = None,
                 _ => return Err(HistoryError::NoOpenStep { name: name.clone() }),
@@ -625,6 +625,10 @@ pub enum HistoryAction {
         #[serde(default, skip_serializing_if = "core::ops::Not::not")]
         #[schemars(skip)]
         unfinished: bool,
+        // End and undo an exclusive agent step in one window turn.
+        #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+        #[schemars(skip)]
+        discard_if_exclusive: bool,
     },
     /// Name the point the document is at now, to go back to by name.
     MarkHistory { name: String },
