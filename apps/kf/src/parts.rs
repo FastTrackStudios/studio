@@ -6,6 +6,7 @@
 //! numbers); MusicXML input gets the engine's own layout and a default
 //! title block.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use engraver::fonts::ChartFontBundle;
@@ -201,6 +202,20 @@ pub(crate) fn file_safe(s: &str) -> String {
         .to_string()
 }
 
+/// `name`, numbered when it's in `names` already: two parts called Violin are
+/// two files, and neither takes a name of `theirs`, all the parts' own. Some
+/// disks don't tell capitals apart.
+fn its_own(names: &mut HashSet<String>, theirs: &HashSet<String>, name: String) -> String {
+    if names.insert(name.to_lowercase()) {
+        return name;
+    }
+    let mut number = 2;
+    while theirs.contains(&format!("{name} {number}").to_lowercase()) || !names.insert(format!("{name} {number}").to_lowercase()) {
+        number += 1;
+    }
+    format!("{name} {number}")
+}
+
 pub(crate) fn svg_to_png(svg: &str, scale: f32) -> Result<Vec<u8>, String> {
     let fonts = ChartFontBundle::shared()?;
     let mut fontdb = usvg::fontdb::Database::new();
@@ -274,6 +289,9 @@ pub fn cmd_parts(args: &PartsArgs<'_>) -> Result<(), String> {
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let fonts = ChartFontBundle::shared()?;
 
+    let named = |job: &PartJob| file_safe(&format!("{} - {}", source.title, job.name));
+    let theirs: HashSet<String> = jobs.iter().map(|job| named(job).to_lowercase()).collect();
+    let mut names = HashSet::new();
     for job in jobs {
         let mut options = job.options.clone();
         options.marks = args.marks;
@@ -299,7 +317,7 @@ pub fn cmd_parts(args: &PartsArgs<'_>) -> Result<(), String> {
             }
             continue;
         }
-        let base = out_dir.join(file_safe(&format!("{} - {}", source.title, job.name)));
+        let base = out_dir.join(its_own(&mut names, &theirs, named(job)));
         // A grand staff is engraved whole; a Finale part that gathers
         // several instruments (a "Percussion" part of four players) still
         // engraves only the first.
@@ -352,6 +370,15 @@ mod tests {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(16_456), (2015, 1, 21));
         assert_eq!(civil_from_days(20_741), (2026, 10, 15));
+    }
+
+    #[test]
+    fn parts_of_one_name_are_files_of_their_own() {
+        let mut names = HashSet::new();
+        let parts = ["Violin", "violin", "Violin 2", "Horn"];
+        let theirs: HashSet<String> = parts.iter().map(|name| name.to_lowercase()).collect();
+        let files = parts.map(|name| its_own(&mut names, &theirs, name.to_owned()));
+        assert_eq!(files, ["Violin", "violin 3", "Violin 2", "Horn"]);
     }
 
     #[test]

@@ -126,6 +126,33 @@ fn an_imported_song_plays_its_moved_files_from_where_they_are() {
     assert_eq!(engine.imported_from().as_deref(), Some(album.song.as_path()));
 }
 
+/// Stems bounced together are one length, so one size: which of two was
+/// meant isn't known, and the wrong one isn't played.
+#[test]
+fn two_stems_of_one_length_are_not_taken_for_each_other() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().canonicalize().unwrap();
+    let (first, second) = (folder.join("song/first/Kick.wav"), folder.join("song/second/Kick.wav"));
+    wav(&first, 48_000);
+    wav(&second, 48_000);
+    let mut other = std::fs::read(&second).unwrap();
+    *other.last_mut().unwrap() ^= 1;
+    std::fs::write(&second, &other).unwrap();
+    let maker = engine();
+    maker.project.execute_all(playing(&["/gone/Kick.wav"])).unwrap();
+    let song = folder.join("song/song.json");
+    std::fs::write(&song, serde_json::to_string(&maker.project.state()).unwrap()).unwrap();
+    let opened = engine();
+    opened.open(&song).unwrap();
+    assert_eq!(sources(&opened), ["/gone/Kick.wav"], "left missing");
+
+    // The same take twice is no guess.
+    std::fs::copy(&first, &second).unwrap();
+    let opened = engine();
+    opened.open(&song).unwrap();
+    assert_eq!(sources(&opened), [first.display().to_string()]);
+}
+
 /// A folder chosen finds the rest; a dry run says so and changes nothing.
 #[test]
 fn a_folder_chosen_finds_the_rest_and_a_dry_run_changes_nothing() {

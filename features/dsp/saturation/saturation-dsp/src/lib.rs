@@ -252,6 +252,7 @@ impl StereoSaturator {
 
 #[cfg(test)]
 mod tests {
+    mod at_rest;
     mod bluebox;
     mod bluebox_no_alloc;
     mod deluxe;

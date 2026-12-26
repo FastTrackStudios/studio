@@ -20,7 +20,7 @@ use saturation_dsp::deluxe::Deluxe;
 use saturation_dsp::digital::DigitalStage;
 use saturation_dsp::emphasis::{EmphBand, EmphShape, EmphasisEq};
 use saturation_dsp::multiband::{LINEAR_PHASE_LATENCY, MAX_OVERSAMPLER_LATENCY, MultibandProcessor, PreparedMultiband, ProcessSpec};
-use saturation_dsp::preamp::ClassAPreamp;
+use saturation_dsp::preamp::{ClassAPreamp, Makeup};
 use saturation_dsp::profiles::{apply, bluebox_params, deluxe_params};
 use std::sync::Arc;
 use time::{Block, SampleRate};
@@ -159,6 +159,9 @@ pub struct Stage {
     pub output: f32,
     /// The mix and the output on their way there.
     glides: [Glide; 2],
+    /// The circuit's drive, bias and matched makeup on theirs: a step in the
+    /// bias is a step in the sound, a note playing or not.
+    knobs: [Glide; 3],
 }
 
 impl Stage {
@@ -179,6 +182,7 @@ impl Stage {
             mix: 1.0,
             output: 1.0,
             glides: [Glide::new(f64::from(hz)); 2],
+            knobs: [Glide::new(f64::from(hz)); 3],
         }
     }
 
@@ -209,7 +213,18 @@ impl Stage {
             }
             return;
         }
+        // Both channels have the same knobs.
+        let (drive, q_point, makeup) = (self.pre[0].drive, self.pre[0].q_point, self.pre[0].makeup);
         for (left, right) in left.iter_mut().zip(right.iter_mut()) {
+            let [drives, biases, makeups] = &mut self.knobs;
+            let on = (drives.next(f64::from(drive)) as f32, biases.next(f64::from(q_point)) as f32);
+            let gain = match makeup {
+                Makeup::Matched(gain) => Makeup::Matched(makeups.next(f64::from(gain)) as f32),
+                other => other,
+            };
+            for pre in &mut self.pre {
+                (pre.drive, pre.q_point, pre.makeup) = (on.0, on.1, gain);
+            }
             let mix = mixes.next(f64::from(self.mix)) as f32;
             let output = outputs.next(f64::from(self.output)) as f32;
             for (channel, sample) in [left, right].into_iter().enumerate() {
@@ -225,6 +240,9 @@ impl Stage {
                 wet = self.emphasis[channel].post(wet);
                 *sample = (wet - dry).mul_add(mix, dry) * output;
             }
+        }
+        for pre in &mut self.pre {
+            (pre.drive, pre.q_point, pre.makeup) = (drive, q_point, makeup);
         }
     }
 }

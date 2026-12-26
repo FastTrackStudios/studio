@@ -194,3 +194,28 @@ fn a_take_heard_in_two_pieces_goes_to_the_grid_in_both() {
     let actions = gesture::quantised(&[take(&first), take(&last)], &picked, half, 1.0);
     near(&after(&take(&held), &actions), &[(1.0, 1.4), (2.4, 2.8), (4.5, 4.9)]);
 }
+
+#[test]
+fn notes_of_a_take_heard_in_two_pieces_are_joined_once() {
+    let held = sung(&[(1.1, 1.5), (1.5, 1.9), (4.6, 5.0)]);
+    let (mut first, mut last) = (held.clone(), held);
+    first.length = 2.0;
+    (last.position, last.offset, last.length) = (4.0, 4.0, 6.0);
+    let takes = vec![take(&first), take(&last)];
+    let scene = Scene {
+        blobs: Rc::new(blobs(&takes, &Snap::NATURAL)),
+        takes: Rc::new(takes),
+        picked: Picked::from([key(1), key(2)]),
+        ..scene().borrow().clone()
+    };
+    let to_grid = ToGrid {
+        nearest: &half,
+        strength: 1.0,
+    };
+    let joined = press(&scene, TuningKey::Join, 0.0, vocal_tuning::Scale::CHROMATIC, Snap::NATURAL, to_grid);
+    let Does::Act(Act::Tune(actions)) = joined else {
+        panic!("{joined:?}")
+    };
+    let (_, tuning) = applied(&scene.takes, &actions).expect("the contract takes it").remove(0);
+    assert_eq!((actions.len(), tuning.notes.len()), (1, 2));
+}

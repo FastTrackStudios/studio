@@ -96,3 +96,22 @@ fn a_timeline_offered_but_not_handed_over_is_checked_every_quarter_second() {
     check_for(&mut plugin, &mut host, 1.0);
     assert!(host.asked.borrow().is_empty(), "handed over: the host says what changed");
 }
+
+/// A state loaded while it plays (the host's undo) brings its live setting,
+/// and a change made here is told to the host once.
+#[test]
+fn a_state_loaded_while_it_plays_brings_its_live_setting() {
+    use std::sync::atomic::Ordering;
+    let mut plugin = SignalClap::default();
+    let mut host = Host {
+        asked: std::cell::RefCell::default(),
+        events: VecDeque::new(),
+    };
+    *plugin.saved().live_version.write().unwrap() = "off".into();
+    plugin.shared().status.dirty.store(true, Ordering::Relaxed);
+    for _ in 0..100 {
+        plugin.check_patch(&mut host, 480);
+    }
+    assert!(!crate::live::LiveSetting::unpack(plugin.shared().status.live.load(Ordering::Relaxed)).on);
+    assert_eq!(*host.asked.borrow(), vec![crate::plugin::Task::Changed]);
+}

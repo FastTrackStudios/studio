@@ -140,6 +140,8 @@ enum Mark {
         harmony: Harmony,
         hidden: bool,
     },
+    /// The chord before stops here: a silence the tune goes on over.
+    NoChord,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -715,7 +717,23 @@ impl Writer<'_, '_> {
             .lanes()
             .0
             .is_some_and(|lane| lane.iter().all(|tone| matches!(tone.head, Head::Rest)));
+        // Under a tune the chords' own rests aren't written, and a chord is held
+        // until something ends it.
+        let sung = bar.lanes().0.is_some()
+            && (!bar.chords.is_empty()
+                || bar
+                    .voices
+                    .iter()
+                    .flatten()
+                    .any(|tone| !tone.cue && matches!(tone.head, Head::Pitches(_) | Head::Slash)));
+        let silences = bar.strokes.iter().filter(|stroke| sung && stroke.kind != Kind::Chord);
+        let mut silences = silences.map(|stroke| stroke.start).peekable();
         for (nth, sounding) in bar.chords.iter().enumerate() {
+            while let Some(at) = silences.next_if(|at| *at < sounding.start) {
+                if self.current.take().is_some() {
+                    out.push((at, Mark::NoChord));
+                }
+            }
             let chord = sounding.chord;
             self.said.pushes += usize::from(chord.push_pull.is_some());
             let Some(harmony) = Harmony::of(&chord.parsed, sounding.key) else {
@@ -737,6 +755,11 @@ impl Writer<'_, '_> {
                         hidden: sounding.simile,
                     },
                 ));
+            }
+        }
+        for at in silences {
+            if self.current.take().is_some() {
+                out.push((at, Mark::NoChord));
             }
         }
     }
@@ -1076,6 +1099,20 @@ impl Writer<'_, '_> {
             self.harmony(harmony, *hidden, offset);
             return;
         }
+        if matches!(mark, Mark::NoChord) {
+            let xml = &mut self.xml;
+            xml.open("harmony", &[("print-object", "no")]);
+            // The format asks for a root even of no chord; this one isn't shown.
+            xml.open("root", &[]);
+            xml.text("root-step", &[("text", "")], "C");
+            xml.close();
+            xml.text("kind", &[("text", "")], "none");
+            if offset > 0 {
+                xml.number("offset", offset);
+            }
+            xml.close();
+            return;
+        }
         let placed = |above: bool| if above { "above" } else { "below" };
         let id;
         let attributes: Vec<(&str, &str)> = match mark {
@@ -1101,6 +1138,7 @@ impl Writer<'_, '_> {
             | Mark::ATempo(_)
             | Mark::Swing(_)
             | Mark::Sign(..)
+            | Mark::NoChord
             | Mark::Harmony { .. } => vec![("placement", "above")],
         };
         let xml = &mut self.xml;
@@ -1260,7 +1298,7 @@ fn direction_type(xml: &mut Xml, mark: &Mark, meter: (u8, u8)) {
         Mark::Gradual(kind, _) => xml.text("words", &[("font-weight", "normal"), ("font-style", "italic")], kind.printed()),
         Mark::ATempo(_) => xml.text("words", &[("font-weight", "normal"), ("font-style", "italic")], "a tempo"),
         Mark::GradualStops(number, _) => xml.empty("dashes", &[("type", "stop"), ("number", &number.to_string())]),
-        Mark::Harmony { .. } => {}
+        Mark::Harmony { .. } | Mark::NoChord => {}
     }
 }
 

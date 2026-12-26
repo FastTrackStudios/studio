@@ -23,6 +23,9 @@ use crate::{Traffic, guard, pass::Pass, wire::MAX_MESSAGE};
 const BACKOFF_MS: [u64; 4] = [500, 1_000, 2_000, 5_000];
 /// How often a joined link looks whether its connection has ended.
 const WATCH: Duration = Duration::from_millis(100);
+/// How long after a refusal it's dialled again: another machine may have
+/// had the address for a while.
+const REFUSED_AGAIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
 /// Where a link stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +96,27 @@ impl Link {
         })
     }
 
+    /// The same, joined by the time it returns: a host's own seat at the
+    /// relay it has just started, taken again whenever it's lost (the
+    /// computer slept, a stall past [`crate::SILENCE`]).
+    ///
+    /// # Errors
+    /// Not let in, or not `within` that long.
+    pub fn open_joined(address: &str, me: PeerId, pass: Pass, within: Duration) -> Result<Link, JoinError> {
+        let link = Link::open(address, me, pass).map_err(|why| JoinError::Io(why.to_string()))?;
+        let by = std::time::Instant::now() + within;
+        loop {
+            match link.state() {
+                LinkState::Up => return Ok(link),
+                LinkState::Refused(why) => return Err(JoinError::Refused(why)),
+                LinkState::Connecting { why, .. } if std::time::Instant::now() >= by => {
+                    return Err(JoinError::Io(why.unwrap_or_else(|| "no answer".into())));
+                }
+                LinkState::Connecting { .. } => thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    }
+
     /// Where it stands now.
     #[must_use]
     pub fn state(&self) -> LinkState {
@@ -130,8 +154,10 @@ fn dial(address: &str, me: PeerId, pass: &Pass, traffic: &Traffic) -> Result<Lan
     for addr in addrs {
         match join_with(addr, me, pass, traffic.clone()) {
             Ok(carrier) => return Ok(carrier),
-            Err(refused @ JoinError::Refused(_)) => return Err(refused),
-            Err(why) => last = why,
+            // Another machine of that name may be the one.
+            Err(refused @ JoinError::Refused(_)) => last = refused,
+            Err(why) if matches!(last, JoinError::Io(_)) => last = why,
+            Err(_) => {}
         }
     }
     Err(last)
@@ -153,20 +179,26 @@ fn keep(shared: &Arc<(Mutex<Shared>, Condvar)>, address: &str, me: PeerId, pass:
                     why: Some("the connection ended".into()),
                 };
             }
+            if now.carrier.is_some() {
+                // Joined: nothing to try again.
+                now.retry = false;
+            }
             match (&now.state, now.carrier.is_some(), now.retry) {
                 (_, true, _) => Some(WATCH),
-                (LinkState::Refused(_), false, false) => Some(Duration::from_secs(3600)),
+                (LinkState::Refused(_), false, false) => Some(REFUSED_AGAIN),
                 _ => None,
             }
         };
         if let Some(wait) = wait {
             let now = guard(lock);
-            drop(
-                wake.wait_timeout_while(now, wait, |now| {
+            let (mut now, waited) = wake
+                .wait_timeout_while(now, wait, |now| {
                     !now.stop && !now.retry && !now.carrier.as_ref().is_some_and(LanCarrier::is_closed)
                 })
-                .unwrap_or_else(PoisonError::into_inner),
-            );
+                .unwrap_or_else(PoisonError::into_inner);
+            if waited.timed_out() && matches!(now.state, LinkState::Refused(_)) {
+                now.retry = true;
+            }
             continue;
         }
         let dialled = dial(address, me, pass, traffic);

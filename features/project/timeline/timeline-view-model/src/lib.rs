@@ -259,6 +259,9 @@ pub struct EnvelopePreview {
     pub name: String,
     /// `(time in seconds, value 0..1)`, in time order.
     pub points: Vec<(f32, f32)>,
+    /// The line as it's heard, between the points too, as straight pieces
+    /// ([`drawn_curve`]).
+    pub curve: Vec<(f32, f32)>,
 }
 
 /// An envelope in its own lane under its track: old arrangement's
@@ -269,6 +272,9 @@ pub struct EnvelopeLaneView {
     pub envelope: EnvelopePreview,
     /// The value under the hand while the lane is dragged; else empty.
     pub readout: String,
+    /// A ride is written on it.
+    pub armed: bool,
+    pub bypassed: bool,
     /// The lane's height, in pixels.
     pub height: f32,
     /// The automation items on it, each with its curve as it plays
@@ -499,9 +505,9 @@ pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
         Target::Width(_) => "Width".to_owned(),
         Target::WidthPreFx(_) => "Width (Pre-FX)".to_owned(),
         Target::Mute(_) => "Mute".to_owned(),
-        Target::SendVolume(_) => "Send Volume".to_owned(),
-        Target::SendPan(_) => "Send Pan".to_owned(),
-        Target::SendMute(_) => "Send Mute".to_owned(),
+        Target::SendVolume(send) => sent(project, *send, "Volume"),
+        Target::SendPan(send) => sent(project, *send, "Pan"),
+        Target::SendMute(send) => sent(project, *send, "Mute"),
         Target::ItemVolume(_) => "Item Volume".to_owned(),
         Target::ItemPan(_) => "Item Pan".to_owned(),
         Target::ItemMute(_) => "Item Mute".to_owned(),
@@ -515,20 +521,24 @@ pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
     }
 }
 
+/// A send's `what`, by where it goes (`Verb / Volume`).
+fn sent(project: &ProjectState, send: routing::SendId, what: &str) -> String {
+    let to = project.routing.send(send).and_then(routing::Send::to_track_id);
+    let name = to.and_then(|track| project.tracks.get(track)).map(|track| track.name.as_str());
+    format!("{} / {what}", name.unwrap_or("Send"))
+}
+
 /// Where `value` sits in the lane, 0 at the bottom and 1 at the top: a
 /// volume on the fader's taper (as REAPER draws a volume envelope), any
 /// other over its range.
 pub fn lane_value(address: &Address, value: f64) -> f64 {
+    if automation::edits::is_gain(address) {
+        return mixer_view_model::fader::position(value);
+    }
     let Some(target) = Target::from_address(address) else {
         return value.clamp(0.0, 1.0);
     };
     match &target {
-        Target::Volume(_)
-        | Target::VolumePreFx(_)
-        | Target::SendVolume(_)
-        | Target::ItemVolume(_)
-        | Target::TakeVolume { .. }
-        | Target::MasterVolume => mixer_view_model::fader::position(value),
         Target::Other { .. } => value.clamp(0.0, 1.0),
         _ => {
             let (low, high) = target.range();
@@ -544,9 +554,59 @@ pub fn envelope_preview(project: &ProjectState, envelope: &Envelope) -> Envelope
         points: envelope
             .points
             .iter()
-            .map(|point| (point.at as f32, lane_value(&envelope.target, point.value) as f32))
+            .map(|point| {
+                let at = envelope::seconds_of(project, envelope, point.at);
+                (at as f32, lane_value(&envelope.target, point.value) as f32)
+            })
             .collect(),
+        curve: drawn_curve(project, envelope),
     }
+}
+
+/// How many straight pieces a segment as tall as its lane is drawn on.
+const PIECES: f64 = 24.0;
+
+/// What `envelope` plays, its automation items with it, as straight pieces
+/// up its lane: between two points a gain isn't a straight line on the
+/// fader's taper, a stepped segment is a step and a curved one curved.
+fn drawn_curve(project: &ProjectState, envelope: &Envelope) -> Vec<(f32, f32)> {
+    let points = automation::flatten(envelope, &project.automation_items);
+    let lane = |value: f64| lane_value(&envelope.target, value);
+    let place = |at: f64, value: f64| (envelope::seconds_of(project, envelope, at) as f32, lane(value) as f32);
+    let gain = automation::edits::is_gain(&envelope.target);
+    let mut out = Vec::with_capacity(points.len());
+    for (n, point) in points.iter().enumerate() {
+        out.push(place(point.at, point.value));
+        let Some(next) = points.get(n + 1).filter(|next| next.at > point.at) else {
+            continue;
+        };
+        if point.shape == curve::Shape::Square {
+            out.push(place(next.at, point.value));
+            continue;
+        }
+        let up = lane(next.value) - lane(point.value);
+        let linear = point.shape == curve::Shape::Linear;
+        let pieces = if linear && !gain {
+            1
+        } else {
+            (up.abs() * PIECES).ceil().clamp(1.0, PIECES) as u32
+        };
+        for piece in 1..pieces {
+            let part = f64::from(piece) / f64::from(pieces);
+            // A gain's line gets steep near silence: its pieces are as tall
+            // as each other, not as long.
+            let along = if linear && envelope.scaling == curve::Scaling::Amplitude {
+                (value_at_lane(&envelope.target, lane(point.value) + up * part) - point.value) / (next.value - point.value)
+            } else {
+                part
+            };
+            let at = point.at + (next.at - point.at) * along.clamp(0.0, 1.0);
+            if let Some(value) = automation::value_between(envelope.scaling, point, next, at) {
+                out.push(place(at, value));
+            }
+        }
+    }
+    out
 }
 
 /// The automation items on `envelope`, as its lane draws them: each from
@@ -560,22 +620,23 @@ fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<Aut
         .on(envelope.id)
         .map(|item| {
             let end = item.at + item.length;
+            let seconds = |at: f64| envelope::seconds_of(project, envelope, at);
             let mut points: Vec<(f32, f32)> = played
                 .iter()
                 .filter(|point| point.at >= item.at && point.at <= end)
-                .map(|point| (point.at as f32, lane_value(&envelope.target, point.value) as f32))
+                .map(|point| (seconds(point.at) as f32, lane_value(&envelope.target, point.value) as f32))
                 .collect();
             for at in [item.at, end] {
-                if !points.iter().any(|(t, _)| f64::from(*t) == at) {
+                if !played.iter().any(|point| point.at == at) {
                     let value = curve::value_at(&played, at).unwrap_or_else(|| automation::neutral(&envelope.target));
-                    points.push((at as f32, lane_value(&envelope.target, value) as f32));
+                    points.push((seconds(at) as f32, lane_value(&envelope.target, value) as f32));
                 }
             }
             points.sort_by(|a, b| a.0.total_cmp(&b.0));
             AutomationItemView {
                 name: format!("Pool {}", item.pool.0),
-                start: item.at as f32,
-                length: item.length as f32,
+                start: seconds(item.at) as f32,
+                length: (seconds(end) - seconds(item.at)) as f32,
                 pooled: items.items().iter().filter(|other| other.pool == item.pool).count() > 1,
                 points,
             }
@@ -589,28 +650,76 @@ fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<Aut
 pub fn envelope_lanes(project: &ProjectState, draft: Option<&envelope::Draft>) -> HashMap<String, Vec<EnvelopeLaneView>> {
     let mut lanes: HashMap<String, Vec<EnvelopeLaneView>> = HashMap::new();
     for envelope in project.automation.envelopes().iter().filter(|envelope| envelope.visible) {
-        let track = match Target::from_address(&envelope.target) {
-            Some(Target::Parameter { slot, .. }) => match project.effects.block(slot.0) {
-                Some((effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track), ..)) => Some(track),
-                _ => None,
-            },
-            _ => automation::track_of(&envelope.target),
+        let Some(track) = envelope::lane_track(project, envelope) else {
+            continue;
         };
-        let Some(track) = track else { continue };
         let drafted = draft.filter(|draft| draft.envelope.id == envelope.id);
-        let envelope = drafted.map_or(envelope, |draft| &draft.envelope);
         lanes
             .entry(mixer_view_model::guid_of(track.into()))
             .or_default()
-            .push(EnvelopeLaneView {
-                id: envelope.id,
-                envelope: envelope_preview(project, envelope),
-                readout: drafted.map(|draft| draft.readout.clone()).unwrap_or_default(),
-                height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
-                automation_items: automation_item_views(project, envelope),
-            });
+            .push(drafted.map_or_else(|| lane_view(project, envelope, ""), |draft| drafted_lane(project, draft)));
     }
     lanes
+}
+
+fn drafted_lane(project: &ProjectState, draft: &envelope::Draft) -> EnvelopeLaneView {
+    lane_view(project, &draft.envelope, &draft.readout)
+}
+
+fn lane_view(project: &ProjectState, envelope: &Envelope, readout: &str) -> EnvelopeLaneView {
+    EnvelopeLaneView {
+        id: envelope.id,
+        envelope: envelope_preview(project, envelope),
+        readout: readout.to_owned(),
+        armed: envelope.armed,
+        bypassed: envelope.bypassed,
+        height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
+        automation_items: automation_item_views(project, envelope),
+    }
+}
+
+/// [`envelope_lanes`], kept while what they're made from is unchanged: a
+/// scroll, a fader or a drag on one lane works no other lane out again.
+#[derive(Default)]
+pub struct LanesMemo {
+    kept: Option<(ProjectState, HashMap<String, Vec<EnvelopeLaneView>>)>,
+    made: u64,
+}
+
+impl LanesMemo {
+    /// The lanes, `draft`'s as it has it, and the number of the last time
+    /// they were made (the same number, the same lanes but for the draft's).
+    pub fn lanes(&mut self, project: &ProjectState, draft: Option<&envelope::Draft>) -> (HashMap<String, Vec<EnvelopeLaneView>>, u64) {
+        let same = |was: &ProjectState| {
+            was.automation == project.automation
+                && was.automation_items == project.automation_items
+                && was.tempo == project.tempo
+                && was.tracks == project.tracks
+                && was.routing == project.routing
+                && was.effects == project.effects
+        };
+        if !self.kept.as_ref().is_some_and(|(was, _)| same(was)) {
+            let from = ProjectState {
+                automation: project.automation.clone(),
+                automation_items: project.automation_items.clone(),
+                tempo: project.tempo.clone(),
+                tracks: project.tracks.clone(),
+                routing: project.routing.clone(),
+                effects: project.effects.clone(),
+                ..ProjectState::default()
+            };
+            self.kept = Some((from, envelope_lanes(project, None)));
+            self.made += 1;
+        }
+        let mut lanes = self.kept.as_ref().map(|(_, lanes)| lanes.clone()).unwrap_or_default();
+        if let Some(draft) = draft {
+            let held = lanes.values_mut().flatten().find(|lane| lane.id == draft.envelope.id);
+            if let Some(lane) = held {
+                *lane = drafted_lane(project, draft);
+            }
+        }
+        (lanes, self.made)
+    }
 }
 
 /// What the ruler is spaced by: the song's tempo (the tempo map's first),
@@ -755,14 +864,11 @@ pub const GESTURES: &[(&str, &str)] = &[
 /// top) stands for: [`lane_value`] the other way.
 pub fn value_at_lane(address: &Address, lane: f64) -> f64 {
     let lane = lane.clamp(0.0, 1.0);
+    if automation::edits::is_gain(address) {
+        return mixer_view_model::fader::gain(lane);
+    }
     let Some(target) = Target::from_address(address) else { return lane };
     match &target {
-        Target::Volume(_)
-        | Target::VolumePreFx(_)
-        | Target::SendVolume(_)
-        | Target::ItemVolume(_)
-        | Target::TakeVolume { .. }
-        | Target::MasterVolume => mixer_view_model::fader::gain(lane),
         Target::Other { .. } => lane,
         _ => {
             let (low, high) = target.range();

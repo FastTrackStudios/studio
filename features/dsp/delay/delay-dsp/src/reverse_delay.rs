@@ -222,7 +222,9 @@ impl ReverseDelay {
         } else {
             read_a * win_a
         };
-        let mut fb = output * self.feedback;
+        // The same for a loop that's playing: one head's worth goes round, or
+        // it grows from half the feedback up.
+        let mut fb = output * 0.5 * self.feedback;
         if self.hicut_freq > 0.0 {
             fb = self.hicut.tick(fb, ch);
         }

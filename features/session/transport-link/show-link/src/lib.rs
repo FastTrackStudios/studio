@@ -132,6 +132,8 @@ fn moved(last: &Cue, next: &Cue, now: f64) -> bool {
     let (a, b) = (&last.position, &next.position);
     last.entry != next.entry
         || last.section != next.section
+        || last.looping != next.looping
+        || last.nth != next.nth
         || a.song != b.song
         || a.playing != b.playing
         || (a.rate - b.rate).abs() > 1e-6
@@ -156,6 +158,12 @@ pub struct ShowLink {
     samples: Vec<(f64, f64)>,
     heard_at: Option<f64>,
     pinged_at: f64,
+    /// The host joined again: its clock may be another by now (its app
+    /// started again), so the round trips measured on the last one go with
+    /// the first new one.
+    rejoined: bool,
+    /// A cue in that clock, taken once it's measured.
+    held: Option<Cue>,
 }
 
 impl ShowLink {
@@ -168,6 +176,8 @@ impl ShowLink {
             samples: Vec::new(),
             heard_at: None,
             pinged_at: f64::NEG_INFINITY,
+            rejoined: false,
+            held: None,
         }
     }
 
@@ -184,11 +194,19 @@ impl ShowLink {
                 Event::Received { from, bytes } if from == HOST => {
                     self.heard_at = Some(now);
                     match serde_json::from_slice::<ToFollower>(&bytes) {
+                        Ok(ToFollower::Cue(cue)) if self.rejoined => self.held = Some(cue),
                         Ok(ToFollower::Cue(cue)) => {
                             came = true;
                             self.cue = Some(cue);
                         }
                         Ok(ToFollower::Pong { sent, host }) if sent <= now => {
+                            if std::mem::take(&mut self.rejoined) {
+                                self.samples.clear();
+                            }
+                            if let Some(cue) = self.held.take() {
+                                came = true;
+                                self.cue = Some(cue);
+                            }
                             self.samples.push((now - sent, host - (sent + now) / 2.0));
                             if self.samples.len() > SAMPLES {
                                 self.samples.remove(0);
@@ -197,7 +215,10 @@ impl ShowLink {
                         Ok(ToFollower::Pong { .. }) | Err(_) => {}
                     }
                 }
-                Event::Joined { peer } if peer == HOST => self.pinged_at = f64::NEG_INFINITY,
+                Event::Joined { peer } if peer == HOST => {
+                    self.pinged_at = f64::NEG_INFINITY;
+                    self.rejoined = !self.samples.is_empty();
+                }
                 Event::Received { .. } | Event::Joined { .. } | Event::Left { .. } => {}
             }
         }
@@ -232,13 +253,17 @@ impl ShowLink {
 
     /// Where the coordinator's set is at `now` (this device's clock): the
     /// entry, the seconds into its song, and whether it plays. None until
-    /// a cue is heard.
+    /// a cue is heard, and, playing, until a ping is answered: a place
+    /// stamped on a clock not yet compared with ours is any place.
     #[must_use]
     pub fn wanted(&self, now: f64) -> Option<Wanted> {
         let cue = self.cue.as_ref()?;
+        if cue.position.playing && self.samples.is_empty() {
+            return None;
+        }
         Some(Wanted {
             entry: cue.entry,
-            seconds: cue.position.at(now + self.offset()),
+            seconds: cue.at(now + self.offset()),
             playing: cue.position.playing,
         })
     }
@@ -249,6 +274,19 @@ impl ShowLink {
     #[must_use]
     pub fn section(&self) -> Option<&str> {
         self.cue.as_ref()?.section.as_deref()
+    }
+
+    /// The setlist the coordinator's entry is of (none: it has none open).
+    #[must_use]
+    pub fn setlist(&self) -> Option<&str> {
+        Some(self.cue.as_ref()?.position.song.as_ref()?.setlist.as_str())
+    }
+
+    /// The part of the song the coordinator goes round, seconds: as of its
+    /// last cue, playing.
+    #[must_use]
+    pub fn looping(&self) -> Option<(f64, f64)> {
+        self.cue.as_ref().filter(|cue| cue.position.playing)?.looping
     }
 
     /// The playback rate the coordinator last said (1: as recorded).
@@ -262,7 +300,8 @@ impl ShowLink {
     pub fn status(&self, now: f64) -> Status {
         let Some(heard) = self.heard_at else { return Status::Waiting };
         let quiet = (now - heard).max(0.0);
-        if !self.there() || quiet >= LOST_MS {
+        // A cue not placed yet leaves the last one from before the loss.
+        if !self.there() || quiet >= LOST_MS || self.held.is_some() {
             return Status::Lost { quiet_ms: quiet };
         }
         Status::Up {

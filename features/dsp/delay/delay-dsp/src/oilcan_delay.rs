@@ -74,6 +74,8 @@ pub struct OilCanDelay {
     lp: Biquad,
     murk_hp: Biquad,
     murk_active: bool,
+    /// The loop's gain under the murk's resonance.
+    tame: f64,
     decay_tilt_eq: DecayTilt,
     // Small fixed allpass for the regen "splatter".
     splatter: DelayLine,
@@ -126,6 +128,7 @@ impl OilCanDelay {
             lp: Biquad::new(),
             murk_hp: Biquad::new(),
             murk_active: false,
+            tame: 1.0,
             decay_tilt_eq: DecayTilt::new(),
             splatter: DelayLine::new(512),
             splatter_g: 0.45,
@@ -158,11 +161,14 @@ impl OilCanDelay {
         if tone >= 1200.0 {
             self.lp.set(FilterType::Lowpass, tone, 0.707, sample_rate);
             self.murk_active = false;
+            self.tame = 1.0;
         } else {
             let murk = ((1200.0 - tone) / 900.0).clamp(0.0, 1.0);
             self.lp.set(FilterType::Lowpass, tone, 0.707 + murk * 2.3, sample_rate);
             self.murk_hp.set(FilterType::Highpass, 120.0 + murk * 280.0, 0.9, sample_rate);
             self.murk_active = true;
+            // Its resonance is in the loop: what it adds is given back there.
+            self.tame = 1.0 / (0.707 + murk * 2.3).max(1.0);
         }
 
         self.decay_tilt_eq.configure(self.decay_tilt, sample_rate);
@@ -245,7 +251,7 @@ impl OilCanDelay {
         // leaves room for, so the top of the knob is the longest sustain
         // that still dies away.
         let raw = output * Self::WRITE_ALPHA;
-        let mut fb = output * self.feedback * (Self::WRITE_ALPHA - 0.02);
+        let mut fb = output * self.feedback * (Self::WRITE_ALPHA - 0.02) * self.tame;
         fb = sin_clip(fb * 1.2) / 1.2;
         fb = self.splatter_tick(fb);
         fb = self.decay_tilt_eq.tick(fb, ch);

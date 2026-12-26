@@ -28,6 +28,7 @@ mod input_monitoring;
 mod instruments;
 mod jsfx;
 mod leaving;
+mod let_go;
 mod levels;
 mod lighting;
 mod lighting_busk_playback;

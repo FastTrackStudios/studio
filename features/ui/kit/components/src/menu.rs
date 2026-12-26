@@ -456,6 +456,7 @@ fn MenuList(
                     },
                     MenuRow::Submenu { label, rows } => {
                         let shown = open().contains(&n);
+                        let mut clicked = hovered.clone();
                         let mut inner = chain.clone();
                         inner.push(n);
                         let checked = rows_checked(&rows);
@@ -473,7 +474,13 @@ fn MenuList(
                                     hovered(true);
                                     lit.set(Some(n));
                                 },
-                                onclick: move |event| event.stop_propagation(),
+                                // A tap, or a list that came up under the
+                                // pointer, never entered the row.
+                                onclick: move |event| {
+                                    event.stop_propagation();
+                                    clicked(true);
+                                    lit.set(Some(n));
+                                },
                                 span { class: "fts-menu-check", style: "flex:none; width:16px; text-align:center; font-size:11px; color:#e5e7eb;", if checked { "•" } }
                                 span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{label}" }
                                 span { style: "flex:none; font-size:10px;", "▸" }

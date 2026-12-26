@@ -588,6 +588,9 @@ const SEEK_PREROLLS: [u32; 5] = [100, 150, 200, 300, 500];
 
 /// Whether the card runs, in a dot's colour and words.
 fn running(reading: &Reading) -> (&'static str, String) {
+    if reading.lost {
+        return (BAD, "Device gone · waiting for it".to_owned());
+    }
     match (reading.rate.is_some(), reading.xruns) {
         (false, _) => (BAD, "Not running".to_owned()),
         (true, 0) => (GOOD, "Running".to_owned()),
@@ -933,6 +936,11 @@ mod tests {
             ..Reading::default()
         };
         assert_eq!(running(&clean).1, "Running");
+        let gone = Reading {
+            lost: true,
+            ..clean.clone()
+        };
+        assert_eq!(running(&gone), (BAD, "Device gone · waiting for it".to_owned()));
         assert_eq!(running(&Reading { xruns: 3, ..clean }).1, "Running · 3 glitches");
         assert_eq!(ms_word(None), "–");
         assert_eq!(ms_word(Some(5.33)), "5.3 ms");

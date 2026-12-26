@@ -162,6 +162,17 @@ fn at_rate(mut ir: Vec<f32>, from: f64, to: f64) -> Vec<f32> {
     ir
 }
 
+/// `x · y + acc`: fused where the processor does it in one instruction. Where
+/// it doesn't, `mul_add` is a call into the maths library for every tap.
+#[inline]
+fn mac(x: f32, y: f32, acc: f32) -> f32 {
+    if cfg!(any(target_feature = "fma", target_arch = "aarch64")) {
+        x.mul_add(y, acc)
+    } else {
+        x * y + acc
+    }
+}
+
 /// `a · b`, summed in 8 independent lanes so it vectorises.
 #[inline]
 fn dot(a: &[f32], b: &[f32]) -> f32 {
@@ -172,12 +183,12 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     let (bc, br) = b.split_at(n - n % 8);
     for (x, y) in ac.as_chunks::<8>().0.iter().zip(bc.as_chunks::<8>().0) {
         for i in 0..8 {
-            lanes[i] = x[i].mul_add(y[i], lanes[i]);
+            lanes[i] = mac(x[i], y[i], lanes[i]);
         }
     }
     let mut acc = lanes.iter().sum::<f32>();
     for (x, y) in ar.iter().zip(br) {
-        acc = x.mul_add(*y, acc);
+        acc = mac(*x, *y, acc);
     }
     acc
 }

@@ -1585,6 +1585,66 @@ fn the_one_instance(host: &FakeHost) -> plugin_host::InstanceId {
         .expect("the engine made an instance")
 }
 
+/// It would stay silent (or dry) till the song is opened again.
+#[test]
+fn a_plug_in_that_crashes_is_made_again_until_it_is_blocked() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    let mut instance = the_one_instance(&host);
+    for _ in 1..plugin_host::CRASHES_TO_BLOCK {
+        host.crash(instance, "it fell over").unwrap();
+        engine.report();
+        assert!(
+            matches!(statuses(&engine)[..], [EffectStatus::Ready { .. }]),
+            "{:?}",
+            statuses(&engine)
+        );
+        let again = (0..16)
+            .map(plugin_host::InstanceId)
+            .rfind(|instance| host.instance(*instance).is_ok())
+            .unwrap();
+        assert_ne!(again, instance, "another one");
+        instance = again;
+    }
+    host.crash(instance, "it fell over").unwrap();
+    engine.report();
+    let made = engine.effects_made();
+    assert!(
+        matches!(statuses(&engine)[..], [EffectStatus::Unavailable { .. }]),
+        "{:?}",
+        statuses(&engine)
+    );
+    engine.report();
+    assert_eq!(engine.effects_made(), made, "not tried for ever");
+}
+
+/// One that fell over as its song came in stayed silent until the song was
+/// opened again. It's made once more, not at every report for ever.
+#[test]
+fn a_plug_in_that_crashes_as_it_is_made_is_made_once_more() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    host.crash_as_made(1);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    assert!(matches!(statuses(&engine)[..], [EffectStatus::Unavailable { .. }]));
+    engine.report();
+    assert!(matches!(statuses(&engine)[..], [EffectStatus::Ready { .. }]));
+
+    let host = Arc::new(FakeHost::new());
+    let engine = self::engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    host.crash_as_made(9);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    engine.report();
+    let made = engine.effects_made();
+    engine.report();
+    assert!(matches!(statuses(&engine)[..], [EffectStatus::Unavailable { .. }]));
+    assert_eq!(engine.effects_made(), made, "not tried for ever");
+}
+
 /// Asking what a plug-in changed is a round trip to a sandboxed one's
 /// process, every few milliseconds: only an instance whose editor is open
 /// is asked (a mix's hundreds were, and a render's copy doubled them).
@@ -2077,5 +2137,12 @@ fn undoing_a_window_edit_puts_the_running_plug_in_back() {
         .execute(ProjectAction::History(project::HistoryAction::Undo))
         .unwrap();
     assert_eq!(state_of(&engine), was);
+    // The one before is let go of a moment later.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while host.instance(instance).is_ok() {
+        assert!(std::time::Instant::now() < end, "never let go of");
+        engine.report();
+        std::thread::yield_now();
+    }
     assert_eq!(host.value(the_one_instance(&host), gain).unwrap(), before);
 }

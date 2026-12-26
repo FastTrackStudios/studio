@@ -12,6 +12,8 @@ pub(super) struct Symbol {
     pub text: Option<String>,
     /// All of the score's symbol is in it.
     pub whole: bool,
+    /// Whether the score prints it.
+    pub shown: bool,
 }
 
 /// One `<degree>`: which, how altered, and what is done with it.
@@ -28,7 +30,11 @@ impl Symbol {
         let kind = child(node, "kind");
         let name = kind.and_then(|kind| kind.text()).map_or("major", str::trim);
         if name == "none" {
-            return Some(Symbol { text: None, whole: true });
+            return Some(Symbol {
+                text: None,
+                whole: true,
+                shown: node.attribute("print-object") != Some("no"),
+            });
         }
         let root = spelt(child(node, "root")?, "root-step", "root-alter", sounds)?;
         let bass = child(node, "bass")
@@ -60,6 +66,7 @@ impl Symbol {
                 return Some(Symbol {
                     text: Some(full),
                     whole: known,
+                    shown: true,
                 });
             }
         }
@@ -67,6 +74,7 @@ impl Symbol {
         Some(Symbol {
             text: Some(if reads(&plain, &[]) { plain } else { format!("{root}{bass}") }),
             whole: false,
+            shown: true,
         })
     }
 }

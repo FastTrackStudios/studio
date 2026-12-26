@@ -78,7 +78,8 @@ fn make_song(engine: &Engine, songs: &Path, n: u32, ramp: Option<(f32, u64)>, pr
 }
 
 /// A setlist of `songs` (by entry, from 1) opened on `engine`, every song
-/// made ready before it returns.
+/// made ready before it returns. A set opened waits for Play: one that
+/// played is played again.
 fn open_setlist(engine: &Engine, folders: Folders, songs: u32) -> setlist::SetPerformerRef {
     engine.open_setlists(folders);
     let store = engine.setlist_store().unwrap();
@@ -100,11 +101,16 @@ fn open_setlist(engine: &Engine, folders: Folders, songs: u32) -> setlist::SetPe
             .unwrap();
     }
     let performer = engine.performer().unwrap();
+    let played = engine.transport.sent().playing;
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    assert!(!engine.transport.sent().playing, "it waits for Play");
     let began = std::time::Instant::now();
     while !engine.setlist_ready().unwrap().done {
         assert!(began.elapsed() < std::time::Duration::from_secs(60), "every song made ready");
         std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    if played {
+        engine.transport.execute(transport::TransportAction::Play).unwrap();
     }
     performer
 }
@@ -185,8 +191,10 @@ fn only_the_current_song_of_a_set_made_ready_sounds() {
 
     let five = u64::from(RATE) * 5;
     let heard = render(&engine, five);
+    // Play fades it in, which the song alone, playing already, isn't.
+    let faded = 2 * transport::DECLICK_FRAMES as usize;
     assert_eq!(
-        worst(&heard, &alone(&songs[0], five)),
+        worst(&heard[faded..], &alone(&songs[0], five)[faded..]),
         None,
         "5 s of song 1, and nothing else: (sample, heard, song 1 alone)"
     );
@@ -569,4 +577,59 @@ fn tone_wav(path: &Path, at: impl Fn(u32) -> f32) {
     let mut writer = hound::WavWriter::create(path, spec).unwrap();
     (0..RATE * 10).for_each(|k| writer.write_sample(at(k)).unwrap());
     writer.finalize().unwrap();
+}
+
+/// Two songs from one template, the pad's synth kept from one to the next.
+/// Song 1 holds a chord as the set goes on: it ends there, whether or not
+/// song 2 has a part for the pad.
+#[test]
+fn a_pad_held_as_the_set_goes_on_does_not_ring_through_the_next_song() {
+    use effect_chains::{EffectsAction, Owner};
+    use project::{Project as _, ProjectAction};
+    use track::{Track, TrackAction, TrackId};
+    let part = |at: i64, length: i64| {
+        let mut part = midi_item::MidiItem::new();
+        let note = midi_item::Note::new(at * midi_item::TICKS_PER_QUARTER, length * midi_item::TICKS_PER_QUARTER, 60, 100);
+        part.notes.insert(midi_item::NoteId(1), note);
+        ProjectAction::from(item::ItemAction::AddItem {
+            item: part.item(item::ItemId(1), TrackId(1), 0.0, 60.0),
+        })
+    };
+    // Song 2's own note is a minute away.
+    for second in [None, Some(part(100, 1))] {
+        let root = tempfile::tempdir().unwrap();
+        let folders = Folders {
+            songs: root.path().join("Songs"),
+            setlists: root.path().join("Setlists"),
+        };
+        let engine = playing();
+        for (n, part) in [(1, Some(part(0, 100))), (2, second)] {
+            engine.new_session(&folders.songs.join(format!("Song {n}"))).unwrap();
+            let synth = plugin_host::PluginId::parse("fts:synth").unwrap();
+            let mut actions = vec![
+                ProjectAction::from(TrackAction::AddTrack {
+                    track: Track::new(TrackId(1), "Pad"),
+                }),
+                ProjectAction::Effects(EffectsAction {
+                    owner: Owner::Track(TrackId(1)),
+                    action: signal::ChainAction::AddBlock {
+                        layer: signal::MAIN.into(),
+                        block: signal::Block::new("10", signal::BlockKind::from_processor(&synth, String::new())),
+                        at: None,
+                    },
+                }),
+            ];
+            actions.extend(part);
+            engine.project.execute_all(actions).unwrap();
+            engine.save().unwrap();
+        }
+        let performer = open_setlist(&engine, folders, 2);
+        let loudest = |heard: &[f32]| heard.iter().fold(0.0_f32, |most, sample| most.max(sample.abs()));
+        let second = u64::from(RATE);
+        assert!(loudest(&render(&engine, second)) > 0.01, "the chord sounds");
+        performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+        let _ = render(&engine, 4 * second);
+        let after = loudest(&render(&engine, second));
+        assert!(after < 1e-3, "it rings on in song 2: {after}");
+    }
 }

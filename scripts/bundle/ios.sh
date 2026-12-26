@@ -195,7 +195,8 @@ if [ -n "${LIBRARY:-}" ]; then
             missing=$((missing + 1))
             continue
         fi
-        key="$(printf '%s %s %s' "$from" "$(stat -f %z "$from")" "${PROXY_KBPS:-128}" | shasum | cut -c1-16)"
+        # By what's in it: a mix bounced again can have the same name and size.
+        key="$(printf '%s %s' "$(shasum < "$from")" "${PROXY_KBPS:-128}" | shasum | cut -c1-16)"
         if [ ! -f "$cache/$key.m4a" ]; then
             afconvert -f m4af -d aac -b "$(( ${PROXY_KBPS:-128} * 1000 ))" "$from" "$cache/$key.m4a.part"
             mv "$cache/$key.m4a.part" "$cache/$key.m4a"

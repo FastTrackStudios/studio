@@ -108,7 +108,7 @@ times), `engine stats`, with `STUDIO_ENGINE` set to the address it printed.
 
 | What | Number | Where it comes from |
 |---|---|---|
-| Engine start: `main` to listening (telemetry, graph, device, socket) | 0.74 to 0.85 ms (one start of five 1.96 ms) | `histogram.engine_start_ms` on the `engine listening` line |
+| Engine start: `main` to listening (telemetry, graph, device, socket) | 0.74 to 0.85 ms (one start of five 1.96 ms) | `histogram.engine_start_ms` on the `engine started` line |
 | Render speed, 60 s of the click graph to a WAV | 608 to 662× real time (91 to 99 ms for 60 s) | `engine render` prints it, from the server's `x-render-micros` |
 
 Most of a render's time is interleaving and WAV encoding, not the graph:

@@ -109,6 +109,9 @@ pub(crate) struct Plan {
     /// The window on the timeline, in frames: from `from` up to `to`.
     pub from: i64,
     pub to: i64,
+    /// Played up to from before `from`: until the playhead has been there,
+    /// it's still where the recording was started.
+    pub lead: bool,
     /// Which input channels, in the order they're interleaved.
     pub channels: [u16; MAX_CHANNELS],
     pub count: u8,
@@ -177,6 +180,10 @@ pub(crate) type MidiOut = rtrb::Consumer<(u64, u16, [u8; 3])>;
 
 const PORTS: &[Port] = &[Port::input::<Timeline>("timeline"), Port::output::<Audio>("monitor")];
 
+/// A rate this near 1 is a clock being followed, pulled to it: recorded as
+/// it's heard, sample for sample.
+pub(crate) const PULL: f64 = 0.02;
+
 /// The capture: a processor in the graph, after the transport.
 pub struct Capture {
     pub(crate) commands: CommandReceiver<Command>,
@@ -218,6 +225,39 @@ impl Capture {
         }
     }
 
+    /// A run at practice speed onto the ring as the timeline has it, a tape
+    /// run slow: each timeline sample it passes, read from the input between
+    /// the frames either side. Played at any speed the take then sits where
+    /// it was played. `within`: the frames of it before the recording's cut.
+    fn write_at_speed(&mut self, plan: &Plan, run: &Run, within: u32) {
+        let (first, end) = (run.reach(0).max(plan.from), run.reach(run.frames.min(within)).min(plan.to));
+        if first >= end {
+            return;
+        }
+        let (channels, count) = (usize::from(plan.count), (end - first) as u32);
+        let room = self.samples.slots() >= count as usize * channels;
+        if room {
+            for sample in first..end {
+                let at = ((sample as f64 - run.exact(0)) / run.rate).clamp(0.0, f64::from(run.frames - 1));
+                let (whole, part) = (at as usize, at.fract() as f32);
+                for &channel in &plan.channels[..channels] {
+                    let heard = if usize::from(channel) < self.input.channels() {
+                        let input = self.input.channel(usize::from(channel));
+                        let before = input[run.offset as usize + whole];
+                        let after = input[run.offset as usize + (whole + 1).min(run.frames as usize - 1)];
+                        before + (after - before) * part
+                    } else {
+                        0.0
+                    };
+                    let _ = self.samples.push(heard);
+                }
+            }
+        } else {
+            self.shared.dropped.fetch_add(u64::from(count), Ordering::Relaxed);
+        }
+        self.say(plan, first, count, room);
+    }
+
     /// The frames of `run` inside `plan`'s window: (first frame in the
     /// block, timeline frame, how many).
     fn window(plan: &Plan, run: &Run) -> Option<(u32, i64, u32)> {
@@ -247,6 +287,12 @@ impl Capture {
         } else {
             self.shared.dropped.fetch_add(u64::from(frames), Ordering::Relaxed);
         }
+        self.say(plan, at, frames, room);
+    }
+
+    /// The header of what `write` put on the ring (`room`: or had none for).
+    fn say(&mut self, plan: &Plan, at: i64, frames: u32, room: bool) {
+        let channels = usize::from(plan.count);
         let piece = Piece::Frames {
             epoch: plan.epoch,
             at,
@@ -291,13 +337,21 @@ impl Processor for Capture {
             });
         }
 
-        let capturing = self.plan;
+        if let Some(plan) = self.plan.as_mut().filter(|plan| plan.lead) {
+            let from = plan.from;
+            plan.lead = !self.runs[..count].iter().flatten().any(|run| run.playing && run.position.0 < from);
+        }
+        let capturing = self.plan.filter(|plan| !plan.lead);
         // The block as far as the recording goes, when it's cut in it.
         let until = self.cut.unwrap_or(u64::MAX);
         let last = until.saturating_sub(block.start).min(u64::from(frames)) as u32;
         if let Some(plan) = capturing {
             for n in 0..count {
                 let Some(run) = self.runs[n] else { continue };
+                if run.playing && run.frames > 0 && (run.rate - 1.0).abs() > PULL {
+                    self.write_at_speed(&plan, &run, last.saturating_sub(run.offset));
+                    continue;
+                }
                 if let Some((offset, at, length)) = Capture::window(&plan, &run)
                     && offset < last
                 {
@@ -322,7 +376,7 @@ impl Processor for Capture {
                 .flatten()
                 .find(|run| (run.offset..run.offset + run.frames).contains(&offset));
             let Some(run) = run.filter(|run| run.playing) else { continue };
-            let at = run.position.0 + i64::from(offset - run.offset);
+            let at = run.reach(offset - run.offset);
             if (plan.from..plan.to).contains(&at)
                 && self
                     .pieces

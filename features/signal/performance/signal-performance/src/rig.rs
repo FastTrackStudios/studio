@@ -97,6 +97,9 @@ pub enum RigError {
     /// The engine didn't put the rig in its graph.
     #[error("the rig didn't start: {why}")]
     NotStarted { why: String },
+    /// Its interface isn't there: worth another look in a while.
+    #[error("the rig didn't start: {why}")]
+    NoDevice { why: String },
     /// The session refused an edit of the profile (its track or fx is gone).
     #[error("the session refused it: {why}")]
     Refused { why: String },
@@ -171,6 +174,18 @@ pub trait LiveRig: Send + Sync {
     /// process has its document for this.
     fn keep(&self, id: &str, was: &Chain, now: &Chain) {
         let _ = (id, was, now);
+    }
+    /// The profile was edited from `was` to `now` in more than its chains, on
+    /// a screen whose rig is another machine's, as [`LiveRig::keep`]; false
+    /// when that machine can't take it whole (its chains are said alone).
+    fn keep_profile(&self, was: &Profile, now: &Profile) -> bool {
+        let _ = (was, now);
+        false
+    }
+    /// The machine that keeps the edits asked to save them to its library;
+    /// false when there's none.
+    fn save_kept(&self) -> bool {
+        false
     }
     /// Panic: everything sounding cut off, tails too, and `patches` (the one
     /// playing, and any whose tail may still be in it) built again with
@@ -406,6 +421,12 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn keep(&self, id: &str, was: &Chain, now: &Chain) {
         (**self).keep(id, was, now);
+    }
+    fn keep_profile(&self, was: &Profile, now: &Profile) -> bool {
+        (**self).keep_profile(was, now)
+    }
+    fn save_kept(&self) -> bool {
+        (**self).save_kept()
     }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         (**self).parameters_of(block)

@@ -503,10 +503,11 @@ fn an_items_take_envelopes_are_the_items_own() {
         .automation
         .on(&Target::ItemVolume(item).address())
         .expect("the item's volume envelope");
-    assert_eq!(
-        (volume.value_at(0.0), volume.value_at(0.5), volume.value_at(1.0)),
-        (Some(1.0), Some(0.75), Some(0.5))
-    );
+    assert_eq!((volume.value_at(0.0), volume.value_at(1.0)), (Some(1.0), Some(0.5)));
+    // `VOLTYPE 1`: half way along REAPER's fader.
+    let taper = curve::Scaling::Fader;
+    let half = taper.gain((taper.to_curve(1.0) + taper.to_curve(0.5)) / 2.0);
+    assert!((volume.value_at(0.5).expect("a level") - half).abs() < 1e-9);
     let pan = state
         .automation
         .on(&Target::ItemPan(item).address())
@@ -1273,6 +1274,15 @@ fn pooled_items_are_carried_on_their_pool() {
 
 /// `REC`'s input `| 1024` is a stereo pair from that channel (1026: inputs
 /// 3 and 4); without it, one channel.
+#[test]
+fn every_midi_input_is_every_one_in_either_of_reapers_numbers() {
+    let every = Some(Input::Midi {
+        device: None,
+        channel: None,
+    });
+    assert_eq!((carry::input(5088), carry::input(6112)), (every, every));
+}
+
 #[test]
 fn a_stereo_record_input_is_carried_as_a_pair() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Keys\n    REC 1 1026 1 0 0 0 0 0\n  >\n  <TRACK\n    NAME Vox\n    REC 1 3 1 0 0 0 0 0\n  >\n>\n";

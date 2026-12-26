@@ -3,7 +3,10 @@
 //!
 //! ```text
 //! meta       key → value               the schema this build writes; the app's
-//!                                      version that last saved it
+//!                                      version that last saved it; which version
+//!                                      of the song was open from which step on,
+//!                                      and the song's own as it was left (an
+//!                                      older build reads neither)
 //! updates    seq → at, data            every step's changes, appended, never rewritten
 //! snapshots  upto → at, data           the whole document as of update `upto`
 //! saves      seq → upto, hash, file    each `.session` write: the update it
@@ -417,10 +420,9 @@ impl Store {
         })
     }
 
-    /// The version of the app that last saved the song here.
-    pub fn saved_by(&self) -> StoreResult<Option<String>> {
+    fn meta(&self, key: &str) -> StoreResult<Option<String>> {
         run(async {
-            let mut rows = self.conn.query("SELECT value FROM meta WHERE key = 'saved_by'", ()).await?;
+            let mut rows = self.conn.query("SELECT value FROM meta WHERE key = ?1", (key.to_owned(),)).await?;
             Ok(match rows.next().await? {
                 Some(row) => Some(row.get(0)?),
                 None => None,
@@ -428,17 +430,46 @@ impl Store {
         })
     }
 
-    pub fn set_saved_by(&self, version: &str) -> StoreResult<()> {
+    fn set_meta(&self, key: &str, value: &str) -> StoreResult<()> {
         run(async {
             self.conn
                 .execute(
-                    "INSERT INTO meta (key, value) VALUES ('saved_by', ?1) \
+                    "INSERT INTO meta (key, value) VALUES (?1, ?2) \
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    (version.to_owned(),),
+                    (key.to_owned(), value.to_owned()),
                 )
                 .await?;
             Ok(())
         })
+    }
+
+    /// The version of the app that last saved the song here.
+    pub fn saved_by(&self) -> StoreResult<Option<String>> {
+        self.meta("saved_by")
+    }
+
+    pub fn set_saved_by(&self, version: &str) -> StoreResult<()> {
+        self.set_meta("saved_by", version)
+    }
+
+    /// Which version of the song was open, by the step from which on it was,
+    /// as JSON; none, its own all along.
+    pub fn open_versions(&self) -> StoreResult<Option<String>> {
+        self.meta("open_versions")
+    }
+
+    pub fn set_open_versions(&self, opened: &str) -> StoreResult<()> {
+        self.set_meta("open_versions", opened)
+    }
+
+    /// The song's own version as text, as it was when another was opened in
+    /// its place; none until one is.
+    pub fn main_text(&self) -> StoreResult<Option<String>> {
+        self.meta("main_text")
+    }
+
+    pub fn set_main_text(&self, text: &str) -> StoreResult<()> {
+        self.set_meta("main_text", text)
     }
 
     /// How many updates the history holds (they're never removed).

@@ -109,9 +109,10 @@ pub(crate) fn MediaBayHere() -> Element {
             refused.set(Some("there's no session folder here to rename a file in".into()));
             return;
         };
+        let used: Vec<String> = media_bay::uses(&screen.project.peek()).into_keys().collect();
         let (tell, told) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("media-bay-rename".into()).spawn(move || {
-            let done = disk::rename(&folder, &from, &to);
+            let done = disk::rename(&folder, &from, &to, &used);
             // The panel may have closed: the file is renamed, its items
             // keep the old name until relinked by hand.
             let _ = tell.send((from, to, done));

@@ -263,10 +263,40 @@ pub fn change_sources(data: &mut KindData, change: impl Fn(&str) -> Option<Strin
 /// too, which stays locked: where its media is isn't what a lock holds
 /// still, and refusing one would refuse the whole song's.
 pub fn sources_changed<'a>(items: impl IntoIterator<Item = &'a Item>, change: impl Fn(&str) -> Option<String>) -> Vec<ItemAction> {
-    let changed = |data: &KindData| {
+    data_changed(items, |data| {
         let mut data = data.clone();
         change_sources(&mut data, &change).then_some(data)
-    };
+    })
+}
+
+/// Every audio item (and take) playing `from` playing `to` instead, another
+/// recording: what was known of the old one goes, its tuned notes and its
+/// guide, as [`AudioItemAction::SetSource`] has it. One kept in phase with
+/// `from` is with `to`. A file only moved or renamed is an
+/// [`AudioItemAction::Relink`], which keeps it all.
+pub fn replaced(items: &Items, from: &MediaId, to: &MediaId) -> Vec<ItemAction> {
+    data_changed(
+        items.all().iter().filter(|item| item.kind == KIND),
+        |data| match AudioItem::from_data(data).filter(|audio| audio.source == *from) {
+            Some(audio) => {
+                let other = AudioItem {
+                    source: to.clone(),
+                    guide: None,
+                    ..audio
+                };
+                Some(other.to_data())
+            }
+            None => {
+                let mut data = data.clone();
+                change_sources(&mut data, |source| (source == from.0).then(|| to.0.clone())).then_some(data)
+            }
+        },
+    )
+}
+
+/// `items` with the fields `changed` gives in place of each one's, its own
+/// and its takes'; a locked one's too ([`sources_changed`]).
+fn data_changed<'a>(items: impl IntoIterator<Item = &'a Item>, changed: impl Fn(&KindData) -> Option<KindData>) -> Vec<ItemAction> {
     let of_item = |item: &'a Item| {
         let own = changed(&item.data).map(|data| ItemAction::SetItemData { id: item.id, data });
         let takes = item.takes.iter().filter_map(|take| {
@@ -421,6 +451,29 @@ mod tests {
             id: ItemId(1),
             source: "Media/Other.wav".into()
         }));
+    }
+
+    #[test]
+    fn a_replaced_recordings_tuned_notes_go_with_it_from_an_item_and_its_takes() {
+        let tuned = |source: &str| {
+            let mut data = AudioItem::new(source).to_data();
+            data.insert("tune:1".to_string(), KindValue::Text("0 1 60 1".to_string()));
+            data
+        };
+        let mut both = AudioItem::new("Media/One.wav").item(ItemId(1), TrackId(1), 0.0, 1.0);
+        both.data = tuned("Media/One.wav");
+        both.takes = alloc::vec![
+            item::Take::new(comping::LaneId(1), 0.0, tuned("Media/One.wav")),
+            item::Take::new(comping::LaneId(2), 0.0, tuned("Media/Two.wav")),
+        ];
+        let mut items = Items::from_items([both]);
+        for change in replaced(&items, &"Media/One.wav".into(), &"Media/Other.wav".into()) {
+            items.apply_in_place(&change).unwrap();
+        }
+        let after = items.get(ItemId(1)).unwrap();
+        let other = AudioItem::new("Media/Other.wav").to_data();
+        assert_eq!((&after.data, &after.takes[0].data), (&other, &other));
+        assert_eq!(after.takes[1].data, tuned("Media/Two.wav"), "another recording's stay");
     }
 
     #[test]

@@ -116,12 +116,15 @@ impl Gate {
         if level_db >= self.cfg.threshold_db {
             self.open = true;
             self.hold_left = ((self.cfg.hold_ms / 1000.0) * self.sample_rate) as usize;
-        } else if level_db < close_db {
-            if self.hold_left > 0 {
-                self.hold_left -= 1;
-            } else {
-                self.open = false;
+        } else if level_db >= close_db {
+            // Back over the close point: the next dip has the whole hold.
+            if self.open {
+                self.hold_left = ((self.cfg.hold_ms / 1000.0) * self.sample_rate) as usize;
             }
+        } else if self.hold_left > 0 {
+            self.hold_left -= 1;
+        } else {
+            self.open = false;
         }
 
         let target = if self.open { 1.0 } else { self.floor };

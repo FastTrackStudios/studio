@@ -130,6 +130,15 @@ impl Engine {
             // The song's files: what opens or makes a session finds its media there.
             Action::ProjectFile(file) => {
                 use project_file::{ProjectFileAction, ProjectFiles as _};
+                if let ProjectFileAction::OpenSession {
+                    name: None,
+                    path: Some(path),
+                } = file
+                {
+                    // Before the song open is left.
+                    session_history::refuse_in_another_songs_folder(Path::new(path))
+                        .map_err(|_| Refusal::ProjectFile(project_file::ProjectFileError::InAnotherSongsFolder { path: path.clone() }))?;
+                }
                 if matches!(file, ProjectFileAction::NewSession(_) | ProjectFileAction::OpenSession { .. }) {
                     self.leave_song().map_err(|unkept| {
                         Refusal::ProjectFile(project_file::ProjectFileError::Disk {
@@ -266,9 +275,12 @@ impl Engine {
     /// Media is found from the folder. Gives back how a session opened, or
     /// what an imported file holds that the project can't yet. A song old
     /// Studio saved is refused, nothing written, with the import offered
-    /// ([`OpenError::OldSession`], [`import_old_session`](Self::import_old_session)).
+    /// ([`OpenError::OldSession`], [`import_old_session`](Self::import_old_session)),
+    /// and so is a `.session` in another song's folder
+    /// ([`refuse_in_another_songs_folder`]).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
         self.refuse_old(path)?;
+        refuse_in_another_songs_folder(path)?;
         self.leave_song()?;
         // A load of its own, unless the caller began one (and finishes it).
         let name = path
@@ -568,6 +580,17 @@ pub enum OpenError {
     /// The song open is only in memory and has edits: left, they'd be gone.
     #[error(transparent)]
     Unkept(#[from] Unkept),
+}
+
+/// Refuse a `.session` that isn't its folder's song: opening it would open
+/// that song ([`session_history::refuse_in_another_songs_folder`]). Asked by
+/// a launch before it claims the folder, or joins whoever has it open.
+///
+/// # Errors
+///
+/// [`SessionError::InAnotherSongsFolder`], as [`OpenError::Session`].
+pub fn refuse_in_another_songs_folder(path: &Path) -> Result<(), OpenError> {
+    Ok(session_history::refuse_in_another_songs_folder(path)?)
 }
 
 /// Every action there is, as the command line and MCP list them: its

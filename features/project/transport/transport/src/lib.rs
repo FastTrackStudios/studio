@@ -393,7 +393,12 @@ impl TransportState {
             // Stopped mid-locate: where it was going (its target).
             TransportAction::Stop => Ok(Self {
                 playing: false,
-                anchor: pending.map_or(here, |locate| Samples(locate.to.0 - self.ran(DECLICK_FRAMES))),
+                // A seek's target has its fade's length added; a locate on
+                // a block's hasn't.
+                anchor: pending.map_or(here, |locate| {
+                    let fade = if locate.on_block { 0 } else { self.ran(DECLICK_FRAMES) };
+                    Samples(locate.to.0 - fade)
+                }),
                 anchor_fraction: 0.0,
                 locating: None,
                 ..moved
@@ -577,6 +582,14 @@ mod tests {
 
     fn playing() -> TransportState {
         START.apply(Play, 0).unwrap()
+    }
+
+    #[test]
+    fn a_stop_before_a_song_lands_is_on_the_song_s_start() {
+        let coming = playing().apply(LocateOnBlock { seconds: 0.0, from: 1_024 }, 500).unwrap();
+        assert_eq!(coming.apply(Stop, 600).unwrap().position_at(600), Samples(0));
+        let sought = playing().apply(Seek { seconds: 2.0 }, 500).unwrap();
+        assert_eq!(sought.apply(Stop, 600).unwrap().position_at(600), Samples(96_000));
     }
 
     #[test]

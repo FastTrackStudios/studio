@@ -19,6 +19,7 @@ use parameters::{Normalized, ParameterId};
 use processor::{Format, Processor, Rig};
 use saturation::id;
 use saturation::profiles::{Engine, PROFILES};
+use saturation_dsp::preamp::Makeup;
 use time::{Block, SampleRate};
 
 architect::rt::count_allocations!();
@@ -84,7 +85,8 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
     let mut stage = crate::stage(&values, RATE);
     let parameters = saturation::parameters();
     let mut out = [Vec::new(), Vec::new()];
-    let [mut mixes, mut outputs] = [dsp_core::Glide::new(f64::from(RATE.hz())); 2];
+    let glide = dsp_core::Glide::new(f64::from(RATE.hz()));
+    let [mut mixes, mut outputs, mut drives, mut biases, mut makeups] = [glide; 5];
     for n in 0..blocks {
         let before = values;
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
@@ -94,12 +96,21 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
         if values != before {
             crate::sync(&mut stage, &values);
         }
+        let knobs = (stage.pre[0].drive, stage.pre[0].q_point, stage.pre[0].makeup);
         for k in n * FRAMES as usize..(n + 1) * FRAMES as usize {
             let dry = [input(k, 0), input(k, 1)];
             let output = outputs.next(f64::from(stage.output)) as f32;
             let played = if stage.engine == Engine::Preamp {
                 let mix = mixes.next(f64::from(stage.mix)) as f32;
                 let mut played = [0.0; 2];
+                let on = (drives.next(f64::from(knobs.0)) as f32, biases.next(f64::from(knobs.1)) as f32);
+                let makeup = match knobs.2 {
+                    Makeup::Matched(gain) => Makeup::Matched(makeups.next(f64::from(gain)) as f32),
+                    other => other,
+                };
+                for pre in &mut stage.pre {
+                    (pre.drive, pre.q_point, pre.makeup) = (on.0, on.1, makeup);
+                }
                 for channel in 0..2 {
                     let mut wet = stage.pre[channel].process_wet(channel, stage.emphasis[channel].pre(dry[channel]));
                     if stage.crushing {
@@ -124,6 +135,9 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
             for channel in 0..2 {
                 out[channel].push(played[channel]);
             }
+        }
+        for pre in &mut stage.pre {
+            (pre.drive, pre.q_point, pre.makeup) = knobs;
         }
     }
     out
@@ -395,4 +409,25 @@ fn automated_band_drive_reaches_the_shaper_without_allocating() {
         }
     });
     assert!((processor.bands.meters().bands[0].effective_drive - 0.9).abs() < 1e-4);
+}
+
+/// The bias turned while nothing plays: its step is no click.
+#[test]
+fn turning_the_bias_is_heard_as_no_step() {
+    let mut values = Values::default();
+    let mut stage = crate::stage(&values, RATE);
+    let mut last = 0.0_f32;
+    let mut jump = 0.0_f32;
+    for block in 0..40 {
+        values.0[2] = if block < 10 { 0.0 } else { 1.0 };
+        crate::sync(&mut stage, &values);
+        let (mut left, mut right) = ([0.0_f32; 64], [0.0_f32; 64]);
+        stage.process(&mut left, &mut right);
+        for sample in left {
+            jump = jump.max((sample - last).abs());
+            last = sample;
+        }
+    }
+    assert!(jump > 0.0, "the bias moves the circuit");
+    assert!(jump < 0.02, "a step of {jump}");
 }

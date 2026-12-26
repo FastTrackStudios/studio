@@ -393,7 +393,7 @@ mod tests {
             "block keeps the fence's list indent: {out}"
         );
         assert!(
-            out.contains("<pre><code>m<span"),
+            out.contains("<pre><code><span class=\"kf-melody-block\">m{"),
             "body dedented (no leading spaces) and highlighted: {out}"
         );
     }

@@ -46,6 +46,10 @@ pub struct Status {
     pub playing: AtomicUsize,
     /// A patch the editor asked for: -1 none.
     pub asked: AtomicI64,
+    /// A patch a pedal chose (the audio thread's word), to be saved: -1 none.
+    pub keep: AtomicI64,
+    /// What's saved changed since the host was last told.
+    pub dirty: AtomicBool,
     /// The saved effect-tails setting (`on`, `off`, empty: the patch's),
     /// the plug-in's own persisted field, handed over when the editor opens.
     pub effect_tails: Mutex<Option<Arc<std::sync::RwLock<String>>>>,
@@ -66,9 +70,27 @@ impl Status {
     pub fn new() -> Status {
         Status {
             asked: AtomicI64::new(-1),
+            keep: AtomicI64::new(-1),
             live: AtomicU64::new(crate::live::LiveSetting::default().pack()),
             patch_live: AtomicU64::new(crate::live::pack_patch(sampler_dsp::spec::LiveSpec::DEFAULT_TRANSITION_MS, 2)),
             ..Status::default()
+        }
+    }
+
+    /// The patch a pedal chose, written to the saved state (never the audio
+    /// thread).
+    pub fn keep_choice(&self) {
+        loop {
+            let at = self.keep.load(Ordering::Acquire);
+            let Ok(place) = usize::try_from(at) else { return };
+            let name = self.patches.lock().unwrap_or_else(PoisonError::into_inner).get(place).cloned();
+            if let Some(name) = name {
+                *self.rig_patch.write().unwrap_or_else(PoisonError::into_inner) = name;
+            }
+            // Another chosen meanwhile is written too.
+            if self.keep.compare_exchange(at, -1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                return;
+            }
         }
     }
 }
@@ -130,8 +152,10 @@ pub fn App() -> Element {
         );
         let (asked, chosen) = (Arc::clone(&status), name.clone());
         let choose = move |_| {
+            asked.keep.store(-1, Ordering::Release);
             asked.asked.store(i as i64, Ordering::Relaxed);
             asked.rig_patch.write().unwrap_or_else(PoisonError::into_inner).clone_from(&chosen);
+            asked.dirty.store(true, Ordering::Release);
         };
         rsx! {
             div { key: "{i}", style, onclick: choose, "{name}" }
@@ -186,6 +210,7 @@ fn tails_toggle(status: &Arc<Status>) -> Element {
     } else {
         "Delays and reverbs ring on at a start: off"
     };
+    let changed = Arc::clone(status);
     let style = format!(
         "display:inline-block; padding:6px 12px; border-radius:14px; cursor:pointer; font-size:13px; background:{}; color:{};",
         if on { "#ff9f40" } else { "#1d1e22" },
@@ -195,6 +220,7 @@ fn tails_toggle(status: &Arc<Status>) -> Element {
         div { style, onclick: move |_| {
                 if let Some(saved) = &saved {
                     *saved.write().unwrap_or_else(PoisonError::into_inner) = if on { "off" } else { "on" }.to_owned();
+                    changed.dirty.store(true, Ordering::Release);
                 }
             },
             "{label}"
@@ -213,6 +239,7 @@ fn set_live(status: &Status, setting: crate::live::LiveSetting) {
         *saved.write().unwrap_or_else(PoisonError::into_inner) = setting.word();
     }
     status.live.store(setting.pack(), Ordering::Release);
+    status.dirty.store(true, Ordering::Release);
 }
 
 /// A pill: lit when `on`.

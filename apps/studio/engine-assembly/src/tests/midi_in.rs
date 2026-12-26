@@ -324,3 +324,36 @@ fn note_to_sound_is_the_device_block_with_or_without_buffer_guard() {
         assert_eq!(on, off, "{case}: Buffer Guard on hears the note as off does");
     }
 }
+
+/// The track disarmed, its input chosen anew or unheard, with a key held:
+/// the key coming up reaches nobody, so the note ends there.
+#[test]
+fn a_key_held_as_its_track_is_disarmed_does_not_ring_on() {
+    let off = [
+        MixerAction::SetRecordArm {
+            id: TrackId(1),
+            armed: false,
+        },
+        MixerAction::SetMonitoring {
+            id: TrackId(1),
+            monitoring: Monitoring::Off,
+        },
+        MixerAction::SetInput {
+            id: TrackId(1),
+            input: Some(Input::Audio { channel: 0 }),
+            port: None,
+        },
+    ];
+    for off in off {
+        let clock = Clock::manual(0);
+        let (engine, ports, mut keyboard) = keys(Monitoring::On, &clock);
+        let heard = play_c(&engine, &ports, &mut keyboard, &clock, 20);
+        assert!(heard.iter().any(|sample| sample.abs() > 0.01), "it sounds");
+        engine.project.execute(ProjectAction::Mixer(off.clone())).unwrap();
+        for _ in 0..400 {
+            let _ = block(&engine);
+        }
+        let after = block(&engine).iter().fold(0.0_f32, |most, sample| most.max(sample.abs()));
+        assert!(after < 1e-3, "{off:?}: {after}");
+    }
+}

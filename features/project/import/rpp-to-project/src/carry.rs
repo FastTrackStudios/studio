@@ -269,15 +269,15 @@ fn midi_output(device: i32, channel: i32) -> Option<MidiOutput> {
 }
 
 /// `I_RECINPUT`: below 0 nothing; `& 4096` MIDI (device in bits 5–10, 63
-/// every one; channel in bits 0–4, 0 every one); else audio, the input in
+/// every one, and 31, as REAPER wrote it when it kept five bits: 5088; channel in bits 0–4, 0 every one); else audio, the input in
 /// the low 10 bits.
-fn input(field: i32) -> Option<Input> {
+pub(crate) fn input(field: i32) -> Option<Input> {
     let field = u32::try_from(field).ok()?;
     if field & 4096 != 0 {
         let device = (field >> 5) & 63;
         let channel = field & 31;
         return Some(Input::Midi {
-            device: (device != 63).then_some(device as u8),
+            device: (!matches!(device, 31 | 63)).then_some(device as u8),
             channel: (1..=16).contains(&channel).then_some(channel as u8),
         });
     }

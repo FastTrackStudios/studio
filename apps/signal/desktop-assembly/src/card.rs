@@ -8,7 +8,6 @@
 //! ([`signal_engine::rack`]), so going from one rig to another neither
 //! closes it nor clicks. It closes with the last rig on it.
 
-use std::any::Any;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{
@@ -52,13 +51,28 @@ pub struct SharedCard {
 
 /// The card kept open, whether or not a rig is on it, until this is dropped.
 pub struct Held {
-    _card: Box<dyn Any + Send + Sync>,
+    /// Whether it plays nothing any more; it has the card in it.
+    closed: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Held {
-    /// Whatever keeps the card open.
-    pub fn new(card: impl Any + Send + Sync) -> Held {
-        Held { _card: Box::new(card) }
+    /// Whatever keeps the card open; never closed under it.
+    pub fn new(card: impl Send + Sync + 'static) -> Held {
+        Held::of(card, |_| false)
+    }
+
+    /// `card` kept open, and how to ask whether it was closed under it (its
+    /// interface unplugged, or another opened).
+    pub fn of<C: Send + Sync + 'static>(card: C, closed: impl Fn(&C) -> bool + Send + Sync + 'static) -> Held {
+        Held {
+            closed: Box::new(move || closed(&card)),
+        }
+    }
+
+    /// Whether what it holds plays nothing any more: to be held again.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        (self.closed)()
     }
 }
 
@@ -82,12 +96,14 @@ impl SharedCard {
     ///
     /// The device wouldn't open.
     pub fn hold(&self, setup: &RigSetup) -> Result<Held, RigError> {
+        let setup = &on_the_route(setup, cfg!(target_os = "ios"));
         let open = self.open.lock().unwrap_or_else(PoisonError::into_inner).upgrade();
         // One whose device went away plays nothing: opened again.
         match open.filter(|card| !card.is_closed()) {
-            Some(card) => Ok(Held::new(card)),
-            None => Ok(Held::new(self.card(setup)?)),
+            Some(card) => Ok(card),
+            None => self.card(setup),
         }
+        .map(|card| Held::of(card, |card| card.is_closed()))
     }
 
     /// The rig of `profile` on the interface `setup` names (its device,
@@ -101,6 +117,7 @@ impl SharedCard {
     /// A block that can't be made, the device wouldn't open, or as many
     /// rigs are open as the rack holds.
     pub fn rig(&self, profile: &Profile, setup: &RigSetup) -> Result<Made, RigError> {
+        let setup = &on_the_route(setup, cfg!(target_os = "ios"));
         let (rate, block) = rate_and_block(setup);
         // Said at once, before the captures are read: a rig whose interface
         // was unplugged asks every couple of seconds.
@@ -110,7 +127,7 @@ impl SharedCard {
                 .iter()
                 .any(|name| sound_card::matches_name(name, &setup.device))
         {
-            return Err(RigError::NotStarted {
+            return Err(RigError::NoDevice {
                 why: format!("{} isn't plugged in", setup.device),
             });
         }
@@ -181,6 +198,22 @@ impl Files {
     }
 }
 
+/// `setup` as this machine takes it. On a phone or a tablet (`one_route`)
+/// the system picks what's plugged in and gives it one name: a setup that
+/// names an interface is a computer's, and its input is that interface's.
+fn on_the_route(setup: &RigSetup, one_route: bool) -> RigSetup {
+    if !one_route || setup.device.trim().is_empty() {
+        return setup.clone();
+    }
+    RigSetup {
+        device: String::new(),
+        input_channel: 0,
+        output_channels: (0, 1),
+        mirror: None,
+        ..setup.clone()
+    }
+}
+
 /// `setup`'s rate and block, its own or the usual ones.
 fn rate_and_block(setup: &RigSetup) -> (u32, u32) {
     let or = |value, usual| if value == 0 { usual } else { value };
@@ -204,7 +237,7 @@ struct OpenCard {
     card: Mutex<SoundCard>,
     closed: AtomicBool,
     /// The device went away under it.
-    lost: Arc<AtomicBool>,
+    lost: [Arc<AtomicBool>; 2],
     name: String,
     setup: RigSetup,
 }
@@ -259,7 +292,7 @@ impl OpenCard {
         let open = OpenCard {
             rack,
             name: card.name(),
-            lost: card.lost(),
+            lost: card.losses(),
             card: Mutex::new(card),
             closed: AtomicBool::new(false),
             setup: setup.clone(),
@@ -269,7 +302,7 @@ impl OpenCard {
 
     /// Whether it plays nothing any more: closed, or its device is gone.
     fn is_closed(&self) -> bool {
-        self.closed.load(Relaxed) || self.lost.load(Relaxed)
+        self.closed.load(Relaxed) || self.lost.iter().any(|lost| lost.load(Relaxed))
     }
 
     /// Close it under the rigs still on it.
@@ -453,7 +486,7 @@ mod tests {
             rack,
             card: Mutex::default(),
             closed: AtomicBool::new(false),
-            lost: Arc::default(),
+            lost: Default::default(),
             name: String::new(),
             setup: RigSetup::default(),
         };
@@ -510,10 +543,18 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_plays_on_whatever_is_plugged_in() {
+        let setup = &signal_performance::setup::owners_default().rigs[0];
+        assert_eq!(super::on_the_route(setup, false), *setup);
+        let phone = super::on_the_route(setup, true);
+        assert_eq!((phone.device.as_str(), phone.input_channel, phone.buffer), ("", 0, setup.buffer));
+    }
+
+    #[test]
     fn a_card_whose_device_is_gone_is_closed_to_its_rigs_and_not_used_again() {
         let (card, _player) = unopened();
         let rig = CardRig::on(card.clone(), loaded(&gain()), Files::default()).expect("a seat");
-        card.lost.store(true, Relaxed);
+        card.lost[0].store(true, Relaxed);
         assert!(rig.closed());
         let shared = SharedCard::default();
         *shared.open.lock().expect("the card") = Arc::downgrade(&card);

@@ -3,6 +3,7 @@
 dsp_core::install_counting_allocator!();
 
 mod capture_release;
+mod classic_gate;
 mod gain_law;
 mod gate_engine;
 mod golden;

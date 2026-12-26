@@ -57,9 +57,14 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     });
     let set = screen.set;
     // The song the engine has, else the one the page is on.
+    let sets = screen.setlists;
     let song = use_memo(move || {
         let current = set.read().current;
         let order = launcher.order.read();
+        // Entries are numbered within their set: another may be shown.
+        let order = order
+            .as_ref()
+            .filter(|order| sets.read().iter().any(|listed| listed.shown && listed.id == order.id));
         let loaded = order
             .as_ref()
             .and_then(|order| order.songs().iter().position(|row| Some(row.entry) == current));
@@ -93,15 +98,25 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 .order
                 .peek()
                 .as_ref()
-                .and_then(|order| order.songs().get(n).map(|row| row.entry));
-            let (Some(entry), Some(hub)) = (entry, screen.platform.hub.clone()) else {
+                .and_then(|order| Some((order.id.clone(), order.songs().get(n)?.entry)));
+            let (Some((setlist, entry)), Some(hub)) = (entry, screen.platform.hub.clone()) else {
                 return;
             };
-            if let Err(why) = hub
-                .borrow_mut()
-                .perform_apart(PerformAction::GoToSong { entry }, (screen.platform.now_ms)())
-            {
-                let mut refused = screen.refused;
+            let mut refused = screen.refused;
+            let mut hub = hub.borrow_mut();
+            // Entries are numbered within their set.
+            let action = if hub.sets().shown.as_ref() == Some(&setlist) {
+                PerformAction::GoToSong { entry }
+            } else if *playing.peek() {
+                refused.set(Some("Another setlist is playing: stop it first".to_owned()));
+                return;
+            } else {
+                PerformAction::OpenSetlist {
+                    setlist,
+                    from: Some(entry),
+                }
+            };
+            if let Err(why) = hub.perform_apart(action, (screen.platform.now_ms)()) {
                 refused.set(Some(why.to_string()));
             }
         }

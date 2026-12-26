@@ -24,6 +24,7 @@ fn bindings() -> KeyBindings {
             bind("z v", Context::Global, "fit_tracks"),
             bind("g g", Context::Global, "top"),
             bind("<space>", Context::Global, "play"),
+            bind("<right>", Context::Global, "move_cursor"),
             bind("<escape>", Context::Global, "clear_selection"),
             bind("x", Context::Midi, "delete_notes"),
         ],
@@ -128,7 +129,16 @@ fn auto_repeat_is_ignored_inside_a_sequence_and_runs_outside_one() {
     assert_eq!(down(&mut sequence, &keys, "<space>", false), "play");
     assert_eq!(
         down(&mut sequence, &keys, "<space>", true),
-        "play",
+        "Ignored",
+        "Space held too long plays once, not play and stop over and over"
+    );
+    sequence.release("space");
+    assert_eq!(down(&mut sequence, &keys, "<space>", false), "play", "pressed again");
+    sequence.release("space");
+    assert_eq!(down(&mut sequence, &keys, "<right>", false), "move_cursor");
+    assert_eq!(
+        down(&mut sequence, &keys, "<right>", true),
+        "move_cursor",
         "outside a sequence a held key repeats"
     );
 }

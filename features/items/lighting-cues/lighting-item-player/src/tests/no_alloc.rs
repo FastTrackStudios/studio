@@ -233,6 +233,7 @@ fn allocates_nothing(stage: Stage, lists: &[show::CueList], made: fn(u32) -> ite
                     position: Samples((n * 256) % 96_000),
                     playing: n % 1_000 < 900,
                     bpm: 120.0,
+                    quarters_past: 0.0,
                     metronome: false,
                     rate: 1.0,
                     fraction: 0.0,

@@ -190,11 +190,20 @@ impl Cameras {
     /// # Errors
     ///
     /// If the presets don't serialize (they always do) or the file can't
-    /// be written (a read-only or missing venue directory).
+    /// be written (a read-only or missing venue directory). A file that
+    /// doesn't read is kept beside it (`cameras.unread-<n>`), never written over.
     pub fn save(&self, dir: &Path) -> anyhow::Result<()> {
         let path = Self::path(dir);
         let json = serde_json::to_string_pretty(self)?;
-        std::fs::write(&path, json + "\n").map_err(|e| anyhow::anyhow!("writing {}: {e}", path.display()))
+        if Self::load(dir).is_err() {
+            let aside = (1..)
+                .map(|n| path.with_extension(format!("unread-{n}")))
+                .find(|aside| !aside.exists())
+                .ok_or_else(|| anyhow::anyhow!("no name is free beside {}", path.display()))?;
+            std::fs::rename(&path, &aside)?;
+            tracing::warn!(file = %aside.display(), "viz: a cameras.json that doesn't read is kept beside the new one");
+        }
+        crate::venue::write_atomically(&path, &(json + "\n"))
     }
 
     /// House, Stage and Top from the venue's bounds — what a venue with

@@ -16,7 +16,7 @@ use architect_surface::{Fault, Surface};
 use serde_json::{Value, json};
 use tungstenite::Message;
 
-use crate::client::{dial, next_json, set_timeout};
+use crate::client::{dial, next_heard, set_timeout};
 use crate::{Access, Device, fault, gate, register_frame, reply};
 
 /// What answers a request (without its `id`).
@@ -27,6 +27,11 @@ pub type Open = Arc<dyn Fn() -> Value + Send + Sync>;
 
 /// How often what's open is looked at.
 pub const OPEN_EVERY: Duration = Duration::from_secs(2);
+/// How often the relay is asked whether it's there, and how long it may say
+/// nothing: a network that went without a word (a phone out of range) closes
+/// no connection.
+const PING_EVERY: Duration = Duration::from_secs(5);
+const GONE_AFTER: Duration = Duration::from_secs(20);
 
 /// A fault's JSON.
 pub fn fault_json(fault: &Fault) -> Value {
@@ -100,9 +105,13 @@ pub enum Event {
 pub fn run(url: &str, token: &str, device: Device, answer: Answer, open: Open, stop: Arc<AtomicBool>, told: impl Fn(Event)) {
     let mut wait = Duration::from_secs(1);
     while !stop.load(Ordering::Relaxed) {
-        match once(url, token, &device, &answer, &open, &stop, &told) {
-            Ok(()) => wait = Duration::from_secs(1),
-            Err(why) => told(Event::Lost(why)),
+        let began = Instant::now();
+        let linked = once(url, token, &device, &answer, &open, &stop, &told);
+        if linked.is_ok() || began.elapsed() > GONE_AFTER {
+            wait = Duration::from_secs(1);
+        }
+        if let Err(why) = linked {
+            told(Event::Lost(why));
         }
         let until = Instant::now() + wait;
         while Instant::now() < until && !stop.load(Ordering::Relaxed) {
@@ -129,11 +138,22 @@ fn once(
     });
     set_timeout(&socket, Some(OPEN_EVERY));
     let mut shown = device.open.clone();
+    let (mut heard, mut pinged) = (Instant::now(), Instant::now());
     while !stop.load(Ordering::Relaxed) {
-        if let Some(request) = next_json(&mut socket)? {
+        let next = next_heard(&mut socket, &mut || heard = Instant::now())?;
+        if heard.elapsed() > GONE_AFTER {
+            return Err("the relay isn't heard any more".into());
+        }
+        if pinged.elapsed() > PING_EVERY {
+            pinged = Instant::now();
+            socket.send(Message::Ping(Vec::new().into())).map_err(|why| why.to_string())?;
+        }
+        if let Some(request) = next {
             let id = request["id"].clone();
             let answered = reply(&id, answer(&request));
             socket.send(Message::text(answered.to_string())).map_err(|why| why.to_string())?;
+            // Nothing was read while it was answered.
+            heard = Instant::now();
         }
         let now = open();
         if now != shown {

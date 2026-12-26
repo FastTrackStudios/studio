@@ -194,6 +194,8 @@ mod on_ports {
         let computer = Computer::new();
         let ports = Arc::new(computer.ports("studio hosts tests", clock.clone()).unwrap());
         engine.open_midi(ports.clone());
+        // Practised slower before.
+        run(&engine, "transport.set_play_rate", json!({"rate": 0.8})).unwrap();
         let mut sender = computer.source("studio test clock", "Clock");
         let id = port(&ports, "Clock", Direction::Input);
         run(
@@ -227,6 +229,11 @@ mod on_ports {
         // Gone quiet: lost, stopped where the last tick was.
         engine.link_tick(48 * 25_000 + 300_000);
         assert!(!engine.transport.sent().playing);
+        assert_eq!(engine.transport.sent().play_rate, 1.0);
+        // Let go of, Studio plays by itself, and is heard.
+        assert!(engine.mix.lock().unwrap().following && engine.is_led());
+        run(&engine, "transport_link.detach", json!({})).unwrap();
+        assert!(!engine.mix.lock().unwrap().following && !engine.is_led());
     }
 
     #[test]
@@ -259,7 +266,11 @@ mod on_ports {
         }
         clock.set(10_000_000);
         ports.send_due().expect("stepped by the test");
+        // Not led any more, it's told to stop before another block.
+        run(&engine, "transport_link.free_clock", json!({})).unwrap();
+        ports.send_due().expect("stepped by the test");
         let heard = heard.lock().unwrap();
+        assert_eq!(heard.last(), Some(&vec![0xfc]));
         assert_eq!(heard[0], [0xfa], "a start from the top first");
         assert_eq!(heard.iter().filter(|m| m[0] == 0xf8).count(), 25);
     }

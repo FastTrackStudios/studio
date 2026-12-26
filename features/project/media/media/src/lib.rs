@@ -28,6 +28,11 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// Where a song's files nothing uses are put, inside its folder. The search
+/// for its missing files looks there too, and no new take is given the name
+/// of one there: an undo may still play it.
+pub const ASIDE: &str = "Unused Media";
+
 /// A piece of media: its path, relative to the project's folder or absolute.
 /// A file and a link to it are the same media only once the store has
 /// resolved them; the id is what the document says.

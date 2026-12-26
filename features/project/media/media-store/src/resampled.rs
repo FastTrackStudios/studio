@@ -93,6 +93,9 @@ impl<F: Frames> Resampled<F> {
         let read = if at < total {
             let wanted = (total - at).min(CHUNK as u64) as usize;
             let read = self.source.read(at, &mut self.interleaved[..wanted * self.channels]);
+            if read < wanted {
+                return Err("the file is away".into());
+            }
             for (c, channel) in self.planar.iter_mut().enumerate() {
                 channel.clear();
                 channel.extend(self.interleaved[..read * self.channels].iter().skip(c).step_by(self.channels));

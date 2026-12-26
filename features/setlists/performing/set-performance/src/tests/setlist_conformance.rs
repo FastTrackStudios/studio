@@ -35,6 +35,12 @@ impl Engine for Empty {
         Ok(())
     }
     fn stop(&self) {}
+    fn playing(&self) -> bool {
+        true
+    }
+    fn is_open(&self, _: &Path) -> bool {
+        true
+    }
     fn rate(&self) -> u32 {
         48_000
     }

@@ -20,7 +20,8 @@
 //! [`LINE_WINDOW_US`] (their mean distance from it), so the steps average
 //! out. Lock as the MIDI
 //! followers: quiet for [`crate::RIDE_AFTER_US`] is riding, for
-//! [`transport_link::LOST_AFTER_MS`] lost (stopped where it was).
+//! [`transport_link::LOST_AFTER_MS`] lost (whoever follows it goes on by
+//! itself: the player would have said it stopped).
 
 use std::collections::VecDeque;
 

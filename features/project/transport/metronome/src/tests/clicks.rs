@@ -47,6 +47,7 @@ fn playing(offset: u32, position: i64, bpm: f64) -> TimelineEvent {
         position: Samples(position),
         playing: true,
         bpm,
+        quarters_past: 0.0,
         metronome: true,
         rate: 1.0,
         fraction: 0.0,
@@ -311,6 +312,21 @@ fn a_meter_change_inside_a_bar_starts_a_bar_there() {
     );
 }
 
+/// A jump while playing lands a fade past where it was sent: the beat it was
+/// sent to still clicks.
+#[test]
+fn a_jump_to_a_beat_clicks_it() {
+    let left = render(3, |n| {
+        let position = if n == 0 {
+            1_000
+        } else {
+            96_000 + 256 + i64::from((n - 1) * FRAMES)
+        };
+        vec![playing(0, position, 120.0)]
+    });
+    assert_eq!(onsets(&left), [(FRAMES as usize, true)]);
+}
+
 #[test]
 fn a_seek_across_a_tempo_change_clicks_on_the_beats_after_it() {
     // 120, then 60 from 1 s (beat 2): beat 3 is on 96,000. Playing from 0
@@ -429,5 +445,27 @@ fn a_count_in_that_starts_later_waits_for_its_first_beat_and_none_is_every_beat(
         &left,
         188 * 512,
         &[(24_000, false), (48_000, false), (72_000, false), (96_000, true)],
+    );
+}
+
+/// The count-in to a recording clicks with the metronome off, up to where
+/// the recording starts; with it on, it adds nothing to the click there is.
+#[test]
+fn a_recording_is_counted_in_with_the_metronome_off() {
+    let song = map(120.0, TimeSignature::new(4, 4), []);
+    let count = |_: u32, metronome: &MetronomeController| metronome.count_in(Some((Seconds(0.0), Seconds(1.0))));
+    let off = |n: u32| {
+        vec![TimelineEvent {
+            metronome: false,
+            ..playing(0, i64::from(n * FRAMES), 120.0)
+        }]
+    };
+    let left = render_with(Some(&song), 188, off, count);
+    assert_clicks(&left, 188 * 512, &[(0, true), (24_000, false)]);
+    let left = render_with(Some(&song), 188, from(0), count);
+    assert_clicks(
+        &left,
+        188 * 512,
+        &[(0, true), (24_000, false), (48_000, false), (72_000, false), (96_000, true)],
     );
 }

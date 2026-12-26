@@ -259,6 +259,15 @@ pub trait LivePatches: Send + Sync {
     fn blocks(&self) -> u64;
     fn mute_input(&self, muted: bool);
     fn heard(&self) -> Vec<f32>;
+    /// Whether a patch was cut off with sound still ringing in it, which
+    /// [`freshen`](Self::freshen) builds again.
+    fn has_stale(&self) -> bool {
+        false
+    }
+    /// Those patches built again with nothing in them, so the next time one
+    /// is picked it doesn't play what rang in it songs ago. Builds: off the
+    /// audio thread, and off the window's.
+    fn freshen(&self) {}
     /// Patch `id` built again from `chain` and swapped in with the fade.
     ///
     /// # Errors

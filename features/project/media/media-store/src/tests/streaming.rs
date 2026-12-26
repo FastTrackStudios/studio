@@ -40,6 +40,7 @@ fn store(folder: &Path) -> FileStore {
         },
         rest: Duration::from_millis(1),
         waits: false,
+        most_whole: 3 << 30,
     });
     store.set_folder(folder.display().to_string());
     store
@@ -56,6 +57,7 @@ fn offline_store(folder: &Path) -> FileStore {
         },
         rest: Duration::from_millis(1),
         waits: true,
+        most_whole: 3 << 30,
     });
     store.set_folder(folder.display().to_string());
     store
@@ -399,5 +401,28 @@ fn a_wav_at_another_rate_streams_what_decoding_it_whole_and_resampling_gives() {
                 );
             }
         }
+    }
+}
+
+/// A recording at 44.1 kHz in an engine at 48: a jump lands on its frames
+/// at the engine's rate, not its own.
+#[test]
+fn a_jump_in_a_wav_at_another_rate_lands_on_what_plays_there() {
+    let folder = tempfile::tempdir().unwrap();
+    write(&folder.path().join("cd.wav"), 44_100, 3 * 44_100, 16);
+    let store = store(folder.path());
+    let window = store.stream("cd.wav".into(), 0, media::Way::FORWARD).unwrap();
+    store.load("cd.wav".into()).unwrap();
+    let whole = store.audio("cd.wav".into()).unwrap();
+    // At its own rate, its frames are others: none of them land.
+    let mut own = store.read("cd.wav".into()).unwrap();
+    window.land_loop(own.as_mut(), 100_000);
+    assert!(!window.loops_from(100_000));
+    let mut file = window.file().expect("its file");
+    window.land_loop(file.as_mut(), 100_000);
+    assert!(window.loops_from(100_000));
+    let reading = window.read(100_000, 101_000).expect("landed");
+    for f in 100_000..101_000 {
+        assert_eq!(reading.sample(f, 1).to_bits(), whole.channel(1)[f as usize].to_bits(), "frame {f}");
     }
 }

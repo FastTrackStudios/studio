@@ -160,6 +160,7 @@ fn the_evaluator_allocates_nothing_while_the_show_is_edited_and_played_by_hand()
                     position: Samples(2_880_000 + lap.min(1_700) * 256),
                     playing: lap < 1_700,
                     bpm: 173.0,
+                    quarters_past: 0.0,
                     metronome: false,
                     rate: 1.0,
                     fraction: 0.0,

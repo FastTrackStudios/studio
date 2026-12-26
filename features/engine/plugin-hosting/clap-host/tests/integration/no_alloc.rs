@@ -98,6 +98,7 @@ fn timeline(n: u64) -> TimelineEvent {
         position: Samples((n * u64::from(BLOCK)) as i64),
         playing: n % 400 < 300,
         bpm: 90.0 + (n % 7) as f64 * 10.0,
+        quarters_past: 0.0,
         metronome: n.is_multiple_of(50),
         rate: 1.0,
         fraction: 0.0,

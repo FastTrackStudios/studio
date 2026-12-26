@@ -463,6 +463,13 @@ impl ModulationEngine {
             MidiModEvent::NoteOff { .. } => {
                 self.handle_note_off();
             }
+            // All sound off, all notes off and the modes that say so too.
+            MidiModEvent::Controller { number: 120 | 123.., .. } => {
+                if self.midi.active_notes > 0 {
+                    self.midi.active_notes = 1;
+                    self.handle_note_off();
+                }
+            }
             MidiModEvent::Controller { number, value } => {
                 if let Some(v) = self.controllers.get_mut(number as usize) {
                     *v = f64::from(value.clamp(0., 1.));

@@ -377,3 +377,18 @@ mod pane {
         assert!(close(transform(&mut app).translation, expected.state().transform().translation));
     }
 }
+
+/// A view saved over cameras that don't read keeps them beside.
+#[test]
+fn cameras_that_dont_read_are_kept_when_a_view_is_saved() {
+    let folder = std::env::temp_dir().join(format!("visualizer-3d-unread-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(Cameras::path(&folder), "{ \"presets\": [").unwrap();
+    Cameras::default().save(&folder).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(folder.join("cameras.unread-1")).unwrap(),
+        "{ \"presets\": ["
+    );
+    assert!(Cameras::load(&folder).unwrap().is_some());
+    let _ = std::fs::remove_dir_all(&folder);
+}

@@ -45,7 +45,6 @@
 pub mod clock;
 mod driver;
 pub mod fake;
-mod held;
 pub mod ids;
 pub mod lead;
 pub mod live;
@@ -94,9 +93,22 @@ pub struct MidiPorts {
     arrived: Arc<AtomicU64>,
     sending: Sending,
     /// Inputs listened to on the control side (a surface, a clock
-    /// followed), by port.
-    listening: Mutex<BTreeMap<PortId, OpenInput>>,
+    /// followed), by port: kept while it's unplugged, heard again after.
+    listening: Mutex<BTreeMap<PortId, Listener>>,
     listened: Arc<AtomicU64>,
+}
+
+/// Everyone who hears one port: a footswitch, a surface and a followed
+/// clock may be one box. One whose receiver is dropped goes at the next
+/// message.
+type Hearers = Arc<Mutex<Vec<std::sync::mpsc::Sender<(u64, Vec<u8>)>>>>;
+
+/// Who hears an input on the control side.
+struct Listener {
+    to: Hearers,
+    /// Its connection, and the handle it was made by; none while the port
+    /// is unplugged.
+    open: Option<(String, OpenInput)>,
 }
 
 /// Who sends the audio thread's messages when they're due.
@@ -145,6 +157,10 @@ struct Inner {
     output_slots: BTreeMap<PortId, usize>,
     settings: [Arc<AtomicU64>; INPUT_SLOTS],
     connections: BTreeMap<usize, OpenInput>,
+    /// The handle each open port was opened by. A port plugged out and in
+    /// again between two listings has its id again and another handle: what
+    /// was opened by the old one is dead.
+    opened_by: BTreeMap<PortId, String>,
     handing: queues::Handing,
     /// The virtual keyboard's end of its queue: what a note played into it
     /// arrives through.
@@ -234,6 +250,7 @@ impl MidiPorts {
                 output_slots: BTreeMap::new(),
                 settings,
                 connections: BTreeMap::new(),
+                opened_by: BTreeMap::new(),
                 handing,
                 keyboard,
             }),
@@ -292,7 +309,7 @@ impl MidiPorts {
     /// with the clock as it arrives, sent to `to`. Apart from the audio
     /// thread's inputs, and whatever the input's settings say: a control
     /// surface, a clock followed. This path allocates (it isn't the
-    /// audio thread's). Listening again replaces the listener.
+    /// audio thread's). Whoever listens to it already goes on hearing it.
     pub fn listen(&self, port: &PortId, to: std::sync::mpsc::Sender<(u64, Vec<u8>)>) -> Result<(), MidiDeviceError> {
         let listed = self.list()?;
         let (_, found) = listed
@@ -300,21 +317,74 @@ impl MidiPorts {
             .iter()
             .find(|(info, _)| info.id == *port)
             .ok_or_else(|| MidiDeviceError::NoSuchPort { port: port.clone() })?;
-        let (clock, count) = (self.clock.clone(), self.listened.clone());
-        let hear = move |bytes: &[u8]| {
-            let at = clock.now_us();
-            if to.send((at, bytes.to_vec())).is_ok() {
-                count.fetch_add(1, Ordering::Release);
-            }
-        };
-        let connection = found.open(&self.client, "studio listens", Box::new(hear))?;
-        lock(&self.listening).insert(port.clone(), connection);
+        let handle = handle_of(&lock(&self.inner).present.0, port).unwrap_or_default();
+        let mut listening = lock(&self.listening);
+        if let Some(listener) = listening.get(port).filter(|listener| listener.open.is_some()) {
+            lock(&listener.to).push(to);
+            return Ok(());
+        }
+        // One waiting for its port to be opened again hears it from here.
+        let hearers = listening.get(port).map(|listener| listener.to.clone()).unwrap_or_default();
+        let connection = self.open_listener(found.as_ref(), hearers.clone())?;
+        lock(&hearers).push(to);
+        listening.insert(
+            port.clone(),
+            Listener {
+                to: hearers,
+                open: Some((handle, connection)),
+            },
+        );
         Ok(())
     }
 
-    /// Stop hearing `port` on the control side.
+    /// `port` opened, each message stamped and sent to each of `to`.
+    fn open_listener(&self, port: &dyn InputPort, to: Hearers) -> Result<OpenInput, MidiDeviceError> {
+        let (clock, count) = (self.clock.clone(), self.listened.clone());
+        let hear = move |bytes: &[u8]| {
+            let at = clock.now_us();
+            let mut to = lock(&to);
+            to.retain(|to| to.send((at, bytes.to_vec())).is_ok());
+            if !to.is_empty() {
+                count.fetch_add(1, Ordering::Release);
+            }
+        };
+        port.open(&self.client, "studio listens", Box::new(hear))
+    }
+
+    /// Every listener whose port went closed, and each whose port is back
+    /// heard again. One that won't open is tried at the next listing.
+    fn listen_again(&self, present: &BTreeMap<String, PortId>, listed: &Listed) {
+        for (id, listener) in lock(&self.listening).iter_mut() {
+            let now = handle_of(present, id);
+            if listener.open.as_ref().map(|(handle, _)| handle) == now.as_ref() {
+                continue;
+            }
+            listener.open = None;
+            let port = listed.inputs.iter().find(|(info, _)| info.id == *id);
+            if let (Some(handle), Some((_, port))) = (now, port) {
+                listener.open = self
+                    .open_listener(port.as_ref(), listener.to.clone())
+                    .ok()
+                    .map(|connection| (handle, connection));
+            }
+        }
+    }
+
+    /// Which plugging-in of `port` is listed now: another after it was
+    /// plugged out and in again; none while it's out.
+    pub fn plugged_as(&self, port: &PortId) -> Option<String> {
+        let inner = lock(&self.inner);
+        handle_of(&inner.present.0, port).or_else(|| handle_of(&inner.present.1, port))
+    }
+
+    /// Stop hearing `port` on the control side (the receiver is dropped
+    /// with it). Heard by others too, it stays open for them.
     pub fn unlisten(&self, port: &PortId) {
-        lock(&self.listening).remove(port);
+        let mut listening = lock(&self.listening);
+        if listening.get(port).is_some_and(|listener| lock(&listener.to).len() > 1) {
+            return;
+        }
+        listening.remove(port);
     }
 
     /// Messages heard by control-side listeners since the start.
@@ -395,6 +465,7 @@ impl MidiPorts {
                 inner.state = inner.state.plugged(info.clone());
             }
         }
+        self.listen_again(&inner.present.0, &listed);
         self.reconcile(&mut inner, &listed)
     }
 
@@ -423,10 +494,15 @@ impl MidiPorts {
             };
             let Some(slot) = slot else { continue };
             inner.settings[slot].store(settings::pack(settings), Ordering::Release);
+            let handle = handle_of(&inner.present.0, &info.id);
+            if inner.opened_by.get(&info.id) != handle.as_ref() {
+                inner.connections.remove(&slot);
+            }
             match (settings.enabled, inner.connections.contains_key(&slot)) {
                 (true, false) => match self.open_input(inner, slot, port.as_ref()) {
                     Ok(connection) => {
                         inner.connections.insert(slot, connection);
+                        inner.opened_by.extend(handle.map(|handle| (info.id.clone(), handle)));
                     }
                     Err(why) => problems.push(format!("{}: {why}", info.name)),
                 },
@@ -452,9 +528,16 @@ impl MidiPorts {
                 None => continue,
             };
             let mut outputs = lock(&self.outputs);
+            let handle = handle_of(&inner.present.1, &info.id);
+            if inner.opened_by.get(&info.id) != handle.as_ref() {
+                outputs[slot] = None;
+            }
             match (enabled, outputs[slot].is_some()) {
                 (true, false) => match port.open(&self.client, "studio out") {
-                    Ok(connection) => outputs[slot] = Some(connection),
+                    Ok(connection) => {
+                        outputs[slot] = Some(connection);
+                        inner.opened_by.extend(handle.map(|handle| (info.id.clone(), handle)));
+                    }
                     Err(why) => problems.push(format!("{}: {why}", info.name)),
                 },
                 (false, true) => outputs[slot] = None,
@@ -531,6 +614,11 @@ impl MidiDevice for MidiPorts {
             .ok_or_else(|| driver_error(format!("{} isn't open", port.0)))?;
         connection.send(&message)
     }
+}
+
+/// The driver's handle on port `id`, while it's plugged in.
+fn handle_of(present: &BTreeMap<String, PortId>, id: &PortId) -> Option<String> {
+    present.iter().find(|(_, held)| *held == id).map(|(handle, _)| handle.clone())
 }
 
 /// The lowest input slot no port holds, the keyboard's aside.
@@ -638,5 +726,77 @@ mod tests {
             writer.send(0, 10_000, 480, 48_000, midi::MidiEvent::note_on(5, 0, 60, 100));
         });
         assert_eq!(rig.output::<midi::Midi>(0).unwrap().len(), 1, "the note reached the track");
+    }
+
+    /// A keyboard whose cable goes with a chord and the pedal held: both
+    /// are let go. Keys hit while the sound was gone don't sound when it's
+    /// back.
+    #[test]
+    fn what_a_keyboard_held_is_let_go_when_it_goes_and_late_keys_are_dropped() {
+        let clock = Clock::manual(0);
+        let on = settings::pack(midi_device::InputSettings {
+            enabled: true,
+            ..Default::default()
+        });
+        let plug = || queues::input_queue(Arc::new(AtomicU64::new(on)), clock.clone(), Arc::default(), Arc::default());
+        let (mut keys, queue) = plug();
+        let (reader, mut handing) = queues::reader();
+        assert!(handing.to_audio.push(queues::Handoff { slot: 0, queue }).is_ok());
+        let (mut midi_in, mut control) = live::midi_in();
+        assert!(control.give_reader(reader, clock.clone()));
+        let (_, mut node, _) = control.tap(live::Route { slot: None, channel: None }, live::Heard::Always).unwrap();
+        let (mut organ, queue) = plug();
+        assert!(handing.to_audio.push(queues::Handoff { slot: 1, queue }).is_ok());
+        let format = processor::Format {
+            max_frames: 480,
+            channels: 2,
+            events: 64,
+        };
+        let mut rig = processor::Rig::new(&node, &format);
+        let block = time::Block::new(0, 480, time::SampleRate::constant(48_000));
+        let mut heard = |at: u64| {
+            clock.set(at);
+            midi_in.block(480, 48_000);
+            rig.clear_inputs(480);
+            rig.run(&mut node, &block);
+            let out = rig.output::<midi::Midi>(0).unwrap();
+            out.iter().map(|event| event.bytes).collect::<Vec<_>>()
+        };
+        assert!(heard(1_000).is_empty());
+        organ.arrive(&[0x90, 36, 100]);
+        for message in [[0x90, 60, 100], [0x91, 64, 100], [0xb0, 64, 127], [0x90, 67, 100], [0x80, 67, 0]] {
+            keys.arrive(&message);
+        }
+        assert_eq!(heard(10_000).len(), 6);
+        keys.arrive(&[0xe0, 0, 0x50]);
+        keys.arrive(&[0x90, 69, 100]);
+        drop(keys);
+        assert_eq!(
+            heard(20_000),
+            [
+                [0xe0, 0, 0x50],
+                [0x90, 69, 100],
+                [0x80, 60, 0],
+                [0x80, 69, 0],
+                [0x81, 64, 0],
+                [0xb0, 64, 0],
+                [0xe0, 0, 0x40]
+            ],
+            "hit as it went, ended after"
+        );
+        assert!(heard(30_000).is_empty(), "said once, the other keyboard's note still held");
+
+        let (mut keys, queue) = plug();
+        assert!(handing.to_audio.push(queues::Handoff { slot: 0, queue }).is_ok());
+        assert!(heard(40_000).is_empty());
+        keys.arrive(&[0x90, 60, 100]);
+        assert_eq!(heard(50_000), [[0x90, 60, 100]]);
+        // The sound card is gone for ten seconds: the key let go, others hit.
+        for message in [[0x80, 60, 0], [0x90, 61, 100], [0x90, 62, 100]] {
+            keys.arrive(&message);
+        }
+        clock.set(9_900_000);
+        keys.arrive(&[0x90, 72, 100]);
+        assert_eq!(heard(10_000_000), [[0x80, 60, 0], [0x90, 72, 100]], "only what's played now");
     }
 }

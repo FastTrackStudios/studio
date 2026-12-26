@@ -200,12 +200,15 @@ pub fn press(scene: &Scene, key: TuningKey, playhead: f64, scale: Scale, snap: S
         if (0.0..=extent.width).contains(&x) { x } else { extent.width / 2.0 }
     };
     let look = |camera: Camera| Does::Act(Act::Look(camera));
-    // Every one that's picked; with none, every one there is.
+    // Every one that's picked; with none, every one there is. One heard in
+    // several pieces, comped with other takes, once.
     let items = || -> Vec<(item::ItemId, Vec<vocal_tuning::NoteId>)> {
-        takes
+        let tuned: Vec<_> = takes.iter().filter(|take| take.tuning.is_some()).collect();
+        tuned
             .iter()
-            .filter(|take| take.tuning.is_some())
-            .map(|take| {
+            .enumerate()
+            .filter(|(n, take)| tuned[..*n].iter().all(|before| before.item != take.item))
+            .map(|(_, take)| {
                 (
                     take.item,
                     picked

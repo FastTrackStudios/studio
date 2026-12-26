@@ -12,3 +12,5 @@ kind = "contract"
 [dependencies]
 show-position.workspace = true
 serde.workspace = true
+[dev-dependencies]
+serde_json.workspace = true

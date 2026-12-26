@@ -67,7 +67,7 @@ fn open(home: &Path, load: bool) -> (Desktop, Arc<Bench>) {
             let shut = kept.shut.lock().expect("the gate");
             drop(kept.opened.wait_while(shut, |shut| *shut).expect("the gate"));
             if kept.gone.load(std::sync::atomic::Ordering::Relaxed) {
-                return Err(signal_performance::RigError::NotStarted {
+                return Err(signal_performance::RigError::NoDevice {
                     why: "the interface isn't plugged in".to_owned(),
                 });
             }
@@ -275,6 +275,8 @@ fn a_rig_copied_renamed_and_deleted_comes_back() {
     let copy = desktop.duplicate_rig(BASS).expect("copied");
     assert_eq!(copy, "Worship Bass 2");
     assert!(desktop.rename_rig(BASS, &copy).is_err(), "never over another");
+    desktop.rename_rig(&copy, "École").expect("renamed");
+    assert!(desktop.rename_rig(BASS, "école").is_err(), "the same file on a Mac's disk");
     desktop.rename_rig(BASS, "Low end").expect("renamed");
     desktop.tick();
     assert!(plays(&desktop, "Low end"), "its tab is called so");
@@ -340,6 +342,8 @@ fn a_rig_whose_interface_comes_back_plays_again_by_itself() {
     let (desktop, bench) = open(home.path(), true);
     until(&desktop, "the rig plays", || plays(&desktop, GUITAR));
     let rig = bench.rig(GUITAR);
+    let patch = rig.patches().last().expect("a patch").clone();
+    assert!(rig.play(&patch));
     let made = bench.count();
     bench.gone.store(true, Relaxed);
     rig.unplug();
@@ -355,6 +359,33 @@ fn a_rig_whose_interface_comes_back_plays_again_by_itself() {
     until(&desktop, "it plays again", || plays(&desktop, GUITAR));
     assert_eq!(bench.count(), made + 1);
     assert!(bench.sounds(GUITAR));
+    assert_eq!(bench.rig(GUITAR).playing(), patch, "on the patch it was on");
+}
+
+/// Signal opened before the interface is plugged in: once it is, it plays.
+#[test]
+fn a_rig_loaded_with_no_interface_plays_once_theres_one() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench) = open(home.path(), false);
+    bench.gone.store(true, Relaxed);
+    desktop.load_rig(GUITAR);
+    until(&desktop, "it's said", || matches!(desktop.rig(), RigNow::None { failed: Some(_) }));
+    bench.gone.store(false, Relaxed);
+    until(&desktop, "it plays", || plays(&desktop, GUITAR));
+}
+
+/// A rig closed with changes not saved, copied: the copy has them.
+#[test]
+fn a_copy_of_a_rig_closed_unsaved_has_its_changes() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, _, bass) = both(home.path());
+    slower(&desktop);
+    desktop.close_rig(bass);
+    let copy = desktop.duplicate_rig(BASS).expect("copied");
+    desktop.load_rig(&copy);
+    until(&desktop, "the copy", || plays(&desktop, &copy));
+    assert_eq!(desktop.live().document.profile().expect("a profile").tempo_bpm, 61.0);
 }
 
 /// A cue sheet that doesn't read (a comma too many, by hand) is left as it
@@ -435,6 +466,38 @@ fn an_agents_edit_of_a_closed_rig_keeps_its_unsaved_changes() {
         .map(|patch| patch.id.0.as_str())
         .collect();
     assert_eq!(ids, ["lead-1", "lead-1-2"]);
+}
+
+/// An agent edits a file copied by hand, twice at once: the rig it was
+/// copied from is as it was, and so is the first of the backups.
+#[test]
+fn an_agents_edits_of_a_copied_file_are_the_copys() {
+    use signal_live::LiveAction;
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench) = open(home.path(), false);
+    let at = |name: &str| signal_performance_store::profile_path_in(&home.path().join("signal-home"), name);
+    let own = signal_performance_store::starter_named(&home.path().join("signal-home"), GUITAR);
+    signal_performance_store::save_profile(at(GUITAR), &own).expect("saved");
+    std::fs::copy(at(GUITAR), at("Mine")).expect("copied");
+    let before = std::fs::read(at(GUITAR)).expect("read");
+    for gain_db in [-3.0, -6.0] {
+        let edit = LiveAction::ProfileSetLevel {
+            profile: "Mine".into(),
+            patch: own.stacks[0].patches[0].name.clone(),
+            gain_db,
+        };
+        desktop.edit_profile(&edit).expect("edited");
+    }
+    assert_eq!(std::fs::read(at(GUITAR)).expect("read"), before);
+    let mut kept: Vec<_> = std::fs::read_dir(at("Mine").parent().expect("its folder"))
+        .expect("the folder")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("Mine.json.bak-"))
+        .map(|entry| std::fs::read(entry.path()).expect("read"))
+        .collect();
+    assert_eq!(kept.len(), 2);
+    kept.retain(|kept| *kept == before);
+    assert_eq!(kept.len(), 1, "as it was copied");
 }
 
 /// An agent renames a rig as the library does: never over another, never to a

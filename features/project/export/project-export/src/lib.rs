@@ -47,7 +47,8 @@ pub struct ExportRequest {
     #[serde(default)]
     pub format: ExportFormat,
     /// The file's name without its extension; none: the song's, with
-    /// ` (Studio)`.
+    /// ` (Studio)`, over the last export while nobody has changed it, else
+    /// numbered (`Song (Studio) 2`). The answer says which.
     #[serde(default)]
     pub name: Option<String>,
 }

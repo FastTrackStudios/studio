@@ -420,6 +420,11 @@ fn open(options: &Options) -> Result<Rc<Desktop>, String> {
         let feed = feed.clone();
         move |filler| feed.give(filler)
     });
+    // Before the card opens: a phone gives no input, and stops with its
+    // screen locked, until it's told this records (nothing on a desktop).
+    if let Err(why) = studio_assembly::audio_session().activate(audio_session::Use::Recording) {
+        tracing::warn!(error = %why, "signal: the sound card opens anyway");
+    }
     let desktop = Desktop::open(Plan {
         mode: options.mode.clone(),
         songs: config.songs,

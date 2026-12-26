@@ -52,6 +52,27 @@ fn every_engine_a_browser_has_is_made_and_sounds() {
     }
 }
 
+/// A block dropped into a module on the grid is the block it was: made by
+/// its own engine, its values by name.
+#[test]
+fn a_block_in_a_module_sounds_as_it_does_out_of_it() {
+    for name in ["eq", "delay", "modulation", "limiter"] {
+        let out = [None, Some("Drive".to_owned())].map(|module| {
+            let mut block = Block {
+                module,
+                ..Block::signal("x", name)
+            };
+            if name == "eq" {
+                block.params.insert("output_gain".into(), -12.0);
+            }
+            let mut rig =
+                WebRig::load(&one(block), Arc::new(Assets::default()), RATE, QUANTUM).unwrap_or_else(|why| panic!("{name}: {why}"));
+            peak(&play(&mut rig, &input(12_000))[0])
+        });
+        assert!((out[0] - out[1]).abs() < 1e-3, "{name}: {out:?}");
+    }
+}
+
 #[test]
 fn a_block_a_browser_cannot_make_refuses_the_rig_naming_it() {
     let Err(why) = WebRig::load(

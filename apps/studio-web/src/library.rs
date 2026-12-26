@@ -229,6 +229,13 @@ pub fn read_session(store: &Store, folder: &Path) -> Result<ProjectState, String
     launcher_home::read_session(&InMemory(store), folder)
 }
 
+/// The number in `now` of the song that was number `n` of `was`; none when
+/// it's the same one, or gone.
+pub fn renumbered(was: &[setlist::EntryId], now: &[setlist::EntryId], n: usize) -> Option<usize> {
+    let entry = was.get(n)?;
+    now.iter().position(|each| each == entry).filter(|to| *to != n)
+}
+
 /// Setlist `id`'s running order, its teams, each song given the key, tempo
 /// and length its chart says where the set doesn't (`launcher_home`'s).
 pub fn running_order(store: &Store, id: &SetlistId) -> Option<RunningOrder> {
@@ -502,6 +509,16 @@ mod tests {
         assert_eq!(section_step(&starts, 10.4, -1), Some(0.0), "just past it: the one before");
         assert_eq!(section_step(&starts, 31.0, 1), None, "none after the last");
         assert_eq!(section_step(&starts, 0.2, -1), None, "none before the first");
+    }
+
+    #[test]
+    fn a_song_keeps_its_place_as_the_set_is_changed_around_it() {
+        let ids = |ids: &[u64]| ids.iter().map(|id| setlist::EntryId(*id)).collect::<Vec<_>>();
+        let was = ids(&[1, 2, 3, 4]);
+        assert_eq!(renumbered(&was, &ids(&[1, 9, 2, 3, 4]), 2), Some(3), "one put in before it");
+        assert_eq!(renumbered(&was, &ids(&[1, 2, 3, 9, 4]), 2), None, "one after it");
+        assert_eq!(renumbered(&was, &ids(&[3, 1, 2, 4]), 2), Some(0));
+        assert_eq!(renumbered(&was, &ids(&[1, 2, 4]), 2), None, "gone");
     }
 
     #[test]

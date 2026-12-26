@@ -28,6 +28,10 @@ pub struct TimelineEvent {
     pub position: Samples,
     pub playing: bool,
     pub bpm: f64,
+    /// How many quarter notes further into the song the playhead is than
+    /// its time at [`bpm`](Self::bpm) makes it: 0 in a song at one tempo,
+    /// what the tempo changes before here add up to in another.
+    pub quarters_past: f64,
     pub metronome: bool,
     /// Samples of the timeline a frame while playing: 1, or a varispeed
     /// (following an outside player pulls it a little either way).
@@ -50,6 +54,7 @@ impl Default for TimelineEvent {
             position: Samples(0),
             playing: false,
             bpm: 120.0,
+            quarters_past: 0.0,
             metronome: false,
             rate: 1.0,
             fraction: 0.0,
@@ -111,6 +116,8 @@ pub struct Run {
     pub position: Samples,
     pub playing: bool,
     pub bpm: f64,
+    /// What the song's tempo changes add ([`TimelineEvent::quarters_past`]).
+    pub quarters_past: f64,
     pub metronome: bool,
     /// Samples of the timeline a frame while playing ([`TimelineEvent::rate`]).
     pub rate: f64,
@@ -137,11 +144,28 @@ impl Run {
             position: event.position,
             playing: event.playing,
             bpm: event.bpm,
+            quarters_past: event.quarters_past,
             metronome: event.metronome,
             rate: event.rate,
             fraction: event.fraction,
             meter: event.meter,
             looping: event.looping,
+        }
+    }
+
+    /// Quarter notes from the song's start to the run's first frame, at
+    /// `rate` samples a second: through the song's tempo changes.
+    pub fn quarters(&self, rate: f64) -> f64 {
+        self.quarters_at(self.exact(0), rate)
+    }
+
+    /// Quarter notes from the song's start to `sample`, counted at the
+    /// run's tempo from where the run is.
+    pub fn quarters_at(&self, sample: f64, rate: f64) -> f64 {
+        if rate > 0.0 {
+            sample * self.bpm / (60.0 * rate) + self.quarters_past
+        } else {
+            0.0
         }
     }
 
@@ -181,8 +205,11 @@ impl Run {
     }
 }
 
-/// The least whole number at or past `x` (`no_std` has no `f64::ceil`).
+/// The least whole number at or past `x` (`no_std` has no `f64::ceil`). One
+/// `x` is a rounding error past is that one: worked out from one run and from
+/// the next, the same sample is the same.
 fn ceil(x: f64) -> i64 {
+    let x = x - 1e-6;
     let whole = x as i64;
     whole + i64::from((whole as f64) < x)
 }
@@ -250,6 +277,7 @@ mod tests {
             position: Samples(position),
             playing,
             bpm: 120.0,
+            quarters_past: 0.0,
             metronome: true,
             rate: 1.0,
             fraction: 0.0,
@@ -312,6 +340,25 @@ mod tests {
     fn events_on_one_frame_leave_the_last_one_standing() {
         let mut follow = Follow::default();
         assert_eq!(runs(&mut follow, &[at(0, 0, false), at(0, 7, true)], 8), [(0, 8, 7, true)]);
+    }
+
+    /// As the transport says each block's start: worked out from the anchor,
+    /// not from the block before.
+    #[test]
+    fn a_run_ends_on_the_sample_the_next_block_starts_on_at_any_speed() {
+        for rate in [0.9, 1.01, 1.05, 1.1] {
+            let run = |block: u64| {
+                let exact = (block * 512) as f64 * rate;
+                Run::from(&TimelineEvent {
+                    rate,
+                    fraction: exact - (exact as i64) as f64,
+                    ..at(0, exact as i64, true)
+                })
+            };
+            for block in 0..20_000 {
+                assert_eq!(run(block).reach(512), run(block + 1).reach(0), "block {block} at {rate}");
+            }
+        }
     }
 
     #[test]

@@ -1315,14 +1315,15 @@ fn render_variant_pngs(
     };
 
     let mut written = Vec::with_capacity(svgs.len());
+    // Not `with_extension`: `Song No. 5` and `Song No. 6` would be one file.
     if svgs.len() == 1 {
-        let path = output_base.with_extension("png");
+        let path = PathBuf::from(format!("{}.png", output_base.display()));
         let png = svg_to_png(&svgs[0], scale, pipeline.font_bundle)?;
         std::fs::write(&path, &png).map_err(|e| format!("Failed to write {}: {e}", path.display()))?;
         written.push(path);
     } else {
         for (i, svg) in svgs.iter().enumerate() {
-            let path = output_base.with_extension(format!("p{}.png", i + 1));
+            let path = PathBuf::from(format!("{}.p{}.png", output_base.display(), i + 1));
             let png = svg_to_png(svg, scale, pipeline.font_bundle)?;
             std::fs::write(&path, &png).map_err(|e| format!("Failed to write {}: {e}", path.display()))?;
             written.push(path);

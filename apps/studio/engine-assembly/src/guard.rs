@@ -45,7 +45,7 @@ use project_graph::{Effect, Role};
 use render_ahead_player::{Ahead, Feed, Heard, Player, Wrap};
 use time::{Block, Samples};
 use track::TrackId;
-use transport::{Timeline, TimelineEvent, TransportRef};
+use transport::{Timeline, TimelineEvent};
 
 /// Buffer Guard's two settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,7 +233,7 @@ pub(crate) fn print_of(project: &ProjectState, live: &BTreeSet<TrackId>) -> u64 
 pub(crate) struct EngineAhead {
     pub(crate) pass: AheadPass,
     pub(crate) shared: Arc<Shared>,
-    pub(crate) transport: TransportRef,
+    pub(crate) transport: transport_engine::TransportController,
     pub(crate) transport_slot: u32,
     pub(crate) guard: usize,
     pub(crate) rate: time::SampleRate,
@@ -255,7 +255,7 @@ impl Ahead for EngineAhead {
 
     fn render(&mut self, at: f64, frames: usize, feed: &mut Feed) {
         feed.reset(frames, 0, 0);
-        let state = transport::Transport::state(&*self.transport);
+        let state = self.transport.state();
         let lanes = self.pass.lanes();
         if self.scratch.len() != lanes {
             self.scratch.resize_with(lanes, Vec::new);
@@ -269,6 +269,7 @@ impl Ahead for EngineAhead {
             let position = at + done as f64;
             let block = Block::new(self.clock, n as u32, self.rate);
             let slot = self.transport_slot;
+            let (bpm, quarters_past) = self.transport.tempo_from(position, n as u32);
             self.pass.process(&block, &mut |from, output, buffer| {
                 if from == slot
                     && output == 0
@@ -278,7 +279,8 @@ impl Ahead for EngineAhead {
                         offset: 0,
                         position: Samples(position as i64),
                         playing: true,
-                        bpm: state.bpm,
+                        bpm,
+                        quarters_past,
                         metronome: state.metronome,
                         rate: 1.0,
                         fraction: 0.0,
@@ -315,7 +317,7 @@ impl Ahead for EngineAhead {
     fn wrap(&self) -> Option<Wrap> {
         // Called at the top of each round: the last print's edit is cut.
         self.shared.seen.store(self.taken, Ordering::Release);
-        let state = transport::Transport::state(&*self.transport);
+        let state = self.transport.state();
         let wrap = state
             .loop_range
             .filter(|_| state.looping)

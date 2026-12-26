@@ -76,6 +76,8 @@ song.workspace = true
 # handed the song as a value.
 studio-engine.workspace = true
 studio-assembly.workspace = true
+# What a phone is told before the card opens: this app records.
+audio-session.workspace = true
 chart-playback.workspace = true
 session-text.workspace = true
 project.workspace = true

@@ -108,33 +108,148 @@ impl Engine {
         }
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::SoundCard(card) = &mut *device else { return Ok(()) };
-        let open = card.choice().clone();
-        let next = sound_card::Choice {
-            // None chosen: what's open stays (a rig's interface); the
-            // system's default chosen: the computer's own output.
-            output: if chosen.is_system_default() {
-                String::new()
-            } else if chosen.output_device.trim().is_empty() {
-                open.output.clone()
-            } else {
-                chosen.output_device.clone()
-            },
-            buffer: chosen.buffer_size,
-            // The same for the input: none chosen keeps what's open.
-            input: if chosen.input_is_system_default() {
-                String::new()
-            } else if chosen.input_device.trim().is_empty() {
-                open.input.clone()
-            } else {
-                chosen.input_device.clone()
-            },
-            ..open.clone()
-        };
-        if next == open {
+        let next = named_by(chosen, card.choice());
+        // The same choice, its device gone meanwhile, is that one again.
+        if next == *card.choice() && !card.lost() {
+            // Chosen: one waited for is no longer wanted.
+            self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).take();
             return Ok(());
         }
         tracing::info!(device = %next.output, input = %next.input, buffer = next.buffer, "the sound card opened again");
-        card.reopen(next)
+        card.reopen(next)?;
+        self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).take();
+        Ok(())
+    }
+
+    /// The output this device chose last time, opened as the engine starts.
+    /// One that isn't there (an interface not plugged in yet) is waited for
+    /// ([`keep_device`](Self::keep_device)). A rate chosen in another app
+    /// (they share the file) doesn't keep the device from opening at this
+    /// engine's.
+    pub(crate) fn take_up_saved_output(&self) {
+        let saved = audio_device::OutputChoice {
+            sample_rate: 0,
+            ..self.device_settings().output
+        };
+        if let Err(why) = self.take_up_output(&saved) {
+            tracing::warn!(%why, "the output chosen last time didn't open: the one opened plays on until it's there");
+            *self.absent_output.lock().unwrap_or_else(PoisonError::into_inner) = Some((saved, None));
+        }
+    }
+
+    /// Bring the sound back when its device went and came back (unplugged,
+    /// its rate changed by another app), and take up the output chosen last
+    /// time once it's plugged in. Call it about once a second, on a thread
+    /// that may wait for a device to open.
+    ///
+    /// A device back within [`GOES_ON_WITHIN`] plays on from where it
+    /// stopped; after longer the transport is stopped there, so nothing
+    /// bursts out of a system plugged in again minutes later. Only the
+    /// output's loss is mended while playing: opening an input again would
+    /// cut what's heard.
+    pub fn keep_device(&self) {
+        use transport::Transport as _;
+        // Slept in the middle of a song and woken: as silent that long, and
+        // it's not to burst out on its own.
+        let slept = self
+            .looked_awake
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .slept(std::time::Instant::now(), since_start());
+        if slept > GOES_ON_WITHIN && matches!(self.config.output, Output::SoundCard) {
+            tracing::info!(slept_s = slept.as_secs(), "the computer slept: what played is stopped");
+            self.stop_silenced();
+        }
+        let playing = self.transport.sent().playing;
+        let idle = !playing && !self.recorder.state().recording();
+        let (lost, stands_in) = {
+            let device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+            let Device::SoundCard(card) = &*device else { return };
+            (card.lost().then(|| card.choice().clone()), card.stands_in())
+        };
+        if let Some(choice) = lost {
+            // Silent since the engine started, it isn't to burst out in the
+            // middle of a song.
+            if stands_in && !idle {
+                return;
+            }
+            self.bring_back(&choice);
+            if idle || self.device_status().lost {
+                self.take_up_absent();
+            }
+            return;
+        }
+        self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if idle
+            && let Device::SoundCard(card) = &mut *self.device.lock().unwrap_or_else(PoisonError::into_inner)
+            && card.input_is_back()
+            && let Err(why) = card.wake()
+        {
+            tracing::warn!(%why, "the sound card didn't open again with its input");
+        }
+        // Waited for only while nothing plays: taking it up moves the sound.
+        if idle {
+            self.take_up_absent();
+        }
+    }
+
+    /// The output chosen last time taken up, if it has come.
+    fn take_up_absent(&self) {
+        let absent = self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some((chosen, refused)) = absent
+            && SoundCard::is_there(&named_by(&chosen, &sound_card::Choice::default()))
+            && let Err(why) = self.take_up_output(&chosen)
+        {
+            tracing::warn!(%why, "the output chosen last time is there and didn't open");
+            let since = refused.unwrap_or_else(std::time::Instant::now);
+            *self.absent_output.lock().unwrap_or_else(PoisonError::into_inner) =
+                (since.elapsed() < TRIED_EACH_SECOND).then_some((chosen, Some(since)));
+        }
+    }
+
+    /// What played stopped: silent too long to go on by itself. Applied on
+    /// the first block of a device that comes back. A stop ends a recording
+    /// with it, as any does.
+    pub fn stop_silenced(&self) {
+        use transport::Transport as _;
+        match self.stop_if_recording() {
+            Some(Err(why)) => tracing::warn!(%why, "the recording the sound card went from under didn't end"),
+            Some(Ok(_)) => {}
+            None if self.transport.sent().playing => {
+                let _ = self.transport.execute(TransportAction::Stop);
+            }
+            None => {}
+        }
+    }
+
+    /// The card of `choice`, lost, opened again if it's back.
+    fn bring_back(&self, choice: &sound_card::Choice) {
+        let (since, first) = {
+            let mut lost_at = self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner);
+            let first = lost_at.is_none();
+            (lost_at.get_or_insert_with(std::time::Instant::now).elapsed(), first)
+        };
+        if first {
+            tracing::warn!(device = %choice.output, "the sound card is gone: opened again once it's back");
+        }
+        if since > GOES_ON_WITHIN {
+            self.stop_silenced();
+        }
+        // Tried at once (its streams closed, whatever comes of it), then
+        // only while it's listed: looked for without the device's lock, which
+        // a window reads its name through. One that's there and refuses (a
+        // rate it can't do) is asked less and less often.
+        let due = first || since < TRIED_EACH_SECOND || since.as_secs().is_multiple_of(5);
+        if !due || !(first || SoundCard::is_there(choice)) {
+            return;
+        }
+        if let Device::SoundCard(card) = &mut *self.device.lock().unwrap_or_else(PoisonError::into_inner)
+            && card.lost()
+            && card.wake().is_ok()
+        {
+            tracing::info!(device = %card.choice().output, "the sound card is back");
+            self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner).take();
+        }
     }
 
     /// This device's settings now.
@@ -212,6 +327,93 @@ impl Engine {
     }
 }
 
+/// When the device was last looked at, by a clock that stops while the
+/// computer sleeps and by one that doesn't.
+#[derive(Debug, Default)]
+pub(crate) struct Awake(Option<(std::time::Instant, std::time::Duration)>);
+
+impl Awake {
+    /// How long the computer slept since last asked: what `since_start`
+    /// moved on and `now` didn't. Never the wall clock, which a network
+    /// sets.
+    fn slept(&mut self, now: std::time::Instant, since_start: Option<std::time::Duration>) -> std::time::Duration {
+        let was = std::mem::replace(&mut self.0, since_start.map(|at| (now, at)));
+        match (was, since_start) {
+            (Some((then, before)), Some(at)) => at.saturating_sub(before).saturating_sub(now.saturating_duration_since(then)),
+            _ => std::time::Duration::ZERO,
+        }
+    }
+}
+
+/// How long the computer has been on, asleep too; `None` where it isn't said.
+fn since_start() -> Option<std::time::Duration> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+    // Goes on through sleep there, unlike `Instant`'s.
+    #[cfg(target_vendor = "apple")]
+    const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    {
+        let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `at` is a whole timespec of ours for the call to fill.
+        let read = unsafe { libc::clock_gettime(CLOCK, &raw mut at) };
+        (read == 0).then(|| std::time::Duration::new(at.tv_sec.unsigned_abs(), u32::try_from(at.tv_nsec).unwrap_or(0)))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+    None
+}
+
+/// How long a device may be gone and playback still go on with it.
+const GOES_ON_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long a lost sound card that's listed is tried every second: a
+/// system takes a few to have one ready.
+const TRIED_EACH_SECOND: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The devices `chosen` names, over the ones `open`.
+fn named_by(chosen: &audio_device::OutputChoice, open: &sound_card::Choice) -> sound_card::Choice {
+    sound_card::Choice {
+        // None chosen: what's open stays (a rig's interface); the
+        // system's default chosen: the computer's own output.
+        output: if chosen.is_system_default() {
+            String::new()
+        } else if chosen.output_device.trim().is_empty() {
+            open.output.clone()
+        } else {
+            chosen.output_device.clone()
+        },
+        buffer: chosen.buffer_size,
+        // The same for the input: none chosen keeps what's open.
+        input: if chosen.input_is_system_default() {
+            String::new()
+        } else if chosen.input_device.trim().is_empty() {
+            open.input.clone()
+        } else {
+            chosen.input_device.clone()
+        },
+        ..open.clone()
+    }
+}
+
+/// `config` on the output chosen in the device settings at `path`: what an
+/// app starts on when the system's default won't open. `None`: none chosen.
+pub fn on_saved_output(config: crate::Config, path: &std::path::Path) -> Option<crate::Config> {
+    use device_settings::DeviceSettingsStore as _;
+    let chosen = device_settings_file::SettingsFile::open(Some(path), actions::is_action)
+        .settings()
+        .output;
+    let choice = named_by(&chosen, &sound_card::Choice::default());
+    if choice.output.is_empty() {
+        return None;
+    }
+    // Once a launch: the engine borrows it for as long as it runs.
+    let choice: &'static sound_card::Choice = Box::leak(Box::new(choice));
+    Some(crate::Config {
+        sound_card: Some(choice),
+        ..config
+    })
+}
+
 pub(crate) enum Device {
     SoundCard(SoundCard),
     Offline(OfflineDevice),
@@ -224,6 +426,26 @@ impl Device {
             Device::SoundCard(card) => card,
             Device::Offline(offline) => offline,
             Device::Null(null) => null,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_sleep_is_what_only_one_clock_counted() {
+        let (mut awake, start) = (Awake::default(), Instant::now());
+        let second = Duration::from_secs(1);
+        assert_eq!(awake.slept(start, Some(100 * second)), Duration::ZERO, "the first look");
+        assert_eq!(awake.slept(start + second, Some(101 * second)), Duration::ZERO);
+        assert_eq!(awake.slept(start + 2 * second, Some(702 * second)), 600 * second);
+        assert_eq!(awake.slept(start + 3 * second, Some(703 * second)), Duration::ZERO, "said once");
+        assert_eq!(awake.slept(start + 60 * second, None), Duration::ZERO);
+        if cfg!(any(target_os = "linux", target_vendor = "apple")) {
+            assert!(since_start().is_some());
         }
     }
 }

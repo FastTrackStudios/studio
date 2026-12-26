@@ -138,6 +138,8 @@ pub struct Tick {
     /// The rig changed (loaded, unloaded, or another rig): the pages are
     /// made again.
     pub rig_changed: bool,
+    /// The set the followed show plays, when it's to be opened here.
+    pub set: Option<SetlistId>,
     /// How the mode's link stands.
     pub link: Link,
     /// The song Session plays (its set's entry) and whether it plays,

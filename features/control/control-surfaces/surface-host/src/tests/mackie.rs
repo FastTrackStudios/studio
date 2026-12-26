@@ -110,6 +110,17 @@ fn bank_buttons_bank_through_the_dispatch_and_the_strips_show_the_new_tracks() {
 }
 
 #[test]
+fn a_surface_plugged_out_with_shift_and_a_fader_held_comes_back_with_neither() {
+    let mut host = host();
+    let id = host.surfaces().all()[0].id.clone();
+    let live = host.live.entry(id.clone()).or_default();
+    live.held.insert("shift".into());
+    live.touched[0] = true;
+    host.refresh(&id);
+    assert!(host.live[&id].held.is_empty() && !host.live[&id].touched[0]);
+}
+
+#[test]
 fn a_touched_fader_isn_t_moved_and_is_sent_where_its_value_is_once_let_go() {
     let mut host = host();
     let project = song();

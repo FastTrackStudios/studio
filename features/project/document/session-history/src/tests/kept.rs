@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::{SessionHistory, fresh_peer};
 use history::{By, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Moment, NewStep, RestoreTo, Revision};
 use project::{HistoryAction as Undo, ProjectAction, ProjectState};
-use project_file::{FileDone, ProjectFileAction, ProjectFiles, When};
+use project_file::{FileDone, MAIN_VERSION, ProjectFileAction, ProjectFileError, ProjectFiles, SongFile, When};
 use track::{Track, TrackAction, TrackId};
 
 fn add(session: &SessionHistory, id: u64, name: &str) {
@@ -96,6 +96,312 @@ fn going_back_to_a_mark_is_one_new_step_that_one_undo_takes_back() {
     assert_eq!(changes.changes[0].by.person, 7, "each with who made it");
     session.execute_all(&[ProjectAction::History(Undo::Undo)]).expect("one undo");
     assert_eq!(session.state(), edited, "one undo takes the restore back");
+}
+
+/// An edit as a window makes it: it goes into the document, and no step of
+/// the history says so.
+fn window_adds(session: &SessionHistory, id: u64, name: &str) {
+    let track = Track::new(TrackId(id), name);
+    session
+        .execute_all(&[ProjectAction::Track(TrackAction::AddTrack { track })])
+        .expect("a track");
+}
+
+fn mark(session: &SessionHistory, name: &str) {
+    let mark = HistoryAction::MarkHistory { name: name.into() };
+    session.apply(mark, By::default(), history::When(2_000)).expect("a mark");
+}
+
+fn back_to(session: &SessionHistory, name: &str) -> Result<Revision, HistoryError> {
+    let to = RestoreTo::Mark { name: name.into() };
+    session.apply(HistoryAction::RestoreHistory { to }, By::default(), history::When(3_000))
+}
+
+fn reopened(session: SessionHistory, folder: &Path) -> SessionHistory {
+    drop(session);
+    let again = SessionHistory::new(fresh_peer());
+    again.open(folder).expect("opened again");
+    again
+}
+
+/// A mark kept the last step's number, and what a window had edited since
+/// was gone when it was gone back to.
+#[test]
+fn a_mark_is_the_song_as_it_was_with_what_a_window_edited_before_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    add(&session, 1, "Bass");
+    window_adds(&session, 2, "Keys");
+    mark(&session, "Here");
+    window_adds(&session, 3, "Drums");
+    back_to(&session, "Here").expect("back to it");
+    assert_eq!(names(&session.state()), ["Bass", "Keys"], "all there was at the mark, and no more");
+    session.execute_all(&[ProjectAction::History(Undo::Undo)]).expect("one undo");
+    assert_eq!(names(&session.state()), ["Bass", "Keys", "Drums"], "one undo takes it back");
+    // What was edited since the last step was kept as one before going back.
+    back_to(&session, "Here").expect("back to it again");
+    let HistoryAnswer::Changes(changes) = session.answer(HistoryQuery::ListChanges {
+        since: Revision(0),
+        offset: 0,
+        limit: None,
+    }) else {
+        panic!("changes")
+    };
+    let before = changes
+        .changes
+        .iter()
+        .rfind(|step| step.restored.is_none())
+        .expect("a step")
+        .revision;
+    let session = reopened(session, &folder);
+    let to = RestoreTo::Step { revision: before };
+    session
+        .apply(HistoryAction::RestoreHistory { to }, By::default(), history::When(4_000))
+        .expect("back to before");
+    assert_eq!(names(&session.state()), ["Bass", "Keys", "Drums"], "out of nobody's reach");
+    back_to(&session, "Here").expect("back to it once opened again");
+    assert_eq!(names(&session.state()), ["Bass", "Keys"]);
+}
+
+/// Marked with no step at all, the mark meant however the song opened next.
+#[test]
+fn a_mark_on_a_song_only_windows_edited_is_still_that_song_when_opened_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    window_adds(&session, 1, "Bass");
+    mark(&session, "Here");
+    window_adds(&session, 2, "Keys");
+    let session = reopened(session, &folder);
+    back_to(&session, "Here").expect("back to it");
+    assert_eq!(names(&session.state()), ["Bass"]);
+}
+
+/// One an older build set at no step names nothing that's known: refused,
+/// and the song left as it is.
+#[test]
+fn an_older_builds_mark_at_no_step_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    window_adds(&session, 1, "Bass");
+    {
+        let inner = session.inner();
+        let open = inner.folder.as_ref().expect("a folder");
+        open.store.store().put_mark("Here", 0, 2_000).expect("a mark");
+    }
+    let session = reopened(session, &folder);
+    window_adds(&session, 2, "Keys");
+    assert_eq!(
+        back_to(&session, "Here"),
+        Err(HistoryError::NotRestorable { revision: Revision(0) })
+    );
+    assert_eq!(names(&session.state()), ["Bass", "Keys"]);
+}
+
+/// The marks of a song never saved stayed behind when its folder was made.
+#[test]
+fn marks_made_before_the_first_save_are_in_the_songs_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = SessionHistory::new(fresh_peer());
+    window_adds(&session, 1, "Bass");
+    mark(&session, "Here");
+    add(&session, 2, "Keys");
+    let to = Some(folder.display().to_string());
+    session.run(ProjectFileAction::SaveSession { to }, When(5_000)).expect("saved");
+    let session = reopened(session, &folder);
+    assert_eq!(names(&session.state()), ["Bass", "Keys"]);
+    back_to(&session, "Here").expect("back to it");
+    assert_eq!(names(&session.state()), ["Bass"]);
+}
+
+fn open_version(session: &SessionHistory, name: &str) {
+    let open = ProjectFileAction::OpenSession {
+        name: Some(name.into()),
+        path: None,
+    };
+    session.run(open, When(8_000)).expect("the version opens");
+    assert_eq!(version_open(session), name);
+}
+
+fn song_file(session: &SessionHistory) -> SongFile {
+    session.inner().kept.files.song.clone().expect("a song")
+}
+
+fn version_open(session: &SessionHistory) -> String {
+    song_file(session).open
+}
+
+fn versions(session: &SessionHistory) -> Vec<String> {
+    song_file(session).versions.into_iter().map(|version| version.name).collect()
+}
+
+/// A song with a version `Mix A` of its bass, and keys added to its own since.
+fn with_a_version(folder: &Path) -> SessionHistory {
+    let session = in_folder(folder);
+    add(&session, 1, "Bass");
+    let checkpoint = ProjectFileAction::CheckpointSession { name: "Mix A".into() };
+    session.run(checkpoint, When(5_000)).expect("a checkpoint");
+    window_adds(&session, 2, "Keys");
+    session
+}
+
+/// Opening the song's own version said so and left the other's mix there.
+#[test]
+fn the_songs_own_version_comes_back_as_it_was_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = with_a_version(&folder);
+    let own = session.state();
+    open_version(&session, "Mix A");
+    assert_eq!(names(&session.state()), ["Bass"]);
+    open_version(&session, MAIN_VERSION);
+    assert_eq!(session.state(), own);
+    assert_eq!(versions(&session), [MAIN_VERSION, "Mix A"], "nothing was changed in it to keep");
+    // Closed with the other open, it's still the one open.
+    open_version(&session, "Mix A");
+    let session = reopened(session, &folder);
+    assert_eq!(version_open(&session), "Mix A");
+    assert_eq!(names(&session.state()), ["Bass"]);
+    open_version(&session, MAIN_VERSION);
+    assert_eq!(names(&session.state()), names(&own));
+    let session = reopened(session, &folder);
+    assert_eq!(version_open(&session), MAIN_VERSION);
+    assert_eq!(names(&session.state()), names(&own));
+}
+
+#[test]
+fn what_is_changed_with_a_version_open_is_kept_as_one_beside_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = with_a_version(&folder);
+    open_version(&session, "Mix A");
+    window_adds(&session, 3, "Strings");
+    open_version(&session, MAIN_VERSION);
+    assert_eq!(names(&session.state()), ["Bass", "Keys"]);
+    let session = reopened(session, &folder);
+    assert_eq!(versions(&session), [MAIN_VERSION, "Mix A", "Mix A (changed)"]);
+    open_version(&session, "Mix A (changed)");
+    assert_eq!(names(&session.state()), ["Bass", "Strings"], "what was changed");
+    open_version(&session, "Mix A");
+    assert_eq!(names(&session.state()), ["Bass"], "the version as it was made");
+}
+
+fn step(session: &SessionHistory, step: Undo) {
+    session.execute_all(&[ProjectAction::History(step)]).expect("a step");
+}
+
+/// Undone, the opening of a version left the other's name on the song, and
+/// what was done after was filed under it.
+#[test]
+fn undoing_the_opening_of_a_version_opens_the_one_it_was_opened_from() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = with_a_version(&folder);
+    open_version(&session, "Mix A");
+    window_adds(&session, 3, "Strings");
+    step(&session, Undo::Undo);
+    assert_eq!(version_open(&session), "Mix A", "only the strings went");
+    step(&session, Undo::Undo);
+    assert_eq!(version_open(&session), MAIN_VERSION);
+    step(&session, Undo::Redo);
+    assert_eq!(version_open(&session), "Mix A");
+    assert_eq!(names(&session.state()), ["Bass"]);
+    step(&session, Undo::Undo);
+    window_adds(&session, 4, "Horns");
+    let session = reopened(session, &folder);
+    open_version(&session, MAIN_VERSION);
+    assert_eq!(
+        names(&session.state()),
+        ["Bass", "Keys", "Horns"],
+        "the song's own, with what was done since"
+    );
+    assert_eq!(versions(&session), [MAIN_VERSION, "Mix A"]);
+}
+
+#[test]
+fn going_back_to_a_mark_opens_the_version_it_was_set_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = with_a_version(&folder);
+    mark(&session, "Own");
+    window_adds(&session, 3, "Drums");
+    open_version(&session, "Mix A");
+    mark(&session, "A");
+    let session = reopened(session, &folder);
+    back_to(&session, "Own").expect("back to it");
+    assert_eq!(version_open(&session), MAIN_VERSION);
+    window_adds(&session, 4, "Horns");
+    back_to(&session, "A").expect("back to it");
+    assert_eq!(
+        (version_open(&session), names(&session.state())),
+        ("Mix A".to_owned(), vec!["Bass".to_owned()])
+    );
+    open_version(&session, MAIN_VERSION);
+    assert_eq!(names(&session.state()), ["Bass", "Keys", "Horns"], "as it was left by the mark");
+    assert_eq!(versions(&session), [MAIN_VERSION, "Mix A"]);
+}
+
+/// Kept once: what's the same as a version there is needs no other.
+#[test]
+fn a_changed_version_is_kept_once_however_often_its_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = with_a_version(&dir.path().join("Song"));
+    open_version(&session, "Mix A");
+    window_adds(&session, 3, "Strings");
+    for _ in 0..2 {
+        open_version(&session, MAIN_VERSION);
+        assert_eq!(versions(&session), [MAIN_VERSION, "Mix A", "Mix A (changed)"]);
+        step(&session, Undo::Undo);
+        assert_eq!(names(&session.state()), ["Bass", "Strings"]);
+        assert_eq!(version_open(&session), "Mix A (changed)");
+    }
+}
+
+/// The mix heard in a compare was kept as the song's own.
+#[test]
+fn opening_a_version_ends_a_compare_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = with_a_version(&dir.path().join("Song"));
+    let snapshot = |value: serde_json::Value| ProjectAction::Snapshot(serde_json::from_value(value).expect("an action"));
+    let level = |gain: f64| {
+        ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+            id: mixer::StripId::Track(TrackId(1)),
+            gain,
+        })
+    };
+    let bass = |session: &SessionHistory| session.state().mixer.strip(TrackId(1)).gain;
+    let take = snapshot(serde_json::json!({ "action": "take_snapshot", "id": 1, "name": "Quiet" }));
+    session.execute_all(&[level(0.25), take, level(0.75)]).expect("a mix");
+    session
+        .execute_all(&[snapshot(serde_json::json!({ "action": "compare_snapshot", "id": 1 }))])
+        .expect("a compare");
+    assert_eq!(bass(&session), 0.25, "heard");
+    open_version(&session, "Mix A");
+    open_version(&session, MAIN_VERSION);
+    assert_eq!(bass(&session), 0.75, "the song's own mix");
+}
+
+/// Stopped once the version was named, and before the song was brought to it.
+#[test]
+fn a_switch_cut_short_keeps_the_songs_own_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = with_a_version(&folder);
+    let own = session.state();
+    {
+        let inner = session.inner();
+        let store = inner.folder.as_ref().expect("a folder").store.store();
+        store.set_main_text(&session_text::to_text(&own)).expect("its text");
+        store.set_open_versions(r#"{"2":"Mix A"}"#).expect("the version's name");
+    }
+    let session = reopened(session, &folder);
+    assert_eq!(version_open(&session), "Mix A");
+    open_version(&session, MAIN_VERSION);
+    assert_eq!(names(&session.state()), names(&own));
+    assert_eq!(versions(&session), [MAIN_VERSION, "Mix A"], "nothing was made in it to keep");
 }
 
 #[test]
@@ -460,10 +766,65 @@ fn a_copy_saved_elsewhere_plays_the_songs_own_media() {
         sources(&save(&elsewhere.join("Mix two.session"))),
         [folder.join("Media/Take.wav").display().to_string(), "/Away/Other.wav".to_owned()]
     );
-    // Beside the song, as it names them; and the song itself is as it was.
-    assert_eq!(
-        sources(&save(&folder.join("Mix two.session"))),
-        ["Media/Take.wav", "/Away/Other.wav"]
-    );
+    // The song itself is as it was.
     assert_eq!(sources(&session.state()), ["Media/Take.wav", "/Away/Other.wav"]);
+}
+
+/// A folder opens as one song: a copy saved beside it couldn't be opened.
+#[test]
+fn a_copy_goes_in_a_folder_of_its_own_and_not_beside_a_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    add(&session, 1, "Bass");
+    let save = |to: &Path| {
+        let to = Some(to.display().to_string());
+        session.run(ProjectFileAction::SaveSession { to }, When(1_764_597_907))
+    };
+    // Beside it before it was ever saved, and after.
+    for _ in 0..2 {
+        let beside = folder.join("Song v2.session");
+        let refused = save(&beside);
+        assert!(matches!(refused, Err(ProjectFileError::InAnotherSongsFolder { .. })), "{refused:?}");
+        assert!(!beside.exists());
+        session.save().unwrap();
+    }
+    let copy = dir.path().join("Song v2/Song v2.session");
+    save(&copy).expect("its folder is made for it");
+    let opened = SessionHistory::new(fresh_peer());
+    opened.run(open_file(&copy), When(1_764_597_908)).expect("it opens");
+    assert_eq!((opened.text_file(), names(&opened.state())), (Some(copy), vec!["Bass".to_owned()]));
+}
+
+fn open_file(file: &Path) -> ProjectFileAction {
+    ProjectFileAction::OpenSession {
+        name: None,
+        path: Some(file.display().to_string()),
+    }
+}
+
+/// A `.session` put beside a song opened the song, and said it had opened.
+#[test]
+fn a_text_in_another_songs_folder_is_refused_and_a_renamed_folders_own_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let song = in_folder(&folder);
+    add(&song, 1, "Bass");
+    song.save().unwrap();
+    drop(song);
+    let beside = folder.join("Song v2.session");
+    std::fs::copy(folder.join("Song.session"), &beside).unwrap();
+    let opening = |file: &Path| {
+        let session = SessionHistory::new(fresh_peer());
+        session.run(open_file(file), When(1)).map(|_| names(&session.state()))
+    };
+    let refused = opening(&beside);
+    assert!(matches!(refused, Err(ProjectFileError::InAnotherSongsFolder { .. })), "{refused:?}");
+    assert_eq!(opening(&folder.join("Song.session")).unwrap(), ["Bass"]);
+    assert_eq!(opening(&folder).unwrap(), ["Bass"]);
+    // The folder renamed: its text has the old name, and is still its song's.
+    std::fs::remove_file(&beside).unwrap();
+    let renamed = dir.path().join("Better");
+    std::fs::rename(&folder, &renamed).unwrap();
+    assert_eq!(opening(&renamed.join("Song.session")).unwrap(), ["Bass"]);
 }

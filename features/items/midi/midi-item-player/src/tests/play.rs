@@ -88,6 +88,7 @@ impl Player {
                 position: Samples(*position),
                 playing: self.playing,
                 bpm: 120.0,
+                quarters_past: 0.0,
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,
@@ -398,4 +399,193 @@ fn a_seek_into_a_note_starts_it_on_the_seeks_first_frame_at_its_own_velocity() {
     // A loop going round into the middle of the last note starts it too.
     let heard = player.block_with(&[(0, 96_000), (10, 80_000)]);
     assert_eq!(heard, [(80_000, on(67))], "chased on the frame the loop lands");
+}
+
+/// Stopped, or sought away, with the pedal down: it's lifted, so nothing it
+/// held rings on. One already up is left alone.
+#[test]
+fn a_pedal_down_is_lifted_by_a_stop_and_by_a_seek() {
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, Q / 4, 60, 90));
+    for (n, (at, value)) in [(0, 127), (4 * Q, 0)].into_iter().enumerate() {
+        let body = Body::Channel {
+            channel: 2,
+            message: Message::Controller { controller: 64, value },
+            shape: Default::default(),
+        };
+        content.events.insert(EventId(n as u64), Event { at, body });
+    }
+    let item = content.item(ItemId(1), TrackId(1), 0.0, 4.0);
+    let mut player = Player::new(512);
+    player.follow(&[item], &constant());
+    let lifts = |sent: &[(i64, [u8; 3])]| sent.iter().filter(|(_, bytes)| *bytes == [0xb2, 64, 0]).count();
+    assert_eq!(lifts(&player.run_to(48_000)), 0, "held");
+    assert_eq!(
+        lifts(&player.block_with(&[(0, 3 * 48_000)])),
+        1,
+        "sought past the part that lifts it"
+    );
+    assert_eq!(lifts(&player.block_with(&[(0, 0)])), 0, "nothing down to lift");
+    assert_eq!(lifts(&player.block_with(&[(0, 3 * 48_000)])), 1);
+}
+
+/// An item of one short note and these channel messages (tick, message).
+fn told(position: f64, length: f64, messages: &[(i64, Message)]) -> Item {
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, Q / 4, 60, 90));
+    for (n, (at, message)) in messages.iter().enumerate() {
+        let body = Body::Channel {
+            channel: 0,
+            message: *message,
+            shape: Default::default(),
+        };
+        content.events.insert(EventId(n as u64), Event { at: *at, body });
+    }
+    content.item(ItemId(1), TrackId(1), position, length)
+}
+
+fn pedal(value: u8) -> Message {
+    Message::Controller { controller: 64, value }
+}
+
+/// An item trimmed before its pedal comes up: what plays after it on the
+/// same instrument doesn't ring on for the rest of the song.
+#[test]
+fn a_pedal_left_down_is_lifted_where_its_item_ends_or_is_muted() {
+    let lifted = [0xb0, 64, 0];
+    let lifts = |sent: Vec<(i64, [u8; 3])>| {
+        sent.into_iter()
+            .filter(|(_, bytes)| *bytes == lifted)
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>()
+    };
+    let item = told(0.0, 1.0, &[(0, pedal(127)), (3 * Q, pedal(0))]);
+    let mut player = Player::new(512);
+    player.follow(std::slice::from_ref(&item), &constant());
+    assert_eq!(lifts(player.run_to(96_000)), [48_000]);
+    // Cut in two there, the pedal goes on into the second.
+    let second = Item {
+        id: ItemId(2),
+        ..told(1.0, 1.0, &[(Q, pedal(0))])
+    };
+    let mut player = Player::new(512);
+    player.follow(&[item.clone(), second], &constant());
+    assert_eq!(lifts(player.run_to(96_000)), [72_000]);
+    // One after it that never moves it: where that ends.
+    let second = Item {
+        id: ItemId(2),
+        ..told(1.0, 0.5, &[])
+    };
+    let mut player = Player::new(512);
+    player.follow(&[item.clone(), second], &constant());
+    assert_eq!(lifts(player.run_to(96_000)), [72_000]);
+    // Played from where it's down.
+    let mut player = Player::new(512);
+    player.follow(std::slice::from_ref(&item), &constant());
+    let sent = player.block_with(&[(0, 24_000)]);
+    assert_eq!(sent, [(24_000, [0xb0, 64, 127])]);
+    // Muted with it down.
+    let mut player = Player::new(512);
+    player.follow(std::slice::from_ref(&item), &constant());
+    assert_eq!(lifts(player.run_to(512)), Vec::<i64>::new());
+    player.follow(std::slice::from_ref(&item), &constant());
+    assert_eq!(lifts(player.run_to(1_024)), Vec::<i64>::new(), "an edit elsewhere leaves it");
+    player.follow(&[Item { muted: true, ..item }], &constant());
+    assert_eq!(lifts(player.run_to(1_536)), [1_024]);
+}
+
+/// Stopped or sent elsewhere in the middle of a bend, the instrument was out
+/// of tune until the next one.
+#[test]
+fn a_bend_is_as_it_is_where_the_playhead_goes() {
+    let bend = |value| Message::PitchBend { value };
+    let item = told(0.0, 4.0, &[(0, bend(100)), (2 * Q, bend(-8_192)), (4 * Q, bend(0))]);
+    let bends = |sent: Vec<(i64, [u8; 3])>| {
+        sent.into_iter()
+            .filter(|(_, bytes)| bytes[0] == 0xe0)
+            .map(|(_, bytes)| (u16::from(bytes[2]) << 7 | u16::from(bytes[1])).cast_signed() - 8_192)
+            .collect::<Vec<_>>()
+    };
+    let mut player = Player::new(512);
+    player.follow(&[item], &constant());
+    assert_eq!(bends(player.run_to(48_512)), [100, -8_192]);
+    assert_eq!(bends(player.block_with(&[(0, 24_000)])), [100], "back to where it was less");
+    assert_eq!(bends(player.block_with(&[(0, 120_000)])), [0], "past it");
+    assert_eq!(bends(player.block_with(&[(0, 50_000)])), [-8_192]);
+    player.playing = false;
+    assert_eq!(bends(player.block_with(&[(0, 50_512)])), [0], "stopped");
+    assert_eq!(bends(player.block_with(&[(0, 50_512)])), Vec::<i16>::new());
+    player.playing = true;
+    assert_eq!(bends(player.block_with(&[(0, 50_512)])), [-8_192], "and played on");
+    player.follow(&[], &constant());
+    let at = player.at;
+    assert_eq!(bends(player.block_with(&[(0, at)])), [0], "taken away");
+}
+
+/// Played from its chorus, or sent there, a part has the patch and the levels
+/// it has by then, not those of wherever the instrument was.
+#[test]
+fn a_patch_is_the_one_it_has_where_the_playhead_goes() {
+    let level = |controller, value| Message::Controller { controller, value };
+    let program = |program| Message::Program { program };
+    let item = told(
+        0.0,
+        4.0,
+        &[
+            (0, program(5)),
+            (0, level(0, 1)),
+            (0, level(11, 40)),
+            (0, level(121, 0)),
+            (2 * Q, level(11, 90)),
+            (4 * Q, program(7)),
+            (6 * Q, level(0, 2)),
+            (6 * Q, program(7)),
+        ],
+    );
+    let said = |sent: Vec<(i64, [u8; 3])>| {
+        sent.into_iter()
+            .map(|(_, bytes)| bytes)
+            .filter(|bytes| matches!(bytes[0], 0xb0 | 0xc0))
+            .collect::<Vec<_>>()
+    };
+    let (bank, five, seven) = ([0xb0, 0, 1], [0xc0, 5, 0], [0xc0, 7, 0]);
+    let mut player = Player::new(512);
+    player.follow(&[item], &constant());
+    assert_eq!(said(player.block_with(&[(0, 60_000)])), [bank, [0xb0, 11, 90], five]);
+    assert_eq!(said(player.block_with(&[(0, 60_000)])), Vec::<[u8; 3]>::new(), "it has them");
+    assert_eq!(said(player.block_with(&[(0, 120_000)])), [seven], "only what's otherwise there");
+    let other_bank = said(player.block_with(&[(0, 150_000)]));
+    assert_eq!(other_bank, [[0xb0, 0, 2], seven], "one number in another bank");
+    assert_eq!(said(player.block_with(&[(0, 24_000)])), [bank, [0xb0, 11, 40], five]);
+    player.playing = false;
+    assert_eq!(said(player.block_with(&[(0, 24_512)])), Vec::<[u8; 3]>::new());
+    player.playing = true;
+    assert_eq!(
+        said(player.block_with(&[(0, 24_512)])),
+        [bank, [0xb0, 11, 40], five],
+        "started again"
+    );
+}
+
+/// More than a block has room for beside the notes goes in the next ones.
+#[test]
+fn a_patch_is_caught_up_over_blocks_with_room_for_the_notes() {
+    let levels: Vec<(i64, Message)> = (40..60)
+        .chain(70..90)
+        .map(|controller| (0, Message::Controller { controller, value: 1 }))
+        .collect();
+    let item = told(0.0, 4.0, &levels);
+    let long = Item {
+        id: ItemId(2),
+        ..midi(0.0, 4.0, &[(0, 8 * Q, 72)])
+    };
+    let mut player = Player::new(512);
+    player.follow(&[item, long], &constant());
+    let first = player.block_with(&[(0, 48_000)]);
+    assert_eq!(first.len(), 33);
+    assert_eq!(first[32].1, on(72), "the note is heard at once");
+    let at = player.at;
+    assert_eq!(player.block_with(&[(0, at)]).len(), 8);
+    let at = player.at;
+    assert_eq!(player.block_with(&[(0, at)]).len(), 0);
 }

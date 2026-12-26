@@ -75,6 +75,7 @@ Over the 33 different `.rpp` files in the tree (`rpp`'s resources and fixtures, 
 
 | not carried | fixtures | why (the importer's words, for one) |
 |---|---|---|
+| `stock_effect` | 4 | slot 1, "VST: ReaEQ (Cockos)", stays REAPER's own, which nothing here plays: its parameters are automated |
 | `no_audio` | 3 | no audio to play (none): left out |
 | `parameter_modulation` | 1 | "VST: ReaEQ (Cockos)"'s parameter Gain Low Shelf is modulated by an LFO: it plays unmodulated |
 | `pooled_midi` | 1 | pooled MIDI: each item keeps its own copy, so editing one no longer edits the others |

@@ -16,6 +16,7 @@ timebase.workspace = true
 transport.workspace = true
 processor.workspace = true
 midi.workspace = true
+held-notes.workspace = true
 time.workspace = true
 architect = { workspace = true, features = ["rt"] }
 # A track's MIDI as a hosted plug-in's timeline (`timeline`).

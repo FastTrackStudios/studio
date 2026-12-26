@@ -480,6 +480,9 @@ fn a_song_kept_ready_whose_text_doesnt_read_stays_ready() {
     fs::write(&file, "version 1\ntracks (\n    {id 1, nmae Drums}\n)\n").unwrap();
     assert!(session.open(&folder).is_err());
     assert_eq!(names(&session.prepared_state(&folder).unwrap()), ["Drums", "Bass", "Keys"]);
+    // A set doesn't stop for it.
+    assert!(matches!(session.open_in_a_set(&folder), Ok(Opened::History)));
+    assert_eq!(names(&session.state()), ["Drums", "Bass", "Keys"]);
     assert!(fs::read_to_string(&file).unwrap().contains("nmae"), "left as it is");
 }
 

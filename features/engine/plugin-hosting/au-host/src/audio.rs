@@ -489,6 +489,7 @@ mod tests {
             frame: 96_000,
             rate: 48_000.0,
             tempo: 90.0,
+            quarters_past: 0.0,
             playing: true,
             meter: Some(plugin_host::Meter {
                 signature: plugin_host::TimeSignature {

@@ -23,7 +23,7 @@ use std::{
 };
 
 use crate::{
-    capture::{Piece, Shared},
+    capture::{PULL, Piece, Shared},
     log::Log,
 };
 
@@ -112,9 +112,19 @@ impl Written {
     /// in the last pass over it.
     fn into_file(&self, at: i64) -> Option<i64> {
         let mut starts = self.passes.iter().map(|pass| pass.frames as i64).sum::<i64>();
-        self.passes.iter().rev().find_map(|pass| {
-            starts -= pass.frames as i64;
-            (pass.at..pass.at + pass.frames as i64).contains(&at).then(|| starts + at - pass.at)
+        self.passes.iter().enumerate().rev().find_map(|(n, pass)| {
+            let frames = pass.frames as i64;
+            starts -= frames;
+            // The pass under way, pulled to a clock it follows, is a little
+            // further on the timeline than it's long.
+            let pulled = if n + 1 == self.passes.len() {
+                (pass.frames as f64 * PULL) as i64
+            } else {
+                0
+            };
+            (pass.at..pass.at + frames + pulled)
+                .contains(&at)
+                .then(|| starts + (at - pass.at).min(frames - 1))
         })
     }
 
@@ -150,6 +160,9 @@ struct Session {
     log: Option<Log>,
     written: Written,
     since_flush: u64,
+    /// Where the last block written ended on the timeline.
+    last_end: Option<i64>,
+    last_frames: u32,
     /// Frames of every file, and those of them whole on disk.
     frames: u64,
     flushed: u64,
@@ -162,6 +175,8 @@ impl Session {
             log,
             written: Written::default(),
             since_flush: 0,
+            last_end: None,
+            last_frames: 0,
             frames: 0,
             flushed: 0,
         }
@@ -179,13 +194,18 @@ impl Session {
     }
 
     fn frames(&mut self, at: i64, frames: u32, samples: &[f32], channels: usize, shared: &Shared) {
+        // Pulled to a clock it follows, a block starts a few samples off
+        // where the last ended: the same pass. A jump is further.
+        let near = (f64::from(frames.max(self.last_frames)) * PULL) as u64 + 1;
+        self.last_frames = frames;
         match self.written.passes.last_mut() {
-            Some(pass) if pass.at + pass.frames as i64 == at => pass.frames += u64::from(frames),
+            Some(pass) if self.last_end.is_some_and(|end| end.abs_diff(at) <= near) => pass.frames += u64::from(frames),
             _ => self.written.passes.push(Run {
                 at,
                 frames: u64::from(frames),
             }),
         }
+        self.last_end = Some(at + i64::from(frames));
         self.since_flush += u64::from(frames);
         let due = self.since_flush >= FLUSH_FRAMES;
         if self.written.failed.is_some() {

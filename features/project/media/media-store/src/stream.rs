@@ -15,13 +15,13 @@
 use std::{
     fs::File,
     io::BufReader,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use media::{Frames, Window};
@@ -162,19 +162,54 @@ fn pass(shared: &Shared, windows: &mut Vec<Reading>, scratch: &mut Vec<f32>) -> 
 }
 
 /// A WAV file read where it's asked, as [`crate::read_wav`] reads it
-/// whole: the same samples.
+/// whole: the same samples. One that stops reading is opened again: a drive
+/// that dropped out comes back at the same path, and what was open on it
+/// never reads again.
 pub struct WavFrames {
-    reader: hound::WavReader<BufReader<File>>,
+    path: PathBuf,
+    /// None while the file is away…
+    reader: Option<hound::WavReader<BufReader<File>>>,
+    /// …and looked for again from then.
+    look_at: Instant,
+    /// Where it's there and doesn't read, and since when.
+    failing: Option<(u64, Instant)>,
     spec: hound::WavSpec,
     frames: u64,
 }
+
+/// How long a file that's away is left before it's looked for again.
+pub(crate) const AWAY: Duration = Duration::from_millis(250);
+
+/// How long a place that doesn't read is tried before it's silence: a drive
+/// just pulled still has its files listed, a bad spot on the disk stays bad.
+/// Well within what's read ahead.
+pub(crate) const BAD_SPOT: Duration = Duration::from_millis(1_500);
 
 impl WavFrames {
     pub fn open(path: &Path) -> Result<WavFrames, hound::Error> {
         let reader = hound::WavReader::open(path)?;
         let spec = reader.spec();
         let frames = u64::from(reader.duration());
-        Ok(WavFrames { reader, spec, frames })
+        Ok(WavFrames {
+            path: path.to_path_buf(),
+            reader: Some(reader),
+            look_at: Instant::now(),
+            failing: None,
+            spec,
+            frames,
+        })
+    }
+
+    /// The file ends before what it says it holds.
+    fn is_short(&self) -> bool {
+        let bytes = self.frames * u64::from(self.spec.channels) * u64::from(self.spec.bits_per_sample / 8);
+        std::fs::metadata(&self.path).is_ok_and(|file| file.len() < bytes)
+    }
+
+    /// The file opened again; none while it's away, or another is there.
+    fn again(&self) -> Option<hound::WavReader<BufReader<File>>> {
+        let reader = hound::WavReader::open(&self.path).ok()?;
+        (reader.spec() == self.spec && u64::from(reader.duration()) == self.frames).then_some(reader)
     }
 }
 
@@ -191,27 +226,68 @@ impl Frames for WavFrames {
         self.frames
     }
 
+    /// Nothing while the file is away; where it's here and doesn't read (cut
+    /// short, a bad spot on the disk), silence.
     fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
         let channels = self.channels();
         let count = (into.len() / channels).min(self.frames.saturating_sub(from) as usize);
         let Ok(at) = u32::try_from(from) else { return 0 };
-        if count == 0 || self.reader.seek(at).is_err() {
+        if count == 0 {
             return 0;
         }
-        let wanted = count * channels;
-        let read = match self.spec.sample_format {
-            hound::SampleFormat::Float => fill(self.reader.samples::<f32>().map(|sample| sample.ok()), &mut into[..wanted]),
-            hound::SampleFormat::Int => {
-                let full_scale = (1_i64 << (self.spec.bits_per_sample - 1)) as f32;
-                fill(
-                    self.reader
-                        .samples::<i32>()
-                        .map(|sample| sample.ok().map(|sample| sample as f32 / full_scale)),
-                    &mut into[..wanted],
-                )
-            }
+        let into = &mut into[..count * channels];
+        if let Some(reader) = &mut self.reader
+            && read_at(reader, self.spec, at, into) == into.len()
+        {
+            self.failing = None;
+            return count;
+        }
+        // A reader that failed is out of step with its file from then on.
+        if self.reader.take().is_none() && Instant::now() < self.look_at {
+            return 0;
+        }
+        let Some(mut reader) = self.again() else {
+            self.look_at = Instant::now() + AWAY;
+            return 0;
         };
-        read / channels
+        let read = read_at(&mut reader, self.spec, at, into);
+        if read == into.len() {
+            self.failing = None;
+            self.reader = Some(reader);
+            return count;
+        }
+        let since = match self.failing {
+            // The rest of one spot isn't waited for again.
+            Some((place, since)) if from.abs_diff(place) <= u64::from(self.spec.sample_rate) => since,
+            _ => Instant::now(),
+        };
+        self.failing = Some((from, since));
+        if !self.is_short() && since.elapsed() < BAD_SPOT {
+            self.look_at = Instant::now() + AWAY;
+            return 0;
+        }
+        into[read..].fill(0.0);
+        self.reader = self.again();
+        count
+    }
+}
+
+/// `into` from `reader`'s frame `at`; how many samples it read.
+fn read_at(reader: &mut hound::WavReader<BufReader<File>>, spec: hound::WavSpec, at: u32, into: &mut [f32]) -> usize {
+    if reader.seek(at).is_err() {
+        return 0;
+    }
+    match spec.sample_format {
+        hound::SampleFormat::Float => fill(reader.samples::<f32>().map(|sample| sample.ok()), into),
+        hound::SampleFormat::Int => {
+            let full_scale = (1_i64 << (spec.bits_per_sample - 1)) as f32;
+            fill(
+                reader
+                    .samples::<i32>()
+                    .map(|sample| sample.ok().map(|sample| sample as f32 / full_scale)),
+                into,
+            )
+        }
     }
 }
 
@@ -224,4 +300,54 @@ fn fill(samples: impl Iterator<Item = Option<f32>>, into: &mut [f32]) -> usize {
         count += 1;
     }
     count
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A drive that drops out and comes back (its file away, then there
+    /// again, what was open on it dead): silent only while it's gone.
+    #[test]
+    fn a_file_that_comes_back_reads_on_as_it_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Bass.wav");
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        for n in 0..48_000 {
+            writer.write_sample(n * 100).unwrap();
+            writer.write_sample(-n * 100).unwrap();
+        }
+        writer.finalize().unwrap();
+        let whole = std::fs::read(&path).unwrap();
+        let mut file = WavFrames::open(&path).unwrap();
+        let mut read = |from: u64, now: bool| {
+            if now {
+                file.look_at = Instant::now();
+            }
+            let mut into = vec![9.0; 2_000];
+            let count = file.read(from, &mut into);
+            into.truncate(count * 2);
+            into
+        };
+        let (first, later) = (read(0, true), read(30_000, true));
+        assert_eq!((first.len(), later.len()), (2_000, 2_000));
+
+        std::fs::write(&path, []).unwrap();
+        assert!(read(30_000, true).is_empty(), "away");
+        std::fs::write(&path, &whole).unwrap();
+        assert!(read(30_000, false).is_empty(), "not looked for at every pass");
+        assert_eq!(read(30_000, true), later);
+        assert_eq!(read(0, true), first);
+
+        // Cut short and still called as long: silence where it ends.
+        std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+        assert_eq!(read(0, true), first);
+        assert_eq!(read(30_000, true), vec![0.0; 2_000]);
+    }
 }

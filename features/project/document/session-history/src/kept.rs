@@ -6,7 +6,10 @@
 //!   to it is the document as it was then ([`LoroProject::state_at`]),
 //!   brought back as **one new step**: the difference from now, worked out
 //!   as importing that state's text would (`session-text`), undone by one
-//!   undo. Nothing of the history is rewritten.
+//!   undo. Nothing of the history is rewritten. What a window edits is in
+//!   the document and no step: before a mark is set, or something gone back
+//!   to, what was edited since the last step is kept as one, so a mark is
+//!   the song as it was, and nothing edited is out of reach.
 //! - **A named step** gathers the document's steps into one undo
 //!   ([`LoroProject::begin_group`]) as well as one name in the history.
 //! - **A checkpoint** is a version of the song: its text as it was. It
@@ -19,6 +22,12 @@
 //! - **Opening a checkpoint** brings the song back to it as one new step
 //!   and calls it the version open (old Studio forked a branch of its
 //!   database; here the history stays one line, the checkpoint's text kept).
+//!   The song's own version is kept as text when it's left, and opening it
+//!   brings that back. A checkpoint stays as it was made: what was changed
+//!   with one open is kept, when it's left, as a version of its own beside
+//!   it (`Mix A (changed)`). An undo, a redo or a restore that goes back
+//!   over the opening of a version leaves the one open and opens the one it
+//!   comes to, as opening it by name does.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -28,8 +37,9 @@ use std::{
 
 use history::{
     By, History, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Mark, NewStep, RestoreTo, Revision, Step,
+    unique_mark_name,
 };
-use project::{ProjectAction, ProjectState};
+use project::{ProjectAction, ProjectError, ProjectState};
 use project_file::{
     BackupReport, EXTENSION as FILE_EXTENSION, FileDone, IntegrityCheck, MAIN_VERSION, ProjectFile, ProjectFileAction, ProjectFileAnswer,
     ProjectFileError, ProjectFileQuery, ProjectFiles, SavedCheck, SongFile, Version, When, backup_path, prune_plan,
@@ -44,6 +54,22 @@ pub(crate) struct Kept {
     /// The document's version after each step (0: as it was opened).
     pub versions: BTreeMap<u64, Vec<u8>>,
     pub files: ProjectFile,
+    /// The version of the song open from each step on; before the first of
+    /// them, the song's own.
+    opened: BTreeMap<u64, String>,
+    /// The openings of versions an undo or a redo can go back over.
+    switches: Vec<Switch>,
+}
+
+/// One version opened in place of another, as a step of the document's.
+#[derive(Debug)]
+struct Switch {
+    /// How many steps there were to undo once it was one of them.
+    depth: usize,
+    /// What was open before, by the version it was kept as.
+    from: String,
+    to: String,
+    undone: bool,
 }
 
 fn now() -> i64 {
@@ -110,10 +136,19 @@ impl Kept {
             when: When(checkpoint.when),
             parent: checkpoint.parent,
         }));
+        let opened: BTreeMap<u64, String> = store
+            .open_versions()?
+            .and_then(|opened| serde_json::from_str(&opened).ok())
+            .unwrap_or_default();
+        if let Some(open) = opened.values().next_back().filter(|open| song.version(open).is_some()) {
+            song.open.clone_from(open);
+        }
         Ok(Kept {
             history: History::from_parts(steps, marks, None, Revision(0)),
             versions,
             files: before.opened(song, When(now())),
+            opened,
+            switches: Vec::new(),
         })
     }
 }
@@ -133,6 +168,60 @@ impl Inner {
             .write_until_done("a history step", move |store| store.put_step(revision.0 as i64, &version, &json));
     }
 
+    /// Write `mark` to the history file, when there is one.
+    fn keep_mark(&self, mark: &Mark) {
+        let Some(folder) = &self.folder else { return };
+        let (name, at, when) = (mark.name.clone(), mark.at.0 as i64, mark.when.0);
+        folder
+            .store
+            .write_until_done("a mark", move |store| store.put_mark(&name, at, when));
+    }
+
+    /// Keep the history's last step as the document is now. Its revision.
+    fn keep_last_step(&mut self) -> Revision {
+        let revision = self.kept.history.revision();
+        self.kept.versions.insert(revision.0, self.doc.version());
+        self.keep_step(revision);
+        revision
+    }
+
+    /// Whether the document was edited since the last step kept: a window's
+    /// edits go into it and record none.
+    fn edited_since_last_step(&self) -> bool {
+        self.kept
+            .versions
+            .get(&self.kept.history.revision().0)
+            .is_none_or(|version| !self.doc.is_at(version))
+    }
+
+    /// Keep the song as it is now as a step, for what was edited since the
+    /// last to have one to go back to.
+    fn keep_as_a_step(&mut self, when: history::When) {
+        self.kept.history = self.kept.history.record(NewStep {
+            label: "Edits since the last step".into(),
+            when,
+            ..NewStep::default()
+        });
+        self.keep_last_step();
+    }
+
+    /// The step `to` names.
+    fn step_of(&self, to: &RestoreTo) -> Result<Revision, HistoryError> {
+        match to {
+            RestoreTo::Step { revision } => Ok(*revision),
+            // A mark is always set on a step. One at none is from a build
+            // that set it on a song only windows had edited: what the song
+            // was then isn't known, and as it was opened is something else.
+            RestoreTo::Mark { name } => self
+                .kept
+                .history
+                .mark(name)
+                .map(|mark| mark.at)
+                .filter(|at| *at > Revision(0))
+                .ok_or(HistoryError::NotRestorable { revision: Revision(0) }),
+        }
+    }
+
     /// The document as it was after `at`, or why it can't be gone back to.
     fn state_after(&self, at: Revision) -> Result<ProjectState, HistoryError> {
         self.kept
@@ -149,9 +238,231 @@ impl Inner {
         if actions.is_empty() {
             return Ok(false);
         }
-        self.doc.execute_all(&actions).map_err(|why| why.to_string())?;
-        self.keep();
+        self.run(&actions).map_err(|why| why.to_string())?;
         Ok(true)
+    }
+
+    /// Run `actions` as one step, kept in the history as it happens. An undo
+    /// or a redo over the opening of a version opens the one it comes to.
+    pub(crate) fn run(&mut self, actions: &[ProjectAction]) -> Result<(), ProjectError> {
+        use project::HistoryAction::{Redo, Undo};
+        if self.doc.redo_count() == 0 {
+            // Something else was done since they were undone.
+            self.kept.switches.retain(|switch| !switch.undone);
+        }
+        let steps = self.doc.undo_count();
+        let crossed = |switch: &Switch| match actions {
+            [ProjectAction::History(Undo)] => !switch.undone && switch.depth == steps,
+            [ProjectAction::History(Redo)] => switch.undone && switch.depth == steps + 1,
+            _ => false,
+        };
+        if self.kept.switches.iter().any(crossed) {
+            self.leave_or_say();
+        }
+        self.doc.execute_all(actions)?;
+
+        // One step can be a group of several: undone, it comes to what was
+        // open before the first, done again to the last opened.
+        let mut open: Option<String> = None;
+        for switch in &mut self.kept.switches {
+            if crossed(switch) {
+                open = if switch.undone {
+                    Some(switch.to.clone())
+                } else {
+                    open.or_else(|| Some(switch.from.clone()))
+                };
+                switch.undone = !switch.undone;
+            }
+        }
+        // In the order of `switch_to`.
+        if let Some(open) = open.as_deref().filter(|open| *open != MAIN_VERSION) {
+            self.set_open(open);
+        }
+        self.keep();
+        if let Some(open) = &open {
+            self.set_open(open);
+        }
+        Ok(())
+    }
+
+    /// The name of the version open.
+    fn version_open(&self) -> String {
+        let song = self.kept.files.song.as_ref();
+        song.map_or_else(|| MAIN_VERSION.to_owned(), |song| song.open.clone())
+    }
+
+    /// The version that was open at the step `at`.
+    fn version_at(&self, at: Revision) -> String {
+        let opened = self.kept.opened.range(..=at.0).next_back();
+        opened.map_or_else(|| MAIN_VERSION.to_owned(), |(_, name)| name.clone())
+    }
+
+    /// Call the version open `name`, from the next step on.
+    fn set_open(&mut self, name: &str) {
+        let Some(song) = self.kept.files.song.as_mut().filter(|song| song.open != name) else {
+            return;
+        };
+        name.clone_into(&mut song.open);
+        self.kept.opened.insert(self.kept.history.revision().0 + 1, name.to_owned());
+        if let Some(folder) = &self.folder {
+            let opened = serde_json::to_string(&self.kept.opened).expect("names serialize");
+            folder
+                .store
+                .write_until_done("the version open", move |store| store.set_open_versions(&opened));
+        }
+    }
+
+    /// Open the version `name` in place of the one open, which is kept.
+    /// Whether the document changed.
+    fn open_version(&mut self, name: &str, now: When) -> Result<bool, ProjectFileError> {
+        let open = self.version_open();
+        if name == MAIN_VERSION && open == MAIN_VERSION {
+            return Ok(false);
+        }
+        let folder = self.folder.as_ref().ok_or(ProjectFileError::Untitled)?;
+        let history = folder.path.join(crate::HISTORY);
+        let store = folder.store.store();
+        let text = if name == MAIN_VERSION {
+            store.main_text().map_err(kept_error(&history))?
+        } else {
+            let versions = store.checkpoints().map_err(kept_error(&history))?;
+            versions
+                .into_iter()
+                .find(|version| version.name == name)
+                .map(|version| version.text)
+        };
+        let text = text.ok_or_else(|| ProjectFileError::NoSuchVersion { name: name.to_owned() })?;
+        let not_read = |why: String| ProjectFileError::Disk {
+            path: name.to_owned(),
+            why,
+        };
+        let target = rebuilt(&text).map_err(not_read)?;
+
+        // The mix being auditioned isn't the version's.
+        let ended = self.end_compare().map_err(|why| not_read(why.to_string()))?;
+        let from = self.leave_version(now)?;
+        if self.edited_since_last_step() {
+            self.keep_as_a_step(history::When(now.0));
+        }
+        let changed = self.switch_to(name, from, &target).map_err(not_read)?;
+        if changed || name != open {
+            self.kept.history = self.kept.history.record(NewStep {
+                action: Some("project_file.open_session".into()),
+                label: format!("Open {name}"),
+                when: history::When(now.0),
+                ..NewStep::default()
+            });
+            self.keep_last_step();
+        }
+        Ok(changed || ended)
+    }
+
+    /// End a compare of mix snapshots in progress: the mix is as it was
+    /// before it. Whether there was one.
+    fn end_compare(&mut self) -> Result<bool, ProjectError> {
+        let Some(end) = self.doc.ending_compare() else {
+            return Ok(false);
+        };
+        self.run(&[end])?;
+        Ok(true)
+    }
+
+    /// Bring the document to `target`, the version `name`'s, as one step,
+    /// with what was open kept as `from`. Whether it changed.
+    ///
+    /// A version is named before the document is brought to it, and the
+    /// song's own after: stopped between the two, what's there is never
+    /// taken for the song's own version, and kept in its place.
+    fn switch_to(&mut self, name: &str, from: String, target: &ProjectState) -> Result<bool, String> {
+        let open = self.version_open();
+        if name != MAIN_VERSION {
+            self.set_open(name);
+        }
+        let brought = self.bring_to(target);
+        match &brought {
+            Ok(changed) => {
+                self.set_open(name);
+                if *changed && from != name {
+                    self.kept.switches.push(Switch {
+                        depth: self.doc.undo_count(),
+                        from,
+                        to: name.to_owned(),
+                        undone: false,
+                    });
+                }
+            }
+            Err(_) => self.set_open(&open),
+        }
+        brought
+    }
+
+    /// Keep the version open as it is, before another takes its place: the
+    /// song's own as text, another changed since it was opened as a version
+    /// beside it. The version it's kept as.
+    fn leave_version(&mut self, now: When) -> Result<String, ProjectFileError> {
+        let open = self.version_open();
+        let folder = self.folder.as_ref().ok_or(ProjectFileError::Untitled)?;
+        let history = folder.path.join(crate::HISTORY);
+        let store = folder.store.store();
+        let state = self.doc.state();
+        let text = session_text::to_text(&state);
+        if open == MAIN_VERSION {
+            store.set_main_text(&text).map_err(kept_error(&history))?;
+            return Ok(open);
+        }
+        let versions = store.checkpoints().map_err(kept_error(&history))?;
+        // An older build may have written the same song another way.
+        let as_opened = versions
+            .iter()
+            .find(|version| version.name == open)
+            .is_some_and(|version| matches!(session_text::import(&version.text, &state), Ok(actions) if actions.is_empty()));
+        if as_opened {
+            return Ok(open);
+        }
+        if let Some(same) = versions.into_iter().find(|version| version.text == text) {
+            return Ok(same.name);
+        }
+        if store.main_text().map_err(kept_error(&history))?.as_ref() == Some(&text) {
+            return Ok(MAIN_VERSION.to_owned());
+        }
+        self.keep_changed_version(&open, text, now)
+    }
+
+    /// [`leave_version`](Self::leave_version), where there's nobody to
+    /// refuse: what's left is in the document's history all the same.
+    fn leave_or_say(&mut self) -> String {
+        self.leave_version(When(now())).unwrap_or_else(|why| {
+            tracing::warn!(%why, "the version of the song that was open couldn't be kept as it was left");
+            self.version_open()
+        })
+    }
+
+    /// Keep `text`, what the version `open` was changed to, as a version
+    /// beside it. Its name.
+    fn keep_changed_version(&mut self, open: &str, text: String, now: When) -> Result<String, ProjectFileError> {
+        const CHANGED: &str = " (changed)";
+        let folder = self.folder.as_ref().ok_or(ProjectFileError::Untitled)?;
+        let song = self.kept.files.song.as_mut().ok_or(ProjectFileError::NoSong)?;
+        let taken: Vec<&str> = song.versions.iter().map(|version| version.name.as_str()).collect();
+        let name = unique_mark_name(&format!("{}{CHANGED}", open.strip_suffix(CHANGED).unwrap_or(open)), &taken);
+        folder
+            .store
+            .store()
+            .put_checkpoint(&Checkpoint {
+                name: name.clone(),
+                at: self.kept.history.revision().0 as i64,
+                parent: Some(open.to_owned()),
+                text,
+                when: now.0,
+            })
+            .map_err(kept_error(&folder.path.join(crate::HISTORY)))?;
+        song.versions.push(Version {
+            path: format!("{}/{name}", folder.text_file().display()),
+            name: name.clone(),
+            when: now,
+            parent: Some(open.to_owned()),
+        });
+        Ok(name)
     }
 }
 
@@ -160,11 +471,7 @@ impl HistoryStore for SessionHistory {
         self.close_abandoned(step.when);
         let mut inner = self.inner();
         inner.kept.history = inner.kept.history.record(step);
-        let revision = inner.kept.history.revision();
-        let version = inner.doc.version();
-        inner.kept.versions.insert(revision.0, version);
-        inner.keep_step(revision);
-        revision
+        inner.keep_last_step()
     }
 
     fn close_abandoned(&self, now: history::When) -> bool {
@@ -185,7 +492,7 @@ impl HistoryStore for SessionHistory {
         self.close_abandoned(when);
         let restored = {
             let mut inner = self.inner();
-            let next = inner.kept.history.apply(&action, by, when)?;
+            let mut next = inner.kept.history.apply(&action, by, when)?;
             let mut restored = false;
             match &action {
                 HistoryAction::BeginHistoryStep { .. } => {
@@ -194,11 +501,16 @@ impl HistoryStore for SessionHistory {
                 }
                 HistoryAction::EndHistoryStep { .. } => inner.doc.end_group(),
                 HistoryAction::MarkHistory { name } => {
-                    if let (Some(folder), Some(mark)) = (&inner.folder, next.mark(name)) {
-                        let (name, at, when) = (name.clone(), mark.at.0 as i64, mark.when.0);
-                        folder
-                            .store
-                            .write_until_done("a mark", move |store| store.put_mark(&name, at, when));
+                    // A mark names a step: one of the song as it is, that
+                    // can be gone back to.
+                    let last = inner.kept.history.revision();
+                    let restorable = inner.kept.history.step(last).is_some_and(|step| step.restorable);
+                    if !restorable || inner.edited_since_last_step() {
+                        inner.keep_as_a_step(when);
+                        next = inner.kept.history.apply(&action, by, when)?;
+                    }
+                    if let Some(mark) = next.mark(name) {
+                        inner.keep_mark(mark);
                     }
                 }
                 HistoryAction::RemoveHistoryMark { name } => {
@@ -210,21 +522,27 @@ impl HistoryStore for SessionHistory {
                     }
                 }
                 HistoryAction::RestoreHistory { to } => {
-                    let at = match to {
-                        RestoreTo::Step { revision } => *revision,
-                        RestoreTo::Mark { name } => inner.kept.history.mark(name).map_or(Revision(0), |mark| mark.at),
-                    };
+                    let at = inner.step_of(to)?;
                     let target = inner.state_after(at)?;
-                    inner.bring_to(&target).map_err(|_| HistoryError::NotRestorable { revision: at })?;
+                    let version = inner.version_at(at);
+                    let mut from = inner.version_open();
+                    if version != from {
+                        inner.end_compare().map_err(|_| HistoryError::NotRestorable { revision: at })?;
+                        from = inner.leave_or_say();
+                    }
+                    if inner.edited_since_last_step() {
+                        inner.keep_as_a_step(when);
+                        next = inner.kept.history.apply(&action, by, when)?;
+                    }
+                    inner
+                        .switch_to(&version, from, &target)
+                        .map_err(|_| HistoryError::NotRestorable { revision: at })?;
                     restored = true;
                 }
             }
             inner.kept.history = next;
-            let revision = inner.kept.history.revision();
             if restored {
-                let version = inner.doc.version();
-                inner.kept.versions.insert(revision.0, version);
-                inner.keep_step(revision);
+                inner.keep_last_step();
             }
             restored
         };
@@ -334,17 +652,14 @@ fn without_extension(path: &str) -> &str {
 }
 
 impl SessionHistory {
-    /// The song as its text is written in `folder`: in another than its
-    /// own, media beside it is named by its whole path, or the copy would
-    /// look for it there and play nothing.
-    fn for_a_folder(&self, folder: &Path) -> ProjectState {
+    /// The song as its text is written in another folder: media beside it is
+    /// named by its whole path, or the copy would look for it there and play
+    /// nothing.
+    fn for_another_folder(&self) -> ProjectState {
         let state = self.state();
         let Some(own) = self.folder().and_then(|own| std::path::absolute(own).ok()) else {
             return state;
         };
-        if std::path::absolute(folder).is_ok_and(|folder| folder == own) {
-            return state;
-        }
         let whole =
             |source: &str| (!source.is_empty() && Path::new(source).is_relative()).then(|| own.join(source).to_string_lossy().into_owned());
         let named: Vec<ProjectAction> = audio_item::sources_changed(state.items.all(), whole)
@@ -497,6 +812,9 @@ impl SessionHistory {
             for step in inner.kept.history.steps().iter().map(|step| step.revision).collect::<Vec<_>>() {
                 inner.keep_step(step);
             }
+            for mark in inner.kept.history.marks() {
+                inner.keep_mark(mark);
+            }
         }
         self.save().map_err(|why| ProjectFileError::Disk {
             path: folder.display().to_string(),
@@ -593,6 +911,8 @@ impl ProjectFiles for SessionHistory {
                 name: None,
                 path: Some(path),
             } => {
+                crate::refuse_in_another_songs_folder(Path::new(path))
+                    .map_err(|_| ProjectFileError::InAnotherSongsFolder { path: path.clone() })?;
                 let folder = PathBuf::from(path);
                 let folder = if path.ends_with(FILE_EXTENSION) {
                     folder.parent().map(Path::to_path_buf).unwrap_or_default()
@@ -603,30 +923,9 @@ impl ProjectFiles for SessionHistory {
                 return Ok(FileDone::Done);
             }
             ProjectFileAction::OpenSession { name: Some(name), .. } => {
-                if name != MAIN_VERSION {
-                    let text = {
-                        let inner = self.inner();
-                        let folder = inner.folder.as_ref().ok_or(ProjectFileError::Untitled)?;
-                        let history = folder.path.join(crate::HISTORY);
-                        let checkpoints = folder.store.store().checkpoints().map_err(kept_error(&history))?;
-                        checkpoints
-                            .into_iter()
-                            .find(|checkpoint| checkpoint.name == *name)
-                            .ok_or_else(|| ProjectFileError::NoSuchVersion { name: name.clone() })?
-                            .text
-                    };
-                    let target = rebuilt(&text).map_err(|why| ProjectFileError::Disk { path: name.clone(), why })?;
-                    let changed = self
-                        .inner()
-                        .bring_to(&target)
-                        .map_err(|why| ProjectFileError::Disk { path: name.clone(), why })?;
-                    if changed {
-                        self.changed();
-                    }
-                }
-                let mut inner = self.inner();
-                if let Some(song) = inner.kept.files.song.as_mut() {
-                    song.open.clone_from(name);
+                let changed = self.inner().open_version(name, now)?;
+                if changed {
+                    self.changed();
                 }
                 return Ok(FileDone::Done);
             }
@@ -659,16 +958,24 @@ impl ProjectFiles for SessionHistory {
                     format!("{to}{FILE_EXTENSION}")
                 };
                 // A copy is a new file: never over another song, nor the
-                // place of one's text not saved yet.
-                let path = Path::new(&file);
-                let unsaved = path.parent().is_some_and(|folder| {
-                    folder.join(crate::HISTORY).exists() && path == folder.join(format!("{}.{EXTENSION}", name_of(folder)))
-                });
+                // place of one's text not saved yet, nor beside one, where
+                // opening it would open that song.
+                let path = std::path::absolute(&file).map_err(disk(Path::new(&file)))?;
+                let path = path.as_path();
+                let folder = path.parent().unwrap_or(Path::new(""));
+                let own = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
+                let unsaved = folder.join(crate::HISTORY).exists();
                 let there = || ProjectFileError::AlreadyThere { path: file.clone() };
-                if unsaved {
-                    return Err(there());
+                if path != own && (unsaved || own.exists()) {
+                    return Err(ProjectFileError::InAnotherSongsFolder { path: file });
                 }
-                let text = session_text::to_text(&self.for_a_folder(path.parent().unwrap_or(Path::new(""))));
+                if path == own {
+                    if unsaved {
+                        return Err(there());
+                    }
+                    fs::create_dir_all(folder).map_err(disk(folder))?;
+                }
+                let text = session_text::to_text(&self.for_another_folder());
                 crate::disk::write_over(path, &text, None).map_err(disk_error)?.ok_or_else(there)?;
                 FileDone::Saved { path: file }
             }

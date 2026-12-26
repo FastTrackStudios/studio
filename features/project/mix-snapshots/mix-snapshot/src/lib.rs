@@ -16,7 +16,9 @@
 //!   snapshot action as one step. Sends are set again, added where missing
 //!   and taken off where the snapshot has none from that track (the old
 //!   `restore_sends`); what's gone since (a track, an effect) is named in
-//!   [`Recall::missing`], not made again.
+//!   [`Recall::missing`], not made again. An effect's number is used again
+//!   once it's free: another effect that has it now, or one on another
+//!   chain, is left alone, and the one kept is missing.
 //! - [`differences`]: what differs between two snapshots, or a snapshot and
 //!   the mix (`MIX_DIFF`), as typed values.
 //! - [`MixSnapshots`] and [`SnapshotAction`]: the song's snapshots in their
@@ -179,6 +181,14 @@ pub struct FxMix {
     /// `processor` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wet: Option<f64>,
+}
+
+impl FxMix {
+    /// Whether `block`, on `chain`, is the effect this was kept from: its
+    /// number alone may be another's by now.
+    fn is_of(&self, chain: Chain, block: &Block) -> bool {
+        self.chain == chain && self.processor.as_ref().is_none_or(|was| *was == block.kind.processor().to_string())
+    }
 }
 
 /// A snapshot's values as saved: by key, or as slots kept them.
@@ -399,19 +409,12 @@ pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) 
     }
     if !only.is_disjoint(&Category::fx()) {
         for (id, want) in &snapshot.fx {
-            let Some((owner, layer, block)) = mix.effects.block(id.0) else {
+            // Another effect in its place: its settings aren't for it.
+            let there = mix.effects.block(id.0).filter(|(owner, _, block)| want.is_of(*owner, block));
+            let Some((owner, layer, block)) = there else {
                 out.missing.push(Missing::Effect(*id));
                 continue;
             };
-            if want
-                .processor
-                .as_ref()
-                .is_some_and(|was| *was != block.kind.processor().to_string())
-            {
-                // Another effect in its place: its settings aren't for it.
-                out.missing.push(Missing::Effect(*id));
-                continue;
-            }
             let on = |action: ChainAction| Change::Effects(EffectsAction { owner, action });
             let (layer, name) = (String::from(layer), block.id.clone());
             let params = only.contains(&Category::FxParams);
@@ -519,6 +522,130 @@ fn on_and_off(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
             if owned.chain.bypass != bypass {
                 out.changes.push(on(ChainAction::BypassChain { bypass }));
             }
+        }
+    }
+}
+
+impl<'a> Mix<'a> {
+    /// This one's tracks with the mix `changed`, from [`after`].
+    fn with(self, changed: &'a (Mixer, Routing, EffectChains)) -> Mix<'a> {
+        Mix {
+            tracks: self.tracks,
+            mixer: &changed.0,
+            routing: &changed.1,
+            effects: &changed.2,
+        }
+    }
+}
+
+/// What ends hearing `heard` on `mix`, which was `before`: each thing as it
+/// was, but one that isn't as `heard` left it. Somebody has changed that
+/// since, and it stays as they have it.
+fn unheard(heard: &Snapshot, before: &Snapshot, mix: Mix) -> Recall {
+    let kept = |mix: Mix| capture(String::new(), before.scope.as_ref(), Some(&before.only), mix);
+    let was = after(mix, &recall(before, None, mix).changes);
+    let was = mix.with(&was);
+    let left = after(was, &recall(heard, None, was).changes);
+    let (left, now) = (kept(mix.with(&left)), kept(mix));
+
+    let mut want = before.clone();
+    if let (Some(want), Some(left), Some(now)) = (&mut want.master, &left.master, &now.master) {
+        want.keep_changed(left, now);
+    }
+    for (track, want) in &mut want.strips {
+        if let (Some(left), Some(now)) = (left.strips.get(track), now.strips.get(track)) {
+            want.keep_changed(left, now);
+        }
+    }
+    let same_way = |a: &Send, b: &Send| a.from == b.from && a.to == b.to;
+    let send = |of: &Snapshot, id: SendId| of.sends.iter().find(|send| send.id == id).cloned();
+    let ids: BTreeSet<SendId> = before.sends.iter().chain(&now.sends).map(|send| send.id).collect();
+    let sends = ids
+        .into_iter()
+        .filter_map(|id| match (send(before, id), send(&left, id), send(&now, id)) {
+            // The one it was all along: each value its own.
+            (Some(before), Some(left), Some(now)) if same_way(&before, &left) && same_way(&left, &now) => Some(Send {
+                gain: changed(before.gain, &left.gain, now.gain),
+                pan: changed(before.pan, &left.pan, now.pan),
+                muted: changed(before.muted, &left.muted, now.muted),
+                mono: changed(before.mono, &left.mono, now.mono),
+                inverted: changed(before.inverted, &left.inverted, now.inverted),
+                tap: changed(before.tap, &left.tap, now.tap),
+                audio: changed(before.audio, &left.audio, now.audio),
+                midi: changed(before.midi, &left.midi, now.midi),
+                ..now
+            }),
+            // Another by that number, taken off or added.
+            (before, left, now) => changed(before, &left, now),
+        });
+    want.sends = sends.collect();
+    each_changed(&mut want.parents_off, &left.parents_off, &now.parents_off);
+    each_changed(&mut want.chains_off, &left.chains_off, &now.chains_off);
+    for (id, now) in &now.fx {
+        match (want.fx.get_mut(id), left.fx.get(id)) {
+            (Some(want), Some(left)) => want.keep_changed(left, now),
+            (Some(_), None) => {}
+            // Added while it was heard: somebody's, as they have it.
+            (None, _) => {
+                want.fx.insert(*id, now.clone());
+            }
+        }
+    }
+    recall(&want, None, mix)
+}
+
+/// `now` where it isn't `left`, else `want`.
+fn changed<T: PartialEq>(want: T, left: &T, now: T) -> T {
+    if now == *left { want } else { now }
+}
+
+/// [`changed`] for each one that's in a set or not.
+fn each_changed<T: Ord + Copy>(want: &mut Option<BTreeSet<T>>, left: &Option<BTreeSet<T>>, now: &Option<BTreeSet<T>>) {
+    let (Some(want), Some(left), Some(now)) = (want, left, now) else {
+        return;
+    };
+    want.retain(|one| now.contains(one) || !left.contains(one));
+    want.extend(now.difference(left));
+}
+
+impl StripMix {
+    /// Take from `now` what isn't as it was `left`.
+    fn keep_changed(&mut self, left: &StripMix, now: &StripMix) {
+        *self = StripMix {
+            gain: changed(self.gain, &left.gain, now.gain),
+            pan: changed(self.pan, &left.pan, now.pan),
+            width: changed(self.width, &left.width, now.width),
+            muted: changed(self.muted, &left.muted, now.muted),
+            soloed: changed(self.soloed, &left.soloed, now.soloed),
+            inverted: changed(self.inverted, &left.inverted, now.inverted),
+            trim: changed(self.trim, &left.trim, now.trim),
+            panning: changed(self.panning, &left.panning, now.panning),
+        };
+    }
+}
+
+impl FxMix {
+    /// Take from `now` what isn't as it was `left`, each value its own.
+    fn keep_changed(&mut self, left: &FxMix, now: &FxMix) {
+        self.enabled = changed(self.enabled, &left.enabled, now.enabled);
+        self.wet = changed(self.wet, &left.wet, now.wet);
+        if now.state != left.state || now.algorithm != left.algorithm {
+            // Values are set over a state, and are an algorithm's own:
+            // another's go with it.
+            self.state.clone_from(&now.state);
+            self.algorithm.clone_from(&now.algorithm);
+            self.params.clone_from(&now.params);
+            return;
+        }
+        for key in left.params.keys().chain(now.params.keys()) {
+            let value = now.params.get(key);
+            if value == left.params.get(key) {
+                continue;
+            }
+            match value {
+                Some(value) => self.params.insert(key.clone(), *value),
+                None => self.params.remove(key),
+            };
         }
     }
 }
@@ -988,22 +1115,18 @@ impl MixSnapshots {
             SnapshotAction::CompareSnapshot { id } => {
                 let snapshot = get(*id)?;
                 match &self.comparing {
-                    // Pressed again: back to the mix as it was.
+                    // Pressed again: back to the mix as it was, with what
+                    // was changed meanwhile.
                     Some((comparing, before)) if comparing == id => {
-                        recalled = recall(before, None, mix);
+                        recalled = unheard(snapshot, before, mix);
                         next.comparing = None;
                     }
                     // Another while comparing: it's heard over the mix as it was,
                     // not over the one heard till now, and it may cover more.
-                    Some((_, before)) => {
-                        recalled = recall(before, None, mix);
-                        let (mixer, routing, effects) = after(mix, &recalled.changes);
-                        let was = Mix {
-                            tracks: mix.tracks,
-                            mixer: &mixer,
-                            routing: &routing,
-                            effects: &effects,
-                        };
+                    Some((heard, before)) => {
+                        recalled = unheard(get(*heard)?, before, mix);
+                        let was = after(mix, &recalled.changes);
+                        let was = mix.with(&was);
                         let before = capture(String::new(), snapshot.scope.as_ref(), Some(&snapshot.only), was);
                         let heard = recall(snapshot, None, was);
                         recalled.changes.extend(heard.changes);

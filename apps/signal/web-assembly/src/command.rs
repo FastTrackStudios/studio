@@ -51,7 +51,7 @@ pub fn control(control: &PatchesControl, command: Command) -> Result<Value, Stri
         })),
         Command::Heard => Ok(json!(control.heard())),
         // The page keeps its own profile.
-        Command::Keep { .. } => Ok(Value::Bool(true)),
+        Command::Keep { .. } | Command::KeepProfile { .. } | Command::Save | Command::Of { .. } => Ok(Value::Bool(true)),
         Command::Load { .. } | Command::Unload | Command::Wanted { .. } => Err("the module's, not the rig's".into()),
     }
 }

@@ -30,6 +30,9 @@ struct Kept {
     /// It has changes the library hasn't (else: only where it was playing).
     unsaved: bool,
     profile: Profile,
+    /// What the library had when the changes were begun.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base: Option<Profile>,
 }
 
 /// A rig as it's edited.
@@ -49,6 +52,9 @@ pub(super) struct WorkingCopy {
     now: RefCell<Profile>,
     /// As it was last saved, or read.
     saved: RefCell<Profile>,
+    /// The library's file the changes were made to, when it's another by
+    /// now (another machine's, synced while this was closed).
+    base: RefCell<Option<Profile>>,
     unsaved: Cell<bool>,
     /// Since when it has edits its file hasn't.
     edited: Cell<Option<Instant>>,
@@ -61,11 +67,23 @@ impl WorkingCopy {
     /// none), with the changes made to it and not saved.
     pub fn open(home: &Path, name: &str) -> Self {
         let library = signal_performance_store::profile_path_in(home, name);
-        let saved =
-            signal_performance_store::load_profile(&library).unwrap_or_else(|_| signal_performance_store::starter_named(home, name));
+        let read = signal_performance_store::load_profile(&library).unwrap_or_else(|_| signal_performance_store::starter_named(home, name));
+        // A file copied by hand still says the other's name.
+        let said = read.name.clone();
+        let its = |mut profile: Profile| {
+            if profile.name == said {
+                name.clone_into(&mut profile.name);
+            }
+            filled(profile)
+        };
+        let saved = its(read);
         let kept = home.join(OPEN).join(format!("{name}.json"));
+        let mut base = None;
         let now = match read_kept(&kept, home) {
-            Some(was) if was.unsaved => was.profile,
+            Some(was) if was.unsaved => {
+                base = was.base.map(its).filter(|base| !same_rig(base, &saved));
+                its(was.profile)
+            }
             Some(was) => playing_as(&saved, &was.profile),
             None => saved.clone(),
         };
@@ -78,6 +96,7 @@ impl WorkingCopy {
             joined: Cell::default(),
             now: RefCell::new(now),
             saved: RefCell::new(saved),
+            base: RefCell::new(base),
             unsaved: Cell::new(unsaved),
             edited: Cell::default(),
             changed: Cell::default(),
@@ -90,8 +109,8 @@ impl WorkingCopy {
         let kept = home.join(OPEN).join(SONGS).join(format!("{:016x}.json", mark(&profile)));
         // Its captures where they are on this machine: the song was saved on
         // another, maybe.
-        let here = placed(profile.clone(), home, Places::resolve);
-        let now = read_kept(&kept, home).map_or_else(|| here.clone(), |was| was.profile);
+        let here = filled(placed(profile.clone(), home, Places::resolve));
+        let now = read_kept(&kept, home).map_or_else(|| here.clone(), |was| filled(was.profile));
         Self {
             home: home.to_owned(),
             file: RefCell::default(),
@@ -101,6 +120,7 @@ impl WorkingCopy {
             unsaved: Cell::new(!same_rig(&now, &here)),
             now: RefCell::new(now),
             saved: RefCell::new(here),
+            base: RefCell::default(),
             edited: Cell::default(),
             changed: Cell::default(),
         }
@@ -153,13 +173,18 @@ impl WorkingCopy {
     /// Whether it was opened on `profile` (a song's), whatever was changed
     /// since.
     pub fn opened_on(&self, profile: &Profile) -> bool {
-        same_rig(self.song.as_ref().unwrap_or(&self.saved.borrow()), profile)
+        match &self.song {
+            Some(song) => same_rig(song, profile),
+            // The library's is filled in as it's opened.
+            None => same_rig(&self.saved.borrow(), &filled(profile.clone())),
+        }
     }
 
     /// The library's file is `profile` now: written by who edited it there.
     pub fn saved_as(&self, profile: &Profile) {
         self.now.replace(profile.clone());
         self.saved.replace(profile.clone());
+        self.base.replace(None);
         self.unsaved.set(false);
         self.edited.set(Some(Instant::now()));
     }
@@ -168,6 +193,9 @@ impl WorkingCopy {
     pub fn named(kept: &Path, name: &str) -> std::io::Result<impl Serialize + use<>> {
         let mut kept: Kept = serde_json::from_slice(&std::fs::read(kept)?)?;
         name.clone_into(&mut kept.profile.name);
+        if let Some(base) = &mut kept.base {
+            name.clone_into(&mut base.name);
+        }
         Ok(kept)
     }
 
@@ -198,6 +226,10 @@ impl WorkingCopy {
         let kept = Kept {
             unsaved: self.unsaved.get(),
             profile: placed(self.now(), &self.home, Places::portable),
+            base: (self.unsaved.get() && self.is_librarys()).then(|| {
+                let base = self.base.borrow().clone();
+                placed(base.unwrap_or_else(|| self.saved.borrow().clone()), &self.home, Places::portable)
+            }),
         };
         // A song's rig as the song has it: nothing to keep.
         let written = if kept.unsaved || self.is_librarys() {
@@ -260,11 +292,16 @@ impl ProfileDocument for WorkingCopy {
         // Saved by another window since this one opened it: that one's kept
         // beside this.
         let there = signal_performance_store::load_profile(&path).ok();
-        if there.is_some_and(|there| !same_rig(&there, &self.saved.borrow()) && !same_rig(&there, &now)) {
-            let secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |at| at.as_secs());
-            let kept = path.with_extension(format!("json.bak-{secs}"));
+        let base = self.base.borrow().clone().unwrap_or_else(|| self.saved.borrow().clone());
+        // Their sounds: a file copied by hand says another's name, and an
+        // old one hasn't what's filled in as it's opened.
+        let sounds = |profile: &Profile| {
+            let mut profile = filled(profile.clone());
+            profile.name.clone_from(&now.name);
+            profile
+        };
+        if there.is_some_and(|there| !same_rig(&sounds(&there), &sounds(&base)) && !same_rig(&sounds(&there), &sounds(&now))) {
+            let kept = signal_performance_store::backup(&path);
             std::fs::copy(&path, &kept).map_err(|why| RigError::Refused {
                 why: format!("{} was changed elsewhere, and couldn't be kept: {why}", path.display()),
             })?;
@@ -273,6 +310,7 @@ impl ProfileDocument for WorkingCopy {
         signal_performance_store::save_profile(path, &now).map_err(|why| RigError::Refused { why: why.to_string() })?;
         self.now.replace(now.clone());
         self.saved.replace(now);
+        self.base.replace(None);
         self.unsaved.set(false);
         if joins {
             let kept = self.home.join(OPEN).join(format!("{file}.json"));
@@ -285,6 +323,24 @@ impl ProfileDocument for WorkingCopy {
         self.write();
         Ok(true)
     }
+}
+
+/// `profile` with what an earlier build's lacks filled in
+/// ([`Profile::fill_in`]); the knobs a patch has stay as they are.
+fn filled(mut profile: Profile) -> Profile {
+    let patches = |profile: &mut Profile, each: &mut dyn FnMut(&mut signal_performance::Patch)| {
+        profile.stacks.iter_mut().flat_map(|stack| &mut stack.patches).for_each(each);
+    };
+    let mut had = Vec::new();
+    patches(&mut profile, &mut |patch| had.push(patch.chain.macros.clone()));
+    profile.fill_in();
+    let mut had = had.into_iter();
+    patches(&mut profile, &mut |patch| {
+        if let Some(macros) = had.next().filter(|macros| !macros.is_empty()) {
+            patch.chain.macros = macros;
+        }
+    });
+    profile
 }
 
 /// `profile` with the files it names as `named` says: by Signal's home where
@@ -303,6 +359,7 @@ fn read_kept(path: &Path, home: &Path) -> Option<Kept> {
     match read.and_then(|was| was.profile.validate().map(|_| was).map_err(|why| why.to_string())) {
         Ok(was) => Some(Kept {
             profile: placed(was.profile, home, Places::resolve),
+            base: was.base.map(|base| placed(base, home, Places::resolve)),
             ..was
         }),
         Err(why) => {
@@ -446,6 +503,60 @@ mod tests {
         assert_eq!(library(home.path()).tempo_bpm, 61.0);
         drop(copy);
         assert!(!WorkingCopy::open(home.path(), "Worship Guitar").has_changes());
+    }
+
+    /// Edited and closed, the library's file changed meanwhile (synced from
+    /// another machine): saved here, that one is kept beside.
+    #[test]
+    fn saving_over_a_file_that_came_while_it_was_closed_keeps_that() {
+        let home = home();
+        let copy = WorkingCopy::open(home.path(), "Worship Guitar");
+        copy.save().expect("saved");
+        copy.edit(&slower(&copy)).expect("edited");
+        drop(copy);
+        let mut other = library(home.path());
+        other.tempo_bpm = 99.0;
+        let path = signal_performance_store::profile_path_in(home.path(), "Worship Guitar");
+        signal_performance_store::save_profile(&path, &other).expect("synced");
+        for _ in 0..2 {
+            // Closed and opened again before it's saved: still.
+            let copy = WorkingCopy::open(home.path(), "Worship Guitar");
+            copy.edit(&copy.now()).expect("edited");
+        }
+        WorkingCopy::open(home.path(), "Worship Guitar").save().expect("saved");
+        assert_eq!(library(home.path()).tempo_bpm, 61.0);
+        let kept = std::fs::read_dir(path.parent().expect("its folder"))
+            .expect("the folder")
+            .filter_map(Result::ok)
+            .find(|entry| entry.file_name().to_string_lossy().contains(".bak-"))
+            .expect("the other kept");
+        let kept: Profile = serde_json::from_slice(&std::fs::read(kept.path()).expect("read")).expect("a profile");
+        assert_eq!(kept.tempo_bpm, 99.0);
+    }
+
+    /// A rig of an early build (a gate with no threshold, no knobs), and a
+    /// file copied by hand (the other's name in it).
+    #[test]
+    fn an_old_or_copied_file_opens_whole_and_as_itself() {
+        let home = home();
+        let mut old = signal_performance_store::starter_named(home.path(), "Worship Guitar");
+        let patch = &mut old.stacks[0].patches[0];
+        patch.chain.macros.clear();
+        for block in patch.chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
+            block.params.remove("threshold");
+        }
+        let path = signal_performance_store::profile_path_in(home.path(), "Worship Guitar copy");
+        signal_performance_store::save_profile(&path, &old).expect("saved");
+        let copy = WorkingCopy::open(home.path(), "Worship Guitar copy");
+        assert!(!copy.has_changes());
+        assert_eq!(copy.renamed(), None);
+        let now = copy.now();
+        assert_eq!(now.name, "Worship Guitar copy");
+        let chain = &now.stacks[0].patches[0].chain;
+        assert!(!chain.macros.is_empty());
+        let gates = chain.lanes.iter().flat_map(|lane| &lane.blocks).filter(|block| block.id == "gate");
+        assert!(gates.clone().count() > 0);
+        assert!(gates.clone().all(|gate| gate.params["threshold"] < -40.0));
     }
 
     fn aside(folder: &Path) -> Vec<Vec<u8>> {

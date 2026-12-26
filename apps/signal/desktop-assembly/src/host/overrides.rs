@@ -151,7 +151,33 @@ impl Desktop {
         } else {
             scenes.into_iter().collect()
         };
-        let redo: BTreeSet<String> = now.union(&laid.scenes).cloned().collect();
+        let mut redo: BTreeSet<String> = now.union(&laid.scenes).cloned().collect();
+        // The one playing is built again, so what rings in it does so as it
+        // was; the rest are told. Building them all, captures read again,
+        // held up the window and with it the pedal, and more than a few at
+        // once were refused.
+        if laid.profile == playing_name {
+            let rig = &*playing.rig;
+            let rest = |block: &signal::Block, key: &str| follow::rest_of(rig, block, key);
+            let (was, now) = (as_the_song(&profile, &laid.overrides), as_the_song(&profile, &overrides));
+            let mut tells = follow::changes(&was, &now, &rest);
+            // And one whose delay goes on the tempo or off it: the times on
+            // the rig are the last tempo's, which no profile has.
+            let built: BTreeSet<String> = tells
+                .iter()
+                .filter_map(|tell| match tell {
+                    follow::Tell::Set { patch, parameter, .. } if parameter == "time_sync" => Some(patch.clone()),
+                    follow::Tell::Build { patch, .. } => Some(patch.clone()),
+                    _ => None,
+                })
+                .chain([rig.playing()])
+                .collect();
+            tells.retain(|tell| !built.contains(tell.patch()));
+            redo.retain(|id| built.contains(id));
+            if let Err(why) = follow::tell(rig, tells) {
+                tracing::warn!(%why, "signal: the song's overrides not laid");
+            }
+        }
         for (id, chain) in chains(&profile, &redo, &overrides) {
             if let Err(why) = playing.rig.replace_patch(&id, &chain) {
                 tracing::warn!(%why, patch = %id, "signal: the song's overrides not laid on a scene");
@@ -164,6 +190,18 @@ impl Desktop {
             scenes: now,
             overrides,
         };
+    }
+
+    /// Patch `id` built again on the rig, as its profile and the song have
+    /// it now (a controller changed its blocks).
+    pub(super) fn build_again(state: &State, id: &str) {
+        let Some(open) = state.tabs.active() else { return };
+        let Some(playing) = &open.playing else { return };
+        for (id, chain) in chains(&open.copy.now(), &BTreeSet::from([id.to_owned()]), &open.laid.overrides) {
+            if let Err(why) = playing.rig.replace_patch(&id, &chain) {
+                tracing::warn!(%why, patch = %id, "signal: a controller's patch not built");
+            }
+        }
     }
 
     /// Tab `id` gone to for the song on, made first when it isn't.
@@ -194,6 +232,10 @@ impl Desktop {
     /// laid on the rig when it's the song on.
     pub(crate) fn edit_song_overrides(&self, title: &str, edit: &OverrideEdit) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
+        if matches!(state.links, super::Links::Controller { .. }) {
+            // Its cue sheet is the device's: one kept here is never played.
+            return Err("a song's own values are set on the device playing the rig".to_owned());
+        }
         let mut sheet = super::sheet_to_edit(&self.home)?;
         let overrides = sheet.overrides.entry(title.to_owned()).or_default();
         overrides.edit(edit)?;

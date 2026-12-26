@@ -37,6 +37,7 @@ fn heard(hearing: Hearing, playing: bool) -> [Vec<f32>; 2] {
         position: Samples(0),
         playing,
         bpm: 120.0,
+        quarters_past: 0.0,
         metronome: false,
         rate: 1.0,
         fraction: 0.0,

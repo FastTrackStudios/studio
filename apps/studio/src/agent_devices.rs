@@ -243,10 +243,31 @@ fn open_of(client: &Client, surface: &dyn Surface) -> Value {
     json!({ "folder": client.hello()["folder"], "setlist": followed["setlist"], "song": followed["song"], "windows": client.hello()["windows"].as_array().map_or(0, Vec::len) })
 }
 
+/// Why `access` doesn't let the action `run` be done; none: it does.
+fn refused_run(access: Access, run: &Value) -> Option<Value> {
+    let action = serde_json::from_value::<action_call::Value>(run.clone())
+        .map_err(|why| why.to_string())
+        .and_then(|value| actions::Action::from_value(value).map_err(|why| why.to_string()));
+    match action {
+        Ok(action) => {
+            let effect = match action.effect() {
+                actions::Effect::Reads => "reads",
+                actions::Effect::Changes => "changes",
+                actions::Effect::Destroys => "destroys",
+            };
+            device_link::gate(access, effect, "this action")
+        }
+        Err(why) => Some(device_link::fault("bad_call", why)),
+    }
+}
+
 /// A request the surface doesn't answer (`run`, `windows`, `look`), sent
-/// on to the app's control socket.
-fn forwarded(client: Arc<Client>) -> device_link::link::Answer {
+/// on to the app's control socket when `access` allows what an action does.
+fn forwarded(client: Arc<Client>, access: Access) -> device_link::link::Answer {
     Arc::new(move |request: &Value| {
+        if let Some(refused) = request.get("run").and_then(|run| refused_run(access, run)) {
+            return Err(refused);
+        }
         let mut request = request.clone();
         if let Some(fields) = request.as_object_mut() {
             fields.remove("id");
@@ -301,7 +322,7 @@ pub fn link(args: &[String]) -> Result<(), String> {
         seen: 0,
     };
     eprintln!("{me} link: {} ({}), access {}, to {url}", device.name, device.id, access.name());
-    let answer = device_link::link::surface_answer(surface.clone(), access, Some(forwarded(client.clone())));
+    let answer = device_link::link::surface_answer(surface.clone(), access, Some(forwarded(client.clone(), access)));
     let open = {
         let (client, surface) = (client.clone(), surface.clone());
         Arc::new(move || open_of(&client, &*surface))
@@ -352,3 +373,22 @@ const LINK_HELP: &str = "{me} link: the running app on this machine as a device 
 
 Agents reach it with: {me} mcp --relay <url> --relay-token-file <file>, then studio_devices and studio_use_device.
 ";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What an action does decides, whatever way it came: the most a linked
+    /// device allows is changing, never destroying.
+    #[test]
+    fn a_linked_device_runs_only_the_actions_it_allows() {
+        let refused = |access, action: Value| refused_run(access, &action).is_some();
+        let remove = json!({ "action": "remove_track", "id": 1 });
+        assert!(refused(Access::Read, remove.clone()) && refused(Access::Read, json!({ "action": "transport.play" })));
+        assert!(!refused(Access::Control, json!({ "action": "transport.play" })));
+        assert!(refused(Access::Control, json!({ "action": "no such action" })));
+        let action = serde_json::from_value(remove.clone()).map(actions::Action::from_value);
+        let effect = action.expect("json").expect("an action").effect();
+        assert_eq!(refused(Access::Control, remove), effect == actions::Effect::Destroys);
+    }
+}

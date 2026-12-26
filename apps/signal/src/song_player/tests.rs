@@ -231,6 +231,77 @@ fn a_set_heard_by_its_references_plays_them_alone() {
     assert!((loudest - 0.4).abs() < 0.02, "the reference and no more: {loudest}");
 }
 
+/// Play and a place in the song clicked straight after: it plays from there,
+/// whichever the player gets to first.
+#[test]
+fn a_place_clicked_straight_after_play_is_where_it_plays() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let session = session(folder.path(), 4.0);
+    let (song, mut card) = player();
+    for _ in 0..10 {
+        song.play(asked(&session, 0.0, Hearing::Stems));
+        song.seek(2.0);
+        until(&mut card, "it", |peak| peak > 0.5);
+        let now = song.now().expect("on");
+        assert!(now.playing && now.seconds >= 2.0, "{now:?}");
+        song.stop();
+        until(&mut card, "silence", |peak| peak == 0.0);
+    }
+}
+
+/// The interface unplugged under a song: it's opened again and the song
+/// goes on there, though it isn't there yet when it's first looked for.
+#[test]
+fn a_song_goes_on_once_its_interface_is_back() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let session = session(folder.path(), 8.0);
+    let (first, mut card) = beside(RATE, RATE as usize / 2);
+    let (second, mut again) = beside(RATE, RATE as usize / 2);
+    let feed = Feed::default();
+    let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (gives, was) = (feed.clone(), gone.clone());
+    let fillers = std::sync::Mutex::new(vec![Some(second), None, Some(first)]);
+    let song = feed.player(Arc::new(move || {
+        let filler = fillers.lock().expect("the fillers").pop().expect("another");
+        gives.give(filler.ok_or_else(|| signal_performance::RigError::NoDevice {
+            why: "the interface isn't plugged in".into(),
+        })?);
+        let is_first = !was.load(std::sync::atomic::Ordering::Relaxed);
+        Ok(Held::of(was.clone(), move |gone| {
+            is_first && gone.load(std::sync::atomic::Ordering::Relaxed)
+        }))
+    }));
+    song.play(asked(&session, 0.0, Hearing::Stems));
+    until(&mut card, "a second of it", |_| song.now().expect("on").seconds > 1.0);
+    gone.store(true, std::sync::atomic::Ordering::Relaxed);
+    until(&mut again, "it on the new card", |peak| peak > 0.5);
+    let now = song.now().expect("on");
+    assert!(now.playing && now.seconds >= 1.0, "{now:?}");
+}
+
+/// A part of a session ends where it ends: what the session has after it,
+/// the next song's count, isn't heard.
+#[test]
+fn nothing_after_a_part_is_heard() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let session = session(folder.path(), 4.0);
+    let (song, mut card) = player();
+    song.play(Asked {
+        part: (1.0, Some(2.0)),
+        ..asked(&session, 1.5, Hearing::Stems)
+    });
+    let (mut sounding, mut silent) = (0, 0);
+    until(&mut card, "silence after it", |peak| {
+        let sounds = peak > 0.01;
+        sounding += u32::from(sounds);
+        silent = if sounds { 0 } else { silent + 1 };
+        !song.now().expect("on").playing && silent > 2_000
+    });
+    // A block may be part filled, so more of them than the half second is.
+    let half_a_second = RATE / 2 / 128;
+    assert!(sounding < 2 * half_a_second, "{sounding} blocks, not {half_a_second}");
+}
+
 #[test]
 fn at_its_end_a_song_stops_and_plays_again_from_its_start() {
     let folder = tempfile::tempdir().expect("a folder");

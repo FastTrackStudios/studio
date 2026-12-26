@@ -8,7 +8,10 @@ use item::{ItemAction, ItemId, Items, KindData};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{MAX_AMOUNT, MAX_FORMANT, MAX_GAIN, MAX_MOVE, MAX_SHIFT, MIN_GAIN, MIN_NOTE, Note, NoteEdit, NoteId, Snap, Tuning, clear};
+use crate::{
+    MAX_AMOUNT, MAX_FORMANT, MAX_GAIN, MAX_MOVE, MAX_SHIFT, MIN_GAIN, MIN_NOTE, Note, NoteEdit, NoteId, SHORTEST, Snap, Tuning, clear,
+    one_at_a_time,
+};
 
 /// Everything anyone can do to a take's tuning. `notes` left empty means
 /// every note of the take.
@@ -243,7 +246,11 @@ impl TuningAction {
             TuningAction::SetTunedTime { note, start, end, .. } => set_time(&mut next, *note, *start, *end)?,
             TuningAction::SplitTunedNote { note, at, sung, .. } => split(&mut next, *note, *at, *sung)?,
             TuningAction::JoinTunedNotes { notes, .. } => join(&mut next, notes)?,
-            TuningAction::ResetTunedNotes { notes, .. } => edit(&mut next, notes, |_| Ok(NoteEdit::NONE))?,
+            TuningAction::ResetTunedNotes { notes, .. } => {
+                edit(&mut next, notes, |_| Ok(NoteEdit::NONE))?;
+                // A neighbour stretched into where it was sung keeps its place.
+                one_at_a_time(&mut next.notes);
+            }
         }
         Ok(next)
     }
@@ -308,7 +315,7 @@ fn set_time(tuning: &mut Tuning, id: NoteId, start: f64, end: f64) -> Result<(),
     let at = place_of(tuning, id)?;
     let before = at.checked_sub(1).map_or(0.0, |before| tuning.notes[before].plays().1);
     let after = tuning.notes.get(at + 1).map_or(f64::MAX, |after| after.plays().0);
-    let fits = start >= before - 1e-6 && end <= after + 1e-6 && end - start >= MIN_NOTE;
+    let fits = start >= before - 1e-6 && end <= after + 1e-6 && end - start >= SHORTEST;
     if !fits {
         return Err(TuningError::NotesOverlap { note: id });
     }

@@ -27,6 +27,16 @@ pub enum Tell {
     },
 }
 
+impl Tell {
+    /// The patch it's for.
+    #[must_use]
+    pub fn patch(&self) -> &str {
+        match self {
+            Tell::Set { patch, .. } | Tell::Bypass { patch, .. } | Tell::Build { patch, .. } => patch,
+        }
+    }
+}
+
 /// What changed in the sound from `was` to `now`, for the patches both
 /// have. One only `now` has isn't on the rig: the host makes the rig again.
 /// `rest` is where a block's parameter rests, for a value `now` doesn't hold.

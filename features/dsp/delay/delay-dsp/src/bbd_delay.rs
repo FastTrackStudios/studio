@@ -131,6 +131,8 @@ pub struct BbdDelay {
     raw_prev: f64,
     // Feedback tone filter
     tone_filter: Biquad,
+    /// The loop's gain under the tone's resonance.
+    tame: f64,
     feedback_sample: f64,
     sample_rate: f64,
     smoother: ParamSmoother,
@@ -159,6 +161,9 @@ impl Default for BbdDelay {
 }
 
 impl BbdDelay {
+    /// The tone's Q at 4 kHz, where the knob's middle is.
+    const HALF_TONE_Q: f64 = 1.5344;
+
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -179,6 +184,7 @@ impl BbdDelay {
             fb_prev: 0.0,
             raw_prev: 0.0,
             tone_filter: Biquad::new(),
+            tame: 1.0,
             feedback_sample: 0.0,
             sample_rate: 48000.0,
             smoother: ParamSmoother::new(0.0),
@@ -222,6 +228,9 @@ impl BbdDelay {
         let norm = ((tone_freq - 200.0) / 11_800.0).clamp(0.0, 1.0);
         let q = (1.0 - norm).powi(2).mul_add(1.8, 0.707);
         self.tone_filter.set(FilterType::Lowpass, tone_freq, q, sample_rate);
+        // The bump is in the loop: past where the tone sits at half, what it
+        // adds is given back, or a dark tone howls below full feedback.
+        self.tame = (Self::HALF_TONE_Q / q).min(1.0);
 
         // Decay EQ: tilt filter in feedback path
         self.decay_tilt_eq.configure(self.decay_tilt, sample_rate);
@@ -291,7 +300,7 @@ impl BbdDelay {
         // Closes with one sample of loop latency (the core consumes
         // input and produces output in one interleaved pass).
         self.raw_prev = output;
-        let mut fb = output * self.feedback;
+        let mut fb = output * self.feedback * self.tame;
         fb = self.tone_filter.tick(fb, ch);
         fb = self.decay_tilt_eq.tick(fb, ch);
         fb = fb.clamp(-1.5, 1.5);

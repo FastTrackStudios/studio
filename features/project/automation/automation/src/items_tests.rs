@@ -371,6 +371,16 @@ fn a_fresh_items_curve_is_what_the_envelope_plays_there() {
 }
 
 #[test]
+fn an_item_begun_inside_a_step_steps_on() {
+    let mut pan = automation().get(PAN).unwrap().clone();
+    for point in &mut pan.points {
+        point.shape = curve::Shape::Square;
+    }
+    let at = pan.points[0].at + 0.01;
+    assert_eq!(curve_between(&pan, at, at + 0.5)[0].shape, curve::Shape::Square);
+}
+
+#[test]
 fn from_parts_drops_items_of_pools_that_arent_there() {
     let items = AutomationItems::from_parts([pool(7, 0.5)], [item(1, PAN, 7, 0.0), item(2, PAN, 8, 0.0), item(1, PAN, 7, 3.0)]);
     assert_eq!(items.items().iter().map(|i| i.id.0).collect::<Vec<_>>(), [1]);

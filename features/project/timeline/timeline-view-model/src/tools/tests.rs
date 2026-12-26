@@ -1644,6 +1644,27 @@ fn an_envelope_point_dragged_is_drawn_as_it_goes_then_written_once() {
     assert_eq!(pan_after(&scene, &out), [(1.0, -0.5), (3.0, 0.5)], "its time kept");
 }
 
+/// A press takes hold of a point from a few pixels off: let go there, or
+/// dragged from there, the point goes only as far as the hand did.
+#[test]
+fn an_envelope_point_taken_off_its_middle_does_not_jump_to_the_pointer() {
+    let (scene, geometry, mut tool) = pan_lane();
+    let none = tool::Held::default();
+    let off = Point { x: PPS + 2.0, y: 235.0 };
+    assert_eq!(tool.input(&geometry, &press(off, none)), Out::Nothing);
+    let let_go = tool.input(&geometry, &Input::Release { at: off, held: none });
+    assert!(
+        !matches!(&let_go, Out::Commit(acts) if !acts.is_empty()),
+        "a click moves nothing: {let_go:?}"
+    );
+
+    let _ = tool.input(&geometry, &press(off, none));
+    let down = Point { x: off.x, y: off.y + 15.0 };
+    let _ = tool.input(&geometry, &Input::Move { at: down, held: none });
+    let out = tool.input(&geometry, &Input::Release { at: down, held: none });
+    assert_eq!(pan_after(&scene, &out), [(1.0, -0.5), (3.0, 0.5)]);
+}
+
 /// Another person's point arrives before the one held: the one held is the
 /// one that moves. Deleted by them, nothing does.
 #[test]

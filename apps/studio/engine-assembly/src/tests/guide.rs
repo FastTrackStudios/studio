@@ -162,14 +162,15 @@ fn the_click_lands_on_the_frames_worked_out_by_hand_through_a_tempo_and_meter_ch
 fn the_count_sounds_where_old_studios_rule_puts_it() {
     let engine = song();
     let samples = heard(&engine, "Count");
-    // Old Studio counts at the song's tempo where it starts (120 in 4/4: a
-    // bar is 2 s): into the chorus from 2 s ("1" under its cue, silent;
-    // 2 3 4 at 2.5, 3 and 3.5 s), and out over the last two bars from 4 s
-    // ("1" under "Ending", silent; "2" at 5 s; then 1 2 3 4 from 6 s).
-    let onsets: Vec<usize> = [2.5, 3.0, 3.5, 5.0, 6.0, 6.5, 7.0, 7.5]
-        .iter()
-        .map(|s: &f64| (s * f64::from(RATE)) as usize)
-        .collect();
+    // At the tempo and meter there: into the chorus from 2 s, at 120 in 4/4
+    // ("1" under its cue, silent; 2 3 4 at 2.5, 3 and 3.5 s), and out over
+    // the last two bars from 4 s, at 90 in 6/8, an eighth a third of a
+    // second ("1" under "Ending", silent; "2" two eighths on; then 1 to 6
+    // from 6 s).
+    let third = RATE as usize / 3;
+    let mut onsets: Vec<usize> = [5, 6, 7].map(|half| half * RATE as usize / 2).to_vec();
+    onsets.push(4 * RATE as usize + 2 * third);
+    onsets.extend((0..6).map(|eighth| 6 * RATE as usize + eighth * third));
     let notes = notes_of(&engine, "Count");
     assert_eq!(
         notes.iter().map(|(at, _)| *at).collect::<Vec<_>>(),

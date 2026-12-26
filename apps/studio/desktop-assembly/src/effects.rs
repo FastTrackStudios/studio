@@ -819,12 +819,30 @@ fn instrument(spec: &Path, rate: u32) -> Result<sampler_bank::SamplerBank, Strin
         bank.load_instrument(SLOT, spec, spec.parent(), "", "")
             .map_err(|why| why.to_string())?;
     }
-    bank.preload_instrument(SLOT).map_err(|why| why.to_string())?;
+    let read = bank.preload_instrument(SLOT).map_err(|why| why.to_string())?;
+    // Loaded with none of its sounds, it would be a silent instrument.
+    if read.failed > 0 && read.loaded + read.skipped == 0 {
+        return Err(format!("none of its {} samples read: are they where they were?", read.failed));
+    }
+    if read.failed > 0 {
+        tracing::warn!(library = %spec.display(), failed = read.failed, loaded = read.loaded, "some of the library's samples don't read");
+    }
     Ok(bank)
 }
 
 #[cfg(test)]
 mod tests {
+    /// A library whose samples aren't there says so.
+    #[test]
+    fn a_library_without_its_samples_isnt_loaded() {
+        let home = tempfile::tempdir().expect("a folder");
+        let spec = home.path().join("gone.styx");
+        let text = "name \"gone\"\nzones ({file \"gone.wav\", key_min 0, key_max 127, root_key 60, vel_min 0, vel_max 127})\n";
+        std::fs::write(&spec, text).expect("written");
+        let why = super::instrument(&spec, 48_000).err().expect("refused");
+        assert!(why.contains("samples read"), "{why}");
+    }
+
     #[test]
     fn the_scan_is_remembered_in_the_platforms_cache_folder() {
         use super::{PathBuf, scan_cache_in};

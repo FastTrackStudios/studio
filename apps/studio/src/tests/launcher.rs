@@ -413,6 +413,31 @@ fn a_set_opened_while_busking_does_not_play() {
     assert!(!engine.transport.state().playing, "the set waits for Play");
 }
 
+/// A set listened to by its references, then one opened to perform: heard by
+/// its stems, and neither set keeps the listening.
+#[test]
+fn a_set_opened_to_perform_is_heard_as_it_says() {
+    use setlist::{EntryId, Hearing, SetlistId, SetlistStore as _};
+    let root = tempfile::tempdir().expect("a folder");
+    let mut hub = two_sets(root.path());
+    let (sunday, friday) = (SetlistId("sunday".into()), SetlistId("friday".into()));
+    home::open_as_it_says(&mut hub, &sunday, EntryId(1), 0.0).expect("opening");
+    opened(&mut hub).expect("opened");
+    assert_eq!(hub.engine().hearing(), Hearing::Stems);
+    // Another listened to: the first isn't kept that way.
+    browse(&mut hub, false, &friday, EntryId(1), 0.0).expect("looked at");
+    play(&mut hub, false, &friday, Some(EntryId(1)), 0.0).expect("listened to");
+    assert!(hub.engine().hearing().is_reference());
+    let kept = hub.engine().setlist_store().expect("the setlists").setlists();
+    assert!(
+        kept.setlists().all(|set| set.details.hear == Hearing::Stems),
+        "listening changes no set"
+    );
+    home::open_as_it_says(&mut hub, &sunday, EntryId(2), 0.0).expect("opening");
+    opened(&mut hub).expect("opened");
+    assert_eq!(hub.engine().hearing(), Hearing::Stems);
+}
+
 /// Loading a set gives the window back at once: the engine opens it on a
 /// thread of its own, and what comes after (Play) waits for it.
 #[test]

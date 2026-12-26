@@ -186,6 +186,13 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                             at.set(next);
                         }
                     }
+                    if let Some(set) = tick.set
+                        && let Some(now) = host.0.order(&set)
+                    {
+                        order.set(Some(now));
+                        let next = switch_set(&at.peek(), set);
+                        at.set(next);
+                    }
                     if tick.rig_changed {
                         made += 1;
                     }
@@ -1146,6 +1153,18 @@ fn ArrangementNow(
             on_cue: {
                 let host = host.clone();
                 move |cue: usize| host.0.go_to(entry, cue)
+            },
+            on_transport: {
+                let host = host.clone();
+                move |(ask, here): (signal_arrangement_view::Ask, f64)| {
+                    use signal_arrangement_view::Ask;
+                    host.0.transport(match ask {
+                        Ask::Play => Transport::Play { from: here },
+                        Ask::Pause => Transport::Stop,
+                        Ask::Seek(seconds) => Transport::Seek(seconds),
+                        _ => return false,
+                    })
+                }
             },
             on_edit: move |made: Vec<CueEdit>| {
                 let mut refused = None;

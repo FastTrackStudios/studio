@@ -306,6 +306,8 @@ pub struct Screen {
     /// Where the playback under way started, seconds: Play pressed again
     /// goes back there (Logic's).
     pub played_from: Rc<Cell<f64>>,
+    /// …and the setlist's song it was in.
+    played_in: Rc<Cell<Option<setlist::EntryId>>>,
     /// What the inspector's selection asks the browser to show (Logic's
     /// Browser Focus): a rig's module or slot.
     pub browse_focus: Signal<Option<browser::Focus>>,
@@ -666,6 +668,7 @@ impl Screen {
             title_menu: Signal::new(None),
             title_menu_at: Signal::new(0.0),
             played_from: Rc::new(Cell::new(0.0)),
+            played_in: Rc::new(Cell::new(None)),
             browse_focus: Signal::new(None),
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             ruler_open: Signal::new(false),
@@ -1589,6 +1592,9 @@ impl Screen {
     /// A transport button pressed: what `presses::press` says it does to
     /// the song as it is now.
     pub fn press(&self, pressed: Press) {
+        if matches!(pressed, Press::Back | Press::Forward) && self.rolls_over() {
+            return;
+        }
         let Shown { playing, looping, .. } = *self.transport.peek();
         // Loop on: it loops the time selection, else its range, else the
         // first four bars; never "no loop range".
@@ -1597,10 +1603,13 @@ impl Screen {
                 let studio = self.platform.studio.borrow();
                 let state = studio.transport().state();
                 let selection = studio.timeline().presence.time_selection.map(|range| (range.start, range.end));
-                let current = state
-                    .loop_range
-                    .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0));
-                presses::loop_range(selection, current, state.bpm, state.meter.numerator, state.meter.denominator)
+                presses::loop_range(
+                    selection,
+                    studio.loop_range(),
+                    state.bpm,
+                    state.meter.numerator,
+                    state.meter.denominator,
+                )
             };
             self.run_actions(vec![
                 TransportAction::SetLoopRange { start, end }.into(),
@@ -1625,6 +1634,14 @@ impl Screen {
             presses::Does::ToggleRecording => self.toggle_recording(),
             presses::Does::ToggleArm => self.toggle_arm_selected(),
         }
+    }
+
+    /// Whether the set has gone on to its next song while the one before
+    /// plays out: the playhead is in that one still, the sections shown are
+    /// the next one's, which comes in by itself.
+    pub fn rolls_over(&self) -> bool {
+        let hub = self.platform.hub.as_ref();
+        hub.is_some_and(|hub| hub.borrow().engine().heard_now().plays_out)
     }
 
     /// The transport bar's Arm: the tracks this person has selected armed,
@@ -1957,6 +1974,10 @@ impl Screen {
         let _span = tracing::info_span!("action.run", action = command.name(), source = source.word()).entered();
         if self.run_window_command(command) {
             return;
+        }
+        // The key is the button: always a range of this song's to go round.
+        if command == key_bindings::Command::ToggleRepeat {
+            return self.press(Press::Loop);
         }
         if let Some(key) = midi_editor_view::model::gesture::key_of(command) {
             return self.run_midi_key(key);
@@ -3529,7 +3550,7 @@ impl Screen {
             .chain(value_unapplied.into_iter().map(|u| (u.change, u.why)))
             .chain(midi_unapplied.into_iter().map(|u| (u.change, u.why)));
         for (change, why) in unapplied {
-            tracing::warn!(place = %change.place, does = %change.does, why, "keys: a mouse binding of yours didn't apply");
+            tracing::warn!(place = %change.place, asked = %change.does, why, "keys: a mouse binding of yours didn't apply");
         }
         {
             let mut map = self.mouse.0.borrow_mut();
@@ -3783,9 +3804,15 @@ impl Screen {
         };
         let mut transport = self.transport;
         // Where a playback starts: what Play pressed again goes back to.
+        let song = self.set.peek().current;
         if shown.playing && !transport.peek().playing {
             self.played_from.set(f64::from(seconds));
+        } else if shown.playing && song != self.played_in.get() {
+            // The set went on: the song's own start, not a place in the last.
+            let started = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().started_at());
+            self.played_from.set(started.unwrap_or(0.0));
         }
+        self.played_in.set(song);
         if *transport.peek() != shown {
             transport.set(shown);
         }
@@ -3974,6 +4001,7 @@ pub fn App() -> Element {
             }
             KeyLine {}
             PerfLine {}
+            SignalPedalHere {}
             // An open inside the window, over everything while it runs.
             crate::opening::OpeningOver {}
             // The lights link's menu, as the mode selector's.
@@ -4708,10 +4736,47 @@ pub(crate) fn signal_load(screen: &Screen, load: bool, mut pressed: Signal<u32>)
     pressed += 1;
 }
 
+/// This component is a rig's page: while it's up it hears the pedal.
+pub(crate) fn use_signal_page_up(screen: &Screen) {
+    use_hook(|| screen.platform.hub.as_ref().map(|hub| Rc::new(hub.borrow().signal_page_up())));
+}
+
+/// The rig loaded here with none of its pages up (the arrangement, the
+/// mixer): the pedal plays it all the same, rather than all its presses at
+/// once when a page is next put up.
+#[component]
+fn SignalPedalHere() -> Element {
+    let screen: Screen = use_context();
+    let mut unseen = use_signal(|| None::<signal_live_view::LiveRef>);
+    use_future(move || {
+        let screen = screen.clone();
+        async move {
+            loop {
+                futures_timer::Delay::new(std::time::Duration::from_millis(250)).await;
+                let Some(hub) = &screen.platform.hub else { return };
+                let Ok(started) = hub.try_borrow().map(|hub| hub.signal_live_unseen()) else {
+                    continue;
+                };
+                if started.is_some() != unseen.peek().is_some() {
+                    let live = |started: crate::signal_live::Started| {
+                        Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms))
+                    };
+                    unseen.set(started.map(|started| signal_live_view::LiveRef(live(started))));
+                }
+            }
+        }
+    });
+    match unseen() {
+        Some(live) => rsx! { signal_live_view::SignalKept { live } },
+        None => rsx! {},
+    }
+}
+
 #[component]
 fn SignalLiveOn(track: Option<track::TrackId>, pressed: Signal<u32>) -> Element {
     let screen: Screen = use_context();
     let shown = use_hook(|| Rc::new(signal_shown(&screen, track)));
+    use_signal_page_up(&screen);
     // Load and Unload are the sidebar's, under the profile.
     if let Some(state) = shown.state() {
         let screen = screen.clone();
@@ -5283,6 +5348,9 @@ pub(crate) fn unheard(answer: &serde_json::Value) -> Option<String> {
             format!("{count} takes")
         }
     };
+    if answer.get("another_song").and_then(serde_json::Value::as_bool) == Some(true) {
+        return Some("another song was opened before the takes were heard: none of their notes were kept".to_owned());
+    }
     if let Some(unreadable) = of("unreadable") {
         let why = unreadable[0].get("why").and_then(serde_json::Value::as_str).unwrap_or_default();
         return Some(format!("{} couldn't be heard: {why}", takes(unreadable.len())));

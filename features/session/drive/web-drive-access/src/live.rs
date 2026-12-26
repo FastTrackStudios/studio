@@ -151,6 +151,27 @@ impl Live {
         })
     }
 
+    /// Whether it's connected now.
+    pub fn is_there(&self) -> bool {
+        self.drive.status() == drive_client::Status::Online
+    }
+
+    /// Our own connection, each time it's made or cut, until dropped.
+    pub fn connection(&self, told: Box<dyn FnMut(crate::Met)>) -> Subscription {
+        let mut listeners = self.listeners.borrow_mut();
+        listeners.next += 1;
+        let number = listeners.next;
+        // In no document: only what's told to every listener.
+        let doc = String::new();
+        listeners.each.insert(number, Listener { doc, told });
+        let listeners = Rc::downgrade(&self.listeners);
+        Subscription::new(move || {
+            if let Some(listeners) = listeners.upgrade() {
+                listeners.borrow_mut().each.remove(&number);
+            }
+        })
+    }
+
     /// Say `json` of yourself to everyone in the document `doc_id` (never stored).
     pub fn say(&self, doc_id: &str, json: String) {
         self.drive.open(doc_id);

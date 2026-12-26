@@ -52,7 +52,7 @@ impl Clock {
             self.follow.block(timeline, frames as u32, |run| {
                 let end = ((run.offset + run.frames) as usize).min(frames);
                 if self.next != Some(run.position.0) {
-                    self.beats = run.position.0 as f64 * run.bpm / (60.0 * rate);
+                    self.beats = run.quarters(rate);
                 }
                 dsp.set_transport(TransportInfo {
                     position_qn: self.beats,

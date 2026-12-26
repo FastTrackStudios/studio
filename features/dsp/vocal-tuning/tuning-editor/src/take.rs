@@ -107,6 +107,12 @@ impl Take {
         self.warp.at(at - self.from)
     }
 
+    /// Whether it plays from the recording's end to its start.
+    #[must_use]
+    pub fn backwards(&self) -> bool {
+        self.second_at(self.to) < self.second_at(self.from)
+    }
+
     /// Where a second of the recording plays in the song.
     #[must_use]
     pub fn plays_at(&self, second: f64) -> f64 {

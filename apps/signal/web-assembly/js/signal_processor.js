@@ -13,6 +13,7 @@
 //        load, unload, wanted, play, set, bypass, mute, replace, state, heard
 //   { reply, stats: true }                 { load, quanta, glitches }
 //   { reply, input: { channel } }          which channel of input 0 is the instrument
+//   { reply, close: true }                 the rig freed and the processor ended
 //   { reply, quiet: bool }                 the rig's output silenced (the round-trip
 //                                          measure: a loopback must not feed the rig back)
 //
@@ -49,7 +50,10 @@ class SignalRigProcessor extends AudioWorkletProcessor {
       if (msg.asset) value = this.rig.asset(msg.asset.path, msg.asset.bytes);
       else if (msg.command) value = this.rig.command(msg.command);
       else if (msg.stats) value = { load: this.load, quanta: this.quanta, glitches: this.glitches };
-      else if (msg.input) value = this.channel = Math.max(0, msg.input.channel | 0);
+      else if (msg.close) {
+        if (!this.closed) this.rig.command('unload');
+        value = this.closed = true;
+      } else if (msg.input) value = this.channel = Math.max(0, msg.input.channel | 0);
       else if (msg.quiet !== undefined) value = this.quiet = Boolean(msg.quiet);
     } catch (e) {
       error = String(e?.message ?? e);
@@ -58,6 +62,7 @@ class SignalRigProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs) {
+    if (this.closed) return false;
     const out = outputs[0];
     if (!out || out.length === 0) return true;
     // A quantum skipped is a dropout the player heard.

@@ -17,6 +17,7 @@ mod build;
 #[allow(dead_code)]
 pub mod colors;
 pub(crate) use block_faces::binding as face_binding;
+pub(crate) use routing::slot_after;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod faces;
 #[cfg(not(target_arch = "wasm32"))]

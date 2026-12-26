@@ -27,13 +27,14 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
+use held_notes::{Held, Shared};
 use midi::{Midi, MidiEvent};
-use processor::{Inputs, Outputs, Port, Processor};
+use processor::{Event as _, Inputs, Outputs, Port, Processor};
 use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 use transport::Timeline;
 
-use crate::{Clock, InputReader, OutputWriter, held::Held};
+use crate::{Clock, InputReader, OutputWriter};
 
 /// Tracks whose input can be heard at once.
 pub const TAPS: usize = 64;
@@ -113,6 +114,14 @@ struct Tap {
     to: Producer<MidiEvent>,
 }
 
+/// A sending node's ring, and what it has sounding out there.
+struct Out {
+    from: Consumer<ToPort>,
+    held: Held,
+    /// The slot that's held on.
+    slot: u16,
+}
+
 #[expect(
     clippy::large_enum_variant,
     reason = "sent to the audio thread whole through a queue; boxing here would allocate where it is made"
@@ -144,7 +153,7 @@ pub struct MidiIn {
     reader: Option<(InputReader, Clock)>,
     taps: [Option<Tap>; TAPS],
     writer: Option<OutputWriter>,
-    outs: [Option<Consumer<ToPort>>; OUTS],
+    outs: [Option<Out>; OUTS],
     /// When this block started, on the ports' clock.
     block_us: u64,
     changes: Consumer<ToAudio>,
@@ -227,13 +236,18 @@ impl MidiIn {
                     }
                 }
                 ToAudio::Out(at, from) => {
-                    if let Some(old) = self.outs.get_mut(at).and_then(|out| out.replace(from)) {
-                        let _ = self.back.push(FromAudio::Out(old));
+                    let out = Out {
+                        from,
+                        held: Held::default(),
+                        slot: 0,
+                    };
+                    if let Some(old) = self.outs.get_mut(at).and_then(|at| at.replace(out)) {
+                        self.gone(old, frames, rate);
                     }
                 }
                 ToAudio::Unout(at) => {
                     if let Some(old) = self.outs.get_mut(at).and_then(Option::take) {
-                        let _ = self.back.push(FromAudio::Out(old));
+                        self.gone(old, frames, rate);
                     }
                 }
             }
@@ -261,15 +275,35 @@ impl MidiIn {
     pub fn after(&mut self, frames: u32, rate: u32) {
         let (Some(writer), block_us) = (&mut self.writer, self.block_us) else {
             for out in self.outs.iter_mut().flatten() {
-                while out.pop().is_ok() {}
+                while out.from.pop().is_ok() {}
             }
             return;
         };
-        for out in self.outs.iter_mut().flatten() {
-            while let Ok(ToPort { slot, event }) = out.pop() {
-                writer.send(usize::from(slot), block_us, frames, rate, event);
+        // The nodes' together in the order they leave: they're sent in turn,
+        // and one behind a later one would wait for it.
+        let first = |outs: &mut [Option<Out>; OUTS]| {
+            let next = |(at, out): (usize, &mut Option<Out>)| Some((out.as_mut()?.from.peek().ok()?.event.offset, at));
+            outs.iter_mut().enumerate().filter_map(next).min().map(|(_, at)| at)
+        };
+        while let Some(out) = first(&mut self.outs).and_then(|at| self.outs[at].as_mut()) {
+            if let Ok(ToPort { slot, event }) = out.from.pop() {
+                if writer.send(usize::from(slot), block_us, frames, rate, event) {
+                    out.held.heard(&event);
+                    out.slot = slot;
+                }
             }
         }
+    }
+
+    /// A node that sent is gone: what it left sounding ends, straight after
+    /// the last block it sent.
+    fn gone(&mut self, mut out: Out, frames: u32, rate: u32) {
+        if let Some(writer) = &mut self.writer {
+            let (slot, block_us) = (usize::from(out.slot), self.block_us);
+            out.held
+                .let_go(frames.saturating_sub(1), |event| writer.send(slot, block_us, frames, rate, event));
+        }
+        let _ = self.back.push(FromAudio::Out(out.from));
     }
 }
 
@@ -356,8 +390,17 @@ const LET_GO: MidiEvent = MidiEvent {
 pub struct LiveInput {
     from: Consumer<MidiEvent>,
     hearing: Arc<AtomicU8>,
-    /// Keys and pedals let through, still down.
+    /// Notes, pedals and wheels let through, still held…
     held: Held,
+    /// …the same, for what ends it once this has left the graph.
+    shared: Arc<Shared>,
+    told: Held,
+    /// Its hold is over and didn't fit the block it ended in.
+    ending: bool,
+    /// One the block before had no room for, and how many behind it in
+    /// `from` are that block's too: a key coming up is late, never lost.
+    waiting: Option<MidiEvent>,
+    late: usize,
 }
 
 impl LiveInput {
@@ -366,6 +409,23 @@ impl LiveInput {
             from,
             hearing,
             held: Held::default(),
+            shared: Arc::default(),
+            told: Held::default(),
+            ending: false,
+            waiting: None,
+            late: 0,
+        }
+    }
+
+    /// What it holds, to be let go once it has left the graph.
+    pub fn held(&self) -> Arc<Shared> {
+        self.shared.clone()
+    }
+
+    fn tell(&mut self) {
+        if self.held != self.told {
+            self.told = self.held;
+            self.shared.store(&self.held);
         }
     }
 }
@@ -394,17 +454,41 @@ impl Processor for LiveInput {
         };
         if !heard {
             while self.from.pop().is_ok() {}
+            (self.waiting, self.late) = (None, 0);
             // What it let through ends as hearing stops.
-            self.held.let_go(0, |event| out.push(event));
+            self.ending = !self.held.end(0, out);
+            self.tell();
             return;
         }
-        while let Ok(event) = self.from.pop() {
-            if event == LET_GO {
-                self.held.let_go(0, |event| out.push(event));
-            } else if out.push(event) {
-                self.held.hear(&event);
+        if self.ending {
+            self.ending = !self.held.end(0, out);
+        }
+        loop {
+            let event = if let Some(event) = self.waiting.take() {
+                event
+            } else if let Ok(event) = self.from.pop() {
+                let late = self.late > 0;
+                self.late = self.late.saturating_sub(1);
+                if late { event.at(0) } else { event }
+            } else {
+                break;
+            };
+            let gone = if event == LET_GO {
+                self.held.end(0, out)
+            } else {
+                let gone = out.push(event);
+                if gone {
+                    self.held.heard(&event);
+                }
+                gone
+            };
+            if !gone {
+                self.waiting = Some(event.at(0));
+                self.late = self.from.slots();
+                break;
             }
         }
+        self.tell();
     }
 }
 
@@ -498,13 +582,47 @@ mod tests {
         }
     }
 
-    /// Its cable pulled with a key and the pedal down.
+    /// More in a block than fits: the rest is the next block's, in order, so
+    /// a key coming up is late, not lost.
     #[test]
-    fn an_input_that_is_gone_lets_go_of_its_keys() {
+    fn what_a_block_has_no_room_for_is_the_next_ones() {
+        let format = processor::Format {
+            max_frames: 64,
+            channels: 2,
+            events: 4,
+        };
+        let (mut to, from) = RingBuffer::new(16);
+        let mut node = LiveInput::new(from, Arc::new(AtomicU8::new(Heard::Always as u8)));
+        let mut rig = processor::Rig::new(&node, &format);
+        let block = Block::new(0, 64, time::SampleRate::constant(48_000));
+        let mut heard = |node: &mut LiveInput| -> Vec<MidiEvent> {
+            rig.run(node, &block);
+            rig.output::<Midi>(0).expect("an output").iter().copied().collect()
+        };
+        for pitch in 60..63 {
+            to.push(MidiEvent::note_on(5, 0, pitch, 100)).unwrap();
+        }
+        for pitch in 60..63 {
+            to.push(MidiEvent::note_off(50, 0, pitch)).unwrap();
+        }
+        assert_eq!(heard(&mut node).len(), 4);
+        to.push(MidiEvent::note_on(9, 0, 72, 100)).unwrap();
+        let next = [
+            MidiEvent::note_off(0, 0, 61),
+            MidiEvent::note_off(0, 0, 62),
+            MidiEvent::note_on(9, 0, 72, 100),
+        ];
+        assert_eq!(heard(&mut node), next);
+        assert!(heard(&mut node).is_empty());
+    }
+
+    /// Its cable pulled with a key and the pedal down and the pitch wheel up.
+    #[test]
+    fn an_input_that_is_gone_lets_go_of_its_keys_and_wheel() {
         let (mut reader, mut handing) = crate::queues::reader();
         let (mut to, queue) = RingBuffer::new(8);
         assert!(handing.to_audio.push(crate::queues::Handoff { slot: 3, queue }).is_ok());
-        for bytes in [[0xb1, 64, 100], [0x91, 60, 90], [0x91, 64, 90], [0x81, 64, 0]] {
+        for bytes in [[0xb1, 64, 100], [0x91, 60, 90], [0x91, 64, 90], [0x81, 64, 0], [0xe1, 0, 96]] {
             to.push(crate::Stamped { at_us: 10, bytes }).unwrap();
         }
         let mut block = |now| {
@@ -512,11 +630,58 @@ mod tests {
             reader.read_block(now, 64, 48_000, |slot, event| out.push((slot, event.bytes)));
             out
         };
-        assert_eq!(block(1_000).len(), 4);
+        assert_eq!(block(1_000).len(), 5);
         assert!(block(2_000).is_empty(), "still there");
         drop(to);
-        assert_eq!(block(3_000), [(3, [0x81, 60, 0]), (3, [0xb1, 64, 0])]);
+        assert_eq!(block(3_000), [(3, [0x81, 60, 0]), (3, [0xb1, 64, 0]), (3, [0xe1, 0, 64])]);
         assert!(block(4_000).is_empty(), "once");
+    }
+
+    /// A synth outside holds what it was last told: its song left with a
+    /// key and the pedal down, both come up.
+    #[test]
+    fn a_node_that_sent_lets_go_of_its_notes_as_it_goes() {
+        let (mut audio, mut control) = midi_in();
+        let (writer, mut sent) = crate::queues::writer(Arc::default());
+        assert!(control.give_writer(writer));
+        let (out, mut to) = control.out().unwrap();
+        audio.block(64, 48_000);
+        for bytes in [[0xb2, 64, 127], [0x92, 60, 100], [0x92, 64, 100], [0x82, 64, 0]] {
+            let event = MidiEvent { offset: 63, bytes };
+            to.push(ToPort { slot: 5, event }).unwrap();
+        }
+        audio.after(64, 48_000);
+        let mut heard = || {
+            let left = std::iter::from_fn(|| sent.pop().ok());
+            left.map(|out| (out.slot, out.due_us, out.bytes)).collect::<Vec<_>>()
+        };
+        let last = heard().last().unwrap().1;
+        assert!(control.unout(out));
+        audio.block(64, 48_000);
+        assert_eq!(heard(), [(5, last, [0x82, 60, 0]), (5, last, [0xb2, 64, 0])]);
+        audio.block(64, 48_000);
+        assert!(heard().is_empty(), "once");
+    }
+
+    /// A clock beside a track's notes: neither holds the other up.
+    #[test]
+    fn what_two_nodes_send_leaves_in_the_order_it_sounds() {
+        let (mut audio, mut control) = midi_in();
+        let (writer, mut sent) = crate::queues::writer(Arc::default());
+        assert!(control.give_writer(writer));
+        let (_, mut notes) = control.out().unwrap();
+        let (_, mut clock) = control.out().unwrap();
+        audio.block(64, 48_000);
+        let at = |slot, offset| ToPort {
+            slot,
+            event: MidiEvent::note_on(offset, 0, 60, 100),
+        };
+        notes.push(at(0, 40)).unwrap();
+        clock.push(at(1, 10)).unwrap();
+        clock.push(at(1, 50)).unwrap();
+        audio.after(64, 48_000);
+        let slots: Vec<_> = std::iter::from_fn(|| sent.pop().ok()).map(|out| out.slot).collect();
+        assert_eq!(slots, [1, 0, 1]);
     }
 
     #[test]

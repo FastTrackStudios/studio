@@ -182,6 +182,21 @@ fn steps_keep_who_made_them_and_a_restore_is_one_step_one_undo_takes_back() {
     assert!(engine.project.state() == edited, "one undo takes the restore back");
 }
 
+/// What a snapshot can't put back was dropped without a word.
+#[test]
+fn a_snapshot_put_back_says_what_the_song_no_longer_has() {
+    let engine = offline();
+    for id in [1, 2] {
+        let track = Track::new(TrackId(id), format!("Track {id}"));
+        run(&engine, "track.add_track", json!({ "track": track }), 5).expect("a track");
+    }
+    run(&engine, "mix_snapshot.take_snapshot", json!({ "id": 1, "name": "Rough" }), 5).expect("taken");
+    let recall = || run(&engine, "mix_snapshot.recall_snapshot", json!({ "id": 1 }), 5).expect("put back");
+    assert_eq!(recall(), None, "all of it is there");
+    run(&engine, "track.remove_track", json!({ "id": 2 }), 5).expect("removed");
+    assert_eq!(recall(), Some(json!({ "missing": [{ "track": 2 }] })));
+}
+
 #[test]
 fn a_backup_opened_as_a_session_renders_what_the_song_rendered() {
     let dir = tempfile::tempdir().unwrap();

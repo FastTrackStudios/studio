@@ -53,6 +53,21 @@ pub fn song_on_disk(session: &Path, home: &Path) -> Result<SongOnDisk, String> {
     Ok(SongOnDisk { base, markers, peaks })
 }
 
+/// Where `session`'s marker `name` is, seconds: no peaks read or made, as
+/// Play waits for it.
+#[must_use]
+pub fn marker_at(session: &Path, name: &str) -> Option<f64> {
+    let text = std::fs::read_to_string(session).ok()?;
+    let project = session_text::from_text(&text).ok()?;
+    let marker = project
+        .marks
+        .markers()
+        .iter()
+        .find(|marker| marker.name == name)
+        .map(|marker| marker.at);
+    marker
+}
+
 /// Media `source`'s peaks: a current cache beside it (ours or REAPER's),
 /// the session's own, one made here before; else made from the file (a
 /// WAV) into `home`. With the file gone, any of the caches as they are.

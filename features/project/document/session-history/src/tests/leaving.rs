@@ -45,6 +45,29 @@ fn refuse(session: &SessionHistory) {
     folder.store.flush();
 }
 
+/// Edits its disk refused are only in the copy held here: that one comes
+/// back, whatever is in its folder by now.
+#[test]
+fn a_song_with_refused_edits_isnt_let_go_for_another_in_its_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = (root.path().join("A"), root.path().join("B"));
+    let session = SessionHistory::new(1);
+    for folder in [&a, &b] {
+        session.create(folder).unwrap();
+        session.save().unwrap();
+    }
+    session.open(&a).unwrap();
+    session.prepare(&b).unwrap();
+    add(&session, 1, "Only here");
+    session.open(&b).unwrap();
+    let held = session.prepared().values().next().expect("A is kept ready").doc.clone();
+    refuse(&held);
+    std::fs::rename(&a, root.path().join("A put away")).unwrap();
+    SessionHistory::new(2).create(&a).unwrap();
+    session.open(&a).unwrap();
+    assert_eq!(names(&session.state()), ["Only here"]);
+}
+
 #[test]
 fn finishing_writes_the_open_song_and_those_kept_ready_beside_it() {
     let root = tempfile::tempdir().unwrap();

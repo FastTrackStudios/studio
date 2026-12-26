@@ -847,8 +847,9 @@ pub fn ArrangementView(
     // arrangement" block exactly — one row list, two renderings, sharing
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     // Automation hidden (the default): no envelope lanes under the tracks.
-    let env_lanes_snapshot = if view.automation {
-        timeline_view_model::envelope_lanes(&project, drafting.read().as_ref())
+    let lanes_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::LanesMemo::default())));
+    let (env_lanes_snapshot, lanes_made) = if view.automation {
+        lanes_memo.borrow_mut().lanes(&project, drafting.read().as_ref())
     } else {
         Default::default()
     };
@@ -1318,14 +1319,8 @@ pub fn ArrangementView(
         std::rc::Rc::new(move || as_drawn(published.borrow().as_ref()?, &scene.borrow(), rows_laid.get(), &kept))
     };
     // The envelope lanes as drawn (their points, their items), by track in
-    // order: a point added, moved or removed is laid out again. (Read from
-    // the map in its own order the key changed at random, so an edit to a
-    // lane was published only when the order happened to differ.)
-    let envelopes_drawn = {
-        let mut lanes: Vec<(&String, &Vec<EnvelopeLaneView>)> = env_lanes_snapshot.iter().collect();
-        lanes.sort_by(|a, b| a.0.cmp(b.0));
-        key_of_parts(format!("{lanes:?}"))
-    };
+    // order: a point added, moved or removed is laid out again.
+    let envelopes_drawn = key_of_parts((lanes_made, view.automation.then(|| format!("{:?}", drafting.read()))));
     // Published again only when what it's laid out from changed: an edit's
     // first render (the build asked for not made yet) lays out nothing new.
     let publish_from = key_of_parts(format!(

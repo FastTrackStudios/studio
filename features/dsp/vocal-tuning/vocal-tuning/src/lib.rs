@@ -178,7 +178,8 @@ pub struct Tuning {
 impl Tuning {
     /// The tuning in an item's data; none when the take has never been
     /// heard. A note that can't be read, or that overlaps the one before
-    /// it (two people split one note at once), is left out.
+    /// it (two people split one note at once), is left out; notes whose
+    /// edits play them over each other are played one after the other.
     pub fn from_data(data: &KindData) -> Option<Tuning> {
         let mut notes: Vec<Note> = data
             .range(NOTE.to_string()..)
@@ -201,6 +202,7 @@ impl Tuning {
             }
             fits
         });
+        one_at_a_time(&mut notes);
         Some(Tuning {
             notes,
             bypass: data.get(BYPASS) == Some(&KindValue::Flag(true)),
@@ -240,6 +242,37 @@ impl Tuning {
             .map(|n: u64| NoteId(100_000 + ((u64::from(of.0) * 7_919 + n) % 900_000) as u32))
             .find(|id| self.note(*id).is_none())
             .expect("an item has fewer notes")
+    }
+}
+
+/// [`MIN_NOTE`] as two times taken from each other come to it: a hair less.
+const SHORTEST: f64 = MIN_NOTE - 1e-6;
+
+/// `notes`, in the order they're sung, each played after the one before it.
+/// One put back to where it was sung, or two people stretching facing edges
+/// at once, can leave a note starting before the last has ended. An edge
+/// nobody moved gives way to one that was; two that were meet halfway. Where
+/// that leaves no room for either note, both play where they were sung.
+fn one_at_a_time(notes: &mut [Note]) {
+    let over = |pair: &[Note]| (pair[0].edit.end, pair[1].edit.start) != (0.0, 0.0) && pair[1].plays().0 < pair[0].plays().1 - 1e-6;
+    while let Some(at) = notes.windows(2).position(over) {
+        let (before, after) = (notes[at], notes[at + 1]);
+        let ((from, ends), (starts, to)) = (before.plays(), after.plays());
+        let meet = if before.edit.end == 0.0 {
+            starts
+        } else if after.edit.start == 0.0 {
+            ends
+        } else {
+            (ends + starts) / 2.0
+        };
+        if meet - from >= SHORTEST && to - meet >= SHORTEST {
+            notes[at].edit.end = meet - before.end;
+            notes[at + 1].edit.start = meet - after.start;
+        } else {
+            for note in &mut notes[at..=at + 1] {
+                (note.edit.start, note.edit.end) = (0.0, 0.0);
+            }
+        }
     }
 }
 

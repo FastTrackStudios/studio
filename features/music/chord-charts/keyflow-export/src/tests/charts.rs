@@ -19,9 +19,8 @@ pub(super) const CASES: &[Case] = &[
     Case {
         name: "harbor-lights",
         text: include_str!("../../../../keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf"),
-        // A display setting, a space after a section's name, and a line's
-        // `x2` written out twice.
-        differs: &[Feature::Setting, Feature::Section, Feature::Repeat],
+        // A display setting, and a line's `x2` written out twice.
+        differs: &[Feature::Setting, Feature::Repeat],
     },
     Case {
         name: "paper-boats",

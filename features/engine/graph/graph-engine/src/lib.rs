@@ -129,6 +129,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
         reported: HashMap::new(),
         workers: pool.handle(),
         held_gate: None,
+        released_gate: None,
     };
     let processor = GraphProcessor {
         max_frames: format.max_frames,
@@ -339,6 +340,8 @@ pub struct GraphController {
     workers: pool::Workers,
     /// The gate of the held commit not yet released, if one is.
     held_gate: Option<Arc<AtomicU64>>,
+    /// The gate last released.
+    released_gate: Option<Arc<AtomicU64>>,
 }
 
 impl GraphController {
@@ -621,7 +624,11 @@ impl GraphController {
     pub fn commit_held(&mut self) -> Result<(), GraphError> {
         let gate = Arc::new(AtomicU64::new(HELD));
         self.commit_gated(Some(gate.clone()))?;
-        self.held_gate = Some(gate);
+        // One held before it, never released: taken now, or it and all after
+        // it would wait for good.
+        if let Some(before) = self.held_gate.replace(gate) {
+            before.store(0, Ordering::Release);
+        }
         Ok(())
     }
 
@@ -634,7 +641,18 @@ impl GraphController {
     /// `frame` (0: the next block). Nothing when none is held.
     pub fn release_at(&mut self, frame: u64) {
         if let Some(gate) = self.held_gate.take() {
+            // One released before for later is in its way.
+            self.release_sooner(frame);
             gate.store(frame.min(HELD - 1), Ordering::Release);
+            self.released_gate = Some(gate);
+        }
+    }
+
+    /// The commit last released, if it's still to be taken, taken at
+    /// `frame` when that is sooner.
+    pub fn release_sooner(&mut self, frame: u64) {
+        if let Some(gate) = &self.released_gate {
+            gate.fetch_min(frame, Ordering::AcqRel);
         }
     }
 

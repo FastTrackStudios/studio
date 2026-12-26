@@ -192,6 +192,15 @@ pub fn jump(touch: Touch, song: &Song, n: usize) {
     touch.run.call(TransportAction::Seek { seconds }.into());
 }
 
+/// Back or Forward to `seconds`: the section that starts there, as a press
+/// on it.
+fn step(touch: Touch, song: &Song, seconds: f64) {
+    match song.sections.iter().position(|section| section.start == seconds) {
+        Some(n) => jump(touch, song, n),
+        None => touch.run.call(TransportAction::Seek { seconds }.into()),
+    }
+}
+
 #[component]
 pub fn PlayPage(wide: bool) -> Element {
     rsx! {
@@ -335,7 +344,7 @@ fn Transport() -> Element {
             button { "data-touch": "back", aria_label: "The section before",
                 onclick: move |_| {
                     let seconds = back(&place.song.peek(), *touch.playhead.peek());
-                    touch.run.call(TransportAction::Seek { seconds }.into());
+                    step(touch, &place.song.peek(), seconds);
                 },
                 Icon { name: I::Back, size: 26 }
             }
@@ -345,7 +354,7 @@ fn Transport() -> Element {
             button { "data-touch": "forward", aria_label: "The section after",
                 onclick: move |_| {
                     if let Some(seconds) = forward(&place.song.peek(), *touch.playhead.peek()) {
-                        touch.run.call(TransportAction::Seek { seconds }.into());
+                        step(touch, &place.song.peek(), seconds);
                     }
                 },
                 Icon { name: I::Forward, size: 26 }

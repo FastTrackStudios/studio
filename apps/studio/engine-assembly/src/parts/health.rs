@@ -7,6 +7,7 @@
 use crate::*;
 #[allow(unused_imports)]
 use account::Accounts as _;
+use plugin_host::TimelineFeed as _;
 #[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
@@ -223,22 +224,57 @@ impl Engine {
             .collect()
     }
 
+    /// What each hosted plug-in says of itself now.
+    pub(crate) fn ask_plugins(&self) -> std::collections::BTreeMap<plugin_host::InstanceId, super::mix::PluginSays> {
+        let (host, feed, instances) = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(hosting) = &mix.hosting else {
+                return Default::default();
+            };
+            (
+                Arc::clone(&hosting.host),
+                hosting.feed.clone(),
+                mix.effects.values().filter_map(|node| node.instance).collect::<Vec<_>>(),
+            )
+        };
+        instances
+            .into_iter()
+            .filter_map(|instance| {
+                let now = host.instance(instance).ok()?;
+                let said = super::mix::PluginSays {
+                    latency: now.latency.0,
+                    crashed: matches!(now.lifecycle, plugin_host::Lifecycle::Crashed { .. }),
+                    claims: feed.as_ref().is_some_and(|feed| feed.playback_claimed(instance).unwrap_or(false)),
+                };
+                Some((instance, said))
+            })
+            .collect()
+    }
+
     /// Report every meter and the device's xruns as metrics, free what the
     /// real-time side has finished with, and compensate a hosted plug-in's
     /// new latency. Call it every few seconds.
     pub fn report(&self) {
         self.follow_effect_library();
+        // Asked with the mix let go: a plug-in busy with itself takes seconds
+        // to answer, and the set goes on meanwhile.
+        let said = self.ask_plugins();
+        // Making one again can take seconds: not as the set is about to go on.
+        let ending = self.song_ends_within(10.0);
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.follow_hosted_latencies();
+        mix.follow_hosted_latencies(&said);
+        mix.claims.extend(said.iter().map(|(instance, said)| (*instance, said.claims)));
         // A plug-in that claimed (or gave back) its timeline's playback: its
         // track's notes stop (or start) going to it as events.
         let state = self.project.state();
         // And the loop the transport plays round: in every timeline.
         let looped = mix.set_looping(looping_of(&self.transport.state()));
-        if mix.read_claims(&state) || looped {
+        let crashed = !ending && mix.make_crashed_again(&said);
+        if mix.read_claims(&state) || looped || crashed {
             mix.follow(&state);
         }
         mix.graph.collect();
+        mix.release_gone();
         for effect in mix.effects.values() {
             (effect.collect)();
             // Its envelopes back, and those with no room before sent.

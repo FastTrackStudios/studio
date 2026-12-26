@@ -291,4 +291,28 @@ fn a_held_commit_is_taken_on_the_first_block_from_its_frame() {
         "the first block from 100: both taken"
     );
     assert_eq!(graph.collect(), 2, "their memory came back");
+
+    // Another held over one nobody released: that one is let through.
+    let (first, second) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    graph.add(Counting(first.clone())).unwrap();
+    graph.commit_held().unwrap();
+    graph.add(Counting(second.clone())).unwrap();
+    graph.commit_held().unwrap();
+    processor.process(&block(192)).unwrap();
+    assert_eq!((first.load(Ordering::Relaxed), second.load(Ordering::Relaxed)), (1, 0));
+    // Released for later, then wanted sooner.
+    graph.release_at(48_000);
+    graph.release_sooner(256);
+    graph.release_sooner(9_000);
+    processor.process(&block(256)).unwrap();
+    assert_eq!(second.load(Ordering::Relaxed), 1);
+    // One released for later, another after it for sooner: both sooner.
+    let (first, second) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    for (taken, frame) in [(&first, 48_000), (&second, 320)] {
+        graph.add(Counting(taken.clone())).unwrap();
+        graph.commit_held().unwrap();
+        graph.release_at(frame);
+    }
+    processor.process(&block(320)).unwrap();
+    assert_eq!((first.load(Ordering::Relaxed), second.load(Ordering::Relaxed)), (1, 1));
 }

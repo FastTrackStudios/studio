@@ -147,11 +147,12 @@ impl From<TuningError> for TunerError {
 // tests and the item player's.
 /// A tuned take, ready to play. The audio thread only reads it.
 pub trait TunedTake: core::fmt::Debug + Send + Sync {
-    /// The first frame of the recording read to play frame `at`.
+    /// The first frame of the recording read to play on from frame `at`: a
+    /// note heard just after it may have been sung before it.
     fn first_read(&self, at: i64) -> i64;
 
-    /// The last frame of the recording read to play frame `at`: where an
-    /// item played backwards reads down from.
+    /// The last frame of the recording read to play backwards from frame
+    /// `at`: where an item played backwards reads down from.
     fn last_read(&self, at: i64) -> i64;
 
     /// Play frames `from..from + out.len()` of one channel into `out`, over

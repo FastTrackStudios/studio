@@ -203,3 +203,81 @@ fn a_patch_that_didnt_open_is_tried_again() {
     shared.open("/nowhere/a.styx".into());
     assert_eq!(shared.loads(), 2);
 }
+
+/// Three patches, the last late (an advance it waits for): all of
+/// them are as late as it is.
+fn late_rig() -> Rig {
+    let late = (
+        "late".to_owned(),
+        Chain::serial("late", vec![Block::signal("align", "align").param("delay_samples", -300.0)]),
+    );
+    let patches = Patches {
+        patches: vec![gain("clean", 0.0), gain("same", 0.0), late],
+        playing: "clean".into(),
+    };
+    let rig = Rig::build(&patches, RATE, BLOCK).expect("built");
+    assert!(rig.latency() >= 300, "{}", rig.latency());
+    rig
+}
+
+/// A patch come to is heard only once its latency has passed: the one left
+/// plays on till then, no hole between them, nor when a third is pressed or
+/// the first again meanwhile.
+#[test]
+fn a_switch_on_a_late_rig_leaves_no_hole() {
+    for presses in [&[(8, 1)][..], &[(8, 1), (9, 2)], &[(8, 1), (9, 0)], &[(8, 1), (12, 0)]] {
+        let heard = run(&mut late_rig(), 32, |rig, n| {
+            for (at, patch) in presses {
+                if *at == n {
+                    rig.switch(*patch);
+                }
+            }
+        });
+        let lowest = heard[8 * BLOCK..].iter().copied().fold(1.0, f32::min);
+        assert!(lowest > 0.49, "{presses:?}: {lowest}");
+    }
+}
+
+/// A pedal's program change comes in on its own frame, not at the block's
+/// start.
+#[test]
+fn a_pedal_switches_on_its_frame() {
+    let quiet = 0.05;
+    let mut plugin = crate::plugin::SignalClap::default();
+    let heard = plugin.rig_block(Some(rig()), BLOCK, Some(0), Some((200, 1)));
+    assert!(heard[..200].iter().all(|x| close(*x, 0.5)), "the first patch till then");
+    let heard: Vec<f32> = (1..8)
+        .flat_map(|n| plugin.rig_block(None, BLOCK, Some(n * BLOCK as i64), None))
+        .collect();
+    assert!(close(heard[heard.len() - 1], quiet));
+}
+
+/// A patch pressed on a pedal is the player's: a loop's wrap doesn't undo
+/// it, and the project saves it.
+#[test]
+fn a_pedals_patch_outlasts_the_loop_and_is_saved() {
+    use std::sync::atomic::Ordering;
+    let mut plugin = crate::plugin::SignalClap::default();
+    let shared = plugin.shared().clone();
+    shared.set_claimed(true);
+    *shared.status.patches.lock().unwrap() = vec!["clean".into(), "quiet".into()];
+    plugin.rig_block(Some(rig()), BLOCK, Some(48_000), None);
+    plugin.rig_block(None, BLOCK, Some(48_000 + BLOCK as i64), Some((0, 1)));
+    plugin.rig_block(None, BLOCK, Some(48_000), None);
+    assert_eq!(plugin.rig_plays(), Some(1), "round the loop");
+    assert!(shared.status.dirty.load(Ordering::Relaxed), "the host is told");
+    shared.status.keep_choice();
+    assert_eq!(*plugin.saved().rig_patch.read().unwrap(), "quiet");
+    assert_eq!(shared.status.keep.load(Ordering::Relaxed), -1);
+}
+
+/// A host that sends the track's own program changes as events, and says
+/// nothing of a timeline: none of them is saved as the player's choice.
+#[test]
+fn the_tracks_own_program_change_isnt_saved() {
+    use std::sync::atomic::Ordering;
+    let mut plugin = crate::plugin::SignalClap::default();
+    plugin.rig_block(Some(rig()), BLOCK, Some(0), Some((0, 1)));
+    assert_eq!(plugin.rig_plays(), Some(1));
+    assert!(!plugin.shared().status.dirty.load(Ordering::Relaxed));
+}

@@ -376,6 +376,53 @@ fn any_block_and_any_part_of_the_recording_play_the_same() {
     }
 }
 
+/// A player starting just before a note moved in time reads on from where the
+/// note was sung, if that's not far; and one playing backwards the same.
+#[test]
+fn whats_read_first_is_enough_for_a_moved_note_just_ahead() {
+    let take = take(&PHRASE);
+    for (moved, far) in [(0.05, false), (-0.05, false), (0.3, true), (-0.3, true)] {
+        let (tuning, whole) = take.tuned(|_, _| NoteEdit {
+            start: moved,
+            end: moved,
+            ..NoteEdit::NONE
+        });
+        let plan = Plan::new(&take.heard, &tuning);
+        let (mut reads_back, mut reads_on) = (0, 0);
+        for at in (6_000..whole.len() as i64 - 6_000).step_by(500) {
+            let (mut lowest, mut highest) = (i64::MAX, i64::MIN);
+            plan.render(at, &mut [0.0; 5_900], &mut [0.0; 9000], |at, _| lowest = lowest.min(at));
+            plan.render(at - 5_899, &mut [0.0; 5_900], &mut [0.0; 9000], |at, into| {
+                highest = highest.max(at + into.len() as i64 - 1);
+            });
+            let (first, last) = (plan.first_read(at), plan.last_read(at));
+            let mut now = None;
+            plan.render(at, &mut [0.0], &mut [0.0; 9000], |at, _| {
+                now = Some(now.map_or(at, |now: i64| now.min(at)))
+            });
+            let now = now.expect("something plays");
+            assert!(
+                now.min(at) - first <= 7_500 && last - now.max(at) <= 7_500,
+                "{moved}: {first} to {last} for {at}, which reads {now}"
+            );
+            if !far {
+                assert!(first <= lowest, "{moved}: from {at} it reads {lowest}, not {first}");
+                assert!(last >= highest, "{moved}: down from {at} it reads {highest}, not {last}");
+            }
+            reads_back = reads_back.max(at - first);
+            reads_on = reads_on.max(last - at);
+        }
+        if !far {
+            let (most, other) = if moved > 0.0 {
+                (reads_back, reads_on)
+            } else {
+                (reads_on, reads_back)
+            };
+            assert!(most >= 2_000 && other < 2_000, "{moved}: {reads_back} back, {reads_on} on");
+        }
+    }
+}
+
 #[test]
 fn two_notes_meet_without_a_click() {
     let take = take(&PHRASE);

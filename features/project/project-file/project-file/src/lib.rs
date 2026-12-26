@@ -628,7 +628,8 @@ pub enum ProjectFileAction {
         path: Option<String>,
     },
     /// Save the song to its own file, or to `to` and leave its own alone (an
-    /// untitled song's first save with `to` names it).
+    /// untitled song's first save with `to` names it). A copy goes in a folder
+    /// of its own (`Mix two/Mix two.session`), never in another song's.
     SaveSession {
         #[serde(default)]
         to: Option<String>,
@@ -776,6 +777,8 @@ pub enum ProjectFileError {
     NoSuchTemplate { name: String },
     #[error("{path} is already there: open it, or save the new one elsewhere")]
     AlreadyThere { path: String },
+    #[error("{path} is in another song's folder, and a folder opens as its own song: put it in a folder of its own")]
+    InAnotherSongsFolder { path: String },
     #[error("{path} couldn't be read or written: {why}")]
     Disk { path: String, why: String },
     /// What this store can't do yet, and what it waits on.

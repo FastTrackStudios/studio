@@ -108,11 +108,12 @@ impl Flutter {
     }
 
     fn update_amps(&mut self) {
-        // Amplitude coefficients scaled by sample rate (from qdelay)
-        self.amp1 = -230.0 * 1000.0 / self.sample_rate;
-        self.amp2 = -80.0 * 1000.0 / self.sample_rate;
-        self.amp3 = -99.0 * 1000.0 / self.sample_rate;
-        self.amp_pinch = -60.0 * 1000.0 / self.sample_rate;
+        // Samples at 48 kHz (from qdelay), and as long a time at any rate.
+        let scale = self.sample_rate / 48_000.0;
+        self.amp1 = -230.0 * 1000.0 / 48_000.0 * scale;
+        self.amp2 = -80.0 * 1000.0 / 48_000.0 * scale;
+        self.amp3 = -99.0 * 1000.0 / 48_000.0 * scale;
+        self.amp_pinch = -60.0 * 1000.0 / 48_000.0 * scale;
     }
 
     /// Returns modulation offset in samples.
@@ -201,9 +202,9 @@ impl Wow {
 
     pub fn set_sample_rate(&mut self, sr: f64) {
         self.sample_rate = sr;
-        // Max wow excursion: 1000ms of tape travel scaled to samples-per-ms,
-        // i.e. depth=1 sweeps up to ~1000 samples at 48kHz (from qdelay).
-        self.amp = 1000.0 * 1000.0 / sr;
+        // Max wow excursion at depth 1: ~21 samples at 48 kHz (from qdelay),
+        // and as long a time at any rate.
+        self.amp = 1000.0 * 1000.0 / 48_000.0 * (sr / 48_000.0);
         // OU mean-reversion with a 2-second time constant.
         self.ou_decay = (-1.0 / (2.0 * sr)).exp();
     }
@@ -560,6 +561,23 @@ mod tests {
     use super::*;
 
     const SR: f64 = 48000.0;
+
+    /// The wobble is as long a time, so as deep a bend, at any rate.
+    #[test]
+    fn a_tape_wobbles_as_far_at_96k() {
+        let widest = |tick: &mut dyn FnMut() -> f64, rate: usize| (0..rate * 4).map(|_| tick().abs()).fold(0.0, f64::max);
+        let [at_48, at_96] = [48_000usize, 96_000].map(|rate| {
+            let (mut wow, mut flutter) = (Wow::new(), Flutter::new());
+            wow.set_sample_rate(rate as f64);
+            flutter.set_sample_rate(rate as f64);
+            (wow.rate, wow.depth, wow.drift) = (1.0, 1.0, 0.0);
+            (flutter.rate, flutter.depth) = (5.0, 1.0);
+            [widest(&mut || wow.tick(), rate), widest(&mut || flutter.tick(), rate)]
+        });
+        for (at_48, at_96) in at_48.into_iter().zip(at_96) {
+            assert!((at_96 / at_48 - 2.0).abs() < 0.01, "{at_48} samples at 48 kHz, {at_96} at 96");
+        }
+    }
 
     #[test]
     fn flutter_no_nan() {

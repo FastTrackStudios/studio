@@ -35,6 +35,7 @@ fn at_tempo(bpm: f64, start: u64) -> TimelineEvent {
         position: Samples(i64::try_from(start).expect("a short test")),
         playing: true,
         bpm,
+        quarters_past: 0.0,
         metronome: false,
         rate: 1.0,
         fraction: 0.0,

@@ -42,6 +42,10 @@ pub fn SongArrangement(
     /// Where the nudges have put it, in words (`+40 ms`), when the app keeps one.
     #[props(default)]
     nudged: Option<String>,
+    /// Whether the app loops a section and nudges its lights: without, the
+    /// bar has neither.
+    #[props(default = true)]
+    loops_and_nudges: bool,
     /// Its own keys ([`crate::keys`]: the shipped profile's arrangement
     /// bindings), for an app with no keymap of its own; else (Ignition in
     /// Studio's window) the window's keymap takes them as they bubble on.
@@ -175,24 +179,26 @@ pub fn SongArrangement(
                     },
                     svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "currentColor", path { d: "M15.5 5H18v14h-2.5zM4 5l10.5 7L4 19z" } }
                 }
-                button {
-                    class: if looped { "on" } else { "" },
-                    title: if looped { "Stop looping" } else { "Loop the section under the playhead" },
-                    "data-arrangement-press": "loop",
-                    onclick: move |_| {
-                        if let Some(ask) = loop_press(&arrangement.peek().song, *position.peek(), looping) {
-                            on_ask.call(ask);
-                        }
-                    },
-                    "Loop"
-                }
-                span { class: "sa-sep" }
-                span { class: "sa-word", "Nudge" }
-                button { title: "The lights earlier by the nudge", "data-arrangement-press": "nudge-earlier", onclick: move |_| on_ask.call(Ask::Nudge { ms: -nudge() }), "◀" }
-                button { class: "sa-amount", title: "The nudge's size (press for the next)", "data-arrangement-press": "nudge-amount", onclick: move |_| nudge.set(next_nudge(nudge())), "{nudge:.0} ms" }
-                button { title: "The lights later by the nudge", "data-arrangement-press": "nudge-later", onclick: move |_| on_ask.call(Ask::Nudge { ms: nudge() }), "▶" }
-                if let Some(nudged) = nudged {
-                    span { class: "sa-word", "data-arrangement-nudged": "", "{nudged}" }
+                if loops_and_nudges {
+                    button {
+                        class: if looped { "on" } else { "" },
+                        title: if looped { "Stop looping" } else { "Loop the section under the playhead" },
+                        "data-arrangement-press": "loop",
+                        onclick: move |_| {
+                            if let Some(ask) = loop_press(&arrangement.peek().song, *position.peek(), looping) {
+                                on_ask.call(ask);
+                            }
+                        },
+                        "Loop"
+                    }
+                    span { class: "sa-sep" }
+                    span { class: "sa-word", "Nudge" }
+                    button { title: "The lights earlier by the nudge", "data-arrangement-press": "nudge-earlier", onclick: move |_| on_ask.call(Ask::Nudge { ms: -nudge() }), "◀" }
+                    button { class: "sa-amount", title: "The nudge's size (press for the next)", "data-arrangement-press": "nudge-amount", onclick: move |_| nudge.set(next_nudge(nudge())), "{nudge:.0} ms" }
+                    button { title: "The lights later by the nudge", "data-arrangement-press": "nudge-later", onclick: move |_| on_ask.call(Ask::Nudge { ms: nudge() }), "▶" }
+                    if let Some(nudged) = nudged {
+                        span { class: "sa-word", "data-arrangement-nudged": "", "{nudged}" }
+                    }
                 }
                 span { class: "sa-gap" }
                 button { title: "Zoom out", "data-arrangement-press": "zoom-out", onclick: move |_| zoom(1.0 / ZOOM_STEP), "−" }

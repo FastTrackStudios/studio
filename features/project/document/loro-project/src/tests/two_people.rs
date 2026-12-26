@@ -848,3 +848,46 @@ fn an_effect_put_in_a_layer_that_goes_is_in_the_first() {
     run(&mut two[0], &[crush()]);
     assert_eq!(layers(&meet(&mut two)), [(signal::MAIN.to_string(), 2), ("Crush".to_string(), 0)]);
 }
+
+/// Somebody else's change arriving while one compares two mixes: the mix
+/// being heard was taken for the one from before, which was gone.
+#[test]
+fn a_change_from_elsewhere_leaves_a_compare_able_to_go_back() {
+    use mix_snapshot::{SnapshotAction, SnapshotId};
+    let id = SnapshotId(1);
+    let level = |gain: f64| -> ProjectAction {
+        MixerAction::SetVolume {
+            id: mixer::StripId::Track(TrackId(1)),
+            gain,
+        }
+        .into()
+    };
+    let take = SnapshotAction::TakeSnapshot {
+        id,
+        name: "Quiet".into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    let [mut ours, mut theirs] = copies::<2>(&[track(1, "Kick"), level(0.25), take.into(), level(0.75)]);
+    let compare: ProjectAction = SnapshotAction::CompareSnapshot { id }.into();
+    let kick = |copy: &LoroProject| copy.state().mixer.strip(TrackId(1)).gain;
+    run(&mut ours, std::slice::from_ref(&compare));
+    assert_eq!(kick(&ours), 0.25, "the snapshot, heard");
+    // A track read whole, and an item read alone.
+    for theirs_made in [track(2, "Bass"), item(1, 1, 4.0)] {
+        run(&mut theirs, &[theirs_made]);
+        let update = owed(&theirs, &ours).expect("their change");
+        ours.receive(&[update]).expect("a change");
+        assert_eq!(kick(&ours), 0.25, "still heard");
+    }
+    run(&mut ours, std::slice::from_ref(&compare));
+    assert_eq!(kick(&ours), 0.75, "the mix as it was");
+    assert_eq!(names(&ours.state()), ["Bass", "Kick"]);
+    // Undone, a compare isn't in progress any more: the next one starts.
+    run(&mut ours, std::slice::from_ref(&compare));
+    run(&mut ours, &[ProjectAction::History(HistoryAction::Undo)]);
+    assert_eq!(kick(&ours), 0.75);
+    run(&mut ours, std::slice::from_ref(&compare));
+    assert_eq!(kick(&ours), 0.25, "heard again");
+}

@@ -172,12 +172,18 @@ fn sandbox_of_at_most(most: usize) -> (SandboxHost, Arc<Children>) {
 /// A sandbox running at most `most` children, its live blocks waited for
 /// as `wait` says.
 fn sandbox_waiting(most: usize, wait: crate::Wait) -> (SandboxHost, Arc<Children>) {
+    // Long: a child that only waits for a busy computer hasn't hung.
+    sandbox_answering(most, wait, Duration::from_secs(30))
+}
+
+/// [`sandbox_waiting`], a child that doesn't answer `within` taken as hung.
+fn sandbox_answering(most: usize, wait: crate::Wait, within: Duration) -> (SandboxHost, Arc<Children>) {
     let children = Arc::new(Children::default());
     let host = SandboxHost::new(Setup {
         launch: Arc::new(ThreadLaunch(Arc::clone(&children))),
         catalog: Arc::new(FakeHost::new()),
         wait,
-        answer_within: Duration::from_millis(500),
+        answer_within: within,
         regions: std::env::temp_dir(),
         actions: None,
         most_processes: most,
@@ -301,7 +307,10 @@ fn a_child_that_ends_unasked_crashed_and_its_slot_passes_dry() {
 
 #[test]
 fn a_child_that_hangs_is_killed_and_reported() {
-    let (host, children) = sandbox();
+    let wait = crate::Wait::Live {
+        deadline: Duration::from_millis(500),
+    };
+    let (host, children) = sandbox_answering(4, wait, Duration::from_secs(1));
     let instance = active(&host);
     children.hang.store(true, Ordering::Release);
     let refused = host.parameters(instance).unwrap_err();

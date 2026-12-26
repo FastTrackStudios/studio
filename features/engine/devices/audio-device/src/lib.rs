@@ -84,6 +84,10 @@ pub struct Status {
     /// missing when a block was due (handed over silent): counted, never
     /// hidden.
     pub input_dropped: u64,
+    /// Open, and its device gone from under it (unplugged, or changed so
+    /// the stream can't go on): no blocks are asked for until it's opened
+    /// again.
+    pub lost: bool,
 }
 
 /// Why a device couldn't open.

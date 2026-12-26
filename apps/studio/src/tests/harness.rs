@@ -761,3 +761,43 @@ fn a_song_switched_to_in_the_window_opens_apart_from_its_frames() {
         .map(|item| item.position);
     assert_eq!(start, Some(5.0), "the window holds the second song");
 }
+
+/// Loop pressed in the next song goes round that song's first bars, not
+/// the stretch looped (or selected) in the song before.
+#[test]
+fn loop_pressed_in_the_next_song_is_that_songs_own() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/loop-next-song");
+    let (songs, setlists) = two_songs(&base);
+    let mut harness = crate::harness::Harness::open(&songs.join("One"), crate::harness::Options::default()).expect("the session opens");
+    harness.join("Cody").expect("a window");
+    harness
+        .setlist(&songs.display().to_string(), &setlists.display().to_string(), "set")
+        .expect("the setlist opens");
+    let looped = |harness: &mut crate::harness::Harness, on: bool| {
+        for _ in 0..600 {
+            harness.frames(1);
+            let state = harness.people[0].studio.borrow().transport().state();
+            if state.looping == on {
+                return state
+                    .loop_range
+                    .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0));
+            }
+        }
+        panic!("looping never became {on}");
+    };
+    harness.people[0].screen.run_action(
+        timeline::TimelineAction::SetTimeSelection {
+            range: Some(timeline::Range { start: 3.0, end: 4.0 }),
+        }
+        .into(),
+    );
+    harness.people[0].screen.run_command(key_bindings::Command::ToggleRepeat);
+    assert_eq!(looped(&mut harness, true), Some((3.0, 4.0)), "the selection, in the first song");
+    crate::harness::script(&mut harness, r#"Cody: do {"action": "perform.next_song"}"#, &base).expect("the next song");
+    harness.settle_on_the_engines().expect("the windows follow");
+    looped(&mut harness, false);
+    harness.people[0].screen.run_command(key_bindings::Command::ToggleRepeat);
+    let (start, end) = looped(&mut harness, true).expect("a range");
+    assert_eq!(start, 0.0);
+    assert!(end > 4.0, "four bars from the start, not {end}");
+}

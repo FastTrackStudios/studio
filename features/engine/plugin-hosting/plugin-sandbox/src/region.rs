@@ -33,7 +33,7 @@ pub const VALUES: usize = 256;
 pub const RUNS: usize = 16;
 
 /// The words one run of the timeline takes.
-const RUN: usize = 17;
+const RUN: usize = 19;
 
 /// "FTSB": a file that is a block region.
 const MAGIC: u32 = 0x4654_5343;
@@ -318,6 +318,7 @@ impl Region {
         });
         self.store_u64(at + 13, range.start.0 as u64);
         self.store_u64(at + 15, range.end.0 as u64);
+        self.store_u64(at + 17, run.quarters_past.to_bits());
     }
 
     /// How many runs the block's timeline has.
@@ -340,6 +341,7 @@ impl Region {
                 position: time::Samples(self.load_u64(at + 1) as i64),
                 playing: self.load(at + 3) != 0,
                 bpm: f64::from_bits(self.load_u64(at + 4)),
+                quarters_past: f64::from_bits(self.load_u64(at + 17)),
                 metronome: self.load(at + 6) != 0,
                 rate: f64::from_bits(self.load_u64(at + 7)),
                 fraction: f64::from_bits(self.load_u64(at + 9)),
@@ -467,6 +469,7 @@ mod tests {
             position: time::Samples(position),
             playing,
             bpm: 133.25,
+            quarters_past: -2.5,
             metronome: true,
             rate: 1.0,
             fraction: 0.5,

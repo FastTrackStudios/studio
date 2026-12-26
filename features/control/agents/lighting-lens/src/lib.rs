@@ -2524,17 +2524,17 @@ fn chart_place(tempo: &TempoMap, count_in: i32, chart_bar: i32, beat: i32, subdi
 /// once (as written).
 fn chart_events(chart: &chord_chart::chart::Chart, tempo: &TempoMap, count_in: i32) -> Vec<Value> {
     let mut events = Vec::new();
+    // The chart's own bar being read (from 0), its count-in and end mark
+    // left out. A chord's place counts those bars too: `uncounted` of them.
     let mut next_bar = 0;
+    let mut uncounted = 0;
     for (index, section) in chart.sections.iter().enumerate() {
         let kind = &section.section.section_type;
         if kind.is_compact() || matches!(kind, chord_chart::sections::SectionType::End) {
+            uncounted += section.measures().len() as i32;
             continue;
         }
-        let first_bar = section
-            .measures()
-            .iter()
-            .find_map(|m| m.chords.first().map(|c| c.position.total_duration.measure))
-            .unwrap_or(next_bar);
+        let first_bar = next_bar;
         if chart.key_changes.iter().any(|k| k.position.section_index == index) {
             for key in chart.key_changes.iter().filter(|k| k.position.section_index == index) {
                 events.push(
@@ -2543,11 +2543,11 @@ fn chart_events(chart: &chord_chart::chart::Chart, tempo: &TempoMap, count_in: i
             }
         }
         for measure in section.measures() {
-            let bar = measure.chords.first().map_or(next_bar, |c| c.position.total_duration.measure);
-            next_bar = bar + 1;
+            let bar = next_bar;
+            next_bar += 1;
             for chord in &measure.chords {
                 let at = chord.position.total_duration;
-                let place = || chart_place(tempo, count_in, at.measure + 1, at.beat, at.subdivision);
+                let place = || chart_place(tempo, count_in, at.measure - uncounted + 1, at.beat, at.subdivision);
                 if chord.commands.iter().any(|c| c.is_accent()) {
                     events.push(json!({ "kind": "accent", "what": chord.full_symbol, "at": place() }));
                 }

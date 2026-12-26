@@ -3,6 +3,8 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    fs::File,
+    io::{self, BufRead as _, BufReader},
     path::Path,
     time::{Duration, Instant},
 };
@@ -17,6 +19,9 @@ const DEEP_BESIDE: usize = 3;
 /// home folder or at the top of a disk isn't a reason to read all of it.
 const MOST_FILES: usize = 300_000;
 const LONGEST: Duration = Duration::from_secs(8);
+
+/// How much of two files is read at a time to compare them.
+const PIECE: usize = 256 * 1024;
 
 /// A search going on.
 struct Search<'a> {
@@ -105,4 +110,35 @@ pub(crate) fn within(folder: &Path, beside: bool, names: &HashSet<String>, most:
         search.look(parent, DEEP_BESIDE, Near::Beside, Some(&folder));
     }
     if search.over() { Err(CutShort) } else { Ok(search.found) }
+}
+
+/// Whether two files hold the same, for `media_finding::find`: read side by
+/// side, a piece at a time, and only to where they differ. Not when one of
+/// them doesn't read, nor once [`LONGEST`] is over for all it's asked: what
+/// isn't known to be the file is left missing. It reads the disk: never on
+/// the window's thread nor the audio's.
+pub fn same_contents() -> impl Fn(&Place, &Place) -> bool {
+    let until = Instant::now() + LONGEST;
+    move |one, other| hold_the_same(Path::new(&one.path), Path::new(&other.path), until).unwrap_or(false)
+}
+
+fn hold_the_same(one: &Path, other: &Path, until: Instant) -> io::Result<bool> {
+    let mut one = BufReader::with_capacity(PIECE, File::open(one)?);
+    let mut other = BufReader::with_capacity(PIECE, File::open(other)?);
+    loop {
+        if Instant::now() >= until {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let (a, b) = (one.fill_buf()?, other.fill_buf()?);
+        let both = a.len().min(b.len());
+        if a[..both] != b[..both] {
+            return Ok(false);
+        }
+        if both == 0 {
+            // One has ended: the same if both have.
+            return Ok(a.len() == b.len());
+        }
+        one.consume(both);
+        other.consume(both);
+    }
 }

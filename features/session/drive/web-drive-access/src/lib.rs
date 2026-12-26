@@ -675,7 +675,7 @@ impl DriveAccess for WebDrive {
         // Signed in: told over /sync as any device changes the tree.
         if self.share.is_none() {
             let (drive, org, folder) = (self.clone(), org.clone(), folder.clone());
-            let held: Rc<RefCell<Option<Subscription>>> = Rc::default();
+            let held: Rc<RefCell<Option<(Subscription, Subscription)>>> = Rc::default();
             let stopped = Rc::new(std::cell::Cell::new(false));
             let (holding, stopping) = (held.clone(), stopped.clone());
             net::spawn(async move {
@@ -690,7 +690,24 @@ impl DriveAccess for WebDrive {
                     }
                 };
                 if !stopping.get() {
-                    *holding.borrow_mut() = Some(live.subscribe(&org, &folder, changed));
+                    // The node cuts a connection as its sign-in runs out: the
+                    // next has a fresh one, or changes are heard no more.
+                    let (cut, renewing) = (live.clone(), Rc::new(std::cell::Cell::new(false)));
+                    let connection = live.connection(Box::new(move |met| {
+                        if met != Met::Cut || renewing.replace(true) {
+                            return;
+                        }
+                        let (drive, live) = (drive.clone(), cut.clone());
+                        let (stopping, renewing) = (stopping.clone(), renewing.clone());
+                        net::spawn(async move {
+                            while !live.is_there() && !stopping.get() {
+                                drop(drive.live().await);
+                                drive_client::sleep(SIGNED_OUT_WAIT_MS).await;
+                            }
+                            renewing.set(false);
+                        });
+                    }));
+                    *holding.borrow_mut() = Some((live.subscribe(&org, &folder, changed), connection));
                 }
             });
             return Subscription::new(move || {

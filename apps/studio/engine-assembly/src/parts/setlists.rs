@@ -29,7 +29,11 @@ impl Engine {
             Action::Setlist(change) => self
                 .setlist_store()
                 .ok_or_else(not_served)
-                .and_then(|store| store.execute(change.clone()).map(|()| None).map_err(Refusal::Setlist)),
+                .and_then(|store| store.execute(change.clone()).map_err(Refusal::Setlist))
+                .map(|()| {
+                    self.set_edited();
+                    None
+                }),
             // A set lit as one: the open song's lighting into the others'.
             Action::SetlistLighting(setlist::SetlistLighting::CopyToSet { setlist }) => {
                 let store = self.setlist_store().ok_or_else(not_served)?;
@@ -162,6 +166,8 @@ impl Engine {
             hearing_now: self.hearing_now.clone(),
             switch_to: self.switch_to.clone(),
             land_on: self.land_on.clone(),
+            play_started: self.play_started.clone(),
+            preroll: self.preroll.clone(),
             lead: if matches!(self.config.output, Output::Offline) {
                 0
             } else {
@@ -171,6 +177,7 @@ impl Engine {
             project: self.project.clone(),
             transport: self.transport.clone(),
             recorder: self.recorder.clone(),
+            song_transport: self.song_transport.clone(),
             writing: self.writing.clone(),
             media: self.media.clone(),
             tuner: self.tuner.clone(),
@@ -209,9 +216,7 @@ impl Engine {
             // say on); its block and window are the engine's from its start.
             self.set_buffer_guard(self.device_settings().render_ahead.on);
             // The output this device chose last time, opened again.
-            if let Err(why) = self.take_up_output(&self.device_settings().output) {
-                tracing::warn!(%why, "the output chosen last time didn't open: the one opened plays on");
-            }
+            self.take_up_saved_output();
             // The reference monitor as this device left it.
             self.monitor_reference(self.device_settings().output.reference_monitor);
         }
@@ -261,6 +266,25 @@ impl Engine {
     /// performs: [`performer`](Self::performer)'s own `perform` switches
     /// songs without their on-open steps, until the engine next runs.
     pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
+        // Pressed as this song's last moment plays, the set already rolling
+        // on: the next song is the one coming in, not the one after it.
+        if action == setlist::PerformAction::NextSong && self.rolling_on() {
+            return Ok(());
+        }
+        self.go_on(action)
+    }
+
+    /// The setlists were edited: the song open takes what its set now says
+    /// of it (its key), unless it plays.
+    pub fn set_edited(&self) {
+        let taken = self.set().map_or(Ok(()), |set| set.performer.take_edits());
+        if let Err(why) = taken {
+            tracing::warn!(error = %why, "the song open didn't take its setlist's change");
+        }
+    }
+
+    /// [`perform`](Self::perform), also when it's the set going on by itself.
+    pub(crate) fn go_on(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
         use setlist::PerformAction as Act;
         use setlist::SetPerformer as _;
         let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
@@ -275,11 +299,24 @@ impl Engine {
                 why: unkept.why,
             })?;
         }
+        // As the transport's Stop does: the recording ends with it, its takes
+        // in the song.
+        if matches!(action, Act::StopSetlist | Act::CloseSetlist)
+            && let Some(Err(why)) = self.stop_if_recording()
+        {
+            tracing::warn!(%why, "recording stopped with the set, not as it should");
+            self.tell(format!("Recording stopped with the set: {why}"));
+        }
         let done = {
             // Never while a recording's takes are being put in the song open.
             let _step = self.recording_step();
             performer.perform(action)
         };
+        if done.is_err() {
+            // Refused once its song was open: what plays of that isn't left
+            // waiting for a landing that won't come.
+            self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.release_at(0);
+        }
         self.song_opened_if_new();
         // The song Studio shows is the one its positions are in: a click
         // sent to an outside player is placed in it before that player has
@@ -288,6 +325,63 @@ impl Engine {
             self.link.lock().unwrap_or_else(PoisonError::into_inner).entry = Some(performance.current.0);
         }
         done
+    }
+
+    /// Whether the set has gone to its next song by itself and the song
+    /// before it still plays out ([`roll_on`](Self::roll_on)).
+    fn rolling_on(&self) -> bool {
+        use transport::Transport as _;
+        self.rolls_at(&self.transport.sent(), self.transport.now())
+    }
+
+    /// Whether the next song is open and about to land.
+    pub(crate) fn comes_in(&self, state: &transport::TransportState) -> bool {
+        use transport::Transport as _;
+        state.locating.is_some()
+            && self.rolls_at(state, self.transport.now())
+            && self.rolls_in_at.load(std::sync::atomic::Ordering::Acquire) != u64::MAX
+    }
+
+    fn rolls_at(&self, state: &transport::TransportState, now: u64) -> bool {
+        let lands = self.rolls_in_at.load(std::sync::atomic::Ordering::Acquire);
+        let coming = state.locating.is_some_and(|locate| locate.on_block && locate.at == lands);
+        state.playing && (lands == u64::MAX || coming && now < lands)
+    }
+
+    /// The song of the set the playhead is in, and where: the one before
+    /// while the set has gone on to its next and that one still plays out.
+    pub fn heard_now(&self) -> HeardNow {
+        use setlist::SetPerformer as _;
+        use transport::Transport as _;
+        let performance = self.performer().and_then(|performer| performer.performance());
+        let (state, now) = (self.transport.sent(), self.transport.now());
+        let before = self
+            .rolls_at(&state, now)
+            .then(|| self.rolled.lock().unwrap_or_else(PoisonError::into_inner).clone())
+            .flatten();
+        HeardNow {
+            plays_out: before.is_some(),
+            performance: before.map(|rolled| rolled.from).or(performance),
+            seconds: state.rate.seconds(state.position_at(now)).0,
+            playing: state.playing,
+        }
+    }
+
+    /// The last time the set went on by itself: from before the new song
+    /// came in until three seconds after (longer than a leader is quiet
+    /// before its link reads lost).
+    pub fn rolled(&self) -> Option<RolledOn> {
+        use setlist::SetPerformer as _;
+        use transport::Transport as _;
+        let rolled = self.rolled.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
+        let to = self.performer()?.performance()?.current;
+        let now = self.transport.now();
+        (now < rolled.lands + 3 * u64::from(self.config.rate.hz())).then_some(RolledOn {
+            from: rolled.from.current,
+            end: rolled.end,
+            to,
+            landed: now >= rolled.lands,
+        })
     }
 
     /// Hear every song `by` from now: reference mode (each song's
@@ -299,11 +393,16 @@ impl Engine {
         if self.performer().and_then(|performer| performer.performance()).is_some() {
             return self.perform(setlist::PerformAction::Hear { by });
         }
+        self.hear_next(by);
+        Ok(())
+    }
+
+    /// Hear the setlist opened next `by`: the one open doesn't keep it.
+    pub fn hear_next(&self, by: setlist::Hearing) {
         self.mix
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .hear(by, &self.project.state());
-        Ok(())
     }
 
     /// How songs are heard now ([`hear`](Self::hear)).
@@ -339,6 +438,39 @@ impl Engine {
     }
 }
 
+/// The set gone on by itself: from where, and the frame the next song
+/// comes in on.
+#[derive(Debug, Clone)]
+pub(crate) struct Rolled {
+    pub(crate) from: setlist::Performance,
+    /// Where that song ends, seconds.
+    pub(crate) end: f64,
+    pub(crate) lands: u64,
+}
+
+/// The set gone on by itself ([`Engine::rolled`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RolledOn {
+    pub from: setlist::EntryId,
+    /// Where that song ends, seconds.
+    pub end: f64,
+    /// The song it went to; `from` while that's being opened.
+    pub to: setlist::EntryId,
+    /// Whether it has come in.
+    pub landed: bool,
+}
+
+/// What's heard of the set at one moment ([`Engine::heard_now`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeardNow {
+    pub performance: Option<setlist::Performance>,
+    /// Where in that song, seconds.
+    pub seconds: f64,
+    pub playing: bool,
+    /// Its last moment: the next song is the project already.
+    pub plays_out: bool,
+}
+
 /// The setlist store and the performer, as made by [`Engine::open_setlists`].
 #[derive(Clone)]
 pub(crate) struct Setlists {
@@ -367,6 +499,8 @@ pub struct Readiness {
 pub(crate) struct Ready {
     pub(crate) state: Mutex<Readiness>,
     pub(crate) opening: std::sync::atomic::AtomicU64,
+    /// Its songs, as it was opened.
+    folders: Mutex<Vec<std::path::PathBuf>>,
 }
 
 /// Every song in `folders` made ready, on a thread of its own: its session
@@ -392,8 +526,29 @@ fn prepare(
     };
     session.forget_prepared();
     media.0.forget_prepared();
+    // The same songs heard another way keep their files: they're heard the
+    // first way again at once.
+    let before = std::mem::replace(&mut *ready.folders.lock().unwrap_or_else(PoisonError::into_inner), folders.clone());
+    if before != folders {
+        media.0.another_setlist();
+    }
     lighting.forget();
     mix.lock().unwrap_or_else(PoisonError::into_inner).forget_players();
+    make_ready(session, media, tuner, lighting, mix, ready, folders, opening);
+}
+
+/// `folders` made ready on a thread, while `opening` is the setlist open.
+fn make_ready(
+    session: &SessionHistory,
+    media: &Arc<Traced<media_store::FileStore>>,
+    tuner: &vocal_tuning::TunerRef,
+    lighting: &Cooking,
+    mix: &Arc<Mutex<Mix>>,
+    ready: &Arc<Ready>,
+    folders: Vec<std::path::PathBuf>,
+    opening: u64,
+) {
+    use std::sync::atomic::Ordering;
     let (session, media, tuner) = (session.clone(), media.clone(), tuner.clone());
     let (lighting, mix, ready) = (lighting.clone(), mix.clone(), ready.clone());
     let spawned = std::thread::Builder::new().name("setlist ready".into()).spawn(move || {
@@ -433,6 +588,9 @@ fn prepare(
             state.loaded += loaded;
             state.streamed += streamed;
         }
+        if !over() {
+            media.0.forget_before();
+        }
         // Their tuned takes last: one never listened to before takes seconds,
         // and every song plays without waiting for it.
         for folder in to_hear {
@@ -455,7 +613,7 @@ fn prepare(
         }
         let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
         if !over() {
-            state.done = true;
+            state.done = state.ready >= state.songs;
         }
     });
     if let Err(why) = spawned {
@@ -780,6 +938,8 @@ pub(crate) struct SetStage {
     pub(crate) tuner: vocal_tuning::TunerRef,
     /// The media store itself, to make songs ready in.
     pub(crate) streamed: Arc<Traced<media_store::FileStore>>,
+    /// The song's tempo and meter, told to the transport.
+    pub(crate) song_transport: Arc<crate::song_transport::SongTransport>,
     /// Each lit song's lights, built ahead.
     pub(crate) lighting: Cooking,
     /// The mix, to check each song's items in ahead.
@@ -793,6 +953,11 @@ pub(crate) struct SetStage {
     /// one after the last of the song before), in place of a couple of
     /// blocks on.
     pub(crate) land_on: Arc<Mutex<Option<u64>>>,
+    /// Where play started ([`Engine::play_started`]): in the song come to,
+    /// its landing place, so a stop never goes to a place of the one before.
+    pub(crate) play_started: Arc<Mutex<Option<f64>>>,
+    /// A seek's pre-roll under way: the set's own moves take it back.
+    pub(crate) preroll: Arc<Mutex<super::transport::Preroll>>,
     /// How far ahead of the clock a song's landing is put, frames: two
     /// blocks on a real-time output (the audio thread may start a block
     /// while the landing is being sent), none offline (nothing renders
@@ -827,14 +992,16 @@ impl set_performance::Engine for SetStage {
         // takes where they belong).
         self.recorder.cut(*self.land_on.lock().unwrap_or_else(PoisonError::into_inner));
         let outgoing = self.session.folder();
+        self.song_transport.opens(true);
         self.writing
             .end_rides(&self.project, &self.mix, super::transport::playhead_of(&*self.transport));
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
         self.loading
-            .session(folder, loading::Opening::SetlistSong, || self.session.open(folder))
+            .session(folder, loading::Opening::SetlistSong, || self.session.open_in_a_set(folder))
             .map_err(|why| {
                 // The song open stays, its recordings where they were.
+                self.song_transport.opens(false);
                 self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = None;
                 if let Some(open) = &outgoing {
                     self.media_moves(open);
@@ -847,6 +1014,10 @@ impl set_performance::Engine for SetStage {
             // song left isn't built again to keep.
             self.streamed.0.forget_unplayed();
             return Ok(());
+        }
+        // What still played of a setlist before as this one was made ready.
+        if self.ready.state.lock().unwrap_or_else(PoisonError::into_inner).done {
+            self.streamed.0.forget_before();
         }
         // The song left: its lights built again from it as it was left (an
         // edit while it played), replacing those kept.
@@ -884,11 +1055,25 @@ impl set_performance::Engine for SetStage {
         // Where an outside player says, when it's what went to the song.
         let outside = self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
         let land_on = self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
+        // A seek's pre-roll under way was playing: the song goes on doing so.
+        let play = self.preroll.lock().unwrap_or_else(PoisonError::into_inner).cancel() || play;
+        *self.play_started.lock().unwrap_or_else(PoisonError::into_inner) = Some(outside.unwrap_or(seconds));
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        // Read ahead there first, as a person's own seek is: a song further
+        // on in one long recording starts at once, not when the disk has
+        // caught up.
+        if play || self.transport.sent().playing {
+            mix.land(outside.unwrap_or(seconds));
+        }
         // Rolled into while playing: the song starts on the frame after the
         // last of the one before (or as soon after as it can).
         if let (Some(frame), true) = (land_on, self.transport.sent().playing) {
-            let from = frame.max(self.transport.now() + self.lead);
+            let soonest = self.transport.now() + self.lead;
+            if frame <= soonest && mix.levels_wait {
+                // Opened with no time left: its levels come with it.
+                mix.levels_land(&self.project.state());
+            }
+            let from = frame.max(soonest);
             self.transport
                 .execute(TransportAction::LocateOnBlock { seconds, from })
                 .map_err(|why| why.to_string())?;
@@ -930,8 +1115,27 @@ impl set_performance::Engine for SetStage {
     }
 
     fn stop(&self) {
+        self.preroll.lock().unwrap_or_else(PoisonError::into_inner).cancel();
         // Not playing is stopped.
         let _ = self.transport.execute(TransportAction::Stop);
+    }
+
+    fn playing(&self) -> bool {
+        use transport::Transport as _;
+        // During a seek's pre-roll it's as good as playing.
+        self.transport.sent().playing || self.preroll.lock().unwrap_or_else(PoisonError::into_inner).under_way()
+    }
+
+    fn leave_song(&self) {
+        use transport::Transport as _;
+        // Its loop is a stretch of its own timeline. The players are told
+        // here: another part of the same session is no change of project.
+        if self.transport.sent().looping && self.transport.execute(TransportAction::SetLooping { on: false }).is_ok() {
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            if mix.set_looping(None) {
+                mix.follow(&self.project.state());
+            }
+        }
     }
 
     fn rate(&self) -> u32 {
@@ -949,6 +1153,29 @@ impl set_performance::Engine for SetStage {
             &self.mix,
             &self.ready,
             folders,
+        );
+    }
+
+    fn prepare_more(&self, folders: &[std::path::PathBuf]) {
+        if !self.prepare_set {
+            return;
+        }
+        {
+            let mut state = self.ready.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.songs += folders.len();
+            state.done = false;
+        }
+        let opening = self.ready.opening.load(std::sync::atomic::Ordering::Acquire);
+        let folders = folders.to_vec();
+        make_ready(
+            &self.session,
+            &self.streamed,
+            &self.tuner,
+            &self.lighting,
+            &self.mix,
+            &self.ready,
+            folders,
+            opening,
         );
     }
 

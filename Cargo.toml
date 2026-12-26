@@ -103,6 +103,7 @@ drive-walk = { path = "features/session/drive/drive-walk" }
 ignition-desk = { path = "features/lighting/ignition/ignition-desk" }
 ignition-pages = { path = "features/lighting/ignition/ignition-pages" }
 clean-up-view = { path = "features/items/audio/clean-up-view" }
+held-notes = { path = "features/items/midi/held-notes" }
 item-editing = { path = "features/project/editing-tools/item-editing" }
 kept-drive-access = { path = "features/session/drive/kept-drive-access" }
 effect-face = { path = "features/ui/plugin-ui/effect-face" }

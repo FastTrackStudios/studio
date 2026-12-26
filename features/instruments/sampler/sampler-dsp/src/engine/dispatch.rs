@@ -956,9 +956,14 @@ impl SampleEngine {
     // ── Private — CC handlers ─────────────────────────────────────────────────
 
     pub(crate) fn pedal_release_frames(&self) -> usize {
+        self.pedal_release_frames_at(self.cc64_value)
+    }
+
+    /// The release with the sustain pedal at `value`.
+    pub(crate) fn pedal_release_frames_at(&self, value: u8) -> usize {
         half_pedal_release_frames(
             self.release_frames,
-            self.cc64_value,
+            value,
             &self.patch.spec.dynamics.half_pedal_curve,
             // the dynamics block's own multiplier, else the library default
             Some(self.patch.spec.dynamics.half_pedal_max_release_multiplier)

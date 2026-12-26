@@ -3,7 +3,7 @@
 //! copy of the song.
 
 use super::studio_parts;
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 use crate::{Config, Engine, Output};
 use actions::{Action, Refusal, Request};
@@ -246,6 +246,81 @@ fn what_was_heard_isnt_written_over_what_changed_meanwhile() {
     let mut actions = vec![heard(1), heard(2), heard(3)];
     let changed = crate::parts::project::drop_changed(&mut actions, &before, &now);
     assert_eq!((actions, changed), (vec![heard(1)], vec![ItemId(2), ItemId(3)]));
+}
+
+/// The engine's tuner, with the song `next` opened by the time it has heard
+/// what it's asked to.
+struct SongChangesMeanwhile {
+    tuner: vocal_tuning::TunerRef,
+    session: session_history::SessionHistory,
+    next: std::path::PathBuf,
+}
+
+impl vocal_tuning::Tuner for SongChangesMeanwhile {
+    fn request(&self, items: item::Items, request: vocal_tuning::TuningRequest) -> Result<Vec<vocal_tuning::TuningAction>, TunerError> {
+        let heard = self.tuner.request(items, request);
+        self.session.open(&self.next).expect("the next song opens");
+        heard
+    }
+    fn answer(&self, items: item::Items, query: vocal_tuning::TuningQuery) -> Result<vocal_tuning::TuningAnswer, TunerError> {
+        self.tuner.answer(items, query)
+    }
+    fn take(&self, source: media::MediaId, tuning: vocal_tuning::Tuning, rate: u32) -> Option<Arc<dyn vocal_tuning::TunedTake>> {
+        self.tuner.take(source, tuning, rate)
+    }
+    fn take_ahead(
+        &self,
+        folder: String,
+        source: media::MediaId,
+        tuning: vocal_tuning::Tuning,
+        rate: u32,
+    ) -> Option<Arc<dyn vocal_tuning::TunedTake>> {
+        self.tuner.take_ahead(folder, source, tuning, rate)
+    }
+    fn on_heard(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.tuner.on_heard(wake);
+    }
+    fn pending(&self) -> usize {
+        self.tuner.pending()
+    }
+    fn ended(&self) -> u64 {
+        self.tuner.ended()
+    }
+    fn wait_heard(&self, most: std::time::Duration) -> bool {
+        self.tuner.wait_heard(most)
+    }
+    fn set_folder(&self, folder: String) {
+        self.tuner.set_folder(folder);
+    }
+}
+
+/// A setlist's songs are often made from one template: the same items, by
+/// number, playing files of the same names.
+#[test]
+fn what_was_heard_in_one_song_isnt_written_into_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = song(dir.path());
+    engine.save().expect("saved");
+    let (track, item) = {
+        let state = engine.project.state();
+        (Track::new(TrackId(1), "Lead"), state.items.get(ItemId(1)).unwrap().clone())
+    };
+    let next = dir.path().join("Next");
+    engine.new_session(&next).expect("a session");
+    run(&engine, "track.add_track", json!({ "track": track })).expect("a track");
+    run(&engine, "item.add_item", json!({ "item": item })).expect("an item");
+    engine.save().expect("saved");
+    engine.open(&dir.path().join("Song")).expect("it opens");
+
+    engine.tuner = Arc::new(SongChangesMeanwhile {
+        tuner: engine.tuner.clone(),
+        session: engine.session.clone(),
+        next: next.clone(),
+    });
+    let answer = run(&engine, "tuner.analyse_takes", json!({ "items": [1] })).unwrap().unwrap();
+    assert_eq!(answer, json!({ "analysed": [], "another_song": true }));
+    assert!(engine.session.folder().is_some_and(|folder| folder.ends_with("Next")));
+    assert_eq!(engine.project.state().items.get(ItemId(1)).unwrap().data, item.data);
 }
 
 #[test]

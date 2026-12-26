@@ -497,6 +497,7 @@ impl Recorder {
                 recording::RecordMode::Normal => i64::MAX,
                 recording::RecordMode::Punch { end, .. } | recording::RecordMode::Loop { end, .. } => frames(end, self.setup.rate),
             },
+            lead: matches!(start.recording.phase, recording::Phase::Lead { .. }),
             channels: [0; MAX_CHANNELS],
             count: channels.len() as u8,
             midi: !recorded.midi.is_empty(),

@@ -5,20 +5,65 @@ use crate::sinc::{TAPS, between};
 
 /// Samples a read between samples looks at before and after its place.
 const BEFORE: i64 = TAPS as i64 / 2 - 1;
+/// How far on from a sample [`Plan::first_read`] looks for notes, and the
+/// furthest one may be moved to count, in samples: half of what a player
+/// that locates has read at once, so the other half plays while the rest
+/// comes. One moved further is read when it's reached.
+const SOON: i64 = 6_000;
+
+/// The furthest one way a piece reads.
+struct Read {
+    /// The sample heard, and the recording's read for it.
+    heard: i64,
+    from: i64,
+}
 
 impl Plan {
-    /// The first sample of the recording read to play sample `at`.
+    /// The first sample of the recording read to play on from sample `at`:
+    /// `at` itself, or a note heard within [`SOON`] of it that was sung
+    /// before it.
     pub fn first_read(&self, at: i64) -> i64 {
-        let copies = self.copies_in(at, at + 1).map(|copy| at - copy.shift);
-        let grains = self.grains_in(at, at + 1).map(|grain| grain.reads(at, 1).0);
-        copies.chain(grains).min().unwrap_or(at)
+        let now = self.pieces_read(at, at + 1).map(|(first, _)| first.from).min().unwrap_or(at);
+        self.pieces_read(at, at + SOON)
+            .filter(|(first, _)| first.heard - first.from <= SOON)
+            .fold(now, |now, (first, _)| now.min(first.from))
     }
 
-    /// The last sample of the recording read to play sample `at`.
+    /// The last sample of the recording read to play backwards from sample
+    /// `at`, as [`Plan::first_read`] is the first.
     pub fn last_read(&self, at: i64) -> i64 {
-        let copies = self.copies_in(at, at + 1).map(|copy| at - copy.shift);
-        let grains = self.grains_in(at, at + 1).map(|grain| grain.reads(at, 1).1 - 1);
-        copies.chain(grains).max().unwrap_or(at)
+        let now = self.pieces_read(at, at + 1).map(|(_, last)| last.from).max().unwrap_or(at);
+        self.pieces_read(at - SOON, at + 1)
+            .filter(|(_, last)| last.from - last.heard <= SOON)
+            .fold(now, |now, (_, last)| now.max(last.from))
+    }
+
+    /// The first and the last sample of `from..to` heard of every piece in
+    /// it, and what's read for them.
+    fn pieces_read(&self, from: i64, to: i64) -> impl Iterator<Item = (Read, Read)> {
+        let heard = move |starts: f64, ends: f64| {
+            let first = (starts.ceil() as i64).clamp(from, to - 1);
+            (first, (ends.ceil() as i64 - 1).clamp(first, to - 1))
+        };
+        let reads = |(first, last): (i64, i64), from: (i64, i64)| {
+            (
+                Read {
+                    heard: first,
+                    from: from.0,
+                },
+                Read { heard: last, from: from.1 },
+            )
+        };
+        let copies = self.copies_in(from, to).map(move |copy| {
+            let (first, last) = heard(copy.from, copy.to);
+            reads((first, last), (first - copy.shift, last - copy.shift))
+        });
+        let grains = self.grains_in(from, to).map(move |grain| {
+            let (first, last) = heard(grain.at - grain.before, grain.at + grain.after);
+            let (starts, ends) = grain.reads(first, (last - first) as usize + 1);
+            reads((first, last), (starts, ends - 1))
+        });
+        copies.chain(grains)
     }
 
     /// Play samples `from..from + out.len()` of one channel into `out`,

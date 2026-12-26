@@ -1058,6 +1058,12 @@ fn sequence_cc_and_delayed_envelope_follow_their_own_controls() {
     assert!((v[0] - 0.3).abs() < 0.001);
     assert!((v[2] - 0.4).abs() < 0.001);
     assert!((v[4] - 0.25).abs() < 0.001);
+    // All notes off ends it, with no note-off of its own.
+    m.push_midi(MidiModEvent::Controller { number: 123, value: 0. });
+    for _ in 0..(SR as usize) {
+        m.advance(16, 0., &[0.; 6]);
+    }
+    assert!(m.source_values()[2] < 0.001);
 }
 
 #[test]

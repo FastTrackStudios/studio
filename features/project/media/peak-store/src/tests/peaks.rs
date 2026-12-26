@@ -138,6 +138,80 @@ fn a_file_that_changed_is_read_again_and_reapers_cache_is_taken() {
     );
 }
 
+/// A media store whose files are flat: a half in a folder called `first`, a
+/// quarter anywhere else.
+fn flat(id: &media::MediaId) -> Box<dyn media::Frames> {
+    let level = if id.0.contains("first") { 0.5 } else { 0.25 };
+    Box::new(Planar {
+        rate: RATE,
+        channels: vec![vec![level; FRAMES]],
+    })
+}
+
+/// The loudest `Media/Tone.wav` is where `store` finds it now, if it's held.
+fn loudest(store: &PeakFiles) -> Option<f32> {
+    let peaks = store.peaks("Media/Tone.wav".into())?;
+    Some(peaks.levels[0].pair(0, 0).0)
+}
+
+/// Held by the name alone, a second song drew the first one's waveform.
+#[test]
+fn two_songs_with_a_recording_of_one_name_each_draw_their_own() {
+    let root = tempfile::tempdir().unwrap();
+    let songs = ["first", "second"].map(|song| root.path().join(song));
+    let reads = Arc::new(AtomicU32::new(0));
+    let fake = FakeMediaStore::new();
+    let counted = reads.clone();
+    fake.on_read(move |id| {
+        counted.fetch_add(1, Ordering::Relaxed);
+        Ok(flat(&id))
+    });
+    let store = PeakFiles::new(Arc::new(fake));
+    for (song, level) in songs.iter().zip([0.5, 0.25]) {
+        file(song);
+        store.set_folder(song.display().to_string());
+        assert_eq!(loudest(&store), None, "not the other song's");
+        store.build("Media/Tone.wav".into()).unwrap();
+        assert!((loudest(&store).unwrap() - level).abs() < 1e-3);
+    }
+    // Back and forth: each is held still, and a view is told to ask again.
+    for (song, level) in songs.iter().zip([0.5, 0.25]) {
+        let version = store.version();
+        store.set_folder(song.display().to_string());
+        assert!(store.version() > version);
+        assert_eq!(store.build("Media/Tone.wav".into()).unwrap(), Built::Held);
+        assert!((loudest(&store).unwrap() - level).abs() < 1e-3);
+    }
+    assert_eq!(reads.load(Ordering::Relaxed), 2, "each file read once");
+}
+
+#[test]
+fn a_build_still_running_when_the_next_song_opens_is_the_song_s_it_began_for() {
+    let root = tempfile::tempdir().unwrap();
+    let [first, second] = ["first", "second"].map(|song| root.path().join(song));
+    file(&first);
+    file(&second);
+    // The next song opens as the first one's file is being read.
+    let opens: Arc<Mutex<Option<Arc<PeakFiles>>>> = Arc::default();
+    let fake = FakeMediaStore::new();
+    let (opening, next) = (opens.clone(), second.display().to_string());
+    fake.on_read(move |id| {
+        if let Some(store) = opening.lock().unwrap().take() {
+            store.set_folder(next.clone());
+        }
+        Ok(flat(&id))
+    });
+    let store = Arc::new(PeakFiles::new(Arc::new(fake)));
+    store.set_folder(first.display().to_string());
+    *opens.lock().unwrap() = Some(store.clone());
+    store.build("Media/Tone.wav".into()).unwrap();
+    assert_eq!(loudest(&store), None, "nothing built for the song open now");
+    assert!(first.join("Media/Peaks/Tone.wav.sessionpeaks").is_file());
+    assert!(!second.join("Media/Peaks").exists());
+    store.set_folder(first.display().to_string());
+    assert!((loudest(&store).unwrap() - 0.5).abs() < 1e-3);
+}
+
 #[test]
 fn a_missing_file_has_no_peaks() {
     let folder = tempfile::tempdir().unwrap();

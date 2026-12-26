@@ -24,6 +24,7 @@
 //! saved with the setlist (`Details::hear`).
 
 use std::{
+    collections::BTreeMap,
     path::Path,
     sync::{Mutex, MutexGuard, PoisonError},
 };
@@ -57,6 +58,16 @@ pub trait Engine: Send + Sync {
     fn locate(&self, seconds: f64, play: bool) -> Result<(), String>;
     /// Stop the transport, if it's playing.
     fn stop(&self);
+    /// Whether the transport plays: anyone may stop it without a word here.
+    fn playing(&self) -> bool;
+    /// Another song of the set is come to: what belonged to the one before
+    /// (the loop played round) ends with it. Nothing by default.
+    fn leave_song(&self) {}
+    /// Songs the setlist open has now that it hadn't, made ready beside the
+    /// others. Nothing by default.
+    fn prepare_more(&self, folders: &[std::path::PathBuf]) {
+        let _ = folders;
+    }
     /// The engine's sample rate, in Hz.
     fn rate(&self) -> u32;
     /// Make every song of the setlist just opened ready to go to (their
@@ -83,9 +94,20 @@ struct Inner {
     /// of the same session (a part of one show) is gone to without loading
     /// it again.
     loaded: Option<String>,
-    /// The key the song loaded had before an entry of the set moved it: an
-    /// entry with no key of its own plays it in that again.
-    moved_from: Option<Key>,
+    /// Each song (its folder) an entry of the set moved to another key: the
+    /// key it had, and the one it was moved to. The song keeps the move, so
+    /// an entry with no key of its own plays it in the one it had again.
+    moved: BTreeMap<String, (Key, Key)>,
+    /// The setlist names another key for the song open than it's in, said
+    /// while it played: taken once it stops.
+    edited: bool,
+    /// So it was as its entry went, and is again if the entry comes back.
+    was_edited: bool,
+    /// The songs made ready since the setlist was opened, for edits of it.
+    readied: Vec<std::path::PathBuf>,
+    /// The entries next (or previous) came to that wouldn't open, since the
+    /// last song that did: the one after is gone to instead.
+    refused: Vec<EntryId>,
     stage: Stage,
     /// The setlist open, its songs looked for.
     resolved: Option<Resolved>,
@@ -175,7 +197,11 @@ impl<E: Engine> Performer<E> {
             published: Mutex::new(None),
             inner: Mutex::new(Inner {
                 loaded: None,
-                moved_from: None,
+                moved: BTreeMap::new(),
+                edited: false,
+                was_edited: false,
+                readied: Vec::new(),
+                refused: Vec::new(),
                 stage: Stage::default(),
                 resolved: None,
                 set: SetState::default(),
@@ -202,6 +228,8 @@ impl<E: Engine> Performer<E> {
     /// hears every song). Gives where the song starts and ends, seconds: its
     /// part's, else 0 and its session's end.
     fn enter(&self, inner: &mut Inner, entry: EntryId) -> Result<Span, PerformError> {
+        inner.edited = false;
+        inner.was_edited = false;
         let resolved = inner.resolved.as_ref().ok_or(PerformError::NothingOpen)?;
         let (entry, availability) = resolved.find(entry).ok_or(PerformError::NoSuchEntry { entry })?;
         let Availability::Here { folder, key: own, .. } = availability else {
@@ -213,25 +241,32 @@ impl<E: Engine> Performer<E> {
         };
         let (folder, own) = (folder.clone(), *own);
         let entry = entry.clone();
-        if inner.loaded.as_deref() != Some(folder.as_str()) || !self.engine.is_open(Path::new(&folder)) {
+        let load = inner.loaded.as_deref() != Some(folder.as_str()) || !self.engine.is_open(Path::new(&folder));
+        if load {
             self.engine.load(Path::new(&folder)).map_err(stage_error(&folder))?;
             inner.loaded = Some(folder.clone());
-            inner.moved_from = None;
+        }
+        if load || inner.stage.performance.as_ref().is_some_and(|was| was.current != entry.id) {
+            self.engine.leave_song();
         }
         let folder = &folder;
         let project = self.engine.project();
+        let is = project.key.key();
+        // Moved to another key since by a person: that's its key now.
+        let from = inner
+            .moved
+            .remove(folder)
+            .filter(|(_, to)| is.is_some_and(|is| is.root == to.root))
+            .map(|(from, _)| from);
         let mut actions = Vec::new();
-        match (&entry.piece, inner.moved_from) {
+        match (&entry.piece, from) {
             (Piece::Song { key: Some(key), .. }, from) => {
                 actions.extend(key_actions(&project, own, *key));
-                if !actions.is_empty() {
-                    inner.moved_from = from.or(project.key.key()).or(own);
+                if let Some(from) = from.or(is).or(own).filter(|from| from.root != key.root) {
+                    inner.moved.insert(folder.clone(), (from, *key));
                 }
             }
-            (Piece::Song { key: None, .. }, Some(from)) => {
-                actions.extend(key_actions(&project, own, from));
-                inner.moved_from = None;
-            }
+            (Piece::Song { key: None, .. }, Some(from)) => actions.extend(key_actions(&project, own, from)),
             _ => {}
         }
         if !actions.is_empty() {
@@ -370,14 +405,171 @@ impl<E: Engine> Performer<E> {
         self.queue_after(&mut inner, &performance, span.end)
     }
 
-    /// The song after the current one and where the current one ends in
-    /// its session (seconds), when the set rolls on into it: what a
-    /// real-time engine hands over at as its playhead reaches that end.
-    pub fn rolls_into(&self) -> Option<(EntryId, f64)> {
+    /// Where the current song ends in its session (seconds), when the set
+    /// rolls on from it: what a real-time engine goes to the next song at
+    /// ([`PerformAction::NextSong`], which finds it in the setlist as it is
+    /// by then, or says this was the last).
+    pub fn rolls_on_at(&self) -> Option<f64> {
         let inner = self.lock();
-        let performance = inner.stage.performance.clone()?;
-        let next = performance.next()?;
-        Self::rolls_on(&inner, &performance, performance.current).then(|| (next, self.span_of(&inner, performance.current).end))
+        let performance = inner.stage.performance.as_ref()?;
+        Self::rolls_on(&inner, performance, performance.current).then(|| self.span_of(&inner, performance.current).end)
+    }
+
+    /// The folder of the song after the current one, when it's here: in the
+    /// setlist as it is now, as next finds it (a song added since it was
+    /// opened too).
+    pub fn next_folder(&self) -> Option<std::path::PathBuf> {
+        self.coming().map(|(folder, _)| folder)
+    }
+
+    /// Whether the song after the current one is the session open, in
+    /// another key: gone to, what still plays of this one changes key too.
+    pub fn next_moves_the_key(&self) -> bool {
+        let Some((folder, key)) = self.coming() else { return false };
+        let inner = self.lock();
+        let folder = folder.to_string_lossy();
+        if inner.loaded.as_deref() != Some(&*folder) {
+            return false;
+        }
+        let is = self.engine.project().key.key();
+        let to = key.or_else(|| inner.moved.get(&*folder).map(|(from, _)| *from));
+        to.is_some_and(|to| is.is_none_or(|is| is.root != to.root))
+    }
+
+    /// The song after the current one: its folder, and the key its entry names.
+    fn coming(&self) -> Option<(std::path::PathBuf, Option<Key>)> {
+        let (was, held) = {
+            let inner = self.lock();
+            (inner.stage.performance.clone()?, inner.resolved.clone())
+        };
+        let resolved = self.look(held.as_ref(), &was.setlist).ok()?;
+        let now = was.follow(&resolved)?;
+        let next = if Self::stands_next(&was, &now, held.as_ref(), &resolved) {
+            now.current
+        } else {
+            now.next()?
+        };
+        match resolved.find(next)? {
+            (
+                setlist::Entry {
+                    piece: Piece::Song { key, .. },
+                    ..
+                },
+                Availability::Here { folder, .. },
+            ) => Some((std::path::PathBuf::from(folder), *key)),
+            _ => None,
+        }
+    }
+
+    /// `setlist` as it is now. One that doesn't read (deleted, or half
+    /// synced) is the one `held`, and so is a song of it that isn't found
+    /// though its session is still there: the set plays on.
+    fn look(&self, held: Option<&Resolved>, setlist: &setlist::SetlistId) -> Result<Resolved, setlist::SetlistError> {
+        let held = held.filter(|held| held.setlist.id == *setlist);
+        let mut resolved = match (self.store.resolve(setlist.clone()), held) {
+            (Ok(resolved), _) => resolved,
+            (Err(_), Some(held)) => return Ok(held.clone()),
+            (Err(why), None) => return Err(why),
+        };
+        let Some(held) = held else { return Ok(resolved) };
+        for (entry, found) in resolved.setlist.entries.iter().zip(&mut resolved.availability) {
+            if matches!(found, Availability::NotHere(why) if *why != setlist::NotHere::NoSession)
+                && let Some((was, here @ Availability::Here { folder, .. })) = held.find(entry.id)
+                && was.song() == entry.song()
+                && Path::new(folder).is_dir()
+            {
+                *found = here.clone();
+            }
+        }
+        Ok(resolved)
+    }
+
+    /// Whether the song next is the one `now` stands on: the one played is
+    /// gone from the setlist, or another is in its place.
+    fn stands_next(was: &Performance, now: &Performance, held: Option<&Resolved>, resolved: &Resolved) -> bool {
+        if was.current != now.current {
+            return !was.comes_before(now.current);
+        }
+        let song = |resolved: &Resolved| resolved.find(now.current).and_then(|(entry, _)| entry.song().cloned());
+        held.and_then(song).is_some_and(|was| song(resolved) != Some(was))
+    }
+
+    /// Whether the song open takes a key its setlist named while it played.
+    pub fn is_edited(&self) -> bool {
+        self.lock().edited
+    }
+
+    /// The open setlist was edited: the song loaded goes to the key its
+    /// entry names now, so Play plays it. Not while it plays (the band's
+    /// tracks would jump a key): then once it's asked again, stopped
+    /// ([`is_edited`](Self::is_edited)).
+    pub fn take_edits(&self) -> Result<(), PerformError> {
+        let mut inner = self.lock();
+        let Some(performance) = inner.stage.performance.clone() else {
+            return Ok(());
+        };
+        let resolved = self.look(inner.resolved.as_ref(), &performance.setlist)?;
+        let named = |resolved: &Resolved| match resolved.find(performance.current) {
+            Some((
+                setlist::Entry {
+                    piece: Piece::Song { key, .. },
+                    ..
+                },
+                Availability::Here { folder, .. },
+            )) => Some((folder.clone(), *key)),
+            _ => None,
+        };
+        // The songs it has now that it hadn't are made ready too.
+        let had = Self::folders(inner.resolved.as_ref());
+        let mut new = Self::folders(Some(&resolved));
+        new.retain(|folder| !had.contains(folder) && !inner.readied.contains(folder));
+        if !new.is_empty() {
+            self.engine.prepare_more(&new);
+            inner.readied.extend(new);
+        }
+        let (Some(now), was) = (named(&resolved), inner.resolved.as_ref().and_then(named)) else {
+            inner.was_edited |= std::mem::take(&mut inner.edited);
+            return Ok(());
+        };
+        // Another song in the place of the one played: gone to by next.
+        if was.as_ref().is_some_and(|was| was.0 != now.0) {
+            inner.was_edited |= std::mem::take(&mut inner.edited);
+            return Ok(());
+        }
+        let edited = std::mem::take(&mut inner.was_edited) || inner.edited || was.as_ref() != Some(&now);
+        inner.resolved = Some(resolved);
+        inner.edited = edited && self.engine.playing();
+        // Another song opened by hand since stays open.
+        if !edited || inner.edited || inner.loaded.as_deref() != Some(now.0.as_str()) || !self.engine.is_open(Path::new(&now.0)) {
+            return Ok(());
+        }
+        self.enter(&mut inner, performance.current).map(drop)
+    }
+
+    /// The song `action` goes to from `stage`: next and previous go past
+    /// the ones that wouldn't open, once.
+    fn step(inner: &mut Inner, stage: Stage, action: &PerformAction, resolved: Option<&Resolved>) -> Result<Stage, PerformError> {
+        let mut next = stage.apply(action, resolved)?;
+        // An entry is numbered within its set: another set's say nothing.
+        if matches!(action, PerformAction::OpenSetlist { .. } | PerformAction::CloseSetlist) {
+            inner.refused.clear();
+        }
+        if matches!(action, PerformAction::NextSong | PerformAction::PreviousSong) {
+            while next.performance.as_ref().is_some_and(|at| inner.refused.contains(&at.current)) {
+                next = next.apply(action, resolved).inspect_err(|_| inner.refused.clear())?;
+            }
+        }
+        Ok(next)
+    }
+
+    /// Go to `entry`, kept as one that wouldn't open when it doesn't.
+    fn go(&self, inner: &mut Inner, entry: EntryId) -> Result<Span, PerformError> {
+        let gone = self.enter(inner, entry);
+        match &gone {
+            Ok(_) => inner.refused.clear(),
+            Err(_) => inner.refused.push(entry),
+        }
+        gone
     }
 
     /// The next frame something happens on (a queued hand-over), if any.
@@ -404,10 +596,9 @@ impl<E: Engine> Performer<E> {
     }
 
     /// The session folders of the setlist open that are here, in order.
-    fn folders(inner: &Inner) -> Vec<std::path::PathBuf> {
-        inner
-            .resolved
-            .iter()
+    fn folders(resolved: Option<&Resolved>) -> Vec<std::path::PathBuf> {
+        resolved
+            .into_iter()
             .flat_map(|resolved| &resolved.availability)
             .filter_map(|found| match found {
                 Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
@@ -464,7 +655,7 @@ impl<E: Engine> SetPerformer for Performer<E> {
                 .stage
                 .performance
                 .as_ref()
-                .map(|performance| self.store.resolve(performance.setlist.clone()))
+                .map(|performance| self.look(inner.resolved.as_ref(), &performance.setlist))
                 .transpose()?,
             PerformAction::CloseSetlist
             | PerformAction::PlaySetlist
@@ -472,6 +663,11 @@ impl<E: Engine> SetPerformer for Performer<E> {
             | PerformAction::SetLive { .. }
             | PerformAction::Hear { .. } => None,
         };
+        // Stopped at the transport, the set isn't playing either.
+        if inner.set.playing.is_some() && !self.engine.playing() {
+            inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
+        }
+        let was = inner.stage.performance.clone();
         // A changed setlist (or songs come and gone) keeps its place.
         let stage = match (&resolved, &inner.stage.performance, &action) {
             (Some(resolved), Some(performance), PerformAction::GoToSong { .. } | PerformAction::NextSong | PerformAction::PreviousSong) => {
@@ -483,16 +679,32 @@ impl<E: Engine> SetPerformer for Performer<E> {
             }
             _ => inner.stage.clone(),
         };
-        let mut next = stage.apply(&action, resolved.as_ref())?;
-        if resolved.is_some() {
-            inner.resolved = resolved;
-        }
+        // The song playing gone from the setlist, its place is the song that
+        // came after it: next is that one, not the one after it.
+        let action = match (&action, &was, &stage.performance, &resolved) {
+            (PerformAction::NextSong, Some(was), Some(now), Some(resolved))
+                if Self::stands_next(was, now, inner.resolved.as_ref(), resolved) =>
+            {
+                PerformAction::GoToSong { entry: now.current }
+            }
+            _ => action,
+        };
+        let mut next = Self::step(&mut inner, stage, &action, resolved.as_ref())?;
+        let held = match resolved {
+            Some(_) => std::mem::replace(&mut inner.resolved, resolved),
+            None => None,
+        };
         // Reference mode is the engine's: a setlist opened while it's on
         // (the launch flag, or another setlist) is heard in it too.
         if let (PerformAction::OpenSetlist { .. }, Some(performance)) = (&action, next.performance.as_mut()) {
-            if self.engine.hearing().is_reference() {
-                performance.hearing = self.engine.hearing();
-            }
+            // Else as the setlist says: not as the one before was, when the
+            // engine has been told to hear the next one otherwise.
+            let own = inner
+                .resolved
+                .as_ref()
+                .map_or(setlist::Hearing::Stems, |set| set.setlist.details.hear);
+            let now = self.engine.hearing();
+            performance.hearing = if now.is_reference() { now } else { own };
             self.engine.hear(performance.hearing);
         }
         let playing = inner.set.playing.is_some();
@@ -507,23 +719,40 @@ impl<E: Engine> SetPerformer for Performer<E> {
             (PerformAction::OpenSetlist { .. }, Some(performance)) => {
                 if playing {
                     inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
+                }
+                // Started at the transport too: the set opened waits for Play.
+                if self.engine.playing() {
                     self.engine.stop();
                 }
-                let span = self.enter(&mut inner, performance.current)?;
+                let span = match self.enter(&mut inner, performance.current) {
+                    Ok(span) => span,
+                    Err(why) => {
+                        // Still in the setlist open before: its songs, not this one's.
+                        inner.resolved = held;
+                        return Err(why);
+                    }
+                };
                 self.engine.locate(span.start, false).map_err(stage_error(""))?;
                 // Every song of it made ready, the open one first loaded.
-                self.engine.prepare(&Self::folders(&inner));
+                self.engine.prepare(&Self::folders(inner.resolved.as_ref()));
+                inner.readied.clear();
             }
             (PerformAction::NextSong | PerformAction::PreviousSong | PerformAction::GoToSong { .. }, Some(performance)) => {
-                let span = self.enter(&mut inner, performance.current)?;
-                if playing {
+                let span = self.go(&mut inner, performance.current)?;
+                // Stopped while it opened, it stays stopped.
+                let stopped = playing && !self.engine.playing();
+                if stopped {
+                    inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
+                }
+                if playing && !stopped {
                     self.play_from_start(&mut inner, &performance, span)?;
                 } else {
                     self.engine.locate(span.start, false).map_err(stage_error(""))?;
                 }
             }
             (PerformAction::PlaySetlist, Some(performance)) => {
-                if !playing {
+                // Started at the transport, it plays already.
+                if !playing && !self.engine.playing() {
                     let span = self.span_of(&inner, performance.current);
                     self.play_from_start(&mut inner, &performance, span)?;
                 }
@@ -544,7 +773,8 @@ impl<E: Engine> SetPerformer for Performer<E> {
                 if self.engine.hearing() != *by {
                     self.engine.hear(*by);
                     // Every song made ready again, as it's now heard.
-                    self.engine.prepare(&Self::folders(&inner));
+                    self.engine.prepare(&Self::folders(inner.resolved.as_ref()));
+                    inner.readied.clear();
                 }
                 // Saved with the setlist (this alone: its other details may have
                 // changed since it was opened), so it opens this way. A setlist

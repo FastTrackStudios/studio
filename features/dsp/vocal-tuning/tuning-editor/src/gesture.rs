@@ -21,7 +21,8 @@ const WHOLE: f64 = 120.0;
 const SEMITONE: f64 = 24.0;
 const DECIBEL: f64 = 6.0;
 
-/// Which part of a note is held.
+/// Which part of a note is held, as it was sung: of one played backwards the
+/// end is on the left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Body,
@@ -181,11 +182,17 @@ pub fn placed(takes: &[Take], picked: &Picked, held: &Blob, part: Part, seconds:
     by_item(picked)
         .into_iter()
         .filter_map(|(id, notes)| {
-            let take = takes.iter().find(|take| take.item == id)?;
+            // Of the item held, the piece and the note under the pointer.
+            let (take, note) = match id == held.key.item {
+                true => (takes.get(held.take)?, held.key.note),
+                false => (takes.iter().find(|take| take.item == id)?, *notes.first()?),
+            };
             let tuning = take.tuning.as_ref()?;
-            let first = tuning.note(*notes.first()?)?.plays();
-            let from = if part == Part::End { first.1 } else { first.0 };
-            let by = take.second_at(take.plays_at(from) + seconds) - from;
+            let (start, end) = tuning.note(note)?.plays();
+            // How far that is in the recording, from where the note is heard:
+            // an edge the item is trimmed past answers the item's own.
+            let at = take.plays_at(if part == Part::End { end } else { start });
+            let by = take.second_at(at + seconds) - take.second_at(at);
             Some(timed(id, tuning, &notes, part, by))
         })
         .flatten()
@@ -234,7 +241,7 @@ pub fn quantised(takes: &[Take], picked: &Picked, nearest: impl Fn(f64) -> f64, 
 }
 
 fn on_the_grid(take: &Take, tuning: &Tuning, picked: &[NoteId], nearest: &impl Fn(f64) -> f64, strength: f64) -> Vec<TuningAction> {
-    let forwards = take.second_at(take.to) >= take.second_at(take.from);
+    let forwards = !take.backwards();
     let way = if forwards { 1.0 } else { -1.0 };
     // Its own inverse.
     let turned = |(from, to): (f64, f64)| if forwards { (from, to) } else { (-to, -from) };

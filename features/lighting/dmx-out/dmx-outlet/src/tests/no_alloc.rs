@@ -68,6 +68,7 @@ fn dimming_on_a_stop_allocates_nothing() {
                 position: time::Samples(i64::from(n) * 256),
                 playing,
                 bpm: 120.0,
+                quarters_past: 0.0,
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,

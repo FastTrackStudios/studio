@@ -43,6 +43,7 @@ fn timeline(n: i64) -> [Option<TimelineEvent>; 2] {
         position: Samples(position),
         playing: true,
         bpm: 400.0,
+        quarters_past: 0.0,
         metronome: true,
         rate: 1.0,
         fraction: 0.0,

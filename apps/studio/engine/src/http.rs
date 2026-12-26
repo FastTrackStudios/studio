@@ -118,10 +118,10 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         tracing::info!(
             { metric::ENGINE_STARTS } = 1_u64,
             { metric::ENGINE_START_MS } = began.elapsed().as_secs_f64() * 1_000.0,
-            %address,
-            device = engine.device_name(),
-            "engine listening"
+            "engine started"
         );
+        // Apart from the metrics: their fields are labels, sent with them.
+        tracing::info!(%address, device = engine.device_name(), "engine listening");
         tokio::spawn(report(engine.clone()));
         if options.midi
             && let Err(why) = engine.open_system_midi()
@@ -132,6 +132,8 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             engine.host_plugins(folders);
         }
         drive_devices(engine.clone());
+        let is_private = address.ip().is_loopback();
+        let named = options.addr.clone();
         let app = Router::new()
             .route("/action", post(action))
             .route("/batch", post(batch))
@@ -159,9 +161,43 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
                 Router::new()
                     .route("/mcp", axum::routing::any(mcp))
                     .with_state(Arc::new(mcp_server(engine))),
-            );
+            )
+            .layer(axum::middleware::from_fn(
+                move |request: axum::extract::Request, next: axum::middleware::Next| {
+                    let is_let_in = !is_private || is_from_here(request.headers(), &named);
+                    async move {
+                        if is_let_in {
+                            return next.run(request).await;
+                        }
+                        (StatusCode::FORBIDDEN, "this engine answers programs on this computer only").into_response()
+                    }
+                },
+            ));
         axum::serve(listener, app).await.map_err(|why| why.to_string())
     })
+}
+
+/// Whether a request to an engine that listens on this computer alone was
+/// meant for it: asked for by this computer's own name, and by no page of
+/// another site (one can point its own name at 127.0.0.1 and ask as itself).
+/// `named` is the address it was told to listen on: a name there is this computer's.
+fn is_from_here(headers: &axum::http::HeaderMap, named: &str) -> bool {
+    let is_here = |authority: &str| {
+        if authority.eq_ignore_ascii_case(named) {
+            return true;
+        }
+        let host = match authority.strip_prefix('[') {
+            Some(rest) => rest.split(']').next(),
+            None => authority.split(':').next(),
+        };
+        host.is_some_and(|host| host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()))
+    };
+    let host = headers.get(header::HOST).is_none_or(|host| host.to_str().is_ok_and(is_here));
+    let origin = headers.get(header::ORIGIN).is_none_or(|origin| {
+        let site = origin.to_str().ok().and_then(|origin| origin.split_once("://"));
+        site.is_some_and(|(_, authority)| is_here(authority))
+    });
+    host && origin
 }
 
 /// How often the devices are ticked, as the window does: what a followed
@@ -554,7 +590,8 @@ async fn mcp(
 
 #[cfg(test)]
 mod tests {
-    use super::Options;
+    use super::{Options, is_from_here};
+    use axum::http::{HeaderMap, HeaderName, header};
     use std::path::PathBuf;
 
     fn parsed(args: &[&str]) -> Options {
@@ -581,5 +618,26 @@ mod tests {
             studio_engine::Config::default().block_frames,
             "live: as it was"
         );
+    }
+
+    #[test]
+    fn a_page_of_another_site_is_not_from_here() {
+        let asked = |what: &[(HeaderName, &str)]| {
+            let headers = what.iter().map(|(name, value)| (name.clone(), value.parse().expect("a header")));
+            is_from_here(&headers.collect::<HeaderMap>(), "studio-rack:7410")
+        };
+        for host in ["127.0.0.1:7410", "localhost:7410", "[::1]:7410", "LOCALHOST", "studio-rack:7410"] {
+            assert!(asked(&[(header::HOST, host)]), "{host}");
+        }
+        assert!(asked(&[
+            (header::HOST, "localhost:7410"),
+            (header::ORIGIN, "http://localhost:8080")
+        ]));
+        // Its own name pointed at this computer, and one asking across sites.
+        assert!(!asked(&[(header::HOST, "elsewhere.example:7410")]));
+        assert!(!asked(&[(header::HOST, "127.0.0.1.elsewhere.example")]));
+        for origin in ["https://elsewhere.example", "null"] {
+            assert!(!asked(&[(header::HOST, "localhost:7410"), (header::ORIGIN, origin)]), "{origin}");
+        }
     }
 }

@@ -135,6 +135,12 @@ fn signal_live_is_a_controller_until_load_and_unload_takes_the_rig_off() {
     assert_eq!(fx.lanes[0].blocks[0].kind, signal::BlockKind::Signal("signal".into()));
     let kept: signal_performance::Profile = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
     assert_eq!(kept, profile, "the profile in its home opened as it was, not replaced");
+    // The track gone from under it (another song opened): Load starts it again.
+    let gone = room.hub.borrow().signal_live_playing().expect("it plays").track;
+    project::Project::execute(&*room.engine.project, track::TrackAction::RemoveTrack { id: gone }.into()).expect("removed");
+    assert!(room.hub.borrow().signal_live_playing().is_none(), "no rig there");
+    room.hub.borrow_mut().load_signal_live().expect("started again");
+    assert!(rig_track(&room) && room.hub.borrow().signal_live_playing().is_some());
     room.hub.borrow_mut().unload_signal_live().expect("Unload");
     assert!(!rig_track(&room), "the track Load added, taken out");
     assert!(room.hub.borrow().signal_live_playing().is_none());

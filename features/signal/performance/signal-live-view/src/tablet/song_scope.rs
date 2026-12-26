@@ -114,7 +114,7 @@ pub fn ScopePicker(
     let all = [EditScope::Profile, EditScope::Song, EditScope::Scene];
     let button = |on: bool| {
         format!(
-            "flex: 1; min-width: 0; height: 34px; padding: 0 8px; border: none; border-radius: {R}; background: {}; color: {}; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; font-family: {FONT}; cursor: pointer;",
+            "flex: 1 0 auto; height: 34px; padding: 0 6px; border: none; border-radius: {R}; background: {}; color: {}; font-size: 12px; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap; font-family: {FONT}; cursor: pointer;",
             if on { SONG_BG } else { FILL },
             if on { SONG } else { INK_2 }
         )

@@ -3,14 +3,46 @@
 //! are. A lane's height is 0 at its foot and 1 at its top; values go
 //! through the lane's own scale (a volume lane is a fader's).
 
-use automation::{AutomationAction, Envelope, EnvelopeId};
-use curve::Point;
+use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime};
+use curve::{Point, Shape};
 use project::ProjectState;
 
 use crate::{Edit, lane_value, value_at_lane};
 
 /// How close, in pixels, a press must be to a point to take hold of it.
 pub const POINT_PX: f64 = 6.0;
+
+/// `at`, counted as `envelope` counts its time, in the lanes' seconds.
+pub(crate) fn seconds_of(project: &ProjectState, envelope: &Envelope, at: f64) -> f64 {
+    match envelope.time {
+        EnvelopeTime::Seconds => at,
+        EnvelopeTime::Beats => project.tempo.seconds_at(time::Beats(at)).0,
+    }
+}
+
+/// The lanes' `seconds`, as `envelope` counts its time.
+fn time_of(project: &ProjectState, envelope: &Envelope, seconds: f64) -> f64 {
+    match envelope.time {
+        EnvelopeTime::Seconds => seconds,
+        EnvelopeTime::Beats => project.tempo.beats_at(time::Seconds(seconds)).0,
+    }
+}
+
+/// The track `envelope`'s lane is under: its own, a send's source, an
+/// effect's on its chain. None for the master's, which has no row, and for
+/// an item's, which counts its time from the item.
+pub(crate) fn lane_track(project: &ProjectState, envelope: &Envelope) -> Option<track::TrackId> {
+    use parameters::Holder;
+    let on_an_item = match envelope.target.holder {
+        Holder::Item(_) | Holder::Take { .. } => true,
+        Holder::Slot(block) => matches!(project.effects.block(block), Some((effect_chains::Owner::Item(_), ..))),
+        _ => false,
+    };
+    match project.mode_owner(&envelope.target).filter(|_| !on_an_item)? {
+        automation::ModeOwner::Track(track) => Some(track),
+        automation::ModeOwner::Master => None,
+    }
+}
 
 /// The point of envelope `id` under the pointer at `seconds` and lane
 /// height `lane`, within [`POINT_PX`] across and down (the lane `height`
@@ -22,7 +54,7 @@ pub fn point_at(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64,
         .iter()
         .enumerate()
         .map(|(index, point)| {
-            let dx = (point.at - seconds) * pixels_per_second;
+            let dx = (seconds_of(project, envelope, point.at) - seconds) * pixels_per_second;
             let dy = (lane_value(&envelope.target, point.value) - lane) * height;
             (index, dx.hypot(dy))
         })
@@ -32,11 +64,27 @@ pub fn point_at(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64,
 }
 
 /// Whether the pointer is on envelope `id`'s curve: within [`POINT_PX`] of
-/// it up or down, the lane `height` pixels tall.
+/// it up or down, the lane `height` pixels tall. Never where an automation
+/// item plays: the line there is the item's.
 pub fn on_curve(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64, height: f64) -> bool {
-    let Some(envelope) = project.automation.get(id) else { return false };
-    let value = envelope.value_at(seconds).unwrap_or_else(|| automation::neutral(&envelope.target));
-    (lane_value(&envelope.target, value) - lane).abs() * height <= POINT_PX
+    let Some(envelope) = project.automation.get(id) else {
+        return false;
+    };
+    let at = time_of(project, envelope, seconds);
+    if project.automation_items.on(id).any(|item| !item.muted && item.contains(at)) {
+        return false;
+    }
+    curve_lane(project, id, seconds).is_some_and(|curve| (curve - lane).abs() * height <= POINT_PX)
+}
+
+/// The lane height envelope `id`'s curve is at.
+pub fn curve_lane(project: &ProjectState, id: EnvelopeId, seconds: f64) -> Option<f64> {
+    let envelope = project.automation.get(id)?;
+    let value = envelope.value_at(time_of(project, envelope, seconds));
+    Some(lane_value(
+        &envelope.target,
+        value.unwrap_or_else(|| automation::neutral(&envelope.target)),
+    ))
 }
 
 /// Point `index` of envelope `id` back at its parameter's default, at its
@@ -88,17 +136,10 @@ pub fn draft(project: &ProjectState, id: EnvelopeId, edit: &Edit, lane: f64) -> 
 /// dB, a pan by its side, a mute's state, anything else by its share.
 fn said(address: &parameters::Address, value: f64) -> String {
     use automation::Target;
+    if automation::edits::is_gain(address) {
+        return format!("{} dB", mixer_view_model::db_label(value));
+    }
     match Target::from_address(address) {
-        Some(
-            Target::Volume(_)
-            | Target::VolumePreFx(_)
-            | Target::SendVolume(_)
-            | Target::ItemVolume(_)
-            | Target::TakeVolume { .. }
-            | Target::MasterVolume,
-        ) => {
-            format!("{} dB", mixer_view_model::db_label(value))
-        }
         Some(Target::Pan(_)) => match (value * 100.0).round() {
             0.0 => "C".to_owned(),
             side if side < 0.0 => format!("{:.0} L", -side),
@@ -108,21 +149,31 @@ fn said(address: &parameters::Address, value: f64) -> String {
     }
 }
 
-/// A point added to envelope `id` at `seconds`, at the value lane height `lane` stands for.
+/// A point added to envelope `id` at `seconds`, at the value lane height
+/// `lane` stands for. Inside a step it steps on, else it's shaped as the
+/// envelope's new points are.
 pub fn add_point(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64) -> Option<Edit> {
     let envelope = project.automation.get(id)?;
-    let point = Point::new(seconds.max(0.0), value_at_lane(&envelope.target, lane));
+    let at = time_of(project, envelope, seconds.max(0.0));
+    let before = envelope.points.iter().rev().find(|point| point.at <= at);
+    let point = Point {
+        shape: before
+            .map(|point| point.shape)
+            .filter(|shape| *shape == Shape::Square)
+            .unwrap_or(envelope.default_shape),
+        ..Point::new(at, value_at_lane(&envelope.target, lane))
+    };
     Some(Edit::Project(AutomationAction::AddPoint { id, point }.into()))
 }
 
 /// Point `index` of envelope `id` moved to `seconds` and lane height
-/// `lane`, its shape kept. None when it didn't move.
-pub fn move_point(project: &ProjectState, id: EnvelopeId, index: usize, seconds: f64, lane: f64) -> Option<Edit> {
+/// `lane` (none: its own of either), its shape kept. None when it didn't move.
+pub fn move_point(project: &ProjectState, id: EnvelopeId, index: usize, seconds: Option<f64>, lane: Option<f64>) -> Option<Edit> {
     let envelope = project.automation.get(id)?;
     let old = envelope.points.get(index)?;
     let point = Point {
-        at: seconds.max(0.0),
-        value: value_at_lane(&envelope.target, lane),
+        at: seconds.map_or(old.at, |seconds| time_of(project, envelope, seconds.max(0.0))),
+        value: lane.map_or(old.value, |lane| value_at_lane(&envelope.target, lane)),
         ..*old
     };
     // By its id, so it stays the same point whoever else edits the lane.
@@ -173,7 +224,7 @@ pub fn show_envelopes(project: &ProjectState, track: track::TrackId) -> Option<E
             .automation
             .envelopes()
             .iter()
-            .filter(|envelope| envelope.visible && automation::track_of(&envelope.target) == Some(track));
+            .filter(|envelope| envelope.visible && lane_track(project, envelope) == Some(track));
         actions.extend(shown.map(|envelope| {
             project::ProjectAction::Automation(AutomationAction::ShowEnvelope {
                 id: envelope.id,
@@ -185,21 +236,22 @@ pub fn show_envelopes(project: &ProjectState, track: track::TrackId) -> Option<E
 }
 
 /// Ctrl+drag on envelope `id`'s lane from `from` to `to` (each seconds and
-/// lane height): a line drawn, a point where it starts and where it ends,
-/// one step. None for no line.
+/// lane height): a line drawn, a point where it starts and where it ends in
+/// place of what was between, one step. None for no line.
 pub fn draw_line(project: &ProjectState, id: EnvelopeId, from: (f64, f64), to: (f64, f64)) -> Option<Edit> {
     let envelope = project.automation.get(id)?;
     let ((a, a_lane), (b, b_lane)) = if from.0 <= to.0 { (from, to) } else { (to, from) };
     if b - a <= 0.0 {
         return None;
     }
-    let point = |at: f64, lane: f64| {
-        project::ProjectAction::Automation(AutomationAction::AddPoint {
-            id,
-            point: Point::new(at.max(0.0), value_at_lane(&envelope.target, lane)),
-        })
-    };
-    Some(Edit::Together(vec![point(a, a_lane), point(b, b_lane)]))
+    let point = |at: f64, lane: f64| Point::new(time_of(project, envelope, at.max(0.0)), value_at_lane(&envelope.target, lane));
+    let mut points = vec![point(a, a_lane), point(b, b_lane)];
+    // Ended inside a step, the lane holds from there on.
+    let within = envelope.points.iter().rev().find(|point| point.at <= points[1].at);
+    if within.is_some_and(|point| point.shape == Shape::Square) {
+        points[1].shape = Shape::Square;
+    }
+    Some(Edit::Project(AutomationAction::WritePoints { id, points }.into()))
 }
 
 #[cfg(test)]
@@ -238,12 +290,19 @@ mod tests {
                 .all(|envelope| !envelope.visible)
         );
         let volume = shown.automation.envelopes()[0].id;
-        let Some(Edit::Together(drawn)) = draw_line(&shown, volume, (4.0, 0.2), (2.0, 0.8)) else {
+        let between = add_point(&shown, volume, 3.0, 0.5).expect("a point between");
+        let Edit::Project(between) = between else { panic!("one action") };
+        let shown = shown.apply(&between).unwrap();
+        let Some(Edit::Project(drawn)) = draw_line(&shown, volume, (4.0, 0.2), (2.0, 0.8)) else {
             panic!("a line")
         };
-        let after = shown.apply_all(&drawn).unwrap();
+        let after = shown.apply(&drawn).unwrap();
         let points: Vec<f64> = after.automation.get(volume).unwrap().points.iter().map(|point| point.at).collect();
-        assert_eq!(points, [2.0, 4.0], "in time order, whichever way it was drawn");
+        assert_eq!(
+            points,
+            [2.0, 4.0],
+            "in time order whichever way it was drawn, in place of what was between"
+        );
     }
 
     #[test]
@@ -260,7 +319,7 @@ mod tests {
         let song = with_pan();
         assert!(on_curve(&song, EnvelopeId(7), 2.0, 0.625, 60.0), "half way between the points");
         assert!(!on_curve(&song, EnvelopeId(7), 2.0, 0.2, 60.0));
-        let moved = move_point(&song, EnvelopeId(7), 1, 4.0, 0.25).expect("moved");
+        let moved = move_point(&song, EnvelopeId(7), 1, Some(4.0), Some(0.25)).expect("moved");
         let draft = draft(&song, EnvelopeId(7), &moved, 0.25).expect("a draft");
         assert_eq!(draft.readout, "50 L");
         assert_eq!(draft.envelope.points[1].at, 4.0);
@@ -284,7 +343,7 @@ mod tests {
             ),
             "the top is hard right"
         );
-        let moved = move_point(&song, EnvelopeId(7), 1, 4.0, 0.0).expect("moved");
+        let moved = move_point(&song, EnvelopeId(7), 1, Some(4.0), Some(0.0)).expect("moved");
         assert_eq!(
             moved,
             Edit::Project(
@@ -296,6 +355,24 @@ mod tests {
                 .into()
             )
         );
-        assert_eq!(move_point(&song, EnvelopeId(7), 1, 3.0, 0.75), None, "where it was");
+        assert_eq!(move_point(&song, EnvelopeId(7), 1, Some(3.0), Some(0.75)), None, "where it was");
+        assert_eq!(move_point(&song, EnvelopeId(7), 1, None, None), None, "moved no way");
+    }
+
+    #[test]
+    fn a_point_put_inside_a_step_steps_on() {
+        let mut song = with_pan();
+        let mut stepped = song.automation.get(EnvelopeId(7)).unwrap().clone();
+        for point in &mut stepped.points {
+            point.shape = Shape::Square;
+        }
+        song = ProjectState::from_parts([Track::new(TrackId(1), "Keys")], []);
+        song = song.apply(&AutomationAction::AddEnvelope { envelope: stepped }.into()).unwrap();
+        let Some(Edit::Project(added)) = add_point(&song, EnvelopeId(7), 2.0, 1.0) else {
+            panic!("added")
+        };
+        let after = song.apply(&added).unwrap();
+        let points = &after.automation.get(EnvelopeId(7)).unwrap().points;
+        assert_eq!((points[1].at, points[1].shape), (2.0, Shape::Square));
     }
 }

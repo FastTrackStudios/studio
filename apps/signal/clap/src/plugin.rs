@@ -39,7 +39,7 @@ use sampler_bank::{BlockTransport, DocumentPlayer, Input, LiveEvent, Schedule, S
 use sampler_dsp::spec::LibrarySpec;
 
 use crate::patch::{INSTRUMENT, PATCH_ENV, PatchFile};
-use crate::rig::{Rig, Switches};
+use crate::rig::{Rig, Switches, program_at};
 
 /// Work the audio thread asks the main thread for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +49,9 @@ pub enum Task {
     CheckTimeline,
     /// Load the patch the saved state names now.
     OpenPatch,
+    /// Something the project saves was changed (a pedal's patch, the
+    /// window): write it to the state and tell the host.
+    Changed,
 }
 
 /// How often (frames of audio) an unclaimed timeline is checked: a quarter
@@ -576,6 +579,16 @@ pub struct SignalParams {
     pub editor_state: Arc<nice_plug_dioxus::DioxusState>,
 }
 
+/// A program change the host sent as an event.
+#[derive(Clone, Copy)]
+struct Pedal {
+    program: u8,
+    /// Its frame in the block.
+    at: u32,
+    /// It came before the rig did.
+    waited: bool,
+}
+
 /// Signal on a track.
 pub struct SignalClap {
     params: Arc<SignalParams>,
@@ -596,7 +609,7 @@ pub struct SignalClap {
     /// elsewhere is a seek.
     next_pos: Option<i64>,
     /// A program change played live, till the rig is there to take it.
-    live_program: Option<u8>,
+    live_program: Option<Pedal>,
     /// Where the host's controllers and wheel were last put, for the next
     /// patch's player (`DocumentPlayer::meet`).
     controllers: [u8; 120],
@@ -661,6 +674,39 @@ impl Default for SignalClap {
     }
 }
 
+#[cfg(test)]
+impl SignalClap {
+    /// One block of `frames` through `rig` (its own from then on), the host
+    /// playing from `pos` or stopped; `pedal`: a program change at a frame.
+    pub(crate) fn rig_block(&mut self, rig: Option<Rig>, frames: usize, pos: Option<i64>, pedal: Option<(u32, u8)>) -> Vec<f32> {
+        if let Some(rig) = rig {
+            self.rig = Some(rig);
+        }
+        self.live_program = pedal.map(|(at, program)| Pedal {
+            program,
+            at,
+            waited: false,
+        });
+        let (mut left, mut right) = (vec![0.5; frames], vec![0.5; frames]);
+        let t = BlockTransport {
+            playing: pos.is_some(),
+            pos_frame: pos.unwrap_or(0),
+            tempo_bpm: None,
+        };
+        self.play_rig(&mut [&mut left, &mut right], frames, &t);
+        left
+    }
+
+    /// Which patch of its rig plays.
+    pub(crate) fn rig_plays(&self) -> Option<usize> {
+        self.rig.as_ref().map(Rig::playing)
+    }
+
+    pub(crate) fn saved(&self) -> &SignalParams {
+        &self.params
+    }
+}
+
 impl SignalClap {
     /// Its state shared with the threads (tests).
     #[cfg(test)]
@@ -686,7 +732,7 @@ impl SignalClap {
     /// A state loaded while it plays (a preset, the host's undo) may name
     /// another patch: looked for a few times a second, loaded off this
     /// thread.
-    fn check_patch(&mut self, context: &mut impl ProcessContext<Self>, frames: usize) {
+    pub(crate) fn check_patch(&mut self, context: &mut impl ProcessContext<Self>, frames: usize) {
         self.since_patch += frames;
         if self.since_patch < CHECK_TIMELINE_FRAMES {
             return;
@@ -695,12 +741,23 @@ impl SignalClap {
         if self.params.patch.try_read().is_ok_and(|patch| self.shared.is_another(&patch)) {
             context.execute_background(Task::OpenPatch);
         }
-        // The rig's patch too, or one chosen while its rig was being built.
         let status = &self.shared.status;
+        // Its live setting.
+        if let Ok(word) = self.params.live_version.try_read()
+            && let Some(saved) = crate::live::LiveSetting::parse(&word)
+        {
+            status.live.store(saved.pack(), Ordering::Release);
+        }
+        if status.dirty.swap(false, Ordering::AcqRel) {
+            context.execute_gui(Task::Changed);
+        }
+        // The rig's patch too, or one chosen while its rig was being built;
+        // not while a pedal's is still to be saved.
         if self.rig.is_some()
+            && status.keep.load(Ordering::Acquire) < 0
             && let (Ok(names), Ok(saved)) = (status.patches.try_lock(), self.params.rig_patch.try_read())
             && let Some(at) = names.iter().position(|name| *name == *saved)
-            && self.chosen != Some(at)
+            && self.chosen.and_then(|chosen| names.get(chosen)) != Some(&*saved)
         {
             self.chosen = Some(at);
             status.asked.store(at as i64, Ordering::Relaxed);
@@ -761,6 +818,10 @@ impl Plugin for SignalClap {
         let params = Arc::clone(&self.params);
         Box::new(move |task| match task {
             Task::CheckTimeline => shared.read_timeline(),
+            Task::Changed => {
+                shared.status.keep_choice();
+                shared.tell_state_changed();
+            }
             Task::OpenPatch => {
                 if let Some(path) = SignalClap::patch_path(&params) {
                     shared.open(path);
@@ -815,8 +876,12 @@ impl Plugin for SignalClap {
         if frames == 0 || output.len() < 2 {
             return ProcessStatus::Normal;
         }
-        if let Some(program) = collect_events(context, &mut self.events, &mut self.marked, frames) {
-            self.live_program = Some(program);
+        if let Some((at, program)) = collect_events(context, &mut self.events, &mut self.marked, frames) {
+            self.live_program = Some(Pedal {
+                program,
+                at,
+                waited: false,
+            });
         }
         // As they were before this block's, which the player hears itself. A
         // block it doesn't hear is in the next one's.
@@ -1010,7 +1075,12 @@ impl SignalClap {
         let (left, right) = (&mut left[..frames], &mut right[..frames]);
         // Replayed exactly (offline): the rig is where a play-through is.
         let replayed = jumped && t.playing && self.replay_at(t.pos_frame, frames);
-        let Some(rig) = self.rig.as_mut() else { return };
+        let Some(rig) = self.rig.as_mut() else {
+            if let Some(pedal) = &mut self.live_program {
+                (pedal.at, pedal.waited) = (0, true);
+            }
+            return;
+        };
         // The editor's word, then the playing patch back to it.
         let status = &self.shared.status;
         if let Ok(asked) = usize::try_from(status.asked.swap(-1, Ordering::Relaxed)) {
@@ -1020,10 +1090,28 @@ impl SignalClap {
             self.awaited = None;
         }
         status.playing.store(rig.playing(), Ordering::Relaxed);
-        let program = self.live_program.take();
-        if let Some(program) = program.filter(|_| !t.playing) {
-            // Play starts on it, not on the patch it was switched from.
-            rig.choose(rig.patch_of_program(program));
+        // The timeline's own, sent as an event too, plays from the timeline.
+        let pedal = self
+            .live_program
+            .take()
+            .filter(|pedal| !(t.playing && is_the_timelines(&self.switches, pedal.program, t.pos_frame, frames)))
+            // A start inside the song: the host may say again what it's on.
+            .filter(|pedal| !(t.playing && jumped && program_at(&self.switches, t.pos_frame) == Some(pedal.program)));
+        // Surely the player's, not the track's sent by a host that doesn't
+        // say which is which: play starts on it, and it's saved.
+        let known = self.shared.claimed() || (status.version.load(Ordering::Relaxed) != 0 && self.current.is_some());
+        if let Some(pedal) = pedal {
+            let patch = rig.patch_of_program(pedal.program);
+            if !t.playing || (known && !pedal.waited) {
+                rig.open_on(patch);
+                self.chosen = Some(patch);
+                status.keep.store(patch as i64, Ordering::Release);
+                status.dirty.store(true, Ordering::Release);
+            }
+            if !t.playing {
+                rig.switch_in(pedal.at as usize, patch);
+            }
+            // A rig being replayed is on the patch before it.
             self.awaited = None;
         }
         if !t.playing {
@@ -1047,8 +1135,9 @@ impl SignalClap {
         }
         // After the timeline's place: one held till the rig came is the
         // player's word still.
-        if let Some(program) = program {
-            rig.switch(rig.patch_of_program(program));
+        if let Some(pedal) = pedal {
+            rig.switch_in(pedal.at as usize, rig.patch_of_program(pedal.program));
+            self.awaited = None;
         }
         // A replayed rig due in this block: the stretch before it on the
         // rig playing, the rest on the new one, the old fading out under it.
@@ -1125,6 +1214,16 @@ fn under(fade: usize, total: usize, left: &mut [f32], right: &mut [f32], held: &
     fade.saturating_sub(left.len())
 }
 
+/// Whether `program`, sent as an event in the block of `frames` from `pos`, is
+/// one the timeline switches to there (a frame or two off, as hosts round).
+fn is_the_timelines(switches: &[(i64, u8)], program: u8, pos: i64, frames: usize) -> bool {
+    let first = switches.partition_point(|(at, _)| *at < pos - 2);
+    switches[first..]
+        .iter()
+        .take_while(|(at, _)| *at <= pos + frames as i64 + 2)
+        .any(|(_, its)| *its == program)
+}
+
 /// Whether the host's transport plays.
 fn t_playing(context: &mut impl ProcessContext<SignalClap>) -> bool {
     context.transport().playing
@@ -1133,13 +1232,14 @@ fn t_playing(context: &mut impl ProcessContext<SignalClap>) -> bool {
 /// The block's notes and CCs as the player takes them, in order; the last
 /// program change played live, if one was.
 /// The block's events into `out`, and those the host marked live
-/// (`CLAP_EVENT_IS_LIVE`) into `marked` too; the last program change.
+/// (`CLAP_EVENT_IS_LIVE`) into `marked` too; the last program change and its
+/// frame.
 pub(crate) fn collect_events(
     context: &mut impl ProcessContext<SignalClap>,
     out: &mut Vec<(u32, LiveEvent)>,
     marked: &mut Vec<(u32, LiveEvent)>,
     frames: usize,
-) -> Option<u8> {
+) -> Option<(u32, u8)> {
     out.clear();
     marked.clear();
     let mut program = None;
@@ -1161,7 +1261,7 @@ pub(crate) fn collect_events(
                 raw: (value * 16_384.0).round().clamp(0.0, 16_383.0) as u16,
             }),
             NoteEvent::MidiProgramChange { program: p, .. } => {
-                program = Some(p);
+                program = Some((at, p));
                 None
             }
             _ => None,

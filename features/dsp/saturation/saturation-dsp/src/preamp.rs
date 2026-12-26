@@ -144,6 +144,9 @@ struct ChannelState {
     /// Output DC blocker, one pole.
     dc_x1: f32,
     dc_y1: f32,
+    /// The DC blocker has settled on the bias at rest, as a warm stage has:
+    /// silence in is silence out from the first sample.
+    settled: bool,
     /// Sag envelope: program level pulling the operating point off centre.
     sag_env: f32,
     /// Tilt emphasis into the stage, and its inverse coming out.
@@ -552,7 +555,13 @@ impl ClassAPreamp {
 
         // Output DC blocker — the bias voltage never leaves the box. (None
         // on a digital stage: nothing biased it.)
+        let rest = if self.channels[ch].settled {
+            self.channels[ch].dc_x1
+        } else {
+            self.shape_side(self.q_point)
+        };
         let state = &mut self.channels[ch];
+        (state.dc_x1, state.settled) = (rest, true);
         let y = if self.dc_block {
             shaped - state.dc_x1 + self.dc_r * state.dc_y1
         } else {

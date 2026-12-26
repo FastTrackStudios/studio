@@ -10,7 +10,7 @@ use std::sync::{
 
 use midi::MidiEvent;
 
-use crate::held::Held;
+use held_notes::Held;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::{Clock, settings, stamp};
@@ -168,6 +168,11 @@ pub(crate) fn reader() -> (InputReader, Handing) {
     )
 }
 
+/// A note that waited this long for a block (the sound card was gone)
+/// isn't started: keys hit at a silent instrument don't all sound when
+/// it's back, µs. What ends one, a pedal and a wheel are still said.
+const TOO_LATE_US: u64 = 1_000_000;
+
 impl InputReader {
     /// Every message that arrived before `now_us` (when this block of
     /// `frames` at `rate` starts), each with the input slot it came in on,
@@ -190,24 +195,30 @@ impl InputReader {
         let window = self
             .window_us
             .unwrap_or_else(|| now_us.saturating_sub(stamp::frames_us(frames, rate)));
-        for (slot, (queue, held)) in self.queues.iter_mut().zip(&mut self.held).enumerate() {
-            let Some(queue) = queue else { continue };
-            // Asked before it's read: what it sent last is read below.
-            let gone = queue.is_abandoned();
+        for (slot, (port, held)) in self.queues.iter_mut().zip(&mut self.held).enumerate() {
+            let Some(queue) = port else { continue };
+            // Its port closed: seen before it's emptied, so nothing after.
+            let closed = queue.is_abandoned();
             while let Ok(message) = queue.peek() {
-                if message.at_us > now_us {
+                if message.at_us > now_us && !closed {
                     break;
                 }
                 let message = *message;
                 let _ = queue.pop();
+                let starts = message.bytes[0] & 0xf0 == 0x90 && message.bytes[2] > 0;
+                if starts && message.at_us.saturating_add(TOO_LATE_US) < now_us {
+                    continue;
+                }
                 let event = MidiEvent {
                     offset: stamp::offset_in_block(message.at_us, window, frames, rate),
                     bytes: message.bytes,
                 };
-                held.hear(&event);
+                held.heard(&event);
                 each(slot, event);
             }
-            if gone && queue.is_empty() {
+            if closed && let Some(queue) = port.take() {
+                let _ = self.back.push(queue);
+                // After what it said in this block.
                 held.let_go(frames.saturating_sub(1), |event| {
                     each(slot, event);
                     true

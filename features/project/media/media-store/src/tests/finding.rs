@@ -2,9 +2,9 @@
 
 use std::{collections::HashSet, fs, path::Path};
 
-use media_finding::{Near, choose};
+use media_finding::{Near, Place, choose};
 
-use crate::finding::{CutShort, places, within};
+use crate::finding::{CutShort, places, same_contents, within};
 
 fn file(at: &Path, holds: &str) {
     fs::create_dir_all(at.parent().unwrap()).unwrap();
@@ -32,7 +32,7 @@ fn a_file_is_found_in_the_song_beside() {
         "its own folder is looked through once: {:?}",
         found["own.wav"]
     );
-    let chosen = choose("/gone/set in stone/Media/Kick In.wav", kick).unwrap();
+    let chosen = choose("/gone/set in stone/Media/Kick In.wav", kick, same_contents()).unwrap();
     assert_eq!(Path::new(&chosen.path), album.path().join("set in stone/Media/Kick In.wav"));
 
     assert!(
@@ -51,4 +51,31 @@ fn a_search_cut_short_finds_nothing_rather_than_what_it_came_to_first() {
     let names: HashSet<String> = ["kick.wav".to_owned()].into();
     assert_eq!(within(song.path(), false, &names, 3).unwrap_err(), CutShort);
     assert_eq!(within(song.path(), false, &names, 100).unwrap()["kick.wav"].len(), 5);
+}
+
+/// Stems of one length are the same size, whatever they hold.
+#[test]
+fn files_of_one_size_are_the_same_only_when_they_hold_the_same() {
+    let song = tempfile::tempdir().unwrap();
+    // Longer than what's read at a time, differing in its last byte.
+    let stem = "kick".repeat(100_000);
+    let (a, b) = (song.path().join("a/Kick.wav"), song.path().join("b/Kick.wav"));
+    file(&a, &stem);
+    file(&b, &format!("{}!", &stem[1..]));
+    let as_found = |path: &Path| Place {
+        path: path.display().to_string(),
+        bytes: stem.len() as u64,
+        near: Near::Here,
+    };
+    let last_byte = format!("{}!", &stem[..stem.len() - 1]);
+    let (one, other) = (as_found(&a), as_found(&b));
+    assert!(!same_contents()(&one, &other));
+    file(&b, &last_byte);
+    assert!(!same_contents()(&one, &other), "read to the end");
+    file(&b, &stem);
+    assert!(same_contents()(&one, &other));
+    assert!(
+        !same_contents()(&one, &as_found(&song.path().join("gone.wav"))),
+        "one that doesn't read is not the same"
+    );
 }

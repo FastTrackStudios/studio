@@ -210,7 +210,7 @@ impl Run {
     }
 
     fn playing(&mut self) -> bool {
-        self.harness.engine.played.state().playing
+        self.harness.engine.transport.state().playing
     }
 
     fn has(&self, selector: &str) -> bool {
@@ -236,7 +236,9 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
 
     run.step = "Play on Chart";
     run.tap("[data-home-press=play-song]");
-    run.until("playing", Duration::from_secs(20), |run| run.harness.engine.played.state().playing);
+    run.until("playing", Duration::from_secs(20), |run| {
+        run.harness.engine.transport.state().playing
+    });
     run.run_for(Duration::from_millis(800));
 
     run.step = "Lyrics, playing";
@@ -385,7 +387,9 @@ fn playing_the_recital_holds_its_memory() {
         run.has("[data-home-chart]") || run.has("[data-home-sheet-none]")
     });
     run.tap("[data-home-press=play-song]");
-    run.until("playing", Duration::from_secs(30), |run| run.harness.engine.played.state().playing);
+    run.until("playing", Duration::from_secs(30), |run| {
+        run.harness.engine.transport.state().playing
+    });
     run.run_for(Duration::from_secs(2));
     let start = resident_mb();
     let mut most = start;

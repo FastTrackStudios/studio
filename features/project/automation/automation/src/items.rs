@@ -29,13 +29,13 @@
 
 use alloc::vec::Vec;
 
-use crate::{range, timebase};
+use crate::{range, timebase, value_on};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{Automation, AutomationError, Envelope, EnvelopeId, check_point};
-use curve::{Point, value_at};
+use curve::{Point, Scaling, Shape};
 use tempo_map::TempoMap;
 use time::Seconds;
 
@@ -323,8 +323,12 @@ impl AutomationItems {
         let pool = self.pool(item.pool)?;
         let range = range(&envelope.target);
         let curve = pool.round(item.loops);
-        let own = |at: f64| value_at(&curve, item.into_pool(at, pool.length)).map(|value| item.levelled(value, range));
+        let own = |at: f64| value_on(&curve, envelope.scaling, item.into_pool(at, pool.length)).map(|value| item.levelled(value, range));
         let value = own(at)?;
+        let crossed = |from: f64, to: f64, along: f64| {
+            let (from, to) = (envelope.scaling.to_curve(from), envelope.scaling.to_curve(to));
+            envelope.scaling.gain(from + (to - from) * along)
+        };
         match item.combine {
             Combine::Replace => {
                 // Crossed into and out of over its transition.
@@ -332,12 +336,13 @@ impl AutomationItems {
                 let t = item.transition.min(item.length / 2.0).max(0.0);
                 if t > 0.0 && at < start + t {
                     let (from, to) = (envelope.value_at(start)?, own(start + t)?);
-                    return Some(from + (to - from) * (at - start) / t);
+                    return Some(crossed(from, to, (at - start) / t));
                 }
                 if t > 0.0 && at > end - t {
                     let to = envelope.value_at(end).unwrap_or(value);
-                    let from = value_at(&curve, item.into_pool_before(end - t, pool.length)).map(|v| item.levelled(v, range))?;
-                    return Some(from + (to - from) * (at - (end - t)) / t);
+                    let from =
+                        value_on(&curve, envelope.scaling, item.into_pool_before(end - t, pool.length)).map(|v| item.levelled(v, range))?;
+                    return Some(crossed(from, to, (at - (end - t)) / t));
                 }
                 Some(value)
             }
@@ -581,7 +586,7 @@ pub fn flatten(envelope: &Envelope, items: &AutomationItems) -> Vec<Point> {
         }
         let Some(pool) = items.pool(item.pool) else { continue };
         match item.combine {
-            Combine::Replace => replaced(&mut out, item, pool, start, end, range),
+            Combine::Replace => replaced(&mut out, item, pool, (start, end), range, envelope.scaling),
             Combine::Add => sum(&mut out, envelope, item, pool, start, end, range),
         }
         // Back to the envelope at the item's end.
@@ -600,14 +605,14 @@ pub fn flatten(envelope: &Envelope, items: &AutomationItems) -> Vec<Point> {
 
 /// A replacing item's points from `start` to `end`: its pool laid down loop
 /// by loop at its rate, levelled, starting and ending on its value there.
-fn replaced(out: &mut Vec<Point>, item: &AutomationItem, pool: &Pool, start: f64, end: f64, range: (f64, f64)) {
+fn replaced(out: &mut Vec<Point>, item: &AutomationItem, pool: &Pool, (start, end): (f64, f64), range: (f64, f64), scaling: Scaling) {
     // A looping item's curve goes round: after its last point it moves on
     // to its first point's value a loop later, with the last point's shape,
     // as REAPER 7 plays it (a pool ending at 0.8 with a bezier rises to its
     // first point's +6 dB by the loop's end, not held at 0.8).
     let round = pool.round(item.loops);
-    let value = |at: f64| value_at(&round, item.into_pool(at, pool.length)).map(|value| item.levelled(value, range));
-    let before = |at: f64| value_at(&round, item.into_pool_before(at, pool.length)).map(|value| item.levelled(value, range));
+    let value = |at: f64| value_on(&round, scaling, item.into_pool(at, pool.length)).map(|value| item.levelled(value, range));
+    let before = |at: f64| value_on(&round, scaling, item.into_pool_before(at, pool.length)).map(|value| item.levelled(value, range));
     let Some(first) = value(start) else { return };
     let shape_at = |at: f64| {
         let into = item.into_pool(at, pool.length);
@@ -726,7 +731,7 @@ fn sum(out: &mut Vec<Point>, envelope: &Envelope, item: &AutomationItem, pool: &
     times.dedup();
     for at in times {
         let under = envelope.value_at(at).unwrap_or_else(|| crate::neutral(&envelope.target));
-        if let Some(value) = value_at(&pool.points, item.into_pool(at, pool.length)) {
+        if let Some(value) = value_on(&pool.points, envelope.scaling, item.into_pool(at, pool.length)) {
             out.push(Point::new(at, added(under, item.levelled(value, range), range)));
         }
     }
@@ -783,7 +788,16 @@ pub fn curve_between(envelope: &Envelope, from: f64, to: f64) -> Vec<Point> {
     let (Some(start), Some(end)) = (envelope.value_at(from), envelope.value_at(to)) else {
         return points;
     };
-    points.push(Point::new(0.0, start));
+    // Begun inside a step, it steps on; a bent segment goes on straight.
+    let stepping = envelope.points.iter().rev().find(|point| point.at <= from);
+    let shape = match stepping {
+        Some(point) if point.shape == Shape::Square => Shape::Square,
+        _ => Shape::Linear,
+    };
+    points.push(Point {
+        shape,
+        ..Point::new(0.0, start)
+    });
     for point in envelope.points.iter().filter(|point| point.at > from && point.at < to) {
         points.push(Point {
             at: point.at - from,

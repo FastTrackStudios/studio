@@ -130,3 +130,18 @@ fn offline_nothing_waits() {
     engine.move_transport(TransportAction::Seek { seconds: 2.0 }).unwrap();
     assert!(sent(&engine).1);
 }
+
+/// A section pressed in a window is the same seek: pre-rolled too. Its stop
+/// stays where it is: where the playhead goes after is the window's own.
+#[test]
+fn a_seek_from_a_window_is_pre_rolled_and_its_stop_stays() {
+    let engine = std::sync::Arc::new(playing(Output::Null, 30));
+    let window = engine.played();
+    window.execute(TransportAction::Seek { seconds: 2.0 }).unwrap();
+    assert_eq!(sent(&engine), (2.0, false), "stopped at the new place, waiting");
+    engine.wait_for_preroll();
+    assert!(sent(&engine).1, "and then playing");
+    window.execute(TransportAction::Stop).unwrap();
+    let (at, playing) = sent(&engine);
+    assert!(at >= 2.0 && !playing);
+}

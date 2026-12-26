@@ -180,6 +180,24 @@ fn a_tie_between_slashes_and_a_note_left_to_ring_come_back() {
 }
 
 #[test]
+fn a_silence_under_a_tune_comes_back_as_one() {
+    for bars in [
+        "<< C ; m{ E:41 } >>\n<< r1 ; m{ G:41 } >>\n<< F ; m{ A:41 } >>",
+        "<< C_2 r2 ; m{ E:42 G:42 } >>\n<< F ; m{ A:41 } >>\n<< G ; m{ G:41 } >>",
+        "<< C ; m{ E:41 } >>\n<< r2 C_2 ; m{ G:41 } >>\n<< ^\"N.C.\" r1 ; m{ A:41 } >>",
+    ] {
+        let chart = chart(&format!("VS 3\n{bars}\n"));
+        let out = String::from_utf8(export(&chart, Format::MusicXml).bytes).unwrap();
+        let (before, _) = out.split_once("<kind text=\"\">none").expect("the silence is written");
+        assert!(before.trim_end().ends_with("</root>"), "{out}");
+        let (text, _) = back(&chart);
+        let again = super::chart(&text);
+        assert_eq!(heard(&Score::of(&again)), heard(&Score::of(&chart)), "{text}");
+        assert_eq!(text.matches("N.C.").count(), bars.matches("N.C.").count(), "{text}");
+    }
+}
+
+#[test]
 fn a_pulled_chord_is_struck_once() {
     let text = back(&chart("Song - Nobody\n#C 100bpm 4/4 treble\n\nVS\nC // G' //\n")).0;
     let chart = chart(&text);

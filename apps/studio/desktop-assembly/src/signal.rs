@@ -181,6 +181,12 @@ impl LivePatches for Live {
     fn heard(&self) -> Vec<f32> {
         self.0.heard()
     }
+    fn has_stale(&self) -> bool {
+        self.0.has_stale()
+    }
+    fn freshen(&self) {
+        self.0.freshen();
+    }
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {
         self.0.replace_patch(id, chain)
     }

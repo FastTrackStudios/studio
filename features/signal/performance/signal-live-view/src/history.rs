@@ -142,8 +142,15 @@ impl History {
 
     /// The last step done, to undo; its inverse goes to [`History::undone`].
     pub fn take_undo(&mut self) -> Option<Step> {
+        self.take_undo_here(|_| true)
+    }
+
+    /// The last step done that is `here`'s to undo; another song's stay
+    /// till the player is back there.
+    pub fn take_undo_here(&mut self, here: impl Fn(&Step) -> bool) -> Option<Step> {
         self.turning = None;
-        self.back.pop()
+        let at = self.back.iter().rposition(here)?;
+        Some(self.back.remove(at))
     }
 
     /// A step undone: `inverse` redoes it.
@@ -153,8 +160,14 @@ impl History {
 
     /// The last step undone, to redo; its inverse goes to [`History::redone`].
     pub fn take_redo(&mut self) -> Option<Step> {
+        self.take_redo_here(|_| true)
+    }
+
+    /// The last step undone that is `here`'s to redo.
+    pub fn take_redo_here(&mut self, here: impl Fn(&Step) -> bool) -> Option<Step> {
         self.turning = None;
-        self.forward.pop()
+        let at = self.forward.iter().rposition(here)?;
+        Some(self.forward.remove(at))
     }
 
     /// A step redone: `inverse` undoes it again.

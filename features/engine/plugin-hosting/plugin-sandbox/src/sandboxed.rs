@@ -301,6 +301,7 @@ impl SandboxedProcessor {
                     position: run.position,
                     playing: run.playing,
                     bpm: run.bpm,
+                    quarters_past: run.quarters_past,
                     metronome: run.metronome,
                     rate: run.rate,
                     fraction: run.fraction,
