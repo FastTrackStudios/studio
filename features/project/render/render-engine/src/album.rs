@@ -467,7 +467,14 @@ fn parallelism() -> usize {
         .unwrap_or(6 * 1024 * 1024)
         / 1024;
     let lanes = if load > cpus as f32 * 0.75 { cpus / 16 } else { cpus / 6 };
-    lanes.min(3).min(available / 1250).min(5650usize.saturating_sub(rss) / 975).max(1)
+    // Allow room for the offline graph, decoder and completed stereo
+    // samples for each worker, in addition to the resident cache.
+    const WORKER_MIB: usize = 1430;
+    lanes
+        .min(3)
+        .min(available / WORKER_MIB)
+        .min(5650usize.saturating_sub(rss) / WORKER_MIB)
+        .max(1)
 }
 
 impl Album {
@@ -656,6 +663,15 @@ impl Album {
                         }
                         Ok::<_, String>(())
                     })?;
+                    // Full offline engines leave large free pages in glibc's
+                    // thread arenas. Return them before sizing the next batch
+                    // or allocating the contiguous delivery buffer.
+                    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                    // SAFETY: malloc_trim is thread-safe and takes only a
+                    // padding size. No pointers or ownership cross the FFI.
+                    unsafe {
+                        libc::malloc_trim(0);
+                    }
                 }
                 let finished = state.lock().unwrap().cache.clone();
                 let mut prepared = Prepared::default();
