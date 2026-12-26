@@ -276,3 +276,4 @@ mod tests {
         assert_eq!(b, d);
     }
 }
+pub mod master;

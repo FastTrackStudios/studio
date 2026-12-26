@@ -22,6 +22,7 @@ pub fn built_in() -> Vec<Processor> {
         processor("de-esser", deesser::parameters()),
         processor("gate", gate::parameters()),
         processor("limiter", limiter::parameters()),
+        processor("master-limiter", limiter::master_parameters()),
         processor("transient", transient::parameters()),
         processor("saturation", saturation::parameters()),
         processor("modulation", modulation::parameters()),
