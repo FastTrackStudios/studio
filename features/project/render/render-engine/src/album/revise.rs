@@ -54,6 +54,7 @@ impl State {
                 }
             }
             cue.live.push(Live {
+                peaks: [0.; 3],
                 start: track.start,
                 end: track.end,
                 incoming,

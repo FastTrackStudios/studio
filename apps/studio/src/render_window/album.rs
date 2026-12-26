@@ -72,6 +72,8 @@ const STYLE: &str = r#"
 .album .pinned{position:absolute;right:256px;bottom:0;width:min(850px,65vw);height:min(480px,60vh);overflow:auto;z-index:3;box-shadow:0 8px 30px #0009}
 .album .panel{flex:1;min-width:0;overflow:auto;background:#141417}
 .album .fx-host button.tool,.album button[data-fx-add]{background:#28303b!important;border:1px solid #475161!important;border-radius:5px;color:#f1f4fa;padding:5px 12px;font-size:14px!important;min-height:30px}
+.album .fx-host [data-inserts]{margin-top:12px}
+.album .fx-host [data-inserts]>div:first-child{top:-12px!important;height:32px!important}
 .album .fx-host button.tool:hover{background:#345686!important}
 .album .meter-bank{width:30%;min-width:335px;display:flex;flex-direction:column;gap:9px;padding:14px 10px;box-sizing:border-box;font-size:13px}
 .album .meter-line,.album .lufs{display:flex;justify-content:space-between;align-items:center}
@@ -79,15 +81,24 @@ const STYLE: &str = r#"
 .album .lufs{font-size:24px;padding-bottom:8px;border-bottom:1px solid #323a46}
 .album .checklist{position:absolute;right:24px;bottom:62px;max-height:62%;width:min(760px,80vw);overflow:auto;padding:12px;background:#1b2028;z-index:8;box-shadow:0 5px 28px #0009}
 .album .checklist button{width:100%;display:flex;text-align:left;gap:14px;margin:3px 0}
-.album .checklist strong{min-width:160px}
-.album .panel[data-limit=true] [data-gate-control=in_gain],.album .panel[data-limit=true] [data-gate-control=ceiling]{flex-basis:42%!important;background:#223044!important}
+.album .checklist strong{min-width:176px}
+.album .offline-detail{position:absolute;right:0;top:38px;width:380px;box-sizing:border-box;background:#212731;box-shadow:0 5px 24px #0009;z-index:7;padding:12px;max-height:260px;overflow:auto}
+.album .offline-detail div{padding:5px;border-bottom:1px solid #373e48}
+.album.editing .sidebar{max-height:395px}
+.album.editing .spectrum{overflow:hidden}
+.album.editing td small{padding-left:6px}
+.album.editing .processor{background:#131519;z-index:2}
+.album .pinned .panel{height:100%}
+.album .meter-line span{white-space:nowrap}
+.album .meter-bank svg{flex:1;min-height:38px;max-height:116px}
+.album .panel[data-limit=true] [data-gate-control=in_gain],.album .panel[data-limit=true] [data-gate-control=ceiling]{flex-basis:49%!important;background:#223044!important}
 .album .panel[data-limit=true] [data-gate-control=in_gain] div,.album .panel[data-limit=true] [data-gate-control=ceiling] div{font-size:18px!important}
 .album.editing .list{max-height:396px}
 .album.editing td{height:36px}
 .album.editing td small{display:inline;margin-left:6px}
 @media(min-height:1100px){
 .album.editing td{height:43px}
-.album.editing .list{max-height:466px}
+.album.editing .list,.album.editing .sidebar{max-height:466px}
 .album .processor{top:475px}
 .album.editing .wave{height:108px}
 .album .meter-bank{gap:18px;font-size:16px;padding:24px}
@@ -95,7 +106,7 @@ const STYLE: &str = r#"
 .album .lufs{font-size:32px}
 }
 @media(max-height:950px){
-.album.editing .list{max-height:322px}
+.album.editing .list,.album.editing .sidebar{max-height:322px}
 .album.editing td{height:29px;padding:1px 5px;font-size:13px}
 .album.editing td button{padding:2px 6px}
 .album.editing .wave{height:32px}
@@ -104,7 +115,13 @@ const STYLE: &str = r#"
 .album .lufs{font-size:19px;padding-bottom:3px}
 .album.editing .editor button{padding:3px 8px}
 .album.editing .editor input{padding:4px 7px}
-.album.editing .sidebar{gap:5px!important}
+.album.editing .sidebar{gap:4px!important}
+.album.editing .spectrum svg{height:43px!important}
+.album.editing .spectrum{font-size:11px!important}
+.album.editing [data-limit=true] [data-effect-window]>div:last-child>div{padding:5px!important;gap:4px!important}
+.album.editing [data-limit=true] [data-gate-control]{max-height:58px}
+.album.editing .sidebar button{padding:4px 8px}
+.album.editing .sidebar button.tool{padding:5px 12px}
 }
 "#;
 
@@ -517,7 +534,7 @@ fn spectrum(report: &AlbumReport, selected: &render::AlbumMeasurement) -> Elemen
             .collect::<String>()
     };
     rsx! {
-        div{style:"width:236px;color:#a9b3c4;font-size:12px",
+        div{class:"spectrum",style:"width:236px;color:#a9b3c4;font-size:12px",
             span{style:"color:#69adff","Song"} "   /   Album"
             if reference.is_some(){span{style:"color:#eeba70","   /   Reference"}}
             svg {view_box:"0 0 230 76",width:"236",height:"76",style:"display:block;background:#101318;margin-top:5px",
@@ -891,6 +908,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                                     td {if active==Some(entry_id) {"▶"}else{"{i+1:02}"}}
                                     td {onclick:move |_|{selected.set(Some(entry_id));paused.set(None);},"{title}"
                                         if outdated{small {class:"amber","Out of date"}}
+                                        else if let Some(m)=m.filter(|m|!m.unavailable.is_empty()){small{class:"amber","{m.unavailable.len()} offline"}}
                                         else if !chain.is_empty(){small {"{chain}"}}
                                     }
                                     td {"{clock}" if let Some(seconds)=tail {small {class:"amber","{seconds:.1} s silent"}}}
@@ -932,7 +950,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                             else {compare.set(true);}
                         },commit:move|result|change.call((result,0))}
                     }
-                    if !m.unavailable.is_empty(){small{class:"amber",style:"overflow:auto;max-height:48px","Offline · {desk::names(&m.unavailable)}"}}
+                    if !m.unavailable.is_empty(){desk::Offline{key:"{rack_set}-{entry.0}",slots:m.unavailable.clone()}}
                     if let Some(reason)=&m.printed{small{class:"amber","Printed · {reason}"}}
                     {spectrum(&report,m)}
                 }

@@ -239,7 +239,7 @@ pub(super) fn Rack(
                     {let fx=effect.clone();let pinned=pins.read().contains(&block);rsx!{
                         div {key:"{block}",class:if pinned{"pinned"}else{"processor"},
                             div{class:"panel","data-limit":if effect.kind.processor().id=="master-limiter"{"true"}else{"false"},
-                            div{style:if effect.kind.processor().id=="master-limiter"{"height:100%;min-height:230px"}else{"height:100%;min-height:530px"},
+                            div{style:"height:100%;min-height:174px",
                             signal_view::window::EffectWindow{chains:doc.effects.clone(),block,track:title.clone(),registry:registry.clone(),catalog:catalog.clone(),execute:turn,turn,hold,played,
                                 onshow:move|id|opened.set(Some(id)),
                                 tools:rsx!{

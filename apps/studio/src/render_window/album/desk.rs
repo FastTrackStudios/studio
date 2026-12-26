@@ -1,8 +1,22 @@
 //! Playback metering and non-blocking delivery checks.
 use super::*;
 
-pub(super) fn names(slots: &[(Option<u64>, String)]) -> String {
-    slots.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ")
+#[component]
+pub(super) fn Offline(slots: Vec<(Option<u64>, String)>) -> Element {
+    let mut show = use_signal(|| false);
+    let mut counts = std::collections::BTreeMap::new();
+    for (slot, name) in &slots {
+        let label = slot.map_or_else(|| name.clone(), |id| format!("Master · {id} · {name}"));
+        *counts.entry(label).or_insert(0) += 1;
+    }
+    rsx! {
+        div{style:"position:relative",
+            button{class:"amber",style:"width:100%;text-align:left",onclick:move |_|show.toggle(),"{slots.len()} offline inserts   ▾"}
+            if show(){
+                div{class:"offline-detail",for (name,count) in counts{div{"{count} × {name}"}}}
+            }
+        }
+    }
 }
 
 pub(super) fn warnings(set: &Setlist, report: &AlbumReport) -> Vec<(EntryId, String, String)> {
@@ -26,7 +40,11 @@ pub(super) fn warnings(set: &Setlist, report: &AlbumReport) -> Vec<(EntryId, Str
                 flags.push(format!("{tail:.1} s silent tail"));
             }
             if !m.unavailable.is_empty() {
-                flags.push(format!("Unavailable · {}", names(&m.unavailable)));
+                flags.push(if m.unavailable.len() == 1 {
+                    format!("Offline · {}", m.unavailable[0].1)
+                } else {
+                    format!("{} offline inserts", m.unavailable.len())
+                });
             }
             let ceiling = f64::from(plan.album.ceiling_tenths_db.unwrap_or(-10)) / 10.;
             let peak = m.loudness.true_peak_dbtp.max(m.loudness.peak_dbfs);
@@ -51,12 +69,25 @@ pub(super) fn meters(report: &AlbumReport) -> Element {
     let db = |v: f64| if v <= -100. { "—".into() } else { format!("{v:.1}") };
     let [input, output, gr] = report.history.last().copied().unwrap_or([-120., -120., 0.]);
     let [m, s, i] = report.live_lufs.unwrap_or([-200.; 3]);
+    let envelope = |channel: usize| {
+        report
+            .history
+            .iter()
+            .enumerate()
+            .map(|(n, v)| {
+                let x = 4 * (80 - report.history.len().min(80) + n) + 2;
+                let y = (-v[channel]).clamp(0., 48.);
+                let command = if n == 0 { "M" } else { "L" };
+                format!("{command}{x} {y} ")
+            })
+            .collect::<String>()
+    };
     let bars = report
         .history
         .iter()
         .enumerate()
         .map(|(n, v)| {
-            let x = 4 * (80 - report.history.len() + n) + 2;
+            let x = 4 * (80 - report.history.len().min(80) + n) + 2;
             format!("M{x} 0v{} ", (v[2] * 4.).min(48.))
         })
         .collect::<String>();
@@ -76,10 +107,12 @@ pub(super) fn meters(report: &AlbumReport) -> Element {
                     }
                 }}
             }
-            div {style:"display:flex;justify-content:space-between", small{"Gain reduction · 8 s"} span {style:"color:#f4b769","Max {report.held_gr:.1} dB"}}
+            div {style:"display:flex;justify-content:space-between", small{"Input / Output / GR · 8 s"} span {style:"color:#f4b769","Max {report.held_gr:.1} dB"}}
             svg{view_box:"0 0 320 48",preserve_aspect_ratio:"none",style:"width:100%;height:46px;background:#101318",
                 path{d:"M0 12H320M0 24H320M0 36H320",stroke:"#343b44"}
                 path{d:bars,stroke:"#f4b769",stroke_width:"3"}
+                path{d:envelope(0),stroke:"#77b3ff",fill:"none",stroke_width:"1.5"}
+                path{d:envelope(1),stroke:"#73d8bf",fill:"none",stroke_width:"1.5"}
             }
         }
     }
