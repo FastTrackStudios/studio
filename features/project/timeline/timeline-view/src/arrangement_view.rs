@@ -2582,6 +2582,17 @@ pub fn ArrangementView(
                             spawn(measure_origin(data, origin.clone()));
                         }
                     },
+                    // Notices above the dock change this box after mount. Refresh
+                    // the shared window-to-lanes transform at layout, before a
+                    // press or drop, even if the pointer has stayed inside.
+                    onresize: {
+                        let (origin, surface) = (origin.clone(), surface.clone());
+                        move |_| {
+                            if let Some(data) = surface.borrow().clone() {
+                                spawn(measure_origin(data, origin.clone()));
+                            }
+                        }
+                    },
                     // Where the surface is now: measured each time the
                     // pointer comes in (the dock may have moved it).
                     onmouseenter: {
