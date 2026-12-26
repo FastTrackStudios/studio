@@ -20,13 +20,39 @@ fn paste(chain: &mut signal::Chain, fx: CopyFx) {
                 source.id.clone_from(&block.id);
                 *block = source;
             } else {
-                let id = blocks.iter().filter_map(|b| b.id.parse::<u64>().ok()).max().unwrap_or(0) + 1;
+                let id = blocks
+                    .iter()
+                    .filter_map(|b| b.id.parse::<u64>().ok())
+                    .max()
+                    .unwrap_or(0)
+                    .saturating_add(1);
                 source.id = id.to_string();
                 let at = blocks
                     .iter()
                     .position(|b| b.kind.processor().id == "master-limiter")
                     .unwrap_or(blocks.len());
                 blocks.insert(at, source);
+            }
+        }
+    }
+}
+
+/// The numeric controls and the limiter face edit one block. A drive
+/// typed after saving an EQ chain also adds the limiter to that chain.
+pub(super) fn output(chain: &mut signal::Chain, album: &setlist::AlbumTrack, reset: bool) {
+    if chain.lanes.len() != 1 {
+        return;
+    }
+    let limit = |b: &signal::Block| b.kind.processor().id == "master-limiter";
+    if (album.drive_tenths_db.is_some() || album.ceiling_tenths_db.is_some()) && !chain.lanes[0].blocks.iter().any(limit) {
+        paste(chain, CopyFx::One(signal::Block::signal("1", "master-limiter")));
+    }
+    if let Some(limiter) = chain.lanes[0].blocks.iter_mut().find(|b| limit(b)) {
+        for (key, value) in [("in_gain", album.drive_tenths_db), ("ceiling", album.ceiling_tenths_db)] {
+            if let Some(v) = value {
+                limiter.params.insert(key.into(), f64::from(v) / 10.);
+            } else if reset {
+                limiter.params.remove(key);
             }
         }
     }
@@ -51,18 +77,7 @@ pub(super) fn Rack(
     let saved = &album.masters[usize::from(b)];
     let mut chain: signal::Chain =
         serde_json::from_str(if saved.is_empty() { &original } else { saved }).unwrap_or_else(|_| effect_chains::new_chain(Owner::Master));
-    if let Some(limiter) = chain
-        .lanes
-        .iter_mut()
-        .flat_map(|l| &mut l.blocks)
-        .find(|b| b.kind.processor().id == "master-limiter")
-    {
-        for (key, value) in [("in_gain", album.drive_tenths_db), ("ceiling", album.ceiling_tenths_db)] {
-            if let Some(v) = value {
-                limiter.params.insert(key.into(), f64::from(v) / 10.);
-            }
-        }
-    }
+    output(&mut chain, &album, false);
     let (part, set_id, title) = (*part, set.id.clone(), name(title));
     let save = use_callback(move |(chain, next): (signal::Chain, bool)| {
         let action = |album| SetlistAction::SetEntryMaster {
@@ -223,6 +238,21 @@ pub(super) fn Rack(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn album_output_controls_create_and_reset_the_visible_limiter() {
+        let mut chain = signal::Chain::serial("master", vec![signal::Block::signal("1", "eq")]);
+        let plan = setlist::AlbumTrack {
+            drive_tenths_db: Some(16),
+            ceiling_tenths_db: Some(-10),
+            ..Default::default()
+        };
+        output(&mut chain, &plan, false);
+        output(&mut chain, &plan, false);
+        assert_eq!(chain.lanes[0].blocks.len(), 2);
+        assert_eq!(chain.lanes[0].blocks[1].params["in_gain"], 1.6);
+        output(&mut chain, &Default::default(), true);
+        assert!(chain.lanes[0].blocks[1].params.is_empty());
+    }
     #[test]
     fn album_copy_preserves_the_destination_id_and_final_limiter() {
         let mut chain = signal::Chain::serial(

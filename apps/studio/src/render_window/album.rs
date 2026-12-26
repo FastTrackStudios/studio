@@ -161,7 +161,7 @@ fn edit(set: &Setlist, id: EntryId, values: Fields) -> Result<Edit, String> {
         Ok(Some((n * 10.0).round() as i16))
     };
     let ms = |s: String| s.parse::<u32>().map_err(|_| "Enter whole milliseconds");
-    let album = setlist::AlbumTrack {
+    let mut album = setlist::AlbumTrack {
         masters: plan.album.masters.clone(),
         version_b: plan.album.version_b,
         other_drive: plan.album.other_drive,
@@ -184,6 +184,13 @@ fn edit(set: &Setlist, id: EntryId, values: Fields) -> Result<Edit, String> {
     }
     if !album.valid() {
         return Err(setlist::SetlistError::InvalidMaster.to_string());
+    }
+    let slot = usize::from(album.version_b);
+    if (album.drive_tenths_db != plan.album.drive_tenths_db || album.ceiling_tenths_db != plan.album.ceiling_tenths_db)
+        && let Ok(mut chain) = serde_json::from_str(&album.masters[slot])
+    {
+        rack::output(&mut chain, &album, true);
+        album.masters[slot] = serde_json::to_string(&chain).map_err(|e| e.to_string())?;
     }
     Ok(Edit {
         apply: action(bounds, album),
