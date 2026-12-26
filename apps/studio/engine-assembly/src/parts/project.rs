@@ -655,6 +655,7 @@ fn changes_places(state: &ProjectState, action: &ProjectAction) -> bool {
     let on_a_kit = |track| state.editing.group_of(track).is_some();
     let is_kits = |id: &item::ItemId| state.items.get(*id).is_some_and(|item| on_a_kit(item.track));
     match action {
+        ProjectAction::Tempo(_) => true,
         ProjectAction::Editing(
             editing::EditingAction::RemoveEditEvents { .. }
             | editing::EditingAction::AddEvent { .. }

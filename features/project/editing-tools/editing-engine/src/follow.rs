@@ -89,6 +89,10 @@ impl<'a> Counted<'a> {
 /// `item`, which held `was`, made longer when a note of `content` that is
 /// new or moved ends after it; what was cut off it before stays unheard.
 pub(crate) fn lengthened(song: &Song, item: &Item, was: &MidiItem, content: &mut MidiItem) -> Vec<ItemAction> {
+    lengthened_until(song, item, was, content, None)
+}
+
+fn lengthened_until(song: &Song, item: &Item, was: &MidiItem, content: &mut MidiItem, until: Option<f64>) -> Vec<ItemAction> {
     let Some(counted) = Counted::of(song, item) else {
         return Vec::new();
     };
@@ -108,7 +112,10 @@ pub(crate) fn lengthened(song: &Song, item: &Item, was: &MidiItem, content: &mut
     content
         .events
         .retain(|id, event| event.at < cut || was.events.get(id) != Some(&*event));
-    let end = counted.seconds(last) + 1.0;
+    let end = (counted.seconds(last) + 1.0).min(until.unwrap_or(f64::INFINITY));
+    if end <= item.end() {
+        return Vec::new();
+    }
     let lock = |locked| ItemAction::SetItemLock { id, locked };
     let trim = ItemAction::TrimItem {
         id,
@@ -203,7 +210,9 @@ fn went<'a>(group: &EditGroup, before: &Heard<'a>, after: &Heard<'a>) -> Vec<Wen
 /// One item of written notes, and what it comes to.
 struct Page<'a> {
     item: &'a Item,
+    before: Counted<'a>,
     counted: Counted<'a>,
+    until: Option<f64>,
     was: MidiItem,
     content: MidiItem,
     /// The pitches of the hits written there.
@@ -264,7 +273,8 @@ pub fn follow(song: &Song, next: &Song, group: &EditGroup) -> Vec<ItemAction> {
     };
     let (before, after) = (unmuted(song), unmuted(next));
     let went = went(group, &heard(&before, group), &heard(&after, later));
-    if went.iter().all(|went| went.from == went.to) {
+    let tempo_changed = song.tempo != next.tempo;
+    if !tempo_changed && went.iter().all(|went| went.from == went.to) {
         return Vec::new();
     }
     let playing = after.playing(later);
@@ -273,7 +283,11 @@ pub fn follow(song: &Song, next: &Song, group: &EditGroup) -> Vec<ItemAction> {
     for track in tracks {
         let there: Vec<&Item> = next.items.on(track).filter(is_written).collect();
         let stays = |item: &&&Item| song.items.get(item.id) == Some(**item);
-        let mut pages: Vec<Page<'_>> = there.iter().filter(stays).filter_map(|item| page(song, item, &there)).collect();
+        let mut pages: Vec<Page<'_>> = there
+            .iter()
+            .filter(stays)
+            .filter_map(|item| page(song, next, item, &there))
+            .collect();
         pages.sort_by(|a, b| a.item.position.total_cmp(&b.item.position));
         let note_of = |class: &editing::ClassLabel| group.note_of(class);
         let as_written = events_to_notes(&later.events, track, note_of, |event| playing.heard(event));
@@ -286,16 +300,12 @@ pub fn follow(song: &Song, next: &Song, group: &EditGroup) -> Vec<ItemAction> {
                 .flat_map(|item| notes_heard(next, item))
                 .collect(),
         };
-        take_along(&mut pages, &went, &new);
+        take_along(&mut pages, &went, &new, tempo_changed);
         for mut page in pages {
             if page.content.notes == page.was.notes {
                 continue;
             }
-            let longer = if page.cut.is_some() {
-                Vec::new()
-            } else {
-                lengthened(song, page.item, &page.was, &mut page.content)
-            };
+            let longer = lengthened_until(next, page.item, &page.was, &mut page.content, page.until);
             let data = with_pitches(page.content.write_into(&page.item.data), &page.pitches);
             out.push(ItemAction::SetItemData { id: page.item.id, data });
             out.extend(longer);
@@ -305,21 +315,25 @@ pub fn follow(song: &Song, next: &Song, group: &EditGroup) -> Vec<ItemAction> {
 }
 
 /// `item` as it is before the edit, with what else of them is `there`.
-fn page<'a>(song: &'a Song, item: &'a Item, there: &[&Item]) -> Option<Page<'a>> {
-    let counted = Counted::of(song, item)?;
+fn page<'a>(song: &'a Song, next: &'a Song, item: &'a Item, there: &[&Item]) -> Option<Page<'a>> {
+    let before = Counted::of(song, item)?;
+    let counted = Counted::of(next, item)?;
     let was = MidiItem::of(item)?;
-    let end = counted.ticks(item.end());
-    // One cut short, or split, ends where it was cut.
-    let goes_on = there
+    // A hit can move into the space left by inserted bars. Extend the
+    // preceding item only as far as the next one, dropping hidden copies.
+    let until = there
         .iter()
-        .any(|other| other.id != item.id && other.position >= item.end() - NUDGED);
-    let is_cut = goes_on || was.notes.values().any(|note| note.start >= end);
+        .filter(|other| other.id != item.id && other.position >= item.end() - NUDGED)
+        .map(|other| other.position)
+        .min_by(f64::total_cmp);
     Some(Page {
+        before,
+        until,
         item,
         counted,
         pitches: pitches_in(item, &was),
         from: counted.ticks(item.position).max(0),
-        cut: is_cut.then_some(end),
+        cut: until.map(|at| counted.ticks(at)),
         content: was.clone(),
         was,
     })
@@ -390,15 +404,16 @@ fn notes_of(pages: &[Page<'_>], went: &[Went<'_>]) -> Vec<Vec<Option<(usize, Not
     let mut out: Vec<Vec<Option<(usize, NoteId)>>> = went.iter().map(|went| vec![None; went.from.len()]).collect();
     for (n, page) in pages.iter().enumerate() {
         let mut by_place: BTreeMap<(u8, i64), Vec<NoteId>> = BTreeMap::new();
-        for (id, note) in page.content.notes.iter().filter(|(_, note)| page.plays(note.start)) {
+        let heard = page.before.ticks(page.item.position)..page.before.ticks(page.item.end());
+        for (id, note) in page.content.notes.iter().filter(|(_, note)| heard.contains(&note.start)) {
             by_place.entry((note.pitch, note.start)).or_default().push(*id);
         }
         // Those on their hits first: a nudged one's is what is left.
         for near in [ON_THE_EVENT, NUDGED] {
             for (went, notes) in went.iter().zip(&mut out) {
                 for (at, note) in went.from.iter().zip(notes).filter(|(_, note)| note.is_none()) {
-                    let on = page.counted.ticks(*at);
-                    let there = (went.pitch, page.counted.ticks(at - near))..=(went.pitch, page.counted.ticks(at + near));
+                    let on = page.before.ticks(*at);
+                    let there = (went.pitch, page.before.ticks(at - near))..=(went.pitch, page.before.ticks(at + near));
                     let nearest = by_place.range(there).min_by_key(|((_, start), _)| (start - on).abs());
                     let Some(place) = nearest.map(|(place, _)| *place) else {
                         continue;
@@ -414,15 +429,15 @@ fn notes_of(pages: &[Page<'_>], went: &[Went<'_>]) -> Vec<Vec<Option<(usize, Not
     out
 }
 
-fn take_along(pages: &mut [Page<'_>], went: &[Went<'_>], new: &New) {
+fn take_along(pages: &mut [Page<'_>], went: &[Went<'_>], new: &New, tempo_changed: bool) {
     let notes = notes_of(pages, went);
-    for (went, notes) in went.iter().zip(notes).filter(|(went, _)| went.from != went.to) {
+    for (went, notes) in went.iter().zip(notes).filter(|(went, _)| tempo_changed || went.from != went.to) {
         // How far a hand has it from its hit goes along too.
         let beside = |n: usize| {
             let (page, id) = notes[n]?;
             let page = &pages[page];
             let note = page.content.notes.get(&id)?;
-            Some((note.start - page.counted.ticks(went.from[n]), *note))
+            Some((note.start - page.before.ticks(went.from[n]), *note))
         };
         let besides: Vec<Option<(i64, Note)>> = (0..notes.len()).map(beside).collect();
         let like = besides.iter().flatten().next().copied();
@@ -438,8 +453,7 @@ fn take_along(pages: &mut [Page<'_>], went: &[Went<'_>], new: &New) {
                     match holds {
                         _ if far && new.is_put(went.pitch, to) => pages[on].remove(id),
                         Some(page) if page != on => carry(pages, (on, id), page, (to, beside)),
-                        // Past the end of all of them.
-                        None if far => pages[on].remove(id),
+
                         _ => {
                             let start = pages[on].counted.ticks(to) + beside;
                             pages[on].put(id, start);

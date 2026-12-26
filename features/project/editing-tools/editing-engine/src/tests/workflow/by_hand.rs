@@ -1171,8 +1171,31 @@ fn notes_cut_where_bars_were_put_in_go_on_following_their_hits() {
             },
         );
     }
+    // InsertTime moves the markers on the source recording too (item_editing::kits).
+    let later = |at: f64| editing::Moment::At(if at >= 4.25 { at + 2.0 } else { at });
+    let shifted = group(&song).retimed(later, later);
+    song.editing = song
+        .editing
+        .apply(&EditingAction::RemoveEditGroup { id: GROUP })
+        .unwrap()
+        .apply(&EditingAction::AddEditGroup { group: shifted })
+        .unwrap();
     assert_eq!(song.items.on(TrackId(4)).count(), 2);
     assert!(is_heard_in_step(&song), "{:?}", heard_notes(&song));
+    let mut in_gap = song.clone();
+    for track in &group(&song).tracks {
+        let slice = slice_at(&song, track, 3.0);
+        change(
+            &mut in_gap,
+            ItemAction::MoveItem {
+                id: slice.id,
+                track: track.track,
+                position: slice.position + 2.0,
+            },
+        );
+    }
+    let in_gap = with_notes_along(&song, in_gap);
+    assert!(is_heard_in_step(&in_gap), "in gap: {:?}", heard_notes(&in_gap));
     // One either side of it moved, one after it deleted, then all of it.
     let song = moved(&engine, &song, &stroke(&song, 2.0), 12.0);
     let song = moved(&engine, &song, &stroke(&song, 7.0), -9.0);
@@ -1386,17 +1409,31 @@ fn a_take_swiped_into_a_quantized_kit_is_quantized_with_it() {
     }
     // Deleted, the take's first stroke stays out when the kit moves again,
     // though the slice drawn on over it starts in the take before.
-    let first = stroke(&quantized, 3.25);
-    let gone = EditRequest::Apply {
+    // The take has a kick and snare at the same instant. They share a
+    // slice, so deleting just one would cut out the other's sound too.
+    let first: Vec<_> = g
+        .events
+        .iter()
+        .filter(|event| quantized.plays(&g, event).is_some_and(|at| (at - 3.25).abs() < 0.004))
+        .map(|event| event.id.clone())
+        .collect();
+    assert_eq!(first.len(), 2);
+    let delete = |ids| EditRequest::Apply {
         group: GROUP,
         decisions: editing::request::Decisions {
-            delete: vec![first.clone()],
+            delete: ids,
             ..Default::default()
         },
         list: None,
     };
-    let (gone, ..) = run(&engine, &quantized, gone);
-    assert!(gone.plays(&group(&gone), group(&gone).event(&first).unwrap()).is_none());
+    let partial = engine.edit(quantized.clone(), delete(vec![first[0].clone()]));
+    assert!(matches!(partial, Err(editing::RequestError::Conflicts { conflicts }) if conflicts[0].starts_with("partial-delete")));
+    let (gone, ..) = run(&engine, &quantized, delete(first.clone()));
+    let silent = |song: &Song| {
+        let group = group(song);
+        first.iter().all(|id| song.plays(&group, group.event(id).unwrap()).is_none())
+    };
+    assert!(silent(&gone));
     let (again, outcome, _) = run(&engine, &gone, quantize(16));
     assert!(
         !outcome.report.notes.iter().any(|note| note.starts_with("laid there")),
@@ -1404,7 +1441,7 @@ fn a_take_swiped_into_a_quantized_kit_is_quantized_with_it() {
         outcome.report.notes
     );
     let again = moved(&engine, &again, &stroke(&again, 3.75), 15.0);
-    assert!(again.plays(&group(&again), group(&again).event(&first).unwrap()).is_none());
+    assert!(silent(&again));
 }
 
 /// The strokes of the edit either side of a swiped take were recorded a
@@ -1535,4 +1572,13 @@ fn hits_checked_on_a_take_go_when_another_is_comped_there() {
     assert_eq!(there(&found, 3.2, 4.8), 0, "the second take is silent");
     assert_eq!(there(&found, 0.0, 3.2), there(&song, 0.0, 3.2));
     assert_eq!(there(&found, 4.8, 9.0), there(&song, 4.8, 9.0));
+}
+
+#[test]
+fn writing_follows_a_tempo_change_even_when_the_audio_stays_put() {
+    let (song, _) = with_notes();
+    let mut next = song.clone();
+    next.tempo = tempo_map::TempoMap::constant(90.0, tempo_map::TimeSignature::COMMON);
+    let next = with_notes_along(&song, next);
+    assert!(is_heard_in_step(&next), "{:?}", heard_notes(&next));
 }

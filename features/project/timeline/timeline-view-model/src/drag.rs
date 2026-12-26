@@ -449,6 +449,9 @@ const SEAM: f64 = 0.01;
 pub(crate) fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane: LaneId, at: f64) -> Vec<CompingAction> {
     let comping = project.comping(Owner::Track(track));
     let made = comping.comp(comp);
+    if made.is_none() && comping.choice() == Some(Choice::Lane(lane)) && over_a_finished(project, track).is_some() {
+        return Vec::new();
+    }
     let areas = made.map_or(&[][..], |comp| &comp.areas);
     let on_lane = || project.items.on(track).filter(move |item| item.lane == Some(lane));
     let Some(item) = on_lane().find(|item| (item.position..item.end()).contains(&at)) else {
@@ -477,7 +480,7 @@ pub(crate) fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane:
         (None, phrase) => phrase.map(|phrase| (phrase.start, phrase.end)),
     };
     if let Some((first, last)) = within {
-        let (from, to) = goes_on(item, on_lane);
+        let (from, to) = goes_on(item, on_lane, first, last);
         // Half a crossfade inside the recording's own ends, so all of it is on it.
         let start = if from > first { from + SEAM / 2.0 } else { first };
         let end = if to < last { to - SEAM / 2.0 } else { last };
@@ -505,12 +508,12 @@ pub(crate) fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane:
 
 /// From where to where there is sound on a lane about `item`: it, and what
 /// touches or overlaps it.
-fn goes_on<'i, I: Iterator<Item = &'i Item>>(item: &Item, on_lane: impl Fn() -> I) -> (f64, f64) {
+fn goes_on<'i, I: Iterator<Item = &'i Item>>(item: &Item, on_lane: impl Fn() -> I, first: f64, last: f64) -> (f64, f64) {
     let (mut from, mut to) = (item.position, item.end());
     loop {
         let touching = on_lane().filter(|other| other.position <= to + HOLE && other.end() >= from - HOLE);
         let wider = touching.fold((from, to), |(from, to), other| (from.min(other.position), to.max(other.end())));
-        if wider == (from, to) {
+        if wider == (from, to) || (wider.0 <= first && wider.1 >= last) {
             return wider;
         }
         (from, to) = wider;
@@ -593,17 +596,26 @@ pub(crate) fn first_comp(project: &ProjectState, track: TrackId, comp: CompId, a
     ];
     if let Some(lane) = over_a_finished(project, track) {
         // As far as what plays goes on any mic: each is cut a little apart.
-        let playing = |track| match project.comping(Owner::Track(track)).choice() {
-            Some(Choice::Lane(lane)) => Some((track, lane)),
-            Some(Choice::Comp(_)) | None => None,
-        };
-        let (start, end) = members()
-            .chain([track])
-            .filter_map(playing)
-            .flat_map(|(track, lane)| project.items.on(track).filter(move |item| item.lane == Some(lane)))
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(start, end), item| {
-                (start.min(item.position), end.max(item.end()))
-            });
+        let mut start = f64::INFINITY;
+        let mut end = f64::NEG_INFINITY;
+        for member in members().chain([track]) {
+            let comping = project.comping(Owner::Track(member));
+            match comping.choice() {
+                Some(Choice::Lane(playing)) => {
+                    for item in project.items.on(member).filter(|item| item.lane == Some(playing)) {
+                        start = start.min(item.position);
+                        end = end.max(item.end());
+                    }
+                }
+                Some(Choice::Comp(id)) => {
+                    for area in comping.comp(id).into_iter().flat_map(|comp| &comp.areas) {
+                        start = start.min(area.start);
+                        end = end.max(area.end);
+                    }
+                }
+                None => {}
+            }
+        }
         if start < end {
             actions.push(CompingAction::CompWholeLane { comp, lane, start, end });
         }
@@ -667,8 +679,7 @@ fn made_items(comping: &comping::Comping, lane: LaneId) -> bool {
 }
 
 /// The lane `track` plays when it is a finished edit that no comp has: a
-/// kit's cut and quantized lane, a comp made items that were edited since, or
-/// any lane no comp is behind ([`comping::Comping::comp_to_edit`]). A comp of
+/// kit's cut and quantized lane, or a comp made items and edited since. A comp of
 /// the takes has none of that work, so a comping gesture starts a new one
 /// from the lane.
 fn finished(project: &ProjectState, track: TrackId) -> Option<LaneId> {
@@ -678,7 +689,7 @@ fn finished(project: &ProjectState, track: TrackId) -> Option<LaneId> {
     };
     let has_no_comp = match comping.comp_to_edit() {
         Some(comp) => !same_sound(project, track, &comping, lane, comp.id),
-        None => !comping.comps().is_empty(),
+        None => made_since(project, track, &comping, lane),
     };
     (has_no_comp || is_cut(project, track, lane)).then_some(lane)
 }
@@ -2281,6 +2292,52 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn a_plain_take_beside_an_old_comp_is_not_a_finished_edit() {
+        let play = LaneAction {
+            owner: Owner::Track(GUITAR),
+            action: CompingAction::PlayLane { lane: TAKE_2 },
+        };
+        let plain = project().apply(&play.into()).unwrap();
+        assert_eq!(over_a_finished(&plain, GUITAR), None);
+    }
+
+    #[test]
+    fn a_mic_playing_its_own_comp_keeps_its_seams_and_tail() {
+        let on = |action| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(BASS),
+                action,
+            })
+        };
+        let kit = quantized()
+            .apply_all(&[
+                on(CompingAction::AddCompArea {
+                    comp: COMP,
+                    area: seamed(12.0, 24.0, TAKE_2),
+                }),
+                on(CompingAction::SetActiveComp { id: Some(COMP) }),
+            ])
+            .unwrap();
+        let comp = swipe_comp(&kit, GUITAR);
+        let actions = first_comp(
+            &kit,
+            GUITAR,
+            comp,
+            CompingAction::AddCompArea {
+                comp,
+                area: seamed(3.0, 5.0, TAKE_2),
+            },
+        );
+        let spread = kit.comped_across_group(GUITAR, &actions).unwrap();
+        let done = kit
+            .apply_all(&spread.into_iter().map(ProjectAction::from).collect::<Vec<_>>())
+            .unwrap();
+        let bass = done.comping(Owner::Track(BASS));
+        let last = bass.active_comp().unwrap().areas.last().unwrap();
+        assert_eq!((last.start, last.end, last.fade_in), (12.0, 24.0, SEAM));
+    }
+
     /// A take swiped or clicked in a quantized kit is that take there and the
     /// quantized slices everywhere else, on every mic, and what is swiped
     /// after goes into the same comp. The old comp is as it was.
@@ -2305,6 +2362,7 @@ mod tests {
             project.apply_all(actions).expect("applies")
         };
         let kit = quantized();
+        assert!(choose(&kit, GUITAR, swipe_comp(&kit, GUITAR), EDIT, 6.0).is_empty());
         let once = swiped(&kit, 6.0, 8.0);
         for mic in [GUITAR, BASS] {
             assert_eq!(

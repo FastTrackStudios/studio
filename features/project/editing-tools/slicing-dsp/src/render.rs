@@ -588,7 +588,12 @@ fn alike(a: &Item, b: &Item) -> bool {
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect()
     };
+    // A drawn piece may preserve pitch just to compensate for its rate.
+    // Compare both at the same rate before deciding this was a hand cut.
+    let (pitch, preserve_pitch) = carried_pitch(b, a);
     let like = Item {
+        pitch,
+        preserve_pitch,
         id: b.id,
         position: b.position,
         length: b.length,
@@ -621,19 +626,24 @@ fn owner<'i>(new: &Item, (from, to): (f64, f64), had: &'i [Item]) -> Option<&'i 
         .map(|(_, held)| held)
 }
 
+fn carried_pitch(new: &Item, held: &Item) -> (f64, bool) {
+    if (held.rate - new.rate).abs() < 1e-9 || !(held.preserve_pitch || new.preserve_pitch) {
+        (held.pitch, held.preserve_pitch)
+    } else {
+        // One of them drawn out, the other not: as high as it sounded.
+        let by_rate = |item: &Item| if item.preserve_pitch { 0.0 } else { 12.0 * item.rate.log2() };
+        let pitch = (held.pitch + by_rate(held) - by_rate(new)).clamp(-item::MAX_PITCH, item::MAX_PITCH);
+        (pitch, new.preserve_pitch)
+    }
+}
+
 /// `new` with what a hand set on `held`, whose sound it plays.
 fn carried(new: &Item, held: &Item) -> Item {
     let mut item = new.clone();
     item.muted = held.muted;
     item.color = held.color;
     item.notes.clone_from(&held.notes);
-    if (held.rate - new.rate).abs() < 1e-9 || !(held.preserve_pitch || new.preserve_pitch) {
-        (item.pitch, item.preserve_pitch) = (held.pitch, held.preserve_pitch);
-    } else {
-        // One of them drawn out, the other not: as high as it sounded.
-        let by_rate = |item: &Item| if item.preserve_pitch { 0.0 } else { 12.0 * item.rate.log2() };
-        item.pitch = (held.pitch + by_rate(held) - by_rate(new)).clamp(-item::MAX_PITCH, item::MAX_PITCH);
-    }
+    (item.pitch, item.preserve_pitch) = carried_pitch(new, held);
     if let (Some(own), Some(set)) = (AudioItem::from_data(&new.data), AudioItem::from_data(&held.data))
         && (own.gain, own.channels, own.pan) != (set.gain, set.channels, set.pan)
     {

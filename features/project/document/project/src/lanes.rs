@@ -675,7 +675,13 @@ fn playing_in(comping: &Comping, start: f64, end: f64) -> Vec<Area> {
         .unwrap_or(comping)
         .segments()
         .into_iter()
-        .map(|segment| Area::new(segment.start.max(start), segment.end.min(end), segment.lane))
+        .map(|segment| Area {
+            start: segment.start.max(start),
+            end: segment.end.min(end),
+            lane: segment.lane,
+            fade_in: if segment.start >= start { segment.fade_in } else { 0.0 },
+            fade_out: if segment.end <= end { segment.fade_out } else { 0.0 },
+        })
         .filter(|area| area.start < area.end)
         .collect()
 }

@@ -194,3 +194,32 @@ fn a_fade_keeps_its_shape_where_it_isnt_cut() {
     assert_eq!(of(0.0, 2.0), (round, Fade::linear(0.5)));
     assert_eq!(of(2.0, 4.0), (Fade::linear(0.5), round));
 }
+
+#[test]
+fn putting_a_drawn_hit_back_leaves_no_cut_for_pitch_compensation() {
+    let source = Item {
+        rate: 1.2,
+        preserve_pitch: false,
+        ..slice(1, "a.wav", (0.0, 4.0, 0.0))
+    };
+    let mut track = lanes(vec![source.clone()]);
+    track.edit = drawn(source);
+    let mut new_id = ids();
+    for _ in &track.edit {
+        new_id();
+    }
+    let piece = |start, end, shift, drawn: Option<f64>| Piece {
+        start,
+        end,
+        shift,
+        drawn_to: drawn,
+        drawn_from: drawn.map(|_| 1.0),
+        crossfade: Some(0.0),
+    };
+    let was = [piece(0.0, 2.0, 0.0, Some(3.0)), piece(2.0, 4.0, 1.0, None)];
+    let now = [piece(0.0, 2.0, 0.0, None), piece(2.0, 4.0, 0.0, None)];
+    let actions = crate::render::render_changed(&track, &was, &now, (0.0, 4.0), Joins { crossfade: 0.0 }, &[], &mut new_id);
+    let restored = super::applied(&track.edit, &actions);
+    assert_eq!(restored.all().len(), 2, "{:?}", restored.all());
+    assert!(restored.all().iter().all(|item| !item.preserve_pitch && item.pitch.abs() < 1e-9));
+}
