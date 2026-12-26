@@ -339,3 +339,66 @@ impl Album {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::support::{RATE, Tones, tone};
+    use track::{Track as Strip, TrackId};
+
+    architect::rt::count_allocations!();
+
+    fn source(id: u64, peak: f64) -> Source {
+        Source {
+            entry: id,
+            title: format!("Song {id}"),
+            artist: String::new(),
+            isrc: String::new(),
+            fade_in_ms: 10,
+            fade_out_ms: 10,
+            gap_ms: 100,
+            span: Some(Span::new(0.25, 1.25)),
+            load: Box::new(move || {
+                let track = (Strip::new(TrackId(1), "Tone"), tone(440.0, peak, 0.0, 2.0, 2.0));
+                Ok((Tones::new(vec![track], Default::default(), "."), vec![]))
+            }),
+        }
+    }
+
+    #[test]
+    fn album_monitor_crosses_the_exact_gap_and_compares_at_the_quieter_level() {
+        let mut ready = Prepared::default();
+        ready.append(source(1, 0.6), RATE).unwrap();
+        ready.append(source(2, 0.3), RATE).unwrap();
+        let rate = RATE as usize;
+        let next = rate + rate / 10;
+        assert_eq!(ready.tracks[1].start, next);
+        assert!(ready.audio[(rate - 1) * 2..(next + 1) * 2].iter().all(|s| *s == 0.0));
+        assert!(ready.audio[2 * next + 1000].abs() > 0.01);
+        let ready = Arc::new(ready);
+        assert!((ready.cue(Some(1), 0, true).unwrap().gain - 0.5).abs() < 0.005);
+        assert_eq!(ready.cue(Some(2), 0, true).unwrap().gain, 1.0);
+        assert!(ready.cue(Some(1), rate, true).is_err());
+        let (album, mut monitor) = album(RATE);
+        album.state.lock().unwrap().prepared = Some(ready.clone());
+        album.play(Some(1), 0.99, false).unwrap();
+        let mut out = audio::AudioBuffer::new(2, 6000);
+        architect::rt::assert_no_alloc(|| monitor.process(&mut out, 6000));
+        for (i, frame) in ready.audio[(rate - 480) * 2..].chunks_exact(2).take(6000).enumerate() {
+            assert_eq!([out.channel(0)[i], out.channel(1)[i]], frame);
+        }
+        album.play(Some(2), 0.0, true).unwrap();
+        architect::rt::assert_no_alloc(|| monitor.process(&mut out, 6000));
+        assert_eq!(out.channel(0)[500], ready.audio[next * 2 + 1000]);
+        album.stop().unwrap();
+        architect::rt::assert_no_alloc(|| monitor.process(&mut out, 6000));
+        assert!(monitor.current.is_none());
+    }
+
+    #[test]
+    fn album_rejects_fades_longer_than_the_chosen_span() {
+        let mut song = source(1, 0.5);
+        song.fade_out_ms = 999;
+        assert!(Prepared::default().append(song, RATE).is_err());
+    }
+}

@@ -396,3 +396,22 @@ fn a_bounce_is_the_whole_mix_up_to_the_songs_end() {
     assert!(samples[rate * 6 / 10 * 2..].iter().all(|sample| *sample == 0.0), "the scrap isn't");
     assert_eq!(engine.project.state(), as_it_was, "the song is as it was");
 }
+
+#[test]
+fn album_limiter_is_last_and_match_is_off_on_the_copy_only() {
+    let engine = engine();
+    let mut copy = engine.mixdown.as_it_is();
+    let plan = setlist::AlbumTrack {
+        drive_tenths_db: Some(15),
+        ceiling_tenths_db: Some(-12),
+        ..Default::default()
+    };
+    assert_eq!(copy.master_for_album(&plan).unwrap(), ["master-limiter"]);
+    let chain = copy.state.effects.chain(effect_chains::Owner::Master).unwrap();
+    let block = chain.lanes[0].blocks.last().unwrap();
+    assert_eq!(block.params["match"], 0.0);
+    assert_eq!(block.params["ceiling"], -1.2);
+    assert_eq!(block.params["in_gain"], 1.5);
+    assert!(engine.project.state().effects.chain(effect_chains::Owner::Master).is_none());
+    assert_eq!(copy.master_for_album(&plan).unwrap(), ["master-limiter"]);
+}

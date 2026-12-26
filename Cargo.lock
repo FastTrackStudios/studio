@@ -18974,6 +18974,7 @@ dependencies = [
 name = "render-engine"
 version = "26.12.3"
 dependencies = [
+ "architect",
  "audio",
  "dsp-core",
  "hound",

@@ -31,5 +31,6 @@ render-page.workspace = true
 tempfile = "3.8"
 
 [dev-dependencies]
+architect = { workspace = true, features = ["rt"] }
 render-conformance.workspace = true
 jobs-fake.workspace = true

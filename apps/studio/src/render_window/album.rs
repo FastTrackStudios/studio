@@ -353,3 +353,27 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn album_apply_keeps_explicit_bounds_and_undo_restores_the_song_defaults() {
+        let set: Setlist = serde_json::from_value(serde_json::json!({"id":"record","name":"Record","entries":[
+            {"id":2,"piece":{"kind":"song","song":"intro","title":"Intro"}}
+        ]}))
+        .unwrap();
+        let mut values = fields(None, &Default::default());
+        values[0] = "1".into();
+        assert!(edit(&set, EntryId(2), values.clone()).is_err());
+        values[1] = "149.428".into();
+        values[7] = "us-aaa-26-00001".into();
+        let change = edit(&set, EntryId(2), values).unwrap();
+        let SetlistAction::SetEntryMaster { part, album, .. } = &change.apply else {
+            panic!("master")
+        };
+        assert_eq!(part.unwrap().end, 149.428);
+        assert_eq!(album.isrc, "USAAA2600001");
+        assert!(matches!(change.reversed().apply,SetlistAction::SetEntryMaster{part:None,album,..} if album.is_default()));
+    }
+}
