@@ -28,6 +28,8 @@ bindings (
     {keys "<S-up>", action "command.change_item_gain db=1", desc "Items 1 dB louder"}
     {keys "<S-down>", action "command.change_item_gain db=-1", desc "Items 1 dB quieter"}
     {keys "<A-r>", action "command.reverse_items", desc "Reverse items"}
+    {keys "<A-.>", action "command.select_next_item", desc "Select next item on this lane"}
+    {keys "<A-,>", action "command.select_next_item back=true", desc "Select previous item on this lane"}
     {keys "<tab>", action "command.next_attack", desc "To the next note or word"}
     {keys "<S-tab>", action "command.next_attack back=true", desc "To the note or word before"}
     {keys "<A-down>", action "command.swap_comp_area back=false", desc "Comp: the area under the cursor from the next lane down"}

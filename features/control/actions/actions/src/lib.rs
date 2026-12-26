@@ -1153,6 +1153,7 @@ actions! {
         ReverseItems "reverse_items" Changes,
         SplitAtAttacks "split_at_attacks" Changes,
         NextAttack "next_attack" Changes,
+        SelectNextItem "select_next_item" Changes,
         SwapCompArea "swap_comp_area" Changes,
         FlattenComp "flatten_comp" Changes,
         RateTake "rate_take" Changes,

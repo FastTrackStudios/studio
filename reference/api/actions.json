@@ -1,5 +1,5 @@
 {
-"version": "1.17",
+"version": "1.18",
 "contracts": {
 "account": {
  "actions": {
@@ -501,6 +501,7 @@
   "select_all_items": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "select_items_in_time_selection": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "select_items_on_selected_tracks": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "select_next_item": {"effect":"changes","input":{"properties":{"back":{"default":false,"type":"boolean"}},"required":[],"type":"object"},"since":"1.18"},
   "slip_items": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"},"step":{"$ref":"#/$defs/Step"}},"required":["by","step"],"type":"object"},"since":"1.0"},
   "solo_selected_tracks": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "split_at_attacks": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},

@@ -1,4 +1,4 @@
-# Every action, version 1.17
+# Every action, version 1.18
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -52,6 +52,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `reverse_items` | The selected items played backwards, or forwards again (41051). | changes |  | 1.0 |
 | `split_at_attacks` | The selected items split before each note or word. | changes |  | 1.0 |
 | `next_attack` | The edit cursor to the next note, word or edge on the selected tracks (`back`: the one before; 40375, 40376). | changes | `back`? | 1.0 |
+| `select_next_item` | Select the next item on this lane, or the previous one with `back`. | changes | `back`? | 1.18 |
 | `swap_comp_area` | Quick-swap: on each selected track, the area of its comp under the edit cursor taken from the next lane down (or, `back`, up). | changes | `back`? | 1.0 |
 | `flatten_comp` | On each selected track, the comp that plays made into plain items on a lane of its own, which plays then; the comp and its takes stay. | changes |  | 1.0 |
 | `rate_take` | The selected takes, or the ones playing under the edit cursor on the selected tracks, rated 1 to 5 stars; 0 takes their rating away. | changes | `stars` | 1.0 |

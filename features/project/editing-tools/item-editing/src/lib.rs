@@ -45,7 +45,7 @@ pub use copied::hangs_on;
 pub use edited::{Edited, Groups, from_db, gain_of};
 pub use kits::{groups_replaced, hits_go_along};
 pub use plan::{CopiedFrom, cut, landing_lane, paste, pieces, plan};
-pub use reach::{plays, reached, with_followers};
+pub use reach::{media_pair, plays, reached, with_followers};
 
 /// The field an item's data carries while it's a found sound turned down:
 /// what it was found to be (`breath`, `click`, `noise`).

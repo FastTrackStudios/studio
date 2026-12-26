@@ -2245,3 +2245,75 @@ fn copies_keep_the_rides_and_the_comp_of_their_takes() {
     let actions: Vec<ProjectAction> = outcome.items.into_iter().map(Into::into).chain(outcome.carried).collect();
     heard(&destination.apply_all(&actions).unwrap(), outcome.report.made[0]);
 }
+
+#[test]
+fn media_edit_pairs_follow_the_playing_cut_in_drags_and_commands() {
+    use group::{Group, GroupId, Groups, Member, Role};
+
+    let mut project = with([piece(1, AMP, 1.0, 2.0, 1.0)]);
+    for n in [1, 2] {
+        let lane = LaneId(n);
+        project = project
+            .apply(
+                &LaneAction {
+                    owner: Owner::Track(DI),
+                    action: CompingAction::AddLane {
+                        lane: Lane::new(lane, "DI"),
+                        at: None,
+                    },
+                }
+                .into(),
+            )
+            .unwrap();
+        project = project
+            .apply(
+                &ItemAction::AddItem {
+                    item: Item {
+                        lane: Some(lane),
+                        ..piece(n + 1, DI, 1.0, 2.0, 1.0)
+                    },
+                }
+                .into(),
+            )
+            .unwrap();
+    }
+    project = project
+        .apply_all(&[
+            LaneAction {
+                owner: Owner::Track(DI),
+                action: CompingAction::PlayLane { lane: LaneId(1) },
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: Item {
+                    lane: Some(LaneId(1)),
+                    ..piece(4, DI, 1.0, 3.0, 1.0)
+                },
+            }
+            .into(),
+        ])
+        .unwrap();
+    let mut group = Group::new("pair");
+    group.members.insert(AMP, Member::new(Role::Lead));
+    group.members.insert(DI, Member::new(Role::Follow));
+    project.groups = Groups::from_parts([(GroupId(1), group)], true, &project.tracks);
+    let drag = |project: &ProjectState, id| crate::with_followers(project, &[ItemId(id)]);
+    let linked = |i, j| {
+        crate::media_pair(
+            &project,
+            project.items.get(ItemId(i)).unwrap(),
+            project.items.get(ItemId(j)).unwrap(),
+        )
+    };
+    assert!(linked(2, 1));
+    assert!(!linked(1, 3));
+    assert!(!linked(1, 4));
+    assert_eq!(drag(&project, 1), [ItemId(1), ItemId(2)]);
+    assert_eq!(drag(&project, 2), [ItemId(2)]);
+    let (moved, _) = after(&project, &R::NudgeItems { on: on(&[1]), by: 0.002 });
+    for (id, at) in [(1, 1.002), (2, 1.002), (3, 1.0), (4, 1.0)] {
+        assert_eq!(moved.items.get(ItemId(id)).unwrap().position, at);
+    }
+    project.groups.ganging = false;
+    assert_eq!(drag(&project, 1), [ItemId(1)]);
+}

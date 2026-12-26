@@ -133,6 +133,9 @@ type Rows<'a> = BTreeMap<(TrackId, Option<LaneId>), Vec<&'a Item>>;
 /// the other tracks of their edit groups the items over the same stretch
 /// that play or don't as they do.
 fn followers(project: &ProjectState, ids: &BTreeSet<ItemId>) -> BTreeSet<ItemId> {
+    if ids.len() == project.items.all().len() && ids.iter().all(|id| project.items.get(*id).is_some()) {
+        return BTreeSet::new();
+    }
     let named: Vec<&Item> = ids.iter().filter_map(|id| project.items.get(*id)).collect();
     let groups: BTreeSet<u32> = named.iter().filter_map(|item| item.group).collect();
     let all = project.items.all().iter();
@@ -141,6 +144,7 @@ fn followers(project: &ProjectState, ids: &BTreeSet<ItemId>) -> BTreeSet<ItemId>
         .filter(|item| item.group.is_some_and(|group| groups.contains(&group)))
         .map(|item| item.id)
         .collect();
+    media_edits(project, &named, &mut going);
     let kits: BTreeMap<TrackId, &EditGroup> = named
         .iter()
         .filter_map(|item| Some((item.track, project.editing.group_of(item.track)?)))
@@ -159,6 +163,57 @@ fn followers(project: &ProjectState, ids: &BTreeSet<ItemId>) -> BTreeSet<ItemId>
         }
     }
     going
+}
+
+/// Whether two playing items need the same cuts and timing decisions
+/// because their tracks link media edits in either direction.
+#[must_use]
+pub fn media_pair(project: &ProjectState, a: &Item, b: &Item) -> bool {
+    let follows = |a: &Item, b: &Item| {
+        project
+            .groups
+            .followers(a.track, group::Family::MediaEdit)
+            .iter()
+            .any(|link| link.track == b.track)
+    };
+    a.track != b.track
+        && (a.position - b.position).abs() < SAME
+        && (a.end() - b.end()).abs() < SAME
+        && (follows(a, b) || follows(b, a))
+        && plays(project, a)
+        && plays(project, b)
+}
+
+/// An amp and its DI can have the same cuts without sharing item groups.
+/// Follow only matching edges on playing lanes. A kit has its own rules
+/// for matching alternate takes and unequal microphone tails.
+fn media_edits(project: &ProjectState, named: &[&Item], going: &mut BTreeSet<ItemId>) {
+    if !project.groups.ganging || project.groups.is_empty() {
+        return;
+    }
+    let mut links = BTreeMap::new();
+    let mut rows = BTreeMap::new();
+    for item in named {
+        let tracks = links
+            .entry(item.track)
+            .or_insert_with(|| project.groups.followers(item.track, group::Family::MediaEdit));
+        if tracks.is_empty() || project.editing.group_of(item.track).is_some() || !plays(project, item) {
+            continue;
+        }
+        for link in tracks.iter() {
+            let row = rows.entry(link.track).or_insert_with(|| {
+                let mut row: Vec<_> = project.items.on(link.track).collect();
+                row.sort_by(|a, b| a.position.total_cmp(&b.position));
+                row
+            });
+            let first = row.partition_point(|other| other.position < item.position - SAME);
+            for other in row[first..].iter().take_while(|other| other.position < item.position + SAME) {
+                if (item.end() - other.end()).abs() < SAME && plays(project, other) {
+                    going.insert(other.id);
+                }
+            }
+        }
+    }
 }
 
 /// `item`'s moment on the other mics of `kit`: the item there with the same
