@@ -39,13 +39,13 @@ fn planar(samples: &[f32]) -> (Vec<f64>, Vec<f64>) {
 /// The loudness of interleaved stereo at `rate`, and its short-term
 /// readings, one a second.
 fn loudness_and_short_term(samples: &[f32], rate: u32) -> (Loudness, Vec<f64>) {
-    let (left, right) = planar(samples);
     let mut meter = LoudnessMeter::new();
     meter.update(f64::from(rate));
     let second = rate as usize;
     let mut short_term = Vec::new();
-    for (l, r) in left.chunks(second).zip(right.chunks(second)) {
-        meter.process(l, r);
+    for block in samples.chunks(second * 2) {
+        let (l, r) = planar(block);
+        meter.process(&l, &r);
         if l.len() == second {
             short_term.push(floored(meter.short_term()));
         }

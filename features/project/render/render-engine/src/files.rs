@@ -33,25 +33,26 @@ pub(crate) fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Re
     let chunk = 1024;
     let mut resampler = FftFixedIn::<f64>::new(from as usize, to as usize, chunk, 2, 2).map_err(|why| failed(why.to_string()))?;
     let delay = resampler.output_delay();
-    let (left, right): (Vec<f64>, Vec<f64>) = samples
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|f| (f64::from(f[0]), f64::from(f[1])))
-        .unzip();
-    let mut out: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
-    let mut at = 0;
-    // Fed past the end with silence, until the delay and the length are out.
-    while out[0].len() < frames + delay {
-        let take = |side: &[f64]| -> Vec<f64> { (at..at + chunk).map(|i| side.get(i).copied().unwrap_or(0.0)).collect() };
-        let made = resampler
-            .process(&[take(&left), take(&right)], None)
-            .map_err(|why| failed(why.to_string()))?;
-        out[0].extend(&made[0]);
-        out[1].extend(&made[1]);
-        at += chunk;
+    let mut input = [vec![0.; chunk], vec![0.; chunk]];
+    let mut out = Vec::with_capacity(frames * 2);
+    let mut skip = delay;
+    let mut source = samples.chunks_exact(2);
+    // Feed silence through the tail and discard the converter's delay.
+    while out.len() < frames * 2 {
+        for i in 0..chunk {
+            let pair = source.next().unwrap_or(&[0., 0.]);
+            input[0][i] = f64::from(pair[0]);
+            input[1][i] = f64::from(pair[1]);
+        }
+        let made = resampler.process(&input, None).map_err(|why| failed(why.to_string()))?;
+        let from = skip.min(made[0].len());
+        skip -= from;
+        let until = made[0].len().min(from + frames - out.len() / 2);
+        for i in from..until {
+            out.extend([made[0][i] as f32, made[1][i] as f32]);
+        }
     }
-    Ok((delay..delay + frames).flat_map(|i| [out[0][i] as f32, out[1][i] as f32]).collect())
+    Ok(out)
 }
 
 /// Render `frames` of `mix` into `into`, a block at a time, `work` told.
