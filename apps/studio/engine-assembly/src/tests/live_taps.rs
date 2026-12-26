@@ -383,3 +383,28 @@ fn freeze_reconnects_edits_and_missing_media_without_doubling() {
         assert!(hear(&replay).items.get(ItemId(1)).is_none(), "undo reuses the cache");
     }
 }
+
+#[test]
+fn freeze_uses_a_supplied_print_after_reopen_and_reconnects_when_missing() {
+    use project::Project;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sine_track(dir.path());
+    run(
+        &engine,
+        "effects.add_block",
+        json!({"owner":{"track":1},"layer":"Main","block":{"id":"4","kind":{"signal":"eq"}}}),
+    )
+    .unwrap();
+    let original = engine.project.state();
+    let track = TrackId(1);
+    let action = crate::freeze::supplied_print("sine.wav".into(), ItemId(2), track, 4.);
+    let printed = original.apply(&action.into()).unwrap();
+    let replay = serde_json::from_slice(&serde_json::to_vec(&printed).unwrap()).unwrap();
+    let heard = crate::freeze::playback(&replay, Some(dir.path())).unwrap();
+    assert!(heard.items.get(ItemId(1)).is_none());
+    assert!(heard.items.get(ItemId(2)).is_some());
+    assert!(heard.effects.block(4).is_none());
+    let missing = tempfile::tempdir().unwrap();
+    assert_eq!(crate::freeze::playback(&replay, Some(missing.path())).unwrap(), original);
+    assert_eq!(replay.apply(&ItemAction::RemoveItem { id: ItemId(2) }.into()).unwrap(), original);
+}

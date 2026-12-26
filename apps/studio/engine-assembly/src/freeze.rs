@@ -25,6 +25,17 @@ pub fn frozen(song: &ProjectState, track: TrackId) -> Option<ItemId> {
 }
 
 const INPUTS: &str = "freeze_inputs";
+const PRINT: &str = "supplied_print";
+
+/// A supplied post-insert file is an explicit source choice. It does not
+/// claim to reproduce the editable track, so edits cannot invalidate it.
+pub fn supplied_print(source: String, id: ItemId, track: TrackId, length: f64) -> ItemAction {
+    let mut item = AudioItem::new(source).item(id, track, 0., length);
+    item.data.insert(MARK.into(), item::KindValue::Flag(true));
+    item.data.insert(PRINT.into(), item::KindValue::Flag(true));
+    item.timebase = Some(Default::default());
+    ItemAction::AddItem { item }
+}
 
 /// Include the upstream sum, but leave this track's fader and downstream mix live.
 /// A changed representation in a later build can only reconnect the original.
@@ -89,7 +100,8 @@ pub(crate) fn playback(song: &ProjectState, folder: Option<&Path>) -> Option<Pro
         .filter_map(|i| {
             let source = AudioItem::from_data(&i.data)?.source;
             let path = folder.unwrap_or(Path::new(".")).join(source.0);
-            if !path.is_file() || i.data.get(INPUTS)? != &inputs(song, i)? {
+            let supplied = i.data.get(PRINT) == Some(&item::KindValue::Flag(true));
+            if !path.is_file() || (!supplied && i.data.get(INPUTS)? != &inputs(song, i)?) {
                 return None;
             }
             Some((i.track, i.id))

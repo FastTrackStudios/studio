@@ -143,6 +143,9 @@ pub trait Host: Send + Sync {
         }))
     }
     /// Print the open track on an aligned engine tap, or reconnect its original.
+    fn replace_inserts(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
+        Err("Insert replacement unavailable".into())
+    }
     fn freeze(&self, _window: Option<usize>, _track: u64, _tail: Option<f64>) -> Result<Value, String> {
         Err("This host has no track freeze".into())
     }
@@ -645,6 +648,15 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                     Err(why) => json!({ "id": id, "error": why }),
                 },
                 Err(why) => json!({ "id": id, "error": format!("a look: {why}") }),
+            }
+        } else if let Some(args) = request.get("replace_inserts") {
+            if request.get("song").is_some() {
+                json!({"id":id,"error":"Open the song first"})
+            } else {
+                match host.replace_inserts(window, args) {
+                    Ok(answer) => json!({"id":id,"ok":answer}),
+                    Err(why) => json!({"id":id,"error":why}),
+                }
             }
         } else if let Some(track) = request.get("freeze_track").and_then(Value::as_u64) {
             let result = if request.get("song").is_some() {

@@ -1,0 +1,568 @@
+//! A preview and the single document step it describes. Offline originals
+//! retain their slot IDs, opaque state, automation and sidechain routing.
+use base64::Engine as _;
+use dioxus::prelude::*;
+use effect_chains::{BlockId, EffectsAction, Owner};
+use item::{ItemId, KindValue};
+use mixer_view_model::inserts;
+use parameters::{Holder, ParameterId};
+use project::{ProjectAction, ProjectState};
+use serde_json::{Value, json};
+use signal::{Block, ChainAction};
+use std::{
+    collections::BTreeSet,
+    hash::{DefaultHasher, Hash, Hasher},
+};
+use track::TrackId;
+
+#[derive(Default, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Choice {
+    block: Option<u64>,
+    matching: bool,
+    pub restore: bool,
+    track: Option<u64>,
+    print: Option<String>,
+    #[serde(skip_serializing)]
+    confirm: Option<String>,
+}
+impl Choice {
+    pub fn for_insert(song: &ProjectState, id: Option<BlockId>) -> Self {
+        let block = id.map(|id| id.0);
+        let restore = block
+            .and_then(|id| song.effects.block(id))
+            .is_some_and(|(_, _, b)| b.replaces.is_some());
+        Self {
+            block,
+            restore,
+            ..Self::default()
+        }
+    }
+}
+pub(crate) struct Plan {
+    pub actions: Vec<actions::Action>,
+    lines: Vec<String>,
+    prints: BTreeSet<u64>,
+    pub token: String,
+}
+impl Plan {
+    pub fn report(&self) -> Value {
+        json!({"preview":self.lines,"print_tracks":self.prints,"confirm":(!self.actions.is_empty()).then_some(&self.token),"applied":false})
+    }
+}
+fn substitute(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "ABCDEF019182FAEB544C61624D694D6D" => "mic-modeling",
+        "com.FabFilter.Pro-Q.4" | "ED57BD725C60467EA64DD2F400758B6F" => "eq",
+        "com.FabFilter.Pro-C.3" | "79F415E3C8E74807AD5DA3CF7024F618" | "B0A765D64EFE42FA8C7EFA87BF5DA0A9" => "comp",
+        "com.FabFilter.preset-discovery.Pro-R.2" => "reverb",
+        "com.FabFilter.preset-discovery.Timeless.3" => "delay",
+        file if file.to_ascii_lowercase().starts_with("reatune.") => "pitch-correction",
+        _ => return None,
+    })
+}
+
+fn settings(old: &Block, new: &mut Block) -> String {
+    let bytes = old
+        .state
+        .as_ref()
+        .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
+        .unwrap_or_default();
+    let component = if old.kind.processor().format == plugin_host::Format::Vst3 {
+        bytes
+            .first_chunk::<4>()
+            .and_then(|n| bytes.get(4..)?.get(..u32::from_le_bytes(*n) as usize))
+            .unwrap_or_default()
+    } else {
+        &bytes
+    };
+    match new.kind.processor().id.as_str() {
+        "eq" => match rpp_to_project::studio_eq_settings(component) {
+            Ok(values) => {
+                new.params.extend(values);
+                format!("{} EQ settings carried", new.params.len())
+            }
+            Err(why) => format!("EQ defaults · {why}"),
+        },
+        "mic-modeling" => mic(component, new),
+        "comp" => "Default Clean compressor · saved mode, dynamics and timing values have no verified field map".into(),
+        _ => "Default settings · no verified mapping for saved parameters".into(),
+    }
+}
+
+fn mic(component: &[u8], new: &mut Block) -> String {
+    let Some(xml) = component
+        .strip_prefix(b"VC2!")
+        .and_then(|b| b.get(4..))
+        .and_then(|b| std::str::from_utf8(b).ok())
+        .filter(|s| s.starts_with("<TOWNSENDLABSSPHEREPLUGINSETTINGS PresetVersion=\"2\"") && s.matches("<PRESET ").count() == 1)
+        .and_then(|s| s.split_once("<PRESET "))
+        .and_then(|(_, s)| s.split_once("/>"))
+        .map(|(s, _)| s)
+    else {
+        return "Mic defaults · unknown preset format".into();
+    };
+    let mut unknown = Vec::new();
+    for field in xml.split_ascii_whitespace() {
+        let Some((key, value)) = field.split_once('=') else { continue };
+        let value = value.trim_matches('"');
+        let map = match (key, value) {
+            ("SourceMic", "541346904") => ("source", 0.), // FourCC " DLX"
+            ("M1Pat", "4") => ("pattern1", mic_modeling::DEFAULT_PATTERN as f64),
+            ("M2Pat", "4") => ("pattern2", mic_modeling::DEFAULT_PATTERN as f64),
+            ("M1Filt", "0") => ("filter1", 0.),
+            ("M2Filt", "0") => ("filter2", 0.),
+            ("M1Axis", "0") => ("axis1", 0.),
+            ("M2Axis", "0") => ("axis2", 0.),
+            ("MicMix", "0") => ("mix", 0.),
+            ("M2Dist", "0") => ("align", 0.),
+            ("Prox", "0") => ("proximity", 0.),
+            ("RearTrim", "0") => ("rear_trim", 0.),
+            ("Output", "0") => ("output", 0.),
+            ("Phase" | "Swap" | "Link" | "DualMode", "0" | "1") => (
+                match key {
+                    "Phase" => "phase",
+                    "Swap" => "swap",
+                    "Link" => "link",
+                    _ => "dual",
+                },
+                f64::from(value == "1"),
+            ),
+            ("Solo", "0") => ("solo", 0.),
+            ("Power", "1") | ("PresetName", _) => continue,
+            _ => {
+                unknown.push(key);
+                continue;
+            }
+        };
+        new.params.insert(map.0.into(), map.1);
+    }
+    format!(
+        "{} mic settings carried · front capsule only without installed model data · defaults for {}",
+        new.params.len(),
+        unknown.join(", ")
+    )
+}
+
+fn counterpart(old: &Block, ride: &automation::Envelope) -> Option<ParameterId> {
+    match ride.target.parameter {
+        ParameterId::Number(automation::SLOT_BYPASS) => Some(ride.target.parameter.clone()),
+        // Both transfer functions are linear ±36 dB. Envelope points and
+        // pooled curves are already normalized at import.
+        ParameterId::Number(556)
+            if substitute(&old.kind.processor().id) == Some("eq")
+                && ride.range.is_none_or(|r| matches!(r.minimum, 0.0 | -1.0) && r.maximum == 1.) =>
+        {
+            Some(ParameterId::Number(1))
+        }
+        _ => None,
+    }
+}
+fn change(owner: Owner, action: ChainAction) -> ProjectAction {
+    EffectsAction { owner, action }.into()
+}
+fn offline(owner: Owner, layer: &str, block: &str, unloaded: bool) -> ProjectAction {
+    change(
+        owner,
+        ChainAction::SetBlockUnloaded {
+            layer: layer.into(),
+            block: block.into(),
+            unloaded,
+        },
+    )
+}
+
+pub(crate) fn plan(engine: &studio_engine::Engine, song: &ProjectState, choice: &Choice) -> Result<Plan, String> {
+    if choice.restore {
+        return preview(song, &[], choice);
+    }
+    let slots = engine.not_running().ok_or("Engine busy. Preview again")?;
+    preview(song, &slots, choice)
+}
+
+fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Result<Plan, String> {
+    let mut lines = Vec::new();
+    let mut prints = BTreeSet::new();
+    let mut edits = Vec::new();
+    let mut hash = DefaultHasher::new();
+    let mut placed = Vec::new();
+    let mut number = song.next_block();
+    let selected = choice.block.map(|id| song.effects.block(id).ok_or("No such insert")).transpose()?;
+    if choice.matching && selected.is_none() {
+        return Err("Choose an insert to match".into());
+    }
+    if choice.track.is_some() != choice.print.is_some() || choice.print.is_some() && (selected.is_some() || choice.restore) {
+        return Err("Choose one track and a WAV for a print".into());
+    }
+    if choice.restore {
+        let (owner, layer, block) = selected.ok_or("Choose a replacement")?;
+        let original = block
+            .replaces
+            .as_ref()
+            .and_then(|id| song.effects.block(id.parse().ok()?))
+            .filter(|(where_, _, b)| *where_ == owner && b.unloaded)
+            .ok_or("Original no longer offline on this chain")?;
+        edits.push(change(
+            owner,
+            ChainAction::RemoveBlock {
+                layer: layer.into(),
+                block: block.id.clone(),
+            },
+        ));
+        edits.push(offline(owner, original.1, &original.2.id, false));
+        lines.push(format!("Restore {} and its automation · remove {}", original.2.name, block.name));
+    } else {
+        for chain in song.effects.chains() {
+            let owner = chain.owner;
+            let place = crate::effects_not_running::place(song, owner);
+            for layer in &chain.chain.lanes {
+                // Right to left keeps insertion indices valid for the whole song.
+                for (at, old) in layer.blocks.iter().enumerate().rev() {
+                    let Ok(id) = old.id.parse::<u64>() else { continue };
+                    if chain.chain.is_block_off(layer, old) || !slots.iter().any(|(slot, _)| *slot == id) {
+                        continue;
+                    }
+                    let processor = old.kind.processor();
+                    if selected.is_some_and(|(_, _, b)| {
+                        if choice.matching {
+                            b.kind.processor() != processor
+                        } else {
+                            b.id != old.id
+                        }
+                    }) {
+                        continue;
+                    }
+                    old.state.hash(&mut hash);
+                    let label = format!("{place} · #{id} {}", old.name);
+                    if let Owner::Track(t) = owner {
+                        if studio_engine::freeze::frozen(song, t).is_some() {
+                            continue;
+                        }
+                        if choice.print.is_some() && choice.track != Some(t.0) {
+                            continue;
+                        }
+                        prints.insert(t.0);
+                    }
+                    if choice.print.is_some() {
+                        continue;
+                    }
+                    let Some(native) = substitute(&processor.id) else {
+                        lines.push(format!("{label} · no equivalent, keep original or use a track print"));
+                        continue;
+                    };
+                    let mut block = Block::signal(number.to_string(), native);
+                    number += 1;
+                    block.replaces = Some(old.id.clone());
+                    block.name = inserts::effect_name(&format!("fts:{native}")).into();
+                    block.wet = old.wet;
+                    block.pins = old.pins.clone();
+                    block.key = old.key.clone();
+                    block.phase = old.phase.clone();
+                    block.module = old.module.clone();
+                    let summary = settings(old, &mut block);
+                    let mut line = format!("{label} → {} #{} · {summary}", block.name, block.id);
+                    for (key, value) in &old.params {
+                        if native == "eq" && key == "556" && (0.0..=1.0).contains(value) {
+                            let db = 72.0 * value - 36.0;
+                            block.params.insert("output_gain".into(), db);
+                            line.push_str(&format!(" · output {db:.2} dB"));
+                        } else {
+                            line.push_str(&format!(" · original only {key}"));
+                        }
+                    }
+                    for ride in song.automation.envelopes().iter().filter(|e| e.target.holder == Holder::Slot(id)) {
+                        let result = if counterpart(old, ride).is_some() {
+                            "copied"
+                        } else {
+                            "original only"
+                        };
+                        line.push_str(&format!(" · automation {:?} {result}", ride.target.parameter));
+                    }
+                    lines.push(line);
+                    edits.push(offline(owner, &layer.name, &old.id, true));
+                    placed.push((old, owner, owner, block.id.clone()));
+                    edits.push(change(
+                        owner,
+                        ChainAction::AddBlock {
+                            layer: layer.name.clone(),
+                            block,
+                            at: Some(at as u32),
+                        },
+                    ));
+                }
+            }
+        }
+        edits.extend(inserts::mapped_rides(song, &placed, counterpart));
+        if selected.is_none() {
+            for item in song.items.all() {
+                if let Some(KindValue::Text(names)) = item.data.get("unavailable_take_fx")
+                    && studio_engine::freeze::frozen(song, item.track).is_none()
+                {
+                    prints.insert(item.track.0);
+                    lines.push(format!("Track {} · {names} on take · use a track print", item.track.0));
+                }
+            }
+        }
+        if let (Some(track), Some(file)) = (choice.track, &choice.print) {
+            if !prints.contains(&track) {
+                return Err("Choose a track with missing inserts".into());
+            }
+            let (edit, length) = print(song, TrackId(track), file)?;
+            let metadata = std::fs::metadata(file).map_err(|e| e.to_string())?;
+            metadata.modified().ok().hash(&mut hash);
+            metadata.len().hash(&mut hash);
+            edits.push(edit);
+            lines = vec![format!(
+                "Track {track} · play {file} from zero ({length:.3} s) instead of all sources and inserts. Keep fader and sends. Unfreeze to restore."
+            )];
+        }
+    }
+    if lines.is_empty() {
+        lines.push("No active missing inserts in this selection".into())
+    }
+    serde_json::to_vec(choice).map_err(|e| e.to_string())?.hash(&mut hash);
+    lines.hash(&mut hash);
+    serde_json::to_vec(&edits).map_err(|e| e.to_string())?.hash(&mut hash);
+    let actions = edits
+        .into_iter()
+        .map(crate::studio::named)
+        .collect::<Option<_>>()
+        .ok_or("Unsupported edit")?;
+    Ok(Plan {
+        actions,
+        lines,
+        prints,
+        token: format!("{:016x}", hash.finish()),
+    })
+}
+
+fn print(song: &ProjectState, track: TrackId, file: &str) -> Result<(ProjectAction, f64), String> {
+    let path = std::path::Path::new(file);
+    if !path.is_absolute() || !path.is_file() {
+        return Err("Choose an absolute path to an existing WAV".into());
+    }
+    let reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+    let spec = reader.spec();
+    if spec.channels != 2 || spec.sample_rate == 0 || reader.duration() == 0 {
+        return Err("Use a non-empty stereo WAV".into());
+    }
+    let length = f64::from(reader.duration()) / f64::from(spec.sample_rate);
+    let next = song
+        .items
+        .all()
+        .iter()
+        .map(|i| i.id.0)
+        .max()
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or("No free item ID")?;
+    let action = studio_engine::freeze::supplied_print(file.into(), ItemId(next), track, length);
+    Ok((action.into(), length))
+}
+
+fn current(screen: &crate::screen::Screen, choice: &Choice) -> Result<Plan, String> {
+    let hub = screen.platform.hub.as_ref().ok_or("No local engine")?;
+    plan(hub.borrow().engine(), &screen.project.peek(), choice)
+}
+pub fn restore(screen: &crate::screen::Screen, choice: Choice) {
+    match current(screen, &choice) {
+        Ok(plan) => screen.run_actions(plan.actions),
+        Err(why) => {
+            let mut refused = screen.refused;
+            refused.set(Some(why));
+        }
+    }
+}
+
+#[component]
+pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
+    let screen: crate::screen::Screen = use_context();
+    let keys_home = try_use_context::<components::WindowKeys>();
+    use_drop(move || {
+        if let Some(home) = keys_home {
+            home.0.call(());
+        }
+    });
+    let mut file = use_signal(String::new);
+    let mut error = use_signal(String::new);
+    let mut picked = use_signal(|| None::<u64>);
+    let mut choosing = use_signal(|| false);
+    let mut review = use_signal(|| false);
+    let mut request = choice.clone();
+    if review() {
+        request = Choice {
+            track: picked(),
+            print: Some(file()),
+            ..Default::default()
+        };
+    }
+    let result = current(&screen, &request);
+    let (lines, prints, token) = match result {
+        Ok(plan) => (plan.lines, plan.prints, (!plan.actions.is_empty()).then_some(plan.token)),
+        Err(why) => (vec![why], BTreeSet::new(), None),
+    };
+    let disabled = token.is_none();
+    let screen_for_names = screen.clone();
+    let apply = move |_| match current(&screen, &request) {
+        Ok(plan) if Some(&plan.token) == token.as_ref() => {
+            screen.run_actions(plan.actions);
+            open.set(None);
+        }
+        _ => error.set("Preview changed. Reopen and review.".into()),
+    };
+    let selected = choice.block;
+    let matching = choice.matching;
+    let button = "background:#323842;color:#eee;padding:7px 12px;border-radius:4px;";
+    rsx! {
+        div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
+            onkeydown:move|e|{e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None);}},
+            div {style:"background:#181a20;border:1px solid #414651;border-radius:8px;padding:20px;width:660px;max-width:90vw;max-height:84vh;display:flex;flex-direction:column;gap:12px;",
+                strong{style:"font-size:17px;","Replace with ours · Preview"}
+                if !review(){
+                    div{style:"display:flex;gap:8px;",
+                        if selected.is_some(){
+                            for (all,label) in [(false,"This insert"),(true,"All matching")]{
+                                button{style:button,disabled:matching==all,onclick:move |_|{picked.set(None);open.set(Some(Choice{block:selected,matching:all,..Default::default()}));},"{label}"}
+                            }
+                        }
+                        button{style:button,disabled:selected.is_none(),onclick:move |_|{picked.set(None);open.set(Some(Choice::default()));},"Whole song"}
+                    }
+                }
+                div{style:"overflow-y:auto;min-height:70px;max-height:44vh;",
+                    for line in lines{div{style:"padding:9px 0;border-bottom:1px solid #333943;line-height:1.45;","{line}"}}
+                }
+                if review(){
+                    button{style:button,onclick:move |_|review.set(false),"Back"}
+                }else{
+                    div{style:"color:#acbdd4;","Originals stay offline with their settings and automation."}
+                    if !prints.is_empty(){
+                        if choosing(){
+                            div{style:"display:flex;flex-direction:column;max-height:125px;overflow-y:auto;",
+                                for id in prints{
+                                    button{style:button,onclick:move |_|{picked.set(Some(id));choosing.set(false);},
+                                        "{id} · " {crate::effects_not_running::place(&screen_for_names.project.peek(), Owner::Track(TrackId(id)))}
+                                    }
+                                }
+                            }
+                        }
+                        div{style:"display:flex;gap:6px;",
+                            button{style:button,onclick:move |_| choosing.toggle(),if let Some(id)=picked(){"Track {id} ▾"}else{"Print track…"}}
+                            input{style:"flex:1;background:#242933;color:white;padding:7px;",placeholder:"Absolute path to stereo WAV",value:"{file}",oninput:move|e|file.set(e.value())}
+                            button{style:button,disabled:picked().is_none()||file().is_empty(),onclick:move |_|review.set(true),"Preview print"}
+                        }
+                    }
+                }
+                if !error.read().is_empty(){span{style:"color:#ffbf88;","{error}"}}
+                div{style:"display:flex;gap:10px;justify-content:flex-end;",
+                    button{style:button,onclick:move |_|open.set(None),"Cancel"}
+                    button{style:"background:#2668d5;color:white;padding:8px 16px;border-radius:4px;",disabled,onclick:apply,if review(){"Use print"}else{"Replace with ours"}}
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use automation::{AutomationAction, Envelope, EnvelopeId};
+    use parameters::Address;
+    use plugin_host::{Format, PluginId};
+    use track::Track;
+    fn fixture() -> ProjectState {
+        let t = TrackId(1);
+        let mut song = ProjectState::from_parts([Track::new(t, "Vocal")], []);
+        for (id, kind) in [
+            (1, "com.FabFilter.Pro-Q.4"),
+            (2, "com.FabFilter.Pro-C.3"),
+            (3, "com.FabFilter.Pro-Q.4"),
+            (4, "unknown"),
+        ] {
+            let mut block = Block::new(
+                id.to_string(),
+                signal::BlockKind::from_processor(&PluginId::new(Format::Clap, kind), kind),
+            );
+            block.state = Some("YWJj".into());
+            block.wet = 0.7;
+            song = song
+                .apply_all(&[change(
+                    Owner::Track(t),
+                    ChainAction::AddBlock {
+                        layer: signal::MAIN.into(),
+                        block,
+                        at: None,
+                    },
+                )])
+                .unwrap();
+        }
+        for (id, index) in [(1, 556), (2, automation::SLOT_BYPASS), (3, 17)] {
+            song = song
+                .apply_all(&[AutomationAction::AddEnvelope {
+                    envelope: Envelope::new(EnvelopeId(id), Address::new(Holder::Slot(1), index)),
+                }
+                .into()])
+                .unwrap();
+        }
+        song
+    }
+    fn apply(song: &ProjectState, plan: Plan) -> ProjectState {
+        song.apply_all(&plan.actions.iter().map(|a| a.project().unwrap()).collect::<Vec<_>>())
+            .unwrap()
+    }
+    #[test]
+    fn preview_matching_inserts_keeps_order_and_restore_keeps_original_and_rides() {
+        let song = fixture();
+        let missing = [1, 2, 3, 4].map(|id| (id, String::new()));
+        let choice = Choice {
+            block: Some(1),
+            matching: true,
+            ..Default::default()
+        };
+        let plan = preview(&song, &missing, &choice).unwrap();
+        assert!(plan.lines.join(" ").contains("original only"));
+        assert!(!song.effects.block(1).unwrap().2.unloaded);
+        let mut after = apply(&song, plan);
+        let blocks = &after.effects.chains()[0].chain.lanes[0].blocks;
+        assert_eq!(
+            blocks.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
+            ["6", "1", "2", "5", "3", "4"]
+        );
+        assert!(blocks[1].unloaded && blocks[4].unloaded);
+        assert_eq!(blocks[0].wet, 0.7);
+        assert_eq!(blocks[1].state.as_deref(), Some("YWJj"));
+        let rides = after
+            .automation
+            .envelopes()
+            .iter()
+            .filter(|r| r.target.holder == Holder::Slot(6))
+            .map(|r| r.target.parameter.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(rides, [ParameterId::Number(1), ParameterId::Number(automation::SLOT_BYPASS)]);
+        for id in [5, 6] {
+            let choice = Choice::for_insert(&after, Some(BlockId(id)));
+            after = apply(&after, preview(&after, &[], &choice).unwrap());
+        }
+        assert_eq!(after.effects, song.effects);
+        assert_eq!(after.automation, song.automation);
+    }
+    #[test]
+    fn only_missing_processors_are_offered_and_an_unknown_one_needs_a_print() {
+        let song = fixture();
+        let none = preview(&song, &[], &Choice::default()).unwrap();
+        assert!(none.actions.is_empty());
+        let offer = preview(&song, &[(4, String::new())], &Choice::default()).unwrap();
+        assert!(offer.actions.is_empty() && offer.prints.contains(&1));
+        assert!(print(&song, TrackId(1), "not-a-file").is_err());
+        assert!(
+            preview(
+                &song,
+                &[],
+                &Choice {
+                    matching: true,
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+    }
+}

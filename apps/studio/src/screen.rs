@@ -6568,11 +6568,22 @@ pub fn MixerPanelHere() -> Element {
     // Gain staging measures: asked of the engine apart, off this thread.
     let staging = screen.clone();
     let stage = use_callback(move |wanted| staging.stage_gains(wanted));
+    let mut replacing = use_signal(|| None::<crate::replace::Choice>);
+    let replace_screen = screen.clone();
+    let replace = use_callback(move |id: Option<effect_chains::BlockId>| {
+        let choice = crate::replace::Choice::for_insert(&replace_screen.project.peek(), id);
+        if choice.restore {
+            crate::replace::restore(&replace_screen, choice);
+        } else {
+            replacing.set(Some(choice));
+        }
+    });
     let mut freezing = use_signal(|| None::<track::TrackId>);
     let freeze = use_callback(move |id| freezing.set(Some(id)));
     let mut transfer_open = use_signal(|| false);
     let transfer = use_callback(move |()| transfer_open.set(true));
     use_context_provider(|| mixer_view::InsertsHost {
+        replace,
         freeze,
         transfer,
         presets: presets.into(),
@@ -6621,6 +6632,7 @@ pub fn MixerPanelHere() -> Element {
         }
         crate::reference::LoudnessHere { length }
         if transfer_open() {crate::mix_transfer::Dialog {open:transfer_open}}
+        if let Some(choice)=replacing(){crate::replace::Dialog {choice,open:replacing}}
         if let Some(track)=freezing(){crate::freeze::Dialog {track,open:freezing}}
         }
     }
