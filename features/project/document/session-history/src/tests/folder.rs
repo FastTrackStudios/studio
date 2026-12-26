@@ -517,3 +517,27 @@ fn a_failed_commit_after_rename_keeps_both_versions_and_retry_works() {
     assert_eq!(fs::read_to_string(&file).unwrap(), "third");
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 3);
 }
+#[test]
+fn a_damaged_last_history_update_keeps_unsaved_steps_before_it() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Song");
+    let song = made(&folder);
+    song.save().unwrap();
+    song.execute_all(&[volume(1, 0.375)]).unwrap();
+    let wanted = song.state();
+    drop(song);
+    let store = crate::Store::open(&folder.join(HISTORY)).unwrap();
+    store.append(b"incomplete update").unwrap();
+    drop(store);
+    let again = SessionHistory::new(2);
+    again.open(&folder).unwrap();
+    assert_eq!(again.state(), wanted);
+    assert!(again.take_recovery().is_some());
+    again.execute_all(&[volume(2, 0.625)]).unwrap();
+    let latest = again.state();
+    drop(again);
+    let after = SessionHistory::new(3);
+    after.open(&folder).unwrap();
+    assert_eq!(after.state(), latest);
+    assert!(after.take_recovery().is_none());
+}

@@ -64,7 +64,7 @@ impl SessionHistory {
 }
 
 impl Folder {
-    fn recovered(&mut self, message: String) {
+    pub(super) fn recovered(&mut self, message: String) {
         tracing::warn!(folder=%self.path.display(),%message);
         self.recovery = Some(message);
     }
@@ -167,4 +167,32 @@ fn torn(history: &Path) -> Result<bool, SessionError> {
     };
     let pages = u32::from_be_bytes([header[28], header[29], header[30], header[31]]);
     Ok(header[24..28] == header[92..96] && size < page * u64::from(pages))
+}
+
+/// The snapshot and following edits are ordered. A trailing invalid
+/// update must not discard readable work since the last text save.
+pub(super) fn last_good(store: &Store, history: &Path, all: &[Vec<u8>]) -> Result<Option<LoroProject>, SessionError> {
+    let read = || -> Result<_, StoreError> {
+        if store.saved_by()?.is_some_and(|version| newer(&version, VERSION)) {
+            return Ok(None);
+        }
+        let mut probe = LoroProject::new(fresh_peer());
+        let good = all
+            .iter()
+            .take_while(|update| probe.import_all(std::slice::from_ref(*update)).is_ok())
+            .count();
+        let last = store.last_update()?;
+        if good == 0 || good == all.len() || store.last_save()?.is_some_and(|save| save.upto > last - (all.len() - good) as i64) {
+            return Ok(None);
+        }
+        let mut doc = LoroProject::new(fresh_peer());
+        if doc.import_all(&all[..good]).is_err() {
+            return Ok(None);
+        }
+        // A fresh snapshot lets later edits open normally. No update
+        // rows are deleted, including the unreadable bytes.
+        store.snapshot(last, &doc.snapshot())?;
+        Ok(Some(doc))
+    };
+    read().map_err(history_error(history))
 }
