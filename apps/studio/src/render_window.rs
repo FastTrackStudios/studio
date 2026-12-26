@@ -394,12 +394,12 @@ pub fn RenderHere() -> Element {
         // Centred by the backdrop's flex, not a transform: what finds an
         // element to point at places it where it's drawn.
         div { style: "position:absolute; inset:0; z-index:60; background:rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center;",
-            crate::delivery::Masters { bounce: bounce() }
+            if now.page != Page::Album {crate::delivery::Masters { bounce: bounce() }}
             div {
                 "data-render-sheet": "",
-                style: "width:min(1240px, calc(100% - 32px)); height:min(810px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);",
+                style: if now.page==Page::Album {"width:100%;height:100%;overflow:hidden;"}else{"width:min(1240px, calc(100% - 32px)); height:min(810px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);"},
                 if now.page == Page::Album {
-                    album::AlbumPage { on }
+                    album::AlbumPage { on,bounce:bounce() }
                 } else {
                 RenderWindow { page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past: past(), selected: now.selected, tracks, soloed, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
                 }

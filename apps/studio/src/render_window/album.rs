@@ -1,32 +1,68 @@
 //! The album is a view of a set. Edits go to the store through the same
 //! actions as the agent. Auditions use the engine's prepared audio.
 use crate::screen::Screen;
+use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use render::{AlbumCommand, AlbumReport, ListenAction};
 use render_view::Ask;
 use setlist::{EntryId, Part, Piece, Setlist, SetlistAction, SetlistId, Setlists};
 
 const STYLE: &str = r#"
-.album {background:#151619;color:#ebedf2;font:13px system-ui;display:flex;flex-direction:column;gap:9px;height:100%;box-sizing:border-box;padding:18px}
-.album header,.album footer,.album section {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.album button,.album input,.album select{box-sizing:border-box;background:#24262b;color:inherit;border:1px solid #393b42;padding:6px 9px;border-radius:5px;font:inherit}
+.album {position:relative;background:#131519;color:#ebedf2;font:14px system-ui;display:flex;flex-direction:column;gap:10px;height:100%;box-sizing:border-box;padding:18px 26px;user-select:none;font-variant-numeric:tabular-nums}
+.album header,.album footer,.album section {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.album header {padding-bottom:12px;border-bottom:1px solid #323740}
+.album button,.album input {box-sizing:border-box;background:#24282f;color:inherit;border:1px solid #373e48;padding:6px 11px;border-radius:5px;font:inherit}
 .album button {cursor:pointer}
 .album button:hover,.album button:focus-visible{border-color:#559cfc}
-.album button:disabled{opacity:.5;cursor:default}
+.album button:disabled{opacity:.46;cursor:default}
 .album .primary:disabled{opacity:1;background:#203555}
-.album .primary {background:#2167cd;border-color:#367ade}
-.album input{width:89px;background:#111215;font-variant-numeric:tabular-nums}
-.album label{display:grid;gap:4px;color:#bec3ce}
-.album table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums}
-.album th,.album td{padding:4px 5px;border:0;border-bottom:1px solid #303238;text-align:right;white-space:nowrap}
-.album th{position:sticky;top:0;font-weight:500;color:#a1a9b7;background:#151619}
+.album .primary,.album .deliver>button {background:#2167cd!important;border-color:#367ade}
+.album .deliver>button{position:static!important;padding:8px 16px!important}
+.album input{width:104px;background:#101216}
+.album label{display:grid;gap:4px;color:#b4becd;font-size:13px}
+.album input{color:#eff3fa}
+.album .fields{gap:8px;justify-content:space-between}
+.album .metric {display:grid;gap:1px;font-size:18px;font-weight:600;min-width:105px}
+.album small,.album .metric small{display:block;color:#a1adbf;font-size:12px;font-weight:400}
+.album .sets{position:absolute;top:62px;left:26px;z-index:4;background:#1c2026;display:grid;min-width:235px;max-height:340px;overflow:auto;padding:6px;box-shadow:0 6px 20px #0008}
+.album .sets button{text-align:left}
+.album .picker{font-size:18px;font-weight:600;min-width:200px;text-align:left}
+.album .timeline {height:10px;background:#323c4b;flex:1;cursor:pointer;position:relative}
+.album .timeline div,.album .bar div{height:100%;background:#559cfc;pointer-events:none}
+.album .bar{width:100%;height:8px;background:#303945}
+.album .amber,.album small.amber {color:#efc075}
+.album .alert {position:absolute;right:26px;top:69px;background:#49272a;color:#ffcebf;padding:10px;z-index:2}
+.album table{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed}
+.album th,.album td{box-sizing:border-box;height:42px;padding:3px 7px;border:0;border-bottom:1px solid #292e35;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.album th{height:32px;position:sticky;top:0;font-weight:500;color:#a1a9b7;background:#131519;z-index:1}
 .album td:nth-child(2),.album th:nth-child(2){text-align:left}
+.album tbody tr:hover{background:#1b2430}
 .album tr[data-selected=true]{background:#203555}
-.album td button{padding:4px 8px;margin-left:3px}
-.album td:nth-child(2) button{background:transparent;border-color:transparent;font-weight:500;color:#eff3fa}
-.album .wave{position:relative;flex:none;width:800px;height:62px;background:#0d1118;cursor:crosshair}
-.album .wave svg{pointer-events:none}
-.album small{display:block;color:#a1a9b7}
+.album td button{padding:4px 9px;margin-left:4px}
+.album td:nth-child(2) {font-weight:500;color:#eff3fa;cursor:grab}
+.album .editor{display:grid;gap:10px;border-top:1px solid #343b46;padding-top:11px}
+.album .wave {position:relative;width:100%;height:clamp(90px,14vh,240px);background:#0b1018;cursor:crosshair;overflow:hidden}
+.album .wave svg,.album .needle{pointer-events:none}
+.album .handle{position:absolute;background:#efc075;color:#171a21;padding:3px 7px;font-size:12px;cursor:ew-resize}
+.album .needle{position:absolute;top:0;bottom:0;width:2px;background:#fff}
+.album .scrub {cursor:ew-resize;color:#a7ceff}
+.album footer{padding-top:9px;border-top:1px solid #323740}
+.album .veil{position:absolute;inset:0;z-index:5;background:#0009;display:grid;place-items:center}
+.album .chooser{background:#191c22;display:flex;flex-direction:column;gap:12px;width:600px;height:550px;padding:20px}
+.album .chooser button{text-align:left}
+@media(max-height:950px){
+.album{gap:6px;padding:9px 22px}
+.album header{padding-bottom:6px}
+.album .sets{top:52px;left:22px}
+.album .editor{gap:5px;padding-top:6px}
+.album .wave{height:86px}
+.album footer{padding-top:5px}
+.album td{height:37px;padding:2px 6px}
+.album td button{padding:3px 9px}
+.album th{height:28px}
+.album .fields label{gap:2px}
+}
+@media(min-height:1000px){.album{gap:18px;padding:24px 4%;font-size:16px}.album td{height:54px}.album .sets{left:4%;top:74px}.album .editor{gap:16px}.album .fields{justify-content:start;gap:20px}.album input{width:120px}}
 "#;
 
 fn sets(screen: &Screen) -> Result<Setlists, String> {
@@ -61,8 +97,8 @@ impl Edit {
 }
 
 const LABELS: [&str; 10] = [
-    "Start (s)",
-    "End (s)",
+    "Start · m:ss",
+    "End · m:ss",
     "Fade in (ms)",
     "Fade out (ms)",
     "Gap (ms)",
@@ -77,8 +113,8 @@ type Fields = [String; 10];
 fn fields(part: Option<Part>, album: &setlist::AlbumTrack) -> Fields {
     let db = |value: Option<i16>| value.map(|v| format!("{:.1}", f64::from(v) / 10.0)).unwrap_or_default();
     [
-        part.map(|p| p.start.to_string()).unwrap_or_default(),
-        part.map(|p| p.end.to_string()).unwrap_or_default(),
+        part.map(|p| clock(p.start)).unwrap_or_default(),
+        part.map(|p| clock(p.end)).unwrap_or_default(),
         album.fade_in_ms.to_string(),
         album.fade_out_ms.to_string(),
         album.gap_ms.to_string(),
@@ -105,8 +141,8 @@ fn edit(set: &Setlist, id: EntryId, values: Fields) -> Result<Edit, String> {
         None
     } else {
         let p = Part {
-            start: start.parse().map_err(|_| "Enter a start time")?,
-            end: end.parse().map_err(|_| "Enter an end time")?,
+            start: seconds(&start).ok_or("Enter a start time")?,
+            end: seconds(&end).ok_or("Enter an end time")?,
         };
         if !p.is_valid() {
             return Err("End must follow start".into());
@@ -160,37 +196,130 @@ fn bound(mut fields: Fields, from: f64, to: f64, time: f64, end: bool) -> Fields
     fields
 }
 
+fn name(title: &str) -> String {
+    let clean = title.replace('_', " ");
+    clean
+        .strip_suffix(" Mix")
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or(&clean)
+        .to_owned()
+}
+
+fn clock(t: f64) -> String {
+    let ms = (t * 1000.).round() as u64;
+    format!("{}:{:02}.{:03}", ms / 60000, (ms / 1000) % 60, ms % 1000)
+}
+
+fn seconds(text: &str) -> Option<f64> {
+    let Some((minutes, rest)) = text.trim().split_once(':') else {
+        return text.trim().parse().ok();
+    };
+    let sec = rest.parse::<f64>().ok()?;
+    (0.0..60.)
+        .contains(&sec)
+        .then_some(f64::from(minutes.parse::<u32>().ok()?) * 60. + sec)
+}
+
+fn wave_path(levels: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut path = String::new();
+    for (i, level) in levels.iter().enumerate() {
+        let x = 1200. * (i as f64 + 0.5) / levels.len() as f64;
+        let h = 48. * f64::from(*level) / 255.;
+        let _ = write!(path, "M{x:.1} {:.1}v{:.1}", 50. - h, h * 2.);
+    }
+    path
+}
+
+#[component]
+fn WavPicker(start: std::path::PathBuf, pick: EventHandler<Option<String>>) -> Element {
+    let mut folder = use_signal(|| start);
+    let listing = use_memo(move || {
+        let at = folder();
+        let mut files = std::fs::read_dir(&at)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) && p.is_file())
+            .collect::<Vec<_>>();
+        files.sort();
+        (crate::folder_pick::folders_in(&at), files)
+    });
+    let at = folder();
+    let (dirs, files) = listing();
+    rsx! {
+        div {class:"veil",tabindex:"0",onmounted:move|e|async move{let _=e.set_focus(true).await;},
+            onkeydown:move|e|{e.stop_propagation();if e.key()==Key::Named(NamedKey::Escape){pick.call(None)}},
+            div {class:"chooser",
+                section {strong {"Reference WAV"} div {style:"flex:1"} button {onclick:move |_|pick.call(None),"Cancel"}}
+                section {
+                    if let Some(up)=at.parent().map(std::path::Path::to_owned){button{onclick:move |_|folder.set(up.clone()),"↑"}}
+                    "{at.display()}"
+                }
+                div {style:"display:grid;overflow:auto;",
+                    for path in files {
+                        button {onclick:move |_|pick.call(Some(path.display().to_string())),"{path.file_name().unwrap_or_default().to_string_lossy()}"}
+                    }
+                    for dir in dirs {
+                        button {onclick:move |_|{let next=folder().join(&dir);folder.set(next);},"{dir}/"}
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn Editor(
     set: Setlist,
     id: EntryId,
     measurement: Option<render::AlbumMeasurement>,
     ready: bool,
+    playhead: Option<f64>,
     listen: EventHandler<AlbumCommand>,
     commit: EventHandler<Result<Edit, String>>,
 ) -> Element {
     let Some(Piece::Song { part, plan, title, .. }) = set.entry(id).map(|e| &e.piece) else {
         return rsx! {};
     };
-    let mut draft = use_signal(|| fields(*part, &plan.album));
-    let mut end = use_signal(|| true);
+    let (from, to, last) = measurement.as_ref().map_or((0., 0., None), |m| (m.from, m.to, m.last_sound));
+    let initial = fields(*part, &plan.album);
+    let mut draft = use_signal(|| initial.clone());
+    let saved = *part;
+    let mut dragging = use_signal(|| None::<(usize, f64, f64)>);
+    let mut width = use_signal(|| 1200.);
     let apply = use_callback({
         let set = set.clone();
-        move |()| commit.call(edit(&set, id, draft()))
-    });
-    let (from, to, last) = measurement.as_ref().map_or((0., 0., None), |m| (m.from, m.to, m.last_sound));
-    let pos = |i: usize, default: f64| ((draft.read()[i].parse::<f64>().unwrap_or(default) - from) / (to - from)).clamp(0., 1.) * 800.;
-    let start_x = pos(0, from);
-    let end_x = pos(1, to);
-    let mut path = String::new();
-    if let Some(m) = &measurement {
-        use std::fmt::Write as _;
-        for (i, level) in m.waveform.iter().enumerate() {
-            let x = 800. * (i as f64 + 0.5) / m.waveform.len() as f64;
-            let h = 30. * f64::from(*level) / 255.;
-            let _ = write!(path, "M{x:.1} {:.1}v{:.1}", 31. - h, h * 2.);
+        move |mut v: Fields| {
+            if v == initial {
+                return;
+            }
+            // Display milliseconds, preserve untouched sub-millisecond bounds.
+            if let Some(part) = saved {
+                if v[0] == initial[0] {
+                    v[0] = part.start.to_string();
+                }
+                if v[1] == initial[1] {
+                    v[1] = part.end.to_string();
+                }
+            } else if to > from && v[0].is_empty() != v[1].is_empty() {
+                if v[0].is_empty() {
+                    v[0] = from.to_string();
+                } else {
+                    v[1] = to.to_string();
+                }
+            }
+            commit.call(edit(&set, id, v));
         }
-    }
+    });
+
+    let start = seconds(&draft.read()[0]).unwrap_or(from);
+    let end = seconds(&draft.read()[1]).unwrap_or(to);
+    let span = (to - from).max(0.001);
+    let pos = |t: f64| ((t - from) / span).clamp(0., 1.) * 100.;
+    let ms = |i: usize| draft.read()[i].parse::<f64>().unwrap_or(0.) / 1000.;
+    let handles = [pos(start), pos(end), pos(start + ms(2)), pos(end - ms(3))];
     let preview = move |at: f64| {
         listen.call(AlbumCommand::Play {
             entry: Some(id.0),
@@ -198,53 +327,92 @@ fn Editor(
             matched: true,
         })
     };
+    let mut update = move |x: f64| {
+        if let Some((field, origin, value)) = dragging() {
+            let delta = x - origin;
+            let mut v = draft();
+            if field < 2 {
+                let t = ((value + delta * span / width()) * 1000.).round() / 1000.;
+                v = bound(v, from, to, t, field == 1);
+            } else {
+                let amount = if field == 4 {
+                    delta * 10.
+                } else {
+                    delta * span / width() * if field == 2 { 1000. } else { -1000. }
+                };
+                v[field] = format!("{:.0}", (value + amount).clamp(0., if field == 4 { 600000. } else { span * 1000. }));
+                if field == 4 {
+                    v[8] = "0".into();
+                }
+            }
+            draft.set(v);
+        }
+    };
+    let title = name(title);
     rsx! {
-        section {
-            strong {"{title}"}
-            if let Some(t)=last.filter(|t|to-t>0.01) {
-                span {style:"color:#efc075", "{to-t:.2} s silent tail"}
-                button {onclick:move |_|{let next=bound(draft(),from,to,t,true);draft.set(next);},"End at last sound"}
-                button {disabled:!ready,onclick:move |_|preview(t-4.),"Hear last sound"}
+        div {class:"editor",onmousemove:move|e|update(e.client_coordinates().x),
+            onmouseup:move|e|{if dragging().is_some(){update(e.client_coordinates().x);dragging.set(None);apply.call(draft());}},
+            onmouseleave:move |_|{if dragging().is_some(){dragging.set(None);apply.call(draft());}},
+            section {
+                strong {"{title}"}
+                if let Some(t)=last.filter(|t|to-t>0.01){
+                    span {class:"amber","{to-t:.2} s silent tail"}
+                    button {onclick:move |_|apply.call(bound(draft(),from,to,t,true)),"End at last sound"}
+                    button {disabled:!ready,onclick:move |_|preview(t-4.),"Hear last sound"}
+                }
+                div {style:"flex:1"}
+                button {disabled:!ready,onclick:move |_|preview(start),"Hear start"}
+                button {disabled:!ready,onclick:move |_|preview(end-4.),"Hear end"}
+                button {onclick:move |_|{let mut v=draft();v[0].clear();v[1].clear();apply.call(v);},"Whole song"}
             }
-            if measurement.is_some(){
-                button {disabled:!ready,onclick:move |_|preview(draft.read()[0].parse().unwrap_or(from)),"Hear start"}
-                button {disabled:!ready,onclick:move |_|preview(draft.read()[1].parse::<f64>().unwrap_or(to)-4.),"Hear end"}
-                button {onclick:move |_|{let mut v=draft();v[0].clear();v[1].clear();draft.set(v);},"Whole song"}
+            if let Some(m)=measurement{
+                div {class:"wave",
+                    onmounted:move|e|async move{if let Ok(r)=e.get_client_rect().await{width.set(r.size.width.max(1.));}},
+                    onresize:move|e|if let Ok(r)=e.get_content_box_size(){width.set(r.width.max(1.));},
+                    onmousedown:move|e|{if ready{listen.call(AlbumCommand::Play{entry:Some(id.0),offset_s:(e.element_coordinates().x/width()).clamp(0.,0.999999)*span,matched:false});}},
+                    svg {width:"100%",height:"100%",view_box:"0 0 1200 100",preserve_aspect_ratio:"none",
+                        path {d:"M0 50H1200",stroke:"#394659"}
+                        path {d:wave_path(&m.waveform),stroke:"#67afff",stroke_width:"1.3"}
+                        path {d:format!("M{} 100L{} 0M{} 0L{} 100",handles[0]*12.,handles[2]*12.,handles[3]*12.,handles[1]*12.),stroke:"#ffcf82",stroke_width:"1.5"}
+                    }
+                    for (i,label) in ["In","Out","Fade in","Fade out"].into_iter().enumerate(){
+                        {
+                            let value=match i{0=>start,1=>end,_=>ms(i)*1000.};
+                            let x=handles[i];
+                            let anchor=if i%2==0 {"left"}else{"right"};
+                            let distance=if i%2==0{x}else{100.-x};
+                            let side=if i<2{"bottom"}else{"top"};
+                            rsx!{div {class:"handle",style:"{anchor}:{distance}%;{side}:0;",
+                                onmousedown:move|e|{e.stop_propagation();e.prevent_default();dragging.set(Some((i,e.client_coordinates().x,value)));},"{label}"}}
+                        }
+                    }
+                    if let Some(sec)=playhead{div {class:"needle",style:"left:{pos(from+sec)}%"}}
+                }
             }
-        }
-        if measurement.is_some(){
-            section {style:"flex-wrap:nowrap;overflow:auto",
-                div {class:"wave",onclick:move|ev|{
-                    let t=from+(to-from)*ev.element_coordinates().x/800.;
-                    let next=bound(draft(),from,to,(t*1000.).round()/1000.,end());draft.set(next);
-                },
-                    svg {width:"800",height:"62",view_box:"0 0 800 62",
-                        path {d:"M0 31H800",stroke:"#394659"}
-                        path {d:"{path}",stroke:"#67afff",stroke_width:"1.4"}
-                        path {d:"M{start_x} 0V62M{end_x} 0V62",stroke:"#ffca74",stroke_width:"3"}
+            section {class:"fields",
+                for i in [0usize,1,2,3,4,8,9,5,6,7]{
+                    {
+                        let gap=ms(4)*1000.;
+                        rsx!{
+                            label {
+                                if i==4 {span{class:"scrub",onmousedown:move|e|{e.prevent_default();dragging.set(Some((4,e.client_coordinates().x,gap)));},"↔ Gap (ms)"}}
+                                else {"{LABELS[i]}"}
+                                input {style:if i==7 {"width:140px"}else{""},value:"{draft.read()[i]}",placeholder:if i<2{"Song"}else if i==5||i==6{"Default"}else{""},
+                                    oninput:move|e|draft.write()[i]=e.value(),
+                                    onkeydown:move|e|if e.key()==Key::Named(NamedKey::Enter){e.prevent_default();apply.call(draft());},
+                                    onblur:move |_|if dragging().is_none(){apply.call(draft());},
+                                    ondoubleclick:move|e|if !e.modifiers().alt(){let mut v=draft();v[i]=fields(None,&Default::default())[i].clone();if i<2{v[0].clear();v[1].clear();}apply.call(v);}
+                                }
+                            }
+                        }
                     }
                 }
-                button {class:if !end(){"primary"}else{""},onclick:move |_|end.set(false),"Start"}
-                button {class:if end(){"primary"}else{""},onclick:move |_|end.set(true),"End"}
             }
-        }
-        div {style:"display:flex;gap:7px;align-items:end;flex-wrap:wrap;",
-            onkeydown:move|e|if e.key()==Key::Named(NamedKey::Enter){e.prevent_default();apply.call(())},
-            for i in [0usize,1,2,3,4,8,9,5,6,7] {
-                label { "{LABELS[i]}"
-                    input {style:if i==7 {"width:138px"}else{""},value:"{draft.read()[i]}",placeholder:if i<2 {"Song"}else if i<7 {"Default"}else{""},
-                        oninput:move|ev|draft.write()[i]=ev.value(),
-                        ondoubleclick:move|ev|if !ev.modifiers().alt(){draft.write()[i]=fields(None,&Default::default())[i].clone();}
-                    }
-                }
-            }
-            button {class:"primary",onclick:move |_|apply.call(()),"Apply"}
         }
     }
 }
-
 #[component]
-pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
+pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceReport>) -> Element {
     let screen: Screen = use_context();
     let mut library = use_signal(|| sets(&screen));
     let mut status = use_signal(|| monitor(&screen, AlbumCommand::Read).unwrap_or_default());
@@ -277,7 +445,15 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
     let mut past = use_signal(Vec::<Edit>::new);
     let mut future = use_signal(Vec::<Edit>::new);
     let mut reference = use_signal(String::new);
-    let mut offset = use_signal(|| "0".to_owned());
+    let mut offset = use_signal(|| 0.0f64);
+    let mut sliding = use_signal(|| false);
+    let mut timeline_width = use_signal(|| 1.);
+    let mut ref_width = use_signal(|| 1.);
+    let mut menu = use_signal(|| false);
+    let mut picking = use_signal(|| false);
+    let mut compare = use_signal(|| false);
+    let mut drag = use_signal(|| None::<(EntryId, usize, f64)>);
+    let mut paused = use_signal(|| None::<(Option<u64>, f64, bool)>);
     let mut error = use_signal(String::new);
     let mut revision = use_signal(|| 0u64);
     let audition = use_callback({
@@ -298,8 +474,10 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
         let mut ticks = 0;
         loop {
             ticks += 1;
-            futures_timer::Delay::new(std::time::Duration::from_millis(300)).await;
-            let polling = status.peek().preparing || (ticks % 5 == 0 && !status.peek().stale && !status.peek().measured.is_empty());
+            futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+            let polling = status.peek().cursor.is_some_and(|c| c.2)
+                || (ticks % 3 == 0 && status.peek().preparing)
+                || (ticks % 15 == 0 && !status.peek().measured.is_empty());
             if polling {
                 audition.call(AlbumCommand::Read);
             }
@@ -341,7 +519,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
                     }
                     library.set(sets(&screen));
                     audition.call(AlbumCommand::Stop);
-                    status.write().stale = true;
+                    paused.set(None);
                     *revision.write() += 1;
                 }
             }
@@ -367,99 +545,158 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
         .find(|s| Some(&s.id) == chosen().as_ref())
         .or_else(|| list.first().copied());
     let id = current.map(|s| s.id.0.clone()).unwrap_or_default();
-    let without_reference = id.clone();
-    let report = status();
-    let busy = report.preparing;
-    let ready = !report.stale && report.setlist == id && !busy && report.error.is_none() && !report.measured.is_empty();
-    let mut play = move |entry, matched| match offset().parse::<f64>() {
-        Ok(offset_s) => {
-            if let Some(id) = entry {
-                selected.set(Some(EntryId(id)));
-            }
-            audition.call(AlbumCommand::Play { entry, matched, offset_s });
-        }
-        Err(_) => error.set("Enter a start offset in seconds".into()),
-    };
-    let why = report
-        .error
-        .clone()
-        .or_else(|| all.as_ref().err().cloned())
-        .unwrap_or_else(|| error());
     let songs = current
         .into_iter()
         .flat_map(|s| s.entries.iter().enumerate())
         .filter(|(_, e)| e.song().is_some())
         .collect::<Vec<_>>();
-    let focus = selected().or_else(|| songs.first().map(|(_, e)| e.id));
+    let report = status();
+    let busy = report.preparing;
+    let ready = !report.stale && report.setlist == id && !busy && report.error.is_none() && !report.measured.is_empty();
+    let playback = report.cursor.filter(|(_, _, playing)| *playing);
+    let active = playback.and_then(|(entry, _, _)| entry.map(EntryId));
+    let focus = active.or(selected()).or_else(|| songs.first().map(|(_, e)| e.id));
+    let index = songs.iter().position(|(_, e)| Some(e.id) == focus).unwrap_or(0);
+    let focused = focus.and_then(|id| report.measured.iter().find(|m| m.entry == Some(id.0)));
+    let can_play = focus.is_some_and(|id| !report.outdated.contains(&id.0)) && focused.is_some();
+    let mut pos = 0.;
+    let mut timeline = Vec::new();
+    for (_, e) in &songs {
+        if let Piece::Song { plan, .. } = &e.piece
+            && let Some(m) = report.measured.iter().find(|m| m.entry == Some(e.id.0))
+        {
+            timeline.push((e.id, pos, m.to - m.from));
+            pos += m.to - m.from + (f64::from(plan.album.gap_ms) - f64::from(plan.album.crossfade_ms)) / 1000.;
+        }
+    }
+    let cursor = playback.or(paused());
+    let head = cursor
+        .and_then(|(id, t, _)| timeline.iter().find(|(e, _, _)| Some(e.0) == id).map(|(_, p, _)| p + t))
+        .unwrap_or_default();
+    let elapsed = clock(head);
+    let length = if ready { clock(report.duration) } else { "—".into() };
+    let percent = if ready { head / report.duration.max(0.001) * 100. } else { 0. };
+    let level = report
+        .album
+        .as_ref()
+        .filter(|_| ready)
+        .map_or_else(|| "—".into(), |l| format!("{:.1}", l.integrated_lufs));
+    let peak = report
+        .album
+        .as_ref()
+        .filter(|_| ready)
+        .map_or_else(|| "—".into(), |l| format!("{:.1}", l.true_peak_dbtp));
+    let mut play = move |entry: Option<u64>, offset_s: f64, matched: bool| {
+        paused.set(None);
+        compare.set(matched);
+        if let Some(id) = entry {
+            selected.set(Some(EntryId(id)));
+        }
+        audition.call(AlbumCommand::Play { entry, matched, offset_s });
+    };
+    let mut toggle = move || {
+        if playback.is_some() {
+            paused.set(playback);
+            audition.call(AlbumCommand::Stop);
+        } else if let Some((id, t, _)) = paused() {
+            play(id, t, compare());
+        } else if let Some(e) = focus {
+            play(Some(e.0), 0., false);
+        }
+    };
+    let previous = index.checked_sub(1).map(|n| songs[n].1.id);
+    let next = songs.get(index + 1).map(|(_, e)| e.id);
+    let transition = focused.map_or(0., |m| (m.to - m.from - 5.).max(0.));
+    let title = current.map_or("Setlist", |s| s.name.as_str());
+    let why = report
+        .error
+        .clone()
+        .or_else(|| all.as_ref().err().cloned())
+        .unwrap_or_else(|| error());
+    let refresh = use_callback(move |path: Option<String>| {
+        paused.set(None);
+        audition.call(AlbumCommand::Prepare {
+            setlist: id.clone(),
+            reference: path,
+        });
+    });
+    let reload = move || refresh.call((!reference().is_empty()).then_some(reference()));
+    let mut choose = move |path: Option<String>| {
+        picking.set(false);
+        if let Some(path) = path {
+            reference.set(path);
+            offset.set(0.);
+            reload();
+        }
+    };
+    let reference_track = report.measured.iter().find(|m| m.entry.is_none());
+    let mut ref_seek = move |x: f64, duration: f64| offset.set((x / ref_width()).clamp(0., 0.99999) * duration);
+    let start = screen.folder_to_start_in();
     rsx! {
-        style { {STYLE} }
-        div {class:"album", "data-album":"",onkeyup:move|e|e.stop_propagation(),onkeydown:move|e|{
-            e.stop_propagation();
-            match e.key(){
-                Key::Named(NamedKey::Escape)=>on.call(Ask::Back),
-                Key::Character(c) if (e.modifiers().ctrl()||e.modifiers().meta()) && c.eq_ignore_ascii_case("z")=>{
-                    e.prevent_default();if e.modifiers().shift(){redo()}else{undo()}
+        style {{STYLE}}
+        div {class:"album","data-album":"",tabindex:"0",
+            onmounted:move|e|async move{let _=e.set_focus(true).await;},
+            onmouseup:move |_|drag.set(None),
+            onkeyup:move|e|e.stop_propagation(),onkeydown:move|e|{
+                e.stop_propagation();
+                if e.key().to_string()==" "||e.key().to_string()=="Space"{e.prevent_default();if !e.is_auto_repeating(){toggle();}return;}
+                match e.key(){
+                    Key::Named(NamedKey::Escape)=>on.call(Ask::Back),
+                    Key::Character(c) if (e.modifiers().ctrl()||e.modifiers().meta()) && c.eq_ignore_ascii_case("z")=>{
+                        e.prevent_default();if e.modifiers().shift(){redo()}else{undo()}
+                    }
+                    _=>{}
                 }
-                _=>{}
-            }
-        },
-        header {
-            strong {style:"font-size:18px","Album"}
-            div {style:"display:flex;gap:5px;overflow:auto;max-width:40%;",
-                for set in list {
-                    {
-                        let next=set.id.clone();
-                        rsx!{
-                            button {key:"{next.0}",disabled:busy,class:if next.0==id {"primary"}else{""},
-                                onclick:move |_|{
-                                    chosen.set(Some(next.clone()));selected.set(None);past.write().clear();future.write().clear();
-                                    audition.call(AlbumCommand::Stop);status.set(AlbumReport::default());*revision.write()+=1;
-                                },"{set.name}"
-                            }
+            },
+            header {
+                button {class:"picker",disabled:busy,onclick:move |_|menu.toggle(),"{title}   ▾"}
+                if menu(){
+                    div {class:"sets",
+                        for set in list {
+                            {let next=set.id.clone();rsx!{
+                                button {onclick:move |_|{
+                                    menu.set(false);chosen.set(Some(next.clone()));selected.set(None);paused.set(None);
+                                    past.write().clear();future.write().clear();audition.call(AlbumCommand::Stop);
+                                    status.set(AlbumReport::default());*revision.write()+=1;
+                                },"{set.name}"}
+                            }}
                         }
                     }
                 }
+                button {disabled:busy||past.read().is_empty(),onclick:move |_|undo(),"Undo"}
+                button {disabled:busy||future.read().is_empty(),onclick:move |_|redo(),"Redo"}
+                div {style:"flex:1"}
+                div {class:"metric",small{"Duration"} "{length}"}
+                div {class:"metric",small{"LUFS-I"} "{level}"}
+                div {class:"metric",small{"Peak · dBTP"} "{peak}"}
+                div {style:"flex:1"}
+                span {class:"amber",style:"width:92px",if report.stale{"Out of date"}}
+                button {class:"primary",style:"width:158px",disabled:busy||songs.is_empty(),onclick:move |_|reload(),
+                    if busy {"Preparing {report.measured.len()}/{songs.len()}"}else if report.stale||!report.measured.is_empty(){"Refresh"}else{"Prepare album"}}
+                button {onclick:move |_|on.call(Ask::Back),"Back"}
+                button {onclick:move |_|on.call(Ask::Close),"Close"}
             }
-            button {disabled:busy||past.read().is_empty(),onclick:move |_|undo(),"Undo"}
-            button {disabled:busy||future.read().is_empty(),onclick:move |_|redo(),"Redo"}
-            div {style:"flex:1"}
-            if let (Some(set),Some(entry))=(current,focus) {
-                {let set=set.id.clone();rsx!{button {disabled:busy,onclick:move |_|open_mix.call((set.clone(),entry)),"Open mix"}}}
+            if !why.is_empty(){button {class:"alert",role:"alert",onclick:move |_|{error.set(String::new());status.write().error=None;},"{why}   ×"}}
+            section {
+                button {disabled:previous.is_none(),onclick:move |_|if let Some(e)=previous{play(Some(e.0),0.,false);},"Previous"}
+                button {style:"width:80px",class:"primary",disabled:!can_play&&playback.is_none()&&paused().is_none(),onclick:move |_|toggle(),if playback.is_some(){"Pause"}else{"Play"}}
+                button {disabled:next.is_none(),onclick:move |_|if let Some(e)=next{play(Some(e.0),0.,false);},"Next"}
+                span {style:"width:92px;text-align:center","{elapsed}"}
+                div {class:"timeline",
+                    onmounted:move|e|async move{if let Ok(r)=e.get_client_rect().await{timeline_width.set(r.size.width.max(1.));}},
+                    onresize:move|e|if let Ok(r)=e.get_content_box_size(){timeline_width.set(r.width.max(1.));},
+                    onclick:move|e|if ready{
+                        let at=(e.element_coordinates().x/timeline_width()).clamp(0.,0.999999)*pos;
+                        if let Some((entry,start,_))=timeline.iter().rev().find(|(_,t,_)|at>=*t){play(Some(entry.0),at-start,false);}
+                    },
+                    div {style:"width:{percent}%"}
+                }
+                button {disabled:!ready||next.is_none(),onclick:move |_|if let Some(e)=focus{play(Some(e.0),transition,false);},"Last 5 s → Next"}
             }
-            button {onclick:move |_|on.call(Ask::Back),"Back"}
-            button {onclick:move |_|on.call(Ask::Close),"Close"}
-        }
-        section {
-            input {style:"flex:1",placeholder:"Reference WAV path",aria_label:"Reference WAV path",value:"{reference}",disabled:busy,
-                oninput:move|e|{reference.set(e.value());status.set(AlbumReport::default());}}
-            if !reference.read().is_empty() || report.measured.iter().any(|m|m.entry.is_none()) {
-                button {disabled:busy,onclick:move |_|{reference.set(String::new());audition.call(AlbumCommand::Prepare{setlist:without_reference.clone(),reference:None});},"Clear reference"}
-            }
-            button {class:"primary",disabled:busy||songs.is_empty(),onclick:move |_|{
-                let path=reference().trim().to_owned();
-                audition.call(AlbumCommand::Prepare{setlist:id.clone(),reference:(!path.is_empty()).then_some(path)})
-            },if busy {"Preparing {report.measured.len()}/{songs.len()}…"}else if report.stale {"Refresh album"}else{"Prepare album"}}
-            label {"Offset (s)" input {value:"{offset}",oninput:move|e|offset.set(e.value())}}
-            button {disabled:!ready||!report.measured.iter().any(|t|t.entry.is_none()),onclick:move |_|play(None,true),"Reference A/B"}
-            button {onclick:move |_|audition.call(AlbumCommand::Stop),"Stop"}
-        }
-        if report.stale {small {style:"color:#ffca74","Out of date · Refresh album"}}
-        if !why.is_empty(){div {role:"alert",style:"color:#ffad98","{why}"}}
-        div {style:"overflow:auto;flex:1",
-            table {
-                thead {tr {for h in ["#","Song / master","Time","Transition","Trim dB","LUFS-I","LUFS-S max","dBTP","Compare","Order"]{ th {"{h}"} }}}
-                tbody {
-                    if let Some(track) = report.measured.iter().find(|track|track.entry.is_none()) {
-                        tr {
-                            td {"Ref"}
-                            td {"{track.title}"}
-                            td {"{track.to:.3}"} td {"—"} td {"—"}
-                            td {"{track.loudness.integrated_lufs:.1}"}
-                            td {"{track.loudness.short_term_max_lufs:.1}"}
-                            td {"{track.loudness.true_peak_dbtp:.1}"}
-                            td {colspan:"2"}
-                        }
-                    }
+            div {style:"overflow:auto;flex:1;min-height:0",
+                table {
+                    thead {tr {for (h,w) in [("#","4%"),("Song / master","21%"),("Time","10%"),("Transition","9%"),("Trim dB","7%"),("Loudness","10%"),("LUFS-I","6%"),("LUFS-S max","8%"),("dBTP","6%"),("Compare","12%"),("Order","7%")]{th {style:"width:{w}","{h}"}}}}
+                    tbody {
                     for (i,(at,entry)) in songs.iter().enumerate(){
                         {
                             let Piece::Song{title,plan,part,..}=&entry.piece else {unreachable!()};
@@ -477,15 +714,40 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
                             let up=i.checked_sub(1).map(|n|Edit{apply:movement(songs[n].0),undo:movement(position)});
                             let down=songs.get(i+1).map(|(n,_)|Edit{apply:movement(*n),undo:movement(position)});
                             let measure=|f:fn(&render::Loudness)->f64|m.map_or_else(||"—".into(),|m|format!("{:.1}",f(&m.loudness)));
+                            let outdated=report.outdated.contains(&entry_id.0);
+                            let available=m.is_some()&&!outdated;
+                            let progress=report.progress.iter().find(|p|p.0==entry_id.0).map(|p|p.1);
+                            let level=m.map_or(0.,|m|((m.loudness.integrated_lufs+36.)*100./32.).clamp(0.,100.));
+                            let title=name(title);
+                            let set=current.unwrap().id.clone();
                             rsx!{
                                 tr {key:"{entry_id.0}","data-selected":if focus==Some(entry_id){"true"}else{"false"},
-                                    td {"{i+1:02}"}
-                                    td {button {onclick:move |_|selected.set(Some(entry_id)),"{title}"} small {"{chain}"}}
-                                    td {"{clock}" if let Some(seconds)=tail { small {style:"color:#efc075","{seconds:.1} s silent"} }} td {"{transition}"} td {"{trim:.1}"}
+                                    onmousedown:move|e|if !busy{drag.set(Some((entry_id,position,e.client_coordinates().y)));},
+                                    onmouseup:move|e|{
+                                        if let Some((from,was,y))=drag() && was!=position && (e.client_coordinates().y-y).abs()>8. {
+                                            let movement=|to|SetlistAction::MoveEntry{setlist:set.clone(),entry:from,to};
+                                            change.call((Ok(Edit{apply:movement(position),undo:movement(was)}),0));selected.set(Some(from));
+                                        }
+                                    },
+                                    td {if active==Some(entry_id) {"▶"}else{"{i+1:02}"}}
+                                    td {onclick:move |_|{selected.set(Some(entry_id));paused.set(None);},"{title}"
+                                        if outdated{small {class:"amber","Out of date"}}
+                                        else if !chain.is_empty(){small {"{chain}"}}
+                                    }
+                                    td {"{clock}" if let Some(seconds)=tail {small {class:"amber","{seconds:.1} s silent"}}}
+                                    td {if plan.album.crossfade_ms!=0||plan.album.gap_ms!=0{"{transition}"}}
+                                    td {if trim!=0.{"{trim:.1}"}}
+                                    td {
+                                        if available {div {class:"bar",div {style:"width:{level}%"}}}
+                                        else if let Some(p)=progress{small {"{p}%"}div {class:"bar",div {style:"width:{p}%"}}}
+                                    }
                                     td {{measure(|l|l.integrated_lufs)}} td {{measure(|l|l.short_term_max_lufs)}} td {{measure(|l|l.true_peak_dbtp)}}
                                     td {
-                                        button {disabled:!ready,onclick:move |_|play(Some(entry_id.0),false),"Play"}
-                                        button {disabled:!ready,onclick:move |_|play(Some(entry_id.0),true),"A/B"}
+                                        if outdated {button {disabled:busy,onclick:move |_|reload(),"Refresh"}}
+                                        else {
+                                            button {disabled:!available,onclick:move |_|play(Some(entry_id.0),0.,false),"Play"}
+                                            button {disabled:!available,onclick:move |_|play(Some(entry_id.0),0.,true),"A/B"}
+                                        }
                                     }
                                     td {
                                         button {aria_label:"Move {title} up",disabled:busy||up.is_none(),onclick:move |_|change.call((up.clone().ok_or("First song".into()),0)),"↑"}
@@ -495,18 +757,54 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
                             }
                         }
                     }
+                    }
                 }
             }
-        }
-        if let (Some(set),Some(entry))=(current,focus) {
-            if !busy {
-                Editor {key:"{entry.0}-{revision}", set:set.clone(),id:entry,ready,measurement:report.measured.iter().find(|m|m.entry==Some(entry.0)).cloned(),listen:move|command|audition.call(command),commit:move|result|change.call((result,0))}
+            if let (Some(set),Some(entry))=(current,focus){
+                if !busy{
+                    Editor {key:"{entry.0}-{revision}",set:set.clone(),id:entry,ready:can_play,measurement:focused.cloned(),
+                        playhead:cursor.filter(|(id,_,_)|*id==Some(entry.0)).map(|(_,t,_)|t),
+                        listen:move|command|if let AlbumCommand::Play{entry,offset_s,matched}=command{play(entry,offset_s,matched);},
+                        commit:move|result|change.call((result,0))}
+                }
             }
-        }
+            footer {
+                section {style:"flex:1",ondragover:move|e|e.prevent_default(),ondrop:move|e|{
+                    e.prevent_default();e.stop_propagation();
+                    if !busy && let Some(f)=e.files().first(){choose(Some(f.path().display().to_string()));}
+                },
+                    button {disabled:busy,onclick:move |_|picking.set(true),"Reference WAV…"}
+                    if let Some(m)=reference_track{
+                        {let duration=m.to;
+                        let pos=100.*offset()/duration.max(0.001);
+                        rsx!{
+                            "{m.title}"
+                            div {class:"wave",style:"height:39px;flex:1;max-width:620px;cursor:ew-resize",
+                                onmounted:move|e|async move{if let Ok(r)=e.get_client_rect().await{ref_width.set(r.size.width.max(1.));}},
+                                onresize:move|e|if let Ok(r)=e.get_content_box_size(){ref_width.set(r.width.max(1.));},
+                                onmousedown:move|e|{sliding.set(true);ref_seek(e.element_coordinates().x,duration);},
+                                onmousemove:move|e|if sliding(){ref_seek(e.element_coordinates().x,duration);},
+                                onmouseup:move |_|sliding.set(false),onmouseleave:move |_|sliding.set(false),
+                                svg {width:"100%",height:"100%",view_box:"0 0 1200 100",preserve_aspect_ratio:"none",path {d:wave_path(&m.waveform),stroke:"#74c9b0",stroke_width:"2"}}
+                                div {class:"needle",style:"left:{pos}%"}
+                            }
+                            {clock(offset())}
+                            button {disabled:!ready,onclick:move |_|play(None,offset(),true),"A/B"}
+                        }}
+                    }
+                    if !reference().is_empty()||reference_track.is_some(){
+                        button {disabled:busy,onclick:move |_|choose(Some(String::new())),"Clear"}
+                    }
+                }
+                if let (Some(set),Some(entry))=(current,focus) {
+                    {let set=set.id.clone();rsx!{button {disabled:busy,onclick:move |_|open_mix.call((set.clone(),entry)),"Open mix"}}}
+                }
+                div {class:"deliver", crate::delivery::Masters {bounce}}
+            }
+            if picking(){WavPicker{start,pick:move|v|choose(v)}}
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -537,5 +835,14 @@ mod tests {
         let both = bound(end, 1., 400., 3., false);
         assert_eq!(&both[..2], ["3", "149.428"]);
         assert_eq!(&initial[..2], ["", ""]);
+    }
+
+    #[test]
+    fn album_clock_and_titles() {
+        assert_eq!(seconds("2:29.428"), Some(149.428));
+        assert_eq!(seconds("1:60"), None);
+        assert_eq!(clock(119.9999), "2:00.000");
+        assert_eq!(name("Another_song Mix"), "Another song");
+        assert_eq!(name("Mix"), "Mix");
     }
 }

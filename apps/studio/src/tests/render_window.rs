@@ -97,10 +97,13 @@ fn album_window_reads_the_saved_order_and_entry_controls() {
     for control in [
         "Prepare album",
         "Gap (ms)",
-        "Start (s)",
+        "Start · m:ss",
         "Fade out (ms)",
         "Drive (dB)",
-        "Reference A/B",
+        "Reference WAV",
+        "Last 5 s",
+        "Previous",
+        "Export masters",
     ] {
         assert!(page.contains(control), "{control}");
     }

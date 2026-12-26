@@ -106,16 +106,16 @@ and its series over time, what reopening it draws. Export page writes
 ## Audition an album
 
 Choose **File › Render… › Album…** and select a setlist. Its song entries
-are the running order. Select a song to edit it. **Apply** saves the
-settings with that entry. The arrows move it in the set. **Undo** and
-**Redo** work while the page is open.
+are the running order. Drag a row or use its arrows. Drag a waveform
+handle to change a boundary or fade. Drag the Gap label for spacing.
+Enter or leaving a field saves a typed change. **Undo** and **Redo**
+work while the page is open.
 
-- Leave both time fields blank to use the song boundaries. Enter both
-  times in seconds to choose the part to play, including any intentional
-  silence. After preparation, choose **Start** or **End** and click on the
-  waveform. **End at last sound** proposes the frame after the last nonzero
-  sample at 24-bit PCM precision before the entry fades and trim. Audition the ending before applying it. **Whole song** clears both
-  fields. Silence is retained unless you choose a boundary.
+- Enter minutes:seconds or seconds for a boundary. Leave both fields
+  blank for the song boundaries. **End at last sound** sets the end to
+  the frame after the last nonzero sample at 24-bit PCM precision before
+  entry fades and trim. **Hear last sound** previews it first.
+  **Whole song** clears both fields. Silence stays unless you choose a boundary.
 - Set either a gap or a crossfade into the next song in milliseconds.
   A crossfade overlaps the two tracks with complementary linear gains.
   The incoming song starts at the first frame of overlap. Individual
@@ -126,16 +126,20 @@ settings with that entry. The arrows move it in the set. **Undo** and
   adjusts the final mastering limiter in the render copy, adding one if
   needed. Use one fully wet limiter last on a serial master with a unity
   fader. Monitor matching is off in the render.
-- Optionally enter a mono or stereo reference WAV path. **Prepare album**
-  renders the running order into memory and measures each song after its
-  fades. **Refresh album** reuses unchanged songs, including when only
-  their order or spacing changed. The cache lasts until the app closes.
-  A stereo hour at 48 kHz uses about 2.8 GB for the individual masters
-  and the continuous audio, plus the running session and render buffers.
-- **Play** continues through gaps into the next song. **A/B** switches
-  to a single song or the reference at the offset in seconds. Comparison
-  turns louder tracks down to the quietest measured programme. The
-  reference and comparison gain stay out of the album.
+- **Prepare album** renders songs in batches sized for available resources.
+  Finished songs can play individually while others render. **Refresh**
+  reuses the unchanged songs, including after a reorder or spacing change.
+  An edited mix needs refreshing before it can play again. A stereo hour
+  at 48 kHz uses about 2.8 GB for the masters and continuous audio together,
+  plus the running session and working buffers.
+- Space plays or pauses. Click the waveform to seek inside the song or
+  the time bar to seek across the prepared album. **Last 5 s → Next**
+  starts just before the transition. The header measures the full sequence.
+- Pick a reference WAV or drop it on the reference area. Drag across its
+  waveform to set its cue point. **A/B** attenuates louder tracks to the
+  quietest measured programme. The reference and comparison gain stay out
+  of the album. Choose **Export masters…** and select the prepared album
+  for delivery.
 
 ## For agents
 
