@@ -559,6 +559,7 @@ fn ControlBar() -> Element {
                 asks: Asks {
                     note: None,
                     tempo: EventHandler::new(move |bpm: f64| keyflow.set_header(Some(bpm), None)),
+                    held: None,
                     meter: EventHandler::new(move |meter: (u16, u16)| keyflow.set_header(None, Some(meter))),
                     key: EventHandler::new(move |key: String| keyflow.set_key(key)),
                     typed: Some(EventHandler::new(move |()| keyflow.page_takes_keys())),

@@ -169,7 +169,9 @@ fn middle(window: &headless_window::Headless, selector: &str) -> (f64, f64) {
 #[test]
 fn the_title_bars_tempo_is_dragged_up_by_an_agents_pointer() {
     let (_room, cody) = person();
-    let (mut window, screen) = drawn(cody, "Session");
+    let (mut window, screen) = drawn(cody.clone(), "Session");
+    let tempo_now = || cody.borrow().project().tempo.bpm;
+    assert_eq!(tempo_now(), 120.0);
     let tempo = middle(&window, "[data-title-drag=tempo]");
     let (steps, ran) = gesture(
         &mut window,
@@ -183,7 +185,10 @@ fn the_title_bars_tempo_is_dragged_up_by_an_agents_pointer() {
     );
     assert_eq!(steps[0]["on"], "window", "{steps:?}");
     assert_eq!(steps[0]["under"]["data-title-drag"], "tempo", "pressed on the tempo: {steps:?}");
-    assert!(ran.contains("set_tempo"), "each step up set the tempo: {ran}");
+    assert!(ran.contains("set_song_tempo"), "each step up set the song's tempo: {ran}");
+    assert!(tempo_now() > 125.0, "some ten steps up: {}", tempo_now());
+    super::common::run(&cody, project::HistoryAction::Undo).expect("a step to undo");
+    assert_eq!(tempo_now(), 120.0, "the drag is one step");
 }
 
 /// The title bar's progress button (#1402): a press shows the progress
@@ -452,4 +457,29 @@ fn a_template_dragged_from_the_browser_onto_the_lanes_is_inserted() {
         1,
         "let go over the lanes, the template is inserted as one step: {edits:?}"
     );
+}
+
+#[test]
+fn a_double_press_resets_the_songs_tempo_to_120() {
+    let (_room, cody) = person();
+    super::common::run(&cody, tempo_map::TempoAction::SetSongTempo { bpm: 96.0 }).unwrap();
+    let (mut window, screen) = drawn(cody.clone(), "Session");
+    gesture(&mut window, &screen, vec![press("[data-title-drag=tempo]", 2)]);
+    assert_eq!(cody.borrow().project().tempo.bpm, 120.0);
+}
+
+#[test]
+fn another_tempo_press_ends_a_drag_that_lost_its_release() {
+    let (_room, cody) = person();
+    let (mut window, screen) = drawn(cody.clone(), "Session");
+    let tempo = middle(&window, "[data-title-drag=tempo]");
+    let down = || press("[data-title-drag=tempo]", 1);
+    let up = || move_to((tempo.0, tempo.1 - 15.0));
+    gesture(&mut window, &screen, vec![down(), up()]);
+    let first = cody.borrow().project().tempo.bpm;
+    assert!(first > 120.0);
+    gesture(&mut window, &screen, vec![down(), up(), release()]);
+    assert!(cody.borrow().project().tempo.bpm > first);
+    super::common::run(&cody, project::HistoryAction::Undo).unwrap();
+    assert_eq!(cody.borrow().project().tempo.bpm, first);
 }

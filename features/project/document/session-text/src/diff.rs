@@ -2715,9 +2715,10 @@ impl Plan {
     fn automation_items(&mut self, to: &ProjectState) {
         let (now, will) = (self.state.automation_items.clone(), &to.automation_items);
         for item in now.items() {
+            // A transition has no setter. Replace the item for that too.
             let moved = will
                 .item(item.id)
-                .is_some_and(|w| (w.envelope, w.pool) != (item.envelope, item.pool));
+                .is_some_and(|w| (w.envelope, w.pool, w.transition) != (item.envelope, item.pool, item.transition));
             if will.item(item.id).is_none() || moved {
                 self.push(AutomationItemAction::RemoveAutomationItem { id: item.id });
             }
@@ -2758,6 +2759,18 @@ impl Plan {
                         });
                     } else if had.at != item.at {
                         self.push(AutomationItemAction::MoveAutomationItem { id, at: item.at });
+                    }
+                    if had.rate != item.rate {
+                        self.push(AutomationItemAction::SetAutomationItemRate { id, rate: item.rate });
+                    }
+                    if (had.baseline, had.amplitude) != (item.baseline, item.amplitude) {
+                        self.push(AutomationItemAction::SetAutomationItemLevel { id, baseline: item.baseline, amplitude: item.amplitude });
+                    }
+                    if had.combine != item.combine {
+                        self.push(AutomationItemAction::SetAutomationItemCombine { id, combine: item.combine });
+                    }
+                    if had.muted != item.muted {
+                        self.push(AutomationItemAction::SetAutomationItemMuted { id, muted: item.muted });
                     }
                     if had.loops != item.loops {
                         self.push(AutomationItemAction::SetAutomationItemLoops { id, loops: item.loops });
