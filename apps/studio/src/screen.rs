@@ -6245,6 +6245,24 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         }
     });
     let owner = chains.block(block()).map(|(owner, ..)| owner);
+    // Undo can remove the focused button with its insert. Without a focused
+    // ancestor the next keystroke goes to the webview, outside the keymap.
+    let home = try_use_context::<components::WindowKeys>();
+    let present = use_memo(move || moved.read().effects.block(block()).is_some());
+    let mut seen = use_signal(|| *present.peek());
+    use_effect(move || {
+        let was = *seen.peek();
+        let now = present();
+        if was != now {
+            seen.set(now);
+            if was
+                && !keyboard_focus::typing()
+                && let Some(keys) = home
+            {
+                keys.0.call(());
+            }
+        }
+    });
     let track = match owner {
         Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
             tracks.get(track).map(|track| track.name.clone()).unwrap_or_default()
