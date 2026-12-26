@@ -6,13 +6,13 @@ use parameters::{Automated, Normalized, Parameter};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 
-const DEFAULTS: [f64; 4] = [0.0, -1.0, 100.0, 0.0];
+const DEFAULTS: [f64; 6] = [0.0, -1.0, 100.0, 0.0, 1.0, 0.0];
 
 #[architect::processor(name = "master-limiter")]
 pub struct MasterLimiter {
     #[value]
     #[init(DEFAULTS)]
-    values: [f64; 4],
+    values: [f64; 6],
     #[control]
     parameters: Vec<Parameter>,
     engine: Box<Master>,
