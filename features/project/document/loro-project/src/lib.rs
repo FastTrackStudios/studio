@@ -450,15 +450,19 @@ impl LoroProject {
         if loro::Frontiers::decode(at).ok().as_ref() != Some(&now) {
             return false;
         }
+        self.start_from_read();
+        let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        keep_comparing(seen.as_ref().map(|(_, was)| was), &mut project);
+        *seen = Some((now, project));
+        true
+    }
+
+    fn start_from_read(&self) {
         // What changed up to here is in the read taken: the next read starts
         // from it (its items; the raw items kept for a whole read are behind).
         self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ItemsChanged::none();
         *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        keep_comparing(seen.as_ref().map(|(_, was)| was), &mut project);
-        *seen = Some((now, project));
-        true
     }
 
     /// The document's items: as last read, with those changed since read
@@ -529,6 +533,9 @@ impl LoroProject {
                 // From what's shown, over what's there: a chart laid again is written with it.
                 let after = self.state().apply_all(actions)?;
                 let before = self.raw();
+                // The cached read includes earlier local writes, even a whole
+                // import. Only changes since that read can matter on undo.
+                self.start_from_read();
                 write(&self.doc, &before, &after).expect("an edit to our own document");
                 // Inside a group it joins the group's step: left out, it
                 // would cut the group in two.
@@ -4015,6 +4022,39 @@ mod items_read_again {
 
     fn named(keys: &[&str]) -> ItemsChanged {
         ItemsChanged::Keys(keys.iter().map(|key| (*key).to_owned()).collect())
+    }
+
+    #[test]
+    fn undoing_a_track_edit_does_not_reread_the_imported_items() {
+        let mut project = LoroProject::new(1);
+        project
+            .execute_all(&[
+                track::TrackAction::AddTrack {
+                    track: Track::new(TrackId(1), "Kit"),
+                }
+                .into(),
+                ItemAction::AddItem {
+                    item: Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.0),
+                }
+                .into(),
+            ])
+            .unwrap();
+        let imported = project.state();
+        project
+            .execute_all(&[track::TrackAction::RenameTrack {
+                id: TrackId(1),
+                name: "Drums".into(),
+            }
+            .into()])
+            .unwrap();
+        let renamed = project.state();
+        project.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+        assert_eq!(keys(&project), ItemsChanged::none());
+        let restored = project.state();
+        assert_eq!(restored, imported);
+        assert!(restored.items.shares(&renamed.items));
+        assert_eq!(restored, view(&project.doc));
+        assert_eq!(project.items_now(), read_items(&project.doc));
     }
 
     #[test]
