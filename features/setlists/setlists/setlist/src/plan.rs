@@ -29,6 +29,10 @@ pub const COUNT_IN_MAX: u8 = 8;
 #[serde(default)]
 pub struct AlbumTrack {
     pub gap_ms: u32,
+    /// Overlap with the following song instead of a gap.
+    pub crossfade_ms: u32,
+    /// Attenuation after the master, in tenths of a decibel.
+    pub trim_tenths_db: i16,
     pub fade_in_ms: u32,
     pub fade_out_ms: u32,
     pub drive_tenths_db: Option<i16>,
@@ -43,6 +47,9 @@ impl AlbumTrack {
 
     pub fn valid(&self) -> bool {
         self.gap_ms <= 600_000
+            && self.crossfade_ms <= 600_000
+            && (self.gap_ms == 0 || self.crossfade_ms == 0)
+            && (-960..=0).contains(&self.trim_tenths_db)
             && self.fade_in_ms <= 600_000
             && self.fade_out_ms <= 600_000
             && self.drive_tenths_db.is_none_or(|db| (-120..=240).contains(&db))
@@ -294,7 +301,9 @@ impl core::fmt::Display for Gap {
                 NotHere::NotInLibrary => write!(f, "{title}: not in the library"),
                 NotHere::NoSession => write!(f, "{title}: no session yet"),
                 NotHere::Missing { folder } => write!(f, "{title}: {folder} isn't here"),
-                NotHere::NoSuchArrangement { name } => write!(f, "{title}: no arrangement called {name}"),
+                NotHere::NoSuchArrangement { name } => {
+                    write!(f, "{title}: no arrangement called {name}")
+                }
             },
             Gap::NoChart { position, songs, of } => write!(f, "{position}: {} of {of} songs have no chart", songs.len()),
         }

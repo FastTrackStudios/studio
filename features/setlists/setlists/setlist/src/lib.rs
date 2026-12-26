@@ -724,7 +724,9 @@ pub enum SetlistLighting {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum SetlistError {
-    #[error("check the album bounds, fades and gap (0–600 s), drive (−12 to +24 dB), ceiling (−20 to 0 dBTP) and 12-character ISRC")]
+    #[error(
+        "check the album bounds, fades, trim (−96 to 0 dB) and gap or crossfade (0–600 s), drive (−12 to +24 dB), ceiling (−20 to 0 dBTP) and 12-character ISRC"
+    )]
     InvalidMaster,
     #[error("`{id}` can't be an id: letters, digits, `-` and `_`, at most 64")]
     NotAnId { id: String },

@@ -8,6 +8,10 @@ use std::{
 };
 
 pub struct Source {
+    pub key: String,
+    pub unchanged: Arc<dyn Fn() -> bool + Send + Sync>,
+    pub crossfade_ms: u32,
+    pub trim_tenths_db: i16,
     pub entry: u64,
     pub title: String,
     pub artist: String,
@@ -19,7 +23,16 @@ pub struct Source {
     pub load: Box<dyn FnOnce() -> Result<(Arc<dyn Mixdown>, Vec<String>), String> + Send>,
 }
 
+#[derive(Clone)]
+struct Cached {
+    key: String,
+    unchanged: Arc<dyn Fn() -> bool + Send + Sync>,
+    samples: Arc<Vec<f32>>,
+    stats: AlbumMeasurement,
+}
+
 struct Track {
+    original: Option<Arc<Vec<f32>>>,
     stats: AlbumMeasurement,
     start: usize,
     end: usize,
@@ -31,10 +44,21 @@ pub struct Prepared {
     audio: Vec<f32>,
     tracks: Vec<Track>,
     album_end: usize,
+    overlap: usize,
 }
 
 fn frames(seconds: f64, rate: u32) -> usize {
     (seconds * f64::from(rate)).round() as usize
+}
+
+/// As in the 24-bit WAV writer, without dither. Ignore filter tails
+/// that would quantize to digital zero. Never change the actual span.
+fn last_sound(samples: &[f32], from: f64, rate: u32) -> Option<f64> {
+    const FULL: f64 = 8_388_607.0;
+    samples
+        .iter()
+        .rposition(|s| (f64::from(*s) * FULL).round() != 0.)
+        .map(|i| from + (i / 2 + 1) as f64 / f64::from(rate))
 }
 
 fn fade(samples: &mut [f32], head: usize, tail: usize) {
@@ -65,65 +89,132 @@ impl Prepared {
     }
 
     /// In set order, each entry and its stereo frame range in samples().
-    /// The following gap is outside that range.
+    /// Gaps belong to neither song. A crossfade belongs to the incoming
+    /// song, so concatenating adjacent ranges never repeats the overlap.
     pub fn songs(&self) -> impl Iterator<Item = (&AlbumMeasurement, std::ops::Range<usize>)> {
         self.tracks
             .iter()
-            .filter(|track| track.stats.entry.is_some())
-            .map(|track| (&track.stats, track.start..track.end))
+            .enumerate()
+            .filter(|(_, track)| track.stats.entry.is_some())
+            .map(|(i, track)| {
+                let end = self.tracks.get(i + 1).map_or(track.end, |next| track.end.min(next.start));
+                (&track.stats, track.start..end)
+            })
     }
 
-    fn append(&mut self, source: Source, rate: u32) -> Result<(), String> {
+    fn append(&mut self, source: Source, rate: u32, cache: &mut Vec<Cached>) -> Result<(), String> {
         self.rate = rate;
-        let (mix, chain) = (source.load)()?;
-        let song = mix.song();
-        let span = source
-            .span
-            .unwrap_or_else(|| Span::new(render::song_start(&song.marks), render::song_end(song.items_end, &song.marks)));
-        span.check().map_err(|e| e.to_string())?;
-        if mix.rate() != rate || span.from < 0.0 {
-            return Err("invalid album start or project rate".into());
-        }
-        let length = frames(span.seconds(), rate);
         let ms = |n| frames(f64::from(n) / 1000.0, rate);
-        let (head, tail) = (ms(source.fade_in_ms), ms(source.fade_out_ms));
-        if length == 0 || head + tail > length {
-            return Err("the fades exceed the song's duration".into());
-        }
-        let mut playing = mix.start(&Hears::Master, span.from, span.to)?;
-        let start = self.audio.len() / 2;
-        let count = length.checked_mul(2).ok_or("song too long")?;
-        self.audio.try_reserve(count).map_err(|e| e.to_string())?;
-        let mut block = Vec::with_capacity(16384);
-        let mut left = length;
-        while left > 0 {
-            let n = left.min(8192);
-            block.clear();
-            playing.render(n as u64, &mut block)?;
-            if block.len() != n * 2 || block.iter().any(|v| !v.is_finite()) {
-                return Err("invalid stereo render".into());
+        let key = format!(
+            "{:?}",
+            (
+                &source.key,
+                source.entry,
+                source.span,
+                source.fade_in_ms,
+                source.fade_out_ms,
+                source.trim_tenths_db
+            )
+        );
+        let mut song = if let Some(index) = cache.iter().position(|c| c.key == key && (c.unchanged)()) {
+            let mut old = cache.swap_remove(index);
+            old.stats.reused = true;
+            old
+        } else {
+            let (mix, chain) = (source.load)()?;
+            let song = mix.song();
+            let span = source
+                .span
+                .unwrap_or_else(|| Span::new(render::song_start(&song.marks), render::song_end(song.items_end, &song.marks)));
+            span.check().map_err(|e| e.to_string())?;
+            if mix.rate() != rate || span.from < 0.0 {
+                return Err("invalid album start or project rate".into());
             }
-            self.audio.extend_from_slice(&block);
-            left -= n;
-        }
-        let samples = &mut self.audio[start * 2..];
-        fade(samples, head, tail);
-        self.tracks.push(Track {
-            start,
-            end: start + length,
-            stats: AlbumMeasurement {
+            let length = frames(span.seconds(), rate);
+            let (head, tail) = (ms(source.fade_in_ms), ms(source.fade_out_ms));
+            if length == 0 || head + tail > length {
+                return Err("the fades exceed the song's duration".into());
+            }
+            let mut playing = mix.start(&Hears::Master, span.from, span.to)?;
+            let mut samples = Vec::new();
+            samples
+                .try_reserve_exact(length.checked_mul(2).ok_or("song too long")?)
+                .map_err(|e| e.to_string())?;
+            let mut block = Vec::with_capacity(16384);
+            let mut left = length;
+            while left > 0 {
+                let n = left.min(8192);
+                block.clear();
+                playing.render(n as u64, &mut block)?;
+                if block.len() != n * 2 || block.iter().any(|s| !s.is_finite()) {
+                    return Err("invalid stereo render".into());
+                }
+                samples.extend_from_slice(&block);
+                left -= n;
+            }
+            let last_sound = last_sound(&samples, span.from, rate);
+            fade(&mut samples, head, tail);
+            let gain = 10_f32.powf(f32::from(source.trim_tenths_db) / 200.0);
+            if gain != 1.0 {
+                for sample in &mut samples {
+                    *sample *= gain;
+                }
+            }
+            let waveform = samples
+                .chunks(length.div_ceil(640) * 2)
+                .map(|part| {
+                    let peak = part.iter().fold(0_f32, |p, s| p.max(s.abs()));
+                    (peak.sqrt() * 255.0).ceil() as u8
+                })
+                .collect();
+            let stats = AlbumMeasurement {
                 entry: Some(source.entry),
-                title: source.title,
-                artist: source.artist,
-                isrc: source.isrc,
+                title: String::new(),
+                artist: String::new(),
+                isrc: String::new(),
                 chain,
                 from: span.from,
                 to: span.to,
-                loudness: measure::loudness(samples, rate),
-            },
+                loudness: measure::loudness(&samples, rate),
+                waveform,
+                last_sound,
+                reused: false,
+            };
+            Cached {
+                key,
+                unchanged: source.unchanged,
+                samples: Arc::new(samples),
+                stats,
+            }
+        };
+        song.stats.title = source.title;
+        song.stats.artist = source.artist;
+        song.stats.isrc = source.isrc;
+        let start = self.album_end - self.overlap;
+        let length = song.samples.len() / 2;
+        let next = ms(source.crossfade_ms);
+        if self.overlap + next > length {
+            return Err("crossfades exceed the song's duration".into());
+        }
+        // A complementary linear pair also preserves unity for correlated material.
+        for (i, (old, new)) in self.audio[start * 2..].iter_mut().zip(song.samples.iter()).enumerate() {
+            let amount = (i / 2 + 1) as f32 / (self.overlap + 1) as f32;
+            *old += (*new - *old) * amount;
+        }
+        self.audio.extend_from_slice(&song.samples[self.overlap * 2..]);
+        self.tracks.push(Track {
+            start,
+            end: start + length,
+            stats: song.stats.clone(),
+            original: Some(song.samples.clone()),
         });
+        self.overlap = next;
         self.album_end = start + length + ms(source.gap_ms);
         self.audio.resize(self.album_end * 2, 0.0);
+        // Replace the prior revision by entry ID. swap_remove can reorder
+        // the cache, so position cannot tell us which revision is newer.
+        cache.retain(|old| old.stats.entry != song.stats.entry);
+        cache.push(song);
         Ok(())
     }
 
@@ -150,10 +241,14 @@ impl Prepared {
         let length = frames((samples.len() / 2) as f64 / f64::from(spec.sample_rate), rate);
         let stereo = files::resample(&samples, spec.sample_rate, rate, length).map_err(|e| e.to_string())?;
         self.tracks.push(Track {
+            original: None,
             start: self.album_end,
             end: self.album_end + length,
             stats: AlbumMeasurement {
                 entry: None,
+                waveform: vec![],
+                last_sound: None,
+                reused: false,
                 title: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
                 artist: String::new(),
                 isrc: String::new(),
@@ -188,6 +283,11 @@ impl Prepared {
             gain = 10_f32.powf((quiet - level) as f32 / 20.0);
         }
         Ok(Cue {
+            isolated: if matched {
+                track.original.clone().map(|s| (s, track.start))
+            } else {
+                None
+            },
             audio: self.clone(),
             at: track.start + offset,
             end: if matched || entry.is_none() { track.end } else { self.album_end },
@@ -197,6 +297,7 @@ impl Prepared {
 }
 
 struct Cue {
+    isolated: Option<(Arc<Vec<f32>>, usize)>,
     audio: Arc<Prepared>,
     at: usize,
     end: usize,
@@ -226,7 +327,11 @@ impl Monitor {
         }
         let n = frames.min(output.frames());
         let heard = n.min(cue.end - cue.at);
-        let samples = &cue.audio.audio[cue.at * 2..(cue.at + heard) * 2];
+        let (audio, at) = match &cue.isolated {
+            Some((song, start)) => (song.as_slice(), cue.at - start),
+            None => (cue.audio.audio.as_slice(), cue.at),
+        };
+        let samples = &audio[at * 2..(at + heard) * 2];
         for (side, channel) in output.channels_mut().enumerate() {
             channel[..n].fill(0.0);
             if side < 2 {
@@ -241,6 +346,7 @@ impl Monitor {
 
 #[derive(Default)]
 struct State {
+    cache: Vec<Cached>,
     revision: u64,
     report: AlbumReport,
     prepared: Option<Arc<Prepared>>,
@@ -271,26 +377,40 @@ pub fn album(rate: u32) -> (Album, Monitor) {
     )
 }
 
+impl State {
+    fn check(&mut self) {
+        if self.prepared.is_some() && self.cache.iter().any(|c| !(c.unchanged)()) {
+            self.report.stale = true;
+            self.prepared = None;
+        }
+    }
+}
+
 impl Album {
     /// Hold this exact preparation across a new audition or render.
     pub fn prepared(&self) -> Option<Arc<Prepared>> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner).prepared.clone()
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.check();
+        state.prepared.clone()
     }
 
     /// A set edit must not leave yesterday's running order available to export.
     pub fn invalidate(&self, setlist: &str) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if state.report.setlist == setlist {
-            *state = State {
-                revision: state.revision.wrapping_add(1),
-                ..State::default()
-            };
+            state.revision = state.revision.wrapping_add(1);
+            state.report.stale = true;
+            state.report.error = None;
+            state.report.preparing = false;
+            state.prepared = None;
             let _ = self.stop();
         }
     }
 
     pub fn read(&self) -> AlbumReport {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner).report.clone()
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.check();
+        state.report.clone()
     }
 
     fn send(&self, cue: Option<Cue>) -> Result<(), String> {
@@ -311,7 +431,8 @@ impl Album {
         if !offset.is_finite() || offset < 0.0 {
             return Err("invalid audition time".into());
         }
-        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.check();
         self.send(Some(state.prepared.as_ref().ok_or("prepare the album first")?.cue(
             entry,
             frames(offset, self.rate),
@@ -329,7 +450,14 @@ impl Album {
         }
         self.stop()?;
         let revision = held.revision;
+        let mut cache = if held.report.setlist == setlist {
+            held.cache.clone()
+        } else {
+            Vec::new()
+        };
+        let entries = sources.iter().map(|s| s.entry).collect::<std::collections::BTreeSet<_>>();
         *held = State {
+            cache: Vec::new(),
             revision,
             report: AlbumReport {
                 setlist,
@@ -353,8 +481,11 @@ impl Album {
                 let mut prepared = Prepared::default();
                 for song in sources {
                     let title = song.title.clone();
-                    prepared.append(song, rate).map_err(|e| format!("{title}: {e}"))?;
+                    prepared.append(song, rate, &mut cache).map_err(|e| format!("{title}: {e}"))?;
                     publish(&prepared)?;
+                }
+                if prepared.overlap != 0 {
+                    return Err("the final song cannot crossfade into another song".into());
                 }
                 if let Some(path) = reference {
                     prepared.reference(Path::new(&path), rate)?;
@@ -368,6 +499,9 @@ impl Album {
             if state.revision != revision {
                 return;
             }
+            // A refused master must not evict the songs later in the list.
+            cache.retain(|c| c.stats.entry.is_some_and(|id| entries.contains(&id)));
+            state.cache = cache;
             state.report.preparing = false;
             match result {
                 Ok(prepared) => state.prepared = Some(Arc::new(prepared)),
@@ -392,6 +526,10 @@ mod tests {
 
     fn source(id: u64, peak: f64) -> Source {
         Source {
+            key: id.to_string(),
+            unchanged: Arc::new(|| true),
+            trim_tenths_db: 0,
+            crossfade_ms: 0,
             entry: id,
             title: format!("Song {id}"),
             artist: String::new(),
@@ -410,14 +548,15 @@ mod tests {
     #[test]
     fn album_monitor_crosses_the_exact_gap_and_compares_at_the_quieter_level() {
         let mut ready = Prepared::default();
-        ready.append(source(1, 0.6), RATE).unwrap();
-        ready.append(source(2, 0.3), RATE).unwrap();
+        ready.append(source(1, 0.6), RATE, &mut vec![]).unwrap();
+        ready.append(source(2, 0.3), RATE, &mut vec![]).unwrap();
         let rate = RATE as usize;
         let next = rate + rate / 10;
         assert_eq!(ready.tracks[1].start, next);
         assert!(ready.audio[(rate - 1) * 2..(next + 1) * 2].iter().all(|s| *s == 0.0));
         assert!(ready.audio[2 * next + 1000].abs() > 0.01);
         let reference = Track {
+            original: None,
             start: ready.album_end,
             end: ready.album_end + 1,
             stats: AlbumMeasurement {
@@ -454,9 +593,52 @@ mod tests {
     }
 
     #[test]
+    fn album_last_sound_follows_both_channels_at_24_bits() {
+        let mut samples = vec![0.0; 48000 * 2];
+        samples[21] = -0.00000007;
+        samples[88000] = 1e-12;
+        assert_eq!(last_sound(&samples, 2., 48000), Some(2. + 11. / 48000.));
+        samples[21] = 0.;
+        assert_eq!(last_sound(&samples, 2., 48000), None);
+        assert_eq!(samples.len(), 96000);
+    }
+
+    #[test]
     fn album_rejects_fades_longer_than_the_chosen_span() {
         let mut song = source(1, 0.5);
         song.fade_out_ms = 999;
-        assert!(Prepared::default().append(song, RATE).is_err());
+        assert!(Prepared::default().append(song, RATE, &mut vec![]).is_err());
+    }
+
+    #[test]
+    fn album_crossfade_reuses_both_masters_and_preserves_solo_audio() {
+        let mut cache = vec![];
+        let mut first = Prepared::default();
+        first.append(source(1, 0.6), RATE, &mut cache).unwrap();
+        first.append(source(2, 0.3), RATE, &mut cache).unwrap();
+        let mut changed = Prepared::default();
+        for id in [2, 1] {
+            let mut track = source(id, 0.0);
+            track.gap_ms = 0;
+            track.crossfade_ms = if id == 2 { 100 } else { 0 };
+            track.load = Box::new(|| panic!("order and spacing cannot require a new mix"));
+            changed.append(track, RATE, &mut cache).unwrap();
+        }
+        assert!(changed.tracks.iter().all(|t| t.stats.reused));
+        assert_eq!(changed.samples().len(), 2 * 91200);
+        assert_eq!(changed.songs().map(|(_, r)| r).collect::<Vec<_>>(), [0..43200, 43200..91200]);
+        let index = 2301;
+        let a = first.samples()[2 * (52800 + 43200 + index)];
+        let b = first.samples()[2 * index];
+        let expected = a + (b - a) * ((index + 1) as f32 / 4801.);
+        assert_eq!(changed.samples()[2 * (43200 + index)], expected);
+        let ready = Arc::new(changed);
+        assert_eq!(ready.cue(Some(1), 0, true).unwrap().isolated.unwrap().0[2 * index], b);
+        let mut third = Prepared::default();
+        let mut track = source(1, 0.6);
+        track.trim_tenths_db = -60;
+        third.append(track, RATE, &mut cache).unwrap();
+        assert!(!third.tracks[0].stats.reused);
+        assert!((third.tracks[0].stats.loudness.integrated_lufs - first.tracks[0].stats.loudness.integrated_lufs + 6.).abs() < 0.1);
     }
 }

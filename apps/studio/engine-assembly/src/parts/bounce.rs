@@ -159,9 +159,29 @@ impl Engine {
                     let setlist::Availability::Here { folder, .. } = availability else {
                         return Err(failed(format!("{title}: session unavailable")));
                     };
-                    let load = self.album_loader(Ok(folder.into()), part);
+                    use sync::SharedDocument as _;
+                    let folder = PathBuf::from(folder);
+                    let load = self.album_loader(Ok(folder.clone()), part);
+                    let session = self.session.clone();
+                    let current = move |path: &Path| {
+                        if session.folder().is_some_and(|open| crate::parts::songs::same(&open, path)) {
+                            return Some((session.document(), session.version()));
+                        }
+                        // Named edits can also be unsaved in a different song.
+                        if session.songs_edited().iter().any(|other| crate::parts::songs::same(other, path)) {
+                            let doc = session.song(path).ok().flatten()?;
+                            return Some((doc.document(), doc.version()));
+                        }
+                        None
+                    };
+                    let live = current(&folder);
+                    let saved = album_files(&folder);
                     let master = plan.album;
                     sources.push(render_engine::album::Source {
+                        key: format!("{:?}", (&folder, master.drive_tenths_db, master.ceiling_tenths_db)),
+                        unchanged: Arc::new(move || current(&folder) == live && album_files(&folder) == saved),
+                        trim_tenths_db: master.trim_tenths_db,
+                        crossfade_ms: master.crossfade_ms,
                         entry: entry.id.0,
                         title,
                         artist: artist.unwrap_or_default(),
@@ -184,4 +204,25 @@ impl Engine {
         }
         Ok(self.album.read())
     }
+}
+
+/// Reading a session can create a history database, WAL and host lock.
+/// Only the saved text is source material here. Live edits use the document version.
+fn album_files(folder: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
+    let mut stamps = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            if !entry.path().extension().is_some_and(|ext| ext == "session") {
+                return None;
+            }
+            let metadata = entry.metadata().ok()?;
+            metadata
+                .is_file()
+                .then_some((entry.path(), metadata.len(), metadata.modified().ok()?))
+        })
+        .collect::<Vec<_>>();
+    stamps.sort();
+    stamps
 }

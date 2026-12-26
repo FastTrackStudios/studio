@@ -90,6 +90,11 @@ bounds and master settings with `setlist_set_entry_master`, for example
 `{"setlist":"album","entry":1,"part":{"start":0,"end":145.5},"album":{"fade_out_ms":200,"gap_ms":750}}`.
 Omitting `part` clears the bounds. Omitted album fields return to defaults.
 Drive and ceiling use `drive_tenths_db` and `ceiling_tenths_db`.
+Use `trim_tenths_db` from −960 to 0 for attenuation and either
+`crossfade_ms` or `gap_ms` for the transition. The report includes
+`stale` and each song's `reused`, `waveform` and optional `last_sound`
+in seconds. A suggested boundary only takes effect through an explicit
+entry edit.
 
 Call `listen_album` with `{"command":{"op":"prepare","setlist":"album"}}`
 and optionally a `reference` WAV path inside the command. Read with
