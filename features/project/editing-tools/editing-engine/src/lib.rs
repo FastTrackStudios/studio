@@ -37,6 +37,7 @@ pub mod comps;
 pub mod cut;
 pub mod detect;
 pub mod follow;
+mod glue;
 pub mod judge;
 pub mod lines;
 pub mod pattern;
@@ -81,6 +82,7 @@ pub fn waiting(name: &str) -> Option<&'static str> {
 /// The editing engine.
 #[derive(Clone)]
 pub struct EditingEngine {
+    glue: Option<glue::Glue>,
     media: MediaStoreRef,
     jobs: Option<JobsRef>,
 }
@@ -89,7 +91,11 @@ impl EditingEngine {
     /// An engine hearing audio through `media`.
     #[must_use]
     pub fn new(media: MediaStoreRef) -> EditingEngine {
-        EditingEngine { media, jobs: None }
+        EditingEngine {
+            media,
+            jobs: None,
+            glue: None,
+        }
     }
 
     /// And reporting each request as a job, which can be cancelled.

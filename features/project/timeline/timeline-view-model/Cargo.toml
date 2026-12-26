@@ -31,6 +31,7 @@ lighting-item-preview.workspace = true
 # The editing tools asked of the engine.
 editing.workspace = true
 item-editing.workspace = true
+group.workspace = true
 edit-classes-dsp.workspace = true
 serde_json.workspace = true
 # The template browser: the golden template's groups, inserted.
@@ -79,5 +80,4 @@ key-bindings.workspace = true
 recording.workspace = true
 
 [dev-dependencies]
-group.workspace = true
 tool-conformance.workspace = true

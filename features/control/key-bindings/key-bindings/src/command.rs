@@ -137,6 +137,12 @@ pub enum Command {
     CrossfadeItems,
     /// Selected pieces of one recording that still line up made one again (40548).
     JoinItems,
+    /// Render selected audio items into a float WAV per track, before track effects.
+    GlueItems,
+    /// Open a gap the length of the time selection.
+    InsertTime,
+    /// Cycle ripple editing through off, per track and all tracks.
+    CycleRipple,
     /// The selected items moved up to each other, track by track.
     CloseItemGaps,
     /// What's selected taken out and what's later on its tracks moved up.
@@ -464,6 +470,9 @@ impl Command {
             Command::FadeInToCursor => "command.fade_in_to_cursor",
             Command::FadeOutFromCursor => "command.fade_out_from_cursor",
             Command::CrossfadeItems => "command.crossfade_items",
+            Command::GlueItems => "command.glue_items",
+            Command::InsertTime => "command.insert_time",
+            Command::CycleRipple => "command.cycle_ripple",
             Command::JoinItems => "command.join_items",
             Command::CloseItemGaps => "command.close_item_gaps",
             Command::RippleDelete => "command.ripple_delete",
@@ -582,6 +591,9 @@ impl Command {
             | Command::FadeInToCursor
             | Command::FadeOutFromCursor
             | Command::CrossfadeItems
+            | Command::GlueItems
+            | Command::InsertTime
+            | Command::CycleRipple
             | Command::JoinItems
             | Command::CloseItemGaps
             | Command::RippleDelete

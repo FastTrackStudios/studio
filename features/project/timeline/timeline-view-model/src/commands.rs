@@ -192,6 +192,8 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::FadeInToCursor
         | Command::FadeOutFromCursor
         | Command::CrossfadeItems
+        | Command::GlueItems
+        | Command::InsertTime
         | Command::JoinItems
         | Command::CloseItemGaps
         | Command::RippleDelete
@@ -231,6 +233,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ZoomItems
         | Command::ZoomBack
         | Command::ZoomForward => Vec::new(),
+        Command::CycleRipple => edit(TimelineAction::CycleRipple.into()),
         Command::ToggleSnap => edit(TimelineAction::SetSnap { on: !now.timeline.view.snap }.into()),
         Command::RecallScreenset { slot } => vec![Asked::Screenset(slot)],
         // The window's layout is the window's: it shows or hides the panel

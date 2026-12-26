@@ -161,6 +161,121 @@ fn selected(project: &ProjectState, timeline: &timeline::Timeline) -> On {
         .unwrap_or_default()
 }
 
+/// All members of an edited kit, plus the followers of media-edit leads.
+fn ripple_tracks(project: &ProjectState, mode: timeline::Ripple, tracks: impl IntoIterator<Item = TrackId>) -> Vec<TrackId> {
+    if mode == timeline::Ripple::All {
+        return project.tracks.all().iter().map(|t| t.id).collect();
+    }
+    let mut set = std::collections::BTreeSet::new();
+    for track in tracks {
+        set.insert(track);
+        set.extend(project.groups.followers(track, group::Family::MediaEdit).iter().map(|m| m.track));
+    }
+    for kit in project.editing.groups() {
+        if kit.tracks.iter().any(|t| set.contains(&t.track)) {
+            set.extend(kit.tracks.iter().map(|m| m.track));
+        }
+    }
+    set.into_iter().collect()
+}
+
+/// Work out every cut against the result of the preceding cut. If any
+/// part is refused, keep the whole song as it was.
+pub(crate) fn ripple(project: &ProjectState, timeline: &timeline::Timeline, requests: &[ArrangeRequest]) -> Option<Edit> {
+    use ArrangeRequest as R;
+    let mut after = project.clone();
+    let mut actions = Vec::new();
+    for request in requests {
+        let on = match request {
+            R::RemoveItems { on, .. } | R::TrimItems { on, .. } | R::NudgeItems { on, .. } => on,
+            _ => return None,
+        };
+        let items = match item_editing::reached(&after, on) {
+            Err(ArrangeError::NothingThere) if on.from.is_some() && on.to.is_some() => Vec::new(),
+            result => result.ok()?,
+        };
+        let tracks = ripple_tracks(
+            &after,
+            timeline.view.ripple,
+            on.tracks.iter().copied().chain(items.iter().map(|i| i.track)),
+        );
+        if tracks.is_empty() {
+            return None;
+        }
+        let close = |start, end| R::RemoveItems {
+            on: On {
+                tracks: tracks.clone(),
+                from: Some(start),
+                to: Some(end),
+                ..On::default()
+            },
+            close: true,
+        };
+        let mut edits = Vec::new();
+        match request {
+            R::NudgeItems { by, .. } => {
+                let step = item_editing::ripple_move(&after, on, *by, &tracks, timeline.view.ripple == timeline::Ripple::All).ok()?;
+                return one_step(Planned::of(step).actions);
+            }
+            R::RemoveItems { .. } => {
+                if let (Some(a), Some(b)) = (on.from, on.to) {
+                    edits.push(close(a, b))
+                } else if timeline.view.ripple == timeline::Ripple::Track {
+                    edits.push(R::RemoveItems {
+                        on: on.clone(),
+                        close: true,
+                    });
+                } else {
+                    let mut spans: Vec<(f64, f64)> = Vec::new();
+                    for item in items {
+                        if let Some(last) = spans.last_mut().filter(|s| s.1 >= item.position) {
+                            last.1 = last.1.max(item.end())
+                        } else {
+                            spans.push((item.position, item.end()))
+                        }
+                    }
+                    edits.extend(spans.into_iter().rev().map(|(a, b)| close(a, b)));
+                }
+            }
+            R::TrimItems { start, end, .. } => {
+                let item = on
+                    .items
+                    .first()
+                    .and_then(|id| items.iter().find(|i| i.id == *id))
+                    .or_else(|| items.first())?;
+                let (left, right) = (item.position, item.end());
+                let (a, b) = match (*start, *end) {
+                    (Some(at), None) if at < right => (left, at),
+                    (None, Some(at)) if at > left => (at, right),
+                    _ => return None,
+                };
+                if a < b {
+                    edits.push(close(a, b))
+                } else if a > b {
+                    let at = if start.is_some() { left } else { right };
+                    edits.push(R::InsertTime {
+                        at,
+                        seconds: a - b,
+                        tracks: tracks.clone(),
+                    });
+                    edits.push(R::TrimItems {
+                        on: on.clone(),
+                        start: start.map(|_| left),
+                        end: *end,
+                    });
+                }
+            }
+            _ => return None,
+        }
+        for edit in edits {
+            let step = scoped(&after, &edit, timeline.view.ripple)?;
+            after = after.apply_all(&step.actions).ok()?;
+            actions.extend(step.actions);
+        }
+    }
+    one_step(actions)
+}
+
 /// What copying now holds: the pieces, cut to the razor or the time selection.
 #[must_use]
 pub fn held(now: &Now<'_>) -> Vec<Item> {
@@ -304,6 +419,43 @@ fn paste(now: &Now<'_>) -> Vec<Asked> {
         elsewhere: false,
     });
     let to = now.timeline.presence.edit_cursor;
+    if now.timeline.view.ripple != timeline::Ripple::Off && !now.held.is_empty() {
+        let tracks = ripple_tracks(
+            now.project,
+            now.timeline.view.ripple,
+            now.held.iter().map(|i| onto(now).unwrap_or(i.track)),
+        );
+        let end = now.held.iter().map(Item::end).fold(0.0, f64::max);
+        let start = now.held.iter().map(|i| i.position).fold(f64::INFINITY, f64::min);
+        let Some(room) = scoped(
+            now.project,
+            &ArrangeRequest::InsertTime {
+                at: to,
+                seconds: end - start,
+                tracks,
+            },
+            now.timeline.view.ripple,
+        ) else {
+            return Vec::new();
+        };
+        let Ok(opened) = now.project.apply_all(&room.actions) else {
+            return Vec::new();
+        };
+        let Ok(paste) = item_editing::paste(&opened, from, now.held, to, onto(now)) else {
+            return Vec::new();
+        };
+        let mut edits = Planned::of(paste).pasted();
+        if let Some(Asked::Edit(first)) = edits.first_mut() {
+            let mut actions = room.actions;
+            match first {
+                Edit::Project(a) => actions.push(a.clone()),
+                Edit::Together(a) => actions.append(a),
+                _ => return Vec::new(),
+            }
+            *first = Edit::Together(actions);
+        }
+        return edits;
+    }
     match item_editing::paste(now.project, from, now.held, to, onto(now)) {
         Ok(outcome) => Planned::of(outcome).pasted(),
         Err(why) => {
@@ -428,7 +580,11 @@ fn one_step(mut actions: Vec<ProjectAction>) -> Option<Edit> {
 }
 
 fn worked_out(project: &ProjectState, request: &ArrangeRequest) -> Option<Planned> {
-    match item_editing::plan(project, request) {
+    scoped(project, request, timeline::Ripple::Off)
+}
+
+fn scoped(project: &ProjectState, request: &ArrangeRequest, mode: timeline::Ripple) -> Option<Planned> {
+    match item_editing::plan_scoped(project, request, mode != timeline::Ripple::Track) {
         Ok(outcome) => Some(Planned::of(outcome)),
         Err(ArrangeError::NothingThere) => None,
         Err(why) => {
@@ -450,6 +606,35 @@ fn picked(timeline: &timeline::Timeline) -> bool {
 pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
     match command {
         Command::CopyItems => return Some(Vec::new()),
+        Command::GlueItems => {
+            return Some(vec![Asked::Edit(Edit::Engine(vec![EngineAsk::Arrange(
+                ArrangeRequest::GlueItems { on: whole(now) },
+            )]))]);
+        }
+        Command::InsertTime => {
+            let p = &now.timeline.presence;
+            let Some(range) = p.time_selection else { return Some(Vec::new()) };
+            let tracks = if now.timeline.view.ripple == timeline::Ripple::Track {
+                let ids = p.items.iter().filter_map(|id| now.project.items.get(*id)).map(|i| i.track);
+                let tracks = ripple_tracks(now.project, timeline::Ripple::Track, p.tracks.iter().copied().chain(ids));
+                if tracks.is_empty() {
+                    return Some(Vec::new());
+                }
+                tracks
+            } else {
+                Vec::new()
+            };
+            let request = ArrangeRequest::InsertTime {
+                at: range.start,
+                seconds: range.end - range.start,
+                tracks,
+            };
+            return Some(
+                scoped(now.project, &request, now.timeline.view.ripple)
+                    .unwrap_or_default()
+                    .asked(now),
+            );
+        }
         Command::FadeInToCursor => return Some(fade_to_cursor(now, true)),
         Command::FadeOutFromCursor => return Some(fade_to_cursor(now, false)),
         Command::DeleteSelectedItems if !picked(now.timeline) => return None,
@@ -466,6 +651,19 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
         _ => {}
     }
     let requests = requests(command, now)?;
+    if now.timeline.view.ripple != timeline::Ripple::Off
+        && matches!(
+            command,
+            Command::DeleteSelectedItems
+                | Command::CutItems
+                | Command::RippleDelete
+                | Command::NudgeItems { .. }
+                | Command::TrimStartToCursor
+                | Command::TrimEndToCursor
+        )
+    {
+        return Some(ripple(now.project, now.timeline, &requests).into_iter().map(Asked::Edit).collect());
+    }
     if requests.iter().any(ArrangeRequest::listens) {
         let asks = requests.into_iter().map(EngineAsk::Arrange).collect();
         return Some(vec![Asked::Edit(Edit::Engine(asks))]);
@@ -590,6 +788,34 @@ mod tests {
                 let right = copy.items.on(left.track).find(|i| (i.position - 1.995).abs() < 1e-9).unwrap();
                 assert_eq!(right.fade_in, left.fade_out);
             }
+        }
+    }
+
+    #[test]
+    fn ripple_moves_later_items_and_opens_room_on_paste_only_in_scope() {
+        for mode in [timeline::Ripple::Track, timeline::Ripple::All] {
+            let mut project = song();
+            let mut timeline = selecting(&[1], 2.0);
+            timeline.view.ripple = mode;
+            let copied = project.items.get(ItemId(1)).unwrap().clone();
+            press(
+                &mut project,
+                &mut timeline,
+                &[],
+                Command::NudgeItems {
+                    by: 1000,
+                    step: Step::Milliseconds,
+                },
+            );
+            let other = if mode == timeline::Ripple::Track { 1.0 } else { 2.0 };
+            assert_eq!(spans(&project, AMP), [(2.0, 6.0)]);
+            assert_eq!(spans(&project, DI), [(other, other + 4.0)]);
+            timeline.presence.edit_cursor = 0.0;
+            press(&mut project, &mut timeline, &[copied], Command::PasteItems);
+            assert_eq!(spans(&project, AMP), [(0.0, 4.0), (6.0, 10.0)]);
+            press(&mut project, &mut timeline, &[], Command::CutItems);
+            assert_eq!(spans(&project, AMP), [(2.0, 6.0)]);
+            assert_eq!(spans(&project, DI), [(other, other + 4.0)]);
         }
     }
 
@@ -755,6 +981,18 @@ mod tests {
             .unwrap();
         press(&mut project, &mut selecting(&[1, 3, 4], 0.0), &[], Command::DeleteSelectedItems);
         assert!(project.items.all().is_empty(), "{:?}", project.items.all());
+    }
+
+    #[test]
+    fn ripple_track_never_changes_song_marks_even_with_every_track_selected() {
+        for (mode, at) in [(timeline::Ripple::Track, 8.0), (timeline::Ripple::All, 4.0)] {
+            let marker = marker::Marker::new(marker::MarkId(1), 8.0, "Chorus");
+            let mut project = song().apply(&marker::MarkerAction::AddMarker { marker }.into()).unwrap();
+            let mut both = selecting(&[1, 2], 0.0);
+            both.view.ripple = mode;
+            press(&mut project, &mut both, &[], Command::DeleteSelectedItems);
+            assert_eq!(project.marks.markers()[0].at, at);
+        }
     }
 
     #[test]

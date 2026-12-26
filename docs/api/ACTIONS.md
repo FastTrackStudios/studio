@@ -1,4 +1,4 @@
-# Every action, version 1.18
+# Every action, version 1.19
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -45,6 +45,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `fade_in_to_cursor` | The selected items fade in up to the edit cursor (40509). | changes |  | 1.0 |
 | `fade_out_from_cursor` | The selected items fade out from the edit cursor (40510). | changes |  | 1.0 |
 | `crossfade_items` | A crossfade wherever two of the selected items meet (40916). | changes |  | 1.0 |
+| `glue_items` | Render selected audio items into a float WAV per track, before track effects. | changes |  | 1.19 |
+| `insert_time` | Open a gap the length of the time selection. | changes |  | 1.19 |
+| `cycle_ripple` | Cycle ripple editing through off, per track and all tracks. | changes |  | 1.19 |
 | `join_items` | Selected pieces of one recording that still line up made one again (40548). | changes |  | 1.0 |
 | `close_item_gaps` | The selected items moved up to each other, track by track. | changes |  | 1.0 |
 | `ripple_delete` | What's selected taken out and what's later on its tracks moved up. | destroys |  | 1.0 |
@@ -555,6 +558,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `insert_time` | Room of `seconds` made at `at`: items there split, the later moved on. | changes | `at`, `seconds`, `tracks`? | 1.0 |
 | `crossfade_items` | Crossfades of `seconds` where one item meets the next; a gap no longer than that is closed by it. | changes | `on`, `seconds`?, `shape`? | 1.0 |
 | `fade_items` | Set fades: how long, what shape, how bent (−1 to 1). | changes | `curve`?, `fade_in`?, `fade_out`?, `on`, `shape`? | 1.0 |
+| `glue_items` | Print selected audio before track effects, one file per track. | changes | `on` | 1.19 |
 | `join_pieces` | Pieces of one recording that still line up made one item again; a gap of up to `across` seconds between them comes back too. | changes | `across`?, `on` | 1.0 |
 | `close_gaps` | On each track, each item moved up to the end of the one before it, `gap` seconds between. | changes | `gap`?, `on` | 1.0 |
 | `change_gain` | Turn items up or down by `by_db` from where they are. | changes | `by_db`, `on` | 1.0 |
@@ -626,6 +630,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `fold_track` | Shut a folder, or open it. | changes | `folded`, `track` | 1.0 |
 | `set_track_height` | Draw a track at a height of its own, or the default. | changes | `height`?, `track` | 1.0 |
 | `show_lanes` | Show a track's lanes, or only what sounds. | changes | `shown`, `track` | 1.0 |
+| `cycle_ripple` | Cycle off, per track, all tracks. | changes |  | 1.19 |
 | `set_snap` | Snapping on or off. | changes | `on` | 1.0 |
 | `set_grid` | What snapping snaps to. | changes | `grid` | 1.0 |
 | `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |

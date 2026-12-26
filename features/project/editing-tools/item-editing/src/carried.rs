@@ -36,8 +36,7 @@ fn counted(project: &ProjectState, time: EnvelopeTime, at: f64) -> f64 {
 
 /// The envelopes that go with `tracks`: theirs, their effects' and sends', and with the whole song the
 /// master's too.
-fn envelopes<'a>(project: &'a ProjectState, tracks: &'a [TrackId]) -> impl Iterator<Item = &'a automation::Envelope> + 'a {
-    let every = whole(project, tracks);
+fn envelopes<'a>(project: &'a ProjectState, tracks: &'a [TrackId], every: bool) -> impl Iterator<Item = &'a automation::Envelope> + 'a {
     project.automation.envelopes().iter().filter(
         move |envelope| match (&envelope.target.holder, project.mode_owner(&envelope.target)) {
             // Its times count from its item, which carries it.
@@ -57,10 +56,10 @@ pub(crate) fn on_item(project: &ProjectState, block: u64) -> bool {
 /// The stretches `taken` (in order, apart) gone from `tracks`, and closed up.
 /// `items` as the edit leaves them.
 #[must_use]
-pub fn closed(project: &ProjectState, tracks: &[TrackId], taken: &[(f64, f64)], items: &Items) -> Vec<ProjectAction> {
+pub fn closed(project: &ProjectState, tracks: &[TrackId], taken: &[(f64, f64)], items: &Items, carry_song: bool) -> Vec<ProjectAction> {
     let mut out: Vec<ProjectAction> = Vec::new();
     let mut placed = Placed::of(project);
-    for envelope in envelopes(project, tracks) {
+    for envelope in envelopes(project, tracks, carry_song && whole(project, tracks)) {
         // The last first: each leaves the ones before it where they were.
         for (start, end) in taken.iter().rev() {
             let span = Span {
@@ -73,7 +72,7 @@ pub fn closed(project: &ProjectState, tracks: &[TrackId], taken: &[(f64, f64)], 
         }
     }
     out.extend(placed.actions);
-    if whole(project, tracks) {
+    if carry_song && whole(project, tracks) {
         let to = |at: f64| at - taken.iter().map(|(start, end)| (at.min(*end) - start).max(0.0)).sum::<f64>();
         out.extend(marks(project, &to));
         out.extend(keys(project, &to));
@@ -84,13 +83,13 @@ pub fn closed(project: &ProjectState, tracks: &[TrackId], taken: &[(f64, f64)], 
 
 /// `seconds` put in at `at` on `tracks`. `items` as the edit leaves them.
 #[must_use]
-pub fn opened(project: &ProjectState, tracks: &[TrackId], at: f64, seconds: f64, items: &Items) -> Vec<ProjectAction> {
-    let song = whole(project, tracks);
+pub fn opened(project: &ProjectState, tracks: &[TrackId], at: f64, seconds: f64, items: &Items, carry_song: bool) -> Vec<ProjectAction> {
+    let song = carry_song && whole(project, tracks);
     let map = song.then(|| project.tempo.opened(at, seconds));
     let now = map.as_ref().unwrap_or(&project.tempo);
     let mut out: Vec<ProjectAction> = Vec::new();
     let mut placed = Placed::of(project);
-    for envelope in envelopes(project, tracks) {
+    for envelope in envelopes(project, tracks, carry_song && whole(project, tracks)) {
         let id = envelope.id;
         let from = counted(project, envelope.time, at);
         // As many beats as the room has.

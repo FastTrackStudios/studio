@@ -1,4 +1,7 @@
 bindings (
+    {keys "<A-p>", action "command.cycle_ripple", desc "Cycle ripple editing off, per track, all tracks"}
+    {keys "<C-A-g>", action "command.glue_items", desc "Glue selected audio to files per track"}
+    {keys "<C-A-i>", action "command.insert_time", desc "Insert the length of the time selection"}
     {keys "s", action "command.split_at_cursor", desc "Split items at cursor"}
     {keys "<C-c>", action "command.copy_items", desc "Copy items"}
     {keys "<D-c>", action "command.copy_items", desc "Copy items"}

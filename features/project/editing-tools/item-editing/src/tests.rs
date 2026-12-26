@@ -2317,3 +2317,27 @@ fn media_edit_pairs_follow_the_playing_cut_in_drags_and_commands() {
     project.groups.ganging = false;
     assert_eq!(drag(&project, 1), [ItemId(1)]);
 }
+
+#[test]
+fn healing_preserves_continuous_alternate_takes_and_rejects_a_slipped_one() {
+    let mut item = piece(1, AMP, 0.0, 4.0, 1.0);
+    item.takes.push(item::Take::new(LaneId(1), 2.0, item.data.clone()));
+    let whole = with([item.clone()]);
+    let (cut, _) = after(
+        &whole,
+        &R::SplitItems {
+            on: on(&[1]),
+            at: vec![2.0],
+        },
+    );
+    let heal = R::JoinPieces {
+        on: on(&[1, 2]),
+        across: 0.002,
+    };
+    let (back, _) = after(&cut, &heal);
+    assert_eq!(back.items, whole.items);
+    let mut later = cut.items.get(ItemId(2)).unwrap().clone();
+    later.takes[0].offset += 0.2;
+    let apart = with([cut.items.get(ItemId(1)).unwrap().clone(), later]);
+    assert!(plan(&apart, &heal).is_err());
+}

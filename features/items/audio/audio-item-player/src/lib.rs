@@ -70,6 +70,7 @@
 //!
 //! **Not yet:** declicking when the playhead jumps into an item.
 
+pub mod glue;
 mod shared;
 mod tuned;
 pub mod varispeed;

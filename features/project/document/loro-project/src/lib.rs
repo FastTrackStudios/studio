@@ -51,7 +51,10 @@ use automation::Envelope;
 use effect_chains::old::{ChainSlots, Slot};
 use group::{Group, Groups};
 use item::{Fade, Item, ItemId, KindData, KindValue};
-use loro::{EncodedBlobMode, ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
+use loro::{
+    ContainerTrait, EncodedBlobMode, ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager,
+    VersionVector,
+};
 use marker::{Marker, Marks, Region};
 use midi_conventions::chart;
 use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
@@ -67,6 +70,10 @@ const TRACKS: &str = "tracks";
 const ORDER: &str = "track-order";
 const ITEMS: &str = "items";
 const DATA: &str = "data";
+/// A dense MIDI source at creation, never mutated. Subsequent changes
+/// still have one CRDT register per note in DATA (null removes a note).
+const INITIAL_MIDI: &str = "initial_midi";
+const MIDI_SOURCES: &str = "midi_sources";
 /// An item's takes as a document from before [`OWN_TAKE`] has them: one
 /// value. Read as the ground what's under `OWN_TAKE` is laid on, and never
 /// written.
@@ -378,7 +385,7 @@ impl LoroProject {
                 let map = self.doc.get_map(ITEMS);
                 for key in &keys {
                     let Ok(id) = key.parse::<u64>() else { continue };
-                    let read = map.get(key).and_then(|value| item_of(key, &value.get_deep_value()));
+                    let read = map.get(key).and_then(|value| item_of(&self.doc, key, &value.get_deep_value()));
                     // As `Items::from_items` keeps an item: valid, its takes by lane.
                     let read = read.and_then(|item| item::Items::from_items([item]).all().first().cloned());
                     items.restore(ItemId(id), read);
@@ -480,7 +487,10 @@ impl LoroProject {
                     let map = self.doc.get_map(ITEMS);
                     let ids: BTreeSet<u64> = keys.iter().filter_map(|key| key.parse().ok()).collect();
                     items.retain(|item| !ids.contains(&item.id.0));
-                    items.extend(keys.iter().filter_map(|key| item_of(key, &map.get(key)?.get_deep_value())));
+                    items.extend(
+                        keys.iter()
+                            .filter_map(|key| item_of(&self.doc, key, &map.get(key)?.get_deep_value())),
+                    );
                 }
                 items.clone()
             }
@@ -2371,16 +2381,30 @@ fn read_items(doc: &LoroDoc) -> Vec<Item> {
     let LoroValue::Map(items) = doc.get_map(ITEMS).get_deep_value() else {
         unreachable!("a map's value is a map")
     };
-    items.iter().filter_map(|(key, fields)| item_of(key, fields)).collect()
+    items.iter().filter_map(|(key, fields)| item_of(doc, key, fields)).collect()
 }
 
 /// The item at `key` of the items map, from its value; `None` when it isn't
 /// one (a merge left it unreadable).
-fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
+fn item_of(doc: &LoroDoc, key: &str, fields: &LoroValue) -> Option<Item> {
     let LoroValue::Map(fields) = fields else { return None };
     let mut item = item_header(key, fields)?;
     if let Some(LoroValue::Map(data)) = fields.get(DATA) {
-        item.data = kind_data(data);
+        if let Some(LoroValue::String(source)) = fields.get(INITIAL_MIDI) {
+            let LoroValue::Map(initial) = doc.get_map(MIDI_SOURCES).get(source.as_str())?.into_value().ok()? else {
+                return None;
+            };
+            item.data = kind_data(&initial);
+            for (key, value) in data.iter() {
+                if let Some(value) = kind_value(value) {
+                    item.data.insert(key.clone(), value);
+                } else if matches!(value, LoroValue::Null) {
+                    item.data.remove(key);
+                }
+            }
+        } else {
+            item.data = kind_data(data);
+        }
     }
     item.takes = takes_of(fields);
     Some(item)
@@ -2980,7 +3004,41 @@ fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Lo
             _ => record.insert_container(DATA, LoroMap::new())?,
         };
         write_takes(&record, was.map_or(&[], |was| &was.takes), item, doc.peer_id())?;
+        // Splitting a drum performance can otherwise create tens of
+        // thousands of map operations on the window thread. The original
+        // and each split must remain independent even after a deletion.
+        if was.is_none() && item.kind == "midi" && item.data.len() >= 512 && !item.data.contains_key(chart::SOURCE) {
+            // Both halves initially play the same notes. Reuse only a
+            // pristine source. Each half gets its own map of later edits.
+            let source = before.items.all().iter().filter(|old| old.data.shares(&item.data)).find_map(|old| {
+                let other = items.get(&old.id.0.to_string())?.into_container().ok()?.into_map().ok()?;
+                let edits = other.get(DATA)?.into_container().ok()?.into_map().ok()?;
+                if !edits.is_empty() {
+                    return None;
+                }
+                other.get(INITIAL_MIDI)?.into_value().ok()
+            });
+            let source = if let Some(source) = source {
+                source
+            } else {
+                // Container ids are unique across peers and item id reuse.
+                let key = record.id().to_string();
+                let initial = item
+                    .data
+                    .iter()
+                    .map(|(key, v)| (key.clone(), loro_value(v)))
+                    .collect::<std::collections::HashMap<_, _>>();
+                doc.get_map(MIDI_SOURCES).insert(&key, LoroValue::from(initial))?;
+                LoroValue::from(key)
+            };
+            record.insert(INITIAL_MIDI, source)?;
+            continue;
+        }
         let old = was.map(|was| &was.data);
+        if old == Some(&item.data) {
+            continue;
+        }
+        let based = record.get(INITIAL_MIDI).is_some();
         for (name, value) in &item.data {
             if old.is_some_and(|old| old.get(name) == Some(value)) || name == chart::MERGED {
                 continue;
@@ -3002,7 +3060,11 @@ fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Lo
             .flat_map(|old| old.keys())
             .filter(|name| !item.data.contains_key(*name) && *name != chart::MERGED)
         {
-            data.delete(name)?;
+            if based {
+                data.insert(name, LoroValue::Null)?;
+            } else {
+                data.delete(name)?;
+            }
         }
     }
     for gone in before.items.all().iter().filter(|item| after.items.get(item.id).is_none()) {
@@ -3944,6 +4006,51 @@ mod items_kept {
             assert_eq!((now(&ours), now(&theirs)), (then, then));
             read_whole(&ours);
         }
+    }
+
+    #[test]
+    fn dense_midi_split_and_concurrent_note_edits_survive_reopen() {
+        let mut ours = LoroProject::new(1);
+        let mut theirs = LoroProject::new(2);
+        let mut item = Item::new(ItemId(1), TrackId(1), "midi", 0.0, 4.0);
+        item.data = (0..1024).map(|i| (format!("note:{i}"), KindValue::Text(format!("{i}")))).collect();
+        let initial = ours
+            .execute_all(&[
+                TrackAction::AddTrack {
+                    track: Track::new(TrackId(1), "Drums"),
+                }
+                .into(),
+                ItemAction::AddItem { item: item.clone() }.into(),
+            ])
+            .unwrap();
+        let split = ours
+            .execute_all(&[ItemAction::SplitItem {
+                id: item.id,
+                new_id: ItemId(2),
+                at: 2.0,
+            }
+            .into()])
+            .unwrap();
+        assert!(split.len() < initial.len() / 2, "a split sent all the notes again");
+        theirs.receive(&[initial, split]).unwrap();
+        assert_eq!(theirs.state(), ours.state());
+        let edit = |data| ItemAction::SetItemData { id: ItemId(2), data }.into();
+        let mut left = item.data.clone();
+        left.remove("note:1");
+        let mut right = item.data.clone();
+        right.insert("note:2".into(), KindValue::Text("edited".into()));
+        let a = ours.execute_all(&[edit(left)]).unwrap();
+        let b = theirs.execute_all(&[edit(right.clone())]).unwrap();
+        ours.receive(&[b]).unwrap();
+        theirs.receive(&[a]).unwrap();
+        right.remove("note:1");
+        assert_eq!(ours.state().items.get(ItemId(2)).unwrap().data, right);
+        assert_eq!(ours.state().items.get(ItemId(1)).unwrap().data, item.data);
+        assert_eq!(ours.state(), view(&theirs.doc));
+        ours.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+        assert!(ours.state().items.get(ItemId(2)).unwrap().data.contains_key("note:1"));
+        ours.execute_all(&[ProjectAction::History(HistoryAction::Redo)]).unwrap();
+        assert_eq!(ours.state(), view(&theirs.doc));
     }
 
     #[test]

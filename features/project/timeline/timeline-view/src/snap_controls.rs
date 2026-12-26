@@ -18,8 +18,20 @@ const RIM: &str = "#3a3e46";
 /// (Smart with what it stands at now), `relative` or absolute. Each change
 /// is `on_action`'s.
 #[component]
-pub fn SnapControls(snap: bool, grid: Grid, label: String, relative: bool, on_action: EventHandler<TimelineAction>) -> Element {
+pub fn SnapControls(
+    ripple: timeline::Ripple,
+    snap: bool,
+    grid: Grid,
+    label: String,
+    relative: bool,
+    on_action: EventHandler<TimelineAction>,
+) -> Element {
     let mut open = use_signal(|| false);
+    let (mode, background, foreground) = match ripple {
+        timeline::Ripple::Off => ("Ripple off", FACE, INK),
+        timeline::Ripple::Track => ("Ripple track", "#edb958", "#181717"),
+        timeline::Ripple::All => ("Ripple ALL", "#bd372e", "#ffffff"),
+    };
     let magnet_ink = if snap { "#ffffff" } else { DIM };
     let magnet_bg = if snap { LIT } else { "transparent" };
     let triplet = matches!(grid, Grid::Note { triplet: true, .. });
@@ -29,6 +41,14 @@ pub fn SnapControls(snap: bool, grid: Grid, label: String, relative: bool, on_ac
     };
     rsx! {
         div { "data-snap-controls": "", style: "position:relative; flex:none; display:flex; align-items:center; gap:4px;",
+            button {
+                "data-ripple": "{mode}",
+                title: "Cycle ripple editing (Alt+P)",
+                style: "flex:none; width:94px; height:22px; border:0; border-radius:4px; background:{background}; color:{foreground}; font:600 12px sans-serif; cursor:pointer;",
+                onpointerdown: move |event| event.prevent_default(),
+                onclick: move |_| on_action.call(TimelineAction::CycleRipple),
+                "{mode}"
+            }
             // The magnet.
             div {
                 "data-snap": "{snap}",

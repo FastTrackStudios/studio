@@ -27,6 +27,15 @@ type Done = Result<(), ArrangeError>;
 /// Nothing there to edit, a value out of range, what the item contract
 /// refuses; [`ArrangeError::Listens`] for an edit that hears first.
 pub fn plan(project: &ProjectState, request: &ArrangeRequest) -> Result<Outcome, ArrangeError> {
+    plan_scoped(project, request, true)
+}
+
+/// As [`plan`], but per-track ripple leaves the song map alone even
+/// when all tracks happen to be selected.
+///
+/// # Errors
+/// The same refusals as [`plan`].
+pub fn plan_scoped(project: &ProjectState, request: &ArrangeRequest, carry_song: bool) -> Result<Outcome, ArrangeError> {
     use ArrangeRequest as R;
     let mut edited = Edited::new(project);
     let to = &mut edited;
@@ -38,8 +47,8 @@ pub fn plan(project: &ProjectState, request: &ArrangeRequest) -> Result<Outcome,
         R::DuplicateItems { on, times } => duplicate(project, to, on, *times)?,
         R::CopyItems { on, to: at, track } => put(project, to, &pieces(project, on)?, *at, *track)?,
         R::PasteItems { items, to: at, track } => put(project, to, items, *at, *track)?,
-        R::RemoveItems { on, close } => remove(project, to, on, *close)?,
-        R::InsertTime { at, seconds, tracks } => insert_time(project, to, *at, *seconds, tracks)?,
+        R::RemoveItems { on, close } => remove(project, to, on, *close, carry_song)?,
+        R::InsertTime { at, seconds, tracks } => insert_time(project, to, *at, *seconds, tracks, carry_song)?,
         R::CrossfadeItems { on, seconds, shape } => crossfade(project, to, on, *seconds, *shape)?,
         R::FadeItems {
             on,
@@ -65,7 +74,12 @@ pub fn plan(project: &ProjectState, request: &ArrangeRequest) -> Result<Outcome,
         }
         R::ReverseItems { on } => reverse(project, to, on)?,
         R::RestoreItems { on, across } => restore(project, to, on, *across)?,
-        R::NormalizeItems { .. } | R::SplitAtAttacks { .. } | R::StripSilence { .. } | R::CleanUp { .. } | R::Tighten { .. } => {
+        R::GlueItems { .. }
+        | R::NormalizeItems { .. }
+        | R::SplitAtAttacks { .. }
+        | R::StripSilence { .. }
+        | R::CleanUp { .. }
+        | R::Tighten { .. } => {
             return Err(ArrangeError::Listens);
         }
     }
@@ -371,8 +385,11 @@ fn duplicate(project: &ProjectState, to: &mut Edited, on: &On, times: u32) -> Do
     Ok(())
 }
 
-fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done {
-    let items = reached(project, on)?;
+fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool, carry_song: bool) -> Done {
+    let items = match reached(project, on) {
+        Err(ArrangeError::NothingThere) if close && on.from.is_some() && on.to.is_some() && !on.tracks.is_empty() => Vec::new(),
+        result => result?,
+    };
     let span = on.span();
     if span.1 - span.0 <= SHORTEST {
         return Err(nothing("that's no stretch of time to take out"));
@@ -536,7 +553,7 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
         }
     }
     to.carried.extend(kits::closed(project, &hits));
-    to.carried.extend(closed(project, &taken, &to.items));
+    to.carried.extend(closed(project, &taken, &to.items, carry_song));
     Ok(())
 }
 
@@ -569,15 +586,15 @@ fn take_out(to: &mut Edited, items: &[Item], (from, until): (f64, f64), groups: 
 
 /// The tracks' automation closed up over what each lost; and the song's
 /// marks and tempo changes, when all of them lost the same.
-fn closed(project: &ProjectState, taken: &Taken, items: &Items) -> Vec<project::ProjectAction> {
+fn closed(project: &ProjectState, taken: &Taken, items: &Items, carry_song: bool) -> Vec<project::ProjectAction> {
     let mut spans = taken.values();
     let first = spans.next();
     if let Some(alike) = first.filter(|first| spans.all(|other| other == *first)) {
         let tracks: Vec<TrackId> = taken.keys().copied().collect();
-        return carried::closed(project, &tracks, alike, items);
+        return carried::closed(project, &tracks, alike, items, carry_song);
     }
     let each = taken.iter();
-    each.flat_map(|(track, spans)| carried::closed(project, &[*track], spans, items))
+    each.flat_map(|(track, spans)| carried::closed(project, &[*track], spans, items, carry_song))
         .collect()
 }
 
@@ -672,7 +689,7 @@ pub(crate) fn merged(mut spans: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     out
 }
 
-fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, tracks: &[TrackId]) -> Done {
+fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, tracks: &[TrackId], carry_song: bool) -> Done {
     let (at, seconds) = (finite("a place", at)?, positive("the room to make", seconds)?);
     let tracks: Vec<TrackId> = if tracks.is_empty() {
         project.tracks.all().iter().map(|track| track.id).collect()
@@ -702,9 +719,7 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
         .filter(|item| !kits::fades_over(&project.items, &seams, item, place(item)))
         .cloned()
         .collect();
-    if across.is_empty() {
-        return Err(nothing("nothing there or later to move on"));
-    }
+
     cut_each(to, &across, |item| vec![place(item)])?;
     let later: Vec<Item> = to
         .items
@@ -720,7 +735,7 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
             position: item.position + seconds,
         })?;
     }
-    to.carried = carried::opened(project, &tracks, at, seconds, &to.items);
+    to.carried = carried::opened(project, &tracks, at, seconds, &to.items, carry_song);
     to.carried.extend(kits::opened(project, &seams, seconds));
     to.carried.extend(comped::retimed(project, &comped, &[], |track, lane, there| {
         let after = there >= kits::place_on(&seams, (track, lane), at) - SHORTEST;
@@ -807,15 +822,18 @@ fn goes_on(song: InBeats<'_>, rides: &Rides<'_>, a: &Item, b: &Item) -> bool {
         && !a.reversed
         && !a.loop_source
         && a.pitch == b.pitch
-        && a.preserve_pitch == b.preserve_pitch
-        && a.muted == b.muted
-        && a.takes.is_empty()
-        && b.takes.is_empty()
+        && a.loop_source == b.loop_source
+        && a.takes.len() == b.takes.len()
         && a.stretch_markers.is_empty()
         && b.stretch_markers.is_empty()
-        && song
-            .part(a, b.position, b.end())
-            .is_some_and(|there| (there.offset - b.offset).abs() < LINES_UP)
+        && song.part(a, b.position, b.end()).is_some_and(|there| {
+            (there.offset - b.offset).abs() < LINES_UP
+                && there.takes.iter().zip(&b.takes).all(|(a, b)| {
+                    let mut same = a.clone();
+                    same.offset = b.offset;
+                    (a.offset - b.offset).abs() < LINES_UP && same == *b
+                })
+        })
         && plain(a) == plain(b)
         && rides.go_on(a, b)
 }
@@ -828,7 +846,10 @@ fn join(project: &ProjectState, to: &mut Edited, ids: impl Iterator<Item = ItemI
     let rows = to.rows(ids);
     let kit = |item: &Item| project.editing.group_of(item.track).map(|kit| kit.id);
     let is_one = |to: &Edited, a: &Item, b: &Item| {
-        b.position - a.end() <= across && goes_on(to.in_beats(), &rides, a, b) && gain_of(a) == gain_of(b)
+        b.position - a.end() <= across
+            && project.compings.get(Owner::Item(a.id)) == project.compings.get(Owner::Item(b.id))
+            && goes_on(to.in_beats(), &rides, a, b)
+            && gain_of(a) == gain_of(b)
     };
     let mut apart: BTreeMap<EditGroupId, Vec<f64>> = BTreeMap::new();
     for pair in rows.iter().flat_map(|row| row.windows(2)) {
@@ -953,4 +974,55 @@ fn restore(project: &ProjectState, to: &mut Edited, on: &On, across: f64) -> Don
     } else {
         Ok(())
     }
+}
+
+/// Move the selected cut and later items without cutting through earlier
+/// audio. A negative nudge closes time for the maps, never deletes audio.
+/// Kit source and edit lanes use their own seam positions.
+///
+/// # Errors
+/// No selection, a locked follower, or a movement before the start.
+pub fn ripple_move(project: &ProjectState, on: &On, by: f64, tracks: &[TrackId], carry_song: bool) -> Result<Outcome, ArrangeError> {
+    let selected = reached(project, on)?;
+    let at = selected[0].position;
+    let by = finite("a move", by)?.max(-at);
+    if by.abs() < 1e-10 {
+        return Err(nothing("nothing moved"));
+    }
+    let mut to = Edited::new(project);
+    let seams: Vec<_> = kits::whole(project, tracks)
+        .map(|kit| {
+            let seam = kit.seam(at).unwrap_or(kits::Seam { played: at, recorded: at });
+            (kit.group, seam)
+        })
+        .collect();
+    let selected: BTreeSet<_> = selected.iter().map(|i| i.id).collect();
+    for item in project.items.all().iter().filter(|i| tracks.contains(&i.track)) {
+        if !selected.contains(&item.id) && item.position < kits::place(&seams, item, at) - SHORTEST {
+            continue;
+        }
+        if item.locked || item.position + by < 0.0 {
+            return Err(nothing("a later item cannot move"));
+        }
+        to.make(ItemAction::MoveItem {
+            id: item.id,
+            track: item.track,
+            position: item.position + by,
+        })?;
+    }
+    to.carried = if by < 0.0 {
+        carried::closed(project, tracks, &[(at + by, at)], &to.items, carry_song)
+    } else {
+        carried::opened(project, tracks, at, by, &to.items, carry_song)
+    };
+    to.carried.extend(kits::opened(project, &seams, by));
+    let comped: Vec<_> = comped::with_comps(project, tracks).collect();
+    to.carried.extend(comped::retimed(project, &comped, &[], |track, lane, there| {
+        if there >= kits::place_on(&seams, (track, lane), at) - SHORTEST {
+            there + by
+        } else {
+            there
+        }
+    }));
+    Ok(to.outcome())
 }
