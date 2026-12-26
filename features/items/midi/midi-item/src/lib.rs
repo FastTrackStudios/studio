@@ -78,6 +78,9 @@ pub const TICKS_PER_QUARTER: i64 = 960;
 /// A note's release velocity when nothing says: MIDI's "no velocity".
 pub const DEFAULT_RELEASE: u8 = 64;
 
+/// Shared MIDI source identity. Positions and offsets remain per item.
+pub const POOL: &str = "midi_pool";
+
 const LENGTH: &str = "length";
 const NOTE: &str = "note:";
 const EVENT: &str = "event:";

@@ -730,7 +730,8 @@ fn takes_made_at_once_are_never_a_mix() {
         let text = item::KindValue::Text(name.into());
         let data = [("source".to_owned(), text.clone()), (format!("tune:{name}"), text)];
         let offset = if name == "x" { 1.0 } else { 2.0 };
-        let take = item::Take::new(comping::LaneId(2), offset, data.into_iter().collect());
+        let mut take = item::Take::new(comping::LaneId(2), offset, data.into_iter().collect());
+        take.color = Some(if name == "x" { 0x123456 } else { 0xabcdef });
         let clear = ItemAction::ClearTake {
             id: ItemId(1),
             lane: comping::LaneId(2),
@@ -747,6 +748,7 @@ fn takes_made_at_once_are_never_a_mix() {
     let rating = Some(item::Rating::Up(4));
     run(&mut two[0], &[ItemAction::RateTake { id, lane: own, rating }.into()]);
     let marker = item::TakeMarker {
+        length: Some(0.25),
         id: item::TakeMarkerId(1),
         at: 0.5,
         name: "breath".into(),
@@ -758,6 +760,7 @@ fn takes_made_at_once_are_never_a_mix() {
     assert!(made.contains(item.take(comping::LaneId(2)).unwrap()), "{:?}", item.takes);
     let own = item.take(own).unwrap();
     assert_eq!((own.rating, own.markers.len()), (rating, 1));
+    assert_eq!(own.markers[0].length, Some(0.25));
 }
 
 /// A document from before takes had fields of their own holds them as one

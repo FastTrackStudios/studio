@@ -2450,6 +2450,7 @@ fn takes_of(fields: &loro::LoroMapValue) -> Vec<item::Take> {
         };
         match name {
             ".offset" => take.offset = as_number(value).unwrap_or(0.0),
+            ".color" => take.color = read_record(value).unwrap_or_default(),
             ".rating" => take.rating = read_record(value).unwrap_or_default(),
             ".markers" => take.markers = read_record(value).unwrap_or_default(),
             name => match kind_value(value) {
@@ -2469,6 +2470,9 @@ fn takes_of(fields: &loro::LoroMapValue) -> Vec<item::Take> {
 fn take_fields(take: &item::Take) -> BTreeMap<String, LoroValue> {
     let mut fields: BTreeMap<String, LoroValue> = take.data.iter().map(|(name, value)| (name.clone(), loro_value(value))).collect();
     fields.insert(".offset".into(), LoroValue::Double(take.offset));
+    if let Some(color) = &take.color {
+        fields.insert(".color".into(), json(color));
+    }
     if let Some(rating) = &take.rating {
         fields.insert(".rating".into(), json(rating));
     }
