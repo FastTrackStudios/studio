@@ -671,6 +671,11 @@ impl LoroProject {
             bytes = changes.iter().map(Vec::len).sum::<usize>()
         )
         .entered();
+        // A local import already supplied the cached project. Start there
+        // for the first edit from a window, but keep any unread arrivals.
+        if self.is_read() {
+            self.start_from_read();
+        }
         let before = self.before_taking_in();
         let mut refused = None;
         for (index, change) in changes.iter().enumerate() {
@@ -4024,8 +4029,7 @@ mod items_read_again {
         ItemsChanged::Keys(keys.iter().map(|key| (*key).to_owned()).collect())
     }
 
-    #[test]
-    fn undoing_a_track_edit_does_not_reread_the_imported_items() {
+    fn imported_song() -> LoroProject {
         let mut project = LoroProject::new(1);
         project
             .execute_all(&[
@@ -4039,14 +4043,22 @@ mod items_read_again {
                 .into(),
             ])
             .unwrap();
-        let imported = project.state();
         project
-            .execute_all(&[track::TrackAction::RenameTrack {
-                id: TrackId(1),
-                name: "Drums".into(),
-            }
-            .into()])
-            .unwrap();
+    }
+
+    fn rename() -> ProjectAction {
+        track::TrackAction::RenameTrack {
+            id: TrackId(1),
+            name: "Drums".into(),
+        }
+        .into()
+    }
+
+    #[test]
+    fn undoing_a_track_edit_does_not_reread_the_imported_items() {
+        let mut project = imported_song();
+        let imported = project.state();
+        project.execute_all(&[rename()]).unwrap();
         let renamed = project.state();
         project.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
         assert_eq!(keys(&project), ItemsChanged::none());
@@ -4054,6 +4066,32 @@ mod items_read_again {
         assert_eq!(restored, imported);
         assert!(restored.items.shares(&renamed.items));
         assert_eq!(restored, view(&project.doc));
+    }
+
+    #[test]
+    fn the_first_track_edit_from_a_window_reuses_the_imported_items() {
+        let mut project = imported_song();
+        let imported = project.state();
+        let mut window = LoroProject::new(2);
+        window.import_all(&[project.snapshot()]).unwrap();
+        let change = window.execute_all(&[rename()]).unwrap();
+        project.receive(&[change]).unwrap();
+        assert_eq!(keys(&project), ItemsChanged::none());
+        let renamed = project.state();
+        assert!(renamed.items.shares(&imported.items));
+        assert_eq!(renamed, view(&project.doc));
+        let undone = window.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+        project.receive(&[undone]).unwrap();
+        assert_eq!(keys(&project), ItemsChanged::none());
+        let restored = project.state();
+        assert_eq!(restored, imported);
+        assert!(restored.items.shares(&renamed.items));
+        assert_eq!(restored, view(&project.doc));
+        // Two arrivals before the next read must keep the first one's item change.
+        let remove = window.execute_all(&[ItemAction::RemoveItem { id: ItemId(1) }.into()]).unwrap();
+        project.receive(&[remove]).unwrap();
+        project.receive(&[window.execute_all(&[rename()]).unwrap()]).unwrap();
+        assert_eq!(project.state(), view(&project.doc));
         assert_eq!(project.items_now(), read_items(&project.doc));
     }
 
