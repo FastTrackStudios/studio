@@ -23,6 +23,7 @@ const READ_BOUNCE_MS: u64 = 250;
 /// finishes (kept from one opening to the next).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderSheet {
+    pub album_space: u64,
     pub open: bool,
     pub page: Page,
     pub id: Option<RenderId>,
@@ -34,6 +35,7 @@ pub struct RenderSheet {
 impl Default for RenderSheet {
     fn default() -> RenderSheet {
         RenderSheet {
+            album_space: 0,
             open: false,
             page: Page::Setup,
             id: None,

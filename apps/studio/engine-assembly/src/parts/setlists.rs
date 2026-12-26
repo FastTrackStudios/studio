@@ -43,7 +43,26 @@ impl Engine {
                             .flat_map(|set| &set.entries)
                             .filter(|e| after.get(&album).and_then(|s| s.entry(e.id)) != Some(*e))
                             .map(|e| e.id.0);
-                        self.album.invalidate(&album.0, changed);
+                        let live = if let setlist::SetlistAction::SetEntryMaster {
+                            entry, part, album: plan, ..
+                        } = change
+                            && let Some(setlist::Piece::Song {
+                                part: old, plan: previous, ..
+                            }) = before.get(&album).and_then(|s| s.entry(*entry)).map(|e| &e.piece)
+                            && old == part
+                            && previous.album.gap_ms == plan.gap_ms
+                            && previous.album.crossfade_ms == plan.crossfade_ms
+                            && previous.album.fade_in_ms == plan.fade_in_ms
+                            && previous.album.fade_out_ms == plan.fade_out_ms
+                            && previous.album.isrc == plan.isrc
+                        {
+                            self.album.revise(&album.0, entry.0, crate::mixdown::album::settings(plan))
+                        } else {
+                            false
+                        };
+                        if !live {
+                            self.album.invalidate(&album.0, changed);
+                        }
                     }
                     Ok(())
                 })

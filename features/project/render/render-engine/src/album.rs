@@ -8,11 +8,21 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+pub mod master;
+mod revise;
+use master::{Factory, Live, Master, Settings};
+
+/// A saved or unsaved edit can leave the source of the inserts intact.
+pub enum MixChange {
+    Current,
+    Master(Factory),
+    Mix,
+}
 pub struct Source {
+    pub settings: Settings,
     pub key: String,
-    pub unchanged: Arc<dyn Fn() -> bool + Send + Sync>,
+    pub inspect: Arc<dyn Fn() -> MixChange + Send + Sync>,
     pub crossfade_ms: u32,
-    pub trim_tenths_db: i16,
     pub entry: u64,
     pub title: String,
     pub artist: String,
@@ -21,13 +31,16 @@ pub struct Source {
     pub fade_in_ms: u32,
     pub fade_out_ms: u32,
     pub span: Option<Span>,
-    pub load: Box<dyn FnOnce() -> Result<(Arc<dyn Mixdown>, Vec<String>), String> + Send>,
+    pub load: Box<dyn FnOnce() -> Result<(Arc<dyn Mixdown>, Factory, Option<String>), String> + Send>,
 }
 
 #[derive(Clone)]
 struct Cached {
+    alternate: Option<(Settings, f64)>,
+    master: Master,
+    spacing: (u32, u32),
     key: String,
-    unchanged: Arc<dyn Fn() -> bool + Send + Sync>,
+    inspect: Arc<dyn Fn() -> MixChange + Send + Sync>,
     samples: Arc<Vec<f32>>,
     stats: AlbumMeasurement,
 }
@@ -46,6 +59,8 @@ pub struct Prepared {
     tracks: Vec<Track>,
     album_end: usize,
     overlap: usize,
+    ceiling: Option<f64>,
+    attenuation: Option<f32>,
 }
 
 fn frames(seconds: f64, rate: u32) -> usize {
@@ -88,6 +103,16 @@ fn waveform(samples: &[f32], length: usize) -> Vec<u8> {
         .collect()
 }
 impl Prepared {
+    fn finish(&mut self, cancel: impl Fn() -> bool) -> Result<render::Loudness, String> {
+        let level = measure::measure_until(self.samples(), self.rate, &cancel)?.0;
+        if let Some(gain) = master::guard(level, self.ceiling) {
+            self.attenuation = Some(gain);
+            master::scale(&mut self.audio[..self.album_end * 2], gain);
+            return Ok(measure::measure_until(self.samples(), self.rate, cancel)?.0);
+        }
+        Ok(level)
+    }
+
     /// Project sample rate in Hz.
     pub fn rate(&self) -> u32 {
         self.rate
@@ -116,21 +141,18 @@ impl Prepared {
         let ms = |n| frames(f64::from(n) / 1000.0, rate);
         let key = format!(
             "{:?}",
-            (
-                &source.key,
-                source.entry,
-                source.span,
-                source.fade_in_ms,
-                source.fade_out_ms,
-                source.trim_tenths_db
-            )
+            (&source.key, source.entry, source.span, source.fade_in_ms, source.fade_out_ms,)
         );
-        let mut song = if let Some(item) = cache.iter().find(|c| c.key == key && (c.unchanged)()) {
+        let mut song = if let Some(item) = cache.iter().find(|c| c.key == key && matches!((c.inspect)(), MixChange::Current)) {
             let mut old = item.clone();
-            old.stats.reused = true;
+            old.stats.reused = old.master.settings == source.settings;
+            if !old.stats.reused {
+                old.master.settings = source.settings;
+                old.samples = old.master.print(rate, &mut old.stats, || false)?;
+            }
             old
         } else {
-            let (mix, chain) = (source.load)()?;
+            let (mix, make, printed) = (source.load)()?;
             let song = mix.song();
             let span = source
                 .span
@@ -169,35 +191,43 @@ impl Prepared {
             }
             drop(playing);
             drop(mix);
-            let last_sound = last_sound(&samples, span.from, rate);
-            fade(&mut samples, head, tail);
-            let gain = 10_f32.powf(f32::from(source.trim_tenths_db) / 200.0);
-            if gain != 1.0 {
-                for sample in &mut samples {
-                    *sample *= gain;
-                }
-            }
-            let waveform = waveform(&samples, length);
-            let stats = AlbumMeasurement {
+            let mut master = Master {
+                dry: Arc::new(samples),
+                make,
+                settings: source.settings.clone(),
+                head,
+                tail,
+                ceiling: None,
+                guard: 1.,
+            };
+            let mut stats = AlbumMeasurement {
                 entry: Some(source.entry),
                 title: String::new(),
                 artist: String::new(),
                 isrc: String::new(),
-                chain,
+                chain: vec![],
+                rack: String::new(),
+                printed,
+                spectrum: vec![],
                 from: span.from,
                 to: span.to,
-                loudness: measure::loudness(&samples, rate),
-                waveform,
-                last_sound,
+                loudness: measure::loudness(&[], rate),
+                waveform: vec![],
+                last_sound: None,
                 reused: false,
             };
+            let samples = master.print(rate, &mut stats, || false)?;
             Cached {
+                alternate: None,
+                master,
+                spacing: (source.gap_ms, source.crossfade_ms),
                 key,
-                unchanged: source.unchanged,
-                samples: Arc::new(samples),
+                inspect: source.inspect,
+                samples,
                 stats,
             }
         };
+        song.spacing = (source.gap_ms, source.crossfade_ms);
         song.stats.title = source.title;
         song.stats.artist = source.artist;
         song.stats.isrc = source.isrc;
@@ -217,6 +247,9 @@ impl Prepared {
     fn join(&mut self, song: &Cached, rate: u32, (gap, crossfade): (u32, u32)) -> Result<(), String> {
         self.rate = rate;
         let ms = |n| frames(f64::from(n) / 1000.0, rate);
+        if let Some(ceiling) = song.master.ceiling {
+            self.ceiling = Some(self.ceiling.map_or(ceiling, |old| old.min(ceiling)));
+        }
         let start = self.album_end - self.overlap;
         let length = song.samples.len() / 2;
         let next = ms(crossfade);
@@ -269,6 +302,9 @@ impl Prepared {
             end: self.album_end + length,
             stats: AlbumMeasurement {
                 entry: None,
+                spectrum: measure::spectrum(&stereo, rate),
+                rack: String::new(),
+                printed: None,
                 waveform: waveform(&stereo, length),
                 last_sound: None,
                 reused: false,
@@ -314,6 +350,7 @@ impl Prepared {
             gain = 10_f32.powf((quiet - level) as f32 / 20.0);
         }
         Ok(Cue {
+            live: vec![],
             position: Arc::new(AtomicUsize::new(track.start + offset)),
             isolated: if matched {
                 track.original.clone().map(|s| (s, track.start))
@@ -329,6 +366,7 @@ impl Prepared {
 }
 
 struct Cue {
+    live: Vec<Live>,
     position: Arc<AtomicUsize>,
     isolated: Option<(Arc<Vec<f32>>, usize)>,
     audio: Arc<Prepared>,
@@ -355,6 +393,7 @@ impl Monitor {
             }
         }
         let Some(cue) = &mut self.current else { return };
+        cue.at = cue.position.load(Ordering::Relaxed);
         if cue.at >= cue.end {
             return;
         }
@@ -373,6 +412,9 @@ impl Monitor {
                 }
             }
         }
+        for live in &mut cue.live {
+            live.apply(output, cue.at, heard, cue.gain);
+        }
         cue.at += heard;
         cue.position.store(cue.at, Ordering::Relaxed);
     }
@@ -380,6 +422,7 @@ impl Monitor {
 
 #[derive(Default)]
 struct State {
+    pending: Vec<(u64, Settings)>,
     cursor: Option<Cursor>,
     cache: Vec<Cached>,
     revision: u64,
@@ -388,15 +431,17 @@ struct State {
 }
 
 struct Cursor {
+    matched: bool,
     position: Arc<AtomicUsize>,
     end: usize,
     entries: Vec<(Option<u64>, usize)>,
 }
 
+#[derive(Clone)]
 pub struct Album {
     state: Arc<Mutex<State>>,
-    requests: Mutex<rtrb::Producer<Option<Cue>>>,
-    retired: Mutex<rtrb::Consumer<Cue>>,
+    requests: Arc<Mutex<rtrb::Producer<Option<Cue>>>>,
+    retired: Arc<Mutex<rtrb::Consumer<Cue>>>,
     rate: u32,
 }
 
@@ -406,8 +451,8 @@ pub fn album(rate: u32) -> (Album, Monitor) {
     (
         Album {
             state: Arc::default(),
-            requests: Mutex::new(send),
-            retired: Mutex::new(receive),
+            requests: Arc::new(Mutex::new(send)),
+            retired: Arc::new(Mutex::new(receive)),
             rate,
         },
         Monitor {
@@ -420,14 +465,27 @@ pub fn album(rate: u32) -> (Album, Monitor) {
 
 impl State {
     fn check(&mut self) {
-        for c in &self.cache {
-            if let Some(id) = c.stats.entry
-                && !self.report.outdated.contains(&id)
-                && !(c.unchanged)()
-            {
-                self.report.outdated.push(id);
-                self.report.stale = true;
-                self.prepared = None;
+        if self.report.preparing {
+            return;
+        }
+        for c in &mut self.cache {
+            let Some(id) = c.stats.entry else { continue };
+            if self.report.outdated.contains(&id) {
+                continue;
+            }
+            match (c.inspect)() {
+                MixChange::Current => {}
+                MixChange::Master(make) => {
+                    c.master.make = make;
+                    if self.prepared.is_some() && c.master.settings.rack.is_empty() && !self.pending.iter().any(|(entry, _)| *entry == id) {
+                        self.pending.push((id, c.master.settings.clone()));
+                    }
+                    self.revision = self.revision.wrapping_add(1);
+                }
+                MixChange::Mix => {
+                    self.report.outdated.push(id);
+                    self.report.stale = true;
+                }
             }
         }
     }
@@ -481,7 +539,10 @@ impl Album {
     /// Hold this exact preparation across a new audition or render.
     pub fn prepared(&self) -> Option<Arc<Prepared>> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.check();
+        self.check_sources(&mut state);
+        if state.report.stale || state.report.measuring || state.report.error.is_some() {
+            return None;
+        }
         state.prepared.clone()
     }
 
@@ -489,8 +550,10 @@ impl Album {
     pub fn invalidate(&self, setlist: &str, changed: impl Iterator<Item = u64>) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if state.report.setlist == setlist {
+            state.pending.clear();
             state.report.outdated.extend(changed);
             state.revision = state.revision.wrapping_add(1);
+            state.report.measuring = false;
             state.report.stale = true;
             state.report.error = None;
             state.report.preparing = false;
@@ -502,7 +565,7 @@ impl Album {
 
     pub fn read(&self) -> AlbumReport {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.check();
+        self.check_sources(&mut state);
         let mut report = state.report.clone();
         if let Some(c) = &state.cursor {
             let at = c.position.load(Ordering::Relaxed);
@@ -533,15 +596,21 @@ impl Album {
             return Err("invalid audition time".into());
         }
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.check();
+        self.check_sources(&mut state);
         let offset = frames(offset, self.rate);
-        let cue = if let Some(ready) = &state.prepared {
-            ready.cue(entry, offset, matched)?
-        } else {
-            let id = entry.ok_or("prepare the reference first")?;
-            if state.report.outdated.contains(&id) {
-                return Err("refresh this song first".into());
+        if entry.is_some_and(|id| state.report.outdated.contains(&id)) {
+            return Err("refresh this song first".into());
+        }
+        let solo = matched || state.report.stale;
+        let mut cue = if let Some(ready) = &state.prepared {
+            let mut cue = ready.cue(entry, offset, solo)?;
+            if !matched {
+                cue.gain = 1.;
             }
+            cue
+        } else {
+            entry.ok_or("prepare the reference first")?;
+
             let song = state
                 .cache
                 .iter()
@@ -560,6 +629,7 @@ impl Album {
                 .filter(|l| *l > render::SILENCE)
                 .fold(level, f64::min);
             Cue {
+                live: vec![],
                 audio: Arc::default(),
                 isolated: Some((song.samples.clone(), 0)),
                 at: offset,
@@ -568,7 +638,7 @@ impl Album {
                 gain: if matched { 10_f32.powf((quiet - level) as f32 / 20.) } else { 1. },
             }
         };
-        let entries = if matched || entry.is_none() || state.prepared.is_none() {
+        let entries = if solo || entry.is_none() || state.prepared.is_none() {
             vec![(entry, cue.at - offset)]
         } else {
             cue.audio
@@ -578,7 +648,9 @@ impl Album {
                 .map(|t| (t.stats.entry, t.start))
                 .collect()
         };
+        state.preview(&mut cue)?;
         let cursor = Cursor {
+            matched,
             position: cue.position.clone(),
             end: cue.end,
             entries,
@@ -597,7 +669,8 @@ impl Album {
             return Err("an album is already being prepared".into());
         }
         self.send(None)?;
-        let revision = held.revision;
+        held.check();
+        let revision = held.revision.wrapping_add(1);
         let cache = if held.report.setlist == setlist {
             held.cache.clone()
         } else {
@@ -605,6 +678,7 @@ impl Album {
         };
 
         *held = State {
+            pending: vec![],
             cache: Vec::new(),
             cursor: None,
             revision,
@@ -691,7 +765,7 @@ impl Album {
                 if let Some(path) = reference {
                     prepared.reference(Path::new(&path), rate)?;
                 }
-                let loudness = measure::loudness(prepared.samples(), rate);
+                let loudness = prepared.finish(|| false)?;
                 Ok((prepared, loudness))
             };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
@@ -741,9 +815,9 @@ mod tests {
 
     fn source(id: u64, peak: f64) -> Source {
         Source {
+            settings: Settings::default(),
             key: id.to_string(),
-            unchanged: Arc::new(|| true),
-            trim_tenths_db: 0,
+            inspect: Arc::new(|| MixChange::Current),
             crossfade_ms: 0,
             entry: id,
             title: format!("Song {id}"),
@@ -755,7 +829,11 @@ mod tests {
             span: Some(Span::new(0.25, 1.25)),
             load: Box::new(move || {
                 let track = (Strip::new(TrackId(1), "Tone"), tone(440.0, peak, 0.0, 2.0, 2.0));
-                Ok((Tones::new(vec![track], Default::default(), "."), vec![]))
+                Ok((
+                    Tones::new(vec![track], Default::default(), "."),
+                    Arc::new(|_| Ok(master::Chain::empty())),
+                    None,
+                ))
             }),
         }
     }
@@ -851,7 +929,8 @@ mod tests {
         assert_eq!(ready.cue(Some(1), 0, true).unwrap().isolated.unwrap().0[2 * index], b);
         let mut third = Prepared::default();
         let mut track = source(1, 0.6);
-        track.trim_tenths_db = -60;
+        track.settings.trim = -60;
+        track.load = Box::new(|| panic!("a trim reuses the mix"));
         third.append(track, RATE, &mut cache).unwrap();
         assert!(!third.tracks[0].stats.reused);
         assert!((third.tracks[0].stats.loudness.integrated_lufs - first.tracks[0].stats.loudness.integrated_lufs + 6.).abs() < 0.1);

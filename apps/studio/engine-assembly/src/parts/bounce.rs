@@ -174,13 +174,32 @@ impl Engine {
                         }
                         None
                     };
-                    let live = current(&folder);
-                    let saved = album_files(&folder);
+                    let fingerprint = Arc::new(std::sync::OnceLock::new());
+                    let dry = fingerprint.clone();
+                    let stamp = std::sync::Mutex::new((current(&folder), album_files(&folder)));
+                    let reader = self.mixdown.clone();
                     let master = plan.album;
                     sources.push(render_engine::album::Source {
-                        key: format!("{:?}", (&folder, master.drive_tenths_db, master.ceiling_tenths_db)),
-                        unchanged: Arc::new(move || current(&folder) == live && album_files(&folder) == saved),
-                        trim_tenths_db: master.trim_tenths_db,
+                        key: format!("{folder:?}"),
+                        settings: crate::mixdown::album::settings(&master),
+                        inspect: Arc::new(move || {
+                            use render_engine::album::MixChange;
+                            let mut seen = stamp.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            let now = (current(&folder), album_files(&folder));
+                            if *seen == now {
+                                return MixChange::Current;
+                            }
+                            // Only on a document change: compare what fed the rack.
+                            let Ok(song) = reader.song_in(&folder) else { return MixChange::Mix };
+                            let mut song = song.whole_mix(part.map(|p| p.end));
+                            if let Ok((make, None)) = song.split_album()
+                                && dry.get() == Some(&song.song().key)
+                            {
+                                *seen = now;
+                                return MixChange::Master(make);
+                            }
+                            MixChange::Mix
+                        }),
                         crossfade_ms: master.crossfade_ms,
                         entry: entry.id.0,
                         title,
@@ -192,8 +211,11 @@ impl Engine {
                         span: part.map(|p| render::Span::new(p.start, p.end)),
                         load: Box::new(move || {
                             let mut song = load()?;
-                            let chain = song.master_for_album(&master)?;
-                            Ok((Arc::new(song), chain))
+                            let (make, printed) = song.split_album()?;
+                            if printed.is_none() {
+                                let _ = fingerprint.set(song.song().key);
+                            }
+                            Ok((Arc::new(song), make, printed))
                         }),
                     });
                 }

@@ -39,11 +39,18 @@ fn planar(samples: &[f32]) -> (Vec<f64>, Vec<f64>) {
 /// The loudness of interleaved stereo at `rate`, and its short-term
 /// readings, one a second.
 fn loudness_and_short_term(samples: &[f32], rate: u32) -> (Loudness, Vec<f64>) {
+    measure_until(samples, rate, || false).expect("uninterrupted measurement")
+}
+
+pub(crate) fn measure_until(samples: &[f32], rate: u32, cancel: impl Fn() -> bool) -> Result<(Loudness, Vec<f64>), String> {
     let mut meter = LoudnessMeter::new();
     meter.update(f64::from(rate));
     let second = rate as usize;
     let mut short_term = Vec::new();
     for block in samples.chunks(second * 2) {
+        if cancel() {
+            return Err("settings changed".into());
+        }
         let (l, r) = planar(block);
         meter.process(&l, &r);
         if l.len() == second {
@@ -62,7 +69,7 @@ fn loudness_and_short_term(samples: &[f32], rate: u32) -> (Loudness, Vec<f64>) {
         true_peak_dbtp: floored(meter.true_peak_dbtp()),
         peak_dbfs: amplitude_db(f64::from(peak)),
     };
-    (loudness, short_term)
+    Ok((loudness, short_term))
 }
 
 /// What a file measures: its loudness and peaks.
@@ -201,4 +208,29 @@ mod tests {
         assert_eq!(figures(&noise, RATE, Bands::Third), figures(&noise, RATE, Bands::Third));
         assert_eq!(figures(&vec![0.0; 9600], RATE, Bands::Third), Figures::silent(Bands::Third));
     }
+}
+
+/// Average octave powers from up to 64 evenly distributed stereo windows.
+/// Bound work and scratch space even for a full side of an album.
+pub(crate) fn spectrum(samples: &[f32], rate: u32) -> Vec<f64> {
+    let frames = samples.len() / 2;
+    let size = frames.min(4096);
+    if size == 0 {
+        return vec![];
+    }
+    let windows = frames.div_ceil(size).min(64);
+    let mut total = vec![0.; 10];
+    let mut channel = vec![0.; size];
+    for i in 0..windows {
+        let start = i * (frames - size) / (windows - 1).max(1);
+        for side in 0..2 {
+            for (j, v) in channel.iter_mut().enumerate() {
+                *v = f64::from(samples[(start + j) * 2 + side]);
+            }
+            for (p, hz) in total.iter_mut().zip(Bands::Octave.centres()) {
+                *p += band_power(&channel, rate, hz, std::f64::consts::SQRT_2);
+            }
+        }
+    }
+    total.into_iter().map(|p| power_db(p / (windows * 2) as f64)).collect()
 }
