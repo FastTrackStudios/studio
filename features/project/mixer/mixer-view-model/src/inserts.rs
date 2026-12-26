@@ -22,6 +22,7 @@ use crate::list::{MOST, Row, folded};
 /// What a choice in an insert's list asks of the screen.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
+    TransferMix,
     Edit(Edit),
     /// These blocks of a chain copied to the end of each of these, by
     /// [`copied`] once it's picked: a plug-in's state is long, and a list

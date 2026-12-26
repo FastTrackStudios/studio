@@ -91,6 +91,7 @@ pub mod loading_film;
 pub mod menus;
 pub mod meter;
 pub mod missing_media;
+mod mix_transfer;
 pub mod opening;
 #[cfg(feature = "phone")]
 pub mod phone;
