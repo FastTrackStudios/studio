@@ -10,6 +10,8 @@ description = "The mixer as one painted widget: every strip a page of the look, 
 kind = "ui"
 
 [dependencies]
+bytemuck.workspace = true
+
 # One span for each frame painted.
 tracing.workspace = true
 theme.workspace = true
@@ -34,3 +36,6 @@ fontique.workspace = true
 # In a browser: each widget in a canvas of its own, painted on the CPU.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-canvas.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+parley = { version = "0.12", default-features = false, features = ["std", "system", "bytemuck"] }

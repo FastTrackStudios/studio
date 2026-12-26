@@ -120,6 +120,7 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
             WavePicker{open:browsing,title:"Mix reference",picked:import}
         }
         mixer_view::MasterLoudness {
+            painted:true,
             on_overview:move|()|overview.set(true),
             on_browse:move|()|browsing.set(true),
             levels: screen.levels,

@@ -316,7 +316,7 @@ fn Position(screen: ScreenHandle) -> Element {
             }
             Group { mark: "position", joined: true,
             div {
-                "data-title-clock": "{primary}",
+                "data-title-clock": "",
                 title: "Where the playhead is: press for its units",
                 style: "min-width:84px; display:flex; flex-direction:column; justify-content:center; gap:1px; padding:0 10px; cursor:pointer;",
                 onpointerdown: move |event| event.stop_propagation(),
@@ -330,10 +330,10 @@ fn Position(screen: ScreenHandle) -> Element {
                 if prefs.primary == TimeUnit::MeasuresBeats {
                     BarsDragged { screen: ScreenHandle(screen.clone()), at, bar }
                 } else {
-                    span { style: "font-size:15px; line-height:16px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap;", "{primary}" }
+                    span { style: "font-size:15px; line-height:16px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap;", {digits(primary,false)} }
                 }
                 span { style: "font-size:10px; line-height:11px; color:{DIM}; font-variant-numeric:tabular-nums; white-space:nowrap;",
-                    "{secondary.clone().unwrap_or_default()}"
+                    {digits(secondary.unwrap_or_default(),true)}
                 }
             }
             }
@@ -462,14 +462,14 @@ fn BarsDragged(screen: ScreenHandle, at: f64, bar: BarPosition) -> Element {
             }
         })
     };
-    let digits = "font-size:15px; line-height:16px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap;";
+    let digit_style = "font-size:15px; line-height:16px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap;";
     rsx! {
-        div { style: "display:flex; align-items:center; {digits}",
-            DragNumber { mark: "bar", place: value_drag::Place::TitlePosition, px: 4.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Bar), span { "{number}" } }
+        div { style: "display:flex; align-items:center; {digit_style}",
+            DragNumber { mark: "bar", place: value_drag::Place::TitlePosition, px: 4.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Bar), {digits(format!("{number}"),false)} }
             span { style: "color:{DIM};", "." }
-            DragNumber { mark: "beat", place: value_drag::Place::TitlePosition, px: 4.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Beat), span { "{beat}" } }
+            DragNumber { mark: "beat", place: value_drag::Place::TitlePosition, px: 4.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Beat), {digits(format!("{beat}"),false)} }
             span { style: "color:{DIM};", "." }
-            DragNumber { mark: "sub", place: value_drag::Place::TitlePosition, px: 2.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Sub), span { "{hundredths:02}" } }
+            DragNumber { mark: "sub", place: value_drag::Place::TitlePosition, px: 2.0, ondrag: part(timeline_view_model::song_lanes::BarPart::Sub), {digits(format!("{hundredths:02}"),false)} }
         }
     }
 }
@@ -825,6 +825,23 @@ pub fn TitleMenuHere() -> Element {
                     }
                 },
                 on_close: move |()| shut(),
+            }
+        }
+    }
+}
+
+/// Keep the text's space and pointer target while its digits change.
+fn digits(text: String, secondary: bool) -> Element {
+    #[cfg(target_arch = "wasm32")]
+    return rsx! {span{"{text}"}};
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use mixer_canvas::readout::{Reading, Readout};
+        let width = text.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>();
+        rsx! {
+            span{style:"display:inline-block;position:relative;",
+                span{aria_hidden:"true",style:"color:transparent;","{width}"}
+                Readout{value:Reading::Clock{text,secondary},style:"position:absolute;left:0;top:0;width:100%;height:100%;"}
             }
         }
     }
