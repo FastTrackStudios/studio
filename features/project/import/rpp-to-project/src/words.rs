@@ -64,7 +64,7 @@ impl fmt::Display for What {
                 "negative length {length} s: kept muted at its original position with a positive length"
             ),
             What::NativeClick => write!(f, "CLICK: beats follow the project, played with the built-in click sound"),
-            What::TakeMarkers { count, kept: true } => write!(f, "take markers ({count}): positions and lengths kept, not drawn yet"),
+            What::TakeMarkers { count, kept: true } => write!(f, "take markers ({count}): positions and lengths kept"),
             What::TakeMarkers { count, kept: false } => write!(
                 f,
                 "take markers or ratings ({count}): left out, as the item is on no lane, or this take is the one playing of several"

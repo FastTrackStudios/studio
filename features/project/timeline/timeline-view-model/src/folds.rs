@@ -158,6 +158,7 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 offset: crate::Seconds(0.0),
                 rate: 1.0,
                 warp: None,
+                take_marks: Vec::new(),
                 fade_in: 0.0,
                 fade_out: 0.0,
                 level: crate::level::Level::default(),

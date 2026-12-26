@@ -1163,3 +1163,27 @@ fn moving_cost() {
         costs[costs.len() * 99 / 100]
     );
 }
+
+#[test]
+fn take_marks_stay_on_the_visible_part_of_their_lane() {
+    use std::sync::{Arc, Mutex};
+    let mut lanes = lighting_lanes(&[], &Arc::new(Mutex::new(Vec::new())));
+    let item = &mut Arc::make_mut(&mut lanes.items)[0];
+    item.id = "marked".into();
+    item.band = Some((21., 18.));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let draws = seen.clone();
+    lanes
+        .overlays
+        .insert(item.id.clone(), Arc::new(move |_, _, rect, _| draws.lock().unwrap().push(rect)));
+    let camera = Camera {
+        scroll: 8.,
+        zoom: 100.,
+        top: 0.,
+        width: 500.,
+        height: 300.,
+        rows: 1.,
+    };
+    Painter::new().paint_lanes(&lanes, &camera, 1., &mut anyrender::Scene::new());
+    assert_eq!(*seen.lock().unwrap(), [kurbo::Rect::new(0., 87., 200., 105.)]);
+}

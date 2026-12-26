@@ -52,6 +52,7 @@ pub mod people;
 pub mod pointing;
 pub mod snapping;
 pub mod song_lanes;
+pub mod take_marks;
 pub mod templates;
 pub mod tools;
 
@@ -83,6 +84,7 @@ pub struct TimeRange {
 /// arrangement reads, under their old names.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemRow {
+    pub take_marks: Vec<take_marks::TakeMark>,
     pub id: ItemId,
     /// The item as text: its id in decimal.
     pub guid: std::sync::Arc<str>,
@@ -446,6 +448,7 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 offset: Seconds(item.offset),
                 rate: item.rate,
                 warp: warp_of(item),
+                take_marks: take_marks::shown(project, item),
                 fade_in: item.fade_in.seconds,
                 fade_out: item.fade_out.seconds,
                 level: level::Level::of(item, audio.map(|audio| audio.gain)),
@@ -1150,6 +1153,7 @@ impl ItemsMemo {
                     offset: Seconds(item.offset),
                     rate: item.rate,
                     warp: warp_of(item),
+                    take_marks: take_marks::shown(project, item),
                     fade_in: item.fade_in.seconds,
                     fade_out: item.fade_out.seconds,
                     level: level::Level::of(item, memo.gain),
