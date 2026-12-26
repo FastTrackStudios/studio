@@ -63,8 +63,9 @@ played, and what's heard can be the mix with a stem for each of its buses.
 Either of these is a *bounce*:
 
 - One pass of a song makes its mix and all its stems, so they line up to
-  the sample. Every file of a song starts at the song's start and is as
-  long as the others.
+  the sample. Each set entry's explicit start and end take precedence over
+  the song's markers. Without explicit bounds the song keeps its full
+  duration, including silence. The mix and stems have the same length.
 - A stem is a bus as it goes into the mix, before the master's own effects:
   the stems add up to what the master is given. A song's buses are its
   outermost tracks, or, where one mix bus holds everything, what's in it.
