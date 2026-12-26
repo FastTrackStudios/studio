@@ -307,6 +307,7 @@ struct Folder {
     /// The text files as this session last read or wrote them: otherwise
     /// now, somebody else wrote them since.
     seen: Stamps,
+    saved_text: Option<(Vec<u8>, Stamps)>,
 }
 
 /// The document up to an append to the history file.
@@ -1541,8 +1542,41 @@ impl SessionHistory {
     pub fn save(&self) -> Result<PathBuf, SessionError> {
         let (saved, taken) = {
             let mut inner = self.inner();
+            let id = inner.id;
+            let version = inner.doc.version();
+            let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
+            let file = folder.text_file();
+            let mut encoded = None;
+            if folder.show.is_none() {
+                let unchanged = folder
+                    .saved_text
+                    .as_ref()
+                    .is_some_and(|(saved, stamps)| *saved == version && *stamps == Stamps::of(folder));
+                if !unchanged {
+                    // Encoding can take seconds. Let readers and edits proceed,
+                    // then only use the result for this exact song and revision.
+                    let state = inner.doc.state();
+                    drop(inner);
+                    let start = std::time::Instant::now();
+                    let text = session_text::to_text(&state);
+                    tracing::info!(
+                        elapsed_ms = start.elapsed().as_millis() as u64,
+                        bytes = text.len(),
+                        "encoded session"
+                    );
+                    drop(state);
+                    inner = self.inner();
+                    if inner.id != id || inner.folder.as_ref().is_none_or(|folder| folder.text_file() != file) {
+                        return Err(SessionError::File {
+                            path: shown(&file),
+                            why: std::io::Error::other("the open song changed during save"),
+                        });
+                    }
+                    encoded = Some((version, text));
+                }
+            }
             let before = inner.doc.version();
-            let saved = inner.save();
+            let saved = inner.save(encoded);
             (saved, inner.doc.version() != before)
         };
         if saved.is_ok() {
@@ -1621,7 +1655,7 @@ impl Inner {
 
     /// [`SessionHistory::save`]'s work: somebody else's changes come in on
     /// the way, whether or not it's then saved.
-    fn save(&mut self) -> Result<PathBuf, SessionError> {
+    fn save(&mut self, mut encoded: Option<(Vec<u8>, String)>) -> Result<PathBuf, SessionError> {
         let Inner { doc, folder, .. } = self;
         let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
         folder.keep(doc);
@@ -1629,7 +1663,18 @@ impl Inner {
         let file = folder.text_file();
         for _ in 0..SAVE_TRIES {
             folder.take_in_changed(doc, Unreadable::Aside)?;
-            if folder.write_texts(&doc.state())? {
+            let version = doc.version();
+            if folder.show.is_none()
+                && folder
+                    .saved_text
+                    .as_ref()
+                    .is_some_and(|(saved, stamps)| *saved == version && *stamps == folder.seen)
+            {
+                return Ok(file);
+            }
+            let text = encoded.take().filter(|(at, _)| *at == version).map(|(_, text)| text);
+            if folder.write_texts(doc, text)? {
+                folder.saved_text = folder.show.is_none().then_some((version, folder.seen));
                 return Ok(file);
             }
         }
@@ -1707,6 +1752,7 @@ impl Folder {
             since_snapshot,
             show: None,
             seen: Stamps::default(),
+            saved_text: None,
         }
     }
 
@@ -1766,11 +1812,11 @@ impl Folder {
     /// own file, the show's; the two joined are what the history notes.
     /// `false` when somebody else wrote one of them meanwhile: what they
     /// wrote is there, to be taken in.
-    fn write_texts(&mut self, state: &ProjectState) -> Result<bool, SessionError> {
+    fn write_texts(&mut self, doc: &LoroProject, encoded: Option<String>) -> Result<bool, SessionError> {
         let history = self.path.join(HISTORY);
         let (text, joined, show) = match &self.show {
             Some(name) => {
-                let (song, show) = session_text::light_show::split(state);
+                let (song, show) = session_text::light_show::split(&doc.state());
                 let (song, show) = (session_text::to_text(&song), session_text::to_text(&show));
                 let file = session_text::light_show::file(&self.path, name);
                 let joined =
@@ -1778,7 +1824,7 @@ impl Folder {
                 (session_text::light_show::choosing(&song, name), joined, Some((file, show)))
             }
             None => {
-                let text = session_text::to_text(state);
+                let text = encoded.unwrap_or_else(|| session_text::to_text(&doc.state()));
                 (text.clone(), text, None)
             }
         };
@@ -1788,7 +1834,9 @@ impl Folder {
             show: show.as_ref().map(|(_, show)| hash_of(show)),
             after: None,
         };
+        let start = std::time::Instant::now();
         self.note_written(&written)?;
+        let recorded = start.elapsed();
         if let Some((file, show)) = show {
             if let Some(dir) = file.parent() {
                 fs::create_dir_all(dir).map_err(file_error(dir))?;
@@ -1802,9 +1850,11 @@ impl Folder {
             return Ok(false);
         };
         self.seen.song = stamp;
+        let synced = start.elapsed();
         self.note_finished(&written.text)?;
         // The history file whole on disk, its log emptied, as of the save.
         self.store.store().checkpoint().map_err(history_error(&history))?;
+        tracing::info!(?recorded, sync = ?(synced-recorded), finish = ?(start.elapsed()-synced), "committed session");
         Ok(true)
     }
 

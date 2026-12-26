@@ -624,3 +624,22 @@ fn a_song_never_plays_or_writes_another_songs_light_show() {
     assert_eq!(fs::read_to_string(&theirs).unwrap(), show);
     assert!(session_text::light_show::read_whole(&file).is_err());
 }
+
+#[test]
+fn a_repeat_save_keeps_the_file_until_the_song_or_its_text_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    let file = folder.join("Song.session");
+    // A hard link keeps the previous file alive across an atomic replace.
+    let previous = dir.path().join("first");
+    fs::hard_link(&file, &previous).unwrap();
+    session.save().unwrap();
+    rename_outside(&folder, "Bass", "Keys");
+    assert_eq!(fs::read(&previous).unwrap(), fs::read(&file).unwrap());
+    session.save().unwrap();
+    assert_eq!(names(&session.state()), ["Drums", "Keys"]);
+    session.execute_all(&[add(3, "Voice")]).unwrap();
+    session.save().unwrap();
+    assert!(fs::read_to_string(file).unwrap().contains("Voice"));
+}
