@@ -1656,6 +1656,14 @@ fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), St
     Ok(())
 }
 
+/// Headless windows have no page to put styles or a title on. Give
+/// those components their document before the first render.
+fn headless_app() -> dioxus::prelude::VirtualDom {
+    use dioxus::document::{Document, NoOpDocument};
+    let document: Rc<dyn Document> = Rc::new(NoOpDocument);
+    dioxus::prelude::VirtualDom::new(crate::screen::App).with_root_context(document)
+}
+
 /// Draw each window off screen for two seconds of real frames, and print
 /// what it showed and how it performed.
 fn headless(platforms: &[Platform], engine: &Engine, keep: bool) -> Result<(), String> {
@@ -1664,7 +1672,7 @@ fn headless(platforms: &[Platform], engine: &Engine, keep: bool) -> Result<(), S
         return headless_kept(platforms);
     }
     for platform in platforms {
-        let mut dom = VirtualDom::new(crate::screen::App).with_root_context(platform.clone());
+        let mut dom = headless_app().with_root_context(platform.clone());
         dom.rebuild_in_place();
         let screen = platform.screen.borrow().clone().ok_or("the window didn't build")?;
         let mut perf = None;
@@ -1709,10 +1717,9 @@ fn stop_on_signal() {
 /// Every window drawn off screen and ticked at 60 Hz until the process is
 /// stopped: a Studio for agents to act on (`--headless --keep`).
 fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
-    use dioxus::prelude::*;
     let mut windows = Vec::new();
     for platform in platforms {
-        let mut dom = VirtualDom::new(crate::screen::App).with_root_context(platform.clone());
+        let mut dom = headless_app().with_root_context(platform.clone());
         dom.rebuild_in_place();
         let screen = platform.screen.borrow().clone().ok_or("the window didn't build")?;
         windows.push((dom, screen));
@@ -1784,6 +1791,14 @@ fn until_next_tick(now: f64, hz: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_headless_window_has_a_document_before_it_draws() {
+        use dioxus::prelude::{ScopeId, try_consume_context};
+        let app = headless_app();
+        let document = app.in_scope(ScopeId::ROOT, try_consume_context::<Rc<dyn dioxus::document::Document>>);
+        assert!(document.is_some());
+    }
 
     /// Another Studio that Live was told to send to keeps it; a computer
     /// back on the network at another address says where it is now.
