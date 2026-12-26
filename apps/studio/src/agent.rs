@@ -82,6 +82,18 @@ pub fn window_ops() -> Vec<Op> {
         let object = |properties: Value| json!({ "type": "object", "properties": properties, "additionalProperties": false });
         let ops = vec![
             Op::new(
+                "mix.freeze_track",
+                Effect::Changes,
+                "Freeze an open track after inserts, before its fader, at project rate. Tail in seconds after the last item (default 0). The editable original remains.",
+                json!({"type":"object","required":["track"],"properties":{"track":{"type":"integer"},"tail":{"type":"number","minimum":0}},"additionalProperties":false}),
+            ),
+            Op::new(
+                "mix.unfreeze_track",
+                Effect::Changes,
+                "Reconnect the original of a frozen track in the open song. One undo step.",
+                json!({"type":"object","required":["track"],"properties":{"track":{"type":"integer"}},"additionalProperties":false}),
+            ),
+            Op::new(
                 "studio.windows",
                 Effect::Reads,
                 "The windows open in this Studio: each one's number, person, screenset, selection and edit cursor.",
@@ -167,6 +179,20 @@ impl Surface for Windows {
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
         let name = self.op(op)?.name.clone();
         match name.as_str() {
+            "mix.freeze_track" | "mix.unfreeze_track" => {
+                let track = args["track"]
+                    .as_u64()
+                    .ok_or_else(|| Fault::bad_arguments(op, "Expected track number"))?;
+                let tail = args.get("tail").cloned().unwrap_or(json!(0.0));
+                let answer = self
+                    .client
+                    .ask(json!({"freeze_track":track,"thaw":op=="mix.unfreeze_track","tail":tail}))
+                    .map_err(|e| Fault::new(Class::Failed, e.to_string()))?;
+                answer
+                    .get("ok")
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Freeze failed")))
+            }
             "studio.windows" => self.client.windows().map_err(|why| Fault::new(Class::Failed, why.to_string())),
             "studio.use_window" => {
                 let window = self.window_of(&args["window"])?;

@@ -142,6 +142,10 @@ pub trait Host: Send + Sync {
             name: format!("{} on another song", request.action.name()),
         }))
     }
+    /// Print the open track on an aligned engine tap, or reconnect its original.
+    fn freeze(&self, _window: Option<usize>, _track: u64, _tail: Option<f64>) -> Result<Value, String> {
+        Err("This host has no track freeze".into())
+    }
     /// The windows open: `[{"window": 0, "name", "screenset", …}]`.
     fn windows(&self) -> Value;
     /// What `window` shows ([`Look`]).
@@ -640,6 +644,20 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                     Err(why) => json!({ "id": id, "error": why }),
                 },
                 Err(why) => json!({ "id": id, "error": format!("a look: {why}") }),
+            }
+        } else if let Some(track) = request.get("freeze_track").and_then(Value::as_u64) {
+            let result = if request.get("song").is_some() {
+                Err("Freeze operates on the open song".into())
+            } else if request["thaw"] == true {
+                host.freeze(window, track, None)
+            } else if let Some(tail) = request["tail"].as_f64() {
+                host.freeze(window, track, Some(tail))
+            } else {
+                Err("Expected tail in seconds".into())
+            };
+            match result {
+                Ok(answer) => json!({"id":id,"ok":answer}),
+                Err(why) => json!({"id":id,"error":why}),
             }
         } else if let Some(point) = request.get("point") {
             match serde_json::from_value::<Pointing>(point.clone()) {

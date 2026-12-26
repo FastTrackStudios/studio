@@ -19,6 +19,7 @@ use track::TrackId;
 #[derive(Clone, Copy)]
 pub struct InsertsHost {
     pub transfer: Callback<()>,
+    pub freeze: Callback<TrackId>,
     pub presets: ReadSignal<signal::Presets>,
     pub open: Callback<BlockId>,
     /// Tracks to bring to a loudness: measured and moved by the engine.
@@ -52,6 +53,11 @@ pub(super) fn done(
     mut naming: Signal<Option<Naming>>,
 ) {
     match ask {
+        Ask::Freeze(track) => {
+            if let Some(host) = host {
+                host.freeze.call(track);
+            }
+        }
         Ask::TransferMix => {
             if let Some(host) = host {
                 host.transfer.call(());
