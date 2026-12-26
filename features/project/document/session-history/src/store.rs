@@ -282,6 +282,16 @@ impl Store {
     /// What the document was at update `upto`, or `None` when the history no
     /// longer goes back to it (it was let go of).
     pub fn load_upto(&self, upto: i64) -> StoreResult<Option<Stored>> {
+        self.load_through(upto, true)
+    }
+
+    /// Replay only a continuous sequence from the beginning. After
+    /// pruning, the missing rows make this return None.
+    pub fn without_snapshot(&self, upto: i64) -> StoreResult<Option<Stored>> {
+        self.load_through(upto, false)
+    }
+
+    fn load_through(&self, upto: i64, use_snapshot: bool) -> StoreResult<Option<Stored>> {
         run(async {
             // Older builds noted a save just after a prune as of 0: it's of
             // the snapshot the prune left, just before the first update.
@@ -301,7 +311,7 @@ impl Store {
                 .conn
                 .query(
                     "SELECT upto, data FROM snapshots WHERE upto <= ?1 ORDER BY upto DESC LIMIT 1",
-                    (upto,),
+                    (if use_snapshot { upto } else { -1 },),
                 )
                 .await?;
             let (from, snapshot) = match rows.next().await? {
