@@ -48,6 +48,10 @@ mod midi;
 mod moved;
 mod notation;
 mod pro_q;
+/// Translate the component saved in a project, using the same checks as import.
+pub fn studio_eq_settings(component: &[u8]) -> Result<Vec<(String, f64)>, &'static str> {
+    pro_q::decode(component)
+}
 mod section;
 mod take_markers;
 mod words;
@@ -392,7 +396,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             let take_count = item.takes.len();
             let names = take_effects(item);
             if !names.is_empty() {
-                notes.add(&place, What::TakeEffects { names });
+                notes.add(&place, What::TakeEffects { names: names.clone() });
             }
             let from = item;
             let carried = if let Some(take) = playing_take(from)
@@ -422,6 +426,10 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                 carried_item(from, next, id, lane, &mut numbers, &place, &mut notes)
             };
             if let Some((mut item, takes)) = carried {
+                if !names.is_empty() {
+                    item.data
+                        .insert("unavailable_take_fx".into(), item::KindValue::Text(names.join(", ")));
+                }
                 take_markers::carry(from, &mut item, takes.as_ref(), &place, &mut notes);
                 parts.envelopes.extend(carry::item_envelopes(
                     item.id,

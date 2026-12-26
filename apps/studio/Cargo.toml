@@ -346,6 +346,9 @@ midi-sync.workspace = true
 midir = "0.11.1"
 # `studio sync-check`: a session's sound at each of a REAPER project's regions.
 rpp.workspace = true
+rpp-to-project.workspace = true
+automation.workspace = true
+mic-modeling.workspace = true
 hound.workspace = true
 # --lighting: old Studio's light shows, through the tree's importer.
 show-import.workspace = true

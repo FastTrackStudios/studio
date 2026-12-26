@@ -295,6 +295,9 @@ pub struct Block {
     /// them. `None`: REAPER's default, every pin on its own channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pins: Option<Pins>,
+    /// Original insert kept offline while this substitute plays, on the same chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
 }
 
 impl Serialize for Block {
@@ -347,6 +350,7 @@ impl Block {
             module: None,
             analysis: None,
             pins: None,
+            replaces: None,
         }
     }
 
