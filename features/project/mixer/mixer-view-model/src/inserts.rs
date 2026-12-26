@@ -23,6 +23,7 @@ use crate::list::{MOST, Row, folded};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     TransferMix,
+    Freeze(TrackId),
     Edit(Edit),
     /// These blocks of a chain copied to the end of each of these, by
     /// [`copied`] once it's picked: a plug-in's state is long, and a list

@@ -1010,6 +1010,8 @@ impl Mix {
     /// each player its items.
     #[tracing::instrument(skip_all, name = "mix.follow_heard")]
     fn follow_heard(&mut self, project: &ProjectState) {
+        let frozen = crate::freeze::playback(project, self.song_folder.as_deref());
+        let project = frozen.as_ref().unwrap_or(project);
         // What the rig does when the transport stops (#1159): the lighting
         // outlet applies it from the stop's block, for every output.
         self.lights.set_on_stop(project.safety.on_stop);

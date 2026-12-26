@@ -666,6 +666,24 @@ fn waits_on_the_song(action: &actions::Action) -> bool {
 }
 
 impl agent_socket::Host for Host {
+    fn freeze(&self, window: Option<usize>, track: u64, tail: Option<f64>) -> Result<Value, String> {
+        use project::Project;
+        let by = session::Author::LOCAL;
+        let track = track::TrackId(track);
+        let before = self.engine.project.state();
+        let action = crate::freeze::edit(&self.engine, &before, track, tail)?;
+        if self.windows > 0 && self.held_by(window.unwrap_or(0), by).as_ref() != Some(&before) {
+            return Err("Window changed during freeze. Original kept".into());
+        }
+        let id = match &action {
+            item::ItemAction::AddItem { item } => item.id,
+            item::ItemAction::RemoveItem { id } => *id,
+            _ => return Err("Unexpected freeze edit".into()),
+        };
+        self.run(window, Request { by, action: action.into() }).map_err(|e| e.to_string())?;
+        Ok(json!({"track":track,"item":id,"frozen":tail.is_some()}))
+    }
+
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
         // An effect or a parameter nothing here has, refused before a window takes it.
         let checked = self.engine.check_from_outside(&request.action);

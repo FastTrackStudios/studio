@@ -965,6 +965,14 @@ fn rows_of(
                 .filter(|(_, rows)| !rows.is_empty())
                 .map(|(label, rows)| Row::Sub(label.into(), rows))
                 .chain(reference)
+                .chain(match strip {
+                    StripId::Track(id) => Some(Row::Pick {
+                        label: "Freeze or unfreeze…".into(),
+                        checked: false,
+                        edit: Ask::Freeze(id),
+                    }),
+                    _ => None,
+                })
                 .collect()
         }
         // The master goes to the outputs, and is in no group. The input's

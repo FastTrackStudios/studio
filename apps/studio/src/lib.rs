@@ -62,6 +62,7 @@ pub mod fakes;
 pub mod fixture_test_pane;
 pub mod folder_pick;
 pub mod follow_table;
+mod freeze;
 pub mod freezes;
 pub mod gallery;
 #[cfg(feature = "showcase")]
