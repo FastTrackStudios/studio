@@ -2120,3 +2120,128 @@ fn closing_a_ramp_keeps_the_tempo_before_the_cut() {
         assert!((closed.tempo_at(time::Seconds(at)) - map.tempo_at(time::Seconds(was))).abs() < 1e-6);
     }
 }
+
+#[test]
+fn an_item_copy_keeps_beat_rides_and_their_authors() {
+    use automation::{Author, AutomationAction, Envelope, EnvelopeId, EnvelopeTime, PointId, Target};
+    let envelope = Envelope {
+        time: EnvelopeTime::Beats,
+        points: vec![curve::Point::new(0.0, 0.0), curve::Point::new(8.0, 1.0)],
+        point_ids: vec![PointId(1), PointId(2)],
+        authors: alloc::collections::BTreeMap::from([(PointId(2), Author::Leveler)]),
+        ..Envelope::new(EnvelopeId(1), Target::ItemVolume(ItemId(1)))
+    };
+    let song = with([piece(1, AMP, 0.0, 4.0, 0.0)])
+        .apply(
+            &AutomationAction::AddEnvelope {
+                envelope: envelope.clone(),
+            }
+            .into(),
+        )
+        .unwrap();
+    let (twice, _) = after(&song, &R::DuplicateItems { on: on(&[1]), times: 1 });
+    let copy = twice.automation.on(&Target::ItemVolume(ItemId(2)).address()).expect("copy's ride");
+    assert_eq!(copy.time, envelope.time);
+    assert_eq!(copy.points, envelope.points);
+    assert_eq!(copy.authors, envelope.authors);
+    let (part, _) = after(
+        &song,
+        &R::CopyItems {
+            on: stretch(&[AMP], 1.0, 2.0),
+            to: 6.0,
+            track: None,
+        },
+    );
+    let copy = part.automation.on(&Target::ItemVolume(ItemId(2)).address()).expect("cropped ride");
+    assert_eq!(copy.points[0].value, 0.25);
+    assert_eq!(copy.points.last().unwrap().value, 0.5);
+}
+
+#[test]
+fn an_item_copy_keeps_the_editable_automation_items_under_its_ride() {
+    use automation::{
+        AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, Pool, PoolId, Target,
+    };
+    let envelope = Envelope::new(EnvelopeId(1), Target::ItemVolume(ItemId(1)));
+    let pool = Pool {
+        id: PoolId(1),
+        length: 4.0,
+        points: vec![curve::Point::new(0.0, 0.5)],
+    };
+    let mut item = AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(1), 0.5, 3.0);
+    item.rate = 1.5;
+    let song = with([piece(1, AMP, 0.0, 4.0, 0.0)])
+        .apply_all(&[
+            AutomationAction::AddEnvelope { envelope }.into(),
+            AutomationItemAction::AddPool { pool }.into(),
+            AutomationItemAction::AddAutomationItem { item }.into(),
+        ])
+        .unwrap();
+    let copied = |on: On| {
+        let (copy, _) = after(&song, &R::CopyItems { on, to: 6.0, track: None });
+        let ride = copy.automation.on(&Target::ItemVolume(ItemId(2)).address()).unwrap();
+        let placed = *copy.automation_items.on(ride.id).next().expect("the copied automation item");
+        assert_ne!(placed.id, item.id);
+        assert_ne!(placed.pool, item.pool);
+        assert_eq!(placed.rate, item.rate);
+        placed
+    };
+    let whole = copied(on(&[1]));
+    assert_eq!((whole.at, whole.length, whole.offset), (0.5, 3.0, 0.0));
+    let part = copied(stretch(&[AMP], 1.0, 2.0));
+    assert_eq!((part.at, part.length, part.offset), (0.0, 1.0, 0.75));
+}
+
+#[test]
+fn copies_keep_the_rides_and_the_comp_of_their_takes() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    use comping::{Area, CompId};
+    let owner = Owner::Item(ItemId(1));
+    let comp = CompId(1);
+    let add = |id| CompingAction::AddLane {
+        lane: Lane::new(LaneId(id), "Take"),
+        at: None,
+    };
+    let area = |start, end, id| CompingAction::AddCompArea {
+        comp,
+        area: Area::new(start, end, LaneId(id)),
+    };
+    let mut actions: Vec<ProjectAction> = [
+        add(5),
+        add(6),
+        CompingAction::CreateComp {
+            id: comp,
+            name: "Comp".into(),
+        },
+        area(0.0, 3.0, 5),
+        area(3.0, 8.0, 6),
+        CompingAction::SetActiveComp { id: Some(comp) },
+    ]
+    .into_iter()
+    .map(|action| LaneAction { owner, action }.into())
+    .collect();
+    let envelope = Envelope {
+        points: vec![curve::Point::new(0.0, 0.0), curve::Point::new(8.0, 1.0)],
+        ..Envelope::new(EnvelopeId(1), Target::ItemVolume(ItemId(1)))
+    };
+    actions.push(AutomationAction::AddEnvelope { envelope }.into());
+    let source = with([piece(1, AMP, 2.0, 8.0, 0.0)]).apply_all(&actions).unwrap();
+    let heard = |project: &ProjectState, id| {
+        let ride = project.automation.on(&Target::ItemVolume(id).address()).expect("its ride");
+        assert_eq!(curve::value_at(&ride.points, 2.0), Some(0.25));
+        assert_eq!(project.comping(Owner::Item(id)), source.comping(owner));
+    };
+    let (twice, outcome) = after(&source, &R::DuplicateItems { on: on(&[1]), times: 2 });
+    for id in outcome.report.made {
+        heard(&twice, id);
+    }
+    let held = pieces(&source, &on(&[1])).unwrap();
+    let destination = song();
+    let from = CopiedFrom {
+        project: &source,
+        elsewhere: true,
+    };
+    let outcome = paste(&destination, from, &held, 10.0, None).unwrap();
+    let actions: Vec<ProjectAction> = outcome.items.into_iter().map(Into::into).chain(outcome.carried).collect();
+    heard(&destination.apply_all(&actions).unwrap(), outcome.report.made[0]);
+}

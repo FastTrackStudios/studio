@@ -185,17 +185,25 @@ type Span = (f64, f64);
 struct Rows {
     /// What stays where it is: of an item that went in part, the rest.
     staying: BTreeMap<LaneId, Vec<Span>>,
-    /// That and what landed there.
+    /// Old spans that move together. The quiet carried with one ends
+    /// where the next begins, even when both have left the lane.
+    moving: BTreeMap<LaneId, Vec<Span>>,
+    /// What stayed and what landed there.
     now: BTreeMap<LaneId, Vec<Span>>,
 }
 
 impl Rows {
     fn of(project: &ProjectState, track: TrackId, landed: &[Landed]) -> Rows {
+        let mut rows = Rows::default();
         let mut went: BTreeMap<ItemId, Vec<Span>> = BTreeMap::new();
         for landed in landed.iter().filter(|landed| !landed.copy) {
+            if landed.was.track == track
+                && let Some(lane) = landed.was.lane
+            {
+                rows.moving.entry(lane).or_default().push((landed.was.position, landed.was.end()));
+            }
             went.entry(landed.was.id).or_default().push((landed.was.position, landed.was.end()));
         }
-        let mut rows = Rows::default();
         for item in project.items.on(track) {
             let Some(lane) = item.lane else { continue };
             let mut left = vec![(item.position, item.end())];
@@ -264,14 +272,17 @@ impl Rows {
             from = from.max(end.min(was.end()));
         }
         went.push(stretch(from, was.end(), how, false));
+        let moving = || self.moving.get(&lane).into_iter().flatten().copied();
         let before = staying()
             .take_while(|(start, _)| *start <= was.position)
             .map(|(_, end)| end)
+            .chain(moving().map(|(_, end)| end).filter(|end| *end <= was.position))
             .fold(f64::NEG_INFINITY, f64::max);
         let after = staying()
             .map(|(start, _)| start)
-            .find(|start| *start > was.position)
-            .unwrap_or(f64::INFINITY);
+            .filter(|start| *start > was.position)
+            .chain(moving().map(|(start, _)| start).filter(|start| *start >= was.end()))
+            .fold(f64::INFINITY, f64::min);
         went.push(stretch(before, was.position, how, true));
         went.push(stretch(was.end(), after, how, true));
         went.retain(|went| went.until > went.from);
