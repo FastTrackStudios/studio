@@ -114,10 +114,28 @@ pub fn mouse_places(tools: &[String]) -> Vec<(String, Vec<String>)> {
                 .into_iter()
                 .map(|does| Does::name(does).to_owned())
                 .chain(tools.iter().cloned())
-                .collect(),
+                .collect::<Vec<_>>(),
         )
     });
+    let extra = [
+        ("ruler", vec!["drag.loop", "drag.loop_free", "drag.ignore"]),
+        ("envelope_point", vec!["drag.point", "drag.point_free", "drag.delete_point"]),
+        ("item_lower", vec!["drag.razor", "drag.razor_add"]),
+        ("empty_lane.click", vec!["click.clear", "click.cursor", "click.cursor_free"]),
+        ("item.click", vec!["click.extend_razor"]),
+    ];
     lanes
+        .map(|(place, mut options)| {
+            if place == "empty_lane" {
+                options.extend(["drag.draw_midi".into(), "drag.zoom".into()]);
+            }
+            (place, options)
+        })
+        .chain(
+            extra
+                .into_iter()
+                .map(|(p, actions)| (p.into(), actions.into_iter().map(String::from).collect())),
+        )
         .chain(value_drag::ValueBindings::places())
         .chain(midi_editor_view::model::mouse::MidiBindings::places())
         .collect()

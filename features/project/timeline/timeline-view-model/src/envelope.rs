@@ -190,6 +190,31 @@ pub fn move_point(project: &ProjectState, id: EnvelopeId, index: usize, seconds:
     })
 }
 
+/// Toggle just one parameter on each selected track, leaving other lanes alone.
+pub fn toggle(project: &ProjectState, tracks: &[track::TrackId], pan: bool, shown: bool) -> Vec<project::ProjectAction> {
+    use automation::{Envelope, Target};
+    let envelopes = project.automation.envelopes();
+    let mut fresh = crate::commands::fresh_ids(envelopes.iter().map(|e| e.id.0));
+    tracks
+        .iter()
+        .map(|&track| {
+            let target = if pan { Target::Pan(track) } else { Target::Volume(track) };
+            let address: parameters::Address = target.clone().into();
+            let action = if let Some(e) = envelopes.iter().find(|e| e.target == address) {
+                AutomationAction::ShowEnvelope {
+                    id: e.id,
+                    visible: !shown || !e.visible,
+                }
+            } else {
+                let mut envelope = Envelope::new(EnvelopeId(fresh()), target);
+                envelope.visible = true;
+                AutomationAction::AddEnvelope { envelope }
+            };
+            project::ProjectAction::Automation(action)
+        })
+        .collect()
+}
+
 /// The envelope button on `track`'s panel: its volume and pan lanes
 /// shown (each made where it has none, armed, so a ride is written), one step; both showing, every lane
 /// of the track's put away.

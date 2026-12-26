@@ -131,7 +131,11 @@ fn KeySet() -> Element {
     let mut redo = use_signal(|| false);
     let mut field = use_signal(|| None::<std::rc::Rc<MountedData>>);
     // A native text input must give up focus before it leaves the tree.
+    let home = try_use_context::<components::WindowKeys>();
     let blur = EventHandler::new(move |_: ()| {
+        if let Some(home) = home {
+            home.0.call(());
+        }
         if let Some(input) = field.peek().clone() {
             spawn(async move {
                 let _ = input.set_focus(false).await;
@@ -166,7 +170,7 @@ fn KeySet() -> Element {
             || !file.extension().is_some_and(|x| x.eq_ignore_ascii_case("ini"))
             || file.metadata().is_ok_and(|m| m.len() > 4_194_304)
         {
-            notice.set("Choose a reaper-kb.ini file up to 4 MB".into());
+            notice.set("Choose a keyboard or mouse INI file up to 4 MB".into());
             return;
         }
         match std::fs::read_to_string(file) {
@@ -181,8 +185,29 @@ fn KeySet() -> Element {
                 if let Some(p) = screen.your_changes().yours() {
                     mine.extend(p.bindings.iter().cloned());
                 }
-                let result = factory_settings::reaper::preview(&text, screen.keymap().bound(), &mine);
-                let count = result.set.bindings.len() + result.set.wheel.len();
+                let existing = screen.your_changes();
+                let mut result = if text.contains("[MM_CTX_") {
+                    let mut mouse = factory_settings::reaper_mouse::preview(&text, &screen.mouse_rows(), existing.mouse());
+                    if let Some(old) = existing.reaper {
+                        mouse.set.bindings = old.bindings;
+                        mouse.set.wheel = old.wheel;
+                    }
+                    mouse
+                } else {
+                    let mut keys = factory_settings::reaper::preview(&text, screen.keymap().bound(), &mine);
+                    if let Some(old) = existing.reaper {
+                        keys.set.mouse = old.mouse;
+                    }
+                    keys
+                };
+                let count = if text.contains("[MM_CTX_") {
+                    result.set.mouse.len()
+                } else {
+                    result.set.bindings.len() + result.set.wheel.len()
+                };
+                if count == 0 {
+                    result.set = Default::default();
+                }
                 let conflicts = result.rows.iter().filter(|r| r.starts_with("Conflict")).count();
                 let unmatched = result.rows.iter().filter(|r| r.starts_with("No match")).count();
                 notice.set(format!(
@@ -193,7 +218,7 @@ fn KeySet() -> Element {
         }
     });
     let shown = preview();
-    let ready = !shown.set.bindings.is_empty() || !shown.set.wheel.is_empty();
+    let ready = !shown.set.bindings.is_empty() || !shown.set.wheel.is_empty() || !shown.set.mouse.is_empty();
     rsx! {
         style {"
             .key-set {{background:#23252a;color:#e2e4eb;font:12px sans-serif;padding:6px;flex:none;}}
@@ -233,9 +258,10 @@ fn KeySet() -> Element {
                     div { style: "display:flex;gap:4px;",
                         input {
                             style: "flex:1;min-width:50px",
-                            placeholder: "Drop reaper-kb.ini or enter its path",
+                            placeholder: "Drop reaper-kb.ini or reaper-mouse.ini, or enter a path",
                             value: "{path}",
                             onmounted: move |e| field.set(Some(e.data())),
+                            onkeyup: move |e| e.stop_propagation(),
                             onkeydown: move |e| {
                                 e.stop_propagation();
                                 match e.key() {

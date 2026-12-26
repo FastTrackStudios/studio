@@ -787,7 +787,9 @@ fn RateField(rate: Option<u32>, onpick: EventHandler<u32>) -> Element {
                     value: "{shown}",
                     style: "width:90px; height:26px; padding:0 8px; border:none; background:transparent; color:{TEXT}; font-size:13px; font-family:{FONT};",
                     oninput: move |event| typed.set(Some(event.value())),
+                    onkeyup: move |event| event.stop_propagation(),
                     onkeydown: move |event| {
+                        event.stop_propagation();
                         if event.key().to_string() == "Enter" {
                             take();
                         }

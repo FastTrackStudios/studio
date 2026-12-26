@@ -198,6 +198,20 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
                 .into(),
             )
         }
+        Command::PeaksUp | Command::PeaksDown | Command::PlayHoveredTake | Command::NextZero | Command::PreviousZero => Vec::new(),
+        Command::ToggleVolumeEnvelope | Command::TogglePanEnvelope => {
+            let tracks = crate::by_hand::tracks_heard(now);
+            if tracks.is_empty() {
+                return Vec::new();
+            }
+            let visible = now.timeline.view.automation;
+            let pan = command == Command::TogglePanEnvelope;
+            let mut asks = together(crate::envelope::toggle(now.project, &tracks, pan, visible));
+            if !visible {
+                asks.push(Asked::Edit(TimelineAction::ShowAllAutomation { on: true }.into()));
+            }
+            asks
+        }
         Command::ToggleTakes => {
             let shown = now.timeline.view.lanes_shown.is_empty();
             now.project
@@ -623,7 +637,7 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
 
 /// Ids none of `taken` is, each once: past the highest while there are
 /// any, then the gaps.
-fn fresh_ids(taken: impl IntoIterator<Item = u64>) -> impl FnMut() -> u64 {
+pub(crate) fn fresh_ids(taken: impl IntoIterator<Item = u64>) -> impl FnMut() -> u64 {
     let mut taken: std::collections::BTreeSet<u64> = taken.into_iter().collect();
     move || {
         let past = taken.last().map_or(Some(1), |last| last.checked_add(1));
@@ -834,6 +848,27 @@ fn step_track(project: &ProjectState, timeline: &Timeline, by: i32, extend: bool
     )
 }
 
+/// The take row under the pointer, excluding the composite head.
+pub fn hovered_take(project: &ProjectState, timeline: &Timeline, track: TrackId, seconds: f64, down: f64, height: f64) -> Option<Edit> {
+    if !timeline.view.lanes_shown.contains(&track) {
+        return None;
+    }
+    let owner = Owner::Track(track);
+    let order: Vec<_> = project.compings.get(owner)?.lanes().iter().map(|l| l.id).collect();
+    let lane = drag::lane_at(down * height, height, &order)?;
+    project
+        .items
+        .on(track)
+        .find(|i| i.lane == Some(lane) && i.position <= seconds && seconds < i.end())?;
+    Some(Edit::Project(
+        LaneAction {
+            owner,
+            action: CompingAction::PlayLane { lane },
+        }
+        .into(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use audio_item::AudioItem;
@@ -906,7 +941,17 @@ mod tests {
         view.presence.tracks = vec![DRUMS];
         view.presence.edit_cursor = 3.0;
         view.presence.time_selection = Some(timeline::Range { start: 2.5, end: 3.5 });
+        let glue = asked(Command::GlueItems, &song, &view);
+        let [Asked::Edit(Edit::Engine(requests))] = glue.as_slice() else {
+            panic!("expected glue")
+        };
+        let [crate::editing_ui::EngineAsk::Arrange(item_editing::ArrangeRequest::GlueItems { on })] = requests.as_slice() else {
+            panic!("expected audio render")
+        };
+        assert_eq!(on, &item_editing::On::items(vec![LOOP, RIFF]));
         for key in [
+            Command::ToggleVolumeEnvelope,
+            Command::TogglePanEnvelope,
             Command::NormalizePeaks,
             Command::NormalizeTogether,
             Command::CutArea,
@@ -1235,6 +1280,13 @@ mod tests {
         }
         let mut shown = timeline.clone();
         shown.view.lanes_shown = vec![BASS];
+        assert_eq!(hovered_take(&project, &shown, BASS, 7.5, 0.95, 200.), None);
+        assert_eq!(hovered_take(&project, &timeline, BASS, 6.5, 0.95, 200.), None);
+        assert_eq!(hovered_take(&project, &shown, BASS, 6.5, 0.1, 200.), None);
+        assert_eq!(
+            hovered_take(&project, &shown, BASS, 6.5, 0.95, 200.),
+            Some(Edit::Project(lane(CompingAction::PlayLane { lane: LaneId(2) })))
+        );
         assert!(
             picked(Command::SelectAllItems, &shown).contains(&hidden),
             "on show, it's one of them"

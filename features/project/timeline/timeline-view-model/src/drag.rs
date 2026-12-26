@@ -200,10 +200,15 @@ impl Under<'_> {
             (Place::Item, on_item && self.edge.is_none()),
             (Place::EmptyLane, !on_item),
         ];
-        places
-            .into_iter()
-            .filter(|(_, here)| *here)
-            .find_map(|(place, _)| bindings.does(place, held))
+        places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| {
+            if place == Place::Item
+                && self.across >= 0.5
+                && let Some(name) = bindings.gesture("item_lower", held)
+            {
+                return Does::named(name);
+            }
+            bindings.does(place, held)
+        })
     }
 }
 

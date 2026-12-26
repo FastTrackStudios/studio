@@ -28,14 +28,20 @@ An edit works on the selected items. With none selected it takes what plays on t
 
 Press **?** to open the Action List. The table above describes the Session set, which stays selected until you choose **REAPER**. Your own Session bindings take priority in either set.
 
-Choose **Import REAPER keys…**, drop a copy of `reaper-kb.ini` or enter its path, then choose **Preview**. Review the commands and wheel gestures, conflicts and unmatched entries. **Apply** selects REAPER with the supported overrides. A conflict with a personal key keeps your key. Other conflicts replace the displayed assignment in this set. **Undo key set** swaps back in one step. This changes device settings, so Ctrl+Z still undoes song edits. The importer never runs scripts or macros and does not import `reaper-mouse.ini`.
+Choose **Import REAPER keys…**, drop a copy of `reaper-kb.ini` or `reaper-mouse.ini` or enter its path, then choose **Preview**. Review the commands and wheel gestures, conflicts and unmatched entries. **Apply** selects REAPER with the supported overrides. A conflict with a personal key keeps your key. Other conflicts replace the displayed assignment in this set. **Undo key set** swaps back in one step. This changes device settings, so Ctrl+Z still undoes song edits. The importer never runs scripts or macros and keeps the other file’s assignments when you import one file at a time.
+
+In the REAPER set, drag an item to move it, Ctrl-drag to copy or Alt-drag to slip the recording. Your own Alt-drag copy binding still wins. Drag an edge to trim, a fade handle to shape a fade, empty space to select time, the ruler to set a loop or an envelope point to move it.
 
 | REAPER key | In the arrangement |
 |---|---|
 | S, Shift+S | Split and select the right pieces, or split at the time selection or razor edges |
 | G, U, Ctrl+G | Group items, ungroup, select group members |
 | T, Shift+T | Switch the comp area at the edit cursor or step through takes |
-| Ctrl+L | Show or hide take lanes |
+| Ctrl+L, Y | Show or hide take lanes, activate the take under the pointer |
+| V, P | Show or hide the volume or pan envelope |
+| Shift+Up, Shift+Down | Enlarge or reduce the waveform display without changing gain |
+| Z, Shift+Z | Find the next or previous zero crossing within one second |
+| Ctrl+Shift+G | Glue whole selected items per track, ignoring the time selection |
 | Ctrl+Delete | Cut the selected interval |
 | Shift+V | Insert time and paste |
 | Shift+N, Ctrl+Shift+N | Normalize peaks together or individually |

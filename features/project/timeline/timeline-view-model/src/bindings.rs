@@ -131,6 +131,7 @@ pub struct Binding {
 /// Every drag binding, and the keys that change a drag under way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bindings {
+    pub gestures: Vec<key_bindings::MouseBinding>,
     pub wheel: Vec<key_bindings::WheelBinding>,
     pub drags: Vec<Binding>,
     /// Held when a move is let go: it copies instead (pressed while dragging).
@@ -151,6 +152,7 @@ impl Default for Bindings {
         use Place::*;
         let bind = |place, held, does| Binding { place, held, does };
         Bindings {
+            gestures: Vec::new(),
             wheel: Vec::new(),
             drags: vec![
                 bind(EmptyLane, Held::NONE, Marquee),
@@ -354,6 +356,25 @@ impl Bindings {
     pub fn with(mut self, changes: &[key_bindings::MouseBinding]) -> (Bindings, Vec<Unapplied>) {
         let mut unapplied = Vec::new();
         for change in changes {
+            let special = matches!(
+                change.place.as_str(),
+                "ruler" | "envelope_point" | "item.click" | "empty_lane.click" | "item_lower"
+            );
+            self.gestures.retain(|b| b.place != change.place || b.held != change.held);
+            let draw = change.place == "empty_lane" && matches!(change.does.as_str(), "drag.zoom" | "drag.draw_midi");
+            if special || draw {
+                self.gestures.push(change.clone());
+                if draw {
+                    let held = Held::of(change.held);
+                    self.drags.retain(|b| b.place != Place::EmptyLane || b.held != held);
+                    self.drags.push(Binding {
+                        place: Place::EmptyLane,
+                        held,
+                        does: Does::SelectTime,
+                    });
+                }
+                continue;
+            }
             let Some(place) = Place::named(&change.place) else {
                 unapplied.push(Unapplied {
                     change: change.clone(),
@@ -399,7 +420,18 @@ impl Bindings {
             held: held.modifiers(),
             does: tool.clone(),
         });
-        drags.chain(yours).collect()
+        drags
+            .filter(|b| self.gesture(&b.place, Held::of(b.held)).is_none())
+            .chain(yours)
+            .chain(self.gestures.iter().cloned())
+            .collect()
+    }
+
+    pub fn gesture(&self, place: &str, held: Held) -> Option<&str> {
+        self.gestures
+            .iter()
+            .find(|b| b.place == place && Held::of(b.held) == held)
+            .map(|b| b.does.as_str())
     }
 
     /// What a drag from `place` with `held` does, if anything.

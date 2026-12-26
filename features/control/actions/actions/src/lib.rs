@@ -1186,6 +1186,13 @@ actions! {
         SmartCopy "smart_copy" Changes,
         SmartCut "smart_cut" Changes,
         SmartDuplicate "smart_duplicate" Changes,
+        ToggleVolumeEnvelope "toggle_volume_envelope" Changes,
+        TogglePanEnvelope "toggle_pan_envelope" Changes,
+        PeaksUp "peaks_up" Changes,
+        PeaksDown "peaks_down" Changes,
+        NextZero "next_zero" Changes,
+        PreviousZero "previous_zero" Changes,
+        PlayHoveredTake "play_hovered_take" Changes,
         JoinItems "join_items" Changes,
         CloseItemGaps "close_item_gaps" Changes,
         RippleDelete "ripple_delete" Destroys,
@@ -1645,6 +1652,7 @@ actions! {
     }
     ArrangeRead("arrange_read", item_editing::ArrangeQuery, item_editing::ArrangeQuery) {
         PreviewEdit "preview_edit" Reads,
+        ZeroCrossing "zero_crossing" Reads,
         NextAttack "next_attack" Reads,
     }
     EditRead("edit_read", editing::EditQuery, editing::EditQuery) {

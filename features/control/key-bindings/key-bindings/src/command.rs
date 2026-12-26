@@ -137,6 +137,21 @@ pub enum Command {
     CrossfadeItems,
     /// Selected pieces of one recording that still line up made one again (40548).
     JoinItems,
+    /// Show or hide selected tracks’ volume envelopes.
+    ToggleVolumeEnvelope,
+    /// Show or hide selected tracks’ pan envelopes.
+    TogglePanEnvelope,
+    /// Magnify waveforms without changing audio.
+    PeaksUp,
+    /// Reduce waveform magnification.
+    PeaksDown,
+    /// Move to the next zero crossing.
+    NextZero,
+    /// Move to the previous zero crossing.
+    PreviousZero,
+    /// Activate the take under the pointer.
+    PlayHoveredTake,
+
     /// Copy selected items within the time selection if set.
     SmartCopy,
     /// Cut selected items within the time selection if set.
@@ -589,6 +604,13 @@ impl Command {
             Command::SmartCopy => "command.smart_copy",
             Command::SmartCut => "command.smart_cut",
             Command::SmartDuplicate => "command.smart_duplicate",
+            Command::ToggleVolumeEnvelope => "command.toggle_volume_envelope",
+            Command::TogglePanEnvelope => "command.toggle_pan_envelope",
+            Command::PeaksUp => "command.peaks_up",
+            Command::PeaksDown => "command.peaks_down",
+            Command::NextZero => "command.next_zero",
+            Command::PreviousZero => "command.previous_zero",
+            Command::PlayHoveredTake => "command.play_hovered_take",
             Command::JoinItems => "command.join_items",
             Command::CloseItemGaps => "command.close_item_gaps",
             Command::RippleDelete => "command.ripple_delete",
@@ -747,6 +769,13 @@ impl Command {
             | Command::SmartCopy
             | Command::SmartCut
             | Command::SmartDuplicate
+            | Command::ToggleVolumeEnvelope
+            | Command::TogglePanEnvelope
+            | Command::PeaksUp
+            | Command::PeaksDown
+            | Command::NextZero
+            | Command::PreviousZero
+            | Command::PlayHoveredTake
             | Command::JoinItems
             | Command::CloseItemGaps
             | Command::RippleDelete

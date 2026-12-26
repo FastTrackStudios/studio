@@ -1,4 +1,4 @@
-# Every action, version 1.20
+# Every action, version 1.21
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -85,6 +85,13 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `smart_copy` | Copy selected items within the time selection if set. | changes |  | 1.20 |
 | `smart_cut` | Cut selected items within the time selection if set. | changes |  | 1.20 |
 | `smart_duplicate` | Duplicate the selected part of the selected items. | changes |  | 1.20 |
+| `toggle_volume_envelope` | Show or hide selected tracks’ volume envelopes. | changes |  | 1.21 |
+| `toggle_pan_envelope` | Show or hide selected tracks’ pan envelopes. | changes |  | 1.21 |
+| `peaks_up` | Magnify waveforms without changing audio. | changes |  | 1.21 |
+| `peaks_down` | Reduce waveform magnification. | changes |  | 1.21 |
+| `next_zero` | Move to the next zero crossing. | changes |  | 1.21 |
+| `previous_zero` | Move to the previous zero crossing. | changes |  | 1.21 |
+| `play_hovered_take` | Activate the take under the pointer. | changes |  | 1.21 |
 | `join_items` | Selected pieces of one recording that still line up made one again (40548). | changes |  | 1.0 |
 | `close_item_gaps` | The selected items moved up to each other, track by track. | changes |  | 1.0 |
 | `ripple_delete` | What's selected taken out and what's later on its tracks moved up. | destroys |  | 1.0 |
@@ -613,6 +620,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `preview_edit` | What an edit would do, place by place. | reads | `request` | 1.0 |
+| `zero_crossing` | Closest zero crossing in the direction requested, in project seconds. | reads | `at`, `back`?, `tracks` | 1.21 |
 | `next_attack` | The next note or word after `at` on these tracks (`back`: the one before). | reads | `at`, `back`?, `tracks` | 1.0 |
 
 ## edit_read

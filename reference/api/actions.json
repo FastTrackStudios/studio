@@ -1,5 +1,5 @@
 {
-"version": "1.20",
+"version": "1.21",
 "contracts": {
 "account": {
  "actions": {
@@ -76,7 +76,8 @@
 "arrange_read": {
  "actions": {
   "next_attack": {"effect":"reads","input":{"properties":{"at":{"format":"double","type":"number"},"back":{"default":false,"type":"boolean"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":["tracks","at"],"type":"object"},"since":"1.0"},
-  "preview_edit": {"effect":"reads","input":{"properties":{"request":{"$ref":"#/$defs/ArrangeRequest"}},"required":["request"],"type":"object"},"since":"1.0"}
+  "preview_edit": {"effect":"reads","input":{"properties":{"request":{"$ref":"#/$defs/ArrangeRequest"}},"required":["request"],"type":"object"},"since":"1.0"},
+  "zero_crossing": {"effect":"reads","input":{"properties":{"at":{"format":"double","type":"number"},"back":{"default":false,"type":"boolean"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":["tracks","at"],"type":"object"},"since":"1.21"}
  },
  "definitions": {
   "Against": {"oneOf":[{"additionalProperties":false,"properties":{"hits":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":["hits"],"type":"object"},{"additionalProperties":false,"properties":{"lead":{"$ref":"#/$defs/TrackId"}},"required":["lead"],"type":"object"},{"additionalProperties":false,"properties":{"grid":{"format":"uint32","minimum":0,"type":"integer"}},"required":["grid"],"type":"object"}]},
@@ -503,6 +504,7 @@
   "next_grid": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "next_mark": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "next_take": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
+  "next_zero": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
   "normalize_peaks": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "normalize_together": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "nudge_items": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"},"step":{"$ref":"#/$defs/Step"}},"required":["by","step"],"type":"object"},"since":"1.0"},
@@ -514,13 +516,17 @@
   "open_settings": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "paste_insert": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "paste_items": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "peaks_down": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
+  "peaks_up": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
   "play": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "play_hovered_take": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
   "play_pause": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "play_stop": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "previous_edge": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "previous_grid": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "previous_mark": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "previous_take": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
+  "previous_zero": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
   "project_end": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "project_start": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "rate_take": {"effect":"changes","input":{"properties":{"stars":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["stars"],"type":"object"},"since":"1.0"},
@@ -559,6 +565,7 @@
   "toggle_media_bay": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_metronome": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_mixer": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_pan_envelope": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
   "toggle_piano_roll": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "toggle_recording": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_repeat": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -567,6 +574,7 @@
   "toggle_stage_3d": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_takes": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "toggle_track_manager": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_volume_envelope": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
   "trim_end_to_cursor": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "trim_start_to_cursor": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "undo": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -1271,7 +1279,7 @@
   "Keys": {"items":{"$ref":"#/$defs/Chord"},"type":"array"},
   "Modifiers": {"properties":{"alt":{"default":false,"type":"boolean"},"ctrl":{"default":false,"type":"boolean"},"meta":{"default":false,"type":"boolean"},"shift":{"default":false,"type":"boolean"}},"type":"object"},
   "MouseBinding": {"properties":{"does":{"type":"string"},"held":{"$ref":"#/$defs/Modifiers","default":{"alt":false,"ctrl":false,"meta":false,"shift":false}},"place":{"type":"string"}},"required":["place","does"],"type":"object"},
-  "ReaperKeys": {"properties":{"bindings":{"default":[],"items":{"$ref":"#/$defs/Binding"},"type":"array"},"wheel":{"default":[],"items":{"$ref":"#/$defs/WheelBinding"},"type":"array"}},"type":"object"},
+  "ReaperKeys": {"properties":{"bindings":{"default":[],"items":{"$ref":"#/$defs/Binding"},"type":"array"},"mouse":{"items":{"$ref":"#/$defs/MouseBinding"},"type":"array"},"wheel":{"default":[],"items":{"$ref":"#/$defs/WheelBinding"},"type":"array"}},"type":"object"},
   "WheelBinding": {"properties":{"held":{"$ref":"#/$defs/Modifiers"},"horizontal":{"type":"boolean"},"motion":{"$ref":"#/$defs/WheelMotion"}},"required":["horizontal","held","motion"],"type":"object"},
   "WheelMotion": {"enum":["across","across_reversed","down","zoom_time","zoom_tracks"],"type":"string"}
  }

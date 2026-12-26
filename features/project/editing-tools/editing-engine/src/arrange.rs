@@ -162,6 +162,36 @@ fn listen(media: &MediaStoreRef, items: &[Item], span: (f64, f64)) -> Result<Hea
     hear(media, items, span).map_err(|why| ArrangeError::Media { why: why.to_string() })
 }
 
+// Interpolate between opposite signs. A run of silence is not a run of crossings.
+fn crossing(heard: &Heard, at: f64, back: bool) -> Option<f64> {
+    let mut hits = heard.samples.windows(2).enumerate().filter_map(|(i, pair)| {
+        let (a, b) = (f64::from(pair[0]), f64::from(pair[1]));
+        if a == 0.0 || a * b > 0.0 {
+            return None;
+        }
+        let time = heard.from + (i as f64 + a / (a - b)) / heard.rate;
+        (if back {
+            time < at - 0.5 / heard.rate
+        } else {
+            time > at + 0.5 / heard.rate
+        })
+        .then_some(time)
+    });
+    if back { hits.next_back() } else { hits.next() }
+}
+
+#[test]
+fn zero_crossings_pass_the_current_one_in_both_directions() {
+    let heard = Heard {
+        rate: 10.,
+        from: 1.,
+        samples: vec![1., -1., 1., -1., 0., 0.],
+    };
+    assert_eq!(crossing(&heard, 1.15, true), Some(1.05));
+    assert_eq!(crossing(&heard, 1.15, false), Some(1.25));
+    assert_eq!(crossing(&heard, 1.4, false), None);
+}
+
 fn whole(media: &MediaStoreRef, item: &Item) -> Result<Heard, ArrangeError> {
     listen(media, &[as_recorded(item)], (item.position, item.end()))
 }
@@ -280,6 +310,32 @@ impl EditingEngine {
             ArrangeQuery::PreviewEdit { request } => {
                 let report = self.arrange(project, request)?.report;
                 Ok(serde_json::to_value(report).expect("our own values serialize"))
+            }
+            ArrangeQuery::ZeroCrossing { tracks, at, back } => {
+                let mut nearest: Option<f64> = None;
+                for track in tracks {
+                    let items: Vec<_> = project
+                        .items
+                        .on(*track)
+                        .filter(|i| is_audio(i) && plays(project, i) && i.position <= *at && i.end() >= *at)
+                        .cloned()
+                        .collect();
+                    if items.is_empty() {
+                        continue;
+                    }
+                    let span = if *back {
+                        ((at - 1.0).max(0.0), at + 0.001)
+                    } else {
+                        ((at - 0.001).max(0.0), at + 1.0)
+                    };
+                    let heard = listen(&self.media, &items, span)?;
+                    if let Some(hit) = crossing(&heard, *at, *back)
+                        && nearest.is_none_or(|old| (old - at).abs() > (hit - at).abs())
+                    {
+                        nearest = Some(hit)
+                    }
+                }
+                Ok(serde_json::json!({"at":nearest}))
             }
             ArrangeQuery::NextAttack { tracks, at, back } => {
                 Ok(serde_json::json!({ "at": self.next_attack(project, tracks, *at, *back)? }))
