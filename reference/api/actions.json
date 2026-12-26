@@ -1,5 +1,5 @@
 {
-"version": "1.14",
+"version": "1.15",
 "contracts": {
 "account": {
  "actions": {
@@ -1349,6 +1349,7 @@
   "measure_sections": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "open_live_tap": {"effect":"reads","input":{"properties":{"keep_s":{"default":null,"format":"double","type":["number","null"]},"point":{"$ref":"#/$defs/Point"}},"required":["point"],"type":"object"},"since":"1.0"},
   "open_render": {"effect":"reads","input":{"properties":{"path":{"type":"string"}},"required":["path"],"type":"object"},"since":"1.0"},
+  "read_bounce": {"effect":"reads","input":{"properties":{"id":{"default":null,"format":"uint64","minimum":0,"type":["integer","null"]}},"required":[],"type":"object"},"since":"1.15"},
   "read_listen_cache": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "read_live_taps": {"effect":"reads","input":{"$ref":"#/$defs/ReadTaps","properties":{},"required":[],"type":"object"},"since":"1.0"},
   "read_render": {"effect":"reads","input":{"properties":{"file":{"default":null,"format":"uint","minimum":0,"type":["integer","null"]},"id":{"default":null,"format":"uint64","minimum":0,"type":["integer","null"]},"series":{"default":false,"type":"boolean"}},"required":[],"type":"object"},"since":"1.0"},
@@ -1357,12 +1358,15 @@
   "render_mix": {"effect":"reads","input":{"$ref":"#/$defs/RenderMix","properties":{},"required":[],"type":"object"},"since":"1.0"},
   "render_points": {"effect":"reads","input":{"$ref":"#/$defs/RenderPoints","properties":{},"required":[],"type":"object"},"since":"1.0"},
   "set_listen_cache_limit": {"effect":"reads","input":{"properties":{"limit_mb":{"default":null,"format":"uint64","minimum":0,"type":["integer","null"]}},"required":[],"type":"object"},"since":"1.0"},
+  "start_bounce": {"effect":"reads","input":{"$ref":"#/$defs/BounceRequest","properties":{},"required":[],"type":"object"},"since":"1.15"},
   "start_render": {"effect":"reads","input":{"$ref":"#/$defs/RenderMix","properties":{},"required":[],"type":"object"},"since":"1.0"}
  },
  "definitions": {
   "AlignMics": {"properties":{"allpass":{"default":true,"type":"boolean"},"exact":{"default":false,"type":"boolean"},"hits":{"items":{"format":"double","type":"number"},"type":"array"},"invert":{"default":true,"type":"boolean"},"max_ms":{"default":3.0,"format":"double","type":"number"},"mics":{"default":[],"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true},"reference":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}],"default":null},"sum":{"$ref":"#/$defs/TrackId"}},"required":["sum","hits"],"type":"object"},
   "AnalyzeSong": {"properties":{"curves":{"default":null,"type":["boolean","null"]},"fresh":{"default":false,"type":"boolean"},"per_beat":{"default":null,"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]},"section":{"default":null,"type":["string","null"]},"track":{"default":null,"type":["string","null"]}},"type":"object"},
   "Bands": {"oneOf":[{"const":"octave","type":"string"},{"const":"third","type":"string"}]},
+  "BounceRequest": {"properties":{"buses":{"default":[],"items":{"type":"string"},"type":"array"},"folder":{"default":null,"type":["string","null"]},"mix":{"default":true,"type":"boolean"},"sample":{"$ref":"#/$defs/Sample","default":"int24"},"sample_rate":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"songs":{"$ref":"#/$defs/BounceSongs","default":"open"},"stems":{"default":false,"type":"boolean"},"tail_ms":{"default":10000,"format":"uint32","minimum":0,"type":"integer"},"tail_until_db":{"default":-90.0,"format":"double","type":["number","null"]}},"type":"object"},
+  "BounceSongs": {"oneOf":[{"const":"open","type":"string"},{"const":"playing_set","type":"string"},{"additionalProperties":false,"properties":{"setlist":{"type":"string"}},"required":["setlist"],"type":"object"},{"additionalProperties":false,"properties":{"named":{"items":{"type":"string"},"type":"array"}},"required":["named"],"type":"object"}]},
   "Channels": {"enum":["mono","stereo"],"type":"string"},
   "FileType": {"enum":["wav","aiff","flac"],"type":"string"},
   "Format": {"properties":{"channels":{"$ref":"#/$defs/Channels","default":"stereo"},"file_type":{"$ref":"#/$defs/FileType","default":"wav"},"sample":{"$ref":"#/$defs/Sample","default":"float32"},"sample_rate":{"default":48000,"format":"uint32","minimum":0,"type":"integer"}},"type":"object"},

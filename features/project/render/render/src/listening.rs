@@ -1120,6 +1120,16 @@ pub enum ListenAction {
         #[serde(default)]
         path: Option<String>,
     },
+    /// A bounce started in the background: a song's mix and stems, or a
+    /// whole set's songs, each file with its loudness and true peak. Its
+    /// report straight away, then [`ListenAction::ReadBounce`] as it goes.
+    /// One at a time; `jobs.cancel_job` stops it.
+    StartBounce(crate::BounceRequest),
+    /// A bounce's report: the latest, or that one.
+    ReadBounce {
+        #[serde(default)]
+        id: Option<crate::BounceId>,
+    },
 }
 
 impl ListenAction {
@@ -1162,6 +1172,7 @@ impl ListenAction {
             }
             ListenAction::RenderMix(mix) => crate::check(&mix.request).map_err(ListenError::Render),
             ListenAction::StartRender(mix) => crate::check(&mix.request).map_err(ListenError::Render),
+            ListenAction::StartBounce(bounce) => bounce.check().map_err(ListenError::Render),
             ListenAction::OpenLiveTap { point, keep_s } => LiveTaps::default().open(point.clone(), *keep_s).map(drop),
             ListenAction::ReadTrackSamples(samples) => samples.check(),
             ListenAction::ReadTrackPeaks(peaks) => peaks.span.check(),
@@ -1177,7 +1188,8 @@ impl ListenAction {
             | ListenAction::CancelRender { .. }
             | ListenAction::ListRenders
             | ListenAction::OpenRender { .. }
-            | ListenAction::ExportRenderPage { .. } => Ok(()),
+            | ListenAction::ExportRenderPage { .. }
+            | ListenAction::ReadBounce { .. } => Ok(()),
         }
     }
 }

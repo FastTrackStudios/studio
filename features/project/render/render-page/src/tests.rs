@@ -65,10 +65,10 @@ fn a_files_row_reads_as_reapers() {
     let measured = row(&file("Renders/untitled.wav", Some(stats())));
     assert_eq!(
         measured.cells(),
-        ["untitled.wav", "7:36.504", "+0.1", "15", "-6.6", "-8.8", "-13.5", "14.2"]
+        ["untitled.wav", "7:36.504", "+0.1", "+0.4", "15", "-6.6", "-8.8", "-13.5", "14.2"]
     );
     let waiting = row(&file("Renders/next.wav", None));
-    assert_eq!(waiting.cells()[2..], ["–"; 6], "not measured yet: dashes");
+    assert_eq!(waiting.cells()[2..], ["–"; 7], "not measured yet: dashes");
     assert_eq!(HEADS.len(), measured.cells().len());
     assert_eq!(
         (length(0.0), signed(-1.25), signed(render::SILENCE)),

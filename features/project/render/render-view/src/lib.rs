@@ -13,21 +13,25 @@
 //! and stops renders, launches and shows files. What's drawn is
 //! [`geometry`]'s, from the report alone.
 
+mod bounce;
 pub mod geometry;
 pub mod setup;
 
 use dioxus::prelude::*;
-use render::{FileReport, Phase, RenderReport, RenderRequest};
+use render::{BounceReport, BounceRequest, FileReport, Phase, RenderReport, RenderRequest};
 use track::TrackId;
 
+use crate::bounce::BounceStatus;
 use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, waveform};
-use crate::setup::{HEARD, Heard, LEVELS, OVER, SAMPLES, Setup};
+use crate::setup::{HEARD, Heard, LEVELS, OVER, Over, SAMPLES, SONGS, Setup, Songs, TAIL};
 
 /// What a press in the window asks of its host.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     /// Render this.
     Render(RenderRequest),
+    /// Bounce this: a mix and its buses, or a whole set.
+    Bounce(BounceRequest),
     /// Stop the render under way.
     Cancel,
     /// Let go of every solo: the master is the whole mix again.
@@ -59,6 +63,8 @@ pub enum Ask {
 pub enum Page {
     Setup,
     Status,
+    /// A bounce as it goes, and after.
+    Bounce,
 }
 
 const INK: &str = "#e4e4e7";
@@ -79,6 +85,12 @@ const SOLO: &str = "#facc15";
 pub fn RenderWindow(
     page: Page,
     report: Option<RenderReport>,
+    /// The bounce it follows.
+    #[props(default)]
+    bounce: Option<BounceReport>,
+    /// Whether a set is being played, whose every song can be bounced.
+    #[props(default)]
+    in_a_set: bool,
     #[props(default)] past: Vec<RenderReport>,
     selected: usize,
     tracks: Vec<TrackId>,
@@ -101,8 +113,9 @@ pub fn RenderWindow(
             },
             onkeyup: move |event: KeyboardEvent| event.stop_propagation(),
             match (page, report) {
+                (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { tracks, soloed, past, on } },
+                _ => rsx! { SetupPage { tracks, soloed, in_a_set, past, on } },
             }
         }
     }
@@ -147,45 +160,89 @@ fn choices<T: Copy + PartialEq + 'static>(label: &str, options: &[(T, &str)], no
 
 /// The setup: what's rendered and how, then Render.
 #[component]
-fn SetupPage(tracks: Vec<TrackId>, soloed: Vec<String>, past: Vec<RenderReport>, on: EventHandler<Ask>) -> Element {
+fn SetupPage(tracks: Vec<TrackId>, soloed: Vec<String>, in_a_set: bool, past: Vec<RenderReport>, on: EventHandler<Ask>) -> Element {
     let mut setup = use_signal(Setup::default);
     let now = setup();
     let rates: [(u32, &str); 4] = [(44_100, "44.1 kHz"), (48_000, "48 kHz"), (88_200, "88.2 kHz"), (96_000, "96 kHz")];
+    let bounce_rates: Vec<(Option<u32>, &str)> = std::iter::once((None, "Project"))
+        .chain(rates.iter().map(|(rate, name)| (Some(*rate), *name)))
+        .collect();
     let channels: [(bool, &str); 2] = [(false, "Stereo"), (true, "Mono")];
     let request = now.request(&tracks);
+    let bounce = now.bounce();
+    let bouncing = bounce.is_some();
+    let seconds = !bouncing && now.over == Over::Seconds;
+    // A set's songs share no tracks: each its own buses.
+    let heard: &[(Heard, &str)] = if now.songs == Songs::Set { &HEARD[..2] } else { &HEARD };
+    let go = match bounce {
+        Some(bounce) => Ask::Bounce(bounce),
+        None => Ask::Render(request.clone()),
+    };
     rsx! {
         div { style: "font-size:16px; font-weight:600;", "Render" }
         div { style: "display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid {RIM}; border-radius:8px; background:{PANEL};",
-            {choices("Source", &HEARD, now.heard, move |heard| setup.write().heard = heard)}
-            if now.heard == Heard::Master && !soloed.is_empty() {
+            if in_a_set {
+                {choices("Songs", &SONGS, now.songs, move |songs| {
+                    let mut setup = setup.write();
+                    setup.songs = songs;
+                    if songs == Songs::Set && setup.heard == Heard::Stems {
+                        setup.heard = Heard::MixAndBuses;
+                    }
+                })}
+            }
+            {choices("Source", heard, now.heard, move |heard| setup.write().heard = heard)}
+            if !bouncing && now.heard == Heard::Master && !soloed.is_empty() {
                 div { "data-render-soloed": "{soloed.len()}", style: "display:flex; align-items:center; gap:8px;",
                     span { style: "width:96px;" }
                     span { style: "min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 10px; border-radius:6px; background:{SOLO}; color:#1c1917; font-weight:600;", {solo_line(&soloed)} }
                     {button("Whole mix", "clear-solo", false, move |_| on.call(Ask::ClearSolo))}
                 }
             }
-            {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
-            {choices("Format", &SAMPLES, now.sample, move |sample| setup.write().sample = sample)}
-            {choices("Rate", &rates, now.rate, move |rate| setup.write().rate = rate)}
-            {choices("Channels", &channels, now.mono, move |mono| setup.write().mono = mono)}
-            {choices("Level", &LEVELS, now.level, move |level| setup.write().level = level)}
-            div { style: "display:flex; align-items:center; gap:8px;",
-                span { style: "width:96px; color:{FAINT};", "File name" }
-                input {
-                    "data-render-name": "",
-                    value: "{now.pattern}",
-                    style: "flex:1; padding:4px 8px; background:{GROUND}; color:{INK}; border:1px solid {RIM}; border-radius:6px;",
-                    oninput: move |event| setup.write().pattern = event.value(),
-                }
-                span { style: "color:{FAINT};", "in" }
-                input {
-                    "data-render-folder": "",
-                    value: "{now.folder}",
-                    style: "width:140px; padding:4px 8px; background:{GROUND}; color:{INK}; border:1px solid {RIM}; border-radius:6px;",
-                    oninput: move |event| setup.write().folder = event.value(),
+            if !bouncing {
+                {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
+            }
+            if seconds {
+                div { style: "display:flex; gap:8px; align-items:center; padding-left:104px;",
+                    label { "Start (s) "
+                        input { r#type: "number", min: "0", step: "any", value: "{now.start}",
+                            style: "width:108px; padding:4px; background:{GROUND}; color:{INK}; border:1px solid {RIM};",
+                            oninput: move |event| setup.write().start = event.value() }
+                    }
+                    label { "End (s) "
+                        input { r#type: "number", min: "0", step: "any", value: "{now.end}",
+                            style: "width:108px; padding:4px; background:{GROUND}; color:{INK}; border:1px solid {RIM};",
+                            oninput: move |event| setup.write().end = event.value() }
+                    }
                 }
             }
-            div { style: "color:{FAINT};", "{render::format_line(request.format)} · $project, $track, $tracknumber, $region name the files" }
+            if bouncing {
+                {choices("Tail", &TAIL, now.tail, move |tail| setup.write().tail = tail)}
+            }
+            {choices("Format", &SAMPLES, now.sample, move |sample| setup.write().sample = sample)}
+            if bouncing {
+                {choices("Rate", &bounce_rates, now.bounce_rate, move |rate| setup.write().bounce_rate = rate)}
+            } else {
+                {choices("Rate", &rates, now.rate, move |rate| setup.write().rate = rate)}
+                {choices("Channels", &channels, now.mono, move |mono| setup.write().mono = mono)}
+                {choices("Level", &LEVELS, now.level, move |level| setup.write().level = level)}
+                div { style: "display:flex; align-items:center; gap:8px;",
+                    span { style: "width:96px; color:{FAINT};", "File name" }
+                    input {
+                        "data-render-name": "",
+                        value: "{now.pattern}",
+                        style: "flex:1; padding:4px 8px; background:{GROUND}; color:{INK}; border:1px solid {RIM}; border-radius:6px;",
+                        oninput: move |event| setup.write().pattern = event.value(),
+                    }
+                    span { style: "color:{FAINT};", "in" }
+                    input {
+                        "data-render-folder": "",
+                        value: "{now.folder}",
+                        style: "width:140px; padding:4px 8px; background:{GROUND}; color:{INK}; border:1px solid {RIM}; border-radius:6px;",
+                        oninput: move |event| setup.write().folder = event.value(),
+                    }
+                }
+                div { style: "color:{FAINT};", "{render::format_line(request.format)} · $project, $track, $tracknumber, $region name the files" }
+            }
         }
         if past.iter().any(|report| report.saved.is_some()) {
             div { style: "display:flex; flex-direction:column; gap:2px; padding:10px 12px; border:1px solid {RIM}; border-radius:8px; background:{PANEL}; overflow:auto; min-height:0;",
@@ -212,7 +269,12 @@ fn SetupPage(tracks: Vec<TrackId>, soloed: Vec<String>, past: Vec<RenderReport>,
         div { style: "flex:1;" }
         div { style: "display:flex; justify-content:flex-end; gap:8px;",
             {button("Close", "close", false, move |_| on.call(Ask::Close))}
-            {button("Render", "render", true, move |_| on.call(Ask::Render(request.clone())))}
+            button {
+                "data-render-button": "render",
+                disabled: seconds && now.span().is_none(),
+                style: "padding:6px 14px; border-radius:6px; border:1px solid {RIM}; background:{ACCENT}; color:{INK}; cursor:pointer;",
+                onclick: move |_| on.call(go.clone()), "Render"
+            }
         }
     }
 }
@@ -547,7 +609,7 @@ fn FileTable(report: RenderReport, shown: usize, running: bool, on: EventHandler
                             onclick: move |_| if !running { on.call(Ask::Select(n)) },
                             for (c, cell) in row.cells().into_iter().enumerate() {
                                 {
-                                    let red = if c == 3 && clips { "color:#f87171;" } else { "" };
+                                    let red = if c == 4 && clips { "color:#f87171;" } else { "" };
                                     rsx! { span { key: "{c}", style: "{cell_style(c)} {red}", "{cell}" } }
                                 }
                             }

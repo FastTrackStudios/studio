@@ -2332,6 +2332,8 @@ actions! {
         ListRenders "list_renders" Reads,
         OpenRender "open_render" Reads,
         ExportRenderPage "export_render_page" Reads,
+        StartBounce "start_bounce" Reads,
+        ReadBounce "read_bounce" Reads,
     }
     Streaming("streaming", media_streaming::StreamingAction, media_streaming::StreamingAction) {
         ReadStreams "read_streams" Reads,
