@@ -1589,3 +1589,27 @@ fn writing_follows_a_tempo_change_even_when_the_audio_stays_put() {
     let next = with_notes_along(&song, next);
     assert!(is_heard_in_step(&next), "{:?}", heard_notes(&next));
 }
+
+#[test]
+fn a_trigger_without_the_swiped_take_cannot_mark_its_old_strokes_on_the_new_mic() {
+    let (mut song, engine) = with_a_take_swiped_in((3.1, 4.9));
+    let mut drums = group(&song);
+    // Turn the third mic into a key that has only its original part.
+    let key = &mut drums.tracks[2];
+    key.classes = vec![ClassLabel::new("Kick")];
+    key.key = true;
+    let playing = CompingAction::PlayLane {
+        lane: key.lanes.unwrap().edit,
+    };
+    song.lanes.insert(key.track, song.lanes[&key.track].apply(&playing).unwrap());
+    drums.detect.trust = editing::Trust::Key;
+    song.editing = Editing::from_groups([drums]);
+    let (edited, ..) = run(&engine, &song, quantize(16));
+    let kicks = group(&edited)
+        .events
+        .into_iter()
+        .filter(|event| event.class.0 == "Kick" && (3.1..4.9).contains(&event.at))
+        .collect::<Vec<_>>();
+    assert_eq!(kicks.len(), 4);
+    assert!(kicks.iter().all(|event| event.heard == editing::Heard::Signal));
+}

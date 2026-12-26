@@ -24,6 +24,7 @@ const SHORTEST: f64 = 0.010;
 pub(crate) struct TakenIn {
     pub outcome: EditOutcome,
     pub heard: Vec<(Span, Vec<ClassLabel>)>,
+    pub replaced: Vec<(Span, track::TrackId)>,
 }
 
 /// A stretch the comp takes from another lane than the edit's (none:
@@ -42,6 +43,7 @@ pub(crate) fn taken_in(song: &Song, group: &EditGroup) -> Result<Option<TakenIn>
     let mut outcome = EditOutcome::default();
     let mut changed: BTreeMap<ClassLabel, Vec<Span>> = BTreeMap::new();
     let mut put_back: Vec<Span> = Vec::new();
+    let mut replaced = Vec::new();
     let mut places: Vec<Span> = Vec::new();
     let strokes = Strokes::of(song, group);
     let crossfade = group.settings.xfade_ms / 1000.0;
@@ -76,7 +78,12 @@ pub(crate) fn taken_in(song: &Song, group: &EditGroup) -> Result<Option<TakenIn>
             .into_iter()
             .filter_map(|(span, lane)| Some((strokes.recorded(span)?, lane)))
             .collect();
-        for class in &member.classes {
+        replaced.extend(recorded.iter().map(|(span, _)| (*span, member.track)));
+        for class in member
+            .classes
+            .iter()
+            .filter(|c| group.preset.class(c).is_none_or(|spec| spec.detects))
+        {
             let spans = recorded.iter().map(|(span, _)| *span);
             changed.entry(class.clone()).or_default().extend(spans);
         }
@@ -164,7 +171,7 @@ pub(crate) fn taken_in(song: &Song, group: &EditGroup) -> Result<Option<TakenIn>
         .report
         .notes
         .push(format!("comped since it was cut, now part of the edit: {}", places.join(", ")));
-    Ok(Some(TakenIn { outcome, heard }))
+    Ok(Some(TakenIn { outcome, heard, replaced }))
 }
 
 /// The kit's strokes, each with where the edit plays it.
