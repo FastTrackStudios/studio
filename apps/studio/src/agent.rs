@@ -128,13 +128,13 @@ pub fn window_ops() -> Vec<Op> {
             Op::new(
                 USE_SONG,
                 Effect::Changes,
-                "Run this connection's calls on another song from now on, open or not: a setlist entry's title (`She's American`) or id, or its session folder; none: the song open. A song that isn't open is its document alone (items, tracks, markers, tempo, lighting, its own undo and save): the open song, the transport and an outside player followed are left as they are; what needs its sound (a render, a listen, the transport) is refused. Gives back the song before.",
+                "Target a song by setlist title, id or session folder for subsequent calls on this connection. Omit song to return to the open song. Returns the previous target. Edits, undo, save and offline renders work on the selected song. Live transport stays with the open song.",
                 object(json!({ "song": { "type": ["string", "null"] } })),
             ),
             Op::new(
                 "studio.look",
                 Effect::Reads,
-                "A picture of a window as it is now, wherever it is on the desktop (covered, minimised, on another workspace or monitor, the screen locked): Studio's own drawing at the window's real size, never a screen capture. The main window on screen is its live document painted again (open menus included); a pop-out or a headless window is drawn again from its state. `anchor` crops to one element by a selector of its attributes (`[data-anchor=mixer]`, `[data-strip][data-track-name=Bass]`), `crop` to a region in points [x, y, w, h], `scale` shrinks it (0.25 is a quarter), `elements` adds the anchor tree. Not in it: what a panel draws only into a GPU texture of its own, a video frame, the stage viewer (a program of its own).",
+                "Draw the window even when covered, minimised or locked. Includes main window menus. Pop-outs and headless windows redraw from state. Excludes GPU-only textures, video and stage viewer. Use `anchor` with [data-anchor=mixer] or [data-strip][data-track-name=Bass], `crop` in points [x,y,w,h], `scale` up to 1, `elements` for the anchor tree or `picture: false` for data alone.",
                 object(json!({
                     "window": { "type": ["integer", "string"] },
                     "anchor": { "type": "string" },
