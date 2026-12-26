@@ -686,11 +686,27 @@ pub fn MixerPanel(
                 tabindex: "0",
                 onkeydown: {
                     let (tools, aimed, mut apply) = (tools.clone(), aimed.clone(), apply.clone());
+                    let track = selected.last().copied();
                     move |evt: KeyboardEvent| {
                         if typing.peek().is_some() {
                             return;
                         }
                         let name = evt.key().to_string();
+                        let mods = evt.modifiers();
+                        if !mods.ctrl() && !mods.alt() && !mods.meta() {
+                            // Drop the project read before the edit publishes its result.
+                            let lane = inserts_host.zip(track).and_then(|(host, id)| {
+                                mixer_view_model::passes::shortcut(&host.song.peek(), id, &name, mods.shift())
+                            });
+                            if let Some(edit) = lane {
+                                evt.prevent_default();
+                                evt.stop_propagation();
+                                if !evt.is_auto_repeating() {
+                                    run(execute, "automation", edit);
+                                }
+                                return;
+                            }
+                        }
                         let effects = tools.borrow_mut().input(&aimed.borrow(), &tool_host::host::Raw::Key { name, held: held_of(evt.modifiers()) });
                         if !effects.commit.is_empty() {
                             evt.prevent_default();
@@ -758,7 +774,7 @@ pub fn MixerPanel(
                 if let Some((which, strip, left, top)) = list_open() {
                     super::strip_list::AskList {
                         named: which.name(),
-                        rows: rows_of(which, &project, strip, &selected, sends_to),
+                        rows: rows_of(which, &project, strip, &selected, sends_to, inserts_host),
                         left,
                         top,
                         room: (view_w.get(), f64::from(strip_h)),
@@ -911,6 +927,7 @@ fn rows_of(
     strip: StripId,
     picked: &[track::TrackId],
     sends_to: Option<track::TrackId>,
+    host: Option<super::rack::InsertsHost>,
 ) -> Vec<Row<Ask>> {
     use mixer_view_model::{groups, inserts, modes, output, sends};
     let edits = |rows: Vec<Row>| rows.into_iter().map(|row| row.map(&Ask::Edit)).collect();
@@ -922,7 +939,17 @@ fn rows_of(
         }
         (hit::Menu::Group, StripId::Track(track)) => edits(groups::menu(project, track, picked)),
         (hit::Menu::Output, StripId::Track(track)) => edits(output::menu(project, track, picked)),
-        (hit::Menu::Automation, _) => edits(modes::automation_menu(project, strip, picked)),
+        (hit::Menu::Automation, _) => {
+            let mut rows = modes::automation_menu(project, strip, picked);
+            if let (Some(host), StripId::Track(track)) = (host, strip) {
+                rows.extend(mixer_view_model::passes::menu(
+                    &host.song.read(),
+                    &host.timeline.read().presence,
+                    track,
+                ));
+            }
+            edits(rows)
+        }
         (hit::Menu::PanMode, _) => edits(modes::pan_menu(project, strip, picked)),
         (hit::Menu::Fx, _) => inserts::chain_menu(project, owner_of(strip), picked, &super::rack::presets()),
         (hit::Menu::Strip, _) => {
@@ -936,7 +963,11 @@ fn rows_of(
             ];
             let lists = lists
                 .into_iter()
-                .map(|(label, which)| (label, rows_of(which, project, strip, picked, sends_to)));
+                .map(|(label, which)| (label, rows_of(which, project, strip, picked, sends_to, host)));
+            let colours = match strip {
+                StripId::Track(id) => edits(modes::colours(project, id, picked)),
+                StripId::Master(_) => Vec::new(),
+            };
             let staging = match strip {
                 StripId::Track(track) => mixer_view_model::staging::menu(track, picked),
                 StripId::Master(_) => Vec::new(),
@@ -961,7 +992,7 @@ fn rows_of(
                 }
             };
             lists
-                .chain([("Gain stage", staging), ("Mixes", mixes)])
+                .chain([("Gain stage", staging), ("Mixes", mixes), ("Colour", colours)])
                 .filter(|(_, rows)| !rows.is_empty())
                 .map(|(label, rows)| Row::Sub(label.into(), rows))
                 .chain(reference)
