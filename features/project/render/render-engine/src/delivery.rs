@@ -224,6 +224,18 @@ fn program(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64, s
         return Err("Invalid master samples".into());
     }
     std::fs::create_dir_all(folder).map_err(io)?;
+    // Both editions and their splits are staged together, with a report for each.
+    let bytes = std::iter::once(audio.len() / 2)
+        .chain(songs.iter().map(|song| song.frames.len()))
+        .fold(0u64, |total, frames| {
+            let frames = frames as u64;
+            let cd = frames.saturating_mul(44100).div_ceil(u64::from(rate));
+            total
+                .saturating_add(frames.saturating_mul(6))
+                .saturating_add(cd.saturating_mul(4))
+                .saturating_add(4 * 4096)
+        });
+    crate::space::require(folder, bytes)?;
     let mut staged = Vec::new();
     let mut reports = Vec::new();
     for (bits, to) in [(24, rate), (16, 44100)] {

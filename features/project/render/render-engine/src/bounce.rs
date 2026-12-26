@@ -373,6 +373,14 @@ impl Run {
             quiet: request.tail_until_db.map(|db| 10_f32.powf(db as f32 / 20.0)),
             step: (u64::from(rate) * u64::from(TAIL_QUIET_MS) / 1000).max(1),
         };
+        // All float parts stay on disk while the final mixes and stems are written.
+        let frames = length.range.saturating_add(length.tail);
+        let format = request.format(rate);
+        let output = frames.saturating_mul(u64::from(format.sample_rate)).div_ceil(u64::from(rate));
+        let stems = buses.len() as u64;
+        let scratch = frames.saturating_mul(8).saturating_add(4096).saturating_mul(stems + 1);
+        let finished = crate::space::wav(output, format).saturating_mul(stems + u64::from(request.mix));
+        crate::space::require(parts, scratch.saturating_add(finished)).map_err(|why| ListenError::Failed { why })?;
         // A mix that taps nothing plays the song once for each file.
         self.song_s = (length.range + length.tail) as f64 / f64::from(rate);
         let upto = from + (length.range + length.tail) as f64 / f64::from(rate);

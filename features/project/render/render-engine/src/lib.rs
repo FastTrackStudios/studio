@@ -32,6 +32,7 @@ pub mod files;
 pub mod hits;
 pub mod live;
 pub mod measure;
+mod space;
 pub mod stats;
 
 use std::{
