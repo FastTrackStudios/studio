@@ -474,3 +474,67 @@ pub(crate) fn local_media(doc: &mut LoroProject, folder: &mut Folder) -> Result<
     }
     Ok(())
 }
+
+/// Keep the old inode until the history commit has finished too. If the
+/// volume fills after rename, the new text must stay consistent with the
+/// pending history entry, and the old text must still be available.
+pub(crate) fn publish(
+    file: &Path,
+    text: &str,
+    seen: Stamp,
+    finish: impl FnOnce() -> Result<(), SessionError>,
+) -> Result<Option<Stamp>, SessionError> {
+    let previous = if seen.is_some() {
+        match previous(file) {
+            Ok(path) => Some(path),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(why) => return Err(file_error(file)(why)),
+        }
+    } else {
+        None
+    };
+    let written = write_over(file, text, seen);
+    if matches!(written, Ok(Some(_)))
+        && let Err(why) = finish()
+    {
+        let Some(path) = previous else { return Err(why) };
+        return Err(file_error(file)(std::io::Error::other(format!(
+            "Song written, but history did not finish: {why}. Previous song kept at {}",
+            path.display()
+        ))));
+    }
+    if let Some(path) = previous
+        && let Err(why) = fs::remove_file(&path)
+    {
+        tracing::warn!(file=%path.display(),%why,"the previous song text remains beside the save");
+    }
+    written
+}
+
+fn previous(file: &Path) -> std::io::Result<PathBuf> {
+    let source = fs::canonicalize(file)?;
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    for number in 1u64.. {
+        let suffix = if number == 1 { String::new() } else { format!("-{number}") };
+        let path = file.with_file_name(format!("{name}.previous{suffix}"));
+        match fs::hard_link(&source, &path) {
+            Ok(()) => return Ok(path),
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Err(why),
+            // A removable volume (exFAT) may not support hard links.
+            Err(_) => {}
+        }
+        let mut from = fs::File::open(&source)?;
+        let mut to = match fs::File::create_new(&path) {
+            Ok(to) => to,
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(why) => return Err(why),
+        };
+        if let Err(why) = std::io::copy(&mut from, &mut to).and_then(|_| to.sync_all()) {
+            let _ = fs::remove_file(&path);
+            return Err(why);
+        }
+        return Ok(path);
+    }
+    unreachable!("all previous song names taken")
+}

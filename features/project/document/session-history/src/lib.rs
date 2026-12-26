@@ -1877,14 +1877,16 @@ impl Folder {
             };
             self.seen.show = stamp;
         }
-        let Some(stamp) = write_over(&self.text_file(), &text, self.seen.song)? else {
+        let mut synced = recorded;
+        let Some(stamp) = disk::publish(&self.text_file(), &text, self.seen.song, || {
+            synced = start.elapsed();
+            self.note_finished(&written.text)?;
+            self.store.store().checkpoint().map_err(history_error(&history))
+        })?
+        else {
             return Ok(false);
         };
         self.seen.song = stamp;
-        let synced = start.elapsed();
-        self.note_finished(&written.text)?;
-        // The history file whole on disk, its log emptied, as of the save.
-        self.store.store().checkpoint().map_err(history_error(&history))?;
         tracing::info!(?recorded, sync = ?(synced-recorded), finish = ?(start.elapsed()-synced), "committed session");
         Ok(true)
     }

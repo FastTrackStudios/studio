@@ -492,3 +492,28 @@ fn torn_history_recovers_from_the_song_without_destroying_the_history() {
         again.save().unwrap();
     }
 }
+
+#[test]
+fn a_failed_commit_after_rename_keeps_both_versions_and_retry_works() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("Song.session");
+    fs::write(&file, "first").unwrap();
+    fs::write(file.with_extension("session.previous"), "older").unwrap();
+    let seen = crate::disk::stamp(&file);
+    let failed = crate::disk::publish(&file, "second", seen, || {
+        Err(SessionError::File {
+            path: "history".into(),
+            why: std::io::ErrorKind::StorageFull.into(),
+        })
+    });
+    let why = failed.unwrap_err().to_string();
+    assert!(why.contains("previous-2"), "{why}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "second");
+    assert_eq!(fs::read_to_string(file.with_extension("session.previous")).unwrap(), "older");
+    assert_eq!(fs::read_to_string(file.with_extension("session.previous-2")).unwrap(), "first");
+    crate::disk::publish(&file, "third", crate::disk::stamp(&file), || Ok(()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "third");
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 3);
+}
