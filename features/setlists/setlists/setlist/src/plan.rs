@@ -28,6 +28,13 @@ pub const COUNT_IN_MAX: u8 = 8;
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct AlbumTrack {
+    /// Per-entry Signal chains as preset JSON. Empty inherits the mix.
+    pub masters: [String; 2],
+    pub version_b: bool,
+    /// Output settings of the inactive comparison.
+    pub other_drive: Option<i16>,
+    pub other_ceiling: Option<i16>,
+    pub other_trim: Option<i16>,
     pub gap_ms: u32,
     /// Overlap with the following song instead of a gap.
     pub crossfade_ms: u32,
@@ -47,6 +54,9 @@ impl AlbumTrack {
 
     pub fn valid(&self) -> bool {
         self.gap_ms <= 600_000
+            && self.other_drive.is_none_or(|v| (-120..=240).contains(&v))
+            && self.other_ceiling.is_none_or(|v| (-200..=0).contains(&v))
+            && self.other_trim.is_none_or(|v| (-960..=0).contains(&v))
             && self.crossfade_ms <= 600_000
             && (self.gap_ms == 0 || self.crossfade_ms == 0)
             && (-960..=0).contains(&self.trim_tenths_db)

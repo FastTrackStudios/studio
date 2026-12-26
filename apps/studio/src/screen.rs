@@ -4394,7 +4394,7 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
             if commands {
                 crate::title_bar::TitleLeft { screen: ScreenHandle(screen.clone()) }
             }
-            if commands {
+            if commands && !(screen.render_sheet.read().open && screen.render_sheet.read().page == render_view::Page::Album) {
                 crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()) }
             }
             // Its empty space moves the window (a double press zooms it), as
@@ -6178,7 +6178,7 @@ fn TransportButtons() -> Element {
 
 /// What the chain editor and the mixer's strip faces draw from: every
 /// built-in processor and the faces each has.
-fn signal_parts() -> (face::Registry, signal_view_model::Catalog) {
+pub(crate) fn signal_parts() -> (face::Registry, signal_view_model::Catalog) {
     (signal_view::builtin::registry(), signal_view::builtin::catalog(Vec::new()))
 }
 

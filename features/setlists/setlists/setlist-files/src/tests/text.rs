@@ -920,6 +920,11 @@ fn what_a_date_plans_for_a_song_is_written_and_read_back() {
     };
     *plan = SongPlan {
         album: setlist::AlbumTrack {
+            masters: [r#"{"name":"A"}"#.into(), r#"{"name":"B"}"#.into()],
+            version_b: true,
+            other_drive: Some(11),
+            other_ceiling: Some(-8),
+            other_trim: Some(-28),
             gap_ms: 0,
             crossfade_ms: 250,
             trim_tenths_db: -15,

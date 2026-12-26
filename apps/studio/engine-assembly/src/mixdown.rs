@@ -810,3 +810,4 @@ impl SongAsItWas {
         Ok(names)
     }
 }
+pub(crate) mod album;

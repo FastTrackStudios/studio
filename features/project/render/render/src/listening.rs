@@ -1343,6 +1343,12 @@ pub enum AlbumCommand {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AlbumMeasurement {
     #[serde(default)]
+    pub spectrum: Vec<f64>,
+    #[serde(default)]
+    pub rack: String,
+    #[serde(default)]
+    pub printed: Option<String>,
+    #[serde(default)]
     pub waveform: Vec<u8>,
     #[serde(default)]
     pub last_sound: Option<f64>,
@@ -1361,6 +1367,8 @@ pub struct AlbumMeasurement {
 /// Preparing a new album invalidates the old comparison immediately.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AlbumReport {
+    #[serde(default)]
+    pub measuring: bool,
     #[serde(default)]
     pub outdated: Vec<u64>,
     /// Entry and percentage of its render completed.

@@ -417,3 +417,13 @@ mod tests {
         assert_eq!(rack_height(900.0, 1000.0), 440.0);
     }
 }
+
+/// The master column without the mixer around it (album mastering).
+#[component]
+pub fn MasterRack(project: ProjectState, execute: Callback<mixer_view_model::Edit, Result<(), mixer_view_model::Refusal>>) -> Element {
+    use_context_provider(|| crate::controls::Execute(execute));
+    let scroll = use_signal(|| 0.);
+    let open = use_signal(Vec::new);
+    let naming = use_signal(|| None);
+    rsx! {InsertRack{project,owners:vec![Owner::Master],beside:vec![],picked:vec![],width:236.,scroll,room:(236.,530.),aside:510.,open,naming}}
+}

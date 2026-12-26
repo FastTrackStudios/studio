@@ -178,7 +178,8 @@ impl Engine {
                     let saved = album_files(&folder);
                     let master = plan.album;
                     sources.push(render_engine::album::Source {
-                        key: format!("{:?}", (&folder, master.drive_tenths_db, master.ceiling_tenths_db)),
+                        key: format!("{folder:?}"),
+                        settings: crate::mixdown::album::settings(&master),
                         unchanged: Arc::new(move || current(&folder) == live && album_files(&folder) == saved),
                         trim_tenths_db: master.trim_tenths_db,
                         crossfade_ms: master.crossfade_ms,
@@ -192,8 +193,8 @@ impl Engine {
                         span: part.map(|p| render::Span::new(p.start, p.end)),
                         load: Box::new(move || {
                             let mut song = load()?;
-                            let chain = song.master_for_album(&master)?;
-                            Ok((Arc::new(song), chain))
+                            let (make, printed) = song.split_album()?;
+                            Ok((Arc::new(song), make, printed))
                         }),
                     });
                 }

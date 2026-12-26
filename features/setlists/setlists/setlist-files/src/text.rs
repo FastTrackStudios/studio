@@ -428,6 +428,9 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
     }
     for (key, value) in [
         ("drive-tenths-db", album.drive_tenths_db),
+        ("other-drive", album.other_drive),
+        ("other-trim", album.other_trim),
+        ("other-ceiling", album.other_ceiling),
         ("ceiling-tenths-db", album.ceiling_tenths_db),
     ] {
         if let Some(value) = value {
@@ -436,6 +439,14 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
     }
     if album.trim_tenths_db != 0 {
         fields.push(format!("trim-tenths-db {}", album.trim_tenths_db));
+    }
+    for (key, chain) in ["master-a", "master-b"].into_iter().zip(&album.masters) {
+        if !chain.is_empty() {
+            fields.push(format!("{key} {}", quoted(chain)));
+        }
+    }
+    if album.version_b {
+        fields.push("version-b true".into());
     }
     if !album.isrc.is_empty() {
         fields.push(format!("isrc {}", quoted(&album.isrc)));
@@ -1138,6 +1149,9 @@ fn read_plan(reader: &Reader<'_>, fields: &mut Fields<'_>) -> Result<SongPlan> {
     }
     for (key, into) in [
         ("drive-tenths-db", &mut album.drive_tenths_db),
+        ("other-drive", &mut album.other_drive),
+        ("other-trim", &mut album.other_trim),
+        ("other-ceiling", &mut album.other_ceiling),
         ("ceiling-tenths-db", &mut album.ceiling_tenths_db),
     ] {
         if let Some(v) = fields.take(key) {
@@ -1148,6 +1162,14 @@ fn read_plan(reader: &Reader<'_>, fields: &mut Fields<'_>) -> Result<SongPlan> {
     if let Some(v) = fields.take("trim-tenths-db") {
         let (n, _) = reader.scalar(v, "tenths of a decibel")?;
         album.trim_tenths_db = n.parse().map_err(|_| reader.expected(v, "tenths of a decibel"))?;
+    }
+    for (key, chain) in ["master-a", "master-b"].into_iter().zip(&mut album.masters) {
+        if let Some(value) = fields.take(key) {
+            *chain = reader.text(value)?;
+        }
+    }
+    if let Some(v) = fields.take("version-b") {
+        album.version_b = reader.flag(v, "true or false")?;
     }
     album.isrc = fields.take("isrc").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
     if let Some(v) = fields.take("click") {
