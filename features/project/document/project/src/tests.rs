@@ -404,6 +404,62 @@ fn removing_a_send_or_an_effect_takes_its_envelopes() {
 }
 
 #[test]
+fn an_effect_replaced_by_another_leaves_its_envelopes_and_keeps_the_slots_bypass() {
+    let owner = Chain::Track(TrackId(3));
+    let bypass = Target::Parameter {
+        slot: BlockId(1),
+        index: automation::SLOT_BYPASS,
+    };
+    let pool = automation::Pool {
+        id: automation::PoolId(1),
+        length: 1.0,
+        points: vec![Point::new(0.0, 0.5)],
+    };
+    let item = automation::AutomationItem::new(automation::AutomationItemId(1), EnvelopeId(3), pool.id, 0.0, 1.0);
+    let before = full()
+        .apply_all(&[
+            AutomationAction::AddEnvelope {
+                envelope: Envelope::new(EnvelopeId(5), bypass),
+            }
+            .into(),
+            AutomationItemAction::AddPool { pool }.into(),
+            AutomationItemAction::AddAutomationItem { item }.into(),
+        ])
+        .unwrap();
+    let there = |after: &ProjectState| {
+        let envelopes: Vec<u64> = after.automation.envelopes().iter().map(|envelope| envelope.id.0).collect();
+        (envelopes, after.automation_items.items().len())
+    };
+    let was = before.effects.chain(owner).unwrap().clone();
+    let eq = was.lanes[0].blocks[0].kind.clone();
+    let compressor = signal::BlockKind::Signal("comp".into());
+    let edit = |action| before.apply(&EffectsAction { owner, action }.into()).unwrap();
+    let replaced = |kind: &signal::BlockKind| {
+        edit(signal::ChainAction::ReplaceBlock {
+            layer: was.lanes[0].name.clone(),
+            block: "1".into(),
+            kind: kind.clone(),
+            name: String::new(),
+            state: None,
+        })
+    };
+    assert_eq!(there(&replaced(&eq)), (vec![1, 2, 3, 4, 5], 1), "the same effect again: all of it");
+    assert_eq!(there(&replaced(&compressor)), (vec![1, 2, 4, 5], 0));
+    // A chain put in whole, as a preset is, with another effect under the number.
+    let mut chain = was.clone();
+    chain.lanes[0].blocks[0].kind = compressor;
+    assert_eq!(there(&edit(signal::ChainAction::ReplaceChain { chain })), (vec![1, 2, 4, 5], 0));
+    // And an old slot's edit.
+    let old = FxAction::ReplaceEffect {
+        id: BlockId(1),
+        effect: EffectId::new("fts:comp"),
+        name: String::new(),
+        state: None,
+    };
+    assert_eq!(there(&before.apply(&old.into()).unwrap()), (vec![1, 2, 4, 5], 0));
+}
+
+#[test]
 fn a_folder_move_that_closes_a_loop_through_a_send_is_refused() {
     // The kick sends to the bass; with its parent send on, the bass inside
     // the kick would feed itself. (Off, it doesn't feed the kick: allowed.)

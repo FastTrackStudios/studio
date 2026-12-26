@@ -891,3 +891,51 @@ fn a_change_from_elsewhere_leaves_a_compare_able_to_go_back() {
     run(&mut ours, std::slice::from_ref(&compare));
     assert_eq!(kick(&ours), 0.25, "heard again");
 }
+
+#[test]
+fn two_effect_copies_keep_their_own_automation_items_and_curves() {
+    use automation::{AutomationItem, AutomationItemAction, AutomationItemId, Pool, PoolId};
+    use effect_chains::BlockId;
+    let mut two = copies::<2>(&[track(1, "Kick")]);
+    for (copy, (kind, at, value)) in two.iter_mut().zip([("eq", 1.0, 0.2), ("comp", 2.0, 0.8)]) {
+        let target = Target::Parameter {
+            slot: BlockId(1),
+            index: 0,
+        };
+        let envelope = Envelope::new(EnvelopeId(1), target);
+        let pool = Pool {
+            id: PoolId(1),
+            length: 1.0,
+            points: vec![curve::Point::new(0.0, value)],
+        };
+        let item = AutomationItem::new(AutomationItemId(1), envelope.id, pool.id, at, 1.0);
+        run(
+            copy,
+            &[
+                effect(1, Owner::Track(TrackId(1)), kind),
+                AutomationAction::AddEnvelope { envelope }.into(),
+                AutomationItemAction::AddPool { pool }.into(),
+                AutomationItemAction::AddAutomationItem { item }.into(),
+            ],
+        );
+    }
+    let state = meet(&mut two);
+    let items = &state.automation_items;
+    assert_eq!(items.items().len(), 2);
+    assert_eq!(items.pools().len(), 2);
+    for block in &state.effects.chain(Owner::Track(TrackId(1))).unwrap().lanes[0].blocks {
+        let target = Target::Parameter {
+            slot: BlockId(block.id.parse().unwrap()),
+            index: 0,
+        };
+        let envelope = state.automation.on(&target.address()).unwrap();
+        let item = items.on(envelope.id).next().unwrap();
+        let (at, value) = if block.kind == signal::BlockKind::Signal("eq".into()) {
+            (1.0, 0.2)
+        } else {
+            (2.0, 0.8)
+        };
+        assert_eq!(item.at, at);
+        assert_eq!(items.pool(item.pool).unwrap().points[0].value, value);
+    }
+}

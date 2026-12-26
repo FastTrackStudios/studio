@@ -10,7 +10,11 @@
 //! only the screen does (open its window, type a preset's name) is an
 //! [`Ask`].
 
+use std::collections::BTreeMap;
+
+use automation::{AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, Pool, PoolId};
 use effect_chains::{BlockId, EffectsAction, EffectsMove, Owner};
+use parameters::{Address, Holder};
 use plugin_host::PluginId;
 use project::{ProjectAction, ProjectState};
 use signal::{Block, BlockKind, ChainAction, MAIN, PresetAction, PresetId, Presets};
@@ -176,7 +180,8 @@ pub fn toggle_bypass(project: &ProjectState, id: BlockId) -> Option<Edit> {
 }
 
 /// The block let go at place `to` of `onto`'s chain (its last when there's
-/// none so far): moved there, or a copy of it with its settings.
+/// none so far): moved there, or a copy of it with its settings and its
+/// automation.
 #[must_use]
 pub fn dropped(project: &ProjectState, id: BlockId, onto: Owner, to: usize, copy: bool) -> Option<Edit> {
     let (owner, layer, at, block) = found(project, id)?;
@@ -192,7 +197,9 @@ pub fn dropped(project: &ProjectState, id: BlockId, onto: Owner, to: usize, copy
             at: Some(to as u32),
         };
         let placed = [(&block, owner, onto, id)];
-        return Some(step(crate::keying::rekeyed(project, vec![effects(onto, add)], &placed)));
+        let mut copying = crate::keying::rekeyed(project, vec![effects(onto, add)], &placed);
+        copying.extend(rides_copied(project, &placed));
+        return Some(step(copying));
     }
     if onto != owner {
         let action = EffectsMove::MoveBlockToChain {
@@ -229,8 +236,68 @@ fn step(mut actions: Vec<ProjectAction>) -> Edit {
     }
 }
 
+/// The automation drawn on each `(block of the song, its chain, the one it's
+/// copied to, its id there)`, for the copy: its envelopes and the automation
+/// items on them, of curves of their own, so drawing on the copy leaves the
+/// first as it was.
+fn rides_copied(project: &ProjectState, placed: &[(&Block, Owner, Owner, String)]) -> Vec<ProjectAction> {
+    let past = |last: Option<u64>| last.unwrap_or(0) + 1;
+    let (automation, items) = (&project.automation, &project.automation_items);
+    let mut envelope = past(automation.envelopes().iter().map(|each| each.id.0).max());
+    let mut pool = past(items.pools().iter().map(|each| each.id.0).max());
+    let mut item = past(items.items().iter().map(|each| each.id.0).max());
+    let mut actions = Vec::new();
+    for (block, _, _, copy) in placed {
+        let (Ok(from), Ok(to)) = (block.id.parse::<u64>(), copy.parse::<u64>()) else {
+            continue;
+        };
+        for ride in automation
+            .envelopes()
+            .iter()
+            .filter(|ride| ride.target.holder == Holder::Slot(from))
+        {
+            let onto = EnvelopeId(taken(&mut envelope));
+            let drawn = Envelope {
+                id: onto,
+                target: Address {
+                    holder: Holder::Slot(to),
+                    parameter: ride.target.parameter.clone(),
+                },
+                ..ride.clone()
+            };
+            actions.push(AutomationAction::AddEnvelope { envelope: drawn }.into());
+            // Items that share a curve share one in the copy too.
+            let mut curves: BTreeMap<PoolId, PoolId> = BTreeMap::new();
+            for placed in items.on(ride.id) {
+                let Some(curve) = items.pool(placed.pool) else { continue };
+                let shared = *curves.entry(curve.id).or_insert_with(|| {
+                    let id = PoolId(taken(&mut pool));
+                    let curve = Pool { id, ..curve.clone() };
+                    actions.push(AutomationItemAction::AddPool { pool: curve }.into());
+                    id
+                });
+                let copy = AutomationItem {
+                    id: AutomationItemId(taken(&mut item)),
+                    envelope: onto,
+                    pool: shared,
+                    ..*placed
+                };
+                actions.push(AutomationItemAction::AddAutomationItem { item: copy }.into());
+            }
+        }
+    }
+    actions
+}
+
+/// The number `next` is, taken: the one after it is next.
+fn taken(next: &mut u64) -> u64 {
+    let number = *next;
+    *next += 1;
+    number
+}
+
 /// `blocks` of `from`'s copied to the end of each of `onto`, in their
-/// order, as one step.
+/// order and with their automation, as one step.
 #[must_use]
 pub fn copied(project: &ProjectState, blocks: &[BlockId], onto: &[Owner]) -> Edit {
     let blocks: Vec<(Owner, &Block)> = blocks
@@ -258,7 +325,9 @@ pub fn copied(project: &ProjectState, blocks: &[BlockId], onto: &[Owner]) -> Edi
             number += 1;
         }
     }
-    Edit::Together(crate::keying::rekeyed(project, actions, &placed))
+    let mut copying = crate::keying::rekeyed(project, actions, &placed);
+    copying.extend(rides_copied(project, &placed));
+    Edit::Together(copying)
 }
 
 /// `blocks` taken off `owner`'s chain, with the sends that keyed only them.
@@ -683,6 +752,76 @@ mod tests {
         );
         let copy = done(&song, dropped(&song, BlockId(2), SNARE, 0, true));
         assert_eq!((on(&copy, KICK).len(), on(&copy, SNARE)), (2, vec!["Compressor".to_owned()]));
+    }
+
+    /// The song with the compressor's first knob drawn, two automation items
+    /// of one curve on it, and its bypass drawn too.
+    fn ridden() -> ProjectState {
+        let on = |id: u64, index: u32, points: Vec<curve::Point>| AutomationAction::AddEnvelope {
+            envelope: Envelope {
+                points,
+                ..Envelope::new(EnvelopeId(id), Address::new(Holder::Slot(2), index))
+            },
+        };
+        let pool = Pool {
+            id: PoolId(4),
+            length: 1.0,
+            points: vec![curve::Point::new(0.0, 0.2), curve::Point::new(1.0, 0.9)],
+        };
+        let item = |id: u64, at: f64| AutomationItemAction::AddAutomationItem {
+            item: AutomationItem::new(AutomationItemId(id), EnvelopeId(7), PoolId(4), at, 1.0),
+        };
+        song()
+            .apply_all(&[
+                on(7, 0, vec![curve::Point::new(0.0, 0.5), curve::Point::new(8.0, 0.75)]).into(),
+                on(8, automation::SLOT_BYPASS, vec![curve::Point::new(2.0, 1.0)]).into(),
+                AutomationItemAction::AddPool { pool }.into(),
+                item(1, 2.0).into(),
+                item(2, 4.0).into(),
+            ])
+            .expect("allowed")
+    }
+
+    /// Automation items: where each is, and its curve.
+    type Placed = Vec<(f64, Vec<curve::Point>)>;
+
+    /// What block `id`'s envelopes are, their numbers aside: the parameter,
+    /// the points, and each automation item's place and curve.
+    fn rides(project: &ProjectState, id: u64) -> Vec<(parameters::ParameterId, Vec<curve::Point>, Placed)> {
+        let items = &project.automation_items;
+        let on = project.automation.envelopes().iter();
+        on.filter(|each| each.target.holder == Holder::Slot(id))
+            .map(|each| {
+                let placed = items.on(each.id);
+                let placed = placed.map(|item| (item.at, items.pool(item.pool).expect("its curve").points.clone()));
+                (each.target.parameter.clone(), each.points.clone(), placed.collect())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_copied_effect_keeps_its_automation() {
+        let song = ridden();
+        let drawn = rides(&song, 2);
+        assert_eq!((drawn.len(), drawn[0].2.len()), (2, 2));
+        // Dragged with Alt: the copy is block 3.
+        let dragged = done(&song, dropped(&song, BlockId(2), SNARE, 0, true));
+        assert_eq!((rides(&dragged, 3), rides(&dragged, 2)), (drawn.clone(), drawn.clone()));
+        // The whole chain, by its list: 3 is the EQ, 4 the compressor.
+        let rows = chain_menu(&song, KICK, &[], &Presets::default());
+        let all = done(&song, edit(&song, pick(&rows, "Snare")));
+        assert_eq!((rides(&all, 3), rides(&all, 4)), (Vec::new(), drawn.clone()));
+        // To two strips at once, each copy's its own.
+        let two = done(&song, Some(copied(&song, &[BlockId(2)], &[KICK, SNARE])));
+        assert_eq!((rides(&two, 3), rides(&two, 4)), (drawn.clone(), drawn.clone()));
+        // The two items still share a curve, and it isn't the first's.
+        let pools: Vec<u64> = all.automation_items.pools().iter().map(|pool| pool.id.0).collect();
+        assert_eq!(pools, [4, 5]);
+        let flat = AutomationItemAction::SetPoolPoints {
+            pool: PoolId(5),
+            points: vec![curve::Point::new(0.0, 0.0)],
+        };
+        assert_eq!(rides(&all.apply(&flat.into()).expect("allowed"), 2), drawn);
     }
 
     #[test]
