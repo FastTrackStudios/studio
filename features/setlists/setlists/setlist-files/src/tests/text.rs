@@ -920,7 +920,9 @@ fn what_a_date_plans_for_a_song_is_written_and_read_back() {
     };
     *plan = SongPlan {
         album: setlist::AlbumTrack {
-            gap_ms: 250,
+            gap_ms: 0,
+            crossfade_ms: 250,
+            trim_tenths_db: -15,
             fade_in_ms: 20,
             fade_out_ms: 1500,
             drive_tenths_db: Some(10),
@@ -948,7 +950,7 @@ fn what_a_date_plans_for_a_song_is_written_and_read_back() {
         reference: "https://example.com/listen".into(),
     };
     let text = setlist_to_text(&set);
-    let heard = r#"gap-ms 250, fade-in-ms 20, fade-out-ms 1500, drive-tenths-db 10, ceiling-tenths-db -12, isrc "USAAA2600001", click false, guide false, tracks ("Keys" "BGVs"), rigs ({seat guitar, library user, preset "Chains/Lead"})"#;
+    let heard = r#"crossfade-ms 250, fade-in-ms 20, fade-out-ms 1500, drive-tenths-db 10, ceiling-tenths-db -12, trim-tenths-db -15, isrc "USAAA2600001", click false, guide false, tracks ("Keys" "BGVs"), rigs ({seat guitar, library user, preset "Chains/Lead"})"#;
     let shown = r#"show busk, words lyrics-and-titles, capo 2, count-in 1, reference "https://example.com/listen""#;
     let line = format!(r#"{{id 3, song drive-to-la, title "Drive To LA", {heard}, {shown}}}"#);
     assert!(text.contains(&line), "{text}");

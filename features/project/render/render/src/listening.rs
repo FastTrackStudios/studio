@@ -1342,6 +1342,12 @@ pub enum AlbumCommand {
 /// Measurements of one prepared set entry, or of the reference.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AlbumMeasurement {
+    #[serde(default)]
+    pub waveform: Vec<u8>,
+    #[serde(default)]
+    pub last_sound: Option<f64>,
+    #[serde(default)]
+    pub reused: bool,
     pub entry: Option<u64>,
     pub title: String,
     pub artist: String,
@@ -1355,6 +1361,8 @@ pub struct AlbumMeasurement {
 /// Preparing a new album invalidates the old comparison immediately.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AlbumReport {
+    #[serde(default)]
+    pub stale: bool,
     pub setlist: String,
     pub preparing: bool,
     pub error: Option<String>,

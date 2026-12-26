@@ -418,6 +418,7 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
     } = plan;
     for (key, value) in [
         ("gap-ms", album.gap_ms),
+        ("crossfade-ms", album.crossfade_ms),
         ("fade-in-ms", album.fade_in_ms),
         ("fade-out-ms", album.fade_out_ms),
     ] {
@@ -432,6 +433,9 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
         if let Some(value) = value {
             fields.push(format!("{key} {value}"));
         }
+    }
+    if album.trim_tenths_db != 0 {
+        fields.push(format!("trim-tenths-db {}", album.trim_tenths_db));
     }
     if !album.isrc.is_empty() {
         fields.push(format!("isrc {}", quoted(&album.isrc)));
@@ -983,7 +987,9 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
                 "show" => Kind::Show,
                 "studio" | "record" => Kind::Studio,
                 "template" => Kind::Template,
-                _ => return Err(reader.expected(v, "a kind (service, rehearsal, show, record, template)")),
+                _ => {
+                    return Err(reader.expected(v, "a kind (service, rehearsal, show, record, template)"));
+                }
             };
         }
         details.date = fields.take("date").map(|v| reader.date(v)).transpose()?;
@@ -1008,7 +1014,9 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
                 "stems" => Hearing::Stems,
                 "reference" => Hearing::Reference,
                 "reference-with-guide" => Hearing::ReferenceWithGuide,
-                _ => return Err(reader.expected(v, "how it's heard (stems, reference, reference-with-guide)")),
+                _ => {
+                    return Err(reader.expected(v, "how it's heard (stems, reference, reference-with-guide)"));
+                }
             };
         }
         if let Some(v) = fields.take("notes") {
@@ -1074,7 +1082,9 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
                     }
                     Some(part)
                 }
-                (Some(only), None) | (None, Some(only)) => return Err(reader.expected(only, "a part as both `from` and `to`")),
+                (Some(only), None) | (None, Some(only)) => {
+                    return Err(reader.expected(only, "a part as both `from` and `to`"));
+                }
             },
             plan: read_plan(reader, &mut fields)?,
         }
@@ -1118,6 +1128,7 @@ fn read_plan(reader: &Reader<'_>, fields: &mut Fields<'_>) -> Result<SongPlan> {
     let album = &mut plan.album;
     for (key, into) in [
         ("gap-ms", &mut album.gap_ms),
+        ("crossfade-ms", &mut album.crossfade_ms),
         ("fade-in-ms", &mut album.fade_in_ms),
         ("fade-out-ms", &mut album.fade_out_ms),
     ] {
@@ -1133,6 +1144,10 @@ fn read_plan(reader: &Reader<'_>, fields: &mut Fields<'_>) -> Result<SongPlan> {
             let (n, _) = reader.scalar(v, "tenths of a decibel")?;
             *into = Some(n.parse().map_err(|_| reader.expected(v, "tenths of a decibel"))?);
         }
+    }
+    if let Some(v) = fields.take("trim-tenths-db") {
+        let (n, _) = reader.scalar(v, "tenths of a decibel")?;
+        album.trim_tenths_db = n.parse().map_err(|_| reader.expected(v, "tenths of a decibel"))?;
     }
     album.isrc = fields.take("isrc").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
     if let Some(v) = fields.take("click") {

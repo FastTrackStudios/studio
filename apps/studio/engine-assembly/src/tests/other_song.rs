@@ -473,6 +473,18 @@ fn album_output_and_delivery_share_the_running_order_bounds_and_gap() {
     engine.render_into(12000, &mut out).unwrap();
     assert_eq!(out.len(), 24000);
     assert!(out == samples[33600..57600]);
+    run(serde_json::json!({"action":"item.set_rate","id":1,"rate":0.9}));
+    assert!(engine.album.read().stale);
+    assert!(engine.album.prepared().is_none());
+    listen(serde_json::json!({"op":"prepare","setlist":"album"}));
+    while engine.album.read().preparing {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let report = engine.album.read();
+    assert_eq!(report.error, None);
+    assert!(!report.stale);
+    assert_eq!(report.measured.iter().map(|m| m.reused).collect::<Vec<_>>(), [false, true]);
     run(serde_json::json!({"action":"setlist.move_entry","setlist":"album","entry":2,"to":0}));
     assert!(engine.album.prepared().is_none());
 }

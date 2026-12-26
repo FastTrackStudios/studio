@@ -397,7 +397,7 @@ pub fn RenderHere() -> Element {
             crate::delivery::Masters { bounce: bounce() }
             div {
                 "data-render-sheet": "",
-                style: "width:min(980px, calc(100% - 32px)); height:min(720px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);",
+                style: "width:min(1240px, calc(100% - 32px)); height:min(810px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);",
                 if now.page == Page::Album {
                     album::AlbumPage { on }
                 } else {
