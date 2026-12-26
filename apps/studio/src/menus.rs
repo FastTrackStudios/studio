@@ -27,7 +27,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                 "File",
                 vec![
                     action("command.new_project", "New Session…"),
-                    action("command.open_project", "Open Session…"),
+                    action("command.open_project", "Open Session or REAPER project…"),
                     MenuItem::Separator,
                     action("project_file.save_session", "Save"),
                     MenuItem::Separator,

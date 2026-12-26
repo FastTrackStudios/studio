@@ -105,3 +105,15 @@ fn album_window_reads_the_saved_order_and_entry_controls() {
         assert!(page.contains(control), "{control}");
     }
 }
+
+#[test]
+fn browsing_for_masters_starts_at_home_or_the_folder_already_chosen() {
+    use crate::delivery::browse_from;
+    let root = tempfile::tempdir().unwrap();
+    let home = Some(root.path().to_owned());
+    assert_eq!(browse_from(std::path::Path::new(""), home.clone()), root.path());
+    let out = root.path().join("Album");
+    std::fs::create_dir(&out).unwrap();
+    assert_eq!(browse_from(&out, home.clone()), out);
+    assert_eq!(browse_from(&out.join("Masters"), home), out);
+}

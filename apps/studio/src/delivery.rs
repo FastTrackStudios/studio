@@ -1,6 +1,17 @@
 //! Deliver the native float mixes from the latest bounce or a saved bounce.
+use std::path::{Path, PathBuf};
+
 use dioxus::prelude::*;
 use studio_engine::delivery::{Tags, deliver};
+
+/// Start at the chosen folder, or its nearest existing parent for a new destination.
+pub(crate) fn browse_from(path: &Path, home: Option<PathBuf>) -> PathBuf {
+    path.ancestors()
+        .find(|dir| dir.is_dir())
+        .map(Path::to_owned)
+        .or(home)
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
 
 #[component]
 pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
@@ -10,6 +21,17 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
     let mut busy = use_signal(|| false);
     let mut fields = use_signal(|| ["", "", "", "", "", "1", "", "-1"].map(String::from));
     let mut status = use_signal(String::new);
+    let mut picking = screen.picking;
+    let destination = use_callback(move |folder: PathBuf| {
+        fields.write()[1] = folder.display().to_string();
+    });
+    let browse = move |_| {
+        let at = browse_from(Path::new(&fields.peek()[1]), std::env::home_dir());
+        picking.set(Some(crate::folder_pick::Pick {
+            what: crate::folder_pick::For::Masters(destination),
+            at,
+        }));
+    };
     let mut choose = move |path: String, title: String, track: usize| {
         let mut f = fields.write();
         if let Some(parent) = std::path::Path::new(&path).parent() {
@@ -31,6 +53,10 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
             return;
         }
         let [path, folder, title, artist, album, number, isrc, limit] = fields();
+        if folder.trim().is_empty() {
+            status.set("Choose an output folder".into());
+            return;
+        }
         let (Ok(track), Ok(ceiling)) = (if sequence() { Ok(0) } else { number.parse() }, limit.parse()) else {
             status.set("Check number and ceiling".into());
             return;
@@ -121,6 +147,9 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
                                 disabled:busy(), value:"{fields.read()[i]}",
                                 oninput:move |e| fields.write()[i]=e.value(),
                                 onkeydown:move |e| if e.key().to_string()=="Enter" { e.prevent_default(); start.call(()) }
+                            }
+                            if i == 1 {
+                                button { style:"grid-column:2;justify-self:start;padding:5px;color:white;background:#30333b", disabled:busy(), onclick:browse,"Browse…" }
                             }
                         }
                     }

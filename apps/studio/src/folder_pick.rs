@@ -17,8 +17,12 @@ const RIM: &str = "#2e2e33";
 const ACCENT: &str = "#3b82f6";
 
 /// What the folder is for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum For {
+    /// Choose a saved song or import an existing REAPER project.
+    OpenProject,
+    /// A render destination, returned to the open export sheet.
+    Masters(EventHandler<PathBuf>),
     /// The song's missing files are looked for in it.
     MissingMedia,
     /// The song is saved in a new folder of this name, made in it.
@@ -26,7 +30,7 @@ pub enum For {
 }
 
 /// The chooser as it stands: what it's for, and the folder it's in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Pick {
     pub what: For,
     pub at: PathBuf,
@@ -38,7 +42,8 @@ impl Pick {
     #[must_use]
     pub fn takes(&self) -> Option<PathBuf> {
         match &self.what {
-            For::MissingMedia => Some(self.at.clone()),
+            For::OpenProject => (project_file(&self.at) && self.at.is_file()).then(|| self.at.clone()),
+            For::MissingMedia | For::Masters(_) => Some(self.at.clone()),
             For::FirstSave { name } => {
                 let name = name.trim();
                 let sound = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\']);
@@ -51,6 +56,24 @@ impl Pick {
     fn is_taken(&self) -> bool {
         matches!(self.what, For::FirstSave { .. }) && self.takes().is_some_and(|folder| folder.exists())
     }
+}
+
+fn project_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("rpp") || e.eq_ignore_ascii_case("session"))
+}
+
+pub(crate) fn projects_in(dir: &Path) -> Vec<PathBuf> {
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut files: Vec<_> = read
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|path| {
+            project_file(path) && path.is_file() && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.starts_with('.'))
+        })
+        .collect();
+    files.sort_by_cached_key(|path| path.to_string_lossy().to_lowercase());
+    files
 }
 
 /// The folders in `dir`, by name; hidden ones left out.
@@ -74,6 +97,13 @@ pub fn FolderPickHere() -> Element {
     let picking = screen.picking;
     // The disk read as the folder changes, not on every render.
     let listed = use_memo(move || picking().map(|pick| folders_in(&pick.at)).unwrap_or_default());
+    let projects = use_memo(move || match picking() {
+        Some(Pick {
+            what: For::OpenProject,
+            at,
+        }) => projects_in(&at),
+        _ => Vec::new(),
+    });
     // Its keys back to the window when it goes.
     let window_keys: Option<components::WindowKeys> = try_use_context();
     let Some(pick) = picking() else { return rsx! {} };
@@ -91,6 +121,8 @@ pub fn FolderPickHere() -> Element {
         }
     };
     let (title, button) = match pick.what {
+        For::OpenProject => ("Open Session or REAPER project", "Open"),
+        For::Masters(_) => ("Output folder", "Use folder"),
         For::MissingMedia => ("Find the missing files in", "Look here"),
         For::FirstSave { .. } => ("Save the song in", "Save"),
     };
@@ -106,6 +138,14 @@ pub fn FolderPickHere() -> Element {
             }
         }
     };
+    let opening = matches!(pick.what, For::OpenProject);
+    let chosen = screen.clone();
+    let songs = screen
+        .platform
+        .home
+        .as_ref()
+        .map(|home| home.songs.clone())
+        .filter(|at| at.is_dir());
     let entering = confirm.clone();
     let up = pick.at.parent().map(Path::to_path_buf);
     let at = pick.at.display().to_string();
@@ -148,9 +188,29 @@ pub fn FolderPickHere() -> Element {
                             }
                         }
                     }
-                    PathField { at, ongo: move |typed: String| go(PathBuf::from(typed)) }
+                    if opening && let Some(songs) = songs {
+                        button { style:"background:{RIM};color:{INK};padding:8px;cursor:pointer;", onclick:move |_|go(songs.clone()),"Songs" }
+                    }
+                    PathField { at, opening, ongo: move |typed: String| go(PathBuf::from(typed)) }
                 }
                 div { style: "flex:1 1 0; min-height:0; overflow-y:auto; border-top:1px solid {RIM}; border-bottom:1px solid {RIM}; background:{PANEL};",
+                    for file in projects() {
+                        {
+                            let label=file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                            let screen=chosen.clone();
+                            rsx! {
+                                button {
+                                    key: "{label}",
+                                    style:"display:block;width:100%;text-align:left;min-height:36px;padding:0 16px;background:{PANEL};color:#93c5fd;cursor:pointer;",
+                                    onclick:move |_| {
+                                        close();
+                                        screen.folder_picked(&For::OpenProject,&file);
+                                    },
+                                    "{label}"
+                                }
+                            }
+                        }
+                    }
                     for name in listed() {
                         {
                             let into = entered.join(&name);
@@ -211,11 +271,14 @@ pub fn FolderPickHere() -> Element {
 
 /// The folder it's in, typed or pasted: Enter goes there.
 #[component]
-fn PathField(at: String, ongo: EventHandler<String>) -> Element {
+fn PathField(at: String, opening: bool, ongo: EventHandler<String>) -> Element {
     let mut typed = use_signal(|| None::<String>);
     let shown = typed().unwrap_or(at);
     let mut take = move || {
-        if let Some(path) = typed.peek().clone().filter(|path| Path::new(path.trim()).is_dir()) {
+        if let Some(path) = typed.peek().clone().filter(|path| {
+            let p = Path::new(path.trim());
+            p.is_dir() || (opening && project_file(p) && p.is_file())
+        }) {
             ongo.call(path.trim().to_owned());
         }
         typed.set(None);
