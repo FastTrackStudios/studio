@@ -27,6 +27,7 @@ use crate::list::{MOST, Row, folded};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     TransferMix,
+    Replace(Option<BlockId>),
     Freeze(TrackId),
     Edit(Edit),
     /// These blocks of a chain copied to the end of each of these, by
@@ -244,6 +245,15 @@ fn step(mut actions: Vec<ProjectAction>) -> Edit {
 /// items on them, of curves of their own, so drawing on the copy leaves the
 /// first as it was.
 fn rides_copied(project: &ProjectState, placed: &[(&Block, Owner, Owner, String)]) -> Vec<ProjectAction> {
+    mapped_rides(project, placed, |_, ride| Some(ride.target.parameter.clone()))
+}
+
+/// Copy matching automation in one allocation pass, keeping pooled curves independent of the originals.
+pub fn mapped_rides(
+    project: &ProjectState,
+    placed: &[(&Block, Owner, Owner, String)],
+    mut map: impl FnMut(&Block, &Envelope) -> Option<parameters::ParameterId>,
+) -> Vec<ProjectAction> {
     let past = |last: Option<u64>| last.unwrap_or(0) + 1;
     let (automation, items) = (&project.automation, &project.automation_items);
     let mut envelope = past(automation.envelopes().iter().map(|each| each.id.0).max());
@@ -259,12 +269,13 @@ fn rides_copied(project: &ProjectState, placed: &[(&Block, Owner, Owner, String)
             .iter()
             .filter(|ride| ride.target.holder == Holder::Slot(from))
         {
+            let Some(parameter) = map(block, ride) else { continue };
             let onto = EnvelopeId(taken(&mut envelope));
             let drawn = Envelope {
                 id: onto,
                 target: Address {
                     holder: Holder::Slot(to),
-                    parameter: ride.target.parameter.clone(),
+                    parameter,
                 },
                 ..ride.clone()
             };
@@ -541,6 +552,20 @@ pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId]
     };
     let mut rows = vec![
         Row::Pick {
+            label: if block.replaces.is_some() {
+                "Restore original".into()
+            } else {
+                "Replace with ours…".into()
+            },
+            checked: false,
+            edit: Ask::Replace(Some(id)),
+        },
+        Row::Pick {
+            label: "Review missing effects in song…".into(),
+            checked: false,
+            edit: Ask::Replace(None),
+        },
+        Row::Pick {
             label: "Open".into(),
             checked: false,
             edit: Ask::Open(id),
@@ -598,6 +623,11 @@ pub fn chain_menu(project: &ProjectState, owner: Owner, picked: &[TrackId], pres
         .flat_map(|layer| layer.blocks.iter().map(|block| (layer.name.clone(), block.clone())))
         .collect();
     let mut rows = vec![Row::Sub("Add".into(), add_menu(project, owner, presets))];
+    rows.push(Row::Pick {
+        label: "Review missing effects in song…".into(),
+        checked: false,
+        edit: Ask::Replace(None),
+    });
     if blocks.is_empty() {
         return rows;
     }

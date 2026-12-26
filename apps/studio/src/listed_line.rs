@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 /// `says` (nothing: no line), and `rows`. Closed, it's gone until its rows
 /// are others.
 #[component]
-pub fn ListedLine(name: &'static str, says: Option<String>, rows: Vec<String>) -> Element {
+pub fn ListedLine(name: &'static str, says: Option<String>, rows: Vec<String>, onreview: Option<EventHandler<()>>) -> Element {
     let mut closed = use_signal(Vec::new);
     let mut listing = use_signal(|| false);
     let Some(says) = says.filter(|_| *closed.read() != rows) else {
@@ -24,6 +24,9 @@ pub fn ListedLine(name: &'static str, says: Option<String>, rows: Vec<String>) -
                     style: "flex:1 1 0; min-width:0; min-height:40px; display:flex; align-items:center; cursor:pointer;",
                     onclick: move |_| listing.toggle(),
                     "{says}"
+                }
+                if let Some(review)=onreview {
+                    button { style:"color:#90bfff;background:#212d40;padding:6px 12px;border-radius:4px;",onclick:move |_|review.call(()),"Replace with ours…"}
                 }
                 div {
                     "data-testid": "{name}-close",

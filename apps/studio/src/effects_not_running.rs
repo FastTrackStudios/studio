@@ -25,7 +25,11 @@ pub struct NotRunning {
 pub fn of_the_song(project: &ProjectState, slots: &[(u64, String)]) -> Vec<NotRunning> {
     let mut all: Vec<NotRunning> = Vec::new();
     for (slot, why) in slots {
-        let Some((owner, _, block)) = project.effects.block(*slot).filter(|(_, _, block)| !block.bypass) else {
+        let Some((owner, _, block)) = project
+            .effects
+            .block(*slot)
+            .filter(|(_, _, block)| !block.bypass && !block.unloaded)
+        else {
             continue;
         };
         let name = if block.name.is_empty() {
@@ -47,7 +51,7 @@ pub fn of_the_song(project: &ProjectState, slots: &[(u64, String)]) -> Vec<NotRu
 }
 
 /// Where a chain is, as a person names it.
-fn place(project: &ProjectState, owner: Owner) -> String {
+pub(crate) fn place(project: &ProjectState, owner: Owner) -> String {
     let track = |id| {
         project
             .tracks
@@ -98,7 +102,9 @@ pub fn row(effect: &NotRunning) -> String {
 pub fn EffectsNotRunningHere() -> Element {
     let screen: Screen = use_context();
     let effects = (screen.effects_not_running)();
+    let mut review = use_signal(|| None::<crate::replace::Choice>);
     rsx! {
-        ListedLine { name: "effects-not-running", says: says(&effects), rows: effects.iter().map(row).collect::<Vec<_>>() }
+        ListedLine { name: "effects-not-running", says: says(&effects), rows: effects.iter().map(row).collect::<Vec<_>>(), onreview: move |_|review.set(Some(Default::default())) }
+        if let Some(choice)=review(){crate::replace::Dialog{choice,open:review}}
     }
 }

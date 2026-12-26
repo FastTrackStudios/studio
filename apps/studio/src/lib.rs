@@ -103,6 +103,7 @@ pub mod presses;
 pub mod reference;
 pub mod rehearse;
 pub mod render_window;
+mod replace;
 pub mod screen;
 pub mod scripting;
 mod set_editing;
