@@ -2006,6 +2006,7 @@ actions! {
         SetEntryWords "set_entry_words" Changes,
         SetEntryCapo "set_entry_capo" Changes,
         SetEntryCountIn "set_entry_count_in" Changes,
+        SetEntryMaster "set_entry_master" Changes,
         SetEntryNotes "set_entry_notes" Changes,
         SetEntryColour "set_entry_colour" Changes,
         SetEntryTransition "set_entry_transition" Changes,
@@ -2332,6 +2333,7 @@ actions! {
         ListRenders "list_renders" Reads,
         OpenRender "open_render" Reads,
         ExportRenderPage "export_render_page" Reads,
+        Album "album" Reads,
         StartBounce "start_bounce" Reads,
         ReadBounce "read_bounce" Reads,
     }

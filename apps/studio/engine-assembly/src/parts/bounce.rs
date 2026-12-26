@@ -89,8 +89,32 @@ impl Engine {
     /// One song, read when its turn comes; the open one as it is now, so
     /// going on to another song (a set playing on) doesn't change it.
     fn song_to_bounce(&self, (title, found, part): Found, request: &BounceRequest) -> SongToBounce {
-        let mixdown = Arc::clone(&self.mixdown);
+        let load = self.album_loader(found, part);
         let named = request.stems.then(|| request.buses.clone());
+        SongToBounce {
+            title,
+            load: Box::new(move || {
+                let mut song = load()?;
+                song.master_for_album(&setlist::AlbumTrack::default())?;
+                let state = &song.state;
+                let heard = |track| !state.mixer.strip(track).muted && !state.mixer.in_a_muted_folder(&state.tracks, track);
+                let (buses, missing) = named.map(|named| render::buses(&state.tracks, &named, heard)).unwrap_or_default();
+                Ok(Loaded {
+                    mix: Arc::new(song),
+                    span: part.map(|part| render::Span::new(part.start, part.end)),
+                    buses,
+                    missing,
+                })
+            }),
+        }
+    }
+
+    fn album_loader(
+        &self,
+        found: Result<PathBuf, String>,
+        part: Option<setlist::Part>,
+    ) -> impl FnOnce() -> Result<crate::mixdown::SongAsItWas, String> + Send + use<> {
+        let mixdown = Arc::clone(&self.mixdown);
         // A song with no session yet is its media's folder.
         let is_open = |folder: &Path| match self.session.folder() {
             Some(open) => crate::parts::songs::same(&open, folder),
@@ -103,24 +127,61 @@ impl Engine {
             .filter(|folder| is_open(folder))
             .map(|_| mixdown.as_it_is())
             .filter(|_| found.as_ref().is_ok_and(|folder| is_open(folder)));
-        SongToBounce {
-            title,
-            load: Box::new(move || {
-                let song = match now {
-                    Some(open) => open,
-                    None => mixdown.song_in(&found?)?,
-                }
-                .whole_mix(part.map(|part| part.end));
-                let state = &song.state;
-                let heard = |track| !state.mixer.strip(track).muted && !state.mixer.in_a_muted_folder(&state.tracks, track);
-                let (buses, missing) = named.map(|named| render::buses(&state.tracks, &named, heard)).unwrap_or_default();
-                Ok(Loaded {
-                    mix: Arc::new(song),
-                    span: part.map(|part| render::Span::new(part.start, part.end)),
-                    buses,
-                    missing,
-                })
-            }),
+
+        move || {
+            let song = match now {
+                Some(open) => open,
+                None => mixdown.song_in(&found?)?,
+            };
+            Ok(song.whole_mix(part.map(|p| p.end)))
         }
+    }
+
+    pub(crate) fn album_command(&self, command: &render::AlbumCommand) -> Result<render::AlbumReport, Refusal> {
+        use render::AlbumCommand;
+        let failed = |why| Refusal::Listen(render::ListenError::Failed { why });
+        match command {
+            AlbumCommand::Read => {}
+            AlbumCommand::Stop => self.album.stop().map_err(failed)?,
+            AlbumCommand::Play { entry, offset_s, matched } => self.album.play(*entry, *offset_s, *matched).map_err(failed)?,
+            AlbumCommand::Prepare { setlist, reference } => {
+                self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)
+                    .map_err(|why| failed(why.to_string()))?;
+                let resolved = self.resolved_setlist(Some(setlist), "listen.album")?;
+                let mut sources = Vec::new();
+                for (entry, availability) in resolved.setlist.entries.into_iter().zip(resolved.availability) {
+                    let setlist::Piece::Song {
+                        title, artist, part, plan, ..
+                    } = entry.piece
+                    else {
+                        continue;
+                    };
+                    let setlist::Availability::Here { folder, .. } = availability else {
+                        return Err(failed(format!("{title}: session unavailable")));
+                    };
+                    let load = self.album_loader(Ok(folder.into()), part);
+                    let master = plan.album;
+                    sources.push(render_engine::album::Source {
+                        entry: entry.id.0,
+                        title,
+                        artist: artist.unwrap_or_default(),
+                        isrc: master.isrc.clone(),
+                        gap_ms: master.gap_ms,
+                        fade_in_ms: master.fade_in_ms,
+                        fade_out_ms: master.fade_out_ms,
+                        span: part.map(|p| render::Span::new(p.start, p.end)),
+                        load: Box::new(move || {
+                            let mut song = load()?;
+                            let chain = song.master_for_album(&master)?;
+                            Ok((Arc::new(song), chain))
+                        }),
+                    });
+                }
+                self.album
+                    .prepare(resolved.setlist.id.0, sources, reference.clone())
+                    .map_err(failed)?;
+            }
+        }
+        Ok(self.album.read())
     }
 }

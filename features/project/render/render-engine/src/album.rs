@@ -1,0 +1,341 @@
+//! Render the running order once. The monitor and file writer use the
+//! same frames, down to the gap following each entry.
+use crate::{files, measure};
+use render::{AlbumMeasurement, AlbumReport, Hears, Mixdown, Span};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+pub struct Source {
+    pub entry: u64,
+    pub title: String,
+    pub artist: String,
+    pub isrc: String,
+    pub gap_ms: u32,
+    pub fade_in_ms: u32,
+    pub fade_out_ms: u32,
+    pub span: Option<Span>,
+    pub load: Box<dyn FnOnce() -> Result<(Arc<dyn Mixdown>, Vec<String>), String> + Send>,
+}
+
+struct Track {
+    stats: AlbumMeasurement,
+    start: usize,
+    end: usize,
+}
+
+#[derive(Default)]
+struct Prepared {
+    audio: Vec<f32>,
+    tracks: Vec<Track>,
+    album_end: usize,
+}
+
+fn frames(seconds: f64, rate: u32) -> usize {
+    (seconds * f64::from(rate)).round() as usize
+}
+
+fn fade(samples: &mut [f32], head: usize, tail: usize) {
+    let frames = samples.len() / 2;
+    for (i, pair) in samples.chunks_exact_mut(2).enumerate() {
+        let ramp = |n: usize, length: usize| {
+            if n >= length {
+                1.0
+            } else {
+                n as f32 / length.saturating_sub(1).max(1) as f32
+            }
+        };
+        let gain = ramp(i, head) * ramp(frames - 1 - i, tail);
+        pair[0] *= gain;
+        pair[1] *= gain;
+    }
+}
+
+impl Prepared {
+    fn append(&mut self, source: Source, rate: u32) -> Result<(), String> {
+        let (mix, chain) = (source.load)()?;
+        let song = mix.song();
+        let span = source
+            .span
+            .unwrap_or_else(|| Span::new(render::song_start(&song.marks), render::song_end(song.items_end, &song.marks)));
+        span.check().map_err(|e| e.to_string())?;
+        if mix.rate() != rate || span.from < 0.0 {
+            return Err("invalid album start or project rate".into());
+        }
+        let length = frames(span.seconds(), rate);
+        let ms = |n| frames(f64::from(n) / 1000.0, rate);
+        let (head, tail) = (ms(source.fade_in_ms), ms(source.fade_out_ms));
+        if length == 0 || head + tail > length {
+            return Err("the fades exceed the song's duration".into());
+        }
+        let mut playing = mix.start(&Hears::Master, span.from, span.to)?;
+        let start = self.audio.len() / 2;
+        let count = length.checked_mul(2).ok_or("song too long")?;
+        self.audio.try_reserve(count).map_err(|e| e.to_string())?;
+        let mut block = Vec::with_capacity(16384);
+        let mut left = length;
+        while left > 0 {
+            let n = left.min(8192);
+            block.clear();
+            playing.render(n as u64, &mut block)?;
+            if block.len() != n * 2 || block.iter().any(|v| !v.is_finite()) {
+                return Err("invalid stereo render".into());
+            }
+            self.audio.extend_from_slice(&block);
+            left -= n;
+        }
+        let samples = &mut self.audio[start * 2..];
+        fade(samples, head, tail);
+        self.tracks.push(Track {
+            start,
+            end: start + length,
+            stats: AlbumMeasurement {
+                entry: Some(source.entry),
+                title: source.title,
+                artist: source.artist,
+                isrc: source.isrc,
+                chain,
+                from: span.from,
+                to: span.to,
+                loudness: measure::loudness(samples, rate),
+            },
+        });
+        self.album_end = start + length + ms(source.gap_ms);
+        self.audio.resize(self.album_end * 2, 0.0);
+        Ok(())
+    }
+
+    fn reference(&mut self, path: &Path, rate: u32) -> Result<(), String> {
+        let mut wav = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+        let spec = wav.spec();
+        if !(1..=2).contains(&spec.channels) || spec.sample_rate == 0 || wav.duration() == 0 {
+            return Err("choose a mono or stereo reference WAV".into());
+        }
+        let mut samples = match spec.sample_format {
+            hound::SampleFormat::Float => wav.samples::<f32>().collect::<Result<Vec<_>, _>>(),
+            hound::SampleFormat::Int => {
+                let full = 2_f32.powi(i32::from(spec.bits_per_sample) - 1);
+                wav.samples::<i32>().map(|s| s.map(|v| v as f32 / full)).collect()
+            }
+        }
+        .map_err(|e| e.to_string())?;
+        if samples.iter().any(|x| !x.is_finite()) {
+            return Err("the reference contains invalid samples".into());
+        }
+        if spec.channels == 1 {
+            samples = samples.into_iter().flat_map(|s| [s, s]).collect();
+        }
+        let length = frames((samples.len() / 2) as f64 / f64::from(spec.sample_rate), rate);
+        let stereo = files::resample(&samples, spec.sample_rate, rate, length).map_err(|e| e.to_string())?;
+        self.tracks.push(Track {
+            start: self.album_end,
+            end: self.album_end + length,
+            stats: AlbumMeasurement {
+                entry: None,
+                title: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                artist: String::new(),
+                isrc: String::new(),
+                chain: vec![],
+                from: 0.0,
+                to: length as f64 / f64::from(rate),
+                loudness: measure::loudness(&stereo, rate),
+            },
+        });
+        self.audio.extend(stereo);
+        Ok(())
+    }
+
+    fn cue(self: &Arc<Self>, entry: Option<u64>, offset: usize, matched: bool) -> Result<Cue, String> {
+        let track = self
+            .tracks
+            .iter()
+            .find(|t| t.stats.entry == entry)
+            .ok_or("prepare the album and reference first")?;
+        if offset >= track.end - track.start {
+            return Err("the audition starts beyond the song".into());
+        }
+        let mut gain = 1.0;
+        if matched {
+            let level = track.stats.loudness.integrated_lufs;
+            let quiet = self
+                .tracks
+                .iter()
+                .map(|t| t.stats.loudness.integrated_lufs)
+                .filter(|l| *l > render::SILENCE)
+                .fold(level, f64::min);
+            gain = 10_f32.powf((quiet - level) as f32 / 20.0);
+        }
+        Ok(Cue {
+            audio: self.clone(),
+            at: track.start + offset,
+            end: if matched || entry.is_none() { track.end } else { self.album_end },
+            gain,
+        })
+    }
+}
+
+struct Cue {
+    audio: Arc<Prepared>,
+    at: usize,
+    end: usize,
+    gain: f32,
+}
+
+/// Old buffers return to the control side. No file IO, allocation, locks
+/// or destruction of the last audio buffer in the device callback.
+pub struct Monitor {
+    requests: rtrb::Consumer<Option<Cue>>,
+    retired: rtrb::Producer<Cue>,
+    current: Option<Cue>,
+}
+
+impl Monitor {
+    pub fn process(&mut self, output: &mut audio::AudioBuffer, frames: usize) {
+        while !self.retired.is_full() {
+            let Ok(next) = self.requests.pop() else { break };
+            if let Some(old) = std::mem::replace(&mut self.current, next) {
+                // This is the only producer and a free slot was checked above.
+                let _ = self.retired.push(old);
+            }
+        }
+        let Some(cue) = &mut self.current else { return };
+        if cue.at >= cue.end {
+            return;
+        }
+        let n = frames.min(output.frames());
+        let heard = n.min(cue.end - cue.at);
+        let samples = &cue.audio.audio[cue.at * 2..(cue.at + heard) * 2];
+        for (side, channel) in output.channels_mut().enumerate() {
+            channel[..n].fill(0.0);
+            if side < 2 {
+                for (to, pair) in channel.iter_mut().zip(samples.chunks_exact(2)) {
+                    *to = pair[side] * cue.gain;
+                }
+            }
+        }
+        cue.at += heard;
+    }
+}
+
+#[derive(Default)]
+struct State {
+    report: AlbumReport,
+    prepared: Option<Arc<Prepared>>,
+}
+
+pub struct Album {
+    state: Arc<Mutex<State>>,
+    requests: Mutex<rtrb::Producer<Option<Cue>>>,
+    retired: Mutex<rtrb::Consumer<Cue>>,
+    rate: u32,
+}
+
+pub fn album(rate: u32) -> (Album, Monitor) {
+    let (send, requests) = rtrb::RingBuffer::new(16);
+    let (retired, receive) = rtrb::RingBuffer::new(32);
+    (
+        Album {
+            state: Arc::default(),
+            requests: Mutex::new(send),
+            retired: Mutex::new(receive),
+            rate,
+        },
+        Monitor {
+            requests,
+            retired,
+            current: None,
+        },
+    )
+}
+
+impl Album {
+    pub fn read(&self) -> AlbumReport {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).report.clone()
+    }
+
+    fn send(&self, cue: Option<Cue>) -> Result<(), String> {
+        let mut retired = self.retired.lock().unwrap_or_else(PoisonError::into_inner);
+        while retired.pop().is_ok() {}
+        self.requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(cue)
+            .map_err(|_| "album monitor queue full".into())
+    }
+
+    pub fn stop(&self) -> Result<(), String> {
+        self.send(None)
+    }
+
+    pub fn play(&self, entry: Option<u64>, offset: f64, matched: bool) -> Result<(), String> {
+        if !offset.is_finite() || offset < 0.0 {
+            return Err("invalid audition time".into());
+        }
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        self.send(Some(state.prepared.as_ref().ok_or("prepare the album first")?.cue(
+            entry,
+            frames(offset, self.rate),
+            matched,
+        )?))
+    }
+
+    pub fn prepare(&self, setlist: String, sources: Vec<Source>, reference: Option<String>) -> Result<(), String> {
+        if sources.is_empty() {
+            return Err("the set has no songs".into());
+        }
+        let mut held = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.report.preparing {
+            return Err("an album is already being prepared".into());
+        }
+        self.stop()?;
+        *held = State {
+            report: AlbumReport {
+                setlist,
+                preparing: true,
+                ..Default::default()
+            },
+            prepared: None,
+        };
+        let state = self.state.clone();
+        let rate = self.rate;
+        let worker = std::thread::Builder::new().name("album".into()).spawn(move || {
+            let render = || -> Result<Prepared, String> {
+                let mut prepared = Prepared::default();
+                for song in sources {
+                    let title = song.title.clone();
+                    prepared.append(song, rate).map_err(|e| format!("{title}: {e}"))?;
+                    state
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .report
+                        .measured
+                        .push(prepared.tracks.last().unwrap().stats.clone());
+                }
+                if let Some(path) = reference {
+                    prepared.reference(Path::new(&path), rate)?;
+                    state
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .report
+                        .measured
+                        .push(prepared.tracks.last().unwrap().stats.clone());
+                }
+                Ok(prepared)
+            };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
+                .unwrap_or_else(|_| Err("album render stopped unexpectedly".into()));
+            let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.report.preparing = false;
+            match result {
+                Ok(prepared) => state.prepared = Some(Arc::new(prepared)),
+                Err(why) => state.report.error = Some(why),
+            }
+        });
+        if let Err(e) = worker {
+            held.report.preparing = false;
+            return Err(e.to_string());
+        }
+        Ok(())
+    }
+}

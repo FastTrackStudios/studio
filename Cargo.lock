@@ -18974,6 +18974,7 @@ dependencies = [
 name = "render-engine"
 version = "26.12.3"
 dependencies = [
+ "audio",
  "dsp-core",
  "hound",
  "jobs",
@@ -18982,6 +18983,7 @@ dependencies = [
  "render",
  "render-conformance",
  "render-page",
+ "rtrb 0.4.1",
  "rubato",
  "serde",
  "serde_json",

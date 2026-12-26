@@ -10,6 +10,8 @@ description = "The render and listening engine: renders a project offline throug
 kind = "impl"
 
 [dependencies]
+audio.workspace = true
+rtrb.workspace = true
 render.workspace = true
 track.workspace = true
 # A song's sections (its regions), for its analysis; the analysis kept beside the song.

@@ -750,3 +750,63 @@ impl Mixdown for SongAsItWas {
         }))
     }
 }
+
+impl SongAsItWas {
+    /// Apply the entry's controls to the offline copy alone. A limiter
+    /// already on the master keeps its release and stereo settings.
+    pub(crate) fn master_for_album(&mut self, plan: &setlist::AlbumTrack) -> Result<Vec<String>, String> {
+        use signal::{Block, BlockKind, ChainAction};
+        let effects = &mut self.state.effects;
+        let owner = Chain::Master;
+        let chain = effects.chain(owner).cloned().unwrap_or_else(|| effect_chains::new_chain(owner));
+        let blocks = chain.lanes.iter().flat_map(|l| l.blocks.iter());
+        let mut names: Vec<_> = blocks.clone().map(|b| b.shown_name().to_owned()).collect();
+        let active = |b: &&Block| matches!(&b.kind,BlockKind::Signal(kind) if kind=="master-limiter") && !b.bypass && !b.unloaded;
+        let existing = blocks.clone().find(active);
+        let requested = plan.drive_tenths_db.is_some() || plan.ceiling_tenths_db.is_some();
+        if existing.is_none() && !requested {
+            return Ok(names);
+        }
+        if chain.lanes.len() != 1 || self.state.mixer.master.gain != 1.0 {
+            return Err("the mastering limiter needs a serial master chain and unity master fader".into());
+        }
+        let layer = &chain.lanes[0];
+        let mut values = vec![("match".to_owned(), 0.0)];
+        for (key, value) in [("in_gain", plan.drive_tenths_db), ("ceiling", plan.ceiling_tenths_db)] {
+            if let Some(db) = value {
+                values.push((key.to_owned(), f64::from(db) / 10.0));
+            }
+        }
+        let layer_name = layer.name.clone();
+        let actions = if let Some(block) = existing {
+            if layer.blocks.last() != Some(block) || block.wet != 1.0 || blocks.filter(active).count() != 1 {
+                return Err("place one fully wet mastering limiter last on the master".into());
+            }
+            values
+                .into_iter()
+                .map(|(parameter, value)| ChainAction::SetBlockParameter {
+                    layer: layer_name.clone(),
+                    block: block.id.clone(),
+                    parameter,
+                    value,
+                })
+                .collect::<Vec<_>>()
+        } else {
+            let id = (1..).find(|id| effects.block(*id).is_none()).ok_or("no free effect slot")?;
+            let mut block = Block::signal(id.to_string(), "master-limiter");
+            block.params.extend(values);
+            names.push(block.shown_name().to_owned());
+            vec![ChainAction::AddBlock {
+                layer: layer_name,
+                block,
+                at: None,
+            }]
+        };
+        for action in actions {
+            *effects = effects
+                .apply(&EffectsAction { owner, action }, |_| true)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(names)
+    }
+}

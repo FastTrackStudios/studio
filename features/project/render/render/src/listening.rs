@@ -1120,6 +1120,8 @@ pub enum ListenAction {
         #[serde(default)]
         path: Option<String>,
     },
+    /// Prepare, measure or audition a set's album, without changing the session.
+    Album { command: AlbumCommand },
     /// A bounce started in the background: a song's mix and stems, or a
     /// whole set's songs, each file with its loudness and true peak. Its
     /// report straight away, then [`ListenAction::ReadBounce`] as it goes.
@@ -1189,6 +1191,7 @@ impl ListenAction {
             | ListenAction::ListRenders
             | ListenAction::OpenRender { .. }
             | ListenAction::ExportRenderPage { .. }
+            | ListenAction::Album { .. }
             | ListenAction::ReadBounce { .. } => Ok(()),
         }
     }
@@ -1312,3 +1315,48 @@ pub fn listen_action_schema() -> schemars::Schema {
 #[cfg(test)]
 #[path = "listening_tests.rs"]
 mod tests;
+
+/// The album monitor plays from a prepared render. A reference is a
+/// separate WAV, never included in the album or used to change its gain.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum AlbumCommand {
+    Prepare {
+        setlist: String,
+        #[serde(default)]
+        reference: Option<String>,
+    },
+    Read,
+    /// The set entry's id. None plays the reference. Matched comparisons
+    /// play just that song. Ordinary playback continues through the gaps.
+    Play {
+        entry: Option<u64>,
+        #[serde(default)]
+        offset_s: f64,
+        #[serde(default)]
+        matched: bool,
+    },
+    Stop,
+}
+
+/// Measurements of one prepared set entry, or of the reference.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AlbumMeasurement {
+    pub entry: Option<u64>,
+    pub title: String,
+    pub artist: String,
+    pub isrc: String,
+    pub chain: Vec<String>,
+    pub from: f64,
+    pub to: f64,
+    pub loudness: crate::Loudness,
+}
+
+/// Preparing a new album invalidates the old comparison immediately.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AlbumReport {
+    pub setlist: String,
+    pub preparing: bool,
+    pub error: Option<String>,
+    pub measured: Vec<AlbumMeasurement>,
+}

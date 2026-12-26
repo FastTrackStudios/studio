@@ -50,6 +50,9 @@ impl Engine {
                 Ok(Some(answer))
             }
             Action::Listen(render::ListenAction::AnalyzeSetlist { setlist }) => self.analyze_setlist(setlist.as_deref()).map(Some),
+            Action::Listen(render::ListenAction::Album { command }) => {
+                self.album_command(command).map(|report| answer(serde_json::to_value(report)))
+            }
             Action::Listen(render::ListenAction::ReadBounce { id }) => self
                 .bounces
                 .read(*id)
@@ -391,7 +394,7 @@ pub(crate) fn listen_with(
         A::ListRenders => value(serde_json::to_value(listening.list_renders())),
         A::OpenRender { path } => value(serde_json::to_value(listening.open_render(path)?)),
         A::ExportRenderPage { id, path } => serde_json::Value::String(listening.export_render_page(id, path)?),
-        A::AnalyzeSetlist { .. } | A::StartBounce(_) | A::ReadBounce { .. } => {
+        A::Album { .. } | A::AnalyzeSetlist { .. } | A::StartBounce(_) | A::ReadBounce { .. } => {
             return Err(render::ListenError::NotYet {
                 why: "several songs are analysed or bounced by the engine's run, not the listening service".into(),
             });

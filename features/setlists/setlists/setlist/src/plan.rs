@@ -22,9 +22,46 @@ pub const CAPO_MAX: u8 = 11;
 /// The longest count-in, in bars.
 pub const COUNT_IN_MAX: u8 = 8;
 
+/// Timing and mastering choices for this occurrence of a song. The
+/// session's master effects always run. Drive and ceiling, when supplied,
+/// set the last mastering limiter in the offline copy, never the session.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct AlbumTrack {
+    pub gap_ms: u32,
+    pub fade_in_ms: u32,
+    pub fade_out_ms: u32,
+    pub drive_tenths_db: Option<i16>,
+    pub ceiling_tenths_db: Option<i16>,
+    pub isrc: String,
+}
+
+impl AlbumTrack {
+    pub fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+
+    pub fn valid(&self) -> bool {
+        self.gap_ms <= 600_000
+            && self.fade_in_ms <= 600_000
+            && self.fade_out_ms <= 600_000
+            && self.drive_tenths_db.is_none_or(|db| (-120..=240).contains(&db))
+            && self.ceiling_tenths_db.is_none_or(|db| (-200..=0).contains(&db))
+            && (self.isrc.is_empty()
+                || (self.isrc.len() == 12
+                    && self.isrc.bytes().enumerate().all(|(i, c)| match i {
+                        0..=1 => c.is_ascii_uppercase(),
+                        2..=4 => c.is_ascii_uppercase() || c.is_ascii_digit(),
+                        _ => c.is_ascii_digit(),
+                    })))
+    }
+}
+
 /// This date's choices for one song.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct SongPlan {
+    #[serde(default, skip_serializing_if = "AlbumTrack::is_default")]
+    pub album: AlbumTrack,
     #[serde(default)]
     pub hears: Hears,
     /// The rig each seat plays it on, a seat once; a seat not here uses
@@ -161,6 +198,9 @@ impl SongPlan {
 
     /// Whether it holds what it may, or the first thing that doesn't.
     pub(crate) fn check(&self) -> Result<(), SetlistError> {
+        if !self.album.valid() {
+            return Err(SetlistError::InvalidMaster);
+        }
         if self.capo > CAPO_MAX {
             return Err(SetlistError::NotACapo { fret: self.capo });
         }

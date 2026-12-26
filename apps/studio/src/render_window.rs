@@ -10,6 +10,8 @@ use render_view::{Ask, Page, RenderWindow};
 
 use crate::screen::Screen;
 
+mod album;
+
 /// How often the report is read while it renders: the window's frames.
 const READ_MS: u64 = 33;
 
@@ -59,6 +61,7 @@ impl RenderSheet {
     pub fn after(&self, ask: &Ask, started: Option<RenderId>) -> RenderSheet {
         let mut next = self.clone();
         match ask {
+            Ask::Album => next.page = Page::Album,
             Ask::Render(_) => {
                 if let Some(id) = started {
                     (next.page, next.id, next.selected) = (Page::Status, Some(id), 0);
@@ -382,7 +385,7 @@ pub fn RenderHere() -> Element {
                     }
                     return;
                 }
-                Ask::Select(_) | Ask::Back | Ask::Close | Ask::CloseWhenDone(_) | Ask::BackWhenDone(_) => None,
+                Ask::Album | Ask::Select(_) | Ask::Back | Ask::Close | Ask::CloseWhenDone(_) | Ask::BackWhenDone(_) => None,
             };
             sheet.set(now.after(&ask, started));
         }
@@ -394,7 +397,11 @@ pub fn RenderHere() -> Element {
             div {
                 "data-render-sheet": "",
                 style: "width:min(980px, calc(100% - 32px)); height:min(720px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);",
+                if now.page == Page::Album {
+                    album::AlbumPage { on }
+                } else {
                 RenderWindow { page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past: past(), selected: now.selected, tracks, soloed, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+                }
             }
         }
     }
