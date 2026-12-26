@@ -81,7 +81,9 @@ a pan is -1 to 1.
 **Rendering.** `listen_start_render` starts a render in the background and
 `listen_read_render` reads its progress and each file's numbers (peak,
 clips, LUFS-M, LUFS-S, LUFS-I, LRA) as it goes: what the Render window
-shows. [`render.md`](render.md).
+shows. `listen_start_bounce` makes a song's mix and stems, or every song of
+a setlist, and `listen_read_bounce` reads each file's loudness and true
+peak. [`render.md`](render.md).
 
 ## The workflow
 

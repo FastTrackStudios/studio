@@ -3,12 +3,13 @@
 
 use dioxus::prelude::*;
 use render::{
-    FileMark, FileReport, FileStats, Meter, Normalize, Phase, Range, RenderMix, RenderReport, RenderRequest, Sample, Series, Source,
+    BouncePhase, BounceReport, BounceSongs, BouncedFile, BouncedSong, FileMark, FileReport, FileStats, Holds, Loudness, Meter, Normalize,
+    Phase, Range, RenderMix, RenderReport, RenderRequest, Sample, Series, Source,
 };
 use track::TrackId;
 
 use crate::geometry::{labels_that_fit, loudness_line, loudness_y, meter_at, readout, slices_across, waveform};
-use crate::setup::{Heard, Level, Over, Setup};
+use crate::setup::{Heard, Level, Over, Setup, Songs};
 use crate::{Ask, Page, RenderWindow};
 
 /// A 4 s stereo file in slices of a second: the third slice clips on the left.
@@ -159,6 +160,88 @@ fn the_setup_makes_the_request_it_shows() {
             ceiling: Some(-1.0)
         }
     );
+}
+
+#[test]
+fn a_set_or_the_mix_with_its_buses_is_a_bounce() {
+    assert_eq!(Setup::default().bounce(), None);
+    let buses = Setup {
+        heard: Heard::MixAndBuses,
+        tail: false,
+        ..Setup::default()
+    };
+    let asked = buses.bounce().unwrap();
+    assert_eq!(
+        (asked.songs, asked.mix, asked.stems, asked.tail_ms),
+        (BounceSongs::Open, true, true, 0)
+    );
+    let album = Setup {
+        songs: Songs::Set,
+        ..Setup::default()
+    };
+    let asked = album.bounce().unwrap();
+    assert_eq!((asked.songs, asked.mix, asked.stems), (BounceSongs::PlayingSet, true, false));
+    assert_eq!(
+        (asked.sample, asked.sample_rate),
+        (Sample::Int24, None),
+        "24-bit at the project's rate"
+    );
+}
+
+#[test]
+fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
+    #[allow(non_snake_case)]
+    fn Host(report: BounceReport) -> Element {
+        rsx! { RenderWindow { page: Page::Bounce, report: None, bounce: report, selected: 0, tracks: Vec::new(), close_when_done: false, back_when_done: false, on: move |_: Ask| {} } }
+    }
+    let file = BouncedFile {
+        path: "/album/01 One.wav".into(),
+        holds: Holds::Mix,
+        frames: 96_000,
+        sample_rate: 48_000,
+        loudness: Loudness {
+            integrated_lufs: -14.2,
+            short_term_max_lufs: -10.0,
+            range_lu: 5.0,
+            true_peak_dbtp: -0.96,
+            peak_dbfs: -1.0,
+        },
+        clips: 0,
+    };
+    let report = BounceReport {
+        phase: BouncePhase::Failed {
+            why: "not made: Two".into(),
+        },
+        songs: vec![
+            BouncedSong {
+                title: "One".into(),
+                phase: BouncePhase::Finished,
+                files: vec![file],
+                silent: vec!["Brass".into()],
+                missing: vec![],
+            },
+            BouncedSong {
+                title: "Two".into(),
+                phase: BouncePhase::Failed { why: "no media".into() },
+                ..BouncedSong::default()
+            },
+        ],
+        ..BounceReport::default()
+    };
+    let mut dom = VirtualDom::new_with_props(Host, report);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    for said in [
+        "01 One.wav",
+        "0:02.000",
+        "-14.2",
+        "-1.0",
+        "Silent: Brass",
+        "no media",
+        "Failed: not made: Two",
+    ] {
+        assert!(html.contains(said), "{said}: {html}");
+    }
 }
 
 fn drawn(page: Page, report: Option<RenderReport>, selected: usize) -> String {

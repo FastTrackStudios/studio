@@ -259,3 +259,131 @@ fn engine_reading(folder: &Path) -> project::ProjectState {
     reader.open(folder).unwrap();
     reader.project.state()
 }
+
+/// The songs of a set bounced into one folder, in its order, while one of
+/// them is open and playing: each from its own document, numbered, the mix
+/// and its one bus; the one with no session here said, the others made. The
+/// set moves on meanwhile: what's open then is neither song's doing.
+#[test]
+fn a_set_is_bounced_in_its_order_while_it_plays_on() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = engine();
+    for n in 1..=2 {
+        make_song(&engine, &folders.songs, n);
+    }
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("album".into());
+    let create = SetlistAction::CreateSetlist {
+        id: id.clone(),
+        name: "Album".into(),
+        details: Details::default(),
+    };
+    store.execute(create).unwrap();
+    let song = |n: u32| SetlistAction::AddEntry {
+        setlist: id.clone(),
+        piece: Piece::song(SongId(format!("song-{n}")), ""),
+        at: None,
+    };
+    let lost = SetlistAction::AddReferenceSong {
+        setlist: id.clone(),
+        title: "Lost".into(),
+        artist: None,
+        reference: String::new(),
+        at: None,
+    };
+    for entry in [song(2), lost, song(1)] {
+        store.execute(entry).unwrap();
+    }
+    // The last song open as it starts, the first by the time its turn comes.
+    let performer = engine.performer().unwrap();
+    let from = Some(EntryId(3));
+    performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from }).unwrap();
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    let into = root.path().join("Bounced");
+    let asked = serde_json::json!({
+        "action": "listen.start_bounce", "songs": "playing_set", "stems": true, "sample": "float32",
+        "tail_ms": 100, "tail_until_db": null, "folder": into.to_str().unwrap(),
+    });
+    engine.run(request(asked)).expect("it starts");
+    performer.perform(PerformAction::GoToSong { entry: EntryId(1) }).unwrap();
+    engine.bounces.wait();
+    let report: render::BounceReport = serde_json::from_value(
+        engine
+            .run(request(serde_json::json!({ "action": "listen.read_bounce" })))
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        report.phase,
+        render::BouncePhase::Failed {
+            why: "not made: Lost".into()
+        },
+        "{report:?}"
+    );
+    let level = |song: usize| -> f32 {
+        let files = &report.songs[song].files;
+        assert_eq!(files.len(), 2, "the mix and its one bus: {:?}", report.songs[song]);
+        // Half a second and its tenth of a second's tail, to the sample.
+        assert!(files.iter().all(|file| file.frames == u64::from(RATE) * 6 / 10));
+        let mut samples = hound::WavReader::open(&files[0].path).unwrap().into_samples::<f32>();
+        samples.nth(RATE as usize / 2).unwrap().unwrap()
+    };
+    // Song 2 holds twice song 1's level: each played its own.
+    assert!((level(0) / level(2) - 2.0).abs() < 0.01);
+    assert!(into.join("01 Song 2.wav").exists() && into.join("03 Song 1.wav").exists());
+    assert!(engine.songs_edited().is_empty(), "a song only read isn't kept");
+}
+
+/// A solo left on and a scrap past `=END` are no part of a bounce, and stay
+/// as they are in the song.
+#[test]
+fn a_bounce_is_the_whole_mix_up_to_the_songs_end() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine();
+    make_song(&engine, root.path(), 1);
+    let song = engine.project.state();
+    let scrap = item::Item {
+        id: item::ItemId(2),
+        position: 0.55,
+        ..song.items.all()[0].clone()
+    };
+    engine
+        .project
+        .execute_all(vec![
+            project::ProjectAction::Track(track::TrackAction::AddTrack {
+                track: track::Track::new(track::TrackId(2), "Empty"),
+            }),
+            project::ProjectAction::Mixer(mixer::MixerAction::SetSolo {
+                id: track::TrackId(2),
+                soloed: true,
+            }),
+            project::ProjectAction::Item(item::ItemAction::AddItem { item: scrap }),
+            project::ProjectAction::Marker(marker::MarkerAction::AddMarker {
+                marker: marker::Marker::new(marker::MarkId(1), 0.5, "=END"),
+            }),
+        ])
+        .unwrap();
+    let as_it_was = engine.project.state();
+    let asked = serde_json::json!({ "action": "listen.start_bounce", "sample": "float32", "tail_ms": 200, "tail_until_db": null });
+    engine.run(request(asked)).expect("it starts");
+    engine.bounces.wait();
+    let report = engine.bounces.read(None).unwrap();
+    assert_eq!(report.phase, render::BouncePhase::Finished, "{report:?}");
+    let samples: Vec<f32> = hound::WavReader::open(&report.songs[0].files[0].path)
+        .unwrap()
+        .into_samples::<f32>()
+        .map(Result::unwrap)
+        .collect();
+    let rate = RATE as usize;
+    assert_eq!(samples.len(), rate * 7 / 10 * 2);
+    assert!(samples[rate / 2].abs() > 0.01, "the solo's other tracks are heard");
+    assert!(samples[rate * 6 / 10 * 2..].iter().all(|sample| *sample == 0.0), "the scrap isn't");
+    assert_eq!(engine.project.state(), as_it_was, "the song is as it was");
+}
