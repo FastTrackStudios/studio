@@ -389,3 +389,33 @@ fn a_change_the_disk_refused_is_written_with_the_next_whatever_was_queued_betwee
     let mixer = reopened.state().mixer;
     assert_eq!((mixer.strip(TrackId(1)).gain, mixer.strip(TrackId(2)).gain), (0.5, 0.75));
 }
+
+#[test]
+fn a_missing_drive_never_confirms_an_edit_and_saving_retries_when_it_returns() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let away = dir.path().join("Away");
+    let session = made(&folder);
+    session.save().unwrap();
+    fs::rename(&folder, &away).unwrap();
+    fs::create_dir(&folder).unwrap();
+    session.execute_all(&[volume(1, 0.375)]).unwrap();
+    let (written, wait) = std::sync::mpsc::channel();
+    session.once_written(move || written.send(()).unwrap());
+    session.flush();
+    assert!(matches!(wait.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)));
+    assert!(session.save().is_err());
+    assert!(matches!(session.trouble(), std::task::Poll::Ready(Some(_))));
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    fs::remove_dir(&folder).unwrap();
+    session.flush();
+    fs::rename(&away, &folder).unwrap();
+    let _ = session.trouble();
+    session.flush();
+    wait.try_recv().unwrap();
+    assert_eq!(session.trouble(), std::task::Poll::Ready(None));
+    session.save().unwrap();
+    let again = SessionHistory::new(2);
+    again.open(&folder).unwrap();
+    assert_eq!(again.state(), session.state());
+}
