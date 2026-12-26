@@ -404,7 +404,7 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
             TypedFace {
                 mark: "tempo",
                 place: value_drag::Place::TitleTempo,
-                title: "Tempo: drag it up or down (Shift: finely); a double press goes back to the song's, Alt types it",
+                title: "Drag to change tempo. Hold Shift for fine steps. Double-click to reset or Alt-double-click to type.",
                 shown: format!("{:.0}", shown_bpm(bpm, note)),
                 width: 44,
                 px: 3.0,
