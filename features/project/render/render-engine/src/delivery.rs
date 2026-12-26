@@ -1,0 +1,230 @@
+//! Delivery from the native float bounce. Only the last conversion to PCM adds noise.
+use crate::{files, measure};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{BufWriter, Seek, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tags {
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    #[serde(default)]
+    pub isrc: String,
+    pub track: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Report {
+    pub path: PathBuf,
+    pub tags: Tags,
+    pub bits: u16,
+    pub rate: u32,
+    pub frames: usize,
+    pub seconds: f64,
+    pub gain_db: f64,
+    pub loudness: render::Loudness,
+    pub clips: u64,
+}
+
+fn chunk(out: &mut Vec<u8>, name: &[u8; 4], data: &[u8]) {
+    out.extend(name);
+    out.extend((data.len() as u32).to_le_bytes());
+    out.extend(data);
+    if data.len() % 2 == 1 {
+        out.push(0)
+    }
+}
+
+fn metadata(tags: &Tags) -> Vec<u8> {
+    let mut info = b"INFO".to_vec();
+    let mut frames = Vec::new();
+    for (key, id, value) in [
+        (b"INAM", b"TIT2", &tags.title),
+        (b"IART", b"TPE1", &tags.artist),
+        (b"IPRD", b"TALB", &tags.album),
+        (b"ITRK", b"TRCK", &tags.track.to_string()),
+        (b"ISRC", b"TSRC", &tags.isrc),
+    ] {
+        if value.is_empty() {
+            continue;
+        }
+        let mut text = value.as_bytes().to_vec();
+        text.push(0);
+        chunk(&mut info, key, &text);
+        // ID3v2.3 UTF-16 with BOM. INFO ISRC alone can mean the recording source.
+        let mut utf = vec![1, 255, 254];
+        utf.extend(value.encode_utf16().flat_map(u16::to_le_bytes));
+        frames.extend_from_slice(id);
+        frames.extend((utf.len() as u32).to_be_bytes());
+        frames.extend([0, 0]);
+        frames.extend(utf);
+    }
+    let mut id3 = b"ID3\x03\0\0".to_vec();
+    id3.extend([21, 14, 7, 0].map(|shift| ((frames.len() >> shift) & 127) as u8));
+    id3.extend(frames);
+    let mut out = vec![];
+    chunk(&mut out, b"LIST", &info);
+    chunk(&mut out, b"id3 ", &id3);
+    out
+}
+
+struct Noise(u64);
+impl Noise {
+    fn uniform(&mut self) -> f64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        f64::from((x >> 32) as u32) / 4294967296.
+    }
+}
+
+fn encode(file: &mut NamedTempFile, audio: &mut [f32], rate: u32, bits: u16, tags: &Tags, gain: f64) -> Result<(), String> {
+    let extra = metadata(tags);
+    if audio.len() as u64 * u64::from(bits / 8) + extra.len() as u64 + 128 > u64::from(u32::MAX) {
+        return Err("Master exceeds the RIFF WAV size limit".into());
+    }
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: rate,
+        bits_per_sample: bits,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let err = |e: hound::Error| e.to_string();
+    let mut writer = hound::WavWriter::new(BufWriter::new(&mut *file), spec).map_err(err)?;
+    let scale = 1i32 << (bits - 1);
+    let mut noise = Noise(0x7fa7c15a12e34bcd ^ u64::from(tags.track));
+    for s in audio {
+        let code = (f64::from(*s) * gain * f64::from(scale) + (noise.uniform() - noise.uniform())).round() as i32;
+        if !(-scale..scale).contains(&code) {
+            return Err("Master would clip".into());
+        }
+        writer.write_sample(code).map_err(err)?;
+        *s = code as f32 / scale as f32;
+    }
+    writer.finalize().map_err(err)?;
+    let end = file.seek(std::io::SeekFrom::End(0)).map_err(io)?;
+    file.write_all(&extra).map_err(io)?;
+    file.seek(std::io::SeekFrom::Start(4)).map_err(io)?;
+    file.write_all(&((end + extra.len() as u64 - 8) as u32).to_le_bytes()).map_err(io)
+}
+fn io(e: std::io::Error) -> String {
+    e.to_string()
+}
+
+/// A native-rate, stereo, float mix from Bounce.
+pub fn deliver(input: &Path, folder: &Path, tags: &Tags, ceiling: f64) -> Result<Vec<Report>, String> {
+    let reader = hound::WavReader::open(input).map_err(|e| e.to_string())?;
+    let spec = reader.spec();
+    if spec.channels != 2 || spec.sample_format != hound::SampleFormat::Float || !render::SAMPLE_RATES.contains(&spec.sample_rate) {
+        return Err("Choose a stereo 32-bit float bounce at project rate".into());
+    }
+    let audio = reader
+        .into_samples::<f32>()
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    masters(&audio, spec.sample_rate, folder, tags, ceiling)
+}
+
+fn masters(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64) -> Result<Vec<Report>, String> {
+    if !folder.is_absolute()
+        || !(-20.0..=0.).contains(&ceiling)
+        || tags.title.trim().is_empty()
+        || tags.track == 0
+        || [&tags.title, &tags.album, &tags.artist, &tags.isrc]
+            .iter()
+            .any(|v| v.len() > 4096 || v.contains(char::is_control))
+        || !(tags.isrc.is_empty()
+            || tags.isrc.len() == 12
+                && tags.isrc.bytes().enumerate().all(|(i, b)| match i {
+                    0..2 => b.is_ascii_uppercase(),
+                    2..5 => b.is_ascii_uppercase() || b.is_ascii_digit(),
+                    _ => b.is_ascii_digit(),
+                }))
+    {
+        return Err("Check output path, track number, tags, ISRC and ceiling (−20 to 0 dBTP)".into());
+    }
+    if audio.is_empty() || audio.len() % 2 != 0 || audio.iter().any(|s| !s.is_finite()) {
+        return Err("Invalid master samples".into());
+    }
+    std::fs::create_dir_all(folder).map_err(io)?;
+    let base = format!("{:02} {}", tags.track, render::safe_name(&tags.title));
+    let mut staged = vec![];
+    let mut reports = vec![];
+    for (bits, to) in [(24, rate), (16, 44100)] {
+        let path = folder.join(format!("{base} {bits}-{to}.wav"));
+        let report = path.with_extension("json");
+        if path.try_exists().map_err(io)? || report.try_exists().map_err(io)? {
+            return Err(format!("Output already exists for {}", path.display()));
+        }
+        let frames = ((audio.len() / 2) as u64 * u64::from(to) + u64::from(rate) / 2) / u64::from(rate);
+        let mut samples = files::resample(audio, rate, to, frames as usize).map_err(|e| format!("{e:?}"))?;
+        // Leave a small reconstruction margin for meter differences and TPDF.
+        let before = measure::loudness(&samples, to);
+        let gain_db = (ceiling - 0.2 - before.true_peak_dbtp.max(before.peak_dbfs)).min(0.);
+        let mut wav = NamedTempFile::new_in(folder).map_err(io)?;
+        encode(&mut wav, &mut samples, to, bits, tags, 10f64.powf(gain_db / 20.))?;
+        let loudness = measure::loudness(&samples, to);
+        if loudness.true_peak_dbtp.max(loudness.peak_dbfs) > ceiling {
+            return Err("Final PCM exceeds true peak ceiling".into());
+        }
+        let result = Report {
+            path: path.clone(),
+            tags: tags.clone(),
+            bits,
+            rate: to,
+            frames: frames as usize,
+            seconds: frames as f64 / f64::from(to),
+            gain_db,
+            loudness,
+            clips: 0,
+        };
+        let mut json = NamedTempFile::new_in(folder).map_err(io)?;
+        serde_json::to_writer_pretty(&mut json, &result).map_err(|e| e.to_string())?;
+        staged.extend([(wav, path), (json, report)]);
+        reports.push(result);
+    }
+    for (file, path) in staged {
+        file.persist_noclobber(path).map_err(|e| e.to_string())?;
+    }
+    Ok(reports)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn delivery_checks_pcm_and_refuses_collisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let tags = Tags {
+            title: "Test".into(),
+            album: "Album".into(),
+            artist: "Artist".into(),
+            track: 1,
+            isrc: "USABC2600001".into(),
+        };
+        let audio: Vec<_> = (0..48000).flat_map(|i| [1.4 * (i as f32 * 0.15).sin(), 0.]).collect();
+        let out = masters(&audio, 48000, dir.path(), &tags, -1.).unwrap();
+        for r in &out {
+            let mut wav = hound::WavReader::open(&r.path).unwrap();
+            assert_eq!(wav.duration(), r.rate);
+            assert_eq!(wav.spec().bits_per_sample, r.bits);
+            let samples: Vec<_> = wav
+                .samples::<i32>()
+                .map(|s| s.unwrap() as f32 / (1 << (r.bits - 1)) as f32)
+                .collect();
+            assert_eq!(measure::loudness(&samples, r.rate), r.loudness);
+            assert!(r.loudness.true_peak_dbtp <= -1.);
+            let nonzero = samples.iter().skip(1).step_by(2).filter(|s| **s != 0.).count();
+            assert!((0.23..0.27).contains(&(nonzero as f64 / r.rate as f64)));
+        }
+        assert!(masters(&audio, 48000, dir.path(), &tags, -1.).is_err());
+    }
+}

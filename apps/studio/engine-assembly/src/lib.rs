@@ -37,6 +37,7 @@ use std::{
 mod automate;
 mod effects;
 pub mod freeze;
+pub use render_engine::delivery;
 mod guard;
 pub mod load_feed;
 pub use guard::BufferGuard;
