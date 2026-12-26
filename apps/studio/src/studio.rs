@@ -661,6 +661,12 @@ impl Studio {
         self.shared.version()
     }
 
+    /// The version a socket edit has sent to the engine. An explicit
+    /// batch is published as a whole when its history step ends.
+    pub(crate) fn published_version(&self) -> Option<sync::Version> {
+        self.grouped.is_none().then(|| self.version())
+    }
+
     /// This window's workspace: its screensets and which is shown.
     pub fn workspace(&self) -> &workspace::Workspace {
         &self.workspace
