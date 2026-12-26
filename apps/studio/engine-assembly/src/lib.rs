@@ -373,6 +373,7 @@ pub struct Engine {
     /// How many performance readings were given, and where the last audio
     /// health reading left off.
     readings: Mutex<(u64, engine_readings::Health)>,
+    effect_load: Mutex<parts::health::EffectLoad>,
     /// What renders and listens play the song through.
     mixdown: Arc<mixdown::EngineMixdown>,
     /// The bounces made (`parts::bounce`).
@@ -1119,6 +1120,7 @@ fn start_shared(
         bounces: render_engine::bounce::Bounces::new(jobs.clone()),
         jobs,
         readings: Mutex::new((0, engine_readings::Health::default())),
+        effect_load: Mutex::default(),
         mixdown,
         song_listening: Mutex::default(),
         media_folder,
