@@ -879,9 +879,25 @@ impl Tool for Arrange {
                 held: keys,
             } => {
                 let view = &scene.timeline.view;
-                let ctrl = keys.ctrl || keys.meta;
+                use key_bindings::WheelMotion::*;
+                let held = key_bindings::Modifiers {
+                    ctrl: keys.ctrl || keys.meta,
+                    alt: keys.alt,
+                    shift: keys.shift,
+                    meta: false,
+                };
+                let horizontal = across.abs() > lines.abs();
+                let motion = scene
+                    .bindings
+                    .wheel
+                    .iter()
+                    .find(|b| b.held == held && b.horizontal == horizontal)
+                    .map(|b| b.motion);
+                let delta = if horizontal { *across } else { *lines };
+                let time = motion.map_or(held.ctrl && !held.alt, |m| m == ZoomTime);
+                let ctrl = held.ctrl;
                 // (Over the track panel there's no time under the pointer.)
-                if ctrl && !keys.alt && at.x < 0.0 && scene.zooming.time == ZoomCenter::Pointer {
+                if time && at.x < 0.0 && scene.zooming.time == ZoomCenter::Pointer {
                     return Out::Nothing;
                 }
                 // The view's scroll as the surface has it (a trackpad's
@@ -891,7 +907,7 @@ impl Tool for Arrange {
                     scroll: from,
                     ..view.clone()
                 };
-                if ctrl && !keys.alt {
+                if time {
                     // About the view's own scroll, not the surface's: a zoom's
                     // scroll reaches the surface a frame later, and a
                     // trackpad's turns come faster than that (taken from the
@@ -907,7 +923,24 @@ impl Tool for Arrange {
                     // As far as it turned: a mouse's notch 1.25 times, a
                     // trackpad's many small turns (and a pinch, which comes
                     // as one with Ctrl held, as in a browser) a little each.
-                    return Out::Commit(acts(vec![drag::zoom_around(view, zoom_factor(1.25, *lines), held_still.max(0.0))]));
+                    return Out::Commit(acts(vec![drag::zoom_around(
+                        view,
+                        zoom_factor(1.25, if motion.is_some() { delta } else { *lines }),
+                        held_still.max(0.0),
+                    )]));
+                }
+                match motion {
+                    Some(Down) => return Out::Commit(acts(scrolled_by(&scrolled, (delta, 0.0), scene.page_px, false))),
+                    Some(Across | AcrossReversed) => {
+                        return Out::Commit(acts(scrolled_by(
+                            &scrolled,
+                            (if motion == Some(AcrossReversed) { -delta } else { delta }, 0.0),
+                            scene.page_px,
+                            true,
+                        )));
+                    }
+                    Some(ZoomTracks) => return Out::Commit(vec![Act::Rows(zoom_factor(1.1, delta) as f32)]),
+                    _ => {}
                 }
                 if !keys.alt {
                     return Out::Commit(acts(scrolled_by(&scrolled, (*lines, *across), scene.page_px, keys.shift)));

@@ -237,6 +237,13 @@ impl Named for str {
             return self.to_string();
         }
         let lower = self.to_ascii_lowercase();
+        if lower
+            .strip_prefix('f')
+            .and_then(|n| n.parse::<u8>().ok())
+            .is_some_and(|n| (1..=12).contains(&n))
+        {
+            return lower.to_ascii_uppercase();
+        }
         match lower.as_str() {
             "cr" | "return" => "enter".to_string(),
             "esc" => "escape".to_string(),
@@ -458,9 +465,39 @@ pub struct MouseBinding {
     pub does: String,
 }
 
+/// Imported overrides over the REAPER defaults, below personal bindings.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ReaperKeys {
+    #[serde(default)]
+    pub bindings: Vec<Binding>,
+    #[serde(default)]
+    pub wheel: Vec<WheelBinding>,
+}
+
+/// A mouse wheel assignment in the arrangement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WheelBinding {
+    pub horizontal: bool,
+    pub held: Modifiers,
+    pub motion: WheelMotion,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WheelMotion {
+    Across,
+    AcrossReversed,
+    Down,
+    ZoomTime,
+    ZoomTracks,
+}
+
 /// Every profile, and which is in use.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct KeyBindings {
+    /// Optional compatibility layer below personal bindings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaper: Option<ReaperKeys>,
     profiles: Vec<Profile>,
     /// Your changes to the mouse map, over the factory's: each in place of
     /// the factory's binding on its place and keys.
@@ -518,6 +555,7 @@ impl KeyBindings {
     /// runs the exact match.
     pub fn from_profiles(profiles: Vec<Profile>, active: Option<String>) -> KeyBindings {
         KeyBindings {
+            reaper: None,
             profiles,
             active,
             mouse: Vec::new(),
@@ -647,6 +685,20 @@ impl KeyBindings {
                 .ok_or(KeyError::NoSuchProfile { name: name.to_string() })
         };
         match action {
+            KeyAction::SetReaperKeys { bindings } => {
+                for binding in bindings.iter().flat_map(|set| &set.bindings) {
+                    if binding.keys.0.is_empty() {
+                        return Err(KeyError::NoKeys);
+                    }
+                    if !is_action(&binding.run.name) && Command::of_call(&binding.run).is_none() {
+                        return Err(KeyError::UnknownAction {
+                            name: binding.run.name.clone(),
+                        });
+                    }
+                    check_held(binding, is_action)?;
+                }
+                next.reaper.clone_from(bindings);
+            }
             KeyAction::AddProfile { name } => {
                 if name.trim().is_empty() {
                     return Err(KeyError::NoName);
@@ -821,6 +873,8 @@ pub struct Listed {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum KeyAction {
+    /// Select the REAPER layout plus imported overrides, or return to Studio.
+    SetReaperKeys { bindings: Option<ReaperKeys> },
     /// A new, empty profile.
     AddProfile { name: String },
     /// Take a profile of bindings away.

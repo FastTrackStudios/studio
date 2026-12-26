@@ -131,6 +131,7 @@ pub struct Binding {
 /// Every drag binding, and the keys that change a drag under way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bindings {
+    pub wheel: Vec<key_bindings::WheelBinding>,
     pub drags: Vec<Binding>,
     /// Held when a move is let go: it copies instead (pressed while dragging).
     pub copy_while_dragging: Held,
@@ -150,6 +151,7 @@ impl Default for Bindings {
         use Place::*;
         let bind = |place, held, does| Binding { place, held, does };
         Bindings {
+            wheel: Vec::new(),
             drags: vec![
                 bind(EmptyLane, Held::NONE, Marquee),
                 bind(EmptyLane, Held::SHIFT, MarqueeAdd),

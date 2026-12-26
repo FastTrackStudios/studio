@@ -39,6 +39,7 @@ enum Tab {
 /// mouse map by place); every change asked of `ask`.
 #[component]
 pub fn ActionList(rows: Vec<ActionRow>, mouse: Vec<MousePlace>, ask: EventHandler<Ask>) -> Element {
+    use_drop(|| TYPING.set(false));
     let mut tab = use_signal(|| Tab::Actions);
     let on = |which: Tab| if tab() == which { "fts-al-tab on" } else { "fts-al-tab" };
     rsx! {

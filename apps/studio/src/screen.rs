@@ -216,6 +216,7 @@ type KeysFrom = (
     Option<key_bindings::Profile>,
     Option<std::time::SystemTime>,
     Vec<key_bindings::MouseBinding>,
+    Option<key_bindings::ReaperKeys>,
 );
 
 /// Media files and their lengths, seconds, from the thread that looks.
@@ -418,6 +419,7 @@ pub struct Screen {
     /// Moves on each time the keymap or the mouse map is made again: what
     /// the Action List renders by.
     pub keys_version: Signal<u64>,
+    pub previous_keys: Signal<Option<Option<key_bindings::ReaperKeys>>>,
     /// Your tools (the Tools folder's), for the arrangement to add; their
     /// ids, for the Action List; and when their files last changed.
     pub your_tools: timeline_view_model::tools::YourTools,
@@ -728,6 +730,7 @@ impl Screen {
             values: value_drag::ValueMap::default(),
             midi_mouse: midi_editor_view::model::mouse::MidiMap::default(),
             keys_version: Signal::new(0),
+            previous_keys: Signal::new(None),
             your_tools: timeline_view_model::tools::YourTools(Rc::new(RefCell::new((0, Rc::new(Vec::new))))),
             your_tool_ids: Rc::default(),
             tools_changed: Rc::default(),
@@ -2129,16 +2132,19 @@ impl Screen {
             return self.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into());
         }
         let (asks, actions) = {
-            use key_bindings::Command::{CopyItems, CutItems, PasteItems};
-            let here = matches!(command, CopyItems | CutItems | PasteItems)
-                .then(|| self.media_folder())
-                .flatten();
+            use key_bindings::Command::{CopyItems, CutArea, CutItems, PasteInsert, PasteItems, SmartCopy, SmartCut};
+            let here = matches!(
+                command,
+                CopyItems | CutItems | CutArea | PasteItems | PasteInsert | SmartCopy | SmartCut
+            )
+            .then(|| self.media_folder())
+            .flatten();
             let studio = self.platform.studio.borrow();
             let project = studio.project();
             let timeline = studio.timeline();
             let shown = *self.transport.peek();
             let state = studio.transport().state();
-            let (pasted, held_from) = if command == PasteItems {
+            let (pasted, held_from) = if matches!(command, PasteItems | PasteInsert) {
                 let held = self.held_items.borrow();
                 (held.0.items_in(here.as_deref()), held.1.clone())
             } else {
@@ -2160,8 +2166,18 @@ impl Screen {
                     .loop_range
                     .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
             };
-            let copied = matches!(command, CopyItems | CutItems)
-                .then(|| timeline_view_model::by_hand::held(&now))
+            let copied = matches!(command, CopyItems | CutItems | CutArea | SmartCopy | SmartCut)
+                .then(|| {
+                    if command == CutArea
+                        || (matches!(command, SmartCopy | SmartCut)
+                            && timeline.presence.time_selection.is_some()
+                            && timeline.presence.razor.is_empty())
+                    {
+                        timeline_view_model::by_hand::held_area(&now)
+                    } else {
+                        timeline_view_model::by_hand::held(&now)
+                    }
+                })
                 .filter(|copied| !copied.is_empty());
             let mut asked = timeline_view_model::commands::resolve(command, &now);
             if let Some(copied) = copied {
@@ -3730,11 +3746,11 @@ impl Screen {
             .map(|hub| hub.borrow().engine().device_settings().key_bindings)
             .unwrap_or_default();
         let files = crate::keys::files_changed(self.platform.keymaps.as_deref());
-        let now = (device.yours().cloned(), files, device.mouse().to_vec());
+        let now = (device.yours().cloned(), files, device.mouse().to_vec(), device.reaper);
         if *self.keys_from.borrow() == now {
             return;
         }
-        *self.keys.borrow_mut() = crate::keys::bindings(self.platform.keymaps.as_deref(), now.0.as_ref());
+        *self.keys.borrow_mut() = crate::keys::configured(self.platform.keymaps.as_deref(), now.0.as_ref(), now.3.as_ref());
         // A value control's place is the value map's, a `midi.` place the
         // MIDI editor's; every other the arrangement's.
         let (values, rest): (Vec<_>, Vec<_>) = now
@@ -3745,7 +3761,10 @@ impl Screen {
         let (midi, lanes): (Vec<_>, Vec<_>) = rest
             .into_iter()
             .partition(|change| midi_editor_view::model::mouse::MidiBindings::owns(&change.place));
-        let (mouse, unapplied) = timeline_view_model::bindings::Bindings::default().with(&lanes);
+        let (mut mouse, unapplied) = timeline_view_model::bindings::Bindings::default().with(&lanes);
+        if let Some(set) = &now.3 {
+            mouse.wheel = factory_settings::reaper::wheels(set);
+        }
         let (value_map, value_unapplied) = value_drag::ValueBindings::default().with(&values);
         let (midi_map, midi_unapplied) = midi_editor_view::model::mouse::MidiBindings::default().with(&midi);
         let unapplied = unapplied

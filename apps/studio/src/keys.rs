@@ -25,7 +25,21 @@ use crate::studio::named;
 /// action on this device (`changes`, [`key_bindings::YOURS`]) over both. A
 /// file of theirs that doesn't read is left out, and said.
 pub fn bindings(folder: Option<&std::path::Path>, changes: Option<&key_bindings::Profile>) -> KeyBindings {
-    let (profile, unread) = factory_settings::keymaps::keymap(folder);
+    configured(folder, changes, None)
+}
+
+pub fn configured(
+    folder: Option<&std::path::Path>,
+    changes: Option<&key_bindings::Profile>,
+    set: Option<&key_bindings::ReaperKeys>,
+) -> KeyBindings {
+    let (mut profile, unread) = factory_settings::keymaps::keymap(folder);
+    if let Some(set) = set {
+        let personal = folder
+            .map(|p| factory_settings::keymaps::yours(p).0.profile("personal"))
+            .unwrap_or_default();
+        profile = factory_settings::reaper::layer(profile, set, &personal);
+    }
     for (file, why) in unread {
         tracing::warn!(%file, %why, "keys: a keymap file of yours didn't read; the factory's keys stand for it");
     }

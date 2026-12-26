@@ -780,3 +780,29 @@ fn a_held_key_repeats_a_step_and_never_a_start_a_stop_a_toggle_or_a_song() {
         assert!(repeats(again), "{again}");
     }
 }
+
+#[test]
+fn reaper_is_one_reversible_change_and_does_not_replace_personal_keys() {
+    let before = after(
+        &mine(),
+        Bind {
+            binding: binding("x", Context::Global, "stop"),
+        },
+    );
+    let mut set = ReaperKeys::default();
+    set.bindings.push(binding("x", Context::Global, "undo"));
+    let applied = after(
+        &before,
+        SetReaperKeys {
+            bindings: Some(set.clone()),
+        },
+    );
+    assert_eq!(applied.yours(), before.yours());
+    assert_eq!(after(&applied, SetReaperKeys { bindings: None }), before);
+    set.bindings.push(binding("a", Context::Global, "bad"));
+    assert!(matches!(
+        before.apply(&SetReaperKeys { bindings: Some(set) }, &known),
+        Err(KeyError::UnknownAction { .. })
+    ));
+    assert!(before.reaper.is_none());
+}

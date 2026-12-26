@@ -7,3 +7,4 @@
 //! reset.
 
 pub mod keymaps;
+pub mod reaper;
