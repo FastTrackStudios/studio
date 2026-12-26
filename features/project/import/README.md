@@ -37,10 +37,12 @@ at further.
 | Item `LOCK`, item `<NOTES>` | not read | no file here has either on an item | unverified |
 | `C_AUTOSTRETCH` | not read | no file here has it | unverified |
 | MIDI `e` and `Em`/`em` | `e` selected, `m` muted (`MidiEvent::selected`, `muted`), written back as read; a muted note-on carries the note muted. `Em` used to fall out of the event list, and its delta with it, moving every later event early | vienna_couch writes one note `e` (on and off); no file has `Em`: the muting is ReaScript's, unseen here | `e` settled, `m` unverified |
-| Take markers (`TKM`) | not read | no file here has one | unverified |
-| `TAKECOLOR` | read, not carried | no contract holds a take's colour | not carried |
+| Take markers (`TKM`) | source positions, durations, colours and ratings on lanes | synthetic range and rating tests | covered |
+| `TAKECOLOR` | enabled RGB on the take, or on the source of the playing item | lane and active take tests | covered |
+| `SOURCE CLICK` | native click notes at the project tempo, with the built-in sound | custom samples and source-specific patterns are not reproduced | partial |
+| Negative lengths | muted at the original position, with the absolute length for recovery | negative split fragment test | covered |
 | `RECPASS` | read, not carried | the takes-lanes template numbers passes 1 to 5 across its lanes; nothing in the project holds a recording pass | not carried |
-| `POOLEDEVTS` (pooled MIDI) | each item's own events read | in every file each pool's GUID appears once: sharing can't be seen here | unverified |
+| `POOLEDEVTS` (pooled MIDI) | edits to notes and events follow the shared source ID | synthetic shared-source edit | covered |
 | `LANESOLO` with several lanes playing | the first lane chosen | every file writes `LANESOLO 1 0 0 0 0 0 0 0` | unverified |
 | A take at another rate than its item's | plays at the item's, noted | no contract holds a take's own rate | not carried |
 
@@ -75,10 +77,7 @@ Over the 33 different `.rpp` files in the tree (`rpp`'s resources and fixtures, 
 
 | not carried | fixtures | why (the importer's words, for one) |
 |---|---|---|
-| `stock_effect` | 4 | slot 1, "VST: ReaEQ (Cockos)", stays REAPER's own, which nothing here plays: its parameters are automated |
 | `no_audio` | 3 | no audio to play (none): left out |
 | `parameter_modulation` | 1 | "VST: ReaEQ (Cockos)"'s parameter Gain Low Shelf is modulated by an LFO: it plays unmodulated |
-| `pooled_midi` | 1 | pooled MIDI: each item keeps its own copy, so editing one no longer edits the others |
-| `take_color` | 1 | a take's own colour: left out (the item's colour is kept) |
 
 <!-- not-carried:end -->

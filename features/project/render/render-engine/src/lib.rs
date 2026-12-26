@@ -26,6 +26,7 @@
 
 pub mod analyze;
 pub mod bounce;
+pub mod delivery;
 pub mod files;
 pub mod hits;
 pub mod live;

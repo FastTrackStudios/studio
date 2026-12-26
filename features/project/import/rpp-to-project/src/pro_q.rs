@@ -81,7 +81,7 @@ pub(super) fn translate(plugin: &FxPlugin) -> Result<Values, &'static str> {
     }
 }
 
-fn decode(bytes: &[u8]) -> Result<Values, &'static str> {
+pub(super) fn decode(bytes: &[u8]) -> Result<Values, &'static str> {
     const INVALID: &str = "its saved state is incomplete or unsupported";
     if !bytes.starts_with(b"FFBS\x01\0\0\0") {
         return Err(INVALID);

@@ -106,3 +106,21 @@ impl Warp {
         }
     }
 }
+
+/// The longest join treated as a short seam between slices, in seconds.
+pub const SEAM_LIMIT: f64 = 0.050;
+
+/// Long fades only partly heard from `start` to `end`, in seconds from the
+/// recording's start. These play on the slice's volume line. A complete
+/// fade stays editable at its edge, and short joins belong to the cut.
+#[must_use]
+pub fn partial_fades(source: &item::Item, start: f64, end: f64) -> (bool, bool) {
+    const EDGE: f64 = 1e-6;
+    let partial = |duration: f64, from: f64, to: f64| {
+        duration > SEAM_LIMIT && from < duration - EDGE && to > EDGE && (from.abs() > EDGE || to < duration - EDGE)
+    };
+    (
+        partial(source.fade_in.seconds, start, end),
+        partial(source.fade_out.seconds, source.length - end, source.length - start),
+    )
+}

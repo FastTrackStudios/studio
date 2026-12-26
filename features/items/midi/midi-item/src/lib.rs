@@ -31,8 +31,10 @@
 //! clamp limits its delta first. Relative velocity nudges and humanising
 //! do clamp, as a person expects of them.
 //!
-//! **Not here yet:** pooled MIDI (several items sharing one content,
-//! REAPER's `POOLEDEVTS`), CC lane interpolation settings (`CCINTERP`),
+//! Items with the same nonempty [`POOL`] share MIDI edits (REAPER's
+//! `POOLEDEVTS`). Joining items creates an independent source.
+//!
+//! **Not here yet:** CC lane interpolation settings (`CCINTERP`),
 //! bank/program name files, the editor's per-item view settings
 //! (`CFGEDIT`), string/fret (old editor's note fields).
 //!
@@ -77,6 +79,9 @@ pub const KIND: &str = "midi";
 pub const TICKS_PER_QUARTER: i64 = 960;
 /// A note's release velocity when nothing says: MIDI's "no velocity".
 pub const DEFAULT_RELEASE: u8 = 64;
+
+/// Shared MIDI source identity. Positions and offsets remain per item.
+pub const POOL: &str = "midi_pool";
 
 const LENGTH: &str = "length";
 const NOTE: &str = "note:";

@@ -508,3 +508,23 @@ fn the_floating_meter_follows_the_effect_shown_without_a_chain_panel() {
     assert_eq!(comp[0].0, "2");
     assert!(read(1).is_empty(), "back to the EQ");
 }
+
+#[test]
+fn redo_after_undo_removes_the_focused_effect() {
+    let (_room, studio, mut window, screen) = mixing();
+    click(&mut window, "[data-fx-add=Track(TrackId(2))]", 200.0);
+    click(&mut window, "[data-menu-item=EQ]", 300.0);
+    settle(&mut window, 400.0);
+    let inserted = studio.borrow().project().effects.clone();
+    assert!(window.find("[data-effect-window]").is_some());
+    settle(&mut window, 600.0);
+    for (n, shift) in [false, true].into_iter().enumerate() {
+        let key = crate::keys::chord(if shift { "Z" } else { "z" }, true, false, shift, false).unwrap();
+        assert!(window.in_runtime(|| screen.key(key, false, false)));
+        settle(&mut window, 700.0 + n as f64 * 100.0);
+        window.in_runtime(|| screen.key_up("z", false));
+        assert_eq!(studio.borrow().project().effects == inserted, shift, "insert on redo");
+        assert_eq!(window.find("[data-effect-window]").is_some(), shift);
+    }
+    assert!(window.find("[data-effect-window]").is_some());
+}

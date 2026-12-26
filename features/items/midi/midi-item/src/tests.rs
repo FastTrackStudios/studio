@@ -853,7 +853,9 @@ fn joining_two_items_puts_the_seconds_notes_where_they_play() {
         offset: 0.5,
         ..second.item(ItemId(3), TrackId(1), 2.0, 1.0)
     };
-    let items = Items::from_items([content().item(ID, TrackId(1), 0.0, 2.0), second]);
+    let mut first = content().item(ID, TrackId(1), 0.0, 2.0);
+    first.data.insert(POOL.into(), KindValue::Text("shared".into()));
+    let items = Items::from_items([first, second]);
     let actions = MidiItemAction::JoinItems {
         first: ID,
         second: ItemId(3),
@@ -863,6 +865,7 @@ fn joining_two_items_puts_the_seconds_notes_where_they_play() {
     let ItemAction::SetItemData { data, .. } = &actions[0] else {
         panic!()
     };
+    assert!(!data.contains_key(POOL));
     let joined = MidiItem::from_data(data).unwrap();
     // Its note plays at 2 s, which is quarter 4 of the first: tick 3840. Its id 1 was taken.
     assert_eq!(joined.notes[&n(5)], Note::new(3840, 480, 50, 80));
@@ -1031,4 +1034,29 @@ fn a_reread_forgets_what_went() {
         .unwrap();
     let (reread, read) = c.reread(&was, &less.write_into(&was)).unwrap();
     assert_eq!((reread, read), (less, 1));
+}
+
+#[test]
+fn editing_a_pool_changes_only_the_shared_content() {
+    let mut first = content().item(ID, TrackId(1), 0.0, 2.0);
+    first.data.insert(POOL.into(), KindValue::Text("pool".into()));
+    let mut second = first.clone();
+    second.id = ItemId(2);
+    second.position = 10.0;
+    second.data.insert("own".into(), KindValue::Number(2.0));
+    let other = content().item(ItemId(3), TrackId(1), 20.0, 2.0);
+    let items = Items::from_items([first, second, other]);
+    let edit = MidiItemAction::RemoveNotes {
+        id: ID,
+        notes: vec![n(1)].into(),
+    };
+    let edits = edit.to_item_actions(&items, &TempoMap::default()).unwrap();
+    assert_eq!(edits.len(), 2);
+    let changed = edits.iter().fold(items, |items, edit| items.apply(edit).unwrap());
+    let copy = changed.get(ItemId(2)).unwrap();
+    assert_eq!(copy.position, 10.0);
+    assert_eq!(copy.data["own"], KindValue::Number(2.0));
+    assert_eq!(MidiItem::of(copy), MidiItem::of(changed.get(ID).unwrap()));
+    assert!(!MidiItem::of(copy).unwrap().notes.contains_key(&n(1)));
+    assert!(MidiItem::of(changed.get(ItemId(3)).unwrap()).unwrap().notes.contains_key(&n(1)));
 }

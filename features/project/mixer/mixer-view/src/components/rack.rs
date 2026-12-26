@@ -18,6 +18,7 @@ use track::TrackId;
 /// and a press on a name does nothing.
 #[derive(Clone, Copy)]
 pub struct InsertsHost {
+    pub replace: Callback<Option<BlockId>>,
     pub transfer: Callback<()>,
     pub freeze: Callback<TrackId>,
     pub presets: ReadSignal<signal::Presets>,
@@ -53,6 +54,11 @@ pub(super) fn done(
     mut naming: Signal<Option<Naming>>,
 ) {
     match ask {
+        Ask::Replace(id) => {
+            if let Some(host) = host {
+                host.replace.call(id);
+            }
+        }
         Ask::Freeze(track) => {
             if let Some(host) = host {
                 host.freeze.call(track);

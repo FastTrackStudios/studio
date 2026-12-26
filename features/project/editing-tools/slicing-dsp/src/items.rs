@@ -121,8 +121,7 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, guide: &[Item], new_
             item.position = placed.at + from;
             let fade_in = if k == 0 { placed.fade_in } else { join(k - 1) };
             let fade_out = if k == last { placed.fade_out } else { join(k) };
-            (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, item.length);
-            shaped(&mut item, source);
+            recording_fades(&mut item, source, fade_in, fade_out);
             if (rate - source.rate).abs() > GRAIN {
                 keep_pitch(&mut item, source);
                 keep_in_phase(&mut item, source, guide);
@@ -193,8 +192,7 @@ pub fn alike(
                 slice.fade_in.seconds
             };
             let fade_out = if end < to { mine.fade_out.seconds } else { slice.fade_out.seconds };
-            (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, item.length);
-            shaped(&mut item, mine);
+            recording_fades(&mut item, mine, fade_in, fade_out);
             item.muted = mine.muted || slice.muted;
             if (speed - 1.0).abs() > GRAIN {
                 keep_pitch(&mut item, mine);
@@ -204,6 +202,27 @@ pub fn alike(
         }
     }
     out
+}
+
+/// Keep a whole recording fade at its own edge, with its original shape.
+/// A partial one is carried by the volume envelope instead.
+fn recording_fades(item: &mut Item, source: &Item, mut fade_in: f64, mut fade_out: f64) {
+    let start = source.timeline_time(item.offset) - source.position;
+    let speed = item.rate / source.rate;
+    let end = start + item.length * speed;
+    let (head, tail) = editing::render::partial_fades(source, start, end);
+    if head && fade_in > editing::render::SEAM_LIMIT {
+        fade_in = 0.0;
+    } else if start.abs() < 1e-6 && source.fade_in.seconds > editing::render::SEAM_LIMIT {
+        fade_in = if head { 0.0 } else { source.fade_in.seconds / speed };
+    }
+    if tail && fade_out > editing::render::SEAM_LIMIT {
+        fade_out = 0.0;
+    } else if (end - source.length).abs() < 1e-6 && source.fade_out.seconds > editing::render::SEAM_LIMIT {
+        fade_out = if tail { 0.0 } else { source.fade_out.seconds / speed };
+    }
+    (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, item.length);
+    shaped(item, source);
 }
 
 /// `item`, cut from `source`, fading where it has the source's own start or
@@ -271,7 +290,15 @@ pub fn fitted(fade_in: f64, fade_out: f64, length: f64) -> (Fade, Fade) {
 /// `item` trimmed to `start..end` with these fades, in an order `item`'s
 /// rule accepts whatever fades it had: fades cleared, trimmed, faded.
 #[must_use]
-pub fn trimmed(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Vec<ItemAction> {
+pub fn trimmed(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64, new_id: &mut dyn FnMut() -> ItemId) -> Vec<ItemAction> {
+    // A fresh id gets the part of the recording's fade it plays.
+    let (head, tail) = editing::render::partial_fades(item, start - item.position, end - item.position);
+    if head || tail {
+        return vec![
+            ItemAction::RemoveItem { id: item.id },
+            part(item, start, end, fade_in, fade_out, new_id),
+        ];
+    }
     let (fin, fout) = fitted(fade_in, fade_out, end - start);
     vec![
         ItemAction::SetFades {
@@ -294,8 +321,7 @@ pub fn part(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64, new_
     let mut rest = item.clone();
     rest.cut_to(start, end);
     rest.id = new_id();
-    (rest.fade_in, rest.fade_out) = fitted(fade_in, fade_out, end - start);
-    shaped(&mut rest, item);
+    recording_fades(&mut rest, item, fade_in, fade_out);
     ItemAction::AddItem { item: rest }
 }
 

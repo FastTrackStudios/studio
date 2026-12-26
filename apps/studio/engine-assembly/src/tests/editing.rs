@@ -799,3 +799,88 @@ fn an_edit_is_worked_out_again_when_what_it_is_made_of_has_changed() {
         assert_eq!(result.expect("worked out").answer, json!(tries == 2), "{change:?}");
     }
 }
+
+#[test]
+fn a_kit_cut_inside_long_fades_keeps_the_recorded_level() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, _) = kit(dir.path());
+    let length = 1.51957281643092;
+    for id in [1, 2, 3].map(item::ItemId) {
+        let fades = ItemAction::SetFades {
+            id,
+            fade_in: length,
+            fade_out: 2.5,
+        };
+        engine.execute(EngineAction::Project(fades.into())).unwrap();
+        let shape = ItemAction::SetFadeShape {
+            id,
+            end: item::FadeEnd::In,
+            shape: item::FadeShape::FastStart,
+            curve: 0.2,
+        };
+        engine.execute(EngineAction::Project(shape.into())).unwrap();
+    }
+    let envelope = Envelope {
+        points: vec![curve::Point::new(0.0, 0.5), curve::Point::new(9.0, 1.0)],
+        ..Envelope::new(EnvelopeId(1), Target::ItemVolume(item::ItemId(1)))
+    };
+    engine
+        .execute(EngineAction::Project(AutomationAction::AddEnvelope { envelope }.into()))
+        .unwrap();
+    run(&engine, "edit.detect", json!({})).unwrap();
+    run(&engine, "edit.set_up_lanes", json!({})).unwrap();
+    let before = engine.project.state();
+    run(
+        &engine,
+        "edit.quantize_events",
+        json!({"settings": {"grid": 16, "target": "Grid", "tolerance_ms": 0.5}}),
+    )
+    .unwrap();
+    let edited = song(&engine);
+    let now = strip_fader::strips::item_envelopes(&engine.project.state());
+    for track in &edited.editing.group(GROUP).unwrap().tracks {
+        let slices = edited.edit_items(track);
+        assert!(slices.len() > 5);
+        for slice in slices {
+            assert!(
+                slice.fade_in.seconds <= 0.05 && slice.fade_out.seconds <= 0.05,
+                "track {} at {} offset {} length {} fades {:?} {:?}",
+                track.track.0,
+                slice.position,
+                slice.offset,
+                slice.length,
+                slice.fade_in,
+                slice.fade_out
+            );
+            for n in 0..=20 {
+                let at = slice.position + slice.length * f64::from(n) / 20.0;
+                let into = slice.content_time(at);
+                let rise = item::FadeShape::FastStart.bent(into / length, 0.2);
+                let fall = ((9.0 - into) / 2.5).clamp(0.0, 1.0);
+                let volume = if track.track == TrackId(1) { 0.5 + into / 18.0 } else { 1.0 };
+                let got = played_gain(&now, &slice, at);
+                let want = volume * rise * fall;
+                assert!(
+                    (got - want).abs() < 0.004,
+                    "slice at {}, content {into}, got {got}, expected {want}",
+                    slice.position
+                );
+            }
+        }
+    }
+    let after = engine.project.state();
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .unwrap();
+    assert!(engine.project.state() == before);
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Redo)))
+        .unwrap();
+    assert!(engine.project.state() == after);
+    let path = dir.path().join("Fades");
+    run(&engine, "project_file.save_session", json!({"to": path.display().to_string()})).unwrap();
+    let reopened = offline();
+    reopened.open(&path).unwrap();
+    assert!(reopened.project.state() == engine.project.state());
+}

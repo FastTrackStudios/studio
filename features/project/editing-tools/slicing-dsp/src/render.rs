@@ -570,6 +570,15 @@ struct Side {
 fn put(item: &mut Item, start: f64, end: f64) {
     let mut now = items::cut_down(item, item.content_time(start).max(0.0), end - start, item.rate);
     now.position = start;
+    // A splice can make both sides of the same slice. The second is
+    // already a copy and never goes through trimmed().
+    let (head, tail) = editing::render::partial_fades(item, start - item.position, end - item.position);
+    if head {
+        now.fade_in = Fade::NONE;
+    }
+    if tail {
+        now.fade_out = Fade::NONE;
+    }
     *item = now;
 }
 
@@ -809,7 +818,7 @@ fn written(edit: &[Item], now: &[Slice], new_id: &mut dyn FnMut() -> ItemId) -> 
             added.push(item);
         } else {
             let fades = (item.fade_in.seconds, item.fade_out.seconds);
-            out.extend(items::trimmed(was, item.position, item.end(), fades.0, fades.1));
+            out.extend(items::trimmed(was, item.position, item.end(), fades.0, fades.1, new_id));
         }
     }
     added.extend(now.iter().filter(|slice| slice.made).map(|slice| &slice.item));
@@ -880,11 +889,11 @@ fn clear(item: &Item, (start, end): (f64, f64), new_id: &mut dyn FnMut() -> Item
         if head {
             out.push(items::part(item, end, till, 0.0, item.fade_out.seconds, new_id));
         } else {
-            out.extend(items::trimmed(item, end, till, 0.0, item.fade_out.seconds));
+            out.extend(items::trimmed(item, end, till, 0.0, item.fade_out.seconds, new_id));
         }
     }
     if head {
-        out.extend(items::trimmed(item, at, start, item.fade_in.seconds, 0.0));
+        out.extend(items::trimmed(item, at, start, item.fade_in.seconds, 0.0, new_id));
     } else if !tail {
         out.push(ItemAction::RemoveItem { id: item.id });
     }

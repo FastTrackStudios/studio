@@ -6242,6 +6242,24 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         }
     });
     let owner = chains.block(block()).map(|(owner, ..)| owner);
+    // Undo can remove the focused button with its insert. Without a focused
+    // ancestor the next keystroke goes to the webview, outside the keymap.
+    let home = try_use_context::<components::WindowKeys>();
+    let present = use_memo(move || moved.read().effects.block(block()).is_some());
+    let mut seen = use_signal(|| *present.peek());
+    use_effect(move || {
+        let was = *seen.peek();
+        let now = present();
+        if was != now {
+            seen.set(now);
+            if was
+                && !keyboard_focus::typing()
+                && let Some(keys) = home
+            {
+                keys.0.call(());
+            }
+        }
+    });
     let track = match owner {
         Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
             tracks.get(track).map(|track| track.name.clone()).unwrap_or_default()
@@ -6547,11 +6565,22 @@ pub fn MixerPanelHere() -> Element {
     // Gain staging measures: asked of the engine apart, off this thread.
     let staging = screen.clone();
     let stage = use_callback(move |wanted| staging.stage_gains(wanted));
+    let mut replacing = use_signal(|| None::<crate::replace::Choice>);
+    let replace_screen = screen.clone();
+    let replace = use_callback(move |id: Option<effect_chains::BlockId>| {
+        let choice = crate::replace::Choice::for_insert(&replace_screen.project.peek(), id);
+        if choice.restore {
+            crate::replace::restore(&replace_screen, choice);
+        } else {
+            replacing.set(Some(choice));
+        }
+    });
     let mut freezing = use_signal(|| None::<track::TrackId>);
     let freeze = use_callback(move |id| freezing.set(Some(id)));
     let mut transfer_open = use_signal(|| false);
     let transfer = use_callback(move |()| transfer_open.set(true));
     use_context_provider(|| mixer_view::InsertsHost {
+        replace,
         freeze,
         transfer,
         presets: presets.into(),
@@ -6600,6 +6629,7 @@ pub fn MixerPanelHere() -> Element {
         }
         crate::reference::LoudnessHere { length }
         if transfer_open() {crate::mix_transfer::Dialog {open:transfer_open}}
+        if let Some(choice)=replacing(){crate::replace::Dialog {choice,open:replacing}}
         if let Some(track)=freezing(){crate::freeze::Dialog {track,open:freezing}}
         }
     }

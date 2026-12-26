@@ -223,3 +223,35 @@ fn putting_a_drawn_hit_back_leaves_no_cut_for_pitch_compensation() {
     assert_eq!(restored.all().len(), 2, "{:?}", restored.all());
     assert!(restored.all().iter().all(|item| !item.preserve_pitch && item.pitch.abs() < 1e-9));
 }
+
+#[test]
+fn a_partial_fade_gets_a_new_item_but_a_whole_one_keeps_its_handle() {
+    let start = 76.5011322001468;
+    let fade = Fade {
+        seconds: 1.51957281643092,
+        shape: FadeShape::FastStart,
+        curve: 0.0,
+    };
+    let source = Item {
+        fade_in: fade,
+        ..slice(1, "a.wav", (start, 5.0, 0.0))
+    };
+    let mut track = lanes(vec![source.clone()]);
+    track.edit = vec![Item {
+        id: ItemId(2),
+        lane: Some(track.edit_lane),
+        ..source
+    }];
+    let after = |at| {
+        let actions = render(&track, &[], (start + at, start + 5.0), Joins::default(), &mut ids());
+        let items = super::applied(&track.edit, &actions);
+        assert_eq!(items.all().len(), 1);
+        items.all()[0].clone()
+    };
+    let partial = after(0.65);
+    assert_ne!(partial.id, ItemId(2));
+    assert_eq!(partial.fade_in.seconds, 0.0);
+    let whole = after(2.0);
+    assert_eq!(whole.id, ItemId(2));
+    assert_eq!(whole.fade_in, fade);
+}

@@ -48,6 +48,10 @@ mod midi;
 mod moved;
 mod notation;
 mod pro_q;
+/// Translate the component saved in a project, using the same checks as import.
+pub fn studio_eq_settings(component: &[u8]) -> Result<Vec<(String, f64)>, &'static str> {
+    pro_q::decode(component)
+}
 mod section;
 mod take_markers;
 mod words;
@@ -164,8 +168,10 @@ pub enum What {
     ItemsOutsideTracks { count: usize },
     /// Effects on a take (`TAKEFX`): the item plays without them.
     TakeEffects { names: Vec<String> },
-    /// A take's own colour (`TAKECOLOR`): no take holds one (`items/item`).
-    TakeColor,
+    /// Invalid backwards split, retained muted for recovery.
+    RecoveredLength { length: f64 },
+    /// CLICK is played by the native click instrument.
+    NativeClick,
     /// Take markers, ratings of only a place or a part of a take among
     /// them: `kept` where they are, by the take, which the timeline doesn't
     /// draw yet; or left out, the item being on no lane or the take the
@@ -178,9 +184,6 @@ pub enum What {
     PlayOffset { by: f64, samples: bool },
     /// A project played at a rate other than 1 (`PLAYRATE`).
     ProjectRate { rate: f64 },
-    /// Pooled MIDI (`POOLEDEVTS`): each item keeps its own copy of the
-    /// events, so editing one no longer edits the others (`items/midi`).
-    PooledMidi,
     /// An item with no audio to play: empty, a section of another source, or no source.
     NoAudio { source: String },
     /// A video item's sound: REAPER plays a video file's sound from the
@@ -393,10 +396,40 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             let take_count = item.takes.len();
             let names = take_effects(item);
             if !names.is_empty() {
-                notes.add(&place, What::TakeEffects { names });
+                notes.add(&place, What::TakeEffects { names: names.clone() });
             }
             let from = item;
-            if let Some((mut item, takes)) = carried_item(from, next, id, lane, &mut numbers, &place, &mut notes) {
+            let carried = if let Some(take) = playing_take(from)
+                && let Some(source) = &take.source
+                && matches!(&source.source_type, SourceType::Unknown(kind) if kind == "CLICK")
+            {
+                let song = guide::Song {
+                    start: from.position,
+                    end: from.position + from.length,
+                    count_in: None,
+                    sections: Vec::new(),
+                };
+                let options = guide::Options {
+                    count: false,
+                    cues: false,
+                    subdivision: guide::Subdivision::Beat,
+                    ..Default::default()
+                };
+                let click = guide::items(&song, &parts.tempo, &options).into_iter().next();
+                click.and_then(|click| {
+                    let mut item = click.item(next, id);
+                    item.lane = lane;
+                    notes.add(&place, What::NativeClick);
+                    common(from, take, &mut item, &place, &mut notes).then_some((item, None))
+                })
+            } else {
+                carried_item(from, next, id, lane, &mut numbers, &place, &mut notes)
+            };
+            if let Some((mut item, takes)) = carried {
+                if !names.is_empty() {
+                    item.data
+                        .insert("unavailable_take_fx".into(), item::KindValue::Text(names.join(", ")));
+                }
                 take_markers::carry(from, &mut item, takes.as_ref(), &place, &mut notes);
                 parts.envelopes.extend(carry::item_envelopes(
                     item.id,
@@ -595,9 +628,6 @@ fn carried_item(
             );
         }
         SourceType::Midi => {
-            if source.midi_data.as_ref().is_some_and(|midi| midi.pooled_evts_guid.is_some()) {
-                notes.add(place, What::PooledMidi);
-            }
             // A MIDI item's other takes: no MIDI take content yet.
             if from.takes.len() > 1 {
                 notes.add(place, What::Takes { count: from.takes.len() });
@@ -608,6 +638,14 @@ fn carried_item(
                 lane,
                 ..content.item(id, track, from.position, from.length)
             };
+            if let Some(pool) = source
+                .midi_data
+                .as_ref()
+                .and_then(|m| m.pooled_evts_guid.as_ref())
+                .filter(|p| !p.is_empty())
+            {
+                item.data.insert(midi_item::POOL.into(), item::KindValue::Text(pool.clone()));
+            }
             return common(from, take, &mut item, place, notes).then_some((item, None));
         }
         // Picture only: a video item, with what the file is found by a decoder later.
@@ -770,11 +808,17 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
         };
         Timebase::from_reaper(mode, false)
     });
-    // A length REAPER left just under 0 (a split on an edge) is left out below.
+    // A backwards split has no playable interval. Preserve its source and
+    // position, muted, with the magnitude as an editable recovery span.
+    if item.length.is_finite() && item.length < 0.0 {
+        notes.add(place, What::RecoveredLength { length: item.length });
+        item.length = -item.length;
+        item.muted = true;
+    }
     item.snap_offset = from.snap_offset.clamp(0.0, item.length.max(0.0));
     item.loop_source = from.loop_source;
     item.group = from.group.and_then(|group| u32::try_from(group).ok()).filter(|group| *group > 0);
-    item.color = from.color.and_then(carry::color);
+    item.color = from.color.and_then(carry::color).or_else(|| take.take_color.and_then(carry::color));
     item.stretch_markers = take
         .stretch_markers
         .iter()
@@ -787,13 +831,6 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
         before_its_source(item, place, notes);
     }
     fit_fades(item);
-    if from
-        .takes
-        .iter()
-        .any(|take| take.take_color.is_some_and(|native| carry::color(native).is_some()))
-    {
-        notes.add(place, What::TakeColor);
-    }
     if !item.is_valid() {
         notes.add(place, What::Unplayable { length: from.length });
         return false;

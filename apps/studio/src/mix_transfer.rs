@@ -21,6 +21,52 @@ fn title(song: &ProjectState, id: TrackId) -> String {
 
 const SCOPE: &str = "Replace selected settings on matched strips. Effects include input chains. Sends include hardware and parent routing. Items, folders and song automation stay local.";
 
+// The local undo stack belongs to this window. A mark in the song's own
+// history survives reopening. Offer it here only while the complete result
+// still matches, so a later edit won't be taken back with the mix.
+fn result_key(state: &ProjectState) -> Result<String, String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    serde_json::to_vec(state).map_err(|e| e.to_string())?.hash(&mut hash);
+    Ok(format!("Before mix copy {:016x} ", hash.finish()))
+}
+
+fn checkpoint(before: &ProjectState, plan: &transfer::Plan) -> Result<String, String> {
+    let after = before.apply_all(&plan.actions).map_err(|e| e.to_string())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?;
+    Ok(format!("{}{}", result_key(&after)?, now.as_nanos()))
+}
+
+fn recovery(screen: &crate::screen::Screen) -> Option<String> {
+    let value = screen
+        .run_request(actions::Action::ProjectHistoryRead(history::HistoryQuery::ListHistory {
+            offset: 0,
+            limit: Some(100),
+        }))
+        .ok()??;
+    let key = result_key(&screen.project.peek()).ok()?;
+    value["history"]["moments"]
+        .as_array()?
+        .iter()
+        .filter_map(|m| m["name"].as_str())
+        .find(|name| name.starts_with(&key))
+        .map(str::to_owned)
+}
+
+fn checked_history(screen: &crate::screen::Screen, action: history::HistoryAction) -> Result<(), String> {
+    use project::Project;
+    let engine = screen.platform.hub.as_ref().ok_or("No local history")?.borrow().engine().clone();
+    if engine.project.state() != *screen.project.peek() {
+        return Err("Song changed. Wait for the mix to sync.".into());
+    }
+    screen
+        .run_request(actions::Action::ProjectHistory(action))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[component]
 pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     let screen: crate::screen::Screen = use_context();
@@ -32,6 +78,8 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     let mut choosing = use_signal(|| None::<TrackId>);
     let mut search = use_signal(String::new);
     let current = screen.project;
+    let recover = screen.clone();
+    let available = use_hook(|| recovery(&recover));
     let read = move |_| match load(&path.peek()) {
         Ok(song) => {
             mapping.set(transfer::suggest(&song, &current.peek()));
@@ -71,6 +119,14 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
                 style {" .mix-transfer button,.mix-transfer input {{background:#282c34;color:#e2e6ec;border:1px solid #454c59;border-radius:4px;padding:6px 10px;}} .mix-transfer button:hover {{background:#394864;}} "}
                 div {style:"display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:16px;",
                     "Copy mix from song"
+                    if let Some(name)=available {
+                        button { onclick:move |_|{
+                            if recovery(&recover).as_ref()!=Some(&name){problem.set("Song changed since the copy".into());return;}
+                            match checked_history(&recover, history::HistoryAction::RestoreHistory{to:history::RestoreTo::Mark{name:name.clone()}}) {
+                                Ok(())=>open.set(false),Err(e)=>problem.set(e)
+                            }
+                        },"Undo last mix copy"}
+                    }
                     button {onclick:move |_|open.set(false),"Cancel"}
                 }
                 div {style:"display:flex;gap:8px;",
@@ -108,7 +164,12 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
                         Ok(plan)=>rsx!{
                             if !plan.notices.is_empty(){div {style:"max-height:14vh;overflow-y:auto;color:#f1c489;",for note in &plan.notices {div {"{note}"}}}}
                             button {style:"background:#2563cf;",disabled:plan.actions.is_empty(),onclick:move |_|{
-                                screen.run_actions(plan.actions.clone().into_iter().filter_map(crate::studio::named).collect());
+                                let Some(actions)=plan.actions.clone().into_iter().map(crate::studio::named).collect::<Option<Vec<_>>>() else {
+                                    problem.set("Unsupported mix change".into());return
+                                };
+                                let saved=checkpoint(&current.peek(),&plan).and_then(|name|checked_history(&screen,history::HistoryAction::MarkHistory{name}));
+                                if let Err(e)=saved {problem.set(e);return}
+                                screen.run_actions(actions);
                                 open.set(false);
                             },"Apply {plan.actions.len()} changes"}
                         }
@@ -144,7 +205,7 @@ impl Tools {
                 Op::new(
                     "mix.apply_transfer",
                     Effect::Changes,
-                    "Apply exactly the previewed mix as one undo step. Repeat the preview arguments plus confirm from the preview.",
+                    "Apply exactly the previewed mix as one undo step. Repeat the preview arguments plus confirm from the preview. Returns before_mark for project_history.restore_history after reopening (restores the whole song).",
                     args,
                 ),
             ],
@@ -198,6 +259,11 @@ impl Surface for Tools {
         if op != "mix.apply_transfer" || args["confirm"] != confirm {
             return Err(Fault::new(Class::Conflict, "Preview this mapping and both songs again"));
         }
+        if count == 0 {
+            return Ok(json!({"changes":0}));
+        }
+        let mark = checkpoint(&target, &plan).map_err(bad)?;
+        self.inner.call("project_history.mark_history", json!({"name":mark}))?;
         let label = "Copy mix from song";
         self.inner.begin_group(label)?;
         let done = plan.actions.into_iter().try_for_each(|edit| {
@@ -208,6 +274,32 @@ impl Surface for Tools {
         });
         self.inner.end_group(label, done.is_ok())?;
         done?;
-        Ok(json!({"changes":count}))
+        Ok(json!({"changes":count,"before_mark":mark}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mixer::MixerAction;
+    use track::{Track, TrackId};
+    #[test]
+    fn mix_transfer_recovery_matches_only_the_applied_state() {
+        let id = TrackId(1);
+        let before = ProjectState::from_parts([Track::new(id, "Bass")], []);
+        let gain = |value| {
+            MixerAction::SetVolume {
+                id: id.into(),
+                gain: value,
+            }
+            .into()
+        };
+        let mut plan = transfer::Plan::default();
+        plan.actions.push(gain(0.5));
+        let name = checkpoint(&before, &plan).unwrap();
+        let copied = before.apply_all(&plan.actions).unwrap();
+        assert!(name.starts_with(&result_key(&copied).unwrap()));
+        assert!(!name.starts_with(&result_key(&before).unwrap()));
+        assert!(!name.starts_with(&result_key(&copied.apply(&gain(0.4)).unwrap()).unwrap()));
     }
 }

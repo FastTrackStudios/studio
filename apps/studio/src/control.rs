@@ -58,6 +58,9 @@ use crate::screen::{Platform, Screen};
 )]
 enum Ask {
     Run(Request),
+    Freeze(Box<project::ProjectState>, item::ItemAction),
+    InsertSong,
+    Inserts(Box<project::ProjectState>, Vec<actions::Action>),
     /// The effect chains as its copy of the project has them.
     Chains,
     Describe,
@@ -84,6 +87,8 @@ enum Ask {
 
 enum Answer {
     Ran(Result<Option<Value>, Refusal>),
+    InsertSong(Box<project::ProjectState>),
+    Changed,
     Chains(effect_chains::EffectChains),
     Described(Value),
     Drawn(Result<Drawn, String>),
@@ -157,7 +162,27 @@ impl Slot {
         let served = jobs.len();
         for job in jobs {
             let answer = match job.ask {
+                Ask::InsertSong => Answer::InsertSong(Box::new(platform.studio.borrow().state())),
+                Ask::Inserts(before, actions) => {
+                    if platform.studio.borrow().state() != *before {
+                        Answer::Changed
+                    } else {
+                        let by = platform.studio.borrow().who().author;
+                        let result = platform.studio.borrow_mut().execute_all(by, actions, (platform.now_ms)());
+                        screen.redraw();
+                        Answer::Ran(result.map(|_| None))
+                    }
+                }
                 Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
+                Ask::Freeze(before, edit) => {
+                    // Check and commit on the same window turn. The song could
+                    // have changed while the offline mix rendered.
+                    if platform.studio.borrow().state() != *before {
+                        Answer::Changed
+                    } else {
+                        Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(edit.into())))
+                    }
+                }
                 Ask::Chains => Answer::Chains(platform.studio.borrow().state().effects),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
                 Ask::Draw {
@@ -661,21 +686,76 @@ fn waits_on_the_song(action: &actions::Action) -> bool {
 }
 
 impl agent_socket::Host for Host {
+    fn replace_inserts(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
+        use project::Project;
+        // A previous replacement can still be on its way to the graph.
+        // Plan and commit against the same window's document.
+        let before = if self.windows == 0 {
+            self.engine.project.state()
+        } else if let Some(Answer::InsertSong(song)) = self.ask(window.unwrap_or(0), Ask::InsertSong) {
+            *song
+        } else {
+            return Err("Window unavailable".into());
+        };
+        let choice: crate::replace::Choice = serde_json::from_value(args.clone()).map_err(|e| format!("Invalid selection {e}"))?;
+        if !choice.restore {
+            // Only the socket worker can wait for the current graph.
+            self.engine
+                .wait_for_plugins(std::time::Duration::from_secs(10))
+                .map_err(|e| e.to_string())?;
+        }
+        let plan = crate::replace::plan(&self.engine, &before, &choice)?;
+        let mut report = plan.report();
+        if let Some(confirm) = args.get("confirm") {
+            if confirm.as_str() != Some(&plan.token) || plan.actions.is_empty() {
+                return Err("Nothing to apply or preview changed. Preview again".into());
+            }
+            let actions = plan.actions;
+            if self.windows == 0 {
+                if self.engine.project.state() != before {
+                    return Err("Song changed. Preview again".into());
+                }
+                self.engine
+                    .run_batch(actions::Batch {
+                        by: session::Author::LOCAL,
+                        actions,
+                        label: Some("Replace inserts".into()),
+                        if_revision: None,
+                    })
+                    .map_err(|e| format!("{e:?}"))?;
+            } else {
+                let Some(Answer::Ran(done)) = self.ask(window.unwrap_or(0), Ask::Inserts(Box::new(before), actions)) else {
+                    return Err("Window unavailable or song changed. Preview again".into());
+                };
+                done.map_err(|e| e.to_string())?;
+            }
+            report["applied"] = json!(true);
+        }
+        Ok(report)
+    }
+
     fn freeze(&self, window: Option<usize>, track: u64, tail: Option<f64>) -> Result<Value, String> {
         use project::Project;
         let by = session::Author::LOCAL;
         let track = track::TrackId(track);
         let before = self.engine.project.state();
         let action = crate::freeze::edit(&self.engine, &before, track, tail)?;
-        if self.windows > 0 && self.held_by(window.unwrap_or(0), by).as_ref() != Some(&before) {
-            return Err("Window changed during freeze. Original kept".into());
-        }
         let id = match &action {
             item::ItemAction::AddItem { item } => item.id,
             item::ItemAction::RemoveItem { id } => *id,
             _ => return Err("Unexpected freeze edit".into()),
         };
-        self.run(window, Request { by, action: action.into() }).map_err(|e| e.to_string())?;
+        if self.windows == 0 {
+            self.run(window, Request { by, action: action.into() }).map_err(|e| e.to_string())?;
+        } else {
+            match self.ask(window.unwrap_or(0), Ask::Freeze(Box::new(before), action)) {
+                Some(Answer::Ran(done)) => {
+                    done.map_err(|e| e.to_string())?;
+                }
+                Some(Answer::Changed) => return Err("Window changed during freeze. Original kept".into()),
+                _ => return Err("No reply from freeze window".into()),
+            }
+        }
         Ok(json!({"track":track,"item":id,"frozen":tail.is_some()}))
     }
 
