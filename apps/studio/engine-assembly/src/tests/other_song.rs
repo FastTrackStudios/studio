@@ -473,6 +473,42 @@ fn album_output_and_delivery_share_the_running_order_bounds_and_gap() {
     engine.render_into(12000, &mut out).unwrap();
     assert_eq!(out.len(), 24000);
     assert!(out == samples[33600..57600]);
+    // A trim updates the running monitor at the device position. Neither
+    // the source song nor the other track is rendered again.
+    run(serde_json::json!({"action":"setlist.set_entry_master","setlist":"album","entry":2,
+        "album":{"trim_tenths_db":-60}}));
+    let mut heard = Vec::new();
+    engine.render_into(256, &mut heard).unwrap();
+    assert!((heard[0] - samples[57600] * 10f32.powf(-0.3)).abs() < 1e-6);
+    let wait = || {
+        while engine.album.read().measuring {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        let report = engine.album.read();
+        assert_eq!(report.error, None);
+        assert!(!report.stale);
+        assert_eq!(report.measured.len(), 3);
+        report
+    };
+    let revised = wait();
+    assert!(revised.measured[1].reused);
+    assert_eq!(revised.measured[0].loudness, report.measured[0].loudness);
+    assert_eq!(revised.cursor, Some((Some(2), 5056. / 48000., true)));
+    // Editing the inherited chain outside the album also leaves the
+    // pre-insert mix intact.
+    engine
+        .project
+        .execute(project::ProjectAction::Effects(effect_chains::EffectsAction {
+            owner: effect_chains::Owner::Master,
+            action: signal::ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: signal::Block::signal("9", "eq"),
+                at: None,
+            },
+        }))
+        .unwrap();
+    assert_eq!(wait().measured[0].chain, ["eq"]);
     run(serde_json::json!({"action":"item.set_rate","id":1,"rate":0.9}));
     assert!(engine.album.read().stale);
     assert!(engine.album.prepared().is_none());
@@ -487,4 +523,120 @@ fn album_output_and_delivery_share_the_running_order_bounds_and_gap() {
     assert_eq!(report.measured.iter().map(|m| m.reused).collect::<Vec<_>>(), [false, true]);
     run(serde_json::json!({"action":"setlist.move_entry","setlist":"album","entry":2,"to":0}));
     assert!(engine.album.prepared().is_none());
+}
+
+#[test]
+fn album_ten_live_chains_null_the_delivery_with_overlaps_and_gaps() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = engine();
+    for n in 1..=10 {
+        make_song(&engine, &folders.songs, n);
+    }
+    engine.open_setlists(folders);
+    let setlist = SetlistId("album".into());
+    let store = engine.setlist_store().unwrap();
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: setlist.clone(),
+            name: "Album".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    for n in 1..=10 {
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: setlist.clone(),
+                piece: Piece::song(SongId(format!("song-{n}")), &format!("Song {n}")),
+                at: None,
+            })
+            .unwrap();
+        let mut limiter = signal::Block::signal("4", "master-limiter");
+        limiter.params.insert("width".into(), 0.8);
+        let rack = signal::Chain::serial(
+            "master",
+            vec![
+                signal::Block::signal("1", "eq"),
+                signal::Block::signal("2", "comp"),
+                signal::Block::signal("3", "saturation"),
+                limiter,
+            ],
+        );
+        let album = setlist::AlbumTrack {
+            masters: [serde_json::to_string(&rack).unwrap(), String::new()],
+            drive_tenths_db: Some(n as i16 * 5),
+            ceiling_tenths_db: Some(-10),
+            gap_ms: if n % 2 == 0 { 12 } else { 0 },
+            crossfade_ms: if n % 2 == 1 { 38 } else { 0 },
+            ..Default::default()
+        };
+        store
+            .execute(SetlistAction::SetEntryMaster {
+                setlist: setlist.clone(),
+                entry: EntryId(n),
+                part: None,
+                album,
+            })
+            .unwrap();
+    }
+    engine
+        .album_command(&render::AlbumCommand::Prepare {
+            setlist: setlist.0,
+            reference: None,
+        })
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while engine.album.read().preparing {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let report = engine.album.read();
+    assert_eq!(report.error, None);
+    assert_eq!(report.measured.len(), 10);
+    assert!(
+        report
+            .measured
+            .iter()
+            .all(|m| m.chain.len() == 4 && m.loudness.true_peak_dbtp <= -1.)
+    );
+    assert!(report.album.unwrap().true_peak_dbtp <= -1.);
+    let audio = engine.album.prepared().unwrap();
+    engine.album.play(Some(1), 0., false).unwrap();
+    let mut live = Vec::new();
+    engine.render_into((audio.samples().len() / 2) as u64, &mut live).unwrap();
+    assert_eq!(live.len(), audio.samples().len());
+    assert_eq!(live.iter().zip(audio.samples()).position(|(x, y)| x != y), None);
+    let reports = crate::delivery::export_album(&audio, root.path(), "Album", "Artist", -1.).unwrap();
+    let program = reports.iter().find(|r| r.bits == 24 && r.tags.track == 0).unwrap();
+    assert_eq!(program.gain_db, 0.);
+    let mut wav = hound::WavReader::open(&program.path).unwrap();
+    assert_eq!(wav.len() as usize, live.len());
+    for (sample, code) in live.iter().zip(wav.samples::<i32>()) {
+        // The only residual allowed is TPDF dither plus rounding.
+        assert!((f64::from(*sample) * 8388608. - f64::from(code.unwrap())).abs() <= 1.5);
+    }
+}
+
+#[test]
+fn album_keeps_an_unavailable_insert_in_the_session_graph() {
+    let engine = engine();
+    let mut copy = engine.mixdown.as_it_is();
+    let owner = effect_chains::Owner::Master;
+    let mut block = signal::Block::signal("7", "eq");
+    block.unloaded = true;
+    let chain = signal::Chain::serial("master", vec![block]);
+    copy.state.effects = effect_chains::EffectChains::from_parts(
+        [effect_chains::OwnedChain {
+            owner,
+            chain: chain.clone(),
+        }],
+        |_| true,
+    );
+    let (make, why) = copy.split_album().unwrap();
+    assert!(why.is_some());
+    assert_eq!(copy.state.effects.chain(owner), Some(&chain));
+    assert!(make(&Default::default()).unwrap().process.is_none());
 }

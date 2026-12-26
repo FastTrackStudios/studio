@@ -39,11 +39,18 @@ fn planar(samples: &[f32]) -> (Vec<f64>, Vec<f64>) {
 /// The loudness of interleaved stereo at `rate`, and its short-term
 /// readings, one a second.
 fn loudness_and_short_term(samples: &[f32], rate: u32) -> (Loudness, Vec<f64>) {
+    measure_until(samples, rate, || false).expect("uninterrupted measurement")
+}
+
+pub(crate) fn measure_until(samples: &[f32], rate: u32, cancel: impl Fn() -> bool) -> Result<(Loudness, Vec<f64>), String> {
     let mut meter = LoudnessMeter::new();
     meter.update(f64::from(rate));
     let second = rate as usize;
     let mut short_term = Vec::new();
     for block in samples.chunks(second * 2) {
+        if cancel() {
+            return Err("settings changed".into());
+        }
         let (l, r) = planar(block);
         meter.process(&l, &r);
         if l.len() == second {
@@ -62,7 +69,7 @@ fn loudness_and_short_term(samples: &[f32], rate: u32) -> (Loudness, Vec<f64>) {
         true_peak_dbtp: floored(meter.true_peak_dbtp()),
         peak_dbfs: amplitude_db(f64::from(peak)),
     };
-    (loudness, short_term)
+    Ok((loudness, short_term))
 }
 
 /// What a file measures: its loudness and peaks.

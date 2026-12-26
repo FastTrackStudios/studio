@@ -11,24 +11,36 @@ impl State {
             && *lu > render::SILENCE
         {
             let level = t.stats.loudness.integrated_lufs;
-            let switching = self.pending.iter().any(|(id, s)| Some(*id) == t.stats.entry && s == other);
+            let switching = self
+                .pending
+                .iter()
+                .any(|(id, s)| Some(*id) == t.stats.entry && s.version_b == other.version_b);
             let target = (level + 20. * f64::from(cue.gain).log10()).min(*lu);
             cue.gain = 10f32.powf(((target - if switching { *lu } else { level }) / 20.) as f32);
         }
-        for (id, settings) in &self.pending {
-            let Some(i) = cue.audio.tracks.iter().position(|t| t.stats.entry == Some(*id)) else {
-                continue;
-            };
-            let track = &cue.audio.tracks[i];
-            if cue.isolated.is_some() && cue.end != track.end {
+        for (i, track) in cue.audio.tracks.iter().enumerate() {
+            if track.stats.entry.is_none()
+                || cue.at >= track.end
+                || cue.end <= track.start
+                || (cue.isolated.is_some() && cue.end != track.end)
+            {
                 continue;
             }
-            let Some(song) = self.cache.iter().find(|c| c.stats.entry == Some(*id)) else {
+            let Some(song) = self.cache.iter().find(|c| c.stats.entry == track.stats.entry) else {
                 continue;
             };
+            let pending = self.pending.iter().find(|(id, _)| Some(*id) == track.stats.entry);
+            // A seek into an existing print retains the complete filter
+            // history. New songs start with their own live processor state.
+            if pending.is_none() && (cue.at > track.start || song.stats.chain.is_empty()) {
+                continue;
+            }
             let mut master = song.master.clone();
-            master.settings = settings.clone();
-            let chain = (master.make)(settings)?;
+            if let Some((_, settings)) = pending {
+                master.settings = settings.clone();
+                master.guard = 1.;
+            }
+            let chain = (master.make)(&master.settings)?;
             let mut incoming = 0;
             let mut outgoing = 0;
             if cue.isolated.is_none() {
@@ -49,7 +61,12 @@ impl State {
                 master,
                 chain,
                 buffer: [0.; master::BLOCK * 2],
-                primed: false,
+                buffered: 0..0,
+                attenuation: if cue.isolated.is_some() {
+                    1.
+                } else {
+                    cue.audio.attenuation.unwrap_or(1.)
+                },
             });
         }
         Ok(())
@@ -66,7 +83,10 @@ impl State {
         let Some(&(entry, start)) = cursor.entries.iter().rev().find(|(_, p)| *p <= at) else {
             return Ok(None);
         };
-        let mut cue = audio.cue(entry, at - start, cursor.matched)?;
+        let mut cue = audio.cue(entry, at - start, cursor.matched || self.report.stale)?;
+        if !cursor.matched {
+            cue.gain = 1.;
+        }
         cue.position = cursor.position.clone();
         self.preview(&mut cue)?;
         Ok(Some(cue))
@@ -83,6 +103,19 @@ impl Album {
         state.pending.retain(|(entry, _)| *entry != id);
         state.pending.push((id, settings));
         state.revision = state.revision.wrapping_add(1);
+        self.monitor_changes(&mut state);
+        true
+    }
+
+    pub(super) fn check_sources(&self, state: &mut State) {
+        let revision = state.revision;
+        state.check();
+        if !state.pending.is_empty() && (!state.report.measuring || revision != state.revision) {
+            self.monitor_changes(state);
+        }
+    }
+
+    fn monitor_changes(&self, state: &mut State) {
         state.report.error = None;
         if let Err(e) = state
             .playing()
@@ -101,7 +134,6 @@ impl Album {
                 state.report.error = Some(e.to_string());
             }
         }
-        true
     }
 
     fn remeasure(&self) {
@@ -126,6 +158,15 @@ impl Album {
                     song.master.settings = settings;
                     song.samples = song.master.print(self.rate, &mut song.stats, cancelled)?;
                     song.stats.reused = true;
+                    // Publish this song as soon as its meter is ready.
+                    // The programme meter can take longer on a long set.
+                    let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+                    if state.revision != rev {
+                        return Err("newer edit".into());
+                    }
+                    if let Some(m) = state.report.measured.iter_mut().find(|m| m.entry == Some(id)) {
+                        m.clone_from(&song.stats);
+                    }
                 }
                 if cancelled() {
                     return Err("newer edit".into());
@@ -133,6 +174,9 @@ impl Album {
                 let mut next = Prepared::default();
                 next.audio.try_reserve_exact(old.audio.len()).map_err(|e| e.to_string())?;
                 for t in &old.tracks {
+                    if cancelled() {
+                        return Err("newer edit".into());
+                    }
                     if let Some(id) = t.stats.entry {
                         let song = cache.iter().find(|s| s.stats.entry == Some(id)).ok_or("Song removed")?;
                         next.join(song, self.rate, song.spacing)?;
@@ -146,7 +190,7 @@ impl Album {
                         });
                     }
                 }
-                let meter = next.finish();
+                let meter = next.finish(cancelled)?;
                 Ok((next, meter))
             }))
             .unwrap_or_else(|_| Err("Master processor stopped".into()));

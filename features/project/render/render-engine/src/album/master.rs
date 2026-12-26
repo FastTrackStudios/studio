@@ -39,6 +39,7 @@ pub(super) struct Master {
     pub settings: Settings,
     pub head: usize,
     pub tail: usize,
+    pub guard: f32,
     pub ceiling: Option<f64>,
 }
 
@@ -52,7 +53,8 @@ pub(super) struct Live {
     pub chain: Chain,
     pub buffer: [f32; BLOCK * 2],
     pub gain: f32,
-    pub primed: bool,
+    pub buffered: std::ops::Range<usize>,
+    pub attenuation: f32,
 }
 impl Master {
     pub fn gain(&self) -> f32 {
@@ -103,10 +105,12 @@ impl Master {
         if cancel() {
             return Err("settings changed".into());
         }
-        stats.loudness = measure::loudness(&samples, rate);
+        stats.loudness = measure::measure_until(&samples, rate, &cancel)?.0;
+        self.guard = 1.;
         if let Some(gain) = guard(stats.loudness, self.ceiling) {
+            self.guard = gain;
             scale(Arc::make_mut(&mut samples).as_mut_slice(), gain);
-            stats.loudness = measure::loudness(&samples, rate);
+            stats.loudness = measure::measure_until(&samples, rate, &cancel)?.0;
         }
         stats.waveform = waveform(&samples, length);
         stats.spectrum = measure::spectrum(&samples, rate);
@@ -130,16 +134,6 @@ impl Live {
         if x >= until {
             return;
         }
-        if !self.primed {
-            let mut pos = x - self.start;
-            let end = pos + self.chain.latency;
-            while pos < end {
-                let n = (end - pos).min(BLOCK);
-                self.master.block(&mut self.chain, pos, &mut self.buffer[..n * 2]);
-                pos += n;
-            }
-            self.primed = true;
-        }
         let ramp = |i: usize, len: usize| {
             if i >= len {
                 1.
@@ -148,20 +142,95 @@ impl Live {
             }
         };
         while x < until {
-            let n = (until - x).min(BLOCK);
+            // The same processing boundaries as print(), independent of
+            // the device period. Drain latency before exposing frame zero.
             let offset = x - self.start + self.chain.latency;
-            self.master.block(&mut self.chain, offset, &mut self.buffer[..2 * n]);
+            if self.buffered.is_empty() {
+                // A move mid-song starts on the preceding complete block.
+                let from = (x - self.start).saturating_sub(BLOCK) / BLOCK * BLOCK;
+                self.buffered = from..from;
+            }
+            while offset >= self.buffered.end {
+                let start = self.buffered.end;
+                let end = (start + BLOCK).min(self.end - self.start + self.chain.latency);
+                self.master.block(&mut self.chain, start, &mut self.buffer[..2 * (end - start)]);
+                self.buffered = start..end;
+            }
+            let first = offset - self.buffered.start;
+            let n = (until - x).min(self.buffered.end - offset);
             for (side, out) in output.channels_mut().take(2).enumerate() {
                 for i in 0..n {
                     let p = x + i - self.start;
                     let q = self.end - 1 - x - i;
                     let fade = ramp(p, self.master.head) * ramp(q, self.master.tail);
                     let blend = ramp(p + 1, self.incoming + 2) * ramp(q + 1, self.outgoing + 2);
-                    let new = self.buffer[i * 2 + side] * fade * self.gain;
-                    out[x - at + i] += (new - self.old[p * 2 + side]) * blend * level;
+                    let new = self.buffer[(first + i) * 2 + side] * fade * self.gain * self.master.guard;
+                    if blend == 1. {
+                        out[x - at + i] = new * self.attenuation * level;
+                    } else {
+                        out[x - at + i] += (new - self.old[p * 2 + side]) * blend * self.attenuation * level;
+                    }
                 }
             }
             x += n;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn album_live_lookahead_keeps_the_last_frame_and_never_allocates_on_a_period() {
+        // A delay longer than a device period, with a final impulse.
+        let make: Factory = Arc::new(|_| {
+            let mut chain = Chain::empty();
+            chain.latency = 311;
+            let mut delay = [0.; 622];
+            let mut index = 0;
+            chain.process = Some(Box::new(move |samples, _| {
+                for value in samples {
+                    std::mem::swap(value, &mut delay[index]);
+                    index = (index + 1) % delay.len();
+                }
+            }));
+            Ok(chain)
+        });
+        let mut dry = vec![0.; 7200];
+        for i in [0, 9, 3333, 7199] {
+            dry[i] = 0.5;
+        }
+        let master = Master {
+            dry: Arc::new(dry),
+            make: make.clone(),
+            settings: Settings::default(),
+            head: 0,
+            tail: 0,
+            guard: 1.,
+            ceiling: None,
+        };
+        let mut live = Live {
+            start: 0,
+            end: 3600,
+            incoming: 0,
+            outgoing: 0,
+            old: Arc::new(vec![0.; 7200]),
+            gain: 1.,
+            master,
+            chain: make(&Settings::default()).unwrap(),
+            buffer: [0.; BLOCK * 2],
+            buffered: 0..0,
+            attenuation: 1.,
+        };
+        let mut out = audio::AudioBuffer::new(2, 157);
+        for at in (0..3600).step_by(157) {
+            let n = 157.min(3600 - at);
+            architect::rt::assert_no_alloc(|| live.apply(&mut out, at, n, 1.));
+            for i in 0..n {
+                for side in 0..2 {
+                    assert_eq!(out.channel(side)[i], live.master.dry[(at + i) * 2 + side]);
+                }
+            }
         }
     }
 }

@@ -148,6 +148,7 @@ pub(super) fn InsertRack(
     let look = ::theme::current::use_look();
     let execute = use_execute();
     let host = try_use_context::<InsertsHost>();
+    let mastering = try_use_context::<AlbumRack>().is_some();
     let kept = presets();
     let guis = use_embedded_fx_guis();
     let mut held = use_signal(|| None::<Held>);
@@ -323,6 +324,9 @@ pub(super) fn InsertRack(
                     let asked_of = project.clone();
                     let rows: Vec<Row<Ask>> = match which {
                         Listed::Insert(insert) => inserts::menu(&project, insert, open.read().contains(&insert), &picked, &kept),
+                        Listed::Add(owner) if mastering=>inserts::OFFERED.iter().filter(|(id,_)|matches!(*id,"fts:eq"|"fts:comp"|"fts:saturation"|"fts:limiter"|"fts:master-limiter"))
+                        .filter(|(id,_)|*id!="fts:master-limiter" || !project.effects.chain(owner).is_some_and(|c|c.lanes.iter().flat_map(|l|&l.blocks).any(|b|b.kind.processor().id=="master-limiter")))
+                        .filter_map(|(kind,label)|inserts::add(&project,owner,kind).map(|(block,edit)|Row::Pick{label:(*label).into(),checked:false,edit:Ask::Added(block,edit)})).collect(),
                         Listed::Add(owner) => inserts::add_menu(&project, owner, &kept),
                     };
                     rsx! {
@@ -418,9 +422,13 @@ mod tests {
     }
 }
 
+#[derive(Clone, Copy)]
+struct AlbumRack;
+
 /// The master column without the mixer around it (album mastering).
 #[component]
 pub fn MasterRack(project: ProjectState, execute: Callback<mixer_view_model::Edit, Result<(), mixer_view_model::Refusal>>) -> Element {
+    use_context_provider(|| AlbumRack);
     use_context_provider(|| crate::controls::Execute(execute));
     let scroll = use_signal(|| 0.);
     let open = use_signal(Vec::new);

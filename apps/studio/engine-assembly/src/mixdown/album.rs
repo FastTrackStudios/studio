@@ -73,7 +73,16 @@ fn build(inherited: &signal::Chain, settings: &Settings, rate: SampleRate, built
         return Err("Parallel or mapped master".into());
     }
     let layer = &mut chain.lanes[0];
-    if layer.mute || layer.gain_db != 0. || !layer.sends.is_empty() || !layer.trims.is_empty() || !layer.bypass_phases.is_empty() {
+    if layer.port.is_some()
+        || layer.to.is_some()
+        || layer.trigger.is_some()
+        || layer.output != 0
+        || layer.mute
+        || layer.gain_db != 0.
+        || !layer.sends.is_empty()
+        || !layer.trims.is_empty()
+        || !layer.bypass_phases.is_empty()
+    {
         return Err("Routed master".into());
     }
     let limit = |b: &signal::Block| b.kind.processor().id == "master-limiter";
@@ -102,7 +111,7 @@ fn build(inherited: &signal::Chain, settings: &Settings, rate: SampleRate, built
         {
             return Err(format!("{} · session graph", block.shown_name()));
         }
-        if block.wet != 1. || block.state.is_some() {
+        if block.wet != 1. || block.key.is_some() || block.state.is_some() {
             return Err("Wet mix or saved device state".into());
         }
         if block.bypass || chain.bypass {

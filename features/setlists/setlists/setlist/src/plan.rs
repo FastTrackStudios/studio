@@ -23,8 +23,8 @@ pub const CAPO_MAX: u8 = 11;
 pub const COUNT_IN_MAX: u8 = 8;
 
 /// Timing and mastering choices for this occurrence of a song. The
-/// session's master effects always run. Drive and ceiling, when supplied,
-/// set the last mastering limiter in the offline copy, never the session.
+/// session’s inserts are inherited until an album version is saved. Drive and ceiling
+/// control the final limiter in the album copy.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct AlbumTrack {

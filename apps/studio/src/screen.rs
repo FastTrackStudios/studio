@@ -4463,6 +4463,16 @@ fn apply_to_dock(dock: Dock, intent: DockIntent) -> Result<(), workspace::DockEr
 /// the profile's bindings in that panel's context (`Screen::key`). Every
 /// window chord (⌘, Settings, ⌘N, ⌘1–9 screensets) is the keymap's.
 pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent) {
+    // A rack menu can close under the pointer, leaving focus on the
+    // window. Space still belongs to the visible transport.
+    let mut sheet = screen.render_sheet;
+    if sheet.peek().open && sheet.peek().page == render_view::Page::Album && e.code().to_string() == "Space" {
+        e.prevent_default();
+        if !e.is_auto_repeating() {
+            sheet.write().album_space += 1;
+        }
+        return;
+    }
     let held = e.modifiers();
     // Home isn't a session: no transport, no which-key; its
     // own fields take the typing.

@@ -38,6 +38,7 @@ pub(super) fn Rack(
     id: EntryId,
     original: String,
     clipboard: Signal<Option<CopyFx>>,
+    hold: EventHandler<bool>,
     compare: EventHandler<()>,
     commit: EventHandler<Result<Edit, String>>,
 ) -> Element {
@@ -127,6 +128,11 @@ pub(super) fn Rack(
         if let Some(lane) = updated.lanes.first_mut() {
             lane.blocks.sort_by_key(|b| b.kind.processor().id == "master-limiter");
         }
+        if let Some(lane) = updated.lanes.first()
+            && lane.blocks.iter().filter(|b| b.kind.processor().id == "master-limiter").count() > 1
+        {
+            return Err("One true peak limiter per master".into());
+        }
         save.call((updated, b))?;
         song.set(edited);
         Ok::<_, String>(())
@@ -141,7 +147,7 @@ pub(super) fn Rack(
         SignalEdit::Together(actions) => apply.call(actions.into_iter().map(ProjectAction::Effects).collect()),
         _ => Err("Master inserts only".to_owned()),
     });
-    let hold = use_callback(|_: bool| {});
+    let hold = use_callback(move |on: bool| hold.call(on));
     let chains = use_memo(move || song.read().effects.clone());
     let (registry, catalog) = use_hook(crate::screen::signal_parts);
     use_context_provider(|| signal_view::Holding(hold));
@@ -211,5 +217,27 @@ pub(super) fn Rack(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn album_copy_preserves_the_destination_id_and_final_limiter() {
+        let mut chain = signal::Chain::serial(
+            "master",
+            vec![signal::Block::signal("9", "eq"), signal::Block::signal("10", "master-limiter")],
+        );
+        let mut other = signal::Block::signal("1", "eq");
+        other.params.insert("gain_1".into(), 3.);
+        paste(&mut chain, CopyFx::One(other));
+        paste(&mut chain, CopyFx::One(signal::Block::signal("9", "comp")));
+        let blocks = &chain.lanes[0].blocks;
+        assert_eq!(blocks[0].id, "9");
+        assert_eq!(blocks[0].params["gain_1"], 3.);
+        assert_eq!(blocks[1].id, "11");
+        assert_eq!(blocks[2].kind.processor().id, "master-limiter");
+        assert_eq!(median(vec![-15., -10., render::SILENCE, -16., -11.]), -13.);
     }
 }
