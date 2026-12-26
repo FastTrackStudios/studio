@@ -496,3 +496,15 @@ fn the_faders_are_the_sends_to_a_reverb() {
         "and in the engine"
     );
 }
+
+#[test]
+fn the_floating_meter_follows_the_effect_shown_without_a_chain_panel() {
+    let (mut room, _studio, _window, _screen) = an_effects_window();
+    room.pump();
+    let read = |slot| crate::live::effect(&room.engine, slot).compressors;
+    assert!(read(1).is_empty(), "the EQ has no compressor meter");
+    let comp = read(2);
+    assert_eq!(comp.len(), 1);
+    assert_eq!(comp[0].0, "2");
+    assert!(read(1).is_empty(), "back to the EQ");
+}
