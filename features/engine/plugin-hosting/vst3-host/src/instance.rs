@@ -103,7 +103,7 @@ impl Made {
             offline: false,
         };
         let state = made.component_state();
-        made.give_controller(&state);
+        made.told.while_giving(|| made.give_controller(&state));
         made.parameters = made.list_parameters();
         Ok(made)
     }
@@ -143,6 +143,10 @@ impl Made {
 
     /// Load what [`save`](Self::save) gave.
     pub fn load(&self, state: &State) -> Result<(), String> {
+        self.told.while_giving(|| self.give(state))
+    }
+
+    fn give(&self, state: &State) -> Result<(), String> {
         let (component, controller) = state.vst3_parts().ok_or("not a VST3 state of this host's")?;
         let stream = ComWrapper::new(Stream::of(component));
         let reading = stream.to_com_ptr::<IBStream>().ok_or("a stream")?;
@@ -181,7 +185,8 @@ impl Made {
     /// The controller's value: the component hears it with its next block.
     pub fn set_value(&self, id: ParamID, value: Normalized) {
         // SAFETY: a live controller.
-        unsafe { self.controller.setParamNormalized(id, value.get()) };
+        self.told
+            .while_giving(|| unsafe { self.controller.setParamNormalized(id, value.get()) });
     }
 
     pub fn value_text(&self, id: ParamID, value: Normalized) -> Option<String> {

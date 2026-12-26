@@ -135,6 +135,49 @@ fn a_window_closed_by_hand_lets_go_of_its_editor() {
     assert_eq!(host.changes(instance), Ok(Vec::new()), "said once");
 }
 
+/// A preset or a sample chosen in its window: the plug-in tells no
+/// parameter's edit, only that its values changed or that it's dirty.
+#[test]
+fn a_plug_in_that_says_its_values_changed_is_worth_keeping() {
+    use crate::objects::{ComponentHandler, Told};
+    use plugin_host::ParameterChange;
+    use vst3::{
+        ComWrapper,
+        Steinberg::Vst::{IComponentHandler, IComponentHandler2, IComponentHandler2Trait as _, IComponentHandlerTrait as _, RestartFlags_},
+    };
+    let told = Arc::new(Told::default());
+    let handler = ComWrapper::new(ComponentHandler(Arc::clone(&told)));
+    let said = || std::mem::take(&mut *told.changes.lock().unwrap());
+    let first = handler.to_com_ptr::<IComponentHandler>().unwrap();
+    let second = first.cast::<IComponentHandler2>().expect("found by asking the first");
+    // SAFETY: our own live handler.
+    unsafe {
+        first.restartComponent(RestartFlags_::kLatencyChanged as i32);
+        assert_eq!(said(), [], "a new latency is nothing to keep");
+        first.restartComponent(RestartFlags_::kParamValuesChanged as i32);
+        first.restartComponent(RestartFlags_::kParamValuesChanged as i32);
+        assert_eq!(said(), [ParameterChange::State], "once, however often it's said");
+        second.setDirty(0);
+        assert_eq!(said(), []);
+        second.setDirty(1);
+        assert_eq!(said(), [ParameterChange::State]);
+        told.while_giving(|| second.setDirty(1));
+        assert_eq!(said(), [], "the host's own doing");
+    }
+}
+
+/// The test plug-in says its values changed as it's given a state, as many
+/// do: that's the host's doing, not a person's.
+#[test]
+fn a_state_the_host_loads_is_no_change_of_the_plug_ins() {
+    let host = host();
+    let instance = host.instantiate(gain_delay()).unwrap();
+    assert_eq!(host.changes(instance), Ok(Vec::new()), "made");
+    let state = host.save_state(instance).unwrap();
+    host.load_state(instance, state).unwrap();
+    assert_eq!(host.changes(instance), Ok(Vec::new()), "given its state");
+}
+
 #[test]
 fn with_no_window_to_be_had_there_is_no_editor() {
     let windows = Arc::new(FakeWindows::default());

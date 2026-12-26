@@ -45,8 +45,6 @@ pub(crate) struct Writing {
     /// The states handed to a window to write, by their block, till the
     /// document has them: another edit done meanwhile waits for that.
     handed: Mutex<BTreeMap<u64, (String, std::time::Instant)>>,
-    /// What each plug-in held as its window last opened.
-    as_opened: Mutex<BTreeMap<u64, AsOpened>>,
     settings: automation_writing::Writing,
     /// The envelopes a touch in a writing mode writes that the document
     /// hasn't: each added with its first pass, as one step.
@@ -124,7 +122,6 @@ impl Default for Writing {
             moved: Mutex::default(),
             openers: Mutex::default(),
             handed: Mutex::default(),
-            as_opened: Mutex::default(),
             settings,
             made: Mutex::default(),
             heard: Mutex::default(),
@@ -141,41 +138,7 @@ impl Default for Writing {
     }
 }
 
-/// A plug-in as its window opened.
-pub(crate) struct AsOpened {
-    /// The plug-in itself: another song's block may have the same number.
-    pub(crate) instance: plugin_host::InstanceId,
-    /// Its block's state in the document.
-    pub(crate) written: Option<String>,
-    /// The state it held itself.
-    pub(crate) holds: String,
-}
-
 impl Writing {
-    /// `block`'s window opened on a plug-in that held `opened`.
-    pub(crate) fn window_opened(&self, block: u64, opened: AsOpened) {
-        self.as_opened.lock().unwrap_or_else(PoisonError::into_inner).insert(block, opened);
-    }
-
-    /// Whether a window of `instance`, `block`'s plug-in, was opened before.
-    pub(crate) fn window_seen(&self, block: u64, instance: plugin_host::InstanceId) -> bool {
-        self.as_opened
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&block)
-            .is_some_and(|opened| opened.instance == instance)
-    }
-
-    /// Whether `block`'s plug-in, holding `holds` now with `written` in the
-    /// document, is as it was when its window opened: nothing was done.
-    pub(crate) fn is_as_opened(&self, block: u64, written: Option<&str>, holds: &str) -> bool {
-        self.as_opened
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&block)
-            .is_some_and(|opened| opened.written.as_deref() == written && opened.holds == holds)
-    }
-
     /// `by` opened `block`'s window.
     pub(crate) fn opened_by(&self, block: u64, by: session::Author) {
         self.openers.lock().unwrap_or_else(PoisonError::into_inner).insert(block, by);
@@ -192,12 +155,11 @@ impl Writing {
     ) -> Result<(), Vec<project::ProjectAction>> {
         let now = std::time::Instant::now();
         let by = self.openers.lock().unwrap_or_else(PoisonError::into_inner).get(&block).copied();
-        let Some(by) = by.filter(|by| self.collects(*by, now)) else {
-            return Err(step);
-        };
+        let by = by.filter(|by| self.collects(*by, now));
         let mut passes = self.passes.lock().unwrap_or_else(PoisonError::into_inner);
         // One not collected yet: this has all that did.
         passes.retain(|pass| !matches!(pass.of, Of::Window(before, _) if before == block));
+        let Some(by) = by else { return Err(step) };
         passes.push(Pass {
             by,
             of: Of::Window(block, state),
@@ -595,6 +557,123 @@ impl Writing {
         Ok(())
     }
 
+    /// What hosted plug-ins' own editors did to their parameters, told to the
+    /// writer with the playhead at `at`, and each block whose state is worth
+    /// keeping noted. Only instances with an open editor are asked. The
+    /// blocks a gesture ended on, and those a hand still holds.
+    pub(crate) fn hear_editors(
+        &self,
+        project: &ProjectRef,
+        mix: &Mutex<Mix>,
+        at: f64,
+        now: std::time::Instant,
+    ) -> (Vec<u64>, std::collections::BTreeSet<u64>) {
+        let shown = self.open_editors();
+        let changed = if shown.is_empty() {
+            Vec::new()
+        } else {
+            editors_changes(mix, &shown)
+        };
+        if !changed.is_empty() {
+            self.follow(project);
+        }
+        let writer = &self.writer;
+        let clock = self.clock();
+        let mut editing = self.editors.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut ended = Vec::new();
+        // A value set in a window with no envelope written: the plug-in's
+        // own, its state kept once its gesture ends (or it goes quiet).
+        let mut written = writer.writing();
+        written.retain(|address| writer.records(address));
+        // Told by a plug-in whose parameters an envelope moves, a changed
+        // state may be the envelope's doing: kept as the song is left.
+        let told = |changes: &[plugin_host::ParameterChange]| changes.contains(&plugin_host::ParameterChange::State);
+        let automated: std::collections::BTreeSet<u64> = if changed.iter().any(|(_, changes)| told(changes)) {
+            let state = project.state();
+            let slots = state
+                .automation
+                .envelopes()
+                .iter()
+                .filter_map(|envelope| match envelope.target.holder {
+                    Holder::Slot(block) => Some(block),
+                    _ => None,
+                });
+            slots.collect()
+        } else {
+            std::collections::BTreeSet::new()
+        };
+        for (block, changes) in &changed {
+            let own = changes.iter().any(|change| match change {
+                plugin_host::ParameterChange::Value { parameter, .. } => {
+                    !written.contains(&Address::new(Holder::Slot(*block), parameter.clone()))
+                }
+                // A preset or a sample chosen in it, or its window closed.
+                plugin_host::ParameterChange::State => {
+                    !automated.contains(block) && !written.iter().any(|address| address.holder == Holder::Slot(*block))
+                }
+                _ => false,
+            });
+            if told(changes) && automated.contains(block) {
+                self.moved.lock().unwrap_or_else(PoisonError::into_inner).insert(*block);
+            }
+            if own {
+                self.unkept.lock().unwrap_or_else(PoisonError::into_inner).insert(*block, now);
+            }
+        }
+        self.own_windows
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(changed.iter().flat_map(|(block, changes)| {
+                changes.iter().filter_map(|change| match change {
+                    plugin_host::ParameterChange::Begin { parameter }
+                    | plugin_host::ParameterChange::Value { parameter, .. }
+                    | plugin_host::ParameterChange::End { parameter } => Some(Address::new(Holder::Slot(*block), parameter.clone())),
+                    plugin_host::ParameterChange::State => None,
+                })
+            }));
+        for (block, changes) in changed {
+            if editor_changes(writer, &mut editing, block, changes, at, clock) {
+                ended.push(block);
+            }
+        }
+        let held: std::collections::BTreeSet<u64> = editing
+            .keys()
+            .filter_map(|address| match address.holder {
+                Holder::Slot(block) => Some(block),
+                _ => None,
+            })
+            .collect();
+        drop(editing);
+        (ended, held)
+    }
+
+    /// The writer follows the project: its envelopes (armed, as they are
+    /// before a pass) and each one's mode in force.
+    fn follow(&self, project: &ProjectRef) {
+        let state = project.state();
+        let mut automation = state.automation.clone();
+        for envelope in self.made.lock().unwrap_or_else(PoisonError::into_inner).values() {
+            // One with nothing on it yet is in the document: this one in its place.
+            if automation.get(envelope.id).is_some_and(|there| nothing_on(&state, there))
+                && let Ok(without) = automation.apply(&automation::AutomationAction::RemoveEnvelope { id: envelope.id })
+            {
+                automation = without;
+            }
+            // Refused when the document has one there by now, which is written instead.
+            if let Ok(with) = automation.apply(&automation::AutomationAction::AddEnvelope {
+                envelope: envelope.clone(),
+            }) {
+                automation = with;
+            }
+        }
+        let modes: Vec<(Address, automation::Mode)> = automation
+            .envelopes()
+            .iter()
+            .map(|envelope| (envelope.target.clone(), state.mode_for(&envelope.target)))
+            .collect();
+        self.writer.follow(automation, modes);
+    }
+
     /// Seconds on a clock that always runs.
     fn clock(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
@@ -743,6 +822,28 @@ fn editor_changes(
     ended
 }
 
+/// What each block whose instance is in `shown` changed by its editor.
+fn editors_changes(
+    mix: &Mutex<Mix>,
+    shown: &std::collections::BTreeSet<plugin_host::InstanceId>,
+) -> Vec<(u64, Vec<plugin_host::ParameterChange>)> {
+    use plugin_host::PluginHost as _;
+    let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(hosting) = mix.hosting.as_deref() else { return Vec::new() };
+    mix.effects
+        .iter()
+        .filter_map(|(effect, node)| match (effect, node.instance) {
+            (project_graph::Effect::Block(block), Some(instance)) if shown.contains(&instance) => hosting
+                .host
+                .changes(instance)
+                .ok()
+                .filter(|changes| !changes.is_empty())
+                .map(|changes| (*block, changes)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The fader and which of its two holds (volume 0, pan 1) `address` is.
 fn fader_of(address: &Address) -> Option<(FaderOf, usize)> {
     let ParameterId::Name(name) = &address.parameter else { return None };
@@ -854,124 +955,16 @@ impl Engine {
         self.hear_transport();
         let at = self.playhead();
         self.follow_modes(at);
-        let shown = self.writing.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let changed = if shown.is_empty() {
-            Vec::new()
-        } else {
-            self.editors_changes(&shown)
-        };
-        if !changed.is_empty() {
-            self.follow_writer();
-        }
-        let writer = &self.writing.writer;
-        let clock = self.writing.clock();
-        let mut editing = self.writing.editors.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut ended = Vec::new();
-        // A value set in a window with no envelope written: the plug-in's
-        // own, its state kept once its gesture ends (or it goes quiet).
-        let mut written = writer.writing();
-        written.retain(|address| writer.records(address));
         let now = std::time::Instant::now();
-        // Told by a plug-in whose parameters an envelope moves, a changed
-        // state may be the envelope's doing: kept as the song is left.
-        let told = |changes: &[plugin_host::ParameterChange]| changes.contains(&plugin_host::ParameterChange::State);
-        let automated: std::collections::BTreeSet<u64> = if changed.iter().any(|(_, changes)| told(changes)) {
-            let state = self.project.state();
-            let slots = state
-                .automation
-                .envelopes()
-                .iter()
-                .filter_map(|envelope| match envelope.target.holder {
-                    Holder::Slot(block) => Some(block),
-                    _ => None,
-                });
-            slots.collect()
-        } else {
-            std::collections::BTreeSet::new()
-        };
-        for (block, changes) in &changed {
-            let own = changes.iter().any(|change| match change {
-                plugin_host::ParameterChange::Value { parameter, .. } => {
-                    !written.contains(&Address::new(Holder::Slot(*block), parameter.clone()))
-                }
-                // A preset or a sample chosen in it, or its window closed.
-                plugin_host::ParameterChange::State => {
-                    !automated.contains(block) && !written.iter().any(|address| address.holder == Holder::Slot(*block))
-                }
-                _ => false,
-            });
-            if told(changes) && automated.contains(block) {
-                self.writing.moved.lock().unwrap_or_else(PoisonError::into_inner).insert(*block);
-            }
-            if own {
-                self.writing
-                    .unkept
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(*block, now);
-            }
-        }
-        self.writing
-            .own_windows
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(changed.iter().flat_map(|(block, changes)| {
-                changes.iter().filter_map(|change| match change {
-                    plugin_host::ParameterChange::Begin { parameter }
-                    | plugin_host::ParameterChange::Value { parameter, .. }
-                    | plugin_host::ParameterChange::End { parameter } => Some(Address::new(Holder::Slot(*block), parameter.clone())),
-                    plugin_host::ParameterChange::State => None,
-                })
-            }));
-        for (block, changes) in changed {
-            if editor_changes(writer, &mut editing, block, changes, at, clock) {
-                ended.push(block);
-            }
-        }
-        let held: std::collections::BTreeSet<u64> = editing
-            .keys()
-            .filter_map(|address| match address.holder {
-                Holder::Slot(block) => Some(block),
-                _ => None,
-            })
-            .collect();
-        drop(editing);
-        writer.expire(at, clock);
+        let document = self.session.document();
+        let (ended, held) = self.writing.hear_editors(&self.project, &self.mix, at, now);
+        self.writing.writer.expire(at, self.writing.clock());
         self.writing.write_passes(&self.project, Some(now));
         // A refused write is the project's own refusal, reported there.
         let _ = self.deliver_writing();
         // What a window set as the plug-in's own, kept in the document.
         let due = self.writing.due(&ended, &held, now);
-        self.keep_window_edits(&due);
-    }
-
-    /// What each block whose instance is in `shown` changed by its editor.
-    fn editors_changes(
-        &self,
-        shown: &std::collections::BTreeSet<plugin_host::InstanceId>,
-    ) -> Vec<(u64, Vec<plugin_host::ParameterChange>)> {
-        use plugin_host::PluginHost as _;
-        // Asked with the mix let go, as in [`report`](Self::report).
-        let (host, shown) = {
-            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(host) = mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else {
-                return Vec::new();
-            };
-            let shown: Vec<_> = mix
-                .effects
-                .iter()
-                .filter_map(|(effect, node)| match (effect, node.instance) {
-                    (project_graph::Effect::Block(block), Some(instance)) if shown.contains(&instance) => Some((*block, instance)),
-                    _ => None,
-                })
-                .collect();
-            (host, shown)
-        };
-        shown
-            .into_iter()
-            .filter_map(|(block, instance)| Some((block, host.changes(instance).ok()?)))
-            .filter(|(_, changes)| !changes.is_empty())
-            .collect()
+        self.keep_window_edits_in(document, &due);
     }
 
     /// What the transport did since the writer last looked, told to it (a
@@ -1022,31 +1015,8 @@ impl Engine {
         *seen = Some(version);
     }
 
-    /// The writer follows the project: its envelopes (armed, as they are
-    /// before a pass) and each one's mode in force.
     fn follow_writer(&self) {
-        let state = self.project.state();
-        let mut automation = state.automation.clone();
-        for envelope in self.writing.made.lock().unwrap_or_else(PoisonError::into_inner).values() {
-            // One with nothing on it yet is in the document: this one in its place.
-            if automation.get(envelope.id).is_some_and(|there| nothing_on(&state, there))
-                && let Ok(without) = automation.apply(&automation::AutomationAction::RemoveEnvelope { id: envelope.id })
-            {
-                automation = without;
-            }
-            // Refused when the document has one there by now, which is written instead.
-            if let Ok(with) = automation.apply(&automation::AutomationAction::AddEnvelope {
-                envelope: envelope.clone(),
-            }) {
-                automation = with;
-            }
-        }
-        let modes: Vec<(Address, automation::Mode)> = automation
-            .envelopes()
-            .iter()
-            .map(|envelope| (envelope.target.clone(), state.mode_for(&envelope.target)))
-            .collect();
-        self.writing.writer.follow(automation, modes);
+        self.writing.follow(&self.project);
     }
 
     /// The value one of our own effects' parameters is set to, as its

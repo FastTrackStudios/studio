@@ -388,6 +388,16 @@ fn found_or_stood_in(
     Ok((found.id, found.state))
 }
 
+/// `bytes`, the state kept for a block of plug-in `wanted`, as `playing`
+/// (the plug-in its instance is) takes it: a VST2's chunk as the state of
+/// the VST3 standing in for it.
+pub(crate) fn state_for(wanted: &PluginId, playing: &PluginId, bytes: Vec<u8>) -> plugin_host::State {
+    match (wanted.format, playing.format) {
+        (Format::Vst, Format::Vst3) => plugin_host::vst3_state(&bytes, &playing.id),
+        _ => plugin_host::State(bytes),
+    }
+}
+
 /// Hosted plug-in `id`, made with `state` (its own bytes, base64, as
 /// `signal::Block::state` keeps them) loaded before it starts. A state
 /// that isn't base64 (REAPER's text of a plug-in no host here reads) or
@@ -398,7 +408,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     let host = &hosting.host;
     let bytes = state.and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok());
     let (id, state) = found_or_stood_in(hosting, id, bytes).map_err(host_error)?;
-    let instance = host.instantiate(id).map_err(host_error)?;
+    let instance = host.instantiate(id.clone()).map_err(host_error)?;
     // On a chain wider than a pair: the plug-in's layout that wide, when it has one.
     if making.channels > 2 {
         let _ = host.set_main_channels(instance, making.channels);
@@ -409,9 +419,10 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     if making.rendering == effect_making::Rendering::Offline {
         let _ = host.set_offline(instance, true);
     }
-    if let Some(state) = state {
-        // A state the plug-in refuses leaves it at its defaults.
-        let _ = host.load_state(instance, state);
+    if let Some(state) = state
+        && let Err(why) = host.load_state(instance, state)
+    {
+        tracing::warn!(plugin = %id, %why, "a plug-in refused its saved state: it starts at its defaults");
     }
     let started = host
         .execute(InstanceAction::Activate {

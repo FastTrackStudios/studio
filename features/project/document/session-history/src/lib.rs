@@ -1167,6 +1167,20 @@ impl SessionHistory {
         Ok(())
     }
 
+    /// Keep an edit read from a running instance only in the song that
+    /// was open when the read began. A switch and the write share the lock.
+    pub fn execute_in(&self, document: u64, actions: &[ProjectAction]) -> Result<(), ProjectError> {
+        {
+            let mut inner = self.inner();
+            if inner.id != document {
+                return Ok(());
+            }
+            inner.run(actions)?;
+        }
+        self.changed();
+        Ok(())
+    }
+
     /// A blank session in place of what's open, its history let go: for an
     /// app that keeps its songs itself, and has the next one played as the
     /// first was.

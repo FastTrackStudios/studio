@@ -271,13 +271,19 @@ pub(crate) struct EffectNode {
     /// live as its profile is edited (`crate::rig::follow_state`).
     pub(crate) patches: Option<Arc<dyn effect_making::LivePatches>>,
     /// A hosted instance's own state, just kept in the document from it
-    /// ([`Engine::keep_plugin_states`]): when its block's state comes to be
+    /// ([`Writing::plugin_states`](super::writing::Writing::plugin_states)): when its block's state comes to be
     /// this, it's the instance's already, so nothing is loaded.
     pub(crate) kept: Option<String>,
-    /// What each value its block sets was in a hosted instance before it
-    /// was set, by the block's key: what it goes back to when the block no
-    /// longer sets it (an undo).
+    /// What the editor started with, in the document and as the instance
+    /// writes it. Loading a preset or undoing sets a new starting point.
+    pub(crate) opened: Option<(Option<String>, String)>,
+    /// What each value its block sets, or an envelope moves, was in a hosted
+    /// instance before that, by the block's key: what it goes back to when
+    /// neither does any longer (an undo, the envelope removed).
     pub(crate) before: BTreeMap<String, parameters::Normalized>,
+    /// The parameters of a hosted instance envelopes moved as last
+    /// followed, by the block's key.
+    pub(crate) automated: std::collections::BTreeSet<String>,
 }
 
 /// How an effect lies on its chain: over how many channels, and for one
@@ -310,20 +316,39 @@ impl EffectNode {
         self.lanes = lanes;
     }
 
-    /// A hosted `instance` about to be given `values`: those no longer set
-    /// go back to what they were, and what the newly set ones are now is
-    /// remembered.
-    fn give_back(&mut self, values: &effect_making::Values, instance: InstanceId, host: &plugin_host::PluginHostRef) {
-        let EffectNode { made, ids, before, .. } = self;
-        let id = |key: &str| ids.get(project_graph::effects::numbered(key)? as usize).cloned();
-        for key in values.keys().filter(|key| !made.params.contains_key(*key)) {
-            if let Some(was) = id(key).and_then(|id| host.value(instance, id).ok()) {
+    /// A hosted `instance` about to be given `values`, and `automated` by
+    /// envelopes: what those newly so are now is remembered.
+    fn remember(
+        &mut self,
+        values: &effect_making::Values,
+        automated: &std::collections::BTreeSet<String>,
+        instance: InstanceId,
+        host: &plugin_host::PluginHostRef,
+    ) {
+        let EffectNode { ids, before, .. } = self;
+        for key in values.keys().chain(automated) {
+            if before.contains_key(key) {
+                continue;
+            }
+            if let Some(was) = parameter_of(ids, key).and_then(|id| host.value(instance, id).ok()) {
                 before.insert(key.clone(), was);
             }
         }
+    }
+
+    /// Those neither in `values` nor `automated` any longer go back to what
+    /// they were in the hosted `instance`.
+    fn give_back(
+        &mut self,
+        values: &effect_making::Values,
+        automated: &std::collections::BTreeSet<String>,
+        instance: InstanceId,
+        host: &plugin_host::PluginHostRef,
+    ) {
+        let EffectNode { ids, before, .. } = self;
         before.retain(|key, was| {
-            let set = values.contains_key(key);
-            if let Some(id) = id(key).filter(|_| !set) {
+            let set = values.contains_key(key) || automated.contains(key);
+            if let Some(id) = parameter_of(ids, key).filter(|_| !set) {
                 // One it refuses stays as it was.
                 let _ = host.set_value(instance, id, *was);
             }
@@ -332,12 +357,30 @@ impl EffectNode {
     }
 }
 
-/// The envelopes that play on effect `id`, under the hands on it.
-fn lanes_of(project: &ProjectState, id: Effect, node: &EffectNode, hands: &automate::Hands) -> Vec<(u32, Vec<curve::Point>)> {
+/// The one of a hosted plug-in's parameters (`ids`) a block's `key` names.
+fn parameter_of(ids: &[parameters::ParameterId], key: &str) -> Option<parameters::ParameterId> {
+    ids.get(project_graph::effects::numbered(key)? as usize).cloned()
+}
+
+/// The envelopes that play on effect `id`.
+fn envelopes_of(project: &ProjectState, id: Effect, node: &EffectNode) -> Vec<(u32, Vec<curve::Point>)> {
     match id {
-        Effect::Block(block) => automate::under_hands(automate::effect_lanes(project, block, &node.ids), hands.get(&block)),
+        Effect::Block(block) => automate::effect_lanes(project, block, &node.ids),
         Effect::Chain(_) => Vec::new(),
     }
+}
+
+/// `envelopes`, effect `id`'s, under the hands on it.
+fn held_over(envelopes: Vec<(u32, Vec<curve::Point>)>, id: Effect, hands: &automate::Hands) -> Vec<(u32, Vec<curve::Point>)> {
+    match id {
+        Effect::Block(block) => automate::under_hands(envelopes, hands.get(&block)),
+        Effect::Chain(_) => envelopes,
+    }
+}
+
+/// The envelopes that play on effect `id`, under the hands on it.
+fn lanes_of(project: &ProjectState, id: Effect, node: &EffectNode, hands: &automate::Hands) -> Vec<(u32, Vec<curve::Point>)> {
+    held_over(envelopes_of(project, id, node), id, hands)
 }
 
 impl Mix {
@@ -1095,42 +1138,99 @@ impl Mix {
             };
             if let Some(controller) = &node.controller {
                 controller.follow(run.on, run.wet);
-                // Its automation, sent when it changed. At rest it takes
-                // none: it goes when it's heard again.
                 controller.collect();
-                let lanes = lanes_of(project, *id, node, &self.hands);
-                if !self.parked_effects.contains_key(id) {
-                    node.play(lanes);
-                }
             }
             let mut told = false;
             // A hosted plug-in's state changed (an undo, a preset, another
-            // copy's edit): given to it as it runs. One it just gave the
+            // copy's edit): given to it as it runs, before its values and
+            // envelopes, which it would put back. One it just gave the
             // document is its own already.
+            let mut loaded = false;
             if let (Some(instance), Some(hosting)) = (node.instance, &self.hosting)
                 && run.block.state != node.made.state
                 && let Some(bytes) = hosted_state(run.block.state.as_deref())
             {
                 if node.kept != run.block.state {
-                    // A state it refuses leaves it as it was.
-                    let _ = hosting.host.load_state(instance, plugin_host::State(bytes));
-                    told = true;
+                    let wanted = run.block.kind.processor();
+                    let playing = hosting.host.instance(instance).map_or_else(|_| wanted.clone(), |now| now.plugin);
+                    match hosting.host.load_state(instance, effects::state_for(&wanted, &playing, bytes)) {
+                        Ok(()) => {
+                            loaded = true;
+                            told = true;
+                            node.before.clear();
+                            node.automated.clear();
+                        }
+                        Err(why) => {
+                            tracing::warn!(node = ?id, plugin = %playing, %why, "a plug-in refused its state: it plays on as it was")
+                        }
+                    }
+                    if node.opened.is_some() {
+                        use base64::Engine as _;
+                        node.opened = hosting
+                            .host
+                            .save_state(instance)
+                            .ok()
+                            .map(|state| (run.block.state.clone(), base64::engine::general_purpose::STANDARD.encode(state.0)));
+                    }
+                } else {
+                    // The window already set these. An envelope still owes
+                    // its parameter the value from before it took over.
+                    node.before.retain(|key, _| node.automated.contains(key));
                 }
                 node.kept = None;
                 node.made.state.clone_from(&run.block.state);
-                // Its values are the state's now; those set since come after it.
                 node.made.params.clear();
-                node.before.clear();
                 if let Some(controller) = &node.controller {
                     controller.touch();
                 }
             }
-            if run.block.params != node.made.params {
-                told = true;
-                if let (Some(instance), Some(hosting)) = (node.instance, &self.hosting) {
-                    node.give_back(&run.block.params, instance, &hosting.host);
+            let envelopes = match &node.controller {
+                Some(_) => envelopes_of(project, *id, node),
+                None => Vec::new(),
+            };
+            let hosted = node.instance.zip(self.hosting.as_ref());
+            let automated: std::collections::BTreeSet<String> = match hosted {
+                Some(_) => envelopes.iter().map(|(place, _)| place.to_string()).collect(),
+                None => std::collections::BTreeSet::new(),
+            };
+            let moved = automated != node.automated;
+            let hosted = hosted.filter(|_| moved || run.block.params != node.made.params);
+            // Before its envelopes move them.
+            if let Some((instance, hosting)) = hosted {
+                node.remember(&run.block.params, &automated, instance, &hosting.host);
+            }
+            // Its automation, sent when it changed. At rest it takes none: it
+            // goes when it's heard again.
+            if !self.parked_effects.contains_key(id) {
+                let lanes = held_over(envelopes, *id, &self.hands);
+                if loaded && lanes == node.lanes {
+                    // The same, but told again over the state just loaded.
+                    node.lanes.clear();
                 }
-                if let Some(latency) = (node.parameters)(&run.block.params) {
+                node.play(lanes);
+            }
+            if let Some((instance, hosting)) = hosted {
+                node.give_back(&run.block.params, &automated, instance, &hosting.host);
+            }
+            // An envelope gone from a value the block sets: that value again.
+            let uncovered = node
+                .automated
+                .iter()
+                .any(|key| !automated.contains(key) && run.block.params.contains_key(key));
+            if moved {
+                node.automated = automated;
+                // What it's given back wakes it.
+                if let Some(controller) = &node.controller {
+                    controller.touch();
+                }
+            }
+            if uncovered || run.block.params != node.made.params {
+                told = true;
+                let mut values = std::borrow::Cow::Borrowed(&run.block.params);
+                if !node.automated.is_empty() {
+                    values.to_mut().retain(|key, _| !node.automated.contains(key));
+                }
+                if let Some(latency) = (node.parameters)(&values) {
                     node.latency = latency;
                 }
                 // New values wake an effect asleep.
@@ -2286,7 +2386,9 @@ impl Mix {
                                 status,
                                 patches,
                                 kept: None,
+                                opened: None,
                                 before: BTreeMap::new(),
+                                automated: std::collections::BTreeSet::new(),
                             },
                         )
                     }
@@ -2338,7 +2440,9 @@ impl Mix {
                                 status: EffectStatus::Unavailable { why },
                                 patches: None,
                                 kept: None,
+                                opened: None,
                                 before: BTreeMap::new(),
+                                automated: std::collections::BTreeSet::new(),
                             },
                         )
                     }
