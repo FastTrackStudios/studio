@@ -17,6 +17,7 @@ use chart::{Articulation, BarMark, Navigation, NoteMark, Push, Swell};
 
 use crate::actions::{Action, InputMode, Mark, NOTE_VALUES, SectionKind};
 use crate::parts::{ACCENT, Glyph};
+use crate::shapes::Slide;
 use crate::state::Keyflow;
 use crate::theory::{Key, shown};
 
@@ -690,6 +691,19 @@ fn CellFace(cell: Cell, lit: bool, needs: Option<&'static str>) -> Element {
         let ground = tint.ground(crate::degree_tints::BREATH);
         format!("background-image:linear-gradient({ground},{ground});")
     });
+    // A chord's cell held, or pressed with the right button: its shapes.
+    let degree = match action {
+        Action::Degree(degree) if needs.is_none() => Some(degree),
+        _ => None,
+    };
+    let mut face = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let mut turn = use_signal(|| 0_u32);
+    let mut opened = use_signal(|| false);
+    let mut next = move || {
+        let next = turn.peek().wrapping_add(1);
+        turn.set(next);
+        next
+    };
     let opacity = if needs.is_some() { "0.45" } else { "1" };
     let title = needs.map_or_else(|| tooltip(&cell), |first| format!("{} — {first}", tooltip(&cell)));
     rsx! {
@@ -698,8 +712,48 @@ fn CellFace(cell: Cell, lit: bool, needs: Option<&'static str>) -> Element {
             "data-lit": "{lit}",
             title: "{title}",
             style: "aspect-ratio:1; min-width:0; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 1px; \
-                    border-radius:6px; border:1px solid {rim}; background:{bg}; {breath} color:{ink}; opacity:{opacity}; cursor:pointer; overflow:hidden;",
-            onclick: move |_| keyflow.run(action),
+                    border-radius:6px; border:1px solid {rim}; background:{bg}; {breath} color:{ink}; opacity:{opacity}; cursor:pointer; overflow:hidden; position:relative;",
+            onmounted: move |event: MountedEvent| face.set(Some(event.data())),
+            onpointerdown: move |event| {
+                opened.set(false);
+                let mine = next();
+                let first = event.trigger_button() == Some(dioxus::html::input_data::MouseButton::Primary);
+                let Some(degree) = degree.filter(|_| first) else { return };
+                spawn(async move {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(crate::touch_bar::SHAPES)).await;
+                    let key = crate::touch_bar::place_of(face).await;
+                    if let Some(key) = key.filter(|_| *turn.peek() == mine) {
+                        opened.set(true);
+                        keyflow.slides(degree, Slide::Open(key), true);
+                    }
+                });
+            },
+            onpointerup: move |_| {
+                next();
+            },
+            onpointerleave: move |_| {
+                next();
+            },
+            oncontextmenu: move |event| {
+                let Some(degree) = degree else { return };
+                event.prevent_default();
+                event.stop_propagation();
+                next();
+                spawn(async move {
+                    if let Some(key) = crate::touch_bar::place_of(face).await {
+                        keyflow.slides(degree, Slide::Open(key), true);
+                        keyflow.slides(degree, Slide::Lift(f64::from(key[0]) + 1.0, f64::from(key[1]) + 1.0), true);
+                    }
+                });
+            },
+            onclick: move |_| {
+                if !std::mem::take(&mut *opened.write()) {
+                    keyflow.run(action);
+                }
+            },
+            if degree.is_some() {
+                crate::shapes::HoldMark {}
+            }
             match &cell.face {
                 Face::Glyph(glyph) => glyph.drawn(ink),
                 Face::Icon(path) => rsx! {

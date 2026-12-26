@@ -437,6 +437,13 @@ pub enum Op {
         degree: u8,
         octave: i8,
     },
+    /// The key's chord on a degree in another quality than its own, its root
+    /// `sign` half steps off.
+    Shape {
+        degree: u8,
+        quality: Option<&'static str>,
+        sign: i8,
+    },
     /// Esc: out of note input.
     Escape,
     /// A duration key (1–7): chosen; in input by duration, entered.
@@ -594,6 +601,7 @@ impl Op {
         match self {
             Self::Letter(_)
             | Self::Degree { .. }
+            | Self::Shape { .. }
             | Self::Insert(_)
             | Self::Tie
             | Self::Delete
@@ -822,7 +830,7 @@ impl InputState {
         }
         match op {
             Op::ByDegree(kind) => self.enter_by_degree(score, kind),
-            Op::Degree { .. } => Outcome::refuse("A degree is entered in duration mode"),
+            Op::Degree { .. } | Op::Shape { .. } => Outcome::refuse("A degree is entered in duration mode"),
             Op::Mode(mode) => {
                 self.by_degree = None;
                 if mode == Mode::Duration || score.pitch_before(self.cursor).is_none() {

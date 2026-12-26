@@ -51,6 +51,7 @@ pub mod practise;
 pub mod remote;
 pub mod retime;
 pub mod setlists;
+pub mod shapes;
 pub mod sharing;
 pub mod shown;
 pub mod state;

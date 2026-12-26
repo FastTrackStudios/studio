@@ -389,3 +389,17 @@ fn a_position_counts_no_pickup_and_goes_by_the_bars_own_meter() {
     assert_eq!(at(seven, 1, 6 * eighth), "2.7.00");
     assert_eq!(at(seven, 1, 6 * eighth + sixteenth), "2.7.50");
 }
+
+#[test]
+fn a_degree_is_entered_with_a_shape_and_a_sign() {
+    let shaped = |degree, quality, sign| Op::Shape { degree, quality, sign };
+    let mut page = Page::new("C", 3, Kind::Chords);
+    page.play(&[
+        Op::Duration(Whole),
+        shaped(5, Some("7"), 0),
+        shaped(7, None, -1),
+        shaped(2, Some("m7"), 0),
+    ]);
+    assert_eq!([0, 1, 2].map(|bar| page.chords(bar)), ["G7:4", "Bbdim:4", "Dm7:4"]);
+    assert!(page.press(shaped(8, None, 0)).changed.is_empty(), "there is no eighth");
+}

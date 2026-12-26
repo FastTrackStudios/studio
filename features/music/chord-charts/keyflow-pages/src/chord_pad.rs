@@ -104,7 +104,7 @@ pub fn in_key(page: &ChartPage, at: u32) -> [(String, &'static str); 7] {
 }
 
 /// The root of `symbol` alone.
-fn root_of(symbol: &str) -> String {
+pub(crate) fn root_of(symbol: &str) -> String {
     chords::parts(symbol).map_or_else(|| symbol.to_owned(), |(_, root, ..)| root.to_owned())
 }
 
@@ -201,7 +201,7 @@ impl Keyflow {
     }
 
     /// The chord in hand made `chord`, where it is.
-    fn set_hand(self, chord: Option<String>) {
+    pub(crate) fn set_hand(self, chord: Option<String>) {
         let Some(chord) = chord else { return };
         self.touch_does(V::TypeChord);
         let typed = format!("{PASTED}{chord}");

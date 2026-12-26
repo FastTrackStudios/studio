@@ -2639,6 +2639,7 @@ mod import {
         flick(&mut window, "kind-Chords", 0.0, "");
         flick(&mut window, "degree-7", 0.0, "Bdim");
         flick(&mut window, "flat", 0.0, "Bbdim");
+        flick(&mut window, "rest", 0.0, "Bbdim");
         flick(&mut window, "qualities", 0.0, "Bbdim");
         flick(&mut window, "quality-maj7", 0.0, "Bbmaj7");
         flick(&mut window, "qualities", 0.0, "Bbmaj7");
@@ -2669,6 +2670,68 @@ mod import {
             keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty()
         });
         (window, keyflow, at)
+    }
+
+    #[test]
+    fn a_chord_s_key_held_enters_a_shape_in_one_step_shapes_the_lit_one_and_let_go_outside_does_nothing() {
+        use crate::shapes::{ACROSS, Pick, Slide, column, picks, placed};
+        use chart::ChordShape;
+        let (mut window, keyflow, mut at) = a_new_chart((393, 852));
+        let mut done = |window: &mut Headless, what: &dyn Fn()| {
+            window.in_runtime(what);
+            at += 50.0;
+            window.settle_until_quiet(at, std::time::Duration::from_millis(60), std::time::Duration::from_secs(10));
+        };
+        let hand = |window: &mut Headless| window.in_runtime(|| keyflow.page.peek().hand.clone());
+        let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
+        done(&mut window, &|| {
+            keyflow.choose_kind(keyflow_lang::edit::Kind::Chords);
+        });
+        let key = [230, 600, 54, 60];
+        let middle = |own: &str, degree: u8, pick: Pick| {
+            let (left, top, one) = placed(key, 393.0);
+            let n = picks(own, degree, column(key, 393.0))
+                .iter()
+                .position(|other| *other == pick)
+                .expect("it is there");
+            (
+                left + (n % ACROSS) as f64 * one + one / 2.0,
+                top + (n / ACROSS) as f64 * 52.0 + 26.0,
+            )
+        };
+        let empty = text(&mut window);
+        // Slid off everything and lifted.
+        done(&mut window, &|| {
+            for slide in [Slide::Open(key), Slide::To(20.0, 100.0), Slide::Lift(20.0, 100.0)] {
+                keyflow.slides(5, slide, false);
+            }
+        });
+        assert_eq!((hand(&mut window), text(&mut window)), (None, empty.clone()));
+        assert!(!drawn(&window, "[data-shapes]"));
+        // Slid to the seventh and lifted: one step.
+        let revision = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().revision);
+        let was = revision(&mut window);
+        let (x, y) = middle("", 5, Pick::Shape(ChordShape::Seventh));
+        done(&mut window, &|| {
+            for slide in [Slide::Open(key), Slide::To(x, y), Slide::Lift(x, y)] {
+                keyflow.slides(5, slide, false);
+            }
+        });
+        assert_eq!(hand(&mut window).as_deref(), Some("G7"));
+        let seventh = text(&mut window);
+        assert_ne!(seventh, empty);
+        assert_eq!(revision(&mut window), was + 1, "one step");
+        // Its key lit, held and lifted on: the shapes stay, and one pressed shapes it.
+        done(&mut window, &|| keyflow.slides(5, Slide::Open(key), false));
+        done(&mut window, &|| keyflow.slides(5, Slide::Lift(250.0, 630.0), false));
+        assert!(drawn(&window, "[data-shapes]"), "they stay");
+        let spot = window.middle("[data-shape=\"5sus4\"]").expect("the sus4");
+        window.down(spot, 0.0);
+        window.up(spot, 0.0);
+        done(&mut window, &|| ());
+        assert_eq!(hand(&mut window).as_deref(), Some("Gsus4"));
+        assert_eq!(text(&mut window), seventh.replace("G7", "Gsus4"), "the chord there, not another");
+        assert!(!drawn(&window, "[data-shapes]"));
     }
 
     /// The text's buffer holds `text`, the caret at `caret`: typed.
