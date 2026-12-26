@@ -55,6 +55,7 @@ pub mod control;
 #[cfg(feature = "showcase")]
 pub mod counts;
 pub mod crowd;
+mod delivery;
 pub mod devices;
 pub mod dmx_blind;
 pub mod dock_actions;
