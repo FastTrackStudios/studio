@@ -1040,7 +1040,10 @@ impl Mix {
             key_in: &key_in,
             live_in: &live_in,
         };
-        let mut next = tracing::info_span!("mix.describe").in_scope(|| project_graph::describe(project, &makes));
+        let mut next = tracing::info_span!("mix.describe").in_scope(|| match self.rendering {
+            effect_making::Rendering::Live => project_graph::playback(project, &makes),
+            _ => project_graph::describe(project, &makes),
+        });
         // The open live taps, by edges off the strips' nodes.
         project_graph::place_taps(&mut next, project, &makes, self.taps.keys().copied());
         // Leading a clock is the computer's setting, not the project's.
@@ -2134,6 +2137,7 @@ impl Mix {
                 Role::Transport
                 | Role::Metronome
                 | Role::Master
+                | Role::Hardware { .. }
                 | Role::Outlet
                 | Role::MasterMeter
                 | Role::MidiOutlet(_)
@@ -2184,6 +2188,9 @@ impl Mix {
                 self.meters.insert(track, meter);
                 self.graph.add(processor)
             }
+            Role::Hardware {
+                start, count, gain_bits, ..
+            } => self.graph.add_device_output(start, count, f32::from_bits(gain_bits)),
             Role::Send(send) => {
                 let (fader, processor) = StripFader::new(strips::send_settings(project, send), self.rate);
                 self.sends.insert(send, Fader::new(fader));

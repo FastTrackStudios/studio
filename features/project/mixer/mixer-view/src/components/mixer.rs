@@ -123,6 +123,7 @@ pub fn MixerPanel(
     };
     // Measured beats seeded: the strips draw at the row the dock actually
     // gave them, or the prop until the measurement lands.
+    let mut dock_height = use_signal(|| height);
     let strip_h = measured_h.read().unwrap_or(height);
     // A strip's input menu, open: whose, and where in the strips' box.
     let mut choosing_input = use_signal(|| None::<(Track, f64, f64)>);
@@ -621,7 +622,12 @@ pub fn MixerPanel(
     let (cut, aside) = if master { ("visible", 600.0) } else { ("hidden", 0.0) };
 
     rsx! {
-        div { "data-mixer": "", style: "height:100%; width:100%; display:flex; flex-direction:column; overflow:{cut}; background:{look.mixer.strip.css()};",
+        div { "data-mixer": "",
+            onresize: move |evt| {
+                if let Ok(size) = evt.get_content_box_size() && size.height > 0. && *dock_height.peek()!=size.height as f32 {
+                    dock_height.set(size.height as f32);
+                }
+            }, style: "height:100%; width:100%; display:flex; flex-direction:column; overflow:{cut}; background:{look.mixer.strip.css()};",
             onmousemove: move |evt: MouseEvent| follow_move(evt, false),
             onmouseup: move |evt: MouseEvent| follow_up(evt, true),
             // A held control goes on past the panel's edge (the strips keep the
@@ -655,7 +661,7 @@ pub fn MixerPanel(
                 picked: selected.clone(),
                 width: f64::from(width),
                 scroll: scrolled,
-                room: (view_w.get(), f64::from(height)),
+                room: (view_w.get(), f64::from(dock_height()) - if sends_to.is_some(){32.}else{0.}),
                 aside,
                 open: inserts_open,
                 naming,

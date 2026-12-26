@@ -128,6 +128,10 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
             length,
             history,
             on_reset: move |()| resetting.run_action(mixer::MixerViewAction::ResetLoudness.into()),
+            matching_status: if !wanted() {Some("Play mix first".to_string())}
+                else if known.pending() {Some("Measuring…".to_string())}
+                else if known.read().as_ref().and_then(Option::as_ref).and_then(|k| history.read().to_match(k)).is_none() {Some("Unmatched".to_string())}
+                else {None},
             reference: reference.read().is_some().then_some((set.on, set.db)),
             on_reference: move |on: bool| {
                 if on && !compared.peek().on {

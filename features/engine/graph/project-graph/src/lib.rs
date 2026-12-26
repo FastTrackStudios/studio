@@ -106,6 +106,14 @@ pub enum Role {
     Master,
     /// What the device plays: the graph's audio outlet.
     Outlet,
+    /// A latency-aligned physical destination beside the monitor pair.
+    /// Separate master assignments may overlap or have different gains.
+    Hardware {
+        start: u32,
+        count: u32,
+        gain_bits: u32,
+        assignment: usize,
+    },
     /// A track's fader (volume, pan, mute).
     Fader(TrackId),
     /// A track's pre-FX volume and pan, before its effects: there only
@@ -469,6 +477,10 @@ pub fn muted_with_its_fader(project: &ProjectState, track: TrackId, plays: &Play
 /// transport into the metronome, the metronome and the master into the
 /// outlet.
 pub fn fixed() -> Description<Role> {
+    base(true)
+}
+
+fn base(main: bool) -> Description<Role> {
     let mut description = Description::new();
     description
         .node_ordered(Role::Transport)
@@ -476,8 +488,11 @@ pub fn fixed() -> Description<Role> {
         .node_ordered(Role::Master)
         .node_ordered(Role::Outlet)
         .connect_ordered(Role::Transport, "timeline", Role::Metronome, "timeline")
-        .connect_ordered(Role::Metronome, "out", Role::Outlet, "in")
-        .connect_ordered(Role::Master, "out", Role::Outlet, "in")
+        .connect_ordered(Role::Metronome, "out", Role::Outlet, "in");
+    if main {
+        description.connect_ordered(Role::Master, "out", Role::Outlet, "in");
+    }
+    description
         .connect_ordered(Role::Master, "out", Role::MasterMeter, "in")
         // The master's fader plays its automation at the transport's place,
         // and fades out and in round a locate while playing (the declick).
@@ -514,7 +529,35 @@ pub fn hears_audio_live(project: &ProjectState, track: TrackId) -> bool {
 /// Nodes are in the order they're best made (each track's fader, then its
 /// players, then its effects), connections in the order they merge.
 pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> {
-    let mut description = fixed();
+    build(project, makes, false)
+}
+
+/// Playback on a device. Offline copies always take the unassigned master.
+pub fn playback(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> {
+    build(project, makes, true)
+}
+
+fn build(project: &ProjectState, makes: &Makes<'_>, device: bool) -> Description<Role> {
+    let direct = !device
+        || project
+            .mixer
+            .master_outputs
+            .first()
+            .is_some_and(|out| *out == mixer::MasterOutput::default());
+    let mut description = base(direct);
+    if device {
+        for (i, out) in project.mixer.master_outputs.iter().enumerate().skip(usize::from(direct)) {
+            if !out.muted {
+                let role = Role::Hardware {
+                    start: out.outputs.start,
+                    count: out.outputs.count,
+                    gain_bits: (out.gain as f32).to_bits(),
+                    assignment: i + 1,
+                };
+                description.connect_ordered(Role::Master, "out", role, "in");
+            }
+        }
+    }
     // Each track's MIDI (where it comes out: a node and its port), and where
     // MIDI sent to it goes.
     let mut midi: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
@@ -693,7 +736,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             description.connect_ordered(Role::Fader(track.id), "out", share, "in");
         }
     }
-    sends(&mut description, project, makes);
+    sends(&mut description, project, makes, device);
     for track in project.tracks.all() {
         let outlet = Role::MidiOutlet(track.id);
         if project.mixer.strip(track.id).midi_output.is_some() && description.has_node(&outlet) {
@@ -708,7 +751,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
 /// channels 3 and up, its keyed effects ([`keyed`]; the old engine's
 /// `to_sidechain`: a send into a sidechain, nowhere when nothing there
 /// takes one); a hardware send, the outlet.
-fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Vec<(Role, &'static str)> {
+fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send, device: bool) -> Vec<(Role, &'static str)> {
     match send.to {
         routing::Destination::Track { track, channels } => {
             let effects = in_graph(project, makes, Chain::Track(track));
@@ -734,9 +777,16 @@ fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Vec<(R
                 vec![(entry(&effects, Role::Fader(track)), "in")]
             }
         }
-        // The graph has one stereo outlet. Never fold a cue on a
-        // different hardware pair into the monitor mix.
-        routing::Destination::Hardware { outputs } if outputs.start == 0 => vec![(Role::Outlet, "in")],
+        routing::Destination::Hardware { outputs } if outputs.start == 0 && outputs.count == 2 => vec![(Role::Outlet, "in")],
+        routing::Destination::Hardware { outputs } if device => vec![(
+            Role::Hardware {
+                start: outputs.start,
+                count: outputs.count,
+                gain_bits: 1f32.to_bits(),
+                assignment: 0,
+            },
+            "in",
+        )],
         routing::Destination::Hardware { .. } => Vec::new(),
     }
 }
@@ -800,14 +850,14 @@ pub fn named_by(key: &str) -> Option<routing::Channels> {
 /// pre-FX tap takes what the track receives through sends too. A muted
 /// send is in the graph, silent (its level is the assembly's), so muting
 /// one never changes the graph.
-fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Makes<'_>) {
+fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Makes<'_>, device: bool) {
     let sounding: Vec<(&Send, (Role, &'static str))> = project
         .routing
         .sends()
         .iter()
         .filter(|send| send.audio.is_some_and(|channels| channels.start == 0))
         .filter(|send| project.tracks.get(send.from).is_some())
-        .flat_map(|send| destination(project, makes, send).into_iter().map(move |to| (send, to)))
+        .flat_map(|send| destination(project, makes, send, device).into_iter().map(move |to| (send, to)))
         .collect();
     for (send, (to, input)) in &sounding {
         description.connect_ordered(Role::Send(send.id), "out", *to, input).connect_ordered(

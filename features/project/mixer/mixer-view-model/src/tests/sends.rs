@@ -123,6 +123,10 @@ fn a_target_that_would_feed_back_is_refused_before_the_click() {
 fn every_choice_on_a_send_is_its_one_action_and_the_one_it_has_is_ticked() {
     let project = project();
     let list = sends::menu(&project, BASS);
+    assert_eq!(
+        pick(inside(&list, "Level · Drums"), "-6 dB"),
+        pick(inside(inside(&list, "Drums"), "Level"), "-6 dB")
+    );
     let own = inside(&list, "Drums");
     assert_eq!(ticked(own), ["After the fader"]);
     assert!(send(&after(&project, &pick(own, "Muted")), 9).muted);
@@ -277,4 +281,26 @@ fn the_highest_id_taken_leaves_a_gap_to_use() {
     let list = sends::menu(&project, KICK);
     let sent = after(&project, &pick(inside(inside(&list, "Send to"), "Drums"), "Snare"));
     assert_eq!(send(&sent, 2).from, KICK);
+}
+
+#[test]
+fn hardware_destinations_keep_their_number_on_a_smaller_interface() {
+    use crate::output::{hardware, unavailable};
+    let song = project();
+    let bass = mixer::StripId::Track(BASS);
+    let added = after(&song, &hardware(&song, bass, 24, 1, false)[0]);
+    let cue = added.routing.sends().last().unwrap().id;
+    assert!(unavailable(&added, cue, 24));
+    assert!(!unavailable(&added, cue, 25));
+    assert!(added.routing.parent_send(BASS));
+    let moved = hardware(&added, bass, 22, 2, true).iter().fold(added.clone(), |s, a| after(&s, a));
+    assert!(!moved.routing.parent_send(BASS));
+    assert!(moved.routing.send(cue).is_some());
+    let master = mixer::StripId::MASTER;
+    let both = after(&moved, &hardware(&moved, master, 22, 2, true)[0]);
+    assert_eq!(both.mixer.master_outputs.len(), 2);
+    assert_eq!(
+        after(&both, &hardware(&both, master, 22, 2, true)[0]).mixer.master_outputs,
+        moved.mixer.master_outputs
+    );
 }

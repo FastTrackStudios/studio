@@ -120,7 +120,7 @@ pub struct InsertsShown(pub Signal<Vec<BlockId>>);
 pub struct FadersShown(pub Signal<Option<TrackId>>);
 
 /// What a strip needs under the rack for a fader a hand can ride.
-const STRIP: f64 = 240.0;
+const STRIP: f64 = 292.0;
 
 /// How tall the rack is in a mixer `room` tall, its rows `height`: under half
 /// of it, and in a low mixer what the strips leave (it scrolls).
@@ -418,7 +418,7 @@ mod tests {
     /// The mixer docked low shows its faders: the rack gives way first.
     #[test]
     fn a_low_mixer_keeps_room_for_its_faders() {
-        assert_eq!(rack_height(180.0, 340.0), 100.0);
+        assert_eq!(rack_height(180.0, 340.0), 40.0);
         assert_eq!(rack_height(180.0, 280.0), 2.0 * ROW, "add and one insert at least");
         assert_eq!(rack_height(180.0, 600.0), 180.0, "all of it where there's room");
         assert_eq!(rack_height(900.0, 1000.0), 440.0);

@@ -564,3 +564,41 @@ mod tests {
         assert!(dims(&rows), "{rows:?}");
     }
 }
+
+/// Whether a complete mono or stereo destination exists on this device.
+pub fn available(start: u32, count: u32, width: u16) -> bool {
+    matches!(count, 1 | 2) && start.saturating_add(count) <= u32::from(width)
+}
+
+/// A hardware assignment in the overview. A track may keep its main
+/// output and send a second copy, or move its output to this destination.
+pub fn hardware(project: &ProjectState, strip: mixer::StripId, start: u32, count: u32, main: bool) -> Vec<ProjectAction> {
+    let outputs = Channels { start, count };
+    if let mixer::StripId::Track(id) = strip {
+        if main {
+            return put(project, &[id], To::Card(outputs));
+        }
+        let send = Send::new(sends::fresh(project), id, Destination::Hardware { outputs }).beside();
+        return vec![RoutingAction::AddSend { send }.into()];
+    }
+    let mut next = project.mixer.master_outputs.clone();
+    if let Some(index) = next.iter().position(|o| o.outputs == outputs) {
+        next.remove(index);
+    } else {
+        next.push(mixer::MasterOutput {
+            outputs,
+            ..Default::default()
+        });
+    }
+    vec![mixer::MixerAction::SetMasterOutputs { outputs: next }.into()]
+}
+
+/// A hardware send beyond the open device. Kept on the strip.
+pub fn unavailable(project: &ProjectState, id: SendId, width: u16) -> bool {
+    project
+        .routing
+        .send(id)
+        .is_some_and(|s| matches!(s.to,Destination::Hardware{outputs} if !available(outputs.start,outputs.count,width)))
+}
+
+pub const OUTPUTS: u32 = routing::MAX_CHANNELS;

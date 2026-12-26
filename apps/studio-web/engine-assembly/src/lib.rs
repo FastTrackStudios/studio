@@ -758,6 +758,7 @@ fn made_here(described: &Description<Role>, project: &ProjectState) -> Descripti
             Role::Transport
                 | Role::Metronome
                 | Role::Master
+                | Role::Hardware { .. }
                 | Role::Outlet
                 | Role::MasterMeter
                 | Role::Fader(_)

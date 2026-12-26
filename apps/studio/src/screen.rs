@@ -441,6 +441,7 @@ pub struct Screen {
     /// Effect floats keep their last rectangle while closed.
     effect_places: Rc<RefCell<std::collections::HashMap<u64, dock_model::dockspace::Rect>>>,
     pinned_effects: Signal<Vec<u64>>,
+    removed_windows: Rc<RefCell<Vec<(u64, signal::BlockKind)>>>,
     /// The mixer shown: an agent's pointer on it, its scroll
     /// (`mixer_view.*`), where its strips are.
     pub mixer_remote: mixer_view::MixerRemote,
@@ -737,6 +738,7 @@ impl Screen {
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             effect_places: Rc::default(),
+            removed_windows: Rc::default(),
             pinned_effects: Signal::new(Vec::new()),
             mixer_remote: mixer_view::MixerRemote::default(),
             midi_remote: midi_editor_view::MidiRemote::default(),
@@ -1068,7 +1070,11 @@ impl Screen {
             if !project.items.shares(&project_signal.peek().items) {
                 self.has_video.set(project.items.all().iter().any(|item| item.kind == "video"));
             }
-            project_signal.set(project);
+            let effects_changed = project.effects != project_signal.peek().effects;
+            let previous = project_signal.replace(project);
+            if effects_changed {
+                self.follow_insert_windows(&previous);
+            }
         }
         if *timeline_signal.peek() != timeline {
             timeline_signal.set(timeline);
@@ -1177,6 +1183,7 @@ impl Screen {
         let mut pins = self.pinned_effects;
         pins.write().clear();
         self.effect_places.borrow_mut().clear();
+        self.removed_windows.borrow_mut().clear();
         self.working.set(0);
         self.agents_at_work.take();
         let (mut busy, mut hearing) = (self.engine_busy, self.tuning_hearing);
@@ -1551,6 +1558,44 @@ impl Screen {
         drop(hidden);
         self.redraw();
         Ok(())
+    }
+
+    /// Close the whole panel when an edit takes its insert away. Redo
+    /// restores the window with its remembered bounds, as well as the face.
+    fn follow_insert_windows(&self, previous: &project::ProjectState) {
+        let Some(dock) = self.dock.get() else { return };
+        let current = self.project.peek();
+        let mut removed = self.removed_windows.borrow_mut();
+        let mut reopen = Vec::new();
+        removed.retain(|(id, kind)| {
+            let Some((_, _, block)) = current.effects.block(*id) else {
+                return true;
+            };
+            if block.kind == *kind {
+                reopen.push(*id);
+            }
+            false
+        });
+        let space = dock.space();
+        let mut close = Vec::new();
+        for panel in space.of_kind(EFFECT) {
+            if let Ok(id) = panel.state.parse::<u64>()
+                && current.effects.block(id).is_none()
+                && let Some((_, _, block)) = previous.effects.block(id)
+            {
+                removed.push((id, block.kind.clone()));
+                close.push(panel.id);
+            }
+        }
+        drop(space);
+        drop(removed);
+        drop(current);
+        for panel in close {
+            dock.edit(|space| space.close(panel).ok());
+        }
+        for id in reopen {
+            self.open_effect(effect_chains::BlockId(id));
+        }
     }
 
     /// The effect's window drawn over the others, closed; false with none.

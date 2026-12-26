@@ -167,6 +167,7 @@ struct Node {
 /// What the real-time side runs: one step per processor, in order.
 #[derive(Default)]
 struct Schedule {
+    hardware: Vec<(NodeId, DeviceOutput)>,
     steps: Vec<UnsafeCell<Step>>,
     latency: u32,
     /// The steps by depth (one past the deepest step feeding it), each
@@ -282,7 +283,15 @@ pub const HELD: u64 = u64::MAX;
 
 // ── the control side ────────────────────────────────────────────────────
 
+#[derive(Clone, Copy)]
+struct DeviceOutput {
+    start: usize,
+    count: usize,
+    gain: f32,
+}
+
 struct NodeInfo {
+    hardware: Option<DeviceOutput>,
     ports: Vec<Port>,
     latency: u32,
     outlet: bool,
@@ -362,6 +371,19 @@ impl GraphController {
         self.insert(Box::new(Outlet::<M>::default()), true)
     }
 
+    /// A live outlet mapped to one physical channel or a pair. Its
+    /// destination changes atomically with the schedule that feeds it.
+    pub fn add_device_output(&mut self, start: u32, count: u32, gain: f32) -> Result<NodeId, GraphError> {
+        let id = self.add_outlet::<Audio>()?;
+        self.nodes.get_mut(&id).expect("just added").never_ahead = true;
+        self.nodes.get_mut(&id).expect("just added").hardware = Some(DeviceOutput {
+            start: start as usize,
+            count: count as usize,
+            gain,
+        });
+        Ok(id)
+    }
+
     /// Add `processor` aligned with every outlet, as an outlet is: what
     /// reaches it is delayed as the graph's outputs are, so it hears its
     /// place in time with them (a tap a render reads beside the master: a
@@ -403,6 +425,7 @@ impl GraphController {
         self.nodes.insert(
             id,
             NodeInfo {
+                hardware: None,
                 ports,
                 latency,
                 outlet,
@@ -783,6 +806,11 @@ impl GraphController {
             removals: self.removed.iter().map(|id| (id.slot() as usize, None)).collect(),
             inserts,
             schedule: Schedule {
+                hardware: self
+                    .nodes
+                    .iter()
+                    .filter_map(|(&id, node)| node.hardware.filter(|_| !node.parked && !node.resting).map(|output| (id, output)))
+                    .collect(),
                 steps: steps.into_iter().map(UnsafeCell::new).collect(),
                 latency: plan.latency,
                 depths,
@@ -1296,6 +1324,39 @@ impl GraphProcessor {
             return None;
         }
         found.outputs.get(port)?.get::<M>()
+    }
+
+    /// Add live physical outlets after the ordinary stereo outlet. A
+    /// partially available pair is unavailable as a unit.
+    #[inline]
+    pub fn mix_device_outputs(&self, out: &mut audio::AudioBuffer, frames: u32) {
+        // SAFETY: like latency(), reading the current schedule on its owner.
+        let schedule = unsafe { &*self.core.schedule.get() };
+        for &(node, DeviceOutput { start, count, gain }) in &schedule.hardware {
+            if !(1..=2).contains(&count) || start.saturating_add(count) > out.channels() {
+                continue;
+            }
+            let Some(src) = self.output::<Audio>(node, 0) else { continue };
+            if src.channels() == 0 {
+                continue;
+            }
+            let n = (frames as usize).min(src.frames()).min(out.frames());
+            if count == 1 {
+                let (left, right) = (src.channel(0), src.channel(1.min(src.channels() - 1)));
+                let dst = out.channel_mut(start);
+                for i in 0..n {
+                    dst[i] += (left[i] + right[i]) * (gain * 0.5);
+                }
+            } else {
+                for ch in 0..count {
+                    let src = src.channel(ch.min(src.channels() - 1));
+                    let dst = out.channel_mut(start + ch);
+                    for i in 0..n {
+                        dst[i] += src[i] * gain;
+                    }
+                }
+            }
+        }
     }
 
     /// How many committed changes have been taken in.

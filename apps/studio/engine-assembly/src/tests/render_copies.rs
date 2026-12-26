@@ -295,3 +295,84 @@ fn imported_master_gain_requires_an_explicit_reset_before_album_limiting() {
         ["master-limiter"]
     );
 }
+
+#[test]
+fn physical_outputs_on_the_null_clock() {
+    use routing::{Channels, Destination, RoutingAction, Send, SendId};
+    for channels in [25, 24, 2, 1] {
+        let song = Song::configured(
+            "physical-outputs",
+            None,
+            crate::Config {
+                output: crate::Output::Null,
+                channels,
+                block_frames: 128,
+                tape_frames: 240000,
+                ..Default::default()
+            },
+        );
+        song.track(1, "Music", None);
+        song.audio(1, 1, 0., &vec![0.25; 96000]);
+        song.track(2, "Cue", None);
+        song.audio(2, 2, 0., &vec![0.125; 96000]);
+        song.act(RoutingAction::SetParentSend {
+            track: TrackId(2),
+            on: false,
+        });
+        for (id, start, count) in [(1, 24, 1), (2, 3, 2), (3, 24, 2)] {
+            song.act(RoutingAction::AddSend {
+                send: Send {
+                    to: Destination::Hardware {
+                        outputs: Channels { start, count },
+                    },
+                    ..Send::to_hardware(SendId(id), TrackId(2))
+                },
+            });
+        }
+        song.act(mixer::MixerAction::SetMasterOutputs {
+            outputs: vec![
+                mixer::MasterOutput::default(),
+                mixer::MasterOutput {
+                    outputs: Channels { start: 22, count: 2 },
+                    ..Default::default()
+                },
+                mixer::MasterOutput {
+                    outputs: Channels { start: 5, count: 1 },
+                    gain: 0.5,
+                    muted: false,
+                },
+                mixer::MasterOutput {
+                    outputs: Channels { start: 6, count: 2 },
+                    gain: 1.,
+                    muted: true,
+                },
+            ],
+        });
+        let engine = song.engine();
+        assert_eq!(engine.output_channels(), channels);
+        engine.report();
+        let heard = engine.device_heard().unwrap();
+        let start = heard.frames();
+        song.play_from(0.);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+        while heard.frames() < start + 16384 {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        let (width, tape) = heard.tape().unwrap();
+        if channels == 25 {
+            assert!((render_master(&song)[4096] - 0.25).abs() < 1e-6);
+        }
+        let frame = &tape[(start as usize + 12000) * width..][..width];
+        println!("outputs {width}: {frame:?}");
+        for (i, &sample) in frame.iter().enumerate() {
+            let expected = match i {
+                0 if width == 1 => 0.,
+                0 | 1 | 22 | 23 => 0.25,
+                3 | 4 | 5 | 24 => 0.125,
+                _ => 0.,
+            };
+            assert!((sample - expected).abs() < 1e-6, "output {}", i + 1);
+        }
+    }
+}

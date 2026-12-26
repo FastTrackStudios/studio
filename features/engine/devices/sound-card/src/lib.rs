@@ -153,6 +153,8 @@ fn input_device(choice: &Choice, again: bool) -> Option<cpal::Device> {
 /// names.
 #[derive(Default)]
 pub struct SoundCard {
+    all_outputs: bool,
+    opened_channels: u16,
     choice: Choice,
     /// Its input is played through live ([`SoundCard::live`]).
     live: bool,
@@ -235,6 +237,21 @@ impl SoundCard {
     /// The devices `choice` names.
     pub fn choosing(choice: Choice) -> Self {
         Self { choice, ..Self::default() }
+    }
+
+    /// Negotiate the device width again on every open, including hot swaps.
+    #[must_use]
+    pub fn all_outputs(self) -> Self {
+        Self { all_outputs: true, ..self }
+    }
+
+    /// Channels the callback can currently address after the rig offset.
+    pub fn output_channels(&self) -> u16 {
+        if self.lost() || self.resting.is_some() || self.stands_in {
+            0
+        } else {
+            self.opened_channels
+        }
     }
 
     /// A player hears themselves through it: input left waiting for no
@@ -377,7 +394,8 @@ impl SoundCard {
 
     /// `interleaver` filled in time on a thread of its own, heard nowhere,
     /// until its streams are closed as a card's are.
-    fn stand_in(&mut self, config: Config, interleaver: Interleaver) -> Result<(), DeviceError> {
+    fn stand_in(&mut self, config: Config, mut interleaver: Interleaver) -> Result<(), DeviceError> {
+        interleaver.resize_output(config.channels);
         let (close, closed) = mpsc::channel::<()>();
         let (back, from_thread) = mpsc::channel();
         self.back = Some(from_thread);
@@ -472,6 +490,7 @@ impl SoundCard {
         let no_input = self.lost.no_input.clone();
         let choice = self.choice.clone();
         let output_at = usize::from(choice.output_at);
+        let all_outputs = self.all_outputs;
         let input_opened = self.input.clone();
         let holder = thread::Builder::new()
             .name("sound card".into())
@@ -480,8 +499,31 @@ impl SoundCard {
                 let stream = device.and_then(|device| {
                     // Outputs past the first: the device opened that wide,
                     // the engine's played from `output_at` on.
+                    let requested = config.channels.saturating_add(choice.output_at);
+                    let channels = if all_outputs {
+                        device
+                            .supported_output_configs()
+                            .ok()
+                            .into_iter()
+                            .flatten()
+                            .filter(|range| {
+                                range.sample_format() == cpal::SampleFormat::F32
+                                    && range.min_sample_rate() <= config.rate.hz()
+                                    && config.rate.hz() <= range.max_sample_rate()
+                                    && range.channels() > choice.output_at
+                            })
+                            .map(|range| range.channels())
+                            .max()
+                            .unwrap_or(requested)
+                    } else {
+                        requested
+                    };
+                    let width = channels - choice.output_at;
+                    if let Some(engine) = handback.interleaver.as_mut() {
+                        engine.resize_output(width);
+                    }
                     let wanted = cpal::StreamConfig {
-                        channels: config.channels + choice.output_at,
+                        channels,
                         sample_rate: config.rate.hz(),
                         buffer_size: cpal::BufferSize::Fixed(buffer),
                     };
@@ -508,17 +550,17 @@ impl SoundCard {
                         .map_err(|why| match why.kind() {
                             cpal::ErrorKind::UnsupportedConfig => DeviceError::Unsupported {
                                 hz: config.rate.hz(),
-                                channels: config.channels + choice.output_at,
+                                channels,
                             },
                             _ => DeviceError::Driver(why.to_string()),
                         })?;
                     stream.play().map_err(|why| DeviceError::Driver(why.to_string()))?;
-                    Ok(stream)
+                    Ok((stream, width))
                 });
                 match stream {
-                    Ok(stream) => {
+                    Ok((stream, width)) => {
                         // The opener waits for this answer, so it's still listening.
-                        let _ = opened.send(Ok(()));
+                        let _ = opened.send(Ok(width));
                         // The input after the output has answered: on macOS,
                         // opening it waits for the person to allow the
                         // microphone (a first launch from Finder), and the
@@ -570,7 +612,7 @@ impl SoundCard {
             })
             .map_err(|why| DeviceError::Driver(why.to_string()))?;
         self.holder = Some(holder);
-        result
+        self.opened_channels = result
             .recv()
             .map_err(|_| DeviceError::Driver("the sound card's thread stopped".into()))??;
         self.close = Some(close);
@@ -977,6 +1019,13 @@ impl Interleaver {
         }
     }
 
+    fn resize_output(&mut self, channels: u16) {
+        if channels != self.config.channels {
+            self.block = AudioBuffer::new(channels, self.config.block_frames);
+            self.config.channels = channels;
+        }
+    }
+
     /// Each block's input taken from `inlet`.
     pub fn with_inlet(self, inlet: Inlet) -> Self {
         Self {
@@ -1143,6 +1192,25 @@ mod tests {
                 out.channel_mut(1)[n] = -at;
             }
         })
+    }
+
+    #[test]
+    fn reopening_resizes_only_the_device_buffer() {
+        let callback = |block: &Block, _: u64, _: &AudioBuffer, out: &mut AudioBuffer| {
+            for (index, channel) in out.channels_mut().enumerate() {
+                channel[..block.frames as usize].fill(index as f32 + 1.);
+            }
+        };
+        let mut io = Interleaver::new(CONFIG, Box::new(callback), Arc::default());
+        for width in [25u16, 2, 1] {
+            io.resize_output(width);
+            let mut samples = vec![0.; (width as usize + 1) * 10];
+            io.fill(&mut samples, 1, 0);
+            for frame in samples.chunks_exact(width as usize + 1) {
+                assert_eq!(frame[0], 0.);
+                assert_eq!(frame[width as usize], width as f32);
+            }
+        }
     }
 
     #[test]

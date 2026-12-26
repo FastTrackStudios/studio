@@ -276,6 +276,14 @@ impl Engine {
         Ok(settings)
     }
 
+    /// Available hardware channels, zero while waiting for the card.
+    pub fn output_channels(&self) -> u16 {
+        match &*self.device.lock().unwrap_or_else(PoisonError::into_inner) {
+            Device::SoundCard(card) => card.output_channels(),
+            _ => self.config.channels,
+        }
+    }
+
     /// The open input channels' names, in order, the first the engine's
     /// input 1 (`Galaxy 32 1`…): what a track can record from. None before
     /// the input opens, or with no input device.

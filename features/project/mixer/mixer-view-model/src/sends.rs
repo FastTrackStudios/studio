@@ -361,7 +361,7 @@ pub(crate) fn track_rows(project: &ProjectState, targets: &[Target], pick: &impl
 /// list in it is longer than [`MOST`] rows.
 #[must_use]
 pub fn menu(project: &ProjectState, track: TrackId) -> Vec<Row> {
-    let list = |rows: Vec<SendRow>| {
+    let list = |rows: &[SendRow]| {
         rows.iter()
             .map(|row| Row::Sub(line(row), send_rows(project, row)))
             .collect::<Vec<Row>>()
@@ -371,7 +371,13 @@ pub fn menu(project: &ProjectState, track: TrackId) -> Vec<Row> {
     if sends.is_empty() {
         rows.push(Row::Dim("None".into()));
     }
-    rows.extend(folded(list(sends), MOST / 2));
+    rows.extend(folded(list(&sends), MOST / 2));
+    // The common one or two sends: levels directly off the strip.
+    if sends.len() <= 2 {
+        for send in sends.iter().filter(|s| s.audio) {
+            rows.push(Row::Sub(format!("Level · {}", send.name), levels(send)));
+        }
+    }
     rows.push(Row::Separator);
     let offered = |rows: Vec<Row>| {
         if rows.is_empty() {
@@ -390,7 +396,7 @@ pub fn menu(project: &ProjectState, track: TrackId) -> Vec<Row> {
     ));
     let receives = into(project, track);
     if !receives.is_empty() {
-        rows.push(Row::Sub(format!("Receives: {}", receives.len()), folded(list(receives), MOST)));
+        rows.push(Row::Sub(format!("Receives: {}", receives.len()), folded(list(&receives), MOST)));
     }
     rows
 }

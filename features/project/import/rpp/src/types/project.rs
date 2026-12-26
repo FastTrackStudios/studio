@@ -258,7 +258,7 @@ impl DecodeOptions {
 type GridSettings = Option<(i32, i32, i32, i32, i32, i32, i32, i32)>;
 type SmpteSyncSettings = Option<(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)>;
 /// The master's hardware outputs, one per `MASTERHWOUT` line, in order.
-type MasterHwOut = Vec<(i32, i32, i32, i32, i32, i32, i32, i32)>;
+type MasterHwOut = Vec<(i32, i32, f64, i32, i32, i32, i32, i32)>;
 
 /// Project-level properties and settings
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1053,7 +1053,7 @@ impl ProjectProperties {
                     )
                 {
                     self.master_hw_out
-                        .push((a as i32, b as i32, c as i32, d as i32, e as i32, f as i32, g as i32, h as i32));
+                        .push((a as i32, b as i32, c, d as i32, e as i32, f as i32, g as i32, h as i32));
                 }
             }
             "MASTER_NCH" => {
@@ -1621,7 +1621,7 @@ mod tests {
         assert_eq!(props.master_track_height, Some((0, 0)));
         assert_eq!(props.master_peak_col, Some(16576));
         assert_eq!(props.master_mute_solo, Some(0));
-        assert_eq!(props.master_hw_out, vec![(0, 0, 1, 0, 0, 0, 0, -1)]);
+        assert_eq!(props.master_hw_out, vec![(0, 0, 1.0, 0, 0, 0, 0, -1)]);
         assert_eq!(props.master_nch, Some((2, 2)));
         assert_eq!(props.master_volume, Some((1.0, 0.0, -1.0, -1.0, 1.0)));
         assert_eq!(props.master_pan_mode, Some(3));
