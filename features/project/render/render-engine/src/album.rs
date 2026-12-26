@@ -51,6 +51,16 @@ fn frames(seconds: f64, rate: u32) -> usize {
     (seconds * f64::from(rate)).round() as usize
 }
 
+/// As in the 24-bit WAV writer, without dither. Ignore filter tails
+/// that would quantize to digital zero. Never change the actual span.
+fn last_sound(samples: &[f32], from: f64, rate: u32) -> Option<f64> {
+    const FULL: f64 = 8_388_607.0;
+    samples
+        .iter()
+        .rposition(|s| (f64::from(*s) * FULL).round() != 0.)
+        .map(|i| from + (i / 2 + 1) as f64 / f64::from(rate))
+}
+
 fn fade(samples: &mut [f32], head: usize, tail: usize) {
     let frames = samples.len() / 2;
     for (i, pair) in samples.chunks_exact_mut(2).enumerate() {
@@ -142,10 +152,7 @@ impl Prepared {
                 samples.extend_from_slice(&block);
                 left -= n;
             }
-            let last_sound = samples
-                .iter()
-                .rposition(|s| *s != 0.0)
-                .map(|i| span.from + (i / 2 + 1) as f64 / f64::from(rate));
+            let last_sound = last_sound(&samples, span.from, rate);
             fade(&mut samples, head, tail);
             let gain = 10_f32.powf(f32::from(source.trim_tenths_db) / 200.0);
             if gain != 1.0 {
@@ -204,6 +211,9 @@ impl Prepared {
         self.overlap = next;
         self.album_end = start + length + ms(source.gap_ms);
         self.audio.resize(self.album_end * 2, 0.0);
+        // Replace the prior revision by entry ID. swap_remove can reorder
+        // the cache, so position cannot tell us which revision is newer.
+        cache.retain(|old| old.stats.entry != song.stats.entry);
         cache.push(song);
         Ok(())
     }
@@ -390,6 +400,7 @@ impl Album {
         if state.report.setlist == setlist {
             state.revision = state.revision.wrapping_add(1);
             state.report.stale = true;
+            state.report.error = None;
             state.report.preparing = false;
             state.prepared = None;
             let _ = self.stop();
@@ -439,7 +450,12 @@ impl Album {
         }
         self.stop()?;
         let revision = held.revision;
-        let mut cache = held.cache.clone();
+        let mut cache = if held.report.setlist == setlist {
+            held.cache.clone()
+        } else {
+            Vec::new()
+        };
+        let entries = sources.iter().map(|s| s.entry).collect::<std::collections::BTreeSet<_>>();
         *held = State {
             cache: Vec::new(),
             revision,
@@ -483,10 +499,8 @@ impl Album {
             if state.revision != revision {
                 return;
             }
-            cache.retain(|c| state.report.measured.iter().any(|m| m.entry == c.stats.entry));
-            cache.reverse();
-            let mut seen = std::collections::BTreeSet::new();
-            cache.retain(|c| seen.insert(c.stats.entry));
+            // A refused master must not evict the songs later in the list.
+            cache.retain(|c| c.stats.entry.is_some_and(|id| entries.contains(&id)));
             state.cache = cache;
             state.report.preparing = false;
             match result {
@@ -576,6 +590,17 @@ mod tests {
         album.stop().unwrap();
         architect::rt::assert_no_alloc(|| monitor.process(&mut out, 6000));
         assert!(monitor.current.is_none());
+    }
+
+    #[test]
+    fn album_last_sound_follows_both_channels_at_24_bits() {
+        let mut samples = vec![0.0; 48000 * 2];
+        samples[21] = -0.00000007;
+        samples[88000] = 1e-12;
+        assert_eq!(last_sound(&samples, 2., 48000), Some(2. + 11. / 48000.));
+        samples[21] = 0.;
+        assert_eq!(last_sound(&samples, 2., 48000), None);
+        assert_eq!(samples.len(), 96000);
     }
 
     #[test]

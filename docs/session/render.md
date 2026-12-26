@@ -112,15 +112,26 @@ settings with that entry. The arrows move it in the set. **Undo** and
 
 - Leave both time fields blank to use the song boundaries. Enter both
   times in seconds to choose the part to play, including any intentional
-  silence. The gap follows the song. Fades are inside its bounds.
+  silence. After preparation, choose **Start** or **End** and click on the
+  waveform. **End at last sound** proposes the frame after the last nonzero
+  sample at 24-bit PCM precision before the entry fades and trim. Audition the ending before applying it. **Whole song** clears both
+  fields. Silence is retained unless you choose a boundary.
+- Set either a gap or a crossfade into the next song in milliseconds.
+  A crossfade overlaps the two tracks with complementary linear gains.
+  The incoming song starts at the first frame of overlap. Individual
+  fades stay inside each song's bounds. Matched A/B plays the song alone.
+- **Open mix** opens the selected song in the mixer. Trim attenuates
+  the mastered signal by up to 96 dB.
 - Blank Drive and Ceiling keep the song’s master settings. Setting either
   adjusts the final mastering limiter in the render copy, adding one if
   needed. Use one fully wet limiter last on a serial master with a unity
   fader. Monitor matching is off in the render.
 - Optionally enter a mono or stereo reference WAV path. **Prepare album**
   renders the running order into memory and measures each song after its
-  fades. Prepare again after changing a mix. A stereo hour at 48 kHz uses
-  about 1.4 GB for the audio.
+  fades. **Refresh album** reuses unchanged songs, including when only
+  their order or spacing changed. The cache lasts until the app closes.
+  A stereo hour at 48 kHz uses about 2.8 GB for the individual masters
+  and the continuous audio, plus the running session and render buffers.
 - **Play** continues through gaps into the next song. **A/B** switches
   to a single song or the reference at the offset in seconds. Comparison
   turns louder tracks down to the quietest measured programme. The

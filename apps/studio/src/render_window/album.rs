@@ -12,16 +12,18 @@ const STYLE: &str = r#"
 .album button,.album input,.album select{box-sizing:border-box;background:#24262b;color:inherit;border:1px solid #393b42;padding:6px 9px;border-radius:5px;font:inherit}
 .album button {cursor:pointer}
 .album button:hover,.album button:focus-visible{border-color:#559cfc}
-.album button:disabled{opacity:.42;cursor:default}
+.album button:disabled{opacity:.5;cursor:default}
+.album .primary:disabled{opacity:1;background:#203555}
 .album .primary {background:#2167cd;border-color:#367ade}
 .album input{width:89px;background:#111215;font-variant-numeric:tabular-nums}
 .album label{display:grid;gap:4px;color:#bec3ce}
-.album table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-.album th,.album td{padding:4px 5px;border-bottom:1px solid #303238;text-align:right;white-space:nowrap}
+.album table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums}
+.album th,.album td{padding:4px 5px;border:0;border-bottom:1px solid #303238;text-align:right;white-space:nowrap}
 .album th{position:sticky;top:0;font-weight:500;color:#a1a9b7;background:#151619}
 .album td:nth-child(2),.album th:nth-child(2){text-align:left}
 .album tr[data-selected=true]{background:#203555}
-.album td button{padding:4px 8px}
+.album td button{padding:4px 8px;margin-left:3px}
+.album td:nth-child(2) button{background:transparent;border-color:transparent;font-weight:500;color:#eff3fa}
 .album .wave{position:relative;flex:none;width:800px;height:62px;background:#0d1118;cursor:crosshair}
 .album .wave svg{pointer-events:none}
 .album small{display:block;color:#a1a9b7}
@@ -280,10 +282,14 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
     let mut revision = use_signal(|| 0u64);
     let audition = use_callback({
         let screen = screen.clone();
-        move |command: AlbumCommand| match monitor(&screen, command) {
+        move |command: AlbumCommand| match monitor(&screen, command.clone()) {
             Ok(report) => {
-                status.set(report);
-                error.set(String::new());
+                if *status.peek() != report {
+                    status.set(report);
+                }
+                if !matches!(command, AlbumCommand::Read) {
+                    error.set(String::new());
+                }
             }
             Err(why) => error.set(why),
         }
@@ -293,9 +299,8 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
         loop {
             ticks += 1;
             futures_timer::Delay::new(std::time::Duration::from_millis(300)).await;
-            if status.peek().preparing {
-                audition.call(AlbumCommand::Read);
-            } else if ticks % 5 == 0 && !status.peek().stale && !status.peek().measured.is_empty() {
+            let polling = status.peek().preparing || (ticks % 5 == 0 && !status.peek().stale && !status.peek().measured.is_empty());
+            if polling {
                 audition.call(AlbumCommand::Read);
             }
         }
@@ -362,11 +367,17 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
         .find(|s| Some(&s.id) == chosen().as_ref())
         .or_else(|| list.first().copied());
     let id = current.map(|s| s.id.0.clone()).unwrap_or_default();
+    let without_reference = id.clone();
     let report = status();
     let busy = report.preparing;
     let ready = !report.stale && report.setlist == id && !busy && report.error.is_none() && !report.measured.is_empty();
     let mut play = move |entry, matched| match offset().parse::<f64>() {
-        Ok(offset_s) => audition.call(AlbumCommand::Play { entry, matched, offset_s }),
+        Ok(offset_s) => {
+            if let Some(id) = entry {
+                selected.set(Some(EntryId(id)));
+            }
+            audition.call(AlbumCommand::Play { entry, matched, offset_s });
+        }
         Err(_) => error.set("Enter a start offset in seconds".into()),
     };
     let why = report
@@ -394,11 +405,20 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
         },
         header {
             strong {style:"font-size:18px","Album"}
-            select {aria_label:"Setlist",value:"{id}",disabled:busy,onchange:move|ev|{
-                chosen.set(Some(SetlistId(ev.value())));selected.set(None);past.write().clear();future.write().clear();
-                audition.call(AlbumCommand::Stop);status.set(AlbumReport::default());*revision.write()+=1;
-            },
-                for set in list {option {value:"{set.id.0}","{set.name}"}}
+            div {style:"display:flex;gap:5px;overflow:auto;max-width:40%;",
+                for set in list {
+                    {
+                        let next=set.id.clone();
+                        rsx!{
+                            button {key:"{next.0}",disabled:busy,class:if next.0==id {"primary"}else{""},
+                                onclick:move |_|{
+                                    chosen.set(Some(next.clone()));selected.set(None);past.write().clear();future.write().clear();
+                                    audition.call(AlbumCommand::Stop);status.set(AlbumReport::default());*revision.write()+=1;
+                                },"{set.name}"
+                            }
+                        }
+                    }
+                }
             }
             button {disabled:busy||past.read().is_empty(),onclick:move |_|undo(),"Undo"}
             button {disabled:busy||future.read().is_empty(),onclick:move |_|redo(),"Redo"}
@@ -412,6 +432,9 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
         section {
             input {style:"flex:1",placeholder:"Reference WAV path",aria_label:"Reference WAV path",value:"{reference}",disabled:busy,
                 oninput:move|e|{reference.set(e.value());status.set(AlbumReport::default());}}
+            if !reference.read().is_empty() || report.measured.iter().any(|m|m.entry.is_none()) {
+                button {disabled:busy,onclick:move |_|{reference.set(String::new());audition.call(AlbumCommand::Prepare{setlist:without_reference.clone(),reference:None});},"Clear reference"}
+            }
             button {class:"primary",disabled:busy||songs.is_empty(),onclick:move |_|{
                 let path=reference().trim().to_owned();
                 audition.call(AlbumCommand::Prepare{setlist:id.clone(),reference:(!path.is_empty()).then_some(path)})
@@ -443,7 +466,8 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
                             let entry_id=entry.id;
                             let m=report.measured.iter().find(|m|m.entry==Some(entry_id.0));
                             let duration=m.map(|m|m.to-m.from).or_else(||part.map(|p|p.end-p.start));
-                            let clock=duration.map_or_else(||"—".into(),|s|format!("{:.3}",s));
+                            let clock=duration.map_or_else(||"—".into(),|s|format!("{}:{:06.3}",(s/60.) as u32,s%60.));
+                            let tail=m.and_then(|m|m.last_sound.map(|t|m.to-t)).filter(|s|*s>=1.);
                             let chain=m.map(|m|m.chain.join(" · ")).unwrap_or_default();
                             let trim=f64::from(plan.album.trim_tenths_db)/10.;
                             let transition=if plan.album.crossfade_ms!=0 {format!("× {} ms",plan.album.crossfade_ms)}else{format!("{} ms",plan.album.gap_ms)};
@@ -457,7 +481,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>) -> Element {
                                 tr {key:"{entry_id.0}","data-selected":if focus==Some(entry_id){"true"}else{"false"},
                                     td {"{i+1:02}"}
                                     td {button {onclick:move |_|selected.set(Some(entry_id)),"{title}"} small {"{chain}"}}
-                                    td {"{clock}"} td {"{transition}"} td {"{trim:.1}"}
+                                    td {"{clock}" if let Some(seconds)=tail { small {style:"color:#efc075","{seconds:.1} s silent"} }} td {"{transition}"} td {"{trim:.1}"}
                                     td {{measure(|l|l.integrated_lufs)}} td {{measure(|l|l.short_term_max_lufs)}} td {{measure(|l|l.true_peak_dbtp)}}
                                     td {
                                         button {disabled:!ready,onclick:move |_|play(Some(entry_id.0),false),"Play"}
