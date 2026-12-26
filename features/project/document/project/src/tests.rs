@@ -733,6 +733,17 @@ mod lane_rules {
     }
 
     #[test]
+    fn a_take_kept_without_its_lane_can_still_be_relinked() {
+        let id = ItemId(10);
+        let mut item = Item::new(id, TrackId(1), "audio", 2.0, 8.0);
+        item.takes.push(Take::new(l(5), 1.0, source("take.wav")));
+        let state = ProjectState::from_parts([Track::new(TrackId(1), "Gtr")], [item]);
+        let take = Take::new(l(5), 1.0, source("/song/take.wav"));
+        let saved = state.apply(&ItemAction::SetTake { id, take: take.clone() }.into()).unwrap();
+        assert_eq!(saved.items.get(id).unwrap().take(l(5)), Some(&take));
+    }
+
+    #[test]
     fn a_take_s_lane_must_be_its_item_s() {
         assert_eq!(
             with_takes().apply(
