@@ -2055,6 +2055,34 @@ mod edit_groups {
     }
 
     #[test]
+    fn a_media_edit_link_punches_the_matching_take_on_the_other_track() {
+        use comping::{Area, CompId};
+        use group::{Group, GroupId, Groups, Member, Role};
+        let mut pair = kit();
+        pair.editing = Default::default();
+        let mut group = Group::new("Amp and DI");
+        group.members.insert(TrackId(1), Member::new(Role::Both));
+        group.members.insert(TrackId(2), Member::new(Role::Both));
+        pair.groups = Groups::from_parts([(GroupId(1), group)], true, &pair.tracks);
+        let swipe = [
+            C::CreateComp {
+                id: CompId(1),
+                name: "Punch".into(),
+            },
+            C::SetActiveComp { id: Some(CompId(1)) },
+            C::AddCompArea {
+                comp: CompId(1),
+                area: Area::new(1.0, 3.0, LaneId(2)),
+            },
+        ];
+        let result = done(&pair, &pair.comped_across_group(TrackId(1), &swipe).unwrap());
+        let di = result.comping(Owner::Track(TrackId(2)));
+        assert_eq!(di.comps()[0].areas, [Area::new(1.0, 3.0, LaneId(12))]);
+        pair.groups.ganging = false;
+        assert_eq!(pair.comped_across_group(TrackId(1), &swipe).unwrap().len(), swipe.len());
+    }
+
+    #[test]
     fn a_swipe_on_one_track_of_a_group_comps_every_track_of_it_from_the_same_take() {
         use comping::{Area, Choice, CompId};
         let kit = kit();

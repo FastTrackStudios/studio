@@ -131,7 +131,7 @@ fn rings_on(project: &ProjectState, sets: &[Together]) -> Vec<Option<usize>> {
 fn cut_alike(project: &ProjectState, one: &Item, other: &Item) -> bool {
     let ms = |t: f64| (t * 1_000.0).round() as i64;
     let same_stretch = (ms(one.position), ms(one.end())) == (ms(other.position), ms(other.end()));
-    if one.group.is_some() && one.group == other.group && same_stretch {
+    if (one.group.is_some() && one.group == other.group && same_stretch) || item_editing::media_pair(project, one, other) {
         return true;
     }
     let kit = |item: &Item| project.editing.group_of(item.track).map(|kit| kit.id);

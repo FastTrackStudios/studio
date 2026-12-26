@@ -2378,10 +2378,17 @@ fn read_items(doc: &LoroDoc) -> Vec<Item> {
 /// one (a merge left it unreadable).
 fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
     let LoroValue::Map(fields) = fields else { return None };
-    let data = match fields.get(DATA) {
-        Some(LoroValue::Map(data)) => kind_data(data),
-        _ => KindData::new(),
-    };
+    let mut item = item_header(key, fields)?;
+    if let Some(LoroValue::Map(data)) = fields.get(DATA) {
+        item.data = kind_data(data);
+    }
+    item.takes = takes_of(fields);
+    Some(item)
+}
+
+/// The fields compared by `write_record`. A nudge needs the stored fades
+/// but can skip decoding every MIDI note and alternate take.
+fn item_header(key: &str, fields: &loro::LoroMapValue) -> Option<Item> {
     Some(Item {
         id: ItemId(key.parse().ok()?),
         track: TrackId(number(fields, "track")? as u64),
@@ -2401,9 +2408,9 @@ fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
             ..Fade::linear(number(fields, "fade_out").unwrap_or(0.0))
         },
         muted: flag(fields, "muted"),
-        data,
+        data: KindData::new(),
         lane: number(fields, "lane").map(|lane| comping::LaneId(lane as u64)),
-        takes: takes_of(fields),
+        takes: Vec::new(),
         timebase: field(fields, "timebase").unwrap_or_default(),
         beats: field(fields, "beats").unwrap_or_default(),
         ruler: field(fields, "ruler").unwrap_or_default(),
@@ -2488,7 +2495,7 @@ fn write_takes(record: &LoroMap, was: &[item::Take], item: &Item, peer: u64) -> 
     if was == item.takes {
         return Ok(());
     }
-    let LoroValue::Map(held) = record.get_deep_value() else {
+    let LoroValue::Map(held) = record.get_value() else {
         unreachable!("a map's value is a map")
     };
     for take in &item.takes {
@@ -2962,9 +2969,11 @@ fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Lo
         // What the record itself says: read, an item whose fades don't fit it
         // is made to ([`Items::from_items`]), and what that changed is
         // written with whatever else does.
-        let raw = was
-            .and_then(|_| items.get(&key))
-            .and_then(|value| item_of(&key, &value.get_deep_value()));
+        let raw = was.and_then(|_| {
+            let record = items.get(&key)?.into_container().ok()?.into_map().ok()?;
+            let LoroValue::Map(fields) = record.get_value() else { return None };
+            item_header(&key, &fields)
+        });
         let record = write_record(&items, &key, raw.as_ref().or(was).map(item_fields), item_fields(item))?;
         let data = match (was, record.get(DATA).and_then(|value| value.into_container().ok()?.into_map().ok())) {
             (Some(_), Some(data)) => data,

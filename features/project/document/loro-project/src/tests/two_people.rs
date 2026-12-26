@@ -942,3 +942,24 @@ fn two_effect_copies_keep_their_own_automation_items_and_curves() {
         assert_eq!(items.pool(item.pool).unwrap().points[0].value, value);
     }
 }
+
+#[test]
+fn moving_an_item_preserves_a_concurrent_take_edit_through_undo() {
+    let mut pair: [LoroProject; 2] = copies(&two_takes());
+    let movement = ItemAction::MoveItem {
+        id: ItemId(1),
+        track: TrackId(1),
+        position: 0.001,
+    };
+    run(&mut pair[0], &[movement.into()]);
+    tuned(&mut pair[1], "tune:1", "up");
+    let joined = meet(&mut pair);
+    let moved = joined.items.get(ItemId(1)).unwrap();
+    assert_eq!(moved.position, 0.001);
+    assert_eq!(moved.takes[0].data.get("tune:1"), Some(&item::KindValue::Text("up".into())));
+    run(&mut pair[0], &[ProjectAction::History(HistoryAction::Undo)]);
+    let back = pair[0].state();
+    let item = back.items.get(ItemId(1)).unwrap();
+    assert_eq!(item.position, 0.0);
+    assert_eq!(item.takes, moved.takes);
+}

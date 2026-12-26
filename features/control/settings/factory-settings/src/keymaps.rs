@@ -90,6 +90,20 @@ mod tests {
     }
 
     #[test]
+    fn item_navigation_keys_step_in_both_directions() {
+        let profile = factory().profile(NAME);
+        for (keys, back) in [("<A-.>", false), ("<A-,>", true)] {
+            let keys = Keys::parse(keys).expect("item shortcut");
+            let binding = profile
+                .bindings
+                .iter()
+                .find(|b| b.keys == keys && b.context == Context::Global)
+                .expect("bound");
+            assert_eq!(Command::of_call(&binding.run), Some(Command::SelectNextItem { back }));
+        }
+    }
+
+    #[test]
     fn every_factory_key_runs_something_studio_does() {
         let profile = factory().profile(NAME);
         assert!(profile.bindings.len() > 50, "the factory's keys: {}", profile.bindings.len());

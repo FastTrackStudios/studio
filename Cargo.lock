@@ -11648,6 +11648,7 @@ dependencies = [
  "curve",
  "editing",
  "effect-chains",
+ "group",
  "item",
  "marker",
  "parameters",

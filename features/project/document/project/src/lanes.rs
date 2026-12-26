@@ -238,9 +238,28 @@ impl ProjectState {
             project = project.apply_lanes(action)?;
             steps.push(project.comping(owner));
         }
-        let Some(group) = self.editing.group_of(track) else {
-            return Ok(out);
+        // A dedicated kit controls its own takes. An imported amp and DI
+        // instead share a media-edit link and matching named take lanes.
+        let members: Vec<_> = if let Some(group) = self.editing.group_of(track) {
+            group.tracks.iter().map(|t| t.track).filter(|id| *id != track).collect()
+        } else {
+            self.groups
+                .followers(track, group::Family::MediaEdit)
+                .into_iter()
+                .map(|link| link.track)
+                .filter(|id| self.editing.group_of(*id).is_none())
+                .filter(|id| {
+                    let other = self.comping(Owner::Track(*id));
+                    let lanes = steps[0].lanes();
+                    !lanes.is_empty()
+                        && lanes.len() == other.lanes().len()
+                        && lanes.iter().zip(other.lanes()).all(|(a, b)| !a.name.is_empty() && a.name == b.name)
+                })
+                .collect()
         };
+        if members.is_empty() {
+            return Ok(out);
+        }
         let after = project.comping(owner);
         let mut touched: Vec<CompId> = actions.iter().filter_map(touched_comp).collect();
         touched.sort_unstable();
@@ -251,7 +270,7 @@ impl ProjectState {
                 CompingAction::SetActiveComp { .. } | CompingAction::CreateComp { .. } | CompingAction::DuplicateComp { .. }
             )
         });
-        for member in group.tracks.iter().map(|t| t.track).filter(|member| *member != track) {
+        for member in members {
             let was = self.comping(Owner::Track(member));
             if was.lanes().is_empty() {
                 continue;

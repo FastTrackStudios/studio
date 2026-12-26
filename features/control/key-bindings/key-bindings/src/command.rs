@@ -152,6 +152,11 @@ pub enum Command {
         #[serde(default)]
         back: bool,
     },
+    /// Select the next item on this lane, or the previous one with `back`.
+    SelectNextItem {
+        #[serde(default)]
+        back: bool,
+    },
     /// Quick-swap: on each selected track, the area of its comp under the
     /// edit cursor taken from the next lane down (or, `back`, up).
     SwapCompArea {
@@ -465,6 +470,7 @@ impl Command {
             Command::ChangeItemGain { .. } => "command.change_item_gain",
             Command::ReverseItems => "command.reverse_items",
             Command::SplitAtAttacks => "command.split_at_attacks",
+            Command::SelectNextItem { .. } => "command.select_next_item",
             Command::NextAttack { .. } => "command.next_attack",
             Command::SwapCompArea { .. } => "command.swap_comp_area",
             Command::FlattenComp => "command.flatten_comp",
@@ -533,7 +539,9 @@ impl Command {
             Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
             Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
-            Command::SwapCompArea { back } | Command::NextAttack { back } => call.with("back", Value::Bool(back)),
+            Command::SwapCompArea { back } | Command::SelectNextItem { back } | Command::NextAttack { back } => {
+                call.with("back", Value::Bool(back))
+            }
             Command::NudgeItems { by, step } | Command::SlipItems { by, step } => {
                 call.with("by", int(by)).with("step", Value::Text(String::from(step.slug())))
             }

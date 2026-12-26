@@ -142,6 +142,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::Undo => vec![Asked::History(HistoryAction::Undo)],
         Command::Redo => vec![Asked::History(HistoryAction::Redo)],
         Command::StepTrack { by, extend } => step_track(now.project, now.timeline, by, extend).map_or_else(Vec::new, edit),
+        Command::SelectNextItem { back } => next_item(now, back),
         Command::SelectAllItems => edit(
             TimelineAction::SelectItems {
                 items: seen(now, None, |_| true),
@@ -281,6 +282,43 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
     }
 }
 
+/// Step from the outside of the selection, keeping simultaneous cuts on
+/// the selected lanes together. With no items picked, start at the cursor.
+fn next_item(now: &Now<'_>, back: bool) -> Vec<Asked> {
+    let presence = &now.timeline.presence;
+    let picked = presence.items.iter().filter_map(|id| now.project.items.get(*id));
+    let lanes: std::collections::BTreeSet<_> = picked.clone().map(|item| (item.track, item.lane)).collect();
+    let before = |a: f64, b: f64| if back { a > b } else { a < b };
+    let edge = picked
+        .map(|item| item.position)
+        .reduce(|a, b| if before(a, b) { b } else { a })
+        .unwrap_or(presence.edit_cursor);
+    let candidates = seen(now, None, |item| {
+        before(edge, item.position)
+            && if lanes.is_empty() {
+                presence.tracks.is_empty() || presence.tracks.contains(&item.track)
+            } else {
+                lanes.contains(&(item.track, item.lane))
+            }
+    });
+    let mut items = Vec::new();
+    let mut start = None;
+    for item in candidates.iter().filter_map(|id| now.project.items.get(*id)) {
+        if start.is_none_or(|at| before(item.position, at)) {
+            start = Some(item.position);
+            items.clear();
+        }
+        if start == Some(item.position) {
+            items.push(item.id);
+        }
+    }
+    let Some(at) = start else { return Vec::new() };
+    vec![
+        Asked::Edit(TimelineAction::SelectItems { items, how: Pick::Only }.into()),
+        Asked::Edit(cursor_to(at)),
+    ]
+}
+
 /// The items of `takes` on show: every lane's where a track shows its
 /// lanes, else what plays (inside `range`), never a take or a kit's
 /// recordings nobody sees.
@@ -329,7 +367,11 @@ pub fn marks_end(marks: &marker::Marks) -> f64 {
 fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bool) -> Vec<ProjectAction> {
     let (mut together, mut apart) = (Vec::new(), Vec::new());
     let mut out: Vec<ProjectAction> = Vec::new();
+    let mut followed = std::collections::BTreeSet::new();
     for track in tracks {
+        if followed.contains(track) {
+            continue;
+        }
         let group = project.editing.group_of(*track).map(|group| group.id);
         if group.is_some_and(|group| together.contains(&group)) {
             continue;
@@ -356,6 +398,11 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         let spread = follows.then(|| project.comped_across_group(*track, &actions).ok()).flatten();
         if let Some(spread) = spread {
             together.extend(group);
+            for lane in &spread {
+                if let Owner::Track(id) = lane.owner {
+                    followed.insert(id);
+                }
+            }
             out.extend(spread.into_iter().map(ProjectAction::from));
         } else {
             apart.extend(group);
@@ -904,6 +951,38 @@ mod tests {
             picked(Command::SelectAllItems, &shown).contains(&hidden),
             "on show, it's one of them"
         );
+    }
+
+    #[test]
+    fn next_item_steps_over_other_tracks_and_keeps_aligned_cuts_together() {
+        let mut project = project();
+        for (id, track) in [(12, DRUMS), (13, BASS)] {
+            project = project
+                .apply(
+                    &ItemAction::AddItem {
+                        item: AudioItem::new("next.wav").item(ItemId(id), track, 6.0, 1.0),
+                    }
+                    .into(),
+                )
+                .expect("add");
+        }
+        let step = |items, back| {
+            asked(
+                Command::SelectNextItem { back },
+                &project,
+                &timeline(&[TimelineAction::SelectItems { items, how: Pick::Only }]),
+            )
+        };
+        let expect = |items, at| {
+            vec![
+                Asked::Edit(TimelineAction::SelectItems { items, how: Pick::Only }.into()),
+                Asked::Edit(cursor_to(at)),
+            ]
+        };
+        assert_eq!(step(vec![LOOP], false), expect(vec![ItemId(12)], 6.0));
+        assert_eq!(step(vec![LOOP, RIFF], false), expect(vec![ItemId(12), ItemId(13)], 6.0));
+        assert_eq!(step(vec![ItemId(13)], true), expect(vec![RIFF], 2.0));
+        assert!(step(vec![LOOP], true).is_empty());
     }
 
     #[test]
