@@ -367,6 +367,7 @@ pub struct Screen {
     /// line is closed.
     pub missing_media: Signal<Option<media_finding::Finding>>,
     /// The song's effects that aren't running, as the engine last said.
+    pub unavailable_slots: Signal<Vec<u64>>,
     pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
     /// How the song imported differs from its file, a line each.
     pub not_imported: Signal<std::sync::Arc<Vec<String>>>,
@@ -704,6 +705,7 @@ impl Screen {
             refused: Signal::new(None),
             look_history: Rc::default(),
             missing_media: Signal::new(None),
+            unavailable_slots: Signal::new(Vec::new()),
             effects_not_running: Signal::new(Vec::new()),
             not_imported: Signal::default(),
             unwritten: Signal::new(None),
@@ -2946,6 +2948,11 @@ impl Screen {
         let Some(slots) = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().not_running()) else {
             return;
         };
+        let mut missing = self.unavailable_slots;
+        let ids: Vec<_> = slots.iter().map(|(id, _)| *id).collect();
+        if *missing.peek() != ids {
+            missing.set(ids);
+        }
         let now = crate::effects_not_running::of_the_song(&self.project.peek(), &slots);
         let mut shown = self.effects_not_running;
         if *shown.peek() != now {
@@ -6389,6 +6396,19 @@ fn EffectTools(id: u64) -> Element {
     let mut open = use_signal(|| false);
     let mut filter = use_signal(String::new);
     let project = screen.project;
+    // The limiter precedes the fader. An imported post-gain can undo
+    // its ceiling and prevents album mastering until explicitly reset.
+    let reset = screen.clone();
+    let keys = try_use_context::<components::WindowKeys>();
+    let post_gain = use_memo(move || {
+        let project = project.read();
+        let gain = project.mixer.master.gain;
+        let (effect_chains::Owner::Master, _, block) = project.effects.block(id)? else {
+            return None;
+        };
+        (gain != 1. && matches!(&block.kind,signal::BlockKind::Signal(kind) if kind=="master-limiter"))
+            .then(|| mixer_view_model::db_label(gain))
+    });
     let choices = use_memo(move || mixer_view_model::inserts::key_choices(&project.read(), id));
     let visible = use_memo(move || {
         let word = filter().to_lowercase();
@@ -6407,6 +6427,16 @@ fn EffectTools(id: u64) -> Element {
         open.set(false);
     });
     rsx! {
+        if let Some(db)=post_gain(){
+            button{style:"{style} color:#ffbc71;",title:"The master fader follows the limiter. Reset it to 0 dB for album mastering.",
+                onclick:move |_|{
+                    // This button disappears on reset. Keep Undo in the window.
+                    if let Some(keys)=keys{keys.0.call(());}
+                    reset.run_action(mixer::MixerAction::SetVolume{id:mixer::StripId::MASTER,gain:1.0}.into());
+                },
+                "Master {db} dB · Reset"
+            }
+        }
         if let Some((title,rows))=visible(){
             div{style:"position:relative;",
                 button{style:"{style} max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;",onclick:move |_|{filter.set(String::new());open.toggle();},"{title}"}
@@ -6804,7 +6834,6 @@ pub fn MixerPanelHere() -> Element {
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     // The inserts' presets, and their own windows.
     let (presets, opening) = (screen.presets, screen.clone());
-    let open = use_callback(move |block: effect_chains::BlockId| opening.open_effect(block));
     // Gain staging measures: asked of the engine apart, off this thread.
     let staging = screen.clone();
     let stage = use_callback(move |wanted| staging.stage_gains(wanted));
@@ -6818,11 +6847,24 @@ pub fn MixerPanelHere() -> Element {
             replacing.set(Some(choice));
         }
     });
+    let unavailable = screen.unavailable_slots;
+    let open = use_callback(move |block: effect_chains::BlockId| {
+        if opening.project.peek().effects.block(block.0).is_some_and(|(_, _, b)| b.unloaded) {
+            let mut refused = opening.refused;
+            refused.set(Some("Offline insert. Restore the original from its replacement’s menu.".into()));
+        } else if unavailable.peek().contains(&block.0) {
+            replace.call(Some(block));
+        } else {
+            opening.open_effect(block);
+        }
+    });
     let mut freezing = use_signal(|| None::<track::TrackId>);
     let freeze = use_callback(move |id| freezing.set(Some(id)));
     let mut transfer_open = use_signal(|| false);
     let transfer = use_callback(move |()| transfer_open.set(true));
     use_context_provider(|| mixer_view::InsertsHost {
+        refused: screen.refused,
+        unavailable: unavailable.into(),
         song: project_now.into(),
         timeline: timeline_now.into(),
         replace,

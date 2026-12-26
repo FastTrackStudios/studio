@@ -461,6 +461,13 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
             }
         }
     }
+    // This copy records the master, not the device mix. Hardware
+    // sends (a cue click, for example) bypass the master entirely.
+    for send in state.routing.sends() {
+        if matches!(send.to, routing::Destination::Hardware { .. }) && !send.muted {
+            actions.push(routing::RoutingAction::SetSendMute { id: send.id, muted: true }.into());
+        }
+    }
     Ok(actions)
 }
 

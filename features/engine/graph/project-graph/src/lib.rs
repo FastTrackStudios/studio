@@ -734,7 +734,10 @@ fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Vec<(R
                 vec![(entry(&effects, Role::Fader(track)), "in")]
             }
         }
-        routing::Destination::Hardware { .. } => vec![(Role::Outlet, "in")],
+        // The graph has one stereo outlet. Never fold a cue on a
+        // different hardware pair into the monitor mix.
+        routing::Destination::Hardware { outputs } if outputs.start == 0 => vec![(Role::Outlet, "in")],
+        routing::Destination::Hardware { .. } => Vec::new(),
     }
 }
 

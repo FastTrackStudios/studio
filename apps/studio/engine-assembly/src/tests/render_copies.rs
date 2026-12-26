@@ -260,3 +260,38 @@ fn a_render_from_an_engine_on_a_devices_clock_passes_no_block_of_a_sandboxed_plu
         master[dry[0]]
     );
 }
+
+#[test]
+fn a_direct_hardware_send_is_not_a_second_copy_in_the_master_print() {
+    let song = Song::new("master-with-cue", 128, None);
+    song.track(1, "Cue", None);
+    song.audio(1, 1, 0., &vec![0.25; 8192]);
+    song.act(routing::RoutingAction::AddSend {
+        send: routing::Send::to_hardware(routing::SendId(1), TrackId(1)),
+    });
+    let master = render_master(&song);
+    assert!((master[4096] - 0.25).abs() < 1e-6, "{}", master[4096]);
+}
+
+#[test]
+fn imported_master_gain_requires_an_explicit_reset_before_album_limiting() {
+    let song = Song::new("imported-master-gain", 128, None);
+    let gain = 1.79778653130876;
+    let master = |gain| mixer::MixerAction::SetVolume {
+        id: mixer::StripId::MASTER,
+        gain,
+    };
+    song.act(master(gain));
+    let plan = setlist::AlbumTrack {
+        ceiling_tenths_db: Some(-10),
+        ..Default::default()
+    };
+    let mut copy = song.engine().mixdown.as_it_is();
+    assert!(copy.master_for_album(&plan).unwrap_err().contains("unity master fader"));
+    assert_eq!(copy.state.mixer.master.gain, gain);
+    song.act(master(1.0));
+    assert_eq!(
+        song.engine().mixdown.as_it_is().master_for_album(&plan).unwrap(),
+        ["master-limiter"]
+    );
+}
