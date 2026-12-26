@@ -584,10 +584,22 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         let mut others_edits = false;
         let mut closed_early = false;
         if !joined {
-            match self.call("project_history.end_history_step", json!({ "name": open })) {
+            let discard_if_exclusive = matches!(&after, Some(Ok(state)) if state != &before);
+            let end = history::HistoryAction::EndHistoryStep {
+                name: open.clone(),
+                unfinished: false,
+                discard_if_exclusive,
+            };
+            let request = Request {
+                by: self.by,
+                action: actions::Action::ProjectHistory(end),
+            };
+            match self.runner.run(request).map_err(|why| fault_of(&why)) {
                 // A window says when its person edited in the step too, or
                 // nobody did (the project changed from elsewhere).
-                Ok(answer) => others_edits = answer["undo_is_this_step"].as_bool() == Some(false),
+                Ok(Some(answer)) if answer["discarded"] == true => return Ok(()),
+                Ok(Some(answer)) => others_edits = answer["undo_is_this_step"].as_bool() == Some(false),
+                Ok(None) => {}
                 // Left too long, it closed by itself: what came after it is
                 // in steps of its own.
                 Err(fault) if fault.detail["error"] == "no_open_step" => closed_early = true,

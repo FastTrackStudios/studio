@@ -570,6 +570,7 @@ impl Drop for OpenSteps<'_> {
     fn drop(&mut self) {
         for Opened { name, by, window, song } in std::mem::take(&mut self.open) {
             let end = history::HistoryAction::EndHistoryStep {
+                discard_if_exclusive: false,
                 name: name.clone(),
                 unfinished: true,
             };

@@ -961,13 +961,21 @@ impl Studio {
                 self.grouped.get_or_insert_with(|| (before, std::time::Instant::now()));
                 Ok(None)
             }
-            Action::ProjectHistory(end @ history::HistoryAction::EndHistoryStep { .. }) => {
+            Action::ProjectHistory(end @ history::HistoryAction::EndHistoryStep { discard_if_exclusive, .. }) => {
                 self.named = self.named.apply(&end, history::By::default(), now)?;
                 // Said to the agent ending it: whether an undo now takes back
                 // its edits and nothing else.
                 let GroupedEdits { agents, persons } = self.grouped_edits;
                 self.end_step();
-                Ok(Some(serde_json::json!({ "undo_is_this_step": agents && !persons })))
+                // No window gesture can land between ending this step and its undo.
+                let discarded = discard_if_exclusive && agents && !persons;
+                if discarded {
+                    self.project.execute(ProjectAction::History(project::HistoryAction::Undo))?;
+                    self.stepped(before);
+                }
+                Ok(Some(
+                    serde_json::json!({ "undo_is_this_step": agents && !persons, "discarded": discarded }),
+                ))
             }
             Action::Workspace(action) => {
                 self.workspace = self.workspace.apply(&action)?;
