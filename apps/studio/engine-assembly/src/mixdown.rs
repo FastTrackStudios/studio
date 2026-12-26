@@ -139,9 +139,9 @@ pub(crate) struct SongAsItWas {
 impl SongAsItWas {
     /// For a bounce: nothing soloed, and nothing that starts after the
     /// song's end (scraps kept past `=END`, which its tail would play).
-    pub(crate) fn whole_mix(mut self) -> SongAsItWas {
+    pub(crate) fn whole_mix(mut self, part_end: Option<f64>) -> SongAsItWas {
         let song = self.song();
-        let end = render::song_end(song.items_end, &song.marks);
+        let end = part_end.unwrap_or_else(|| render::song_end(song.items_end, &song.marks));
         let mut changes = vec![ProjectAction::Mixer(MixerAction::ClearSolo)];
         let after = self.state.items.all().iter().filter(|item| item.position >= end);
         changes.extend(after.map(|item| ProjectAction::Item(item::ItemAction::RemoveItem { id: item.id })));

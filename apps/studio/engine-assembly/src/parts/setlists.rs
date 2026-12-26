@@ -161,6 +161,7 @@ impl Engine {
         };
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).cooked_ahead = Some(cooking.clone());
         let stage = SetStage {
+            media_folder: self.media_folder.clone(),
             lighting: cooking.clone(),
             mix: self.mix.clone(),
             hearing_now: self.hearing_now.clone(),
@@ -927,6 +928,8 @@ fn copy_lighting(session: &SessionHistory, source: &ProjectState, open: &Path, s
 
 /// The engine as playing a setlist needs it: handles on its own parts.
 pub(crate) struct SetStage {
+    /// The same base for relative recordings in offline renders as in playback.
+    media_folder: Arc<Mutex<String>>,
     pub(crate) session: SessionHistory,
     pub(crate) project: ProjectRef,
     pub(crate) transport: TransportRef,
@@ -1008,6 +1011,7 @@ impl set_performance::Engine for SetStage {
                 }
                 why.to_string()
             })?;
+        *self.media_folder.lock().unwrap_or_else(PoisonError::into_inner) = folder.display().to_string();
         if !self.prepare_set {
             // Only the songs in play kept: the files of those left behind
             // (the one before, once its players are gone) let go, and the

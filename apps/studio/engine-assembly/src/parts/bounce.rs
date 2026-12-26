@@ -110,7 +110,7 @@ impl Engine {
                     Some(open) => open,
                     None => mixdown.song_in(&found?)?,
                 }
-                .whole_mix();
+                .whole_mix(part.map(|part| part.end));
                 let state = &song.state;
                 let heard = |track| !state.mixer.strip(track).muted && !state.mixer.in_a_muted_folder(&state.tracks, track);
                 let (buses, missing) = named.map(|named| render::buses(&state.tracks, &named, heard)).unwrap_or_default();
