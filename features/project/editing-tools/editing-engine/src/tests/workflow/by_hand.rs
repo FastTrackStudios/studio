@@ -1579,6 +1579,13 @@ fn writing_follows_a_tempo_change_even_when_the_audio_stays_put() {
     let (song, _) = with_notes();
     let mut next = song.clone();
     next.tempo = tempo_map::TempoMap::constant(90.0, tempo_map::TimeSignature::COMMON);
+    // A beat-pinned MIDI item also changes length with the tempo.
+    next.items.update(|item| {
+        (item.track == TrackId(4)).then(|| Item {
+            length: item.length * 4.0 / 3.0,
+            ..item.clone()
+        })
+    });
     let next = with_notes_along(&song, next);
     assert!(is_heard_in_step(&next), "{:?}", heard_notes(&next));
 }

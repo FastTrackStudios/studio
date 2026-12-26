@@ -211,6 +211,7 @@ fn went<'a>(group: &EditGroup, before: &Heard<'a>, after: &Heard<'a>) -> Vec<Wen
 struct Page<'a> {
     item: &'a Item,
     before: Counted<'a>,
+    heard: std::ops::Range<i64>,
     counted: Counted<'a>,
     until: Option<f64>,
     was: MidiItem,
@@ -282,7 +283,11 @@ pub fn follow(song: &Song, next: &Song, group: &EditGroup) -> Vec<ItemAction> {
     let mut out = Vec::new();
     for track in tracks {
         let there: Vec<&Item> = next.items.on(track).filter(is_written).collect();
-        let stays = |item: &&&Item| song.items.get(item.id) == Some(**item);
+        let stays = |item: &&&Item| {
+            song.items
+                .get(item.id)
+                .is_some_and(|was| was == **item || (tempo_changed && was.track == item.track && was.data == item.data))
+        };
         let mut pages: Vec<Page<'_>> = there
             .iter()
             .filter(stays)
@@ -316,7 +321,8 @@ pub fn follow(song: &Song, next: &Song, group: &EditGroup) -> Vec<ItemAction> {
 
 /// `item` as it is before the edit, with what else of them is `there`.
 fn page<'a>(song: &'a Song, next: &'a Song, item: &'a Item, there: &[&Item]) -> Option<Page<'a>> {
-    let before = Counted::of(song, item)?;
+    let original = song.items.get(item.id)?;
+    let before = Counted::of(song, original)?;
     let counted = Counted::of(next, item)?;
     let was = MidiItem::of(item)?;
     // A hit can move into the space left by inserted bars. Extend the
@@ -328,6 +334,7 @@ fn page<'a>(song: &'a Song, next: &'a Song, item: &'a Item, there: &[&Item]) -> 
         .min_by(f64::total_cmp);
     Some(Page {
         before,
+        heard: before.ticks(original.position)..before.ticks(original.end()),
         until,
         item,
         counted,
@@ -404,8 +411,7 @@ fn notes_of(pages: &[Page<'_>], went: &[Went<'_>]) -> Vec<Vec<Option<(usize, Not
     let mut out: Vec<Vec<Option<(usize, NoteId)>>> = went.iter().map(|went| vec![None; went.from.len()]).collect();
     for (n, page) in pages.iter().enumerate() {
         let mut by_place: BTreeMap<(u8, i64), Vec<NoteId>> = BTreeMap::new();
-        let heard = page.before.ticks(page.item.position)..page.before.ticks(page.item.end());
-        for (id, note) in page.content.notes.iter().filter(|(_, note)| heard.contains(&note.start)) {
+        for (id, note) in page.content.notes.iter().filter(|(_, note)| page.heard.contains(&note.start)) {
             by_place.entry((note.pitch, note.start)).or_default().push(*id);
         }
         // Those on their hits first: a nudged one's is what is left.
