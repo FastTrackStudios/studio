@@ -199,7 +199,7 @@ opens as it is, and `check-a-rig` finds it.
 | `build-a-rig {song, rig}` | `studio_use_song` → `signal_rigs` → `signal_set_rig {stacks…}` → `signal_rigs` (read back) → (a block's own chain: `effects_add_block`, `_set_block_parameter`…) → save |
 | `program-song-changes {song, changes}` | `signal_song`, `signal_rigs` → `signal_change {changes: [{at: {section, nth}, sound}…]}` → `signal_check`, `signal_changes` → `project_file_save_session` → hear it: `transport_seek`, `transport_play`, `read_get_rigs`, `transport_stop` |
 | `write-song-notes {song, note, where}` | `song_notes_read` → `song_notes_write {text, at?}` → `song_notes_read` → save |
-| `make-a-preset {song, from, name, onto}` | `effects_read_get_chain` → `presets_save_chain_preset` (or `_block_`, `_layer_`, `_module_`) → `presets_load_chain_preset` (answers the chain), `effects_replace_chain` with it (block ids renumbered) → `presets_rename_preset`, `presets_delete_preset` → save |
+| `make-a-preset {song, from, name, onto}` | `effects_read_get_chain` → `presets_save_chain_preset` (or `_block_`, `_layer_`, `_module_`) → `presets_load_chain_preset` (puts the chain there and answers it, its blocks numbered) → `presets_rename_preset`, `presets_delete_preset` → save |
 | `check-a-rig {song}` | `signal_check`, `signal_changes`, `signal_rigs` → `effects_read_list_chains`, per block: kinds that don't exist (in an old session), plug-ins that may be missing, blocks off → sends followed to an output → levels → a report, no changes |
 
 ## Proved on a recital song (2026-12-11)

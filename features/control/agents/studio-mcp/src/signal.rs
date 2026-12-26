@@ -151,7 +151,7 @@ pub fn signal_prompts() -> Vec<Prompt> {
             text: "In {{song}}, save the chain of {{from}} as a preset named {{name}}.\n\n\
 1. studio_use_song {song: \"{{song}}\"}. effects_read_get_chain {owner: {track: <id>}}: it is the chain you mean, and has no block you wouldn't want in a preset.\n\
 2. presets_save_chain_preset {owner, id: \"<a short unique text>\", name: \"{{name}}\"}. It answers every preset there is. One block alone: presets_save_block_preset {owner, layer, block, id, name}; a layer or module (`tools {sets: [\"signal_chain\"]}`): presets_save_layer_preset, presets_save_module_preset.\n\
-3. Onto another track ({{onto}}): presets_load_chain_preset {owner: {track: <id>}, id} answers the preset's chain and, today, puts it nowhere: put it there with effects_replace_chain (`tools {sets: [\"signal_chain\"]}` first) {owner: {track: <id>}, chain: <the answer>}, then effects_read_get_chain to see it there. The preset's block ids are the first chain's too, and a block's id is the project's alone: give each block of the copy a number of its own (rewrite `id` in the chain you pass) so effects_add_block and the reads don't meet two.\n\
+3. Onto another track ({{onto}}): presets_load_chain_preset {owner: {track: <id>}, id} puts it there in place of the chain that track has, as one undo step, and answers it: its blocks have numbers of their own (a block's id is the project's alone), so read them from the answer.\n\
 4. presets_rename_preset {id, name} renames, presets_delete_preset {id} takes one away. Save with project_file_save_session. Report the preset's id, name and blocks.".into(),
         },
         Prompt {
