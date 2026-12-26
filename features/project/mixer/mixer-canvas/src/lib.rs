@@ -26,6 +26,8 @@ use kurbo::{Affine, Rect};
 use theme::pages::{Pages, Values};
 
 mod accessible;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod readout;
 
 pub use self::accessible::accessible;
 
@@ -718,7 +720,7 @@ pub fn Canvas(
         object {
             "data-strips-canvas": "",
             data: widget,
-            style: "display:block; pointer-events:none; {style}",
+            style: "display:block; {style}",
         }
     }
 }

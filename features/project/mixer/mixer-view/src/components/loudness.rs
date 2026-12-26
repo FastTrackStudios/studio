@@ -19,6 +19,7 @@ const CEILING: f32 = -1.0;
 /// (seconds) of a song `length` long while it's `playing`.
 #[component]
 pub fn MasterLoudness(
+    #[props(default)] painted: bool,
     levels: ReadSignal<Vec<(StripId, Levels)>>,
     playhead: ReadSignal<f32>,
     playing: ReadSignal<bool>,
@@ -91,37 +92,58 @@ pub fn MasterLoudness(
         ("S", "short-term", read.short_term, ink.clone()),
         ("TP", "true-peak", read.true_peak, peak_ink),
     ];
+    let fallback = || {
+        rsx! {
+                div { style: "display:flex; align-items:baseline; justify-content:space-between;",
+                    span { "data-reading": "integrated", style: "font-size:28px; font-weight:600; line-height:32px;", "{said(read.integrated)}" }
+                    span { style: "font-size:11px; color:{faint};", "LUFS" }
+                }
+                for (label, name, value, color) in rows.clone() {
+                    div { key: "{name}", style: "display:flex; align-items:baseline; justify-content:space-between; font-size:13px; line-height:18px;",
+                        span { style: "color:{faint};", "{label}" }
+                        span { "data-reading": "{name}", style: "color:{color};", "{said(value)}" }
+                    }
+                }
+                svg {
+                    "data-loudness-history": "",
+                    view_box: "0 0 {COLUMNS} {TALL}",
+                    width: "112",
+                    height: "60",
+                    style: "flex:none; width:112px; height:60px;",
+                    if let Some(y) = integrated_y {
+                        path { d: "M0,{y:.1} L{COLUMNS},{y:.1}", stroke: "{faint}", stroke_width: "0.5", fill: "none" }
+                    }
+                    if !curve.read().is_empty() {
+                        path { d: "{curve}", stroke: "{accent}", stroke_width: "1.25", fill: "none" }
+                    }
+                    if let Some(x) = at() {
+                        path { d: "M{x:.1},0 L{x:.1},{TALL}", stroke: "{ink}", stroke_width: "0.5", fill: "none" }
+                    }
+                }
+        }
+    };
+    #[cfg(target_arch = "wasm32")]
+    let display = fallback();
+    #[cfg(not(target_arch = "wasm32"))]
+    let display = if painted {
+        use mixer_canvas::readout::{Loudness, Reading, Readout};
+        let data = Loudness {
+            numbers: [read.integrated, read.momentary, read.short_term, read.true_peak].map(said),
+            colors: [ink.clone(), faint.clone(), accent.clone(), rows[2].3.clone()],
+            curve: curve(),
+            integrated: integrated_y,
+            cursor: at(),
+        };
+        rsx! {Readout{value:Reading::Loudness(data),style:"width:112px;height:170px;"}}
+    } else {
+        fallback()
+    };
     rsx! {
         div {
             "data-loudness": "",
             style: "flex:0 0 132px; height:100%; box-sizing:border-box; padding:8px 10px; display:flex; flex-direction:column; gap:6px; overflow:hidden; background:{look.mixer.strip.css()}; border-left:1px solid rgba(255,255,255,0.06); font-variant-numeric:tabular-nums; color:{ink}; user-select:none;",
             ondoubleclick: move |_| on_reset.call(()),
-            div { style: "display:flex; align-items:baseline; justify-content:space-between;",
-                span { "data-reading": "integrated", style: "font-size:28px; font-weight:600; line-height:32px;", "{said(read.integrated)}" }
-                span { style: "font-size:11px; color:{faint};", "LUFS" }
-            }
-            for (label, name, value, color) in rows {
-                div { key: "{name}", style: "display:flex; align-items:baseline; justify-content:space-between; font-size:13px; line-height:18px;",
-                    span { style: "color:{faint};", "{label}" }
-                    span { "data-reading": "{name}", style: "color:{color};", "{said(value)}" }
-                }
-            }
-            svg {
-                "data-loudness-history": "",
-                view_box: "0 0 {COLUMNS} {TALL}",
-                width: "112",
-                height: "60",
-                style: "flex:none; width:112px; height:60px;",
-                if let Some(y) = integrated_y {
-                    path { d: "M0,{y:.1} L{COLUMNS},{y:.1}", stroke: "{faint}", stroke_width: "0.5", fill: "none" }
-                }
-                if !curve.read().is_empty() {
-                    path { d: "{curve}", stroke: "{accent}", stroke_width: "1.25", fill: "none" }
-                }
-                if let Some(x) = at() {
-                    path { d: "M{x:.1},0 L{x:.1},{TALL}", stroke: "{ink}", stroke_width: "0.5", fill: "none" }
-                }
-            }
+            {display}
             if let Some((on, db)) = reference {
                 div { style: "display:flex; height:28px; flex:none; border-radius:6px; overflow:hidden; background:rgba(255,255,255,0.06);",
                     // A switch pressed twice fast is two presses, not a reset.

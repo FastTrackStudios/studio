@@ -709,8 +709,8 @@ pub fn MixerPanel(
                     let (under, scroll, shown, hover) = (under.clone(), scroll.clone(), shown.clone(), hover.clone());
                     let (tools, aimed) = (tools.clone(), aimed.clone());
                     move |evt: MouseEvent| {
-                        // Where on the surface (the canvas and the origin under it
-                        // take no pointer): the strips' coordinates, scrolled.
+                        // Where on the surface (its canvas has the same
+                        // coordinates): the strips' coordinates, scrolled.
                         let on = evt.element_coordinates();
                         let (x, y) = (on.x + scroll.get(), on.y);
                         hover.set(under(x, y).and_then(|(index, name, _)| Some((shown.get(index)?.0.guid.clone(), Control::named(name.as_deref()?)?.name()))));

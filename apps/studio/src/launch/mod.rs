@@ -428,6 +428,19 @@ pub fn main_as(product: Product) -> ExitCode {
     // SAFETY: first thing in `main`, before any thread starts, so nothing
     // reads the environment while it's written.
     unsafe { std::env::set_var(PRODUCT_VAR, product.name()) };
+    // A single surface image in flight on Wayland blocks the next redraw
+    // for up to two refreshes. Let wgpu pick a supported low-latency
+    // mode (AutoNoVsync falls back to FIFO) and leave room for the
+    // compositor to hold the displayed image while we draw the next.
+    #[cfg(target_os = "linux")]
+    if matches!(product, Product::Session) && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        for (key, value) in [("FTS_PRESENT", "immediate"), ("FTS_FRAME_LATENCY", "4")] {
+            if std::env::var_os(key).is_none() {
+                // SAFETY: still in single-threaded startup, as above.
+                unsafe { std::env::set_var(key, value) };
+            }
+        }
+    }
     STARTED.get_or_init(Instant::now);
     // Before any plug-in host is started (one is opened for each plug-in);
     // said once telemetry is up.
