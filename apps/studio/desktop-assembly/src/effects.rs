@@ -47,6 +47,7 @@ pub const ENGINES: &[&str] = &[
     "de-esser",
     "gate",
     "limiter",
+    "master-limiter",
     "saturation",
     "modulation",
     "pitch",
@@ -125,6 +126,7 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
         "de-esser" => deesser::parameters(),
         "gate" => gate::parameters(),
         "limiter" => limiter::parameters(),
+        "master-limiter" => limiter::master_parameters(),
         "saturation" => saturation::parameters(),
         "modulation" => modulation::parameters(),
         "pitch" => pitch::parameters(),
@@ -695,6 +697,7 @@ fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&
         ),
         "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
+        "master-limiter" => made!(limiter_engine::MasterLimiter::new(making.rate, making.max_frames)),
         "saturation" => made!(
             saturation_engine::Saturation::insert(making.rate, making.max_frames, &block.id),
             latency,
