@@ -1259,6 +1259,20 @@ impl Screen {
         };
         self.hear(|| serde_json::to_value(&action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
         self.waits(&action)?;
+        // Saving a named song includes encoding the whole arrangement and
+        // syncing it to disk. Keep first-save prompts and socket replies inline.
+        if matches!(
+            action,
+            Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: None })
+        ) && matches!(
+            self.platform.studio.borrow().source.get(),
+            crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
+        ) && self.song_file().0.is_some()
+            && let Some(apart) = self.platform.studio.borrow().apart()
+        {
+            self.send_asks(&apart, vec![(action, AskedFor::Done)]);
+            return Ok(None);
+        }
         // A kit can add tens of thousands of slices in one step. Undo and
         // redo can each take seconds, just like making the edit. Keep a
         // socket request synchronous so its next read sees the result.
