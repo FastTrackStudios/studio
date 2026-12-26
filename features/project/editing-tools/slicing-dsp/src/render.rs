@@ -570,6 +570,15 @@ struct Side {
 fn put(item: &mut Item, start: f64, end: f64) {
     let mut now = items::cut_down(item, item.content_time(start).max(0.0), end - start, item.rate);
     now.position = start;
+    // A splice can make both sides of the same slice. The second is
+    // already a copy and never goes through trimmed().
+    let (head, tail) = editing::render::partial_fades(item, start - item.position, end - item.position);
+    if head {
+        now.fade_in = Fade::NONE;
+    }
+    if tail {
+        now.fade_out = Fade::NONE;
+    }
     *item = now;
 }
 

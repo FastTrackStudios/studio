@@ -843,7 +843,16 @@ fn a_kit_cut_inside_long_fades_keeps_the_recorded_level() {
         let slices = edited.edit_items(track);
         assert!(slices.len() > 5);
         for slice in slices {
-            assert!(slice.fade_in.seconds <= 0.05 && slice.fade_out.seconds <= 0.05);
+            assert!(
+                slice.fade_in.seconds <= 0.05 && slice.fade_out.seconds <= 0.05,
+                "track {} at {} offset {} length {} fades {:?} {:?}",
+                track.track.0,
+                slice.position,
+                slice.offset,
+                slice.length,
+                slice.fade_in,
+                slice.fade_out
+            );
             for n in 0..=20 {
                 let at = slice.position + slice.length * f64::from(n) / 20.0;
                 let into = slice.content_time(at);

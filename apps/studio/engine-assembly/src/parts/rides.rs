@@ -62,11 +62,12 @@ pub(super) fn carried(
         .max()
         .unwrap_or(0)
         + 1;
-    let mut made: BTreeMap<ItemId, Vec<Envelope>> = BTreeMap::new();
-    for new in editing_engine::comps::carried(song, outcome)? {
-        let mut lines = rides.get(&new.from).map_or_else(Vec::new, |rides| rides.over(song, &new));
+    // The old edit can itself still be one whole recording. Compare
+    // what it played, including its fade, with the proposed slice.
+    let lines_for = |new: &Carried| {
+        let mut lines = rides.get(&new.from).map_or_else(Vec::new, |rides| rides.over(song, new));
         if let Some(source) = song.items.get(new.from).filter(|item| long(item))
-            && let Some(fade) = fade_line(source, &new)
+            && let Some(fade) = fade_line(source, new)
         {
             match lines.iter_mut().find(|line| line.target == fade.target) {
                 Some(line) if project.plays(line) => *line = both(line.clone(), &fade),
@@ -74,6 +75,11 @@ pub(super) fn carried(
                 None => lines.push(fade),
             }
         }
+        lines
+    };
+    let mut made: BTreeMap<ItemId, Vec<Envelope>> = BTreeMap::new();
+    for new in editing_engine::comps::carried(song, outcome)? {
+        let lines = lines_for(&new);
         if !lines.is_empty() {
             made.insert(new.to, lines);
         }
@@ -84,7 +90,10 @@ pub(super) fn carried(
         Vec::new()
     };
     for new in before {
-        let Some(rides) = rides.get(&new.from) else { continue };
+        let lines = lines_for(&new);
+        if lines.is_empty() {
+            continue;
+        }
         let length = song.items.get(new.from).map_or(0.0, |was| was.length);
         // Where the new slice plays what the old one did, from its start.
         let shared = (
@@ -92,7 +101,7 @@ pub(super) fn carried(
             ((length - new.starts) / new.rate).min(new.lasts / new.rate),
         );
         let own = made.entry(new.to).or_default();
-        for ride in rides.over(song, &new) {
+        for ride in lines {
             match own.iter_mut().find(|other| other.target == ride.target) {
                 Some(other) if alike(other, &ride, shared) => {}
                 Some(other) => *other = ride,

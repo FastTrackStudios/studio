@@ -211,10 +211,14 @@ fn recording_fades(item: &mut Item, source: &Item, mut fade_in: f64, mut fade_ou
     let speed = item.rate / source.rate;
     let end = start + item.length * speed;
     let (head, tail) = editing::render::partial_fades(source, start, end);
-    if start.abs() < 1e-6 && source.fade_in.seconds > editing::render::SEAM_LIMIT {
+    if head && fade_in > editing::render::SEAM_LIMIT {
+        fade_in = 0.0;
+    } else if start.abs() < 1e-6 && source.fade_in.seconds > editing::render::SEAM_LIMIT {
         fade_in = if head { 0.0 } else { source.fade_in.seconds / speed };
     }
-    if (end - source.length).abs() < 1e-6 && source.fade_out.seconds > editing::render::SEAM_LIMIT {
+    if tail && fade_out > editing::render::SEAM_LIMIT {
+        fade_out = 0.0;
+    } else if (end - source.length).abs() < 1e-6 && source.fade_out.seconds > editing::render::SEAM_LIMIT {
         fade_out = if tail { 0.0 } else { source.fade_out.seconds / speed };
     }
     (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, item.length);
