@@ -31,6 +31,7 @@ fn song(title: &str) -> SongToBounce {
         load: Box::new(move || {
             Ok(Loaded {
                 mix: mix as Arc<dyn Mixdown>,
+                span: None,
                 buses: vec![TrackId(1), TrackId(2), TrackId(3)],
                 missing: vec![],
             })

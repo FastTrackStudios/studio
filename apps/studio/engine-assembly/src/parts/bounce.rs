@@ -14,7 +14,7 @@ use render::{BounceRequest, BounceSongs, Mixdown as _};
 use render_engine::bounce::{Loaded, SongToBounce};
 
 /// A song found: its title, and its folder or why it has none here.
-type Found = (String, Result<PathBuf, String>);
+type Found = (String, Result<PathBuf, String>, Option<setlist::Part>);
 
 impl Engine {
     pub(crate) fn start_bounce(&self, request: BounceRequest) -> Result<render::BounceReport, Refusal> {
@@ -30,10 +30,7 @@ impl Engine {
             }
             None => self.bounce_folder(&songs, set.as_deref()),
         };
-        let songs = songs
-            .into_iter()
-            .map(|(title, found)| self.song_to_bounce(title, found, &request))
-            .collect();
+        let songs = songs.into_iter().map(|found| self.song_to_bounce(found, &request)).collect();
         self.bounces.start(songs, request, folder).map_err(Refusal::Listen)
     }
 
@@ -42,7 +39,7 @@ impl Engine {
         match asked {
             BounceSongs::Open => {
                 let song = self.mixdown.song();
-                Ok((vec![(song.title, Ok(PathBuf::from(song.folder)))], None))
+                Ok((vec![(song.title, Ok(PathBuf::from(song.folder)), None)], None))
             }
             BounceSongs::Named(names) => {
                 let found = names.iter().map(|name| {
@@ -50,7 +47,7 @@ impl Engine {
                     let title = folder
                         .file_name()
                         .map_or_else(|| name.clone(), |name| name.to_string_lossy().into_owned());
-                    Ok((title, Ok(folder)))
+                    Ok((title, Ok(folder), None))
                 });
                 Ok((found.collect::<Result<_, Refusal>>()?, None))
             }
@@ -62,7 +59,7 @@ impl Engine {
                 let resolved = self.resolved_setlist(named, "listen.start_bounce")?;
                 let songs = resolved.setlist.entries.iter().zip(&resolved.availability);
                 let found = songs.filter_map(|(entry, availability)| {
-                    let setlist::Piece::Song { title, .. } = &entry.piece else {
+                    let setlist::Piece::Song { title, part, .. } = &entry.piece else {
                         return None;
                     };
                     Some((
@@ -71,6 +68,7 @@ impl Engine {
                             setlist::Availability::Here { folder, .. } => Ok(PathBuf::from(folder)),
                             _ => Err("its session isn't on this machine".into()),
                         },
+                        *part,
                     ))
                 });
                 Ok((found.collect(), Some(resolved.setlist.name.clone())))
@@ -81,7 +79,7 @@ impl Engine {
     /// Where the files go when no folder is asked for: `Renders` beside one
     /// song, or beside several songs' folders, in a folder of the set's name.
     fn bounce_folder(&self, songs: &[Found], set: Option<&str>) -> PathBuf {
-        let first = songs.iter().find_map(|(_, folder)| folder.clone().ok()).unwrap_or_default();
+        let first = songs.iter().find_map(|(_, folder, _)| folder.clone().ok()).unwrap_or_default();
         match (songs, first.parent()) {
             ([_], _) | (_, None) => first.join("Renders"),
             (_, Some(beside)) => beside.join("Renders").join(render::safe_name(set.unwrap_or("Bounce"))),
@@ -90,7 +88,7 @@ impl Engine {
 
     /// One song, read when its turn comes; the open one as it is now, so
     /// going on to another song (a set playing on) doesn't change it.
-    fn song_to_bounce(&self, title: String, found: Result<PathBuf, String>, request: &BounceRequest) -> SongToBounce {
+    fn song_to_bounce(&self, (title, found, part): Found, request: &BounceRequest) -> SongToBounce {
         let mixdown = Arc::clone(&self.mixdown);
         let named = request.stems.then(|| request.buses.clone());
         // A song with no session yet is its media's folder.
@@ -118,6 +116,7 @@ impl Engine {
                 let (buses, missing) = named.map(|named| render::buses(&state.tracks, &named, heard)).unwrap_or_default();
                 Ok(Loaded {
                     mix: Arc::new(song),
+                    span: part.map(|part| render::Span::new(part.start, part.end)),
                     buses,
                     missing,
                 })

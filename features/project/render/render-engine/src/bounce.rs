@@ -45,6 +45,8 @@ pub type Load = Box<dyn FnOnce() -> Result<Loaded, String> + Send>;
 /// A song as it will be bounced: nothing done to it since changes it.
 pub struct Loaded {
     pub mix: Arc<dyn Mixdown>,
+    /// A set entry can name a specific stretch of its session.
+    pub span: Option<render::Span>,
     /// Its stems, in order, when stems are asked for.
     pub buses: Vec<TrackId>,
     /// The buses asked for that it doesn't have.
@@ -169,12 +171,6 @@ impl Bounces {
     }
 }
 
-/// Where the song starts and ends, seconds.
-fn span(mix: &dyn Mixdown) -> (f64, f64) {
-    let song = mix.song();
-    (render::song_start(&song.marks), render::song_end(song.items_end, &song.marks))
-}
-
 /// One bounce under way: what tells its report and its job.
 struct Run {
     bounces: Bounces,
@@ -288,7 +284,10 @@ impl Run {
         }
         std::fs::create_dir_all(folder).map_err(|why| failed(folder, why))?;
         let parts = Parts::in_folder(folder)?;
-        let passed = self.play(mix, &buses, request, &parts.path)?;
+        let span = song
+            .span
+            .unwrap_or_else(|| render::Span::new(render::song_start(&now.marks), render::song_end(now.items_end, &now.marks)));
+        let passed = self.play(mix, &buses, request, &parts.path, span)?;
         let name = free_name(folder, name);
         let mut wanted: Vec<(PathBuf, PathBuf, Holds)> = Vec::new();
         let mut silent = Vec::new();
@@ -362,10 +361,10 @@ impl Run {
         buses: &[(TrackId, String)],
         request: &BounceRequest,
         parts: &Path,
+        render::Span { from, to }: render::Span,
     ) -> Result<Passed, ListenError> {
         let rate = mix.rate();
-        let (from, to) = span(mix);
-        if to <= from {
+        if !from.is_finite() || !to.is_finite() || to <= from {
             return Err(ListenError::Render(render::RenderError::EmptyRange { from, to }));
         }
         let length = Length {

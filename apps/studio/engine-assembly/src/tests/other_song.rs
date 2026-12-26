@@ -286,7 +286,15 @@ fn a_set_is_bounced_in_its_order_while_it_plays_on() {
     store.execute(create).unwrap();
     let song = |n: u32| SetlistAction::AddEntry {
         setlist: id.clone(),
-        piece: Piece::song(SongId(format!("song-{n}")), ""),
+        piece: {
+            let mut piece = Piece::song(SongId(format!("song-{n}")), "");
+            if n == 2
+                && let Piece::Song { part, .. } = &mut piece
+            {
+                *part = Some(setlist::Part { start: 0.1, end: 0.5 });
+            }
+            piece
+        },
         at: None,
     };
     let lost = SetlistAction::AddReferenceSong {
@@ -330,8 +338,9 @@ fn a_set_is_bounced_in_its_order_while_it_plays_on() {
     let level = |song: usize| -> f32 {
         let files = &report.songs[song].files;
         assert_eq!(files.len(), 2, "the mix and its one bus: {:?}", report.songs[song]);
-        // Half a second and its tenth of a second's tail, to the sample.
-        assert!(files.iter().all(|file| file.frames == u64::from(RATE) * 6 / 10));
+        // The first entry skips 100 ms. Both include the requested tail.
+        let tenths = if song == 0 { 5 } else { 6 };
+        assert!(files.iter().all(|file| file.frames == u64::from(RATE) * tenths / 10));
         let mut samples = hound::WavReader::open(&files[0].path).unwrap().into_samples::<f32>();
         samples.nth(RATE as usize / 2).unwrap().unwrap()
     };
