@@ -2405,6 +2405,7 @@ pub fn ArrangementView(
                             border-bottom:1px solid {TOOLBAR_SEAM}; background:{TOOLBAR_GROUND};",
                     div { style: "flex:1 1 0; min-width:0; overflow:hidden; display:flex; align-items:center; gap:6px;", {bar} }
                     crate::snap_controls::SnapControls {
+                        ripple: view.ripple,
                         snap: view.snap,
                         grid: view.grid,
                         label: timeline_view_model::snapping::label(view.grid, ruler, view.zoom),

@@ -145,9 +145,20 @@ pub const MAX_ROWS: f64 = 16.0;
 /// The tallest a track can be drawn, in pixels.
 pub const MAX_HEIGHT: u32 = 4_000;
 
+/// How later material follows edits in this window. Never armed on open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Ripple {
+    #[default]
+    Off,
+    Track,
+    All,
+}
+
 /// One window's view of the arrangement.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct View {
+    #[serde(skip)]
+    pub ripple: Ripple,
     /// Pixels a second.
     pub zoom: f64,
     /// The time at the window's left edge, in seconds.
@@ -234,6 +245,7 @@ impl Default for View {
             folded: Vec::new(),
             heights: Vec::new(),
             lanes_shown: Vec::new(),
+            ripple: Ripple::Off,
             snap: true,
             grid: Grid::Smart,
             snap_relative: false,
@@ -435,6 +447,13 @@ impl Timeline {
                     view.lanes_shown.push(*track);
                 }
             }
+            TimelineAction::CycleRipple => {
+                view.ripple = match view.ripple {
+                    Ripple::Off => Ripple::Track,
+                    Ripple::Track => Ripple::All,
+                    Ripple::All => Ripple::Off,
+                }
+            }
             TimelineAction::SetSnap { on } => view.snap = *on,
             TimelineAction::SetGrid { grid } => {
                 if let Grid::Note { value, .. } = grid
@@ -534,6 +553,8 @@ pub enum TimelineAction {
     ShowLanes { track: TrackId, shown: bool },
     /// Snapping on or off.
     SetSnap { on: bool },
+    /// Cycle off, per track, all tracks.
+    CycleRipple,
     /// What snapping snaps to.
     SetGrid { grid: Grid },
     /// Items dragged snap relative to where they were (in grid steps) or
@@ -573,6 +594,7 @@ impl TimelineAction {
             | TimelineAction::FoldTrack { .. }
             | TimelineAction::SetTrackHeight { .. }
             | TimelineAction::ShowLanes { .. }
+            | TimelineAction::CycleRipple
             | TimelineAction::SetSnap { .. }
             | TimelineAction::SetGrid { .. }
             | TimelineAction::SetSnapRelative { .. }

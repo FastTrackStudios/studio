@@ -44,7 +44,7 @@ pub use comped::{Landed, areas_as, go_along};
 pub use copied::hangs_on;
 pub use edited::{Edited, Groups, from_db, gain_of};
 pub use kits::{groups_replaced, hits_go_along};
-pub use plan::{CopiedFrom, cut, landing_lane, paste, pieces, plan};
+pub use plan::{CopiedFrom, cut, landing_lane, paste, pieces, plan, plan_scoped, ripple_move};
 pub use reach::{media_pair, plays, reached, with_followers};
 
 /// The field an item's data carries while it's a found sound turned down:
@@ -151,6 +151,8 @@ pub enum Method {
 pub enum ArrangeRequest {
     /// Split at each of these times.
     SplitItems { on: On, at: Vec<f64> },
+    /// Print selected audio before track effects, one file per track.
+    GlueItems { on: On },
     /// Move the starts, the ends or both to these times; the sound stays where it is.
     TrimItems {
         on: On,
@@ -451,10 +453,10 @@ impl ArrangeRequest {
     /// Whether it needs the recording heard first.
     #[must_use]
     pub fn listens(&self) -> bool {
-        use ArrangeRequest::{CleanUp, NormalizeItems, SplitAtAttacks, StripSilence, Tighten};
+        use ArrangeRequest::{CleanUp, GlueItems, NormalizeItems, SplitAtAttacks, StripSilence, Tighten};
         matches!(
             self,
-            NormalizeItems { .. } | SplitAtAttacks { .. } | StripSilence { .. } | CleanUp { .. } | Tighten { .. }
+            GlueItems { .. } | NormalizeItems { .. } | SplitAtAttacks { .. } | StripSilence { .. } | CleanUp { .. } | Tighten { .. }
         )
     }
 }

@@ -1028,6 +1028,64 @@ pub(crate) fn comped_across_group(project: &ProjectState, track: TrackId, action
 /// when nothing changed (a click, which the view's click handlers answer);
 /// a gesture that touches several items is one [`Edit::Together`].
 pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: PointerAt, held: Held, bindings: &Bindings) -> Vec<Edit> {
+    if timeline.view.ripple != timeline::Ripple::Off {
+        let on = |item| item_editing::On::items(along::along(project, timeline, item).iter().map(|i| i.id).collect());
+        match grab {
+            Grab::Move {
+                item,
+                track,
+                position,
+                offset,
+                copy: false,
+            } if !bindings.copies(held) => {
+                let by = (at.seconds - offset).max(0.0) - position;
+                let across = at.track.is_some_and(|to| to != track);
+                if by.abs() > 1e-10 {
+                    let request = item_editing::ArrangeRequest::NudgeItems { on: on(item), by };
+                    let Some(step) = crate::by_hand::ripple(project, timeline, &[request]) else {
+                        return Vec::new();
+                    };
+                    if !across {
+                        return vec![step];
+                    }
+                    // First shift the timeline, then use the usual lane and
+                    // group rules for the vertical part of this same drag.
+                    let mut actions = match step {
+                        Edit::Project(a) => vec![a],
+                        Edit::Together(a) => a,
+                        _ => return Vec::new(),
+                    };
+                    let Ok(shifted) = project.apply_all(&actions) else {
+                        return Vec::new();
+                    };
+                    let Some(moved) = shifted.items.get(item) else { return Vec::new() };
+                    let position = moved.position;
+                    let vertical = Grab::Move {
+                        item,
+                        track,
+                        position,
+                        offset: 0.0,
+                        copy: false,
+                    };
+                    let target = PointerAt { seconds: position, ..at };
+                    let landed = land::land(&shifted, timeline, vertical, target, held, bindings);
+                    actions.extend(landed.into_iter().flat_map(|l| l.actions));
+                    return vec![Edit::Together(actions)];
+                }
+            }
+            Grab::Trim { item, edge, .. } => {
+                let mut selected = on(item);
+                selected.items.sort_by_key(|id| *id != item);
+                let request = item_editing::ArrangeRequest::TrimItems {
+                    on: selected,
+                    start: (edge == ItemEdge::Start).then_some(at.seconds),
+                    end: (edge == ItemEdge::End).then_some(at.seconds),
+                };
+                return crate::by_hand::ripple(project, timeline, &[request]).into_iter().collect();
+            }
+            _ => {}
+        }
+    }
     let one = |edit: Edit| vec![edit];
     match grab {
         Grab::Range { from } => {

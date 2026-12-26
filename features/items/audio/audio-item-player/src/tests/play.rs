@@ -948,3 +948,30 @@ fn a_looped_item_that_never_loops_keeps_its_guide() {
     let over = made(&item);
     assert!(over.guide.is_none() && over.looped);
 }
+
+#[test]
+fn glued_stereo_nulls_against_playback_with_gain_pitch_and_overlapping_fades() {
+    let media = noise(96_000);
+    let mut first = kept(9_600.0, 1.0, 5.0);
+    first.fade_out = Fade::linear(0.025);
+    let mut source = AudioItem::new("ramp.wav");
+    source.gain = 0.45;
+    let mut second = source.item(ItemId(2), TrackId(1), 0.175, 0.225);
+    second.fade_in = Fade::linear(0.025);
+    let items = [first, second];
+    let mut original = Player::new();
+    original.controller.play(clips(&items, &media));
+    let expected = original.run(19_200);
+    assert!(expected.0.iter().any(|x| x.abs() > 0.01));
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    crate::glue::play(clips(&items, &media), RATE, 0, 19_200, &mut |l, r| {
+        left.extend_from_slice(l);
+        right.extend_from_slice(r);
+        Ok(())
+    })
+    .unwrap();
+    let print = Arc::new(Decoded::new(48_000, 48_000, vec![left, right]));
+    let mut glued = Player::new();
+    glued.controller.play(clips(&[audio(3, 0.0, 0.4)], &print));
+    assert_eq!(expected, glued.run(19_200));
+}

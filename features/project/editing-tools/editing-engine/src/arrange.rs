@@ -194,6 +194,7 @@ impl EditingEngine {
             return plan(project, request);
         }
         let on = match request {
+            ArrangeRequest::GlueItems { on } => return self.glue(project, on),
             ArrangeRequest::NormalizeItems { on, .. }
             | ArrangeRequest::SplitAtAttacks { on, .. }
             | ArrangeRequest::StripSilence { on, .. }

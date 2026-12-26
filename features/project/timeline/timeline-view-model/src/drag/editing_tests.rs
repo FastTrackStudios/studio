@@ -890,3 +890,18 @@ fn items_alt_dragged_and_razored_pieces_copied_keep_their_rides() {
         "{levels:?}"
     );
 }
+
+#[test]
+fn ripple_drag_moves_the_tail_and_respects_the_destination_track() {
+    let song = song([audio(A, VOX, 2.0, 2.0), audio(B, VOX, 7.0, 1.0), audio(C, BASS, 8.0, 1.0)]);
+    let mut one = selecting(&[A]);
+    one.view.ripple = timeline::Ripple::Track;
+    let moved = after(&song, &one, (at(3.0, VOX), at(4.0, GTR)), Held::NONE);
+    assert_eq!(moved.items.get(A).unwrap().track, GTR);
+    assert_eq!(span(&moved, B), (8.0, 9.0));
+    assert_eq!(span(&moved, C), (8.0, 9.0));
+    one.view.ripple = timeline::Ripple::All;
+    let shorter = after(&song, &one, (at(4.0, VOX), at(3.5, VOX)), Held::NONE);
+    assert_eq!(span(&shorter, B), (6.5, 7.5));
+    assert_eq!(span(&shorter, C), (7.5, 8.5));
+}
