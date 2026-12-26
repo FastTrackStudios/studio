@@ -451,15 +451,18 @@ impl ProjectState {
                 }
                 // Items that keep their beats move with them.
                 next.pin_items(Some(&self.tempo));
-                // So does what automates their tracks.
-                next.automation = self
-                    .automation
-                    .clone()
-                    .retimed(&self.tempo, &next.tempo, |envelope| self.keeps_beats(envelope));
-                next.automation_items = self.automation_items.retimed(&self.tempo, &next.tempo, |on| {
-                    let envelope = self.automation.get(on);
-                    envelope.is_some_and(|envelope| envelope.time == automation::EnvelopeTime::Seconds && self.keeps_beats(envelope))
-                });
+                // A layout that replaces the map also places the track
+                // automation. Retiming it again would move the rides twice.
+                if follows {
+                    next.automation = self
+                        .automation
+                        .clone()
+                        .retimed(&self.tempo, &next.tempo, |envelope| self.keeps_beats(envelope));
+                    next.automation_items = self.automation_items.retimed(&self.tempo, &next.tempo, |on| {
+                        let envelope = self.automation.get(on);
+                        envelope.is_some_and(|envelope| envelope.time == automation::EnvelopeTime::Seconds && self.keeps_beats(envelope))
+                    });
+                }
                 next.rides_follow_the_tempo(&self.items)?;
                 next.editing = next.edits_moved(&self.items);
                 next.compings = next.comps_moved(self);

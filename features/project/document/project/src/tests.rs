@@ -1495,7 +1495,7 @@ fn a_tempo_change_moves_a_beats_item_and_not_a_time_one() {
 }
 
 /// The tempo halved, a beats track's ride stays on the notes it was made
-/// for; a time track's, and an item's own (from the item's start), stay.
+/// for. The item's own ride stretches with its sound. A time track stays.
 #[test]
 fn a_tempo_change_moves_a_beats_tracks_automation_with_its_items() {
     use automation::{AutomationAction, Envelope, EnvelopeId, Target};
@@ -1519,7 +1519,7 @@ fn a_tempo_change_moves_a_beats_tracks_automation_with_its_items() {
         let points = &slower.automation.get(id).unwrap().points;
         [points[0].at, points[1].at]
     });
-    assert_eq!(times, [[2.0, 6.0], [1.0, 3.0], [1.0, 3.0], [2.0, 6.0]]);
+    assert_eq!(times, [[2.0, 6.0], [1.0, 3.0], [2.0, 6.0], [2.0, 6.0]]);
     // An automation item on one goes with its points.
     use automation::{AutomationItem, AutomationItemAction, AutomationItemId, Pool, PoolId};
     let pool = Pool {
@@ -1643,6 +1643,7 @@ fn a_tempo_change_leaves_the_marks_of_a_song_on_time_and_under_a_whole_new_map()
     let placed = marked().apply(&replaced.into()).unwrap();
     assert_eq!((&placed.marks, &placed.key), (&marked().marks, &marked().key));
     assert_eq!(placed.tempo.points(), marked().tempo.points());
+    assert_eq!(placed.automation, marked().automation);
 }
 
 #[test]
