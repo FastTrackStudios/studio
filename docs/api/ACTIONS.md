@@ -1,4 +1,4 @@
-# Every action, version 1.19
+# Every action, version 1.20
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -48,6 +48,43 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `glue_items` | Render selected audio items into a float WAV per track, before track effects. | changes |  | 1.19 |
 | `insert_time` | Open a gap the length of the time selection. | changes |  | 1.19 |
 | `cycle_ripple` | Cycle ripple editing through off, per track and all tracks. | changes |  | 1.19 |
+| `toggle_piano_roll` | Show or hide the MIDI editor. | changes |  | 1.20 |
+| `insert_track` | Add an empty track. | changes |  | 1.20 |
+| `insert_region` | Make a region from the time selection. | changes |  | 1.20 |
+| `next_take` | Play the next take of the selected items. | changes |  | 1.20 |
+| `previous_take` | Play the previous take of the selected items. | changes |  | 1.20 |
+| `split_selection` | Split items at both ends of the time selection. | changes |  | 1.20 |
+| `group_items` | Group selected items for editing. | changes |  | 1.20 |
+| `ungroup_items` | Remove selected items from their edit groups. | changes |  | 1.20 |
+| `select_groups` | Extend selection to entire item groups. | changes |  | 1.20 |
+| `split_right` | Split at cursor and select the right pieces. | changes |  | 1.20 |
+| `cursor_left` | Move the cursor one pixel left. | changes |  | 1.20 |
+| `cursor_right` | Move the cursor one pixel right. | changes |  | 1.20 |
+| `extend_left` | Extend the time selection left. | changes |  | 1.20 |
+| `extend_right` | Extend the time selection right. | changes |  | 1.20 |
+| `previous_edge` | Go to the previous item edge. | changes |  | 1.20 |
+| `next_edge` | Go to the next item edge. | changes |  | 1.20 |
+| `clear_time` | Clear the time selection. | changes |  | 1.20 |
+| `paste_insert` | Paste items and make room on their tracks. | changes |  | 1.20 |
+| `insert_eq` | Add the Session EQ on the selected track. | changes |  | 1.20 |
+| `insert_compressor` | Add the Session compressor on the selected track. | changes |  | 1.20 |
+| `next_grid` | Move the cursor to the next grid division. | changes |  | 1.20 |
+| `previous_grid` | Move the cursor to the previous grid division. | changes |  | 1.20 |
+| `toggle_takes` | Show or hide take lanes across tracks. | changes |  | 1.20 |
+| `nudge_time_left` | Shift the time selection one pixel earlier. | changes |  | 1.20 |
+| `nudge_time_right` | Shift the time selection one pixel later. | changes |  | 1.20 |
+| `normalize_peaks` | Set each selected item’s peak to 0 dB. | changes |  | 1.20 |
+| `normalize_together` | Raise or lower selected items together to peak at 0 dB. | changes |  | 1.20 |
+| `cut_area` | Cut just the selected time from the selected items. | changes |  | 1.20 |
+| `shift_range_left` | Move the time selection earlier by its length. | changes |  | 1.20 |
+| `shift_range_right` | Move the time selection later by its length. | changes |  | 1.20 |
+| `project_start` | Move edit and play cursors to the project start. | changes |  | 1.20 |
+| `project_end` | Move edit and play cursors to the project end. | changes |  | 1.20 |
+| `previous_mark` | Go to the previous marker or project start. | changes |  | 1.20 |
+| `next_mark` | Go to the next marker or project end. | changes |  | 1.20 |
+| `smart_copy` | Copy selected items within the time selection if set. | changes |  | 1.20 |
+| `smart_cut` | Cut selected items within the time selection if set. | changes |  | 1.20 |
+| `smart_duplicate` | Duplicate the selected part of the selected items. | changes |  | 1.20 |
 | `join_items` | Selected pieces of one recording that still line up made one again (40548). | changes |  | 1.0 |
 | `close_item_gaps` | The selected items moved up to each other, track by track. | changes |  | 1.0 |
 | `ripple_delete` | What's selected taken out and what's later on its tracks moved up. | destroys |  | 1.0 |
@@ -968,6 +1005,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 
 | action | does | effect | takes | since |
 |---|---|---|---|---|
+| `set_reaper_keys` | Select the REAPER layout plus imported overrides, or return to Studio. | changes | `bindings`? | 1.20 |
 | `add_profile` | A new, empty profile. | changes | `name` | 1.0 |
 | `remove_profile` | Take a profile of bindings away. | changes | `name` | 1.0 |
 | `use_profile` | Use a profile's bindings, or none. | changes | `name`? | 1.0 |

@@ -24,6 +24,26 @@ An edit works on the selected items. With none selected it takes what plays on t
 | Tab, Shift Tab | to the next / previous note or word |
 | E | Clean Up |
 
+### REAPER keys
+
+Press **?** to open the Action List. The table above describes the Session set, which stays selected until you choose **REAPER**. Your own Session bindings take priority in either set.
+
+Choose **Import REAPER keys…**, drop a copy of `reaper-kb.ini` or enter its path, then choose **Preview**. Review the commands and wheel gestures, conflicts and unmatched entries. **Apply** selects REAPER with the supported overrides. A conflict with a personal key keeps your key. Other conflicts replace the displayed assignment in this set. **Undo key set** swaps back in one step. This changes device settings, so Ctrl+Z still undoes song edits. The importer never runs scripts or macros and does not import `reaper-mouse.ini`.
+
+| REAPER key | In the arrangement |
+|---|---|
+| S, Shift+S | Split and select the right pieces, or split at the time selection or razor edges |
+| G, U, Ctrl+G | Group items, ungroup, select group members |
+| T, Shift+T | Switch the comp area at the edit cursor or step through takes |
+| Ctrl+L | Show or hide take lanes |
+| Ctrl+Delete | Cut the selected interval |
+| Shift+V | Insert time and paste |
+| Shift+N, Ctrl+Shift+N | Normalize peaks together or individually |
+| X, Ctrl+Shift+G | Crossfade selected items or glue whole selected items |
+| Left, Right | Move one pixel. Shift extends time, Ctrl steps by beat, Ctrl+Shift steps by grid |
+| M, Shift+R | Add a marker or turn the time selection into a region |
+| R, Ctrl+R | Toggle repeat or record |
+
 ## Mouse
 
 | On | Do | For |

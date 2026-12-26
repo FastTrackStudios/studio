@@ -137,6 +137,85 @@ pub enum Command {
     CrossfadeItems,
     /// Selected pieces of one recording that still line up made one again (40548).
     JoinItems,
+    /// Copy selected items within the time selection if set.
+    SmartCopy,
+    /// Cut selected items within the time selection if set.
+    SmartCut,
+    /// Duplicate the selected part of the selected items.
+    SmartDuplicate,
+
+    /// Set each selected item’s peak to 0 dB.
+    NormalizePeaks,
+    /// Raise or lower selected items together to peak at 0 dB.
+    NormalizeTogether,
+    /// Cut just the selected time from the selected items.
+    CutArea,
+    /// Move the time selection earlier by its length.
+    ShiftRangeLeft,
+    /// Move the time selection later by its length.
+    ShiftRangeRight,
+    /// Move edit and play cursors to the project start.
+    ProjectStart,
+    /// Move edit and play cursors to the project end.
+    ProjectEnd,
+    /// Go to the previous marker or project start.
+    PreviousMark,
+    /// Go to the next marker or project end.
+    NextMark,
+
+    /// Add the Session EQ on the selected track.
+    InsertEq,
+    /// Add the Session compressor on the selected track.
+    InsertCompressor,
+    /// Move the cursor to the next grid division.
+    NextGrid,
+    /// Move the cursor to the previous grid division.
+    PreviousGrid,
+    /// Show or hide take lanes across tracks.
+    ToggleTakes,
+    /// Shift the time selection one pixel earlier.
+    NudgeTimeLeft,
+    /// Shift the time selection one pixel later.
+    NudgeTimeRight,
+
+    /// Group selected items for editing.
+    GroupItems,
+    /// Remove selected items from their edit groups.
+    UngroupItems,
+    /// Extend selection to entire item groups.
+    SelectGroups,
+    /// Split at cursor and select the right pieces.
+    SplitRight,
+    /// Move the cursor one pixel left.
+    CursorLeft,
+    /// Move the cursor one pixel right.
+    CursorRight,
+    /// Extend the time selection left.
+    ExtendLeft,
+    /// Extend the time selection right.
+    ExtendRight,
+    /// Go to the previous item edge.
+    PreviousEdge,
+    /// Go to the next item edge.
+    NextEdge,
+    /// Clear the time selection.
+    ClearTime,
+    /// Paste items and make room on their tracks.
+    PasteInsert,
+
+    /// Show or hide the MIDI editor.
+    TogglePianoRoll,
+    /// Add an empty track.
+    InsertTrack,
+    /// Make a region from the time selection.
+    InsertRegion,
+    /// Play the next take of the selected items.
+    NextTake,
+    /// Play the previous take of the selected items.
+    PreviousTake,
+    /// Split items at both ends of the time selection.
+    SplitSelection,
+
     /// Render selected audio items into a float WAV per track, before track effects.
     GlueItems,
     /// Open a gap the length of the time selection.
@@ -473,6 +552,43 @@ impl Command {
             Command::GlueItems => "command.glue_items",
             Command::InsertTime => "command.insert_time",
             Command::CycleRipple => "command.cycle_ripple",
+            Command::TogglePianoRoll => "command.toggle_piano_roll",
+            Command::InsertTrack => "command.insert_track",
+            Command::InsertRegion => "command.insert_region",
+            Command::NextTake => "command.next_take",
+            Command::PreviousTake => "command.previous_take",
+            Command::SplitSelection => "command.split_selection",
+            Command::GroupItems => "command.group_items",
+            Command::UngroupItems => "command.ungroup_items",
+            Command::SelectGroups => "command.select_groups",
+            Command::SplitRight => "command.split_right",
+            Command::CursorLeft => "command.cursor_left",
+            Command::CursorRight => "command.cursor_right",
+            Command::ExtendLeft => "command.extend_left",
+            Command::ExtendRight => "command.extend_right",
+            Command::PreviousEdge => "command.previous_edge",
+            Command::NextEdge => "command.next_edge",
+            Command::ClearTime => "command.clear_time",
+            Command::PasteInsert => "command.paste_insert",
+            Command::InsertEq => "command.insert_eq",
+            Command::InsertCompressor => "command.insert_compressor",
+            Command::NextGrid => "command.next_grid",
+            Command::PreviousGrid => "command.previous_grid",
+            Command::ToggleTakes => "command.toggle_takes",
+            Command::NudgeTimeLeft => "command.nudge_time_left",
+            Command::NudgeTimeRight => "command.nudge_time_right",
+            Command::NormalizePeaks => "command.normalize_peaks",
+            Command::NormalizeTogether => "command.normalize_together",
+            Command::CutArea => "command.cut_area",
+            Command::ShiftRangeLeft => "command.shift_range_left",
+            Command::ShiftRangeRight => "command.shift_range_right",
+            Command::ProjectStart => "command.project_start",
+            Command::ProjectEnd => "command.project_end",
+            Command::PreviousMark => "command.previous_mark",
+            Command::NextMark => "command.next_mark",
+            Command::SmartCopy => "command.smart_copy",
+            Command::SmartCut => "command.smart_cut",
+            Command::SmartDuplicate => "command.smart_duplicate",
             Command::JoinItems => "command.join_items",
             Command::CloseItemGaps => "command.close_item_gaps",
             Command::RippleDelete => "command.ripple_delete",
@@ -594,6 +710,43 @@ impl Command {
             | Command::GlueItems
             | Command::InsertTime
             | Command::CycleRipple
+            | Command::TogglePianoRoll
+            | Command::InsertTrack
+            | Command::InsertRegion
+            | Command::NextTake
+            | Command::PreviousTake
+            | Command::SplitSelection
+            | Command::GroupItems
+            | Command::UngroupItems
+            | Command::SelectGroups
+            | Command::SplitRight
+            | Command::CursorLeft
+            | Command::CursorRight
+            | Command::ExtendLeft
+            | Command::ExtendRight
+            | Command::PreviousEdge
+            | Command::NextEdge
+            | Command::ClearTime
+            | Command::PasteInsert
+            | Command::InsertEq
+            | Command::InsertCompressor
+            | Command::NextGrid
+            | Command::PreviousGrid
+            | Command::ToggleTakes
+            | Command::NudgeTimeLeft
+            | Command::NudgeTimeRight
+            | Command::NormalizePeaks
+            | Command::NormalizeTogether
+            | Command::CutArea
+            | Command::ShiftRangeLeft
+            | Command::ShiftRangeRight
+            | Command::ProjectStart
+            | Command::ProjectEnd
+            | Command::PreviousMark
+            | Command::NextMark
+            | Command::SmartCopy
+            | Command::SmartCut
+            | Command::SmartDuplicate
             | Command::JoinItems
             | Command::CloseItemGaps
             | Command::RippleDelete
@@ -673,6 +826,7 @@ impl Command {
     pub fn panel(&self) -> Option<&'static str> {
         match self {
             Command::ToggleMixer => Some(MIXER),
+            Command::TogglePianoRoll => Some("midi editor"),
             Command::ToggleStage3d => Some(STAGE_3D),
             Command::ToggleBrowser => Some(BROWSER),
             Command::ToggleInspector => Some(INSPECTOR),
