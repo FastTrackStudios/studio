@@ -52,7 +52,7 @@ fn metadata(tags: &Tags) -> Vec<u8> {
         (b"ITRK", b"TRCK", &tags.track.to_string()),
         (b"ISRC", b"TSRC", &tags.isrc),
     ] {
-        if value.is_empty() {
+        if value.is_empty() || (key == b"ITRK" && tags.track == 0) {
             continue;
         }
         let mut text = value.as_bytes().to_vec();
@@ -87,7 +87,21 @@ impl Noise {
     }
 }
 
-fn encode(file: &mut NamedTempFile, audio: &mut [f32], rate: u32, bits: u16, tags: &Tags, gain: f64) -> Result<(), String> {
+fn quantize(audio: &mut [f32], bits: u16, track: u32, gain: f64) -> Result<(), String> {
+    let scale = 1i32 << (bits - 1);
+    let mut noise = Noise(0x7fa7c15a12e34bcd ^ u64::from(track));
+    for s in audio {
+        let code = (f64::from(*s) * gain * f64::from(scale) + (noise.uniform() - noise.uniform())).round() as i32;
+        if !(-scale..scale).contains(&code) {
+            return Err("Master would clip".into());
+        }
+        *s = code as f32 / scale as f32;
+    }
+    Ok(())
+}
+
+// Integer codes up to 24 bits are exactly representable in f32.
+fn encode(file: &mut NamedTempFile, audio: &[f32], rate: u32, bits: u16, tags: &Tags) -> Result<(), String> {
     let extra = metadata(tags);
     if audio.len() as u64 * u64::from(bits / 8) + extra.len() as u64 + 128 > u64::from(u32::MAX) {
         return Err("Master exceeds the RIFF WAV size limit".into());
@@ -101,14 +115,8 @@ fn encode(file: &mut NamedTempFile, audio: &mut [f32], rate: u32, bits: u16, tag
     let err = |e: hound::Error| e.to_string();
     let mut writer = hound::WavWriter::new(BufWriter::new(&mut *file), spec).map_err(err)?;
     let scale = 1i32 << (bits - 1);
-    let mut noise = Noise(0x7fa7c15a12e34bcd ^ u64::from(tags.track));
-    for s in audio {
-        let code = (f64::from(*s) * gain * f64::from(scale) + (noise.uniform() - noise.uniform())).round() as i32;
-        if !(-scale..scale).contains(&code) {
-            return Err("Master would clip".into());
-        }
-        writer.write_sample(code).map_err(err)?;
-        *s = code as f32 / scale as f32;
+    for &s in audio {
+        writer.write_sample((s * scale as f32) as i32).map_err(err)?;
     }
     writer.finalize().map_err(err)?;
     let end = file.seek(std::io::SeekFrom::End(0)).map_err(io)?;
@@ -135,10 +143,19 @@ pub fn deliver(input: &Path, folder: &Path, tags: &Tags, ceiling: f64) -> Result
 }
 
 fn masters(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64) -> Result<Vec<Report>, String> {
-    if !folder.is_absolute()
-        || !(-20.0..=0.).contains(&ceiling)
-        || tags.title.trim().is_empty()
-        || tags.track == 0
+    if tags.track == 0 {
+        return Err("Expected a positive track number".into());
+    }
+    program(audio, rate, folder, tags, ceiling, &[])
+}
+
+struct Song {
+    tags: Tags,
+    frames: std::ops::Range<usize>,
+}
+
+fn validate(tags: &Tags) -> Result<(), String> {
+    if tags.title.trim().is_empty()
         || [&tags.title, &tags.album, &tags.artist, &tags.isrc]
             .iter()
             .any(|v| v.len() > 4096 || v.contains(char::is_control))
@@ -152,51 +169,173 @@ fn masters(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64) -
     {
         return Err("Check output path, track number, tags, ISRC and ceiling (−20 to 0 dBTP)".into());
     }
+    Ok(())
+}
+
+/// Export the exact preparation used by the monitor. The reference follows
+/// the programme in memory and is never part of either output.
+pub fn export_album(
+    prepared: &crate::album::Prepared,
+    folder: &Path,
+    name: &str,
+    artist: &str,
+    ceiling: f64,
+) -> Result<Vec<Report>, String> {
+    let album = Tags {
+        track: 0,
+        title: name.into(),
+        album: name.into(),
+        artist: artist.into(),
+        isrc: String::new(),
+    };
+    let songs: Vec<_> = prepared
+        .songs()
+        .enumerate()
+        .map(|(i, (stats, frames))| Song {
+            tags: Tags {
+                track: i as u32 + 1,
+                title: stats.title.clone(),
+                album: name.into(),
+                artist: if stats.artist.is_empty() {
+                    artist.into()
+                } else {
+                    stats.artist.clone()
+                },
+                isrc: stats.isrc.clone(),
+            },
+            frames,
+        })
+        .collect();
+    if songs.is_empty() {
+        return Err("Prepare the album first".into());
+    }
+    program(prepared.samples(), prepared.rate(), folder, &album, ceiling, &songs)
+}
+
+fn program(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64, songs: &[Song]) -> Result<Vec<Report>, String> {
+    if !folder.is_absolute() || !(-20.0..=0.).contains(&ceiling) {
+        return Err("Check output folder and ceiling (−20 to 0 dBTP)".into());
+    }
+    validate(tags)?;
+    for song in songs {
+        validate(&song.tags)?
+    }
     if audio.is_empty() || audio.len() % 2 != 0 || audio.iter().any(|s| !s.is_finite()) {
         return Err("Invalid master samples".into());
     }
     std::fs::create_dir_all(folder).map_err(io)?;
-    let base = format!("{:02} {}", tags.track, render::safe_name(&tags.title));
-    let mut staged = vec![];
-    let mut reports = vec![];
+    let mut staged = Vec::new();
+    let mut reports = Vec::new();
     for (bits, to) in [(24, rate), (16, 44100)] {
-        let path = folder.join(format!("{base} {bits}-{to}.wav"));
-        let report = path.with_extension("json");
-        if path.try_exists().map_err(io)? || report.try_exists().map_err(io)? {
-            return Err(format!("Output already exists for {}", path.display()));
+        let convert = |frame: usize| ((frame as u64 * u64::from(to) + u64::from(rate) / 2) / u64::from(rate)) as usize;
+        let frames = convert(audio.len() / 2);
+        if frames as u64 * 2 * u64::from(bits / 8) + 128 > u64::from(u32::MAX) {
+            return Err("Master exceeds the RIFF WAV size limit".into());
         }
-        let frames = ((audio.len() / 2) as u64 * u64::from(to) + u64::from(rate) / 2) / u64::from(rate);
-        let mut samples = files::resample(audio, rate, to, frames as usize).map_err(|e| format!("{e:?}"))?;
-        // Leave a small reconstruction margin for meter differences and TPDF.
+        let mut samples = files::resample(audio, rate, to, frames).map_err(|e| format!("{e:?}"))?;
+        // One gain for the entire programme. Every split uses its exact
+        // slice of the final PCM, including the same dither and filter tails.
         let before = measure::loudness(&samples, to);
         let gain_db = (ceiling - 0.2 - before.true_peak_dbtp.max(before.peak_dbfs)).min(0.);
-        let mut wav = NamedTempFile::new_in(folder).map_err(io)?;
-        encode(&mut wav, &mut samples, to, bits, tags, 10f64.powf(gain_db / 20.))?;
-        let loudness = measure::loudness(&samples, to);
-        if loudness.true_peak_dbtp.max(loudness.peak_dbfs) > ceiling {
-            return Err("Final PCM exceeds true peak ceiling".into());
+        quantize(&mut samples, bits, tags.track, 10f64.powf(gain_db / 20.))?;
+        let splits = songs.iter().map(|s| (&s.tags, convert(s.frames.start)..convert(s.frames.end)));
+        for (part, range) in std::iter::once((tags, 0..frames)).chain(splits) {
+            let pcm = samples
+                .get(range.start * 2..range.end * 2)
+                .filter(|s| !s.is_empty())
+                .ok_or("Invalid song range")?;
+            let title = render::safe_name(&part.title);
+            let base = if part.track == 0 {
+                format!("Album {title}")
+            } else {
+                format!("{:02} {title}", part.track)
+            };
+            let path = folder.join(format!("{base} {bits}-{to}.wav"));
+            let report = path.with_extension("json");
+            if path.try_exists().map_err(io)? || report.try_exists().map_err(io)? {
+                return Err(format!("Output already exists for {}", path.display()));
+            }
+            if part.track == 0 {
+                let sheet = path.with_extension("cue");
+                if sheet.try_exists().map_err(io)? {
+                    return Err(format!("{} already exists", sheet.display()));
+                }
+                let mut tmp = NamedTempFile::new_in(folder).map_err(io)?;
+                tmp.write_all(cue(songs, rate, &path, &tags.title, &tags.artist)?.as_bytes())
+                    .map_err(io)?;
+                staged.push((tmp, sheet));
+            }
+            let mut wav = NamedTempFile::new_in(folder).map_err(io)?;
+            encode(&mut wav, pcm, to, bits, part)?;
+            let loudness = measure::loudness(pcm, to);
+            if loudness.true_peak_dbtp.max(loudness.peak_dbfs) > ceiling {
+                return Err(format!("Final PCM exceeds ceiling on {title}"));
+            }
+            let result = Report {
+                path: path.clone(),
+                tags: part.clone(),
+                bits,
+                rate: to,
+                frames: range.len(),
+                seconds: range.len() as f64 / f64::from(to),
+                gain_db,
+                loudness,
+                clips: 0,
+            };
+            let mut json = NamedTempFile::new_in(folder).map_err(io)?;
+            serde_json::to_writer_pretty(&mut json, &result).map_err(|e| e.to_string())?;
+            staged.extend([(wav, path), (json, report)]);
+            reports.push(result);
         }
-        let result = Report {
-            path: path.clone(),
-            tags: tags.clone(),
-            bits,
-            rate: to,
-            frames: frames as usize,
-            seconds: frames as f64 / f64::from(to),
-            gain_db,
-            loudness,
-            clips: 0,
-        };
-        let mut json = NamedTempFile::new_in(folder).map_err(io)?;
-        serde_json::to_writer_pretty(&mut json, &result).map_err(|e| e.to_string())?;
-        staged.extend([(wav, path), (json, report)]);
-        reports.push(result);
     }
     for (file, path) in staged {
         file.persist_noclobber(path).map_err(|e| e.to_string())?;
     }
     Ok(reports)
 }
+/// Cue sheets count 75 sectors a second. Round absolute positions once
+/// rather than accumulating rounded song and gap lengths.
+fn sector(frame: usize, rate: u32) -> u64 {
+    (frame as u64 * 75 + u64::from(rate) / 2) / u64::from(rate)
+}
+fn position(sector: u64) -> String {
+    format!("{:02}:{:02}:{:02}", sector / 4500, sector / 75 % 60, sector % 75)
+}
+
+fn cue(songs: &[Song], rate: u32, file: &Path, name: &str, artist: &str) -> Result<String, String> {
+    let quote = |s: &str| s.replace('"', "'");
+    let filename = file.file_name().and_then(|n| n.to_str()).ok_or("Invalid WAV name")?;
+    let mut text = format!(
+        "PERFORMER \"{}\"\nTITLE \"{}\"\nFILE \"{filename}\" WAVE\n",
+        quote(artist),
+        quote(name)
+    );
+    let mut last = 0;
+    let mut previous = None;
+    for (index, Song { tags: stats, frames }) in songs.iter().enumerate() {
+        let start = sector(frames.start, rate);
+        if index >= 99 || previous.is_some_and(|p| start <= p) {
+            return Err("Cue sheet needs up to 99 distinct track positions".into());
+        }
+        text.push_str(&format!(
+            "  TRACK {:02} AUDIO\n    TITLE \"{}\"\n    PERFORMER \"{}\"\n",
+            index + 1,
+            quote(&stats.title),
+            quote(if stats.artist.is_empty() { artist } else { &stats.artist })
+        ));
+        if !stats.isrc.is_empty() {
+            text.push_str(&format!("    ISRC {}\n", stats.isrc))
+        }
+        if last < start {
+            text.push_str(&format!("    INDEX 00 {}\n", position(last)));
+        }
+        text.push_str(&format!("    INDEX 01 {}\n", position(start)));
+        last = sector(frames.end, rate);
+        previous = Some(start);
+    }
+    Ok(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,5 +365,55 @@ mod tests {
             assert!((0.23..0.27).contains(&(nonzero as f64 / r.rate as f64)));
         }
         assert!(masters(&audio, 48000, dir.path(), &tags, -1.).is_err());
+    }
+    #[test]
+    fn delivery_cues_and_splits_share_the_final_pcm() {
+        let root = tempfile::tempdir().unwrap();
+        let tags = |track| Tags {
+            title: format!("Part {track}"),
+            artist: "Test".into(),
+            album: "Sequence".into(),
+            isrc: String::new(),
+            track,
+        };
+        let songs = [
+            Song {
+                tags: tags(1),
+                frames: 0..48000,
+            },
+            Song {
+                tags: tags(2),
+                frames: 57600..105600,
+            },
+        ];
+        let mut audio = vec![0.; 105600 * 2];
+        for (i, frame) in audio.chunks_exact_mut(2).enumerate() {
+            if !(48000..57600).contains(&i) {
+                frame.fill(0.4 * (i as f32 * 0.1).sin());
+            }
+        }
+        let out = program(&audio, 48000, root.path(), &tags(0), -1., &songs).unwrap();
+        let read = |r: &Report| {
+            hound::WavReader::open(&r.path)
+                .unwrap()
+                .samples::<i32>()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        assert_eq!(out.len(), 6);
+        for files in out.chunks_exact(3) {
+            let sheet = std::fs::read_to_string(files[0].path.with_extension("cue")).unwrap();
+            assert!(sheet.contains("INDEX 00 00:01:00\n    INDEX 01 00:01:15"));
+            let full = read(&files[0]);
+            let size = files[0].rate as usize * 2;
+            assert_eq!(&full[..size], read(&files[1]));
+            assert_eq!(&full[full.len() - size..], read(&files[2]));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let existing = dir.path().join(out[3].path.file_name().unwrap()).with_extension("cue");
+        std::fs::write(&existing, b"mine").unwrap();
+        assert!(program(&audio, 48000, dir.path(), &tags(0), -1., &songs).is_err());
+        assert_eq!(std::fs::read(existing).unwrap(), b"mine");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

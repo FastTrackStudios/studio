@@ -142,6 +142,10 @@ pub trait Host: Send + Sync {
             name: format!("{} on another song", request.action.name()),
         }))
     }
+    /// Write the running application's prepared programme.
+    fn deliver_album(&self, _args: &Value) -> Result<Value, String> {
+        Err("No prepared album".into())
+    }
     /// Print the open track on an aligned engine tap, or reconnect its original.
     fn replace_inserts(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
         Err("Insert replacement unavailable".into())
@@ -658,6 +662,11 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                     Err(why) => json!({"id":id,"error":why}),
                 }
             }
+        } else if let Some(args) = request.get("deliver_album") {
+            match host.deliver_album(args) {
+                Ok(answer) => json!({"id":id,"ok":answer}),
+                Err(why) => json!({"id":id,"error":why}),
+            }
         } else if let Some(track) = request.get("freeze_track").and_then(Value::as_u64) {
             let result = if request.get("song").is_some() {
                 Err("Freeze operates on the open song".into())
@@ -852,6 +861,13 @@ impl Client {
         if let Some(song) = song {
             request["song"] = json!(song);
         }
+        // Full albums can take longer than an interactive request.
+        let timeout = if request.get("deliver_album").is_some() {
+            Duration::from_secs(1800)
+        } else {
+            ANSWER_WITHIN
+        };
+        lines.0.get_ref().set_read_timeout(Some(timeout))?;
         writeln!(lines.1, "{request}")?;
         loop {
             let mut line = String::new();
