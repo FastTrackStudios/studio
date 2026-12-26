@@ -1547,6 +1547,8 @@ impl CompressorProcessor {
         }
     }
 
+    // Both block paths accumulate input and output peaks in amplitude and
+    // convert once at the end. Only reduction is read between frames.
     fn process_proc_core_frame(&mut self, audio_in: [f64; 2], key_in: [f64; 2], c: &ProCControls, external_key: bool) -> [f64; 2] {
         let Some(mut sm) = self.smooth else {
             return audio_in;
@@ -1578,8 +1580,6 @@ impl CompressorProcessor {
                     [s, -s]
                 }
             };
-            self.meter.input_db = [amp_to_db(dry_lr[0].abs()), amp_to_db(dry_lr[1].abs())];
-            self.meter.output_db = [amp_to_db(audited[0].abs()), amp_to_db(audited[1].abs())];
             self.meter.reduction_db = [0.0; 2];
             return audited;
         }
@@ -1668,8 +1668,6 @@ impl CompressorProcessor {
         } else {
             self.feedback = [0.0; 2];
         }
-        self.meter.input_db = [amp_to_db(dry_lr[0].abs()), amp_to_db(dry_lr[1].abs())];
-        self.meter.output_db = [amp_to_db(output[0].abs()), amp_to_db(output[1].abs())];
         self.meter.reduction_db = gr_db;
         output
     }

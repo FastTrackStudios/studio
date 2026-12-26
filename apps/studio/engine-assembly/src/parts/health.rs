@@ -139,7 +139,10 @@ impl Engine {
                 .map(|(said, count)| format!("{said} ×{count}"))
                 .collect::<Vec<_>>()
                 .join(", "),
-            audio_priority: self.audio_priority.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            audio_priority: self.device_heard().and_then(|clock| clock.granted()).map_or_else(
+                || self.audio_priority.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+                |granted| granted.to_string(),
+            ),
             waits: reading.waits,
             longest_wait_ns: reading.longest_wait_ns,
         }

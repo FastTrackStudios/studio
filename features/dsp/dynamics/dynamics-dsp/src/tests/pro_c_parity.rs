@@ -1331,3 +1331,26 @@ fn solo_mute_bypass_and_parallel_gain_keep_their_own_band() {
     cfg.bands[4].solo = true;
     assert!(steady(cfg).abs() < 1e-6);
 }
+
+#[test]
+fn block_meter_uses_channel_peaks_even_when_the_last_frame_is_quiet() {
+    for oversampling in [OversampleFactor::Off, OversampleFactor::X4] {
+        let controls = ProCControls {
+            oversampling,
+            lookahead_ms: 0.,
+            input_gain_db: 0.,
+            ..Default::default()
+        };
+        let mut compressor = make_processor(controls, 1., 1., 256);
+        let mut left = [0.; 256];
+        let mut right = [0.; 256];
+        left[10] = -0.8;
+        right[78] = 0.4;
+        compressor.process_stereo(&mut left, &mut right).unwrap();
+        let meter = compressor.meter();
+        let db = |x: f64| 20. * x.log10();
+        let peak = |samples: &[f64]| samples.iter().map(|x| x.abs()).fold(0., f64::max);
+        assert_eq!(meter.input_db, [db(0.8), db(0.4)]);
+        assert_eq!(meter.output_db, [db(peak(&left)), db(peak(&right))]);
+    }
+}

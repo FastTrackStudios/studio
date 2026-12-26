@@ -67,6 +67,7 @@ struct Args {
     /// with stand-in audio generated for its media; played from this many
     /// seconds.
     golden: bool,
+    session: Option<PathBuf>,
     generate: bool,
     from: f64,
     /// Halfway through the measured play, a locate here: seconds, or the
@@ -101,6 +102,7 @@ fn args() -> Args {
         profile: "release-fast".into(),
         realtime: true,
         golden: false,
+        session: None,
         generate: false,
         locate_to: None,
         from: 60.0,
@@ -132,6 +134,7 @@ fn args() -> Args {
             "--instrument" => instrument = true,
             "--record" => a.record = true,
             "--rt" => a.realtime = value() != "off",
+            "--session" => a.session = Some(PathBuf::from(value())),
             "--golden" => a.golden = true,
             "--generate" => a.generate = true,
             "--from" => a.from = value().parse().expect("--from SECONDS"),
@@ -457,12 +460,12 @@ fn main() {
         keys
     });
     // The golden session's stand-in audio is made before the clock starts.
-    let golden_file = a.golden.then(|| golden(&a));
+    let golden_file = a.session.clone().or_else(|| a.golden.then(|| golden(&a)));
     let opened = Instant::now();
     let (layout, loop_range) = if let Some(file) = &golden_file {
-        engine.open(file).expect("the golden session opens");
+        engine.open(file).expect("the session opens");
         if let Some(fault) = engine.graph_fault() {
-            panic!("the golden session's graph: {fault}");
+            panic!("the session graph: {fault}");
         }
         (golden_layout(&engine), (a.from, a.from + 60.0))
     } else {
@@ -534,6 +537,28 @@ fn main() {
     let (cpu1, cores1, wall) = (process_cpu(), core_ticks(), wall0.elapsed());
     let times = heard.times().summary();
     let health = engine.audio_health().unwrap_or_default();
+    if a.session.is_some() {
+        println!("audio: {}", serde_json::to_string(&health).unwrap());
+        println!(
+            "clock: {:?}, media short: {}",
+            heard.granted(),
+            engine.media_underruns() - short_at_start
+        );
+        let mut meters = engine.meters();
+        meters.sort_by(|a, b| b.stats.mean_micros.total_cmp(&a.stats.mean_micros));
+        for meter in meters {
+            let stats = meter.stats;
+            println!(
+                "node {} {} {:.3} us mean, {} us p99, {:.3} us max, {} blocks",
+                meter.node.as_deref().unwrap_or("-"),
+                meter.name,
+                stats.mean_micros,
+                stats.p99_micros,
+                stats.max_micros,
+                stats.blocks
+            );
+        }
+    }
     stop.store(true, Ordering::Relaxed);
     #[cfg(unix)]
     let notes = player.map_or(0, |p| p.join().unwrap_or(0));
@@ -549,7 +574,9 @@ fn main() {
     let report = Report {
         case: {
             let mut case = a.case.clone();
-            if a.golden {
+            if a.session.is_some() {
+                case = "session".into();
+            } else if a.golden {
                 case = format!("golden{}", if a.generate { " (generated audio)" } else { " (media offline)" });
             }
             if a.realtime {
