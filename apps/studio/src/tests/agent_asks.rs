@@ -283,3 +283,89 @@ fn a_window_reports_what_a_mix_recall_could_not_restore() {
     ask(json!({"action":"track.remove_track","id":7}));
     assert_eq!(recall(), Some(json!({"missing":[{"track":7}]})));
 }
+
+/// The client can quit as soon as it has its answer. Open the same song
+/// independently, without a save or a clean shutdown of the first engine.
+#[test]
+fn an_acknowledged_edit_is_in_the_reopened_song() {
+    use project::Project as _;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let playing = engine();
+    playing.new_session(&folder).unwrap();
+    let mut room = Room::new(playing.clone(), 0);
+    let studio = room.join(1, "Editor");
+    room.pump();
+    let mut window = Window::open_on(studio, Some(room.hub.clone()), "Session");
+    let inbox = Inbox::default();
+    let host = Host {
+        inbox: inbox.clone(),
+        windows: 1,
+        engine: playing,
+        shots: None,
+    };
+    let slot = Slot { inbox, window: 0 };
+    let track = Track::new(SNARE, "Snare");
+    let action = TrackAction::AddTrack { track: track.clone() }.into();
+    run_in_room(&mut room, &mut window, &slot, &host, action);
+    let reopened = engine();
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.project.state().tracks.get(SNARE), Some(&track));
+}
+
+#[test]
+fn a_restore_is_in_the_window_when_the_agent_gets_its_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine();
+    engine.new_session(&dir.path().join("Song")).unwrap();
+    let mut room = Room::new(engine.clone(), 0);
+    let studio = room.join(1, "Editor");
+    room.pump();
+    let name = String::from("Before");
+    engine
+        .run(Request {
+            by: author(1),
+            action: Action::ProjectHistory(history::HistoryAction::MarkHistory { name: name.clone() }),
+        })
+        .unwrap();
+    run(
+        &studio,
+        TrackAction::AddTrack {
+            track: Track::new(SNARE, "Snare"),
+        },
+    )
+    .unwrap();
+    room.pump();
+    assert!(studio.borrow().state().tracks.get(SNARE).is_some());
+    let mut window = Window::open_on(studio.clone(), Some(room.hub.clone()), "Session");
+    let inbox = Inbox::default();
+    let host = Host {
+        inbox: inbox.clone(),
+        windows: 1,
+        engine,
+        shots: None,
+    };
+    let slot = Slot { inbox, window: 0 };
+    let action = Action::ProjectHistory(history::HistoryAction::RestoreHistory {
+        to: history::RestoreTo::Mark { name },
+    });
+    run_in_room(&mut room, &mut window, &slot, &host, action);
+    assert!(
+        studio.borrow().state().tracks.get(SNARE).is_none(),
+        "the next read should see the restored project"
+    );
+}
+
+/// Keep delivering the room's frames while the socket waits, as the
+/// running app does independently of the client.
+fn run_in_room(room: &mut Room, window: &mut Window, slot: &Slot, host: &Host, action: Action) {
+    std::thread::scope(|scope| {
+        let reply = scope.spawn(|| host.run(None, Request { by: author(1), action }));
+        while !reply.is_finished() {
+            room.pump();
+            window.does(|screen| slot.serve(screen, &screen.platform));
+            std::thread::yield_now();
+        }
+        reply.join().unwrap().unwrap();
+    });
+}

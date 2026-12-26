@@ -416,6 +416,43 @@ impl Engine {
         Arc::new(Traced(self.session.clone()))
     }
 
+    /// Wait off the window thread for a published edit of a named song.
+    /// The carrier and the history writer are independent of each other.
+    pub fn wait_for_history(&self, version: &sync::Version, within: std::time::Duration) -> Result<(), project_file::ProjectFileError> {
+        use std::{
+            sync::mpsc,
+            task::Poll,
+            time::{Duration, Instant},
+        };
+        let Some(folder) = self.session.folder() else { return Ok(()) };
+        let failed = |why: String| project_file::ProjectFileError::Disk {
+            path: folder.display().to_string(),
+            why: format!("the edit was made but its history write could not be confirmed: {why}"),
+        };
+        let document = self.session.document();
+        let start = Instant::now();
+        while self.session.has(version) != Poll::Ready(true) {
+            if self.session.document() != document || start.elapsed() >= within {
+                return Err(failed("the window's version did not arrive".into()));
+            }
+            std::thread::park_timeout(Duration::from_millis(1));
+        }
+        let (send, wait) = mpsc::channel();
+        self.session.once_written(move || {
+            let _ = send.send(());
+        });
+        if self.session.document() != document {
+            return Err(failed("the song changed before confirmation".into()));
+        }
+        wait.recv_timeout(within.saturating_sub(start.elapsed())).map_err(|_| {
+            let why = match self.session.trouble() {
+                Poll::Ready(Some(why)) => why,
+                _ => "the writer did not confirm the update".into(),
+            };
+            failed(why)
+        })
+    }
+
     /// The session folder open, if one is.
     pub fn session_folder(&self) -> Option<std::path::PathBuf> {
         self.session.folder()

@@ -57,6 +57,7 @@ use crate::screen::{Platform, Screen};
     reason = "a request is built once and sent; boxing a variant would change every caller"
 )]
 enum Ask {
+    Version,
     Run(Request),
     Freeze(Box<project::ProjectState>, item::ItemAction),
     InsertSong,
@@ -86,6 +87,7 @@ enum Ask {
 }
 
 enum Answer {
+    Version(sync::Version),
     Ran(Result<Option<Value>, Refusal>),
     InsertSong(Box<project::ProjectState>),
     Changed,
@@ -122,7 +124,7 @@ pub struct Picture {
 struct Job {
     window: usize,
     ask: Ask,
-    reply: mpsc::Sender<Answer>,
+    reply: mpsc::Sender<(Answer, Option<sync::Version>)>,
 }
 
 /// The requests waiting for the windows to take them in.
@@ -130,7 +132,7 @@ struct Job {
 pub struct Inbox(Arc<Mutex<VecDeque<Job>>>);
 
 impl Inbox {
-    fn put(&self, window: usize, ask: Ask) -> mpsc::Receiver<Answer> {
+    fn put(&self, window: usize, ask: Ask) -> mpsc::Receiver<(Answer, Option<sync::Version>)> {
         let (reply, answer) = mpsc::channel();
         self.0
             .lock()
@@ -161,7 +163,9 @@ impl Slot {
         let jobs = self.inbox.take(self.window);
         let served = jobs.len();
         for job in jobs {
+            let before = platform.studio.borrow().published_version();
             let answer = match job.ask {
+                Ask::Version => Answer::Version(platform.studio.borrow().version()),
                 Ask::InsertSong => Answer::InsertSong(Box::new(platform.studio.borrow().state())),
                 Ask::Inserts(before, actions) => {
                     if platform.studio.borrow().state() != *before {
@@ -218,8 +222,10 @@ impl Slot {
                 }
                 Ask::Point(input) => Answer::Pointed(screen.from(crate::studio::Source::AgentPointer, || point_in(screen, input))),
             };
-            // The asker may have stopped waiting: nothing to do then.
-            let _ = job.reply.send(answer);
+            // An apart edit was made before this turn but published here.
+            let after = platform.studio.borrow().published_version();
+            let published = (before != after || matches!(answer, Answer::Stepped)).then_some(after).flatten();
+            let _ = job.reply.send((answer, published));
         }
         served
     }
@@ -280,7 +286,42 @@ pub struct Host {
 
 impl Host {
     fn ask(&self, window: usize, ask: Ask) -> Option<Answer> {
-        self.inbox.put(window, ask).recv_timeout(WINDOW_ANSWERS_WITHIN).ok()
+        let (answer, published) = self.inbox.put(window, ask).recv_timeout(WINDOW_ANSWERS_WITHIN).ok()?;
+        // The window has sent the edit. Only the socket thread waits for
+        // the engine to take it in and the writer to put it on disk.
+        if let Some(version) = published
+            && let Err(why) = self.engine.wait_for_history(&version, Duration::from_secs(30))
+        {
+            return Some(match answer {
+                Answer::Pointed(_) => Answer::Pointed(Err(why.to_string())),
+                _ => Answer::Ran(Err(Refusal::ProjectFile(why))),
+            });
+        }
+        Some(answer)
+    }
+
+    /// A restore runs on the engine. A read runs on the window, which
+    /// receives that change on a later frame, like any other peer.
+    fn restored(&self, window: usize) -> Result<(), Refusal> {
+        use sync::SharedDocument as _;
+        let shared = self.engine.shared();
+        let restored = shared.version();
+        self.engine.session_host().announce();
+        let start = Instant::now();
+        self.engine
+            .wait_for_history(&restored, Duration::from_secs(30))
+            .map_err(Refusal::ProjectFile)?;
+        while start.elapsed() < WINDOW_ANSWERS_WITHIN {
+            let Some(Answer::Version(here)) = self.ask(window, Ask::Version) else {
+                break;
+            };
+            if here == restored || matches!(shared.updates_since(here), Ok(None)) {
+                return Ok(());
+            }
+        }
+        Err(Refusal::ProjectFile(project_file::ProjectFileError::NotYet {
+            why: "the song was restored but the window has not caught up".into(),
+        }))
     }
 
     fn draw(&self, window: usize, drawing: Drawing, picture: bool, anchor: Option<String>, press: Vec<String>) -> Result<Drawn, String> {
@@ -780,9 +821,10 @@ impl agent_socket::Host for Host {
             return self.engine.run(request);
         }
         let window = window.unwrap_or(0).min(self.windows - 1);
+        let name = request.action.name().to_string();
         let unanswered = || {
             Err(Refusal::Action(ActionError::BadArguments {
-                name: request.action.name().to_string(),
+                name: name.clone(),
                 why: format!("window {window} didn't take it in within {WINDOW_ANSWERS_WITHIN:?}"),
             }))
         };
@@ -818,21 +860,32 @@ impl agent_socket::Host for Host {
             };
             let ran = apart?.run(request.action);
             if let Some(before) = ran.stepped_from {
-                // Not answered in time: it's sent with the next step.
-                let _ = self.ask(window, Ask::Stepped(ran.song, before));
+                match self.ask(window, Ask::Stepped(ran.song, before)) {
+                    Some(Answer::Stepped) => {}
+                    Some(Answer::Ran(Err(why))) => return Err(why),
+                    _ => return unanswered(),
+                }
             }
             return ran.answer;
         }
+        let restore = matches!(
+            request.action,
+            actions::Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
+        );
         let ran = match self.ask(window, Ask::Run(request.clone())) {
             Some(Answer::Ran(ran)) => ran,
             _ => return unanswered(),
         };
-        match ran {
+        let result = match ran {
             // Not the window's: the engine's (renders, listens, the set).
             Err(Refusal::Action(ActionError::NotServed { .. })) => self.engine.run(request),
             Ok(answer) if matches!(request.action, actions::Action::AudioEditor(_)) => self.when_done(window, &request.action, answer),
             ran => ran,
+        };
+        if restore && result.is_ok() {
+            self.restored(window)?;
         }
+        result
     }
 
     /// Another song (or the open one, by name): the engine's, never a
