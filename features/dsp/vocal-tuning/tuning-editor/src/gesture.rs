@@ -107,6 +107,11 @@ pub fn valued(takes: &[Take], picked: &Picked, tool: TuningTool, up: f64) -> Vec
                     notes,
                     semitones: (edit.formant + up / SEMITONE).clamp(-MAX_FORMANT, MAX_FORMANT),
                 },
+                TuningTool::Transition => TuningAction::SetTunedTransition {
+                    id,
+                    notes,
+                    milliseconds: (edit.transition_ms + up).clamp(0.0, 200.0),
+                },
                 TuningTool::Gain => TuningAction::SetTunedGain {
                     id,
                     notes,
@@ -409,6 +414,13 @@ pub fn put_back(takes: &[Take], picked: &Picked, tool: TuningTool, part: Part, h
                 semitones: was.formant,
             })
             .collect(),
+        (TuningTool::Transition, _) => notes
+            .map(|(id, notes)| TuningAction::SetTunedTransition {
+                id,
+                notes,
+                milliseconds: was.transition_ms,
+            })
+            .collect(),
         (TuningTool::Gain, _) => notes
             .map(|(id, notes)| TuningAction::SetTunedGain { id, notes, gain: was.gain })
             .collect(),
@@ -455,6 +467,7 @@ pub fn readout(tool: TuningTool, note: &Note) -> String {
         TuningTool::Vibrato => format!("{:.0} %", edit.vibrato * 100.0),
         TuningTool::Drift => format!("{:.0} %", edit.drift * 100.0),
         TuningTool::Formant => format!("{:+.1} st", edit.formant),
+        TuningTool::Transition => format!("{:.0} ms", edit.transition_ms),
         TuningTool::Gain => format!("{:+.1} dB", edit.gain),
         TuningTool::Split => String::new(),
     }
@@ -506,6 +519,13 @@ pub fn typed(takes: &[Take], picked: &Picked, tool: TuningTool, text: &str) -> O
             })
         }),
         TuningTool::Formant => number(&["st"]).and_then(|x| each(&|id, notes| TuningAction::SetTunedFormant { id, notes, semitones: x })),
+        TuningTool::Transition => number(&["ms"]).and_then(|x| {
+            each(&|id, notes| TuningAction::SetTunedTransition {
+                id,
+                notes,
+                milliseconds: x,
+            })
+        }),
         TuningTool::Gain => number(&["dB", "db"]).and_then(|x| each(&|id, notes| TuningAction::SetTunedGain { id, notes, gain: x })),
         TuningTool::Split => None,
     }

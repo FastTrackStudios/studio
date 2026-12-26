@@ -66,6 +66,13 @@ pub enum TuningAction {
         notes: Vec<NoteId>,
         semitones: f64,
     },
+    /// Smooth corrections into the next voiced note, in milliseconds per side.
+    SetTunedTransition {
+        id: ItemId,
+        #[serde(default)]
+        notes: Vec<NoteId>,
+        milliseconds: f64,
+    },
     /// Set notes' level, in decibels.
     SetTunedGain {
         id: ItemId,
@@ -118,6 +125,8 @@ pub enum TuningError {
     ShiftOutOfRange { semitones: f64 },
     #[error("a formant shift of {semitones} semitones is outside ±{MAX_FORMANT}")]
     FormantOutOfRange { semitones: f64 },
+    #[error("a transition of {milliseconds} ms is outside 0 to 200 ms")]
+    TransitionOutOfRange { milliseconds: f64 },
     #[error("an amount of {amount} is outside 0 to {MAX_AMOUNT}")]
     AmountOutOfRange { amount: f64 },
     #[error("a gain of {gain} dB is outside {MIN_GAIN} to {MAX_GAIN}")]
@@ -156,6 +165,7 @@ impl TuningAction {
             | TuningAction::SetTunedDrift { id, .. }
             | TuningAction::SetTunedVibrato { id, .. }
             | TuningAction::SetTunedFormant { id, .. }
+            | TuningAction::SetTunedTransition { id, .. }
             | TuningAction::SetTunedGain { id, .. }
             | TuningAction::SetTunedTime { id, .. }
             | TuningAction::SplitTunedNote { id, .. }
@@ -228,6 +238,19 @@ impl TuningAction {
             TuningAction::SetTunedVibrato { notes, amount, .. } => {
                 let vibrato = amount_in_range(*amount)?;
                 edit(&mut next, notes, |note| Ok(NoteEdit { vibrato, ..note.edit }))?;
+            }
+            TuningAction::SetTunedTransition { notes, milliseconds, .. } => {
+                if !(0.0..=200.0).contains(milliseconds) {
+                    return Err(TuningError::TransitionOutOfRange {
+                        milliseconds: *milliseconds,
+                    });
+                }
+                edit(&mut next, notes, |note| {
+                    Ok(NoteEdit {
+                        transition_ms: *milliseconds,
+                        ..note.edit
+                    })
+                })?;
             }
             TuningAction::SetTunedFormant { notes, semitones, .. } => {
                 let formant = *semitones;

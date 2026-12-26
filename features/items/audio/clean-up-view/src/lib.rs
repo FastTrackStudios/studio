@@ -392,7 +392,12 @@ fn parts(project: &ProjectState) -> Vec<(TrackId, String)> {
                 .and_then(named)
                 .map(|folder| format!("{folder} / "))
                 .unwrap_or_default();
-            (track.id, format!("{folder}{}", track.name))
+            let name = if !alone && folder.is_empty() {
+                format!("{} · {}", track.name, track.id.0)
+            } else {
+                format!("{folder}{}", track.name)
+            };
+            (track.id, name)
         })
         .collect()
 }
@@ -464,5 +469,6 @@ mod tests {
             .unwrap();
         assert_eq!(kick_and_snare(&project), [TrackId(3), TrackId(5)]);
         assert_eq!(parts(&project)[1].1, "Kick / In");
+        assert_eq!(parts(&project)[3].1, "In · 6");
     }
 }

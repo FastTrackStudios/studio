@@ -50,12 +50,13 @@ pub fn percent(text: &str) -> Option<f64> {
     (0.0..=100.0).contains(&typed).then_some(typed / 100.0)
 }
 
-/// The five a note has, in the bar's order.
-pub const VALUES: [TuningTool; 5] = [
+/// The six a note has, in the bar's order.
+pub const VALUES: [TuningTool; 6] = [
     TuningTool::Main,
     TuningTool::Vibrato,
     TuningTool::Drift,
     TuningTool::Formant,
+    TuningTool::Transition,
     TuningTool::Gain,
 ];
 

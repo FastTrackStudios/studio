@@ -1875,6 +1875,7 @@ actions! {
         SetTunedDrift "set_tuned_drift" Changes,
         SetTunedVibrato "set_tuned_vibrato" Changes,
         SetTunedFormant "set_tuned_formant" Changes,
+        SetTunedTransition "set_tuned_transition" Changes,
         SetTunedGain "set_tuned_gain" Changes,
         SetTunedTime "set_tuned_time" Changes,
         SplitTunedNote "split_tuned_note" Changes,

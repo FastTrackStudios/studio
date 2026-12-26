@@ -14,17 +14,19 @@ pub enum TuningTool {
     Vibrato,
     Drift,
     Formant,
+    Transition,
     Gain,
     /// Cuts where it's pressed.
     Split,
 }
 
 impl TuningTool {
-    pub const ALL: [TuningTool; 6] = [
+    pub const ALL: [TuningTool; 7] = [
         TuningTool::Main,
         TuningTool::Vibrato,
         TuningTool::Drift,
         TuningTool::Formant,
+        TuningTool::Transition,
         TuningTool::Gain,
         TuningTool::Split,
     ];
@@ -36,6 +38,7 @@ impl TuningTool {
             TuningTool::Vibrato => "Vibrato",
             TuningTool::Drift => "Drift",
             TuningTool::Formant => "Formant",
+            TuningTool::Transition => "Transition",
             TuningTool::Gain => "Gain",
             TuningTool::Split => "Split",
         }

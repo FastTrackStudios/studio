@@ -11,8 +11,8 @@ use crate::listen::{CURVE_HOP, Heard, Mark, Run};
 use crate::notes::shape;
 use crate::sinc;
 
-/// Up to here a note's edges are eased from what's asked of the note before
-/// or after it, in seconds either side of where they meet.
+/// Within this gap, leave the natural drift at a join with the note before
+/// or after it alone.
 const GLIDE: f64 = 0.04;
 /// Less than this isn't worth a grain: a thousandth of a semitone.
 const NOTHING: f64 = 1e-3;
@@ -242,7 +242,7 @@ fn smooth(x: f64) -> f64 {
 }
 
 /// Between one note and the next what's asked goes over smoothly: across
-/// the glide between them, and at least [`GLIDE`] either side of where they
+/// the glide between them, and by the outgoing note’s setting on either side of where they
 /// meet.
 fn ease(asks: &mut [Ask], curve: &[f32], notes: &[Note]) {
     let point = |seconds: f64| ((seconds / CURVE_HOP).round().max(0.0) as usize).min(asks.len() - 1);
@@ -251,7 +251,8 @@ fn ease(asks: &mut [Ask], curve: &[f32], notes: &[Note]) {
         // A pause between them: nothing to go over.
         let voiced = (point(pair[0].end)..=point(pair[1].start)).all(|n| !curve[n].is_nan());
         if voiced {
-            let reach = |note: &Note| GLIDE.min(note.seconds() * 0.3);
+            let transition = pair[0].edit.transition_ms / 1000.0;
+            let reach = |note: &Note| transition.min(note.seconds() * 0.3);
             spans.push((point(pair[0].end - reach(&pair[0])), point(pair[1].start + reach(&pair[1]))));
         }
     }
@@ -536,4 +537,28 @@ fn gains(notes: &[Note], frames: usize, rate: f64) -> Vec<f32> {
             near.iter().sum::<f32>() / near.len() as f32
         })
         .collect()
+}
+
+#[test]
+fn transition_changes_only_the_voiced_join() {
+    use vocal_tuning::{NoteEdit, NoteId};
+    let note = |n, start, shift| Note {
+        id: NoteId(n),
+        start,
+        end: start + 0.5,
+        sung: 60.0,
+        confidence: 1.0,
+        edit: NoteEdit { shift, ..NoteEdit::NONE },
+    };
+    let mut pair = [note(1, 0.0, 0.0), note(2, 0.5, 2.0)];
+    let point = |at: f64| (at / CURVE_HOP).round() as usize;
+    let mut curve = vec![60.0; point(1.0) + 1];
+    let short = asked_curve(&curve, &pair);
+    pair[0].edit.transition_ms = 125.0;
+    let long = asked_curve(&curve, &pair);
+    assert_eq!(short[point(0.42)], 60.0);
+    assert!(long[point(0.42)] > 60.0);
+    assert_eq!(long[point(0.8)], 62.0);
+    curve[point(0.5)] = f32::NAN;
+    assert_eq!(asked_curve(&curve, &pair)[point(0.42)], 60.0);
 }

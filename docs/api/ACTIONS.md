@@ -1,4 +1,4 @@
-# Every action, version 1.16
+# Every action, version 1.17
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -875,6 +875,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_tuned_drift` | Keep so much of notes' slow drift: 1 as sung, 0 none. | changes | `amount`, `id`, `notes`? | 1.1 |
 | `set_tuned_vibrato` | Keep so much of notes' vibrato: 1 as sung, 0 none, up to 2. | changes | `amount`, `id`, `notes`? | 1.1 |
 | `set_tuned_formant` | Move notes' formants (the size of the voice), in semitones. | changes | `id`, `notes`?, `semitones` | 1.1 |
+| `set_tuned_transition` | Smooth corrections into the next voiced note, in milliseconds per side. | changes | `id`, `milliseconds`, `notes`? | 1.17 |
 | `set_tuned_gain` | Set notes' level, in decibels. | changes | `gain`, `id`, `notes`? | 1.1 |
 | `set_tuned_time` | Make a note start and end elsewhere, in seconds of the recording. | changes | `end`, `id`, `note`, `start` | 1.1 |
 | `split_tuned_note` | Cut a note in two at a second of the recording. | changes | `at`, `id`, `note`, `sung`? | 1.1 |

@@ -74,6 +74,8 @@ pub struct NoteEdit {
     pub vibrato: f64,
     /// Its formants moved (the size of the voice), in semitones.
     pub formant: f64,
+    /// Smoothing on each side of the transition into the next voiced note.
+    pub transition_ms: f64,
     /// Its level, in decibels.
     pub gain: f64,
     /// Its start moved, in seconds: later is positive.
@@ -88,6 +90,7 @@ impl NoteEdit {
         drift: 1.0,
         vibrato: 1.0,
         formant: 0.0,
+        transition_ms: 40.0,
         gain: 0.0,
         start: 0.0,
         end: 0.0,
@@ -146,6 +149,7 @@ impl Note {
             drift,
             vibrato,
             formant,
+            transition_ms,
             gain,
             start,
             end,
@@ -158,6 +162,7 @@ impl Note {
             && shift.abs() <= MAX_SHIFT
             && (0.0..=MAX_AMOUNT).contains(&drift)
             && (0.0..=MAX_AMOUNT).contains(&vibrato)
+            && (0.0..=200.0).contains(&transition_ms)
             && formant.abs() <= MAX_FORMANT
             && (MIN_GAIN..=MAX_GAIN).contains(&gain)
             && start.is_finite()

@@ -48,14 +48,16 @@
           <Vector name="Curve" x=4 y=5 w=14 h=10 geometry="M0,9 L4,2 L9,6 L14,1" stroke-weight=1.4 stroke-join="round" bind:stroke="$text.dim" />
         </Frame>
         <Frame name="@envelopes" x=264 y=34 w=22 h=20 bind:visible="h >= 58 && ui.automation" />
-        <Frame name="Folder tools" x=56 y=34 w=96 h=16 bind:visible="h >= 58 && track.folder">
+        <Frame name="Folder tools" x=56 y=34 w=34 h=16 bind:visible="h >= 58 && track.folder">
           <Rectangle name="Hits face" w=34 h=16 radius=3 bind:fill="mix(track.tint, #000000, 0.25)" />
           <Text name="Hits" w=34 y=2 h=12 size=10 text-align="center" bind:fill="$text.dim">Hits</Text>
-          <Rectangle name="Comp face" x=38 w=58 h=16 radius=3 bind:fill="mix(track.tint, #000000, 0.25)" />
-          <Text name="Best comp" x=38 y=2 w=58 h=12 size=10 text-align="center" bind:fill="$text.dim">Best comp</Text>
+        </Frame>
+        <Frame name="Comp tool" x=94 y=34 w=58 h=16 bind:visible="h >= 58 && (track.folder || (!track.armed && track.lanes > 1))">
+          <Rectangle name="Comp face" x=0 w=58 h=16 radius=3 bind:fill="mix(track.tint, #000000, 0.25)" />
+          <Text name="Best comp" x=0 y=2 w=58 h=12 size=10 text-align="center" bind:fill="$text.dim">Best comp</Text>
         </Frame>
         <Frame name="@hits" x=56 y=34 w=34 h=16 bind:visible="h >= 58 && track.folder" />
-        <Frame name="@best-comp" x=94 y=34 w=58 h=16 bind:visible="h >= 58 && track.folder" />
+        <Frame name="@best-comp" x=94 y=34 w=58 h=16 bind:visible="h >= 58 && (track.folder || (!track.armed && track.lanes > 1))" />
         <!-- Lanes: in the gutter under mute and solo (the owner, 2026-12-15), only on a
              track with more than one take lane (the owner, 2026-12-16). -->
         <Frame name="Lanes" x=298 y=32 w=43 h=16 bind:visible="h >= 58 && !track.folder && track.lanes > 1">

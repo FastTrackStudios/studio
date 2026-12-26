@@ -31,4 +31,5 @@ bindings (
     {keys "4", action "tuning_editor.tool_formant", context @Custom"tuning", desc "Formant"}
     {keys "5", action "tuning_editor.tool_gain", context @Custom"tuning", desc "Gain"}
     {keys "6", action "tuning_editor.tool_split", context @Custom"tuning", desc "Split"}
+    {keys "7", action "tuning_editor.tool_transition", context @Custom"tuning", desc "Transition to the next note"}
 )

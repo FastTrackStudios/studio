@@ -336,3 +336,44 @@ fn an_auto_best_comp_is_a_new_comp_named_auto_and_the_one_that_played_is_left() 
     let lanes: Vec<u64> = made.areas.iter().map(|area| area.lane.0).collect();
     assert_eq!(lanes, [2, 1], "phrase A from take 2, the rest take 1's: {:?}", made.areas);
 }
+
+#[test]
+fn best_comp_on_one_track_without_sections_uses_its_recordings() {
+    let (mut song, media) = song();
+    song.sections.clear();
+    let proposal = EditingEngine::new(media)
+        .analyse_comps(
+            &song,
+            Some(TrackId(1)),
+            None,
+            &CompAnalysisAction::ProposeBestComp {
+                stretches: Vec::new(),
+                phrase_bars: 4.0,
+                auto: true,
+            },
+        )
+        .unwrap();
+    let CompAnalysisAnswer::Best { phrases, choices } = proposal.answer else {
+        panic!()
+    };
+    assert_eq!(phrases, 2);
+    assert_eq!(choices.iter().map(|choice| choice.take.0.as_str()).collect::<Vec<_>>(), ["2", "3"]);
+}
+
+#[test]
+fn best_comp_leaves_the_previous_take_between_punches() {
+    let (mut song, _) = song();
+    let punch = |id, position, length| Item {
+        position,
+        length,
+        ..lane_item(id, 2, "t2.wav")
+    };
+    song.items = Items::from_items([
+        lane_item(1, 1, "t1.wav"),
+        punch(2, 4.0, 3.0),
+        punch(3, 1.0, 2.0),
+        punch(4, 2.5, 1.0),
+    ]);
+    let parts = crate::comps::recorded_parts(&song, TrackId(1), LaneId(2), Stretch { start: 2.0, end: 6.0 });
+    assert_eq!(parts, [Stretch { start: 2.0, end: 3.5 }, Stretch { start: 4.0, end: 6.0 }]);
+}
