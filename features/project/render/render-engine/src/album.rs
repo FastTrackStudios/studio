@@ -9,6 +9,7 @@ use std::{
 };
 
 pub mod master;
+mod meters;
 mod revise;
 use master::{Factory, Live, Master, Settings};
 
@@ -189,9 +190,11 @@ impl Prepared {
                 samples.extend_from_slice(&block);
                 left -= n;
             }
+            let unavailable = playing.unavailable();
             drop(playing);
             drop(mix);
             let mut master = Master {
+                trace: Arc::default(),
                 dry: Arc::new(samples),
                 make,
                 settings: source.settings.clone(),
@@ -207,6 +210,7 @@ impl Prepared {
                 isrc: String::new(),
                 chain: vec![],
                 rack: String::new(),
+                unavailable,
                 printed,
                 spectrum: vec![],
                 from: span.from,
@@ -304,6 +308,7 @@ impl Prepared {
                 entry: None,
                 spectrum: measure::spectrum(&stereo, rate),
                 rack: String::new(),
+                unavailable: vec![],
                 printed: None,
                 waveform: waveform(&stereo, length),
                 last_sound: None,
@@ -350,6 +355,8 @@ impl Prepared {
             gain = 10_f32.powf((quiet - level) as f32 / 20.0);
         }
         Ok(Cue {
+            trace: vec![],
+            meter: None,
             live: vec![],
             position: Arc::new(AtomicUsize::new(track.start + offset)),
             isolated: if matched {
@@ -366,6 +373,8 @@ impl Prepared {
 }
 
 struct Cue {
+    meter: Option<meters::Meter>,
+    trace: meters::Trace,
     live: Vec<Live>,
     position: Arc<AtomicUsize>,
     isolated: Option<(Arc<Vec<f32>>, usize)>,
@@ -387,6 +396,12 @@ impl Monitor {
     pub fn process(&mut self, output: &mut audio::AudioBuffer, frames: usize) {
         while !self.retired.is_full() {
             let Ok(next) = self.requests.pop() else { break };
+            let mut next = next;
+            if let (Some(new), Some(old)) = (&mut next, &mut self.current)
+                && Arc::ptr_eq(&new.position, &old.position)
+            {
+                new.meter = old.meter.take();
+            }
             if let Some(old) = std::mem::replace(&mut self.current, next) {
                 // This is the only producer and a free slot was checked above.
                 let _ = self.retired.push(old);
@@ -415,6 +430,9 @@ impl Monitor {
         for live in &mut cue.live {
             live.apply(output, cue.at, heard, cue.gain);
         }
+        if let Some(meter) = &mut cue.meter {
+            meter.feed(output, heard, cue.at, &cue.live, &cue.trace);
+        }
         cue.at += heard;
         cue.position.store(cue.at, Ordering::Relaxed);
     }
@@ -431,6 +449,7 @@ struct State {
 }
 
 struct Cursor {
+    readings: rtrb::Consumer<meters::Reading>,
     matched: bool,
     position: Arc<AtomicUsize>,
     end: usize,
@@ -566,6 +585,7 @@ impl Album {
     pub fn read(&self) -> AlbumReport {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         self.check_sources(&mut state);
+        state.read_meters();
         let mut report = state.report.clone();
         if let Some(c) = &state.cursor {
             let at = c.position.load(Ordering::Relaxed);
@@ -629,6 +649,8 @@ impl Album {
                 .filter(|l| *l > render::SILENCE)
                 .fold(level, f64::min);
             Cue {
+                trace: vec![],
+                meter: None,
                 live: vec![],
                 audio: Arc::default(),
                 isolated: Some((song.samples.clone(), 0)),
@@ -648,8 +670,27 @@ impl Album {
                 .map(|t| (t.stats.entry, t.start))
                 .collect()
         };
-        state.preview(&mut cue)?;
+        let target = state.preview(&mut cue)?;
+        let (meter, readings) = meters::Meter::new(self.rate);
+        cue.meter = Some(meter);
+        cue.trace = state.traces(&cue, entry);
+        state.report.history.clear();
+        state.report.held_gr = 0.;
+        state.report.live_lufs = None;
+        state.report.matched_lufs = if matched {
+            target.or_else(|| {
+                state
+                    .report
+                    .measured
+                    .iter()
+                    .find(|m| m.entry == entry)
+                    .map(|m| m.loudness.integrated_lufs + 20. * f64::from(cue.gain).log10())
+            })
+        } else {
+            None
+        };
         let cursor = Cursor {
+            readings,
             matched,
             position: cue.position.clone(),
             end: cue.end,
@@ -880,6 +921,10 @@ mod tests {
         album.play(Some(2), 0.0, true).unwrap();
         architect::rt::assert_no_alloc(|| monitor.process(&mut out, 6000));
         assert_eq!(out.channel(0)[500], ready.audio[next * 2 + 1000]);
+        let report = album.read();
+        assert_eq!(report.history.len(), 1);
+        assert!(report.history[0][0] > -20.);
+        assert!(report.live_lufs.unwrap().iter().all(|v| v.is_finite()));
         album.stop().unwrap();
         architect::rt::assert_no_alloc(|| monitor.process(&mut out, 6000));
         assert!(monitor.current.is_none());

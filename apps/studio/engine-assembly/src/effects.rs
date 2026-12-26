@@ -276,7 +276,7 @@ pub fn unavailable(takes: Takes, keyed: bool) -> Box<dyn Processor> {
 /// Where value `key` goes in `contract`: its number, and its value as a
 /// position. A number is its own place, its value one already; a name is
 /// the contract's parameter with that id, its plain value normalized.
-fn place(contract: &[parameters::Parameter], key: &str, value: f64) -> Option<(u32, f64)> {
+pub(crate) fn place(contract: &[parameters::Parameter], key: &str, value: f64) -> Option<(u32, f64)> {
     if let Some(number) = project_graph::effects::numbered(key) {
         return Some((number, value));
     }

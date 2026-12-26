@@ -10,6 +10,8 @@ description = "Builds the engine: names every implementation, wires each to what
 kind = "assembly"
 
 [dependencies]
+limiter-engine.workspace = true
+limiter.workspace = true
 comp.workspace = true
 # The features an app's assembly registers (chart, …).
 engine-part.workspace = true
@@ -313,7 +315,6 @@ transient.workspace = true
 comp-engine.workspace = true
 gate-engine.workspace = true
 deesser-engine.workspace = true
-limiter-engine.workspace = true
 saturation-engine.workspace = true
 mic-modeling-engine.workspace = true
 drum-trigger-engine.workspace = true
@@ -327,7 +328,6 @@ guide-instrument.workspace = true
 eq.workspace = true
 gate.workspace = true
 deesser.workspace = true
-limiter.workspace = true
 saturation.workspace = true
 modulation.workspace = true
 pitch.workspace = true
