@@ -542,11 +542,39 @@ impl Drop for Parts {
 fn remove_left_parts(folder: &Path) {
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     for entry in entries.flatten() {
-        let named = entry.file_name().to_string_lossy().starts_with(PARTS);
-        let left = named && std::fs::File::open(entry.path().join("lock")).is_ok_and(|lock| lock.try_lock().is_ok());
-        if left {
-            let _ = std::fs::remove_dir_all(entry.path());
+        let name = entry.file_name();
+        let Some((pid, number)) = name.to_str().and_then(|s| s.strip_prefix(PARTS)?.split_once('-')) else {
+            continue;
+        };
+        if pid.parse::<u32>().is_err() || number.parse::<u64>().is_err() || !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
         }
+        let lock_path = entry.path().join("lock");
+        let Ok(lock) = std::fs::File::options().read(true).write(true).open(&lock_path) else {
+            continue;
+        };
+        if lock.try_lock().is_err() {
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(entry.path()) else { continue };
+        let files = files.collect::<Result<Vec<_>, _>>();
+        let Ok(files) = files else { continue };
+        if !files.iter().all(|file| {
+            let name = file.file_name();
+            let name = name.to_string_lossy();
+            let stem = name.trim_end_matches(".part").strip_suffix(".wav");
+            file.file_type().is_ok_and(|t| t.is_file())
+                && (name == "lock" || stem.is_some_and(|s| s == "mix" || s.parse::<usize>().is_ok()))
+        }) {
+            continue;
+        }
+        for file in files {
+            if file.path() != lock_path {
+                let _ = std::fs::remove_file(file.path());
+            }
+        }
+        let _ = std::fs::remove_file(lock_path);
+        let _ = std::fs::remove_dir(entry.path());
     }
 }
 
@@ -558,7 +586,7 @@ fn finish(part: &Path, path: &Path, holds: Holds, from: u32, format: render::For
     drop(played);
     let loudness = measure::loudness(&samples, format.sample_rate);
     let clips = samples.iter().filter(|sample| sample.abs() > 1.0).count() as u64;
-    files::write(path, &samples, format)?;
+    files::write_new(path, &samples, format)?;
     Ok(BouncedFile {
         path: path.display().to_string(),
         holds,

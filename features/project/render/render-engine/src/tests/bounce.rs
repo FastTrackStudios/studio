@@ -149,11 +149,25 @@ fn parts_left_by_an_app_that_went_are_taken_away_and_nothing_else_is() {
         std::fs::File::create(path.join("lock")).unwrap()
     };
     drop(parts(".bouncing-1-1"));
+    drop(parts(".bouncing-3-1"));
+    std::fs::write(dir.path().join(".bouncing-3-1/recording.wav"), b"keep").unwrap();
     let held = parts(".bouncing-2-1");
     held.try_lock().unwrap();
     std::fs::create_dir(dir.path().join(".bouncing-no-lock")).unwrap();
     let bounces = bounces();
     bounces.start(vec![song("One")], asked(), dir.path().to_path_buf()).unwrap();
     bounces.wait();
-    assert_eq!(names(dir.path()), [".bouncing-2-1", ".bouncing-no-lock", "One - Stems", "One.wav"]);
+    assert_eq!(
+        names(dir.path()),
+        [".bouncing-2-1", ".bouncing-3-1", ".bouncing-no-lock", "One - Stems", "One.wav"]
+    );
+}
+
+#[test]
+fn a_name_taken_during_the_bounce_is_never_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Mix.wav");
+    std::fs::write(&path, b"another recording").unwrap();
+    assert!(crate::files::write_new(&path, &[0.0; 8], asked().format(RATE)).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), b"another recording");
 }

@@ -26,7 +26,8 @@ hound.workspace = true
 # A render's statistics as a page of its own.
 render-page.workspace = true
 
+tempfile = "3.8"
+
 [dev-dependencies]
 render-conformance.workspace = true
 jobs-fake.workspace = true
-tempfile = "3.8"
