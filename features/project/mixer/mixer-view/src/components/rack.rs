@@ -222,7 +222,7 @@ pub(super) fn InsertRack(
                         let owner=column.owner;
                         let left=index as f64*width-at;
                         let count=column.rows.len();
-                        let label=if (count+1) as f64*ROW>tall {format!("+   {count} FX ↕")}else{"+".to_owned()};
+                        let label=if mastering{"+  Add effect".to_owned()}else if (count+1) as f64*ROW>tall {format!("+   {count} FX ↕")}else{"+".to_owned()};
                         let names=column.rows.iter().map(|row|row.name.as_str()).collect::<Vec<_>>().join(" · ");
                         rsx!{button{key:"{owner:?}", "data-fx-add":"{owner:?}",title:"Add effect  {names}",style:"position:absolute; left:{left}px; top:0; width:{width}px; height:{ROW}px; background:transparent; border:0; border-right:1px solid {rule}; color:{ink}; font-size:12px;",
                             onclick:move |_|list.set(Some((Listed::Add(owner),left,ROW))),"{label}"}}

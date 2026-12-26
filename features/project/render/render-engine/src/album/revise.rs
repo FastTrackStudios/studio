@@ -3,7 +3,8 @@
 use super::*;
 
 impl State {
-    pub(super) fn preview(&self, cue: &mut Cue) -> Result<(), String> {
+    pub(super) fn preview(&self, cue: &mut Cue) -> Result<Option<f64>, String> {
+        let mut matched = None;
         if let Some((_, start)) = &cue.isolated
             && let Some(t) = cue.audio.tracks.iter().find(|t| t.start == *start)
             && let Some(song) = self.cache.iter().find(|s| s.stats.entry == t.stats.entry)
@@ -16,6 +17,7 @@ impl State {
                 .iter()
                 .any(|(id, s)| Some(*id) == t.stats.entry && s.version_b == other.version_b);
             let target = (level + 20. * f64::from(cue.gain).log10()).min(*lu);
+            matched = Some(target);
             cue.gain = 10f32.powf(((target - if switching { *lu } else { level }) / 20.) as f32);
         }
         for (i, track) in cue.audio.tracks.iter().enumerate() {
@@ -52,6 +54,7 @@ impl State {
                 }
             }
             cue.live.push(Live {
+                peaks: [0.; 3],
                 start: track.start,
                 end: track.end,
                 incoming,
@@ -69,10 +72,10 @@ impl State {
                 },
             });
         }
-        Ok(())
+        Ok(matched)
     }
 
-    fn playing(&self) -> Result<Option<Cue>, String> {
+    fn playing(&mut self) -> Result<Option<Cue>, String> {
         let (Some(cursor), Some(audio)) = (&self.cursor, &self.prepared) else {
             return Ok(None);
         };
@@ -88,7 +91,17 @@ impl State {
             cue.gain = 1.;
         }
         cue.position = cursor.position.clone();
-        self.preview(&mut cue)?;
+        cue.trace = self.traces(&cue, entry);
+        let target = self.preview(&mut cue)?;
+        if cursor.matched {
+            self.report.matched_lufs = target.or_else(|| {
+                self.report
+                    .measured
+                    .iter()
+                    .find(|m| m.entry == entry)
+                    .map(|m| m.loudness.integrated_lufs + 20. * f64::from(cue.gain).log10())
+            });
+        }
         Ok(Some(cue))
     }
 }

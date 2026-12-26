@@ -36,7 +36,7 @@ fn MasterFace(face: FaceProps) -> Element {
                 span {style:"color:#78adff;", "{status}"}
             }
             hardware::KnobSurface { grab, on_change: face.on_change, style:"display:flex;gap:6px;flex-wrap:wrap;",
-                for name in ["width","mono_bass","in_gain","ceiling","release","match"] {
+                for name in ["in_gain","ceiling","width","mono_bass","release","match"] {
                     if let Some((parameter, value)) = hardware::value_of(&face, name) {
                         Control { key:"{name}", name, parameter, value, grab, change:face.on_change }
                     }

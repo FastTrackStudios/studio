@@ -7,6 +7,7 @@ use render::{AlbumCommand, AlbumReport, ListenAction};
 use render_view::Ask;
 use setlist::{EntryId, Part, Piece, Setlist, SetlistAction, SetlistId, Setlists};
 
+mod desk;
 mod rack;
 const STYLE: &str = r#"
 .album {position:relative;background:#131519;color:#ebedf2;font:14px system-ui;display:flex;flex-direction:column;gap:10px;height:100%;box-sizing:border-box;padding:18px 26px;user-select:none;font-variant-numeric:tabular-nums}
@@ -64,6 +65,66 @@ const STYLE: &str = r#"
 .album .fields label{gap:2px}
 }
 @media(min-height:1000px){.album{gap:18px;padding:24px 4%;font-size:16px}.album td{height:54px}.album .sets{left:4%;top:74px}.album .editor{gap:16px}.album .fields{justify-content:start;gap:20px}.album input:not(.fx-host *){width:120px}}
+
+.album .desk{position:relative;display:flex;gap:14px;flex:1;min-height:0}
+.album .list{overflow:auto;flex:1;min-height:0}
+.album .processor{position:absolute;left:0;right:0;top:402px;bottom:0;display:flex;gap:14px;overflow:auto;border-top:1px solid #424a56}
+.album .pinned{position:absolute;right:256px;bottom:0;width:min(850px,65vw);height:min(480px,60vh);overflow:auto;z-index:3;box-shadow:0 8px 30px #0009}
+.album .panel{flex:1;min-width:0;overflow:auto;background:#141417}
+.album .fx-host button.tool,.album button[data-fx-add]{background:#28303b!important;border:1px solid #475161!important;border-radius:5px;color:#f1f4fa;padding:5px 12px;font-size:14px!important;min-height:30px}
+.album .fx-host [data-inserts]{margin-top:12px}
+.album .fx-host [data-inserts]>div:first-child{top:-12px!important;height:32px!important}
+.album .fx-host button.tool:hover{background:#345686!important}
+.album .meter-bank{width:30%;min-width:335px;display:flex;flex-direction:column;gap:9px;padding:14px 10px;box-sizing:border-box;font-size:13px}
+.album .meter-line,.album .lufs{display:flex;justify-content:space-between;align-items:center}
+.album .meter-line span{width:66px}
+.album .lufs{font-size:24px;padding-bottom:8px;border-bottom:1px solid #323a46}
+.album .checklist{position:absolute;right:24px;bottom:62px;max-height:62%;width:min(760px,80vw);overflow:auto;padding:12px;background:#1b2028;z-index:8;box-shadow:0 5px 28px #0009}
+.album .checklist button{width:100%;display:flex;text-align:left;gap:14px;margin:3px 0}
+.album .checklist strong{min-width:176px}
+.album .offline-detail{position:absolute;right:0;top:38px;width:380px;box-sizing:border-box;background:#212731;box-shadow:0 5px 24px #0009;z-index:7;padding:12px;max-height:260px;overflow:auto}
+.album .offline-detail div{padding:5px;border-bottom:1px solid #373e48}
+.album.editing .sidebar{max-height:395px}
+.album.editing .spectrum{overflow:hidden}
+/* The album matches the whole take at the transport. Its final
+   limiter always prints at unity monitor gain. */
+.album .panel[data-limit=true] [data-gate-control=match]{display:none}
+.album.editing .processor{background:#131519;z-index:2}
+.album .pinned .panel{height:100%}
+.album .meter-line span{white-space:nowrap}
+.album .meter-bank svg{flex:1;min-height:38px;max-height:116px}
+.album .panel[data-limit=true] [data-gate-control=in_gain],.album .panel[data-limit=true] [data-gate-control=ceiling]{flex-basis:49%!important;background:#223044!important}
+.album .panel[data-limit=true] [data-gate-control=in_gain] div,.album .panel[data-limit=true] [data-gate-control=ceiling] div{font-size:18px!important}
+.album.editing .list{max-height:396px}
+.album.editing td{height:36px}
+.album.editing td small{display:inline;margin-left:6px}
+@media(min-height:1100px){
+.album.editing td{height:43px}
+.album.editing .list,.album.editing .sidebar{max-height:466px}
+.album .processor{top:475px}
+.album.editing .wave{height:108px}
+.album .meter-bank{gap:18px;font-size:16px;padding:24px}
+.album .meter-line span{width:90px}
+.album .lufs{font-size:32px}
+}
+@media(max-height:950px){
+.album.editing .list,.album.editing .sidebar{max-height:322px}
+.album.editing td{height:29px;padding:1px 5px;font-size:13px}
+.album.editing td button{padding:2px 6px}
+.album.editing .wave{height:32px}
+.album.editing .processor{top:328px}
+.album .meter-bank{gap:5px;padding:5px}
+.album .lufs{font-size:19px;padding-bottom:3px}
+.album.editing .editor button{padding:3px 8px}
+.album.editing .editor input{padding:4px 7px}
+.album.editing .sidebar{gap:4px!important}
+.album.editing .spectrum svg{height:43px!important}
+.album.editing .spectrum{font-size:11px!important}
+.album.editing [data-limit=true] [data-effect-window]>div:last-child>div{padding:5px!important;gap:4px!important}
+.album.editing [data-limit=true] [data-gate-control]{max-height:58px}
+.album.editing .sidebar button{padding:4px 8px}
+.album.editing .sidebar button.tool{padding:5px 12px}
+}
 "#;
 
 fn sets(screen: &Screen) -> Result<Setlists, String> {
@@ -475,7 +536,7 @@ fn spectrum(report: &AlbumReport, selected: &render::AlbumMeasurement) -> Elemen
             .collect::<String>()
     };
     rsx! {
-        div{style:"width:236px;color:#a9b3c4;font-size:12px",
+        div{class:"spectrum",style:"width:236px;color:#a9b3c4;font-size:12px",
             span{style:"color:#69adff","Song"} "   /   Album"
             if reference.is_some(){span{style:"color:#eeba70","   /   Reference"}}
             svg {view_box:"0 0 230 76",width:"236",height:"76",style:"display:block;background:#101318;margin-top:5px",
@@ -519,6 +580,8 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
             }
         }
     });
+    let mut opened = use_signal(|| None::<u64>);
+    let mut checking = use_signal(|| false);
     let clipboard = use_signal(|| None::<rack::CopyFx>);
     let mut selected = use_signal(|| None::<EntryId>);
     let mut gesture = use_signal(|| None::<usize>);
@@ -743,17 +806,18 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     };
     let reference_track = report.measured.iter().find(|m| m.entry.is_none());
     let mut ref_seek = move |x: f64, duration: f64| offset.set((x / ref_width()).clamp(0., 0.99999) * duration);
+    let issues = current.map(|set| desk::warnings(set, &report)).unwrap_or_default();
     let start = screen.folder_to_start_in();
     rsx! {
         style {{STYLE}}
-        div {class:"album","data-album":"",tabindex:"0",
+        div {class:if opened().is_some(){"album editing"}else{"album"},"data-album":"",tabindex:"0",
             onmounted:move|e|async move{let _=e.set_focus(true).await;},
             onmouseup:move |_|drag.set(None),
             onkeyup:move|e|e.stop_propagation(),onkeydown:move|e|{
                 e.stop_propagation();
                 if e.key().to_string()==" "||e.key().to_string()=="Space"{e.prevent_default();if !e.is_auto_repeating(){toggle();}return;}
                 match e.key(){
-                    Key::Named(NamedKey::Escape)=>on.call(Ask::Back),
+                    Key::Named(NamedKey::Escape)=>if checking(){checking.set(false)}else if opened().is_some(){opened.set(None)}else{on.call(Ask::Back)},
                     Key::Character(c) if (e.modifiers().ctrl()||e.modifiers().meta()) && c.eq_ignore_ascii_case("z")=>{
                         e.prevent_default();if e.modifiers().shift(){redo()}else{undo()}
                     }
@@ -803,10 +867,11 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                     },
                     div {style:"width:{percent}%"}
                 }
+                if let Some(level)=report.matched_lufs.filter(|_|playback.is_some()){span{"Matched {level:.1} LUFS"}}
                 button {disabled:!ready||next.is_none(),onclick:move |_|if let Some(e)=focus{play(Some(e.0),transition,false);},"Last 5 s → Next"}
             }
-            div {style:"position:relative;display:flex;gap:14px;flex:1;min-height:0",
-            div {style:"overflow:auto;flex:1;min-height:0",
+            div {class:"desk",
+            div {class:"list",
                 table {
                     thead {tr {for (h,w) in [("#","4%"),("Song / master","21%"),("Time","10%"),("Transition","9%"),("Trim dB","7%"),("Δ median LU","10%"),("LUFS-I","6%"),("LUFS-S max","8%"),("dBTP","6%"),("Compare","12%"),("Order","7%")]{th {style:"width:{w}","{h}"}}}}
                     tbody {
@@ -844,10 +909,16 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                                     },
                                     td {if active==Some(entry_id) {"▶"}else{"{i+1:02}"}}
                                     td {onclick:move |_|{selected.set(Some(entry_id));paused.set(None);},"{title}"
-                                        if outdated{small {class:"amber","Out of date"}}
+                                        if opened().is_some(){
+                                            if outdated{small{class:"amber"," · Out of date"}}
+                                            else if let Some(seconds)=tail{small{class:"amber"," · {seconds:.1} s silent"}}
+                                            else if let Some(m)=m.filter(|m|!m.unavailable.is_empty()){small{class:"amber"," · {m.unavailable.len()} offline"}}
+                                        }
+                                        else if outdated{small {class:"amber","Out of date"}}
+                                        else if let Some(m)=m.filter(|m|!m.unavailable.is_empty()){small{class:"amber","{m.unavailable.len()} offline"}}
                                         else if !chain.is_empty(){small {"{chain}"}}
                                     }
-                                    td {"{clock}" if let Some(seconds)=tail {small {class:"amber","{seconds:.1} s silent"}}}
+                                    td {"{clock}" if let Some(seconds)=tail.filter(|_|opened().is_none()) {small {class:"amber","{seconds:.1} s silent"}}}
                                     td {if plan.album.crossfade_ms!=0||plan.album.gap_ms!=0{"{transition}"}}
                                     td {if trim!=0.{"{trim:.1}"}}
                                     td {
@@ -879,13 +950,14 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 }
             }
             if let (Some(set),Some(entry),Some(m))=(current,focus,focused){
-                div {style:"display:flex;flex-direction:column;gap:12px;width:236px",
+                div {class:"sidebar",style:"display:flex;flex-direction:column;gap:12px;width:236px",
                     if !busy{
-                        rack::Rack{key:"{rack_set}-{entry.0}",set:set.clone(),id:entry,original:m.rack.clone(),clipboard,hold:move |held:bool|{gesture.set(held.then(||past.peek().len()));if !held{*revision.write()+=1;}},compare:move |_|{
+                        rack::Rack{key:"{rack_set}-{entry.0}",set:set.clone(),id:entry,original:m.rack.clone(),offline:m.unavailable.clone(),clipboard,opened,meters:desk::meters(&report),hold:move |held:bool|{gesture.set(held.then(||past.peek().len()));if !held{*revision.write()+=1;}},compare:move |_|{
                             if let Some((Some(id),time,_))=playback && id==entry.0 && !compare(){play(Some(id),time,true);}
                             else {compare.set(true);}
                         },commit:move|result|change.call((result,0))}
                     }
+                    if !m.unavailable.is_empty(){desk::Offline{key:"{rack_set}-{entry.0}",slots:m.unavailable.clone()}}
                     if let Some(reason)=&m.printed{small{class:"amber","Printed · {reason}"}}
                     {spectrum(&report,m)}
                 }
@@ -929,6 +1001,18 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 }
                 if let (Some(set),Some(entry))=(current,focus) {
                     {let set=set.id.clone();rsx!{button {disabled:busy,onclick:move |_|open_mix.call((set.clone(),entry)),"Open mix"}}}
+                }
+                button {onclick:move |_|checking.toggle(),"Preflight · {issues.len()}"}
+                if checking(){
+                    div{class:"checklist",
+                        if issues.is_empty(){"No warnings"}
+                        for (entry,title,warnings) in issues{
+                            button {onclick:move |_|{
+                                if playback.is_some(){audition.call(AlbumCommand::Stop);}
+                                selected.set(Some(entry));paused.set(None);checking.set(false);opened.set(None);
+                            },strong{"{title}"} span{class:"amber","{warnings}"}}
+                        }
+                    }
                 }
                 div {class:"deliver", crate::delivery::Masters {bounce}}
             }

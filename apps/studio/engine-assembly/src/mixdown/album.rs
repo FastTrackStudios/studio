@@ -3,7 +3,7 @@
 use super::*;
 use crate::effects::{self, BuiltInsRef, Made, Making};
 use audio::Audio;
-use processor::{Format, Inputs, Kind, Outputs, PortBuffer};
+use processor::{Format, Inputs, Kind, Outputs, PortBuffer, Processor};
 use render_engine::album::master::{BLOCK, Chain as Rack, Factory, Settings};
 use time::SampleRate;
 
@@ -98,6 +98,7 @@ fn build(inherited: &signal::Chain, settings: &Settings, rate: SampleRate, built
             layer.blocks.push(signal::Block::signal(id.to_string(), "master-limiter"));
         }
     }
+    let mut limiter_stage = None;
     let mut stages = Vec::<Made>::new();
     let chain_len = layer.blocks.len();
     for (i, block) in layer.blocks.iter_mut().enumerate() {
@@ -128,6 +129,19 @@ fn build(inherited: &signal::Chain, settings: &Settings, rate: SampleRate, built
                 }
             }
             rack.ceiling = Some(*block.params.get("ceiling").unwrap_or(&-1.));
+            let (controller, processor) = limiter_engine::MasterLimiter::new(rate, BLOCK as u32);
+            let contract = limiter::master_parameters();
+            let placed = block
+                .params
+                .iter()
+                .filter_map(|(k, v)| effects::place(&contract, k, *v))
+                .map(|(i, v)| (i.to_string(), v))
+                .collect();
+            controller.set_all(effect_making::slot_values(&placed));
+            rack.latency += processor.latency() as usize;
+            rack.names.push(block.shown_name().to_owned());
+            limiter_stage = Some((controller, processor));
+            continue;
         }
         let made = effects::make_caught(
             block,
@@ -147,7 +161,7 @@ fn build(inherited: &signal::Chain, settings: &Settings, rate: SampleRate, built
         stages.push(made);
     }
     rack.rack = serde_json::to_string(&chain).map_err(|e| e.to_string())?;
-    if !stages.is_empty() {
+    if !stages.is_empty() || limiter_stage.is_some() {
         let buffer = || {
             PortBuffer::new(
                 Kind::of::<Audio>(),
@@ -174,11 +188,24 @@ fn build(inherited: &signal::Chain, settings: &Settings, rate: SampleRate, built
                 made.processor.process(&block, &Inputs::new(&input), &mut Outputs::new(&mut output));
                 std::mem::swap(&mut input[0], &mut output[0]);
             }
+            let peak = |port: &PortBuffer| {
+                let a = port.get::<Audio>().unwrap();
+                (0..2).flat_map(|i| &a.channel(i)[..frames]).fold(0f32, |p, x| p.max(x.abs()))
+            };
+            let before = peak(&input[0]);
+            let mut reduction = 0.;
+            if let Some((_, limiter)) = &mut limiter_stage {
+                output[0].clear(frames as u32);
+                limiter.process(&block, &Inputs::new(&input), &mut Outputs::new(&mut output));
+                reduction = limiter.reduction_db();
+                std::mem::swap(&mut input[0], &mut output[0]);
+            }
             let result = input[0].get::<Audio>().unwrap();
             for (i, pair) in samples.chunks_exact_mut(2).enumerate() {
                 pair[0] = result.channel(0)[i];
                 pair[1] = result.channel(1)[i];
             }
+            [before, peak(&input[0]), reduction]
         }));
     }
     Ok(rack)

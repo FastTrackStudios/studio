@@ -1343,6 +1343,8 @@ pub enum AlbumCommand {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AlbumMeasurement {
     #[serde(default)]
+    pub unavailable: Vec<(Option<u64>, String)>,
+    #[serde(default)]
     pub spectrum: Vec<f64>,
     #[serde(default)]
     pub rack: String,
@@ -1367,6 +1369,16 @@ pub struct AlbumMeasurement {
 /// Preparing a new album invalidates the old comparison immediately.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AlbumReport {
+    /// Input/output peak dBFS and linked gain reduction dB, oldest first.
+    #[serde(default)]
+    pub history: Vec<[f32; 3]>,
+    #[serde(default)]
+    pub held_gr: f32,
+    /// Momentary, short-term and integrated LUFS since play.
+    #[serde(default)]
+    pub live_lufs: Option<[f64; 3]>,
+    #[serde(default)]
+    pub matched_lufs: Option<f64>,
     #[serde(default)]
     pub measuring: bool,
     #[serde(default)]

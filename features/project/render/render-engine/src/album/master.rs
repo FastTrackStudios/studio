@@ -18,7 +18,8 @@ pub struct Chain {
     pub rack: String,
     pub ceiling: Option<f64>,
     pub latency: usize,
-    pub process: Option<Box<dyn FnMut(&mut [f32], usize) + Send>>,
+    pub levels: [f32; 3],
+    pub process: Option<Box<dyn FnMut(&mut [f32], usize) -> [f32; 3] + Send>>,
 }
 impl Chain {
     pub fn empty() -> Self {
@@ -27,6 +28,7 @@ impl Chain {
             rack: String::new(),
             ceiling: None,
             latency: 0,
+            levels: [0.; 3],
             process: None,
         }
     }
@@ -34,6 +36,7 @@ impl Chain {
 
 #[derive(Clone)]
 pub(super) struct Master {
+    pub trace: Arc<meters::Print>,
     pub dry: Arc<Vec<f32>>,
     pub make: Factory,
     pub settings: Settings,
@@ -44,6 +47,7 @@ pub(super) struct Master {
 }
 
 pub(super) struct Live {
+    pub peaks: [f32; 3],
     pub start: usize,
     pub end: usize,
     pub incoming: usize,
@@ -68,7 +72,7 @@ impl Master {
         buf[..count].copy_from_slice(&self.dry[start..start + count]);
         buf[count..].fill(0.);
         if let Some(process) = &mut chain.process {
-            process(buf, at);
+            chain.levels = process(buf, at);
         }
     }
     pub fn print(&mut self, rate: u32, stats: &mut AlbumMeasurement, cancel: impl Fn() -> bool) -> Result<Arc<Vec<f32>>, String> {
@@ -77,6 +81,7 @@ impl Master {
         stats.chain = std::mem::take(&mut chain.names);
         stats.rack = std::mem::take(&mut chain.rack);
         let length = self.dry.len() / 2;
+        let mut trace = Vec::new();
         let mut samples = if chain.process.is_none() {
             self.dry.clone()
         } else {
@@ -88,6 +93,7 @@ impl Master {
                 }
                 let n = (length + chain.latency - at).min(BLOCK);
                 self.block(&mut chain, at, &mut buf[..2 * n]);
+                trace.push(chain.levels);
                 audio.extend_from_slice(&buf[chain.latency.saturating_sub(at).min(n) * 2..n * 2]);
             }
             if audio.iter().any(|s| !s.is_finite()) {
@@ -95,6 +101,11 @@ impl Master {
             }
             Arc::new(audio)
         };
+        self.trace = Arc::new(meters::Print {
+            latency: chain.latency,
+            blocks: trace,
+            frames: length,
+        });
         stats.last_sound = last_sound(&samples, stats.from, rate);
         if self.head + self.tail != 0 {
             fade(Arc::make_mut(&mut samples).as_mut_slice(), self.head, self.tail);
@@ -129,6 +140,7 @@ pub(super) fn scale(audio: &mut [f32], gain: f32) {
 }
 impl Live {
     pub fn apply(&mut self, output: &mut audio::AudioBuffer, at: usize, heard: usize, level: f32) {
+        self.peaks = [0.; 3];
         let mut x = at.max(self.start);
         let until = (at + heard).min(self.end);
         if x >= until {
@@ -155,6 +167,9 @@ impl Live {
                 let end = (start + BLOCK).min(self.end - self.start + self.chain.latency);
                 self.master.block(&mut self.chain, start, &mut self.buffer[..2 * (end - start)]);
                 self.buffered = start..end;
+            }
+            for (peak, level) in self.peaks.iter_mut().zip(self.chain.levels) {
+                *peak = peak.max(level);
             }
             let first = offset - self.buffered.start;
             let n = (until - x).min(self.buffered.end - offset);
@@ -193,6 +208,7 @@ mod tests {
                     std::mem::swap(value, &mut delay[index]);
                     index = (index + 1) % delay.len();
                 }
+                [0.; 3]
             }));
             Ok(chain)
         });
@@ -201,6 +217,7 @@ mod tests {
             dry[i] = 0.5;
         }
         let master = Master {
+            trace: Arc::default(),
             dry: Arc::new(dry),
             make: make.clone(),
             settings: Settings::default(),
@@ -210,6 +227,7 @@ mod tests {
             ceiling: None,
         };
         let mut live = Live {
+            peaks: [0.; 3],
             start: 0,
             end: 3600,
             incoming: 0,

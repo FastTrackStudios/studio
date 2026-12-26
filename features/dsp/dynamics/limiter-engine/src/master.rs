@@ -48,6 +48,11 @@ impl MasterLimiterController {
     }
 }
 
+impl MasterLimiterProcessor {
+    pub fn reduction_db(&self) -> f32 {
+        self.engine.reduction_db()
+    }
+}
 impl Processor for MasterLimiterProcessor {
     fn name(&self) -> &'static str {
         "master-limiter"
