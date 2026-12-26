@@ -2,6 +2,7 @@
 //! what it proposes as its own step, so its undo takes it back.
 
 use audio_item::AudioItem;
+use dioxus::prelude::ReadableExt as _;
 use gain_staging::{MatchLoudness, Target, Where};
 use item::{ItemAction, ItemId};
 use track::{Track, TrackAction, TrackId};
@@ -51,7 +52,7 @@ fn a_track_staged_in_a_window_is_the_windows_own_step() {
     let trim = || studio.borrow().project().mixer.strip(TrackId(1)).trim;
 
     window.does(|screen| {
-        screen.stage_gains(MatchLoudness {
+        let request = MatchLoudness {
             tracks: [TrackId(1)].into(),
             span: None,
             target: Target {
@@ -61,7 +62,12 @@ fn a_track_staged_in_a_window_is_the_windows_own_step() {
             control: Where::Trim,
             together: false,
             dry_run: false,
-        });
+        };
+        screen.stage_gains(request.clone());
+        screen.run_named("history.undo");
+        assert_eq!(screen.still_working().0, 0);
+        assert!(screen.project.peek().tracks.get(TrackId(1)).is_some());
+        screen.stage_gains(request);
     });
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while trim() == 0.0 {

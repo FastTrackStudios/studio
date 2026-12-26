@@ -175,13 +175,28 @@ pub fn new_bus(project: &ProjectState, tracks: &[TrackId]) -> Edit {
 
 /// Send alongside each dry output. Start with the return down, so adding
 /// it before inserting an effect never doubles the level of the dry mix.
-fn parallel(project: &ProjectState, tracks: &[TrackId]) -> Edit {
+fn parallel(project: &ProjectState, tracks: &[TrackId], effect: Option<&str>) -> Edit {
     let id = crate::fresh_track(project);
-    let track = Track::new(id, crate::fresh_name(project, "Return"));
+    let track = Track::new(id, crate::fresh_name(project, effect.map_or("Return", crate::inserts::effect_name)));
     let mut actions = vec![
         ProjectAction::Track(TrackAction::AddTrack { track }),
-        mixer::MixerAction::SetVolume { id: id.into(), gain: 0.0 }.into(),
+        mixer::MixerAction::SetVolume {
+            id: id.into(),
+            gain: if effect.is_some() { 0.125 } else { 0.0 },
+        }
+        .into(),
     ];
+    if let Some(processor) = effect {
+        let Some((_, Edit::Project(ProjectAction::Effects(mut insert)))) =
+            crate::inserts::add(project, effect_chains::Owner::Track(id), processor)
+        else {
+            unreachable!("built-in return")
+        };
+        if let signal::ChainAction::AddBlock { block, .. } = &mut insert.action {
+            block.params.insert("mix".into(), 1.0);
+        }
+        actions.push(ProjectAction::Effects(insert));
+    }
     let first = sends::fresh(project);
     let free = (first.0..=u64::MAX)
         .chain(1..first.0)
@@ -261,11 +276,17 @@ pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<R
         checked: false,
         edit: new_bus(project, &tracks),
     });
-    rows.push(Row::Pick {
+    let mut returns = vec![Row::Pick {
         label: "New parallel return".into(),
         checked: false,
-        edit: parallel(project, &tracks),
-    });
+        edit: parallel(project, &tracks, None),
+    }];
+    returns.extend(["fts:comp", "fts:delay", "fts:reverb"].map(|processor| Row::Pick {
+        label: crate::inserts::effect_name(processor).into(),
+        checked: false,
+        edit: parallel(project, &tracks, Some(processor)),
+    }));
+    rows.push(Row::Sub("Effect return".into(), returns));
     let any = sends::target_rows(project, track, |to| Edit::Together(put(project, &tracks, To::Bus(to))));
     rows.push(Row::Sub(
         "Another track".into(),
@@ -326,6 +347,21 @@ mod tests {
             _ => None,
         });
         row.unwrap_or_else(|| panic!("no {named} in {rows:?}"))
+    }
+
+    #[test]
+    fn returns_are_wet_and_complete_in_one_step() {
+        let before = song();
+        for name in ["Delay", "Reverb", "Compressor"] {
+            let after = done(&before, &picked(&menu(&before, id(3), &[id(2), id(3)]), name));
+            let to = crate::fresh_track(&before);
+            assert_eq!(after.routing.receives(to).count(), 2);
+            assert!(after.mixer.strip(to).gain > 0.0);
+            let chain = after.effects.chain(effect_chains::Owner::Track(to)).unwrap();
+            let block = &chain.lanes[0].blocks[0];
+            assert_eq!(block.wet, 1.0);
+            assert_eq!(block.params["mix"], 1.0);
+        }
     }
 
     #[test]

@@ -14,6 +14,7 @@ use project::{ProjectAction, ProjectState};
 use crate::Edit;
 use crate::hit::Drag;
 use crate::rides::{self, Ride};
+use track::TrackId;
 
 /// `action` as the project's: with what it does to the tracks that follow
 /// the one it moves, when any does and it isn't meant for that one `alone`.
@@ -37,6 +38,41 @@ pub fn edit(project: &ProjectState, edit: Edit, alone: bool) -> Edit {
     }
 }
 
+/// Selected strips move together only when the hand is on one of them.
+pub fn selected(project: &ProjectState, picked: &[TrackId], asked: Edit, alone: bool) -> Edit {
+    if !alone
+        && picked.len() > 1
+        && let Edit::Project(ProjectAction::Mixer(ref mixed)) = asked
+    {
+        let all = moves(project, mixed, picked);
+        if all.len() > 1 {
+            return Edit::Together(all.into_iter().map(ProjectAction::Mixer).collect());
+        }
+    }
+    edit(project, asked, alone)
+}
+
+fn moves(project: &ProjectState, asked: &MixerAction, picked: &[TrackId]) -> Vec<MixerAction> {
+    if let MixerAction::SetTrim { id, db } = *asked
+        && picked.contains(&id)
+    {
+        let delta = db - project.mixer.strip(id).trim;
+        let mut all = vec![asked.clone()];
+        all.extend(
+            picked
+                .iter()
+                .copied()
+                .filter(|other| *other != id)
+                .map(|other| MixerAction::SetTrim {
+                    id: other,
+                    db: (project.mixer.strip(other).trim + delta).clamp(mixer::MIN_TRIM, mixer::MAX_TRIM),
+                }),
+        );
+        return all;
+    }
+    project.groups.ganged_selection(&project.mixer, asked, picked)
+}
+
 /// One strip a held control moves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Moved {
@@ -56,6 +92,20 @@ pub struct Moved {
 /// neither what the hand says nor how far the group goes with it.
 #[must_use]
 pub fn held_riding(project: &ProjectState, rides: &[Ride], id: StripId, drag: Drag, seen: f64, alone: bool) -> Vec<Moved> {
+    held_selection(project, rides, id, drag, seen, alone, &[])
+}
+
+/// What the whole selection previews and writes, including envelope rides.
+pub fn held_selection(
+    project: &ProjectState,
+    rides: &[Ride],
+    id: StripId,
+    drag: Drag,
+    seen: f64,
+    alone: bool,
+    picked: &[TrackId],
+) -> Vec<Moved> {
+    let held = |project, id, drag, value, alone| held_for(project, id, drag, value, alone, picked);
     let strip = |id: StripId| match id {
         StripId::Track(track) => project.mixer.strip(track),
         StripId::Master(_) => project.mixer.master,
@@ -136,9 +186,14 @@ pub fn held_riding(project: &ProjectState, rides: &[Ride], id: StripId, drag: Dr
 /// `moved`: none on one whose envelope was `written`.
 #[must_use]
 pub fn let_go(project: &ProjectState, moved: &[Moved], drag: Drag, written: &[StripId], alone: bool) -> Option<Edit> {
+    release(project, moved, drag, written, alone, &[])
+}
+
+/// Commit the same selection as the preview.
+pub fn release(project: &ProjectState, moved: &[Moved], drag: Drag, written: &[StripId], alone: bool, picked: &[TrackId]) -> Option<Edit> {
     let first = moved.first()?;
     if written.is_empty() && moved.iter().all(|moved| moved.own.is_some()) {
-        return Some(edit(project, crate::gesture::set(drag, first.id, first.own?)?, alone));
+        return Some(selected(project, picked, crate::gesture::set(drag, first.id, first.own?)?, alone));
     }
     // Some of the group are their envelopes': each of the others its own.
     let own = moved.iter().filter(|moved| !written.contains(&moved.id));
@@ -153,14 +208,20 @@ pub fn let_go(project: &ProjectState, moved: &[Moved], drag: Drag, written: &[St
 
 /// `drag` on strip `id` held at `value`: every strip that shows it move and
 /// what each shows, the held one first (stopped where its group stops).
-/// Trims aren't grouped.
+
 #[must_use]
 pub fn held(project: &ProjectState, id: StripId, drag: Drag, value: f64, alone: bool) -> Vec<(StripId, f64)> {
+    held_for(project, id, drag, value, alone, &[])
+}
+fn held_for(project: &ProjectState, id: StripId, drag: Drag, value: f64, alone: bool, picked: &[TrackId]) -> Vec<(StripId, f64)> {
     let asked = match drag {
         Drag::Volume => MixerAction::SetVolume { id, gain: value },
         Drag::Pan => MixerAction::SetPan { id, pan: value },
         Drag::Width => MixerAction::SetWidth { id, width: value },
-        Drag::Trim => return vec![(id, value)],
+        Drag::Trim => match id {
+            StripId::Track(id) => MixerAction::SetTrim { id, db: value },
+            _ => return vec![(id, value)],
+        },
     };
     if alone {
         return vec![(id, value)];
@@ -169,12 +230,8 @@ pub fn held(project: &ProjectState, id: StripId, drag: Drag, value: f64, alone: 
         MixerAction::SetVolume { id, gain } => Some((id, gain)),
         MixerAction::SetPan { id, pan } => Some((id, pan)),
         MixerAction::SetWidth { id, width } => Some((id, width)),
+        MixerAction::SetTrim { id, db } => Some((id.into(), db)),
         _ => None,
     };
-    project
-        .groups
-        .ganged(&project.mixer, &asked)
-        .into_iter()
-        .filter_map(shown)
-        .collect()
+    moves(project, &asked, picked).into_iter().filter_map(shown).collect()
 }

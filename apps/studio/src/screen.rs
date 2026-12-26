@@ -437,6 +437,9 @@ pub struct Screen {
     /// The 3D stage viewer keys were last pressed in, which runs
     /// `stage_camera.*` (the keymap's `stage` context).
     pub stage_keyed: Rc<Cell<&'static str>>,
+    /// Effect floats keep their last rectangle while closed.
+    effect_places: Rc<RefCell<std::collections::HashMap<u64, dock_model::dockspace::Rect>>>,
+    pinned_effects: Signal<Vec<u64>>,
     /// The mixer shown: an agent's pointer on it, its scroll
     /// (`mixer_view.*`), where its strips are.
     pub mixer_remote: mixer_view::MixerRemote,
@@ -490,6 +493,10 @@ pub struct Screen {
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
+    /// Dry measurements have their own queue so an undone request still
+    /// filling the listen cache cannot hold up Save or the next edit.
+    measurements: Rc<RefCell<Option<EngineAsks>>>,
+    staging: Signal<Vec<std::sync::Arc<()>>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
     /// How many of those change the song when they're done: until then it
@@ -727,6 +734,8 @@ impl Screen {
             held_keys: Rc::default(),
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
+            effect_places: Rc::default(),
+            pinned_effects: Signal::new(Vec::new()),
             mixer_remote: mixer_view::MixerRemote::default(),
             midi_remote: midi_editor_view::MidiRemote::default(),
             pointer_on: Rc::default(),
@@ -748,6 +757,8 @@ impl Screen {
             clean_up: clean_up_view::Kept::default(),
             clean_up_wanted: Rc::default(),
             found_places: Signal::new(Vec::new()),
+            staging: Signal::new(Vec::new()),
+            measurements: Rc::default(),
             engine_asks: Rc::default(),
             engine_busy: Signal::new(0),
             working: Rc::default(),
@@ -1159,6 +1170,11 @@ impl Screen {
         if self.asked_on.replace(song) == song {
             return;
         }
+        let mut staging = self.staging;
+        staging.write().clear();
+        let mut pins = self.pinned_effects;
+        pins.write().clear();
+        self.effect_places.borrow_mut().clear();
         self.working.set(0);
         self.agents_at_work.take();
         let (mut busy, mut hearing) = (self.engine_busy, self.tuning_hearing);
@@ -1258,6 +1274,15 @@ impl Screen {
             other => other,
         };
         self.hear(|| serde_json::to_value(&action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
+        if matches!(action, Action::History(project::HistoryAction::Undo)) {
+            self.follow_open_song();
+            let mut staging = self.staging;
+            let measuring = !staging.peek().is_empty();
+            if measuring && staging.write().pop().is_some() {
+                self.working.set(self.working.get().saturating_sub(1));
+                return Ok(None);
+            }
+        }
         self.waits(&action)?;
         // Saving a named song includes encoding the whole arrangement and
         // syncing it to disk. Keep first-save prompts and socket replies inline.
@@ -1560,20 +1585,51 @@ impl Screen {
         let state = block.0.to_string();
         let space = dock.space();
         let here = space.of_kind(EFFECT).find(|panel| panel.state == state).map(|panel| panel.id);
-        // Shut and opened again it's the last drawn: over the others.
-        let (count, bounds) = (
-            space.of_kind(EFFECT).count(),
-            here.and_then(|id| {
-                space
+        if let Some(here) = here {
+            dock.edit(|space| {
+                if let Some(at) = space
                     .floats
                     .iter()
-                    .find(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&id)))
-            })
-            .map(|float| float.bounds),
-        );
-        if let Some(here) = here {
-            dock.edit(|space| space.close(here).ok());
+                    .position(|f| f.root.stacks().iter().any(|stack| stack.tabs.contains(&here)))
+                {
+                    let float = space.floats.remove(at);
+                    space.floats.push(float);
+                }
+            });
+            self.redraw();
+            return;
         }
+        // Reuse the unpinned float. Raising an existing window never
+        // remounts its face or loses its A/B state.
+        let pins = self.pinned_effects.peek();
+        let replace = space
+            .of_kind(EFFECT)
+            .find(|p| {
+                p.state.parse::<u64>().is_ok_and(|id| !pins.contains(&id))
+                    && space.floats.iter().any(|f| f.root.stacks().iter().any(|s| s.tabs.contains(&p.id)))
+            })
+            .map(|p| p.id);
+        drop(pins);
+        if let Some(id) = replace {
+            dock.edit(|space| space.close(id).ok());
+        }
+        let count = dock.space().of_kind(EFFECT).count();
+        let bounds = self.effect_places.borrow().get(&block.0).copied();
+        let strip = self.project.peek().effects.block(block.0).and_then(|(owner, ..)| {
+            let geometry = self.mixer_geometry.borrow();
+            let geometry = geometry.as_ref()?;
+            let width = geometry.visible.w;
+            let (left, right) = match owner {
+                effect_chains::Owner::Track(id) | effect_chains::Owner::Input(id) => {
+                    let rect = geometry.get(&format!("strip:{}", mixer_view_model::guid_of(id.into())))?.rect;
+                    let x = rect.x - geometry.visible.x;
+                    (x, x + rect.w)
+                }
+                effect_chains::Owner::Master => (width, width),
+                _ => return None,
+            };
+            Some((left as f32, right as f32, width as f32))
+        });
         let Some(panel) = dock.open(EFFECT) else { return };
         dock.set_state(panel, state);
         let stepped = 28.0 * (count % 6) as f32;
@@ -1586,11 +1642,14 @@ impl Screen {
             else {
                 return;
             };
-            let bounds = bounds.unwrap_or(dock_model::dockspace::Rect {
+            let mut bounds = bounds.unwrap_or(dock_model::dockspace::Rect {
                 x: float.1.x + stepped,
                 y: float.1.y + stepped,
                 ..float.1
             });
+            if let Some((left, right, width)) = strip {
+                bounds = beside_strip(bounds, left, right, width);
+            }
             // It was just found there.
             let _ = space.set_float_bounds(float.0, bounds);
         });
@@ -2636,9 +2695,14 @@ impl Screen {
         }
         let steps = asks.iter().filter(|(_, asked)| asked.changes_the_song()).count();
         self.working.set(self.working.get() + steps);
-        let mut held = self.engine_asks.borrow_mut();
-        let asking = held.get_or_insert_with(EngineAsks::start);
         for (actions, asked) in asks {
+            let queue = if matches!(asked, AskedFor::Staging(..)) {
+                &self.measurements
+            } else {
+                &self.engine_asks
+            };
+            let mut held = queue.borrow_mut();
+            let asking = held.get_or_insert_with(EngineAsks::start);
             asking.ask(apart.clone(), actions, asked, self.platform.studio.borrow().source.get());
         }
     }
@@ -2719,6 +2783,9 @@ impl Screen {
     fn take_engine_answers(&self) {
         self.follow_open_song();
         let mut answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
+        if let Some(queue) = self.measurements.borrow().as_ref() {
+            answers.extend(queue.answers());
+        }
         // Of a song no longer open: nobody's now.
         answers.retain(|(ran, _, _)| ran.song == self.asked_on.get());
         let done = answers.iter().filter(|(_, asked, _)| asked.is_waited_for()).count();
@@ -2736,6 +2803,16 @@ impl Screen {
 
     /// One answer of [`take_engine_answers`](Self::take_engine_answers).
     fn take_engine_answer(&self, ran: crate::studio::RanApart, asked: AskedFor) {
+        // A dry measurement may finish after Undo. Its result can never
+        // apply to a new request, even on the same song and tracks.
+        if let AskedFor::Staging(_, token) = &asked {
+            let mut staging = self.staging;
+            let mut pending = staging.write();
+            let Some(index) = pending.iter().position(|t| std::sync::Arc::ptr_eq(t, token)) else {
+                return;
+            };
+            pending.remove(index);
+        }
         if asked.changes_the_song() {
             self.working.set(self.working.get().saturating_sub(1));
         }
@@ -2814,11 +2891,11 @@ impl Screen {
                 }
             }
             // Another song opened while the engine listened.
-            (Ok(_), AskedFor::Staging(song)) if song != self.song_file() => {
+            (Ok(_), AskedFor::Staging(song, _)) if song != self.song_file() => {
                 let mut refused = self.refused;
                 refused.set(Some("Another song is open now: no gain was staged".into()));
             }
-            (Ok(Some(value)), AskedFor::Staging(_)) => {
+            (Ok(Some(value)), AskedFor::Staging(..)) => {
                 // Set here, not in the engine: one step this window undoes.
                 if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
                     if let Some(peak) = staged.peak_that_held_all() {
@@ -2993,10 +3070,14 @@ impl Screen {
     /// and what it proposes is set as this window's own step.
     pub fn stage_gains(&self, wanted: gain_staging::MatchLoudness) {
         let measured = gain_staging::MatchLoudness { dry_run: true, ..wanted };
-        self.ask_apart(vec![(
+        let token = std::sync::Arc::new(());
+        if self.ask_apart(vec![(
             gain_staging::GainStagingAction::MatchLoudness(measured).into(),
-            AskedFor::Staging(self.song_file()),
-        )]);
+            AskedFor::Staging(self.song_file(), token.clone()),
+        )]) {
+            let mut staging = self.staging;
+            staging.write().push(token);
+        }
     }
 
     /// Where the open song is: its session's folder and the file it came
@@ -5260,7 +5341,7 @@ enum AskedFor {
     MissingMedia,
     /// The gains proposed are set, in the song they were asked for
     /// ([`Screen::song_file`]).
-    Staging((Option<std::path::PathBuf>, Option<std::path::PathBuf>)),
+    Staging((Option<std::path::PathBuf>, Option<std::path::PathBuf>), std::sync::Arc<()>),
     /// The audio editor draws what a quantise would do, by its number.
     Preview(u64),
     /// Its list of what to hear.
@@ -5293,13 +5374,16 @@ impl AskedFor {
     /// Whether the window says it's busy until it's answered: not for what
     /// a panel only draws.
     fn is_waited_for(&self) -> bool {
-        !matches!(self, AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_))
+        !matches!(
+            self,
+            AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_) | AskedFor::Staging(..)
+        )
     }
 
     /// Whether a step of the song's comes of it.
     fn changes_the_song(&self) -> bool {
         match self {
-            AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging(_) => true,
+            AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging(..) => true,
             AskedFor::CleanUp(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
@@ -5433,6 +5517,12 @@ impl EngineAsks {
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
             for (apart, mut actions, wanted, source) in asked {
+                if let AskedFor::Staging(_, token) = &wanted
+                    && std::sync::Arc::strong_count(token) == 1
+                {
+                    continue;
+                }
+
                 let ran = match actions.pop() {
                     Some(action) if actions.is_empty() => apart.run(action),
                     last => {
@@ -6247,16 +6337,98 @@ pub(crate) fn SignalPanelHere() -> Element {
     }
 }
 
+fn beside_strip(mut rect: dock_model::dockspace::Rect, left: f32, right: f32, width: f32) -> dock_model::dockspace::Rect {
+    if rect.x + rect.w <= left || rect.x >= right {
+        return rect;
+    }
+    let before = left >= width - right;
+    let room = if before { left } else { width - right };
+    if room >= 380.0 {
+        rect.w = rect.w.min(room - 12.0);
+        rect.x = if before { left - rect.w - 6.0 } else { right + 6.0 };
+    }
+    rect
+}
+
+#[component]
+fn EffectTools(id: u64) -> Element {
+    use mixer_view_model::list::Row;
+    let screen: Screen = use_context();
+    let mut pins = screen.pinned_effects;
+    let pinned = pins.read().contains(&id);
+    let mut open = use_signal(|| false);
+    let mut filter = use_signal(String::new);
+    let project = screen.project;
+    let choices = use_memo(move || mixer_view_model::inserts::key_choices(&project.read(), id));
+    let visible = use_memo(move || {
+        let word = filter().to_lowercase();
+        choices().map(|(title, rows)| {
+            (
+                title,
+                rows.into_iter()
+                    .filter(|row| row.label().to_lowercase().contains(&word))
+                    .collect::<Vec<_>>(),
+            )
+        })
+    });
+    let style = "height:28px; border:0; border-radius:5px; padding:0 9px; background:#27272a; color:#eee; font-size:12px;";
+    let pick = use_callback(move |edit: mixer_view_model::Edit| {
+        screen.run(edit.into());
+        open.set(false);
+    });
+    rsx! {
+        if let Some((title,rows))=visible(){
+            div{style:"position:relative;",
+                button{style:"{style} max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;",onclick:move |_|{filter.set(String::new());open.toggle();},"{title}"}
+                if open(){
+                    div{style:"position:fixed; inset:0; z-index:90;",onmousedown:move |_|open.set(false)}
+                    div{style:"position:absolute; z-index:91; top:30px; right:0; width:245px; padding:5px; background:#202024; box-shadow:0 6px 20px #0009;",
+                        input{style:"{style} width:100%; box-sizing:border-box;", placeholder:"Find source track", value:"{filter}",
+                            onmounted:move |e|async move{let _=e.set_focus(true).await;},
+                            oninput:move |e|filter.set(e.value()),
+                            onkeydown:move |e|{e.stop_propagation();match e.key().to_string().as_str(){
+                                "Escape"=>open.set(false),
+                                "Enter"=>if let Some((_,rows))=visible() && let Some(edit)=rows.into_iter().find_map(|row|match row{Row::Pick{edit,..}=>Some(edit),_=>None}) {pick.call(edit)},
+                                _=>{}
+                            }}
+                        }
+                        div{style:"max-height:240px;overflow:auto;",
+                            for row in rows{
+                                match row{
+                                    Row::Pick{label,checked,edit}=>rsx!{button{style:"{style} display:block; width:100%; text-align:left;",onclick:move |_|pick.call(edit.clone()),if checked{"✓ "}"{label}"}},
+                                    Row::Dim(why)=>rsx!{div{style:"font-size:12px; color:#999; padding:6px;","{why}"}},
+                                    _=>rsx!{}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        button{style:"{style}",title:"Keep this window open",onclick:move |_|if pinned{pins.write().retain(|other|*other!=id)}else{pins.write().push(id)},if pinned{"Unpin"}else{"Pin"}}
+    }
+}
+
 /// One effect's window: the block its panel's state names, while it's there.
 #[component]
 fn EffectPanelHere(panel: InstanceId) -> Element {
     let screen: Screen = use_context();
     let dock = use_dock();
     let mut block = use_signal(|| dock.state(panel).parse::<u64>().unwrap_or_default());
+    let places = screen.effect_places.clone();
     // Its panel is given its state just after it's made.
     use_effect(move || {
         let _ = dock.sets.read();
         let state = dock.state(panel).parse::<u64>().unwrap_or_default();
+        if state != 0
+            && let Some(float) = dock
+                .space()
+                .floats
+                .iter()
+                .find(|f| f.root.stacks().iter().any(|s| s.tabs.contains(&panel)))
+        {
+            places.borrow_mut().insert(state, float.bounds);
+        }
         if *block.peek() != state {
             block.set(state);
         }
@@ -6322,7 +6494,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         // Listed, though there's one: only a list's keys are heeded, and what
         // one effect's window holds (its other setting) isn't the next one's.
         for id in [block()] {
-            signal_view::window::EffectWindow { key: "{id}", chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog.clone(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+            signal_view::window::EffectWindow { key: "{id}", tools:rsx!{EffectTools{id}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog.clone(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
         }
     }
 }
@@ -6654,9 +6826,11 @@ pub fn MixerPanelHere() -> Element {
     use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
     let length = use_memo(move || project_now.read().end());
     let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
+    let measuring = !screen.staging.read().is_empty();
+    let cancelling = screen.clone();
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
     rsx! {
-        div { style: "display:flex; width:100%; height:100%; overflow:hidden;",
+        div { style: "position:relative; display:flex; width:100%; height:100%; overflow:hidden;",
         div { style: "flex:1 1 0; min-width:0; height:100%;", MixerPanel {
             project: project.clone(),
             timeline: Some(timeline.clone()),
@@ -6671,6 +6845,9 @@ pub fn MixerPanelHere() -> Element {
             MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
         }
         crate::reference::LoudnessHere { length }
+        if measuring {
+            button { style:"position:absolute; top:2px; right:8px; z-index:6; padding:4px 8px; border:0; background:#202024; color:#d4d4d8; font-size:12px;", title:"Undo cancels the measurement", onclick:move |_|cancelling.run_action(project::HistoryAction::Undo.into()),"Measuring gain…  Cancel" }
+        }
         if transfer_open() {crate::mix_transfer::Dialog {open:transfer_open}}
         if let Some(choice)=replacing(){crate::replace::Dialog {choice,open:replacing}}
         if let Some(track)=freezing(){crate::freeze::Dialog {track,open:freezing}}

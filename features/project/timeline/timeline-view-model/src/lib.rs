@@ -577,13 +577,17 @@ fn drawn_curve(project: &ProjectState, envelope: &Envelope) -> Vec<(f32, f32)> {
     let lane = |value: f64| lane_value(&envelope.target, value);
     let place = |at: f64, value: f64| (envelope::seconds_of(project, envelope, at) as f32, lane(value) as f32);
     let gain = automation::edits::is_gain(&envelope.target);
+    let mute = matches!(
+        Target::from_address(&envelope.target),
+        Some(Target::Mute(_) | Target::ItemMute(_) | Target::SendMute(_))
+    );
     let mut out = Vec::with_capacity(points.len());
     for (n, point) in points.iter().enumerate() {
         out.push(place(point.at, point.value));
         let Some(next) = points.get(n + 1).filter(|next| next.at > point.at) else {
             continue;
         };
-        if point.shape == curve::Shape::Square {
+        if mute || point.shape == curve::Shape::Square {
             out.push(place(next.at, point.value));
             continue;
         }

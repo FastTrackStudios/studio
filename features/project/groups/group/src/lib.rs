@@ -428,6 +428,27 @@ impl Groups {
     /// itself alone. In a balance group ([`Modifier::VolumeBalance`]) the
     /// others move against it, so what one takes the rest give back.
     pub fn ganged(&self, mixer: &Mixer, action: &MixerAction) -> Vec<MixerAction> {
+        self.ganged_selection(mixer, action, &[])
+    }
+
+    /// Temporary followers for a mixer selection. Explicit group modifiers
+    /// win where the two overlap. No group slot or document change needed.
+    pub fn ganged_selection(&self, mixer: &Mixer, action: &MixerAction, selected: &[TrackId]) -> Vec<MixerAction> {
+        let followers = |origin, family| {
+            let mut linked = self.followers(origin, family);
+            if selected.contains(&origin) {
+                for &track in selected {
+                    if track != origin && !linked.iter().any(|f| f.track == track) {
+                        linked.push(Follower {
+                            track,
+                            reversed: false,
+                            balances: false,
+                        });
+                    }
+                }
+            }
+            linked
+        };
         let mut out = vec![action.clone()];
         match action {
             MixerAction::SetVolume {
@@ -443,8 +464,7 @@ impl Groups {
                 let base = old.max(OUT);
                 let asked = gain.max(OUT) / base;
                 let turned = |follower: &Follower| follower.reversed && !silent && !was_silent;
-                let (balancing, followers): (Vec<_>, Vec<_>) = self
-                    .followers(*origin, Family::Volume)
+                let (balancing, followers): (Vec<_>, Vec<_>) = followers(*origin, Family::Volume)
                     .into_iter()
                     .map(|follower| (follower, mixer.strip(follower.track).gain))
                     .partition(|(follower, _)| follower.balances);
@@ -519,7 +539,7 @@ impl Groups {
                 id: StripId::Track(origin),
                 muted,
             } => {
-                for Follower { track, .. } in self.followers(*origin, Family::Mute) {
+                for Follower { track, .. } in followers(*origin, Family::Mute) {
                     out.push(MixerAction::SetMute {
                         id: track.into(),
                         muted: *muted,
@@ -538,7 +558,7 @@ impl Groups {
                 }
             }
             MixerAction::SetSolo { id: origin, soloed } => {
-                for Follower { track, .. } in self.followers(*origin, Family::Solo) {
+                for Follower { track, .. } in followers(*origin, Family::Solo) {
                     out.push(MixerAction::SetSolo {
                         id: track,
                         soloed: *soloed,

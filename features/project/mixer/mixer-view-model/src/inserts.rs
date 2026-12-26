@@ -137,6 +137,31 @@ pub fn add(project: &ProjectState, owner: Owner, processor: &str) -> Option<(Blo
     Some((BlockId(number), Edit::Project(effects(owner, add))))
 }
 
+/// The insert menu's key choices in a single, filterable list.
+pub fn key_choices(project: &ProjectState, slot: u64) -> Option<(String, Vec<Row>)> {
+    let (owner, _, block) = project.effects.block(slot)?;
+    let Row::Sub(title, rows) = crate::keying::rows(project, owner, block)? else {
+        return None;
+    };
+    fn flatten(rows: Vec<Row<Ask>>, out: &mut Vec<Row>) {
+        for row in rows {
+            match row {
+                Row::Pick {
+                    label,
+                    checked,
+                    edit: Ask::Edit(edit),
+                } => out.push(Row::Pick { label, checked, edit }),
+                Row::Sub(_, rows) => flatten(rows, out),
+                Row::Dim(why) => out.push(Row::Dim(why)),
+                _ => {}
+            }
+        }
+    }
+    let mut choices = Vec::new();
+    flatten(rows, &mut choices);
+    Some((title, choices))
+}
+
 /// The list the empty slot opens.
 #[must_use]
 pub fn add_menu(project: &ProjectState, owner: Owner, presets: &Presets) -> Vec<Row<Ask>> {

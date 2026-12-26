@@ -943,3 +943,13 @@ fn the_lanes_are_kept_until_what_they_show_changes() {
     let (lanes, again) = memo.lanes(&song.apply(&add).expect("added"), None);
     assert_eq!((lanes["2"][0].envelope.points.len(), again), (3, made + 1));
 }
+
+#[test]
+fn mute_draws_steps_even_for_linear_points() {
+    let mute = Envelope {
+        points: vec![Point::new(1.0, 0.0), Point::new(3.0, 1.0)],
+        visible: true,
+        ..Envelope::new(EnvelopeId(1), Target::Mute(BASS))
+    };
+    assert_eq!(crate::drawn_curve(&project(), &mute), [(1.0, 0.0), (3.0, 0.0), (3.0, 1.0)]);
+}

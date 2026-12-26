@@ -205,3 +205,43 @@ fn a_button_and_a_pan_take_the_group_along() {
         [(SNARE.into(), 0.5), (KICK.into(), 0.5), (BASS.into(), 0.5)]
     );
 }
+
+#[test]
+fn mixer_selection_moves_once_and_leaves_other_tracks_alone() {
+    let song = grouped();
+    let selected = [KICK, SNARE, DRUMS];
+    let moved = gang::held_selection(&song, &[], KICK.into(), Drag::Volume, 0.25, false, &selected);
+    assert_eq!(moved.len(), 4);
+    let Edit::Together(step) = gang::release(&song, &moved, Drag::Volume, &[], false, &selected).unwrap() else {
+        panic!()
+    };
+    let after = song.apply_all(&step).unwrap();
+    assert_eq!(after.mixer.strip(SNARE).gain, 0.125);
+    assert_eq!(after.mixer.strip(DRUMS).gain, 0.5);
+    for action in [
+        MixerAction::SetTrim { id: KICK, db: -3.0 },
+        MixerAction::SetMute {
+            id: KICK.into(),
+            muted: true,
+        },
+        MixerAction::SetSolo { id: KICK, soloed: true },
+    ] {
+        let edit = Edit::Project(action.into());
+        assert_eq!(gang::selected(&song, &selected, edit.clone(), true), edit);
+        let Edit::Together(step) = gang::selected(&song, &selected, edit, false) else {
+            panic!()
+        };
+        assert!(song.apply_all(&step).is_ok());
+        assert!(step.len() >= 3);
+    }
+    assert_eq!(
+        crate::select_name(KICK, true, false, Some(DRUMS), &[KICK, SNARE, DRUMS]),
+        (
+            timeline::TimelineAction::SelectTracks {
+                tracks: selected.to_vec(),
+                how: timeline::Pick::Add
+            },
+            DRUMS
+        )
+    );
+}

@@ -215,6 +215,7 @@ pub fn committed(act: &mixer_view_model::pointer::Act) -> String {
     match act {
         Act::Edit(_) | Act::EditAlone(_) => "edit".to_owned(),
         Act::Set { drag, .. } => format!("set_{drag:?}").to_lowercase(),
+        Act::Select { .. } => "select".to_owned(),
         Act::Fold { .. } => "fold".to_owned(),
         Act::OpenInput { .. } => "open_input".to_owned(),
         Act::Open { menu, .. } => format!("open_{}", menu.name().replace('-', "_")),

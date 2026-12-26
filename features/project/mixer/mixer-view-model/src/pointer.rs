@@ -49,22 +49,42 @@ pub enum Act {
     /// One edit: a button, a reset, a folder shut or opened with the
     /// timeline. Its group goes along ([`crate::gang`]).
     Edit(Edit),
+    Select {
+        track: track::TrackId,
+        range: bool,
+        toggle: bool,
+    },
     /// One edit of its strip alone, its group left: a button pressed with
     /// Alt ([`pressed_alone`]).
     EditAlone(Edit),
     /// A held control at `value`: drawn so while held (a preview), written
     /// once let go (a commit); its strip's `alone`, or its group's too.
-    Set { guid: String, drag: Drag, value: f64, alone: bool },
+    Set {
+        guid: String,
+        drag: Drag,
+        value: f64,
+        alone: bool,
+    },
     /// A folder's own fold, for a mixer with no timeline to keep it.
-    Fold { guid: String },
+    Fold {
+        guid: String,
+    },
     /// A strip's input list, opened.
-    OpenInput { guid: String },
+    OpenInput {
+        guid: String,
+    },
     /// One of a strip's lists, opened: its sends ([`crate::sends::menu`]),
     /// its groups, its output, its modes, its effects.
-    Open { guid: String, menu: hit::Menu },
+    Open {
+        guid: String,
+        menu: hit::Menu,
+    },
     /// A value typed over a strip's control: the host opens a field there,
     /// and what's typed is [`crate::entry::typed`]'s.
-    Type { guid: String, entry: Entry },
+    Type {
+        guid: String,
+        entry: Entry,
+    },
 }
 
 /// Whether a button pressed with `held` is its strip's alone: with Alt, as
@@ -181,6 +201,23 @@ pub fn press(
     values: &ValueBindings,
 ) -> (Option<Grab>, Out<Act>) {
     let pressed = hit::press(control, strip);
+    if let (Press::Type(Entry::Name), mixer::StripId::Track(track)) = (&pressed, strip.id) {
+        return (
+            None,
+            Out::Commit(vec![if clicks >= 2 {
+                Act::Type {
+                    guid: strip.guid.clone(),
+                    entry: Entry::Name,
+                }
+            } else {
+                Act::Select {
+                    track,
+                    range: held.shift,
+                    toggle: held.ctrl,
+                }
+            }]),
+        );
+    }
     if clicks >= 2 {
         let Press::Hold(drag) = pressed else { return (None, Out::Nothing) };
         let out = match values.double_click(place_of(drag), held) {

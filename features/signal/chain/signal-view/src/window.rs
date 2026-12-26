@@ -40,6 +40,7 @@ pub fn EffectWindow(
     played: ReadSignal<mixer_view_model::effect_rides::Played>,
     /// Another block of the chain asked for in this window.
     onshow: EventHandler<u64>,
+    tools: Element,
 ) -> Element {
     let focus = use_signal(Focus::default);
     use_context_provider(|| crate::Holding(hold));
@@ -115,6 +116,7 @@ pub fn EffectWindow(
                     div { style: "flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:600;", "{name}" }
                     div { style: "flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; color:#a1a1aa;", "{track}" }
                 }
+                {tools}
                 button { "data-effect-compare": "{on_b}", title: "Compare two settings", style: "{button} {lit(false)}", onclick: flip,
                     span { style: "color:{a};", "A" }
                     span { style: "margin:0 4px; color:#52525b;", "/" }

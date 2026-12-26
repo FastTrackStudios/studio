@@ -419,6 +419,30 @@ pub fn select(strip: &Strip, add: bool) -> Option<TimelineAction> {
     })
 }
 
+/// Like the track panel, Shift adds the visible range from the last plain or Ctrl click.
+pub fn select_name(track: TrackId, range: bool, toggle: bool, anchor: Option<TrackId>, shown: &[TrackId]) -> (TimelineAction, TrackId) {
+    let index = |id| shown.iter().position(|&t| t == id);
+    if range
+        && let Some(start) = anchor
+        && let (Some(a), Some(b)) = (index(start), index(track))
+    {
+        return (
+            TimelineAction::SelectTracks {
+                tracks: shown[a.min(b)..=a.max(b)].to_vec(),
+                how: Pick::Add,
+            },
+            start,
+        );
+    }
+    (
+        TimelineAction::SelectTracks {
+            tracks: vec![track],
+            how: if toggle { Pick::Toggle } else { Pick::Only },
+        },
+        track,
+    )
+}
+
 /// A meter reading for each strip, by key, from the engine's measurement:
 /// what the screens' meters read.
 pub fn levels_by_guid(levels: &[(StripId, Levels)]) -> Vec<(String, Levels)> {
