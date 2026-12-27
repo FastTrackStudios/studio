@@ -724,9 +724,11 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
         click_pixel(w, at, time);
     };
     gesture(&mut window, &screen, vec![right("tcp:1"), release()]);
-    click(&mut window, "[data-track-command='command.duplicate_tracks']", 240.);
+    click(&mut window, "[data-track-command=command.duplicate_tracks]", 240.);
     assert_eq!(studio.borrow().project().tracks.all().len(), 3);
     super::common::run(&studio, project::HistoryAction::Undo).unwrap();
+    window.in_runtime(|| screen.redraw());
+    window.settle(700.);
     assert_eq!(studio.borrow().project().tracks.all().len(), 2);
     gesture(&mut window, &screen, vec![right("region:1"), release()]);
     click(&mut window, "[data-mark-colour=d66666]", 440.);
@@ -736,7 +738,15 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
     click(&mut window, "[data-mark-delete=yes]", 640.);
     assert_eq!(region(), None);
     super::common::run(&studio, project::HistoryAction::Undo).unwrap();
+    window.in_runtime(|| screen.redraw());
+    window.settle(700.);
     assert_eq!(region().unwrap().color, Some(0xd66666));
     gesture(&mut window, &screen, vec![press("region:1", 2), release()]);
-    assert!(window.find("[data-mark-name=yes]").is_some());
+    click(&mut window, "[data-mark-name=yes]", 820.);
+    window.press("Ctrl+a", 870.);
+    for key in ["h", "o", "o", "k", "Enter"] {
+        window.key(key, 900.)
+    }
+    window.settle(950.);
+    assert_eq!(region().unwrap().name, "hook");
 }
