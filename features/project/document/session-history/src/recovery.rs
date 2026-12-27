@@ -97,10 +97,13 @@ impl Folder {
                 return Ok(if had_history { Opened::History } else { Opened::New });
             };
             self.show = disk.show_name().map(str::to_owned);
-            if recover && disk.truncated(self)? {
+            // Check damage and import against the same saved text. Loading
+            // it again copies the entire song out of the history a second time.
+            let saved = disk::writes(self)?;
+            if recover && disk.truncated(&saved) {
                 return self.recover_text(&own);
             }
-            let taken = disk::take_in(doc, self, &disk)?;
+            let taken = disk::take_in(doc, self, &disk, &saved)?;
             Ok(match (had_history, taken) {
                 (_, None) => Opened::History,
                 (true, Some(actions)) => Opened::HistoryAndText { actions },
