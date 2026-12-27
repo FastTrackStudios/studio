@@ -2,18 +2,64 @@
 //! Apply just that control when it accounts for the entire difference.
 //! Explicit follows (devices, taps, presets, opening a song) always rebuild.
 
-use super::Mix;
+use super::{Mix, Plays, Song};
 use mixer::{MixerAction, StripId};
 use project::ProjectState;
 use strip_fader::strips;
+use track::TrackId;
+
+/// One pass when player membership changes. Moving an item along a
+/// track doesn't change membership or the order (item id).
+#[derive(Default)]
+pub(super) struct ByTrack(std::collections::BTreeMap<TrackId, Vec<item::ItemId>>);
+
+impl ByTrack {
+    pub(super) fn new(project: &ProjectState) -> Self {
+        let mut by_track = Self::default();
+        for item in project.items.all() {
+            by_track.0.entry(item.track).or_default().push(item.id);
+        }
+        by_track
+    }
+
+    pub(super) fn on<'a>(&'a self, project: &'a ProjectState, track: TrackId) -> impl Iterator<Item = &'a item::Item> {
+        self.0.get(&track).into_iter().flatten().filter_map(|id| project.items.get(*id))
+    }
+}
 
 pub(crate) struct Last {
+    pub(super) by_track: ByTrack,
     pub(super) original: ProjectState,
     pub(super) frozen: Option<ProjectState>,
     pub(super) files: crate::freeze::Files,
 }
 
 impl Last {
+    fn moved(&mut self, now: &ProjectState) -> Option<(TrackId, &'static str)> {
+        let ids = self.original.changed_items(now);
+        let [id] = ids.as_slice() else { return None };
+        let item = now.items.get(*id)?;
+        let mut was = self.original.items.get(*id)?.clone();
+        was.position = item.position;
+        if was != *item || crate::freeze::cache(item) || now.editing.group_of(item.track).is_some() || !self.files.unchanged() {
+            return None;
+        }
+        let kind = match item.kind.as_str() {
+            midi_item::KIND => midi_item::KIND,
+            audio_item::KIND => audio_item::KIND,
+            _ => return None,
+        };
+        self.original.items = now.items.clone();
+        if !self.original.same_as(now) {
+            return None;
+        }
+        if let Some(heard) = &mut self.frozen {
+            heard.items.get(*id)?;
+            heard.items.restore(*id, Some(item.clone()));
+        }
+        Some((item.track, kind))
+    }
+
     fn level(&mut self, now: &ProjectState) -> Option<StripId> {
         let (id, action) = level(&mut self.original, now)?;
         if !self.files.unchanged() {
@@ -37,8 +83,47 @@ impl Mix {
             && !self.compared.on
             && self.chart_piano.is_none()
             && let Some(previous) = &mut self.previous
-            && let Some(strip) = previous.level(project)
         {
+            if !previous.original.items.shares(&project.items) {
+                if let Some((track, kind)) = previous.moved(project)
+                    && let Some(player) = self.players.get(&(track, kind))
+                    && (kind != midi_item::KIND
+                        || (!self.claimed.contains(&track) && !self.effects.values().any(|node| node.instance.is_some())))
+                {
+                    let project = previous.frozen.as_ref().unwrap_or(project);
+                    let plays: Vec<_> = self
+                        .kinds
+                        .players()
+                        .map(|part| Plays {
+                            kind: part.kind(),
+                            outputs: part.outputs(),
+                        })
+                        .collect();
+                    let items = super::pieces(
+                        project,
+                        track,
+                        kind,
+                        &plays,
+                        &self.kinds,
+                        &mut self.checked,
+                        previous.by_track.on(project, track),
+                    );
+                    let song = Song {
+                        tempo: &project.tempo,
+                        timebases: &project.timebases,
+                        envelopes: &strips::item_envelopes(project),
+                    };
+                    player.follow(&items.iter().collect::<Vec<_>>(), &song);
+                    if let Some((start, _)) = self.looping {
+                        player.land_loop(start);
+                    }
+                    return;
+                }
+                return self.follow(project);
+            }
+            let Some(strip) = previous.level(project) else {
+                return self.follow(project);
+            };
             let previous = self.previous.as_ref().expect("checked above");
             let project = previous.frozen.as_ref().unwrap_or(project);
             let (loading, waiting) = self.loading_strips(project);
@@ -101,6 +186,40 @@ mod tests {
 
     fn level(previous: &mut ProjectState, now: &ProjectState) -> Option<StripId> {
         super::level(previous, now).map(|(id, _)| id)
+    }
+
+    #[test]
+    fn movement_visits_only_the_destination_player_and_its_items() {
+        let one = TrackId(1);
+        let two = TrackId(2);
+        let song = ProjectState::from_parts(
+            [Track::new(one, "Kit"), Track::new(two, "Guide")],
+            (1..=25736).map(|n| item::Item::new(item::ItemId(n), if n == 1 { one } else { two }, audio_item::KIND, n as f64, 1.0)),
+        );
+        let mut previous = Last {
+            original: song.clone(),
+            frozen: None,
+            files: Default::default(),
+            by_track: ByTrack::new(&song),
+        };
+        let mut moved = song.clone();
+        moved.items.update_one(item::ItemId(1), |item| {
+            Some(item::Item {
+                position: 7.,
+                ..item.clone()
+            })
+        });
+        let (track, kind) = previous.moved(&moved).unwrap();
+        assert_eq!((track, kind), (one, audio_item::KIND));
+        assert_eq!(previous.by_track.on(&moved, track).map(|i| i.position).collect::<Vec<_>>(), [7.]);
+        assert_eq!(previous.moved(&song), Some((one, audio_item::KIND)));
+        moved.items.update_one(item::ItemId(1), |item| {
+            Some(item::Item {
+                track: two,
+                ..item.clone()
+            })
+        });
+        assert_eq!(previous.moved(&moved), None);
     }
 
     #[test]

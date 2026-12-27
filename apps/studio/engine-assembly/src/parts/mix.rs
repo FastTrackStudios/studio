@@ -822,6 +822,18 @@ fn followed(
     kinds: &ItemKinds,
     checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>,
 ) -> Vec<item::Item> {
+    pieces(project, track, kind, plays, kinds, checked, project.items.on(track))
+}
+
+fn pieces<'a>(
+    project: &ProjectState,
+    track: TrackId,
+    kind: &str,
+    plays: &[Plays],
+    kinds: &ItemKinds,
+    checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>,
+    items: impl Iterator<Item = &'a item::Item>,
+) -> Vec<item::Item> {
     let muted = plays
         .iter()
         .find(|plays| plays.kind == kind)
@@ -836,7 +848,7 @@ fn followed(
             editing_engine::reinforcement::for_player(&project.items, group, track, &block.params)
         });
     }
-    let on_track = project.items.on(track).filter(|item| item.kind == kind);
+    let on_track = items.filter(|item| item.kind == kind);
     let lanes = project.compings.get(Owner::Track(track));
     let takes = |item| project.compings.get(Owner::Item(item));
     let sounding: Vec<item::Item> = match kind {
@@ -1247,10 +1259,12 @@ impl Mix {
             self.follow_inputs(project);
             self.follow_levels(project);
         }
-        self.follow_values(project, &plays, made.as_ref());
+        let by_track = document::ByTrack::new(project);
+        self.follow_values(project, &plays, made.as_ref(), &by_track);
         self.release_gone();
         self.previous = (self.heard.is_none() && made.is_none()).then(|| {
             Box::new(document::Last {
+                by_track,
                 original: original.clone(),
                 frozen,
                 files,
@@ -1262,7 +1276,13 @@ impl Mix {
     /// `project` has them. Given `made` (a song rolled into, the one before
     /// playing out), of what both have nothing: the effects made for the
     /// new one, and its players.
-    fn follow_values(&mut self, project: &ProjectState, plays: &[Plays], made: Option<&std::collections::BTreeSet<Effect>>) {
+    fn follow_values(
+        &mut self,
+        project: &ProjectState,
+        plays: &[Plays],
+        made: Option<&std::collections::BTreeSet<Effect>>,
+        by_track: &document::ByTrack,
+    ) {
         let shared = |id: &Effect| made.is_some_and(|made| !made.contains(id));
         let effects_span = tracing::info_span!("mix.effects", effects = self.effects.len()).entered();
         for (id, node) in &mut self.effects {
@@ -1502,7 +1522,7 @@ impl Mix {
                     if claimed {
                         Vec::new()
                     } else {
-                        followed(project, *id, kind, plays, &self.kinds, &mut checked)
+                        pieces(project, *id, kind, plays, &self.kinds, &mut checked, by_track.on(project, *id))
                     },
                 )
             })
