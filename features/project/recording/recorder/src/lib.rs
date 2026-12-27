@@ -11,7 +11,7 @@
 //!   locks, waits or touches a file.
 //! - [`Recorder`], the control side: [`start`](Recorder::start) checks the
 //!   start with the contract (`recording::Recorder`), makes each armed
-//!   track's file (`<track>-NN.wav`, mono 32-bit float, in the media
+//!   track's file (`<track>-NN.wav`, 24-bit PCM or 32-bit float, in the media
 //!   folder: `recording::take_file_name`) and arms the capture;
 //!   [`stop`](Recorder::stop) disarms it, has the writer close the files,
 //!   and returns the takes (`recording::Finished::takes`, moved earlier by
@@ -376,6 +376,11 @@ impl Recorder {
     /// Start: where to play from (the pre-roll before recording), or why
     /// not (the contract's refusals; a file that can't be made).
     pub fn start(&self, context: StartContext<'_>) -> Result<recording::Start, RecorderError> {
+        self.start_take(context, false)
+    }
+
+    /// The format is fixed at the start, even if preferences change mid-take.
+    pub fn start_take(&self, context: StartContext<'_>, pcm24: bool) -> Result<recording::Start, RecorderError> {
         let mut state = lock(&self.state);
         let contract = match &*state {
             State::Idle => recording::Recorder::Idle,
@@ -434,8 +439,12 @@ impl Recorder {
                 let spec = hound::WavSpec {
                     channels: places.len() as u16,
                     sample_rate: self.setup.rate,
-                    bits_per_sample: 32,
-                    sample_format: hound::SampleFormat::Float,
+                    bits_per_sample: if pcm24 { 24 } else { 32 },
+                    sample_format: if pcm24 {
+                        hound::SampleFormat::Int
+                    } else {
+                        hound::SampleFormat::Float
+                    },
                 };
                 audio_files::wave::Writer::new(sink, spec).map_err(|why| RecorderError::Create {
                     path: path.display().to_string(),

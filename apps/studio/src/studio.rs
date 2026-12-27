@@ -562,6 +562,30 @@ pub fn starting_workspace() -> workspace::Workspace {
 }
 
 impl Studio {
+    pub(crate) fn edit_defaults(&mut self, prefs: &device_settings::EditingDefaults, previous: Option<&device_settings::EditingDefaults>) {
+        let view = &mut self.timeline.view;
+        if previous.is_none_or(|old| old.snap != prefs.snap) {
+            view.snap = prefs.snap
+        }
+        if previous.is_none_or(|old| old.ripple != prefs.ripple) {
+            view.ripple = match prefs.ripple {
+                1 => timeline::Ripple::Track,
+                2 => timeline::Ripple::All,
+                _ => timeline::Ripple::Off,
+            };
+        }
+        view.fades = timeline::FadeDefaults {
+            split_ms: prefs.fade_ms,
+            crossfade_ms: prefs.crossfade_ms,
+            automatic: prefs.auto_crossfade,
+            shape: Some(match prefs.shape {
+                1 => item::FadeShape::Linear,
+                2 => item::FadeShape::SlowStartEnd,
+                _ => item::FadeShape::EqualPower,
+            }),
+        };
+    }
+
     /// Join the session as `who`, at `now_ms` on this machine's clock.
     pub fn new(who: Who, parts: Parts, now_ms: f64) -> Studio {
         let me = Me {

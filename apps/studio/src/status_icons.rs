@@ -73,10 +73,13 @@ pub struct Reading {
     /// The project's seek pre-roll: whether a seek while playing waits for
     /// an instrument that plays its timeline ahead, and how long.
     pub seek_preroll: project::SeekPreroll,
+    pub recording: recording::RecordingSettings,
 }
 
 /// What the engine's audio is now, and the session's others.
 pub fn reading(engine: &studio_engine::Engine, others: Vec<(String, String)>) -> Reading {
+    use project::Project as _;
+    let project = engine.project.state();
     let status = engine.device_status();
     let rate = status.config.map(|config| config.rate.hz());
     let frames = status.latency.input_frames + status.latency.output_frames;
@@ -98,10 +101,8 @@ pub fn reading(engine: &studio_engine::Engine, others: Vec<(String, String)>) ->
         inputs: Vec::new(),
         midi: engine.midi_inputs(),
         others,
-        seek_preroll: {
-            use project::Project as _;
-            engine.project.state().seek_preroll
-        },
+        seek_preroll: project.seek_preroll,
+        recording: project.recording,
     }
 }
 
@@ -183,6 +184,20 @@ impl AudioChange {
             AudioChange::Midi(action) => actions::Action::MidiDevice(action),
             AudioChange::SeekPrerollPlayback(on) => actions::Action::SeekPreroll(project::SeekPrerollAction::SetForPlayback { on }),
             AudioChange::SeekPrerollLiveInput(on) => actions::Action::SeekPreroll(project::SeekPrerollAction::SetForLiveInput { on }),
+            AudioChange::Count(on) => actions::Action::Recording(recording::RecordingAction::SetCountIn { on }),
+            AudioChange::Roll(pre, on) => actions::Action::Recording(if pre {
+                recording::RecordingAction::SetPreRollOn { on }
+            } else {
+                recording::RecordingAction::SetPostRollOn { on }
+            }),
+            AudioChange::Bars(pre, half) => {
+                let measures = f64::from(half) / 2.;
+                actions::Action::Recording(if pre {
+                    recording::RecordingAction::SetPreRoll { measures }
+                } else {
+                    recording::RecordingAction::SetPostRoll { measures }
+                })
+            }
             AudioChange::SeekPrerollLength(ms) => actions::Action::SeekPreroll(project::SeekPrerollAction::SetLength { ms }),
         }
     }
@@ -235,6 +250,9 @@ pub enum AudioChange {
     SeekPrerollPlayback(bool),
     SeekPrerollLiveInput(bool),
     SeekPrerollLength(u32),
+    Count(bool),
+    Roll(bool, bool),
+    Bars(bool, u32),
 }
 
 /// The icons in `shown`, in that order. `read` takes what's now; `open`

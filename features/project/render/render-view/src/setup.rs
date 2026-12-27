@@ -64,6 +64,8 @@ pub struct Setup {
     /// Whether it plays on past the song's end until it has rung out.
     pub tail: bool,
     pub mono: bool,
+    pub dither: bool,
+    pub aiff: bool,
     pub level: Level,
     /// The name, wildcards and all (`$project`, `$track`, `$region`).
     pub pattern: String,
@@ -86,6 +88,8 @@ impl Default for Setup {
             bounce_rate: None,
             tail: true,
             mono: false,
+            dither: false,
+            aiff: false,
             level: Level::AsItIs,
             pattern: "$project".into(),
             folder: "Renders".into(),
@@ -187,12 +191,13 @@ impl Setup {
         }
         RenderRequest {
             source,
+            dither: self.dither && self.sample != Sample::Float32,
             range,
             format: Format {
                 sample_rate: self.rate,
                 sample: self.sample,
                 channels: if self.mono { Channels::Mono } else { Channels::Stereo },
-                file_type: FileType::Wav,
+                file_type: if self.aiff { FileType::Aiff } else { FileType::Wav },
             },
             normalize,
             naming: Naming {

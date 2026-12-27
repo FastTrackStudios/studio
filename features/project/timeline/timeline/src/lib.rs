@@ -154,11 +154,32 @@ pub enum Ripple {
     All,
 }
 
+/// Defaults for the next edit. Existing fades stay part of the song.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FadeDefaults {
+    pub split_ms: u32,
+    pub crossfade_ms: u32,
+    pub shape: Option<item::FadeShape>,
+    pub automatic: bool,
+}
+impl Default for FadeDefaults {
+    fn default() -> Self {
+        Self {
+            split_ms: 0,
+            crossfade_ms: 10,
+            shape: None,
+            automatic: true,
+        }
+    }
+}
+
 /// One window's view of the arrangement.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct View {
     #[serde(skip)]
     pub ripple: Ripple,
+    #[serde(skip)]
+    pub fades: FadeDefaults,
     /// Pixels a second.
     pub zoom: f64,
     /// The time at the window's left edge, in seconds.
@@ -246,6 +267,7 @@ impl Default for View {
             heights: Vec::new(),
             lanes_shown: Vec::new(),
             ripple: Ripple::Off,
+            fades: FadeDefaults::default(),
             snap: true,
             grid: Grid::Smart,
             snap_relative: false,

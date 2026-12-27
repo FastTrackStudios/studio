@@ -891,6 +891,12 @@ fn recording_time_counts_each_armed_channel() {
     assert_eq!(Recorder::check_space(Some(0), true), Ok(()));
     assert_eq!(Recorder::check_space(None, false), Ok(()));
     let bytes = 48000 * 4 * 3 * 60;
+    assert_eq!(crate::take_seconds_left(bytes, 48000, 3, true), Some(80));
+    assert_eq!(
+        Recorder::check_space_below(Some(80), false, 300),
+        Err(RecordingError::LowSpace { seconds: 80 })
+    );
+    assert_eq!(Recorder::check_space_below(Some(80), true, 300), Ok(()));
     assert_eq!(crate::seconds_left(bytes, 48000, 3), Some(60));
     assert_eq!(crate::seconds_left(bytes - 1, 48000, 3), Some(59));
     assert_eq!(crate::seconds_left(bytes, 48000, 0), None);

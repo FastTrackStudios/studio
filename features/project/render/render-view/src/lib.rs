@@ -85,6 +85,7 @@ const SOLO: &str = "#facc15";
 /// `back_when_done` its two checkboxes.
 #[component]
 pub fn RenderWindow(
+    #[props(default)] defaults: Setup,
     page: Page,
     report: Option<RenderReport>,
     /// The bounce it follows.
@@ -117,7 +118,7 @@ pub fn RenderWindow(
             match (page, report) {
                 (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { tracks, soloed, in_a_set, past, on } },
+                _ => rsx! { SetupPage { defaults, tracks, soloed, in_a_set, past, on } },
             }
         }
     }
@@ -162,8 +163,15 @@ fn choices<T: Copy + PartialEq + 'static>(label: &str, options: &[(T, &str)], no
 
 /// The setup: what's rendered and how, then Render.
 #[component]
-fn SetupPage(tracks: Vec<TrackId>, soloed: Vec<String>, in_a_set: bool, past: Vec<RenderReport>, on: EventHandler<Ask>) -> Element {
-    let mut setup = use_signal(Setup::default);
+fn SetupPage(
+    defaults: Setup,
+    tracks: Vec<TrackId>,
+    soloed: Vec<String>,
+    in_a_set: bool,
+    past: Vec<RenderReport>,
+    on: EventHandler<Ask>,
+) -> Element {
+    let mut setup = use_signal(|| defaults);
     let now = setup();
     let rates: [(u32, &str); 4] = [(44_100, "44.1 kHz"), (48_000, "48 kHz"), (88_200, "88.2 kHz"), (96_000, "96 kHz")];
     let bounce_rates: Vec<(Option<u32>, &str)> = std::iter::once((None, "Project"))
@@ -222,12 +230,22 @@ fn SetupPage(tracks: Vec<TrackId>, soloed: Vec<String>, in_a_set: bool, past: Ve
             if bouncing {
                 {choices("Tail", &TAIL, now.tail, move |tail| setup.write().tail = tail)}
             }
-            {choices("Format", &SAMPLES, now.sample, move |sample| setup.write().sample = sample)}
+            if !bouncing {
+                {choices("Format",&[(false,"WAV"),(true,"AIFF")],now.aiff,move |aiff|{
+                    let mut s=setup.write();
+                    s.aiff=aiff;
+                    if aiff && s.sample==render::Sample::Float32{s.sample=render::Sample::Int24;}
+                })}
+            }
+            {choices("Depth",if !bouncing && now.aiff{&SAMPLES[..3]}else{&SAMPLES},now.sample, move |sample|setup.write().sample=sample)}
             if bouncing {
                 {choices("Rate", &bounce_rates, now.bounce_rate, move |rate| setup.write().bounce_rate = rate)}
             } else {
                 {choices("Rate", &rates, now.rate, move |rate| setup.write().rate = rate)}
                 {choices("Channels", &channels, now.mono, move |mono| setup.write().mono = mono)}
+                if now.sample!=render::Sample::Float32 {
+                    {choices("Dither", &[(false,"Off"),(true,"Triangular")], now.dither,move |dither|setup.write().dither=dither)}
+                }
                 {choices("Level", &LEVELS, now.level, move |level| setup.write().level = level)}
                 div { style: "display:flex; align-items:center; gap:8px;",
                     span { style: "width:96px; color:{FAINT};", "File name" }

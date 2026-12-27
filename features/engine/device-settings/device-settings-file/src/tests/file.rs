@@ -179,3 +179,49 @@ fn a_port_not_present_and_directories_with_spaces_are_kept() {
     assert!(loaded.midi.ports.is_empty());
     assert!(loaded.midi.inputs[&midi_device::PortId::from("Keyboard A")].clock);
 }
+
+#[test]
+fn session_defaults_survive_restart_import_and_a_refused_edit() {
+    let store = in_a_folder(|_| true);
+    let original = store.settings();
+    assert!(!original.recording.pcm24);
+    let mut rec = original.recording.clone();
+    rec.inputs.insert("Interface 1".into(), "Solo voice".into());
+    rec.pcm24 = true;
+    rec.folder = "/tmp/audio files".into();
+    rec.pattern = "Show $track".into();
+    store.change(DeviceAction::Recording(rec)).unwrap();
+    store
+        .change(DeviceAction::Recovery(device_settings::RecoveryDefaults {
+            minutes: 5,
+            copies: 12,
+            undo: 300,
+            ..Default::default()
+        }))
+        .unwrap();
+    store
+        .change(DeviceAction::Editing(device_settings::EditingDefaults {
+            snap: false,
+            ripple: 2,
+            fade_ms: 2,
+            auto_crossfade: false,
+            ..Default::default()
+        }))
+        .unwrap();
+    let expected = store
+        .change(DeviceAction::Export(device_settings::ExportDefaults {
+            sample: 0,
+            dither: true,
+            rate: 44100,
+            level: 1,
+            ..Default::default()
+        }))
+        .unwrap();
+    let reopened = SettingsFile::open(store.path(), |_| true);
+    assert_eq!(reopened.settings(), expected);
+    assert_eq!(crate::import(&text(&expected)).unwrap(), expected);
+    let mut broken = expected.clone();
+    broken.recovery.copies = 0;
+    assert!(crate::import(&text(&broken)).is_err());
+    assert_eq!(reopened.settings(), expected);
+}

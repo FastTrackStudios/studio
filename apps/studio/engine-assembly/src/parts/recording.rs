@@ -200,10 +200,24 @@ impl Engine {
             })
             .collect();
         inputs_there(&armed, self.input_names().len())?;
-        recording::Recorder::check_space(self.space_for(&state), confirmed)?;
+        let prefs = self.device_settings().recording;
+        recording::Recorder::check_space_below(self.space_for(&state), confirmed, u64::from(prefs.warn_minutes) * 60)?;
         let record_from = state.recording.mode.records_from(at);
         let measure_seconds = measure_before(&state.tempo, record_from, state.recording.pre_roll.lead_measures());
-        let (folder, song) = (self.media_folder_now(), self.session.folder());
+        let (folder, song) = (self.take_folder(), self.session.folder());
+        if !prefs.folder.is_empty() && !folder.is_dir() {
+            return Err(recording::RecordingError::Write {
+                path: folder.display().to_string(),
+                why: "Recording folder is unavailable".into(),
+            });
+        }
+        let armed = armed
+            .into_iter()
+            .map(|mut input| {
+                input.name = prefs.pattern.replace("$track", &input.name);
+                input
+            })
+            .collect();
         if let Some(path) = song.as_deref() {
             self.session
                 .check_media_folder(path)
@@ -217,16 +231,19 @@ impl Engine {
         named.extend(song.iter().flat_map(|song| names_in(&song.join(media::ASIDE))));
         let start = self
             .recorder
-            .start(recorder::StartContext {
-                settings: &state.recording,
-                armed,
-                at,
-                measure_seconds,
-                folder: &folder,
-                song: song.as_deref(),
-                named: &named,
-                compensation: self.compensation(state.recording.offset_frames),
-            })
+            .start_take(
+                recorder::StartContext {
+                    settings: &state.recording,
+                    armed,
+                    at,
+                    measure_seconds,
+                    folder: &folder,
+                    song: song.as_deref(),
+                    named: &named,
+                    compensation: self.compensation(state.recording.offset_frames),
+                },
+                prefs.pcm24,
+            )
             .map_err(recording::RecordingError::from)?;
         self.hear_while_recording(true, &state);
         // The song's own click counts it in where it has one.
@@ -405,9 +422,17 @@ impl Engine {
         if channels == 0 {
             return None;
         }
-        let folder = self.media_folder_now();
-        let available = available_bytes(&folder)?;
-        recording::seconds_left(available, self.config.rate.hz(), channels)
+        let available = available_bytes(&self.take_folder())?;
+        recording::take_seconds_left(available, self.config.rate.hz(), channels, self.device_settings().recording.pcm24)
+    }
+
+    fn take_folder(&self) -> PathBuf {
+        let folder = self.device_settings().recording.folder;
+        if folder.is_empty() {
+            self.media_folder_now()
+        } else {
+            PathBuf::from(folder)
+        }
     }
 
     pub(crate) fn media_folder_now(&self) -> PathBuf {

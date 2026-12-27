@@ -488,6 +488,11 @@ impl Engine {
         self.session.which()
     }
 
+    /// A recovery file outside the song needs absolute media paths.
+    pub fn recovery_state(&self) -> project::ProjectState {
+        self.session.for_another_folder()
+    }
+
     /// `act` on `by`'s timeline presence, and sent to everyone as theirs
     /// (their pointer and playhead kept). Refused for someone not in the
     /// session: a presence is a person's (join first).
