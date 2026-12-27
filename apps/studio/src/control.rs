@@ -744,6 +744,43 @@ impl agent_socket::Host for Host {
         Ok(json!(result))
     }
 
+    fn align_tracks(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
+        use project::Project;
+        let window = window.unwrap_or(0);
+
+        let before = if self.windows == 0 {
+            self.engine.project.state()
+        } else if let Some(Answer::InsertSong(song)) = self.ask(window, Ask::InsertSong) {
+            *song
+        } else {
+            return Err("Window unavailable".into());
+        };
+        let (report, actions) = crate::align::requested(&self.engine, &before, args)?;
+        if actions.is_empty() {
+            return Ok(report);
+        }
+
+        if self.windows == 0 {
+            if self.engine.project.state() != before {
+                return Err("Song changed during alignment".into());
+            }
+            self.engine
+                .run_batch(actions::Batch {
+                    by: session::Author::LOCAL,
+                    actions,
+                    label: Some("Align microphones".into()),
+                    if_revision: None,
+                })
+                .map_err(|why| format!("{why:?}"))?;
+        } else {
+            let Some(Answer::Ran(done)) = self.ask(window, Ask::Inserts(Box::new(before), actions)) else {
+                return Err("Window unavailable or song changed".into());
+            };
+            done.map_err(|why| why.to_string())?;
+        }
+        Ok(report)
+    }
+
     fn insert_media(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
         use project::Project;
         let window = window.unwrap_or(0);

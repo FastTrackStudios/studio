@@ -41,6 +41,7 @@ pub mod action_list;
 pub mod agent;
 /// Devices an agent reaches, and this app linked as one (docs/mcp/devices.md).
 pub mod agent_devices;
+mod align;
 #[cfg(feature = "window")]
 pub mod audio_face;
 pub mod bays;

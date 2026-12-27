@@ -153,6 +153,9 @@ pub trait Host: Send + Sync {
     fn insert_media(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
         Err("This host cannot insert media".into())
     }
+    fn align_tracks(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
+        Err("Track alignment unavailable".into())
+    }
     fn replace_inserts(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
         Err("Insert replacement unavailable".into())
     }
@@ -658,6 +661,15 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                     Err(why) => json!({ "id": id, "error": why }),
                 },
                 Err(why) => json!({ "id": id, "error": format!("a look: {why}") }),
+            }
+        } else if let Some(args) = request.get("align_tracks") {
+            if request.get("song").is_some() {
+                json!({"id":id,"error":"Open the song first"})
+            } else {
+                match host.align_tracks(window, args) {
+                    Ok(answer) => json!({"id":id,"ok":answer}),
+                    Err(why) => json!({"id":id,"error":why}),
+                }
             }
         } else if let Some(args) = request.get("insert_media") {
             match host.insert_media(window, args) {
