@@ -116,7 +116,7 @@ fn Meter(bypassed: bool, trim: f64) -> Element {
 
 #[component]
 pub(crate) fn Control(
-    name: &'static str,
+    name: String,
     parameter: Parameter,
     value: f64,
     grab: Signal<Option<hardware::Grab>>,
@@ -127,9 +127,10 @@ pub(crate) fn Control(
     let next = if value >= parameter.max { parameter.min } else { value + 1.0 };
     let label = parameter.name.clone();
     let text = parameter.text(value);
+    let id = parameter.id.clone();
     let readout = rsx! {
         div { style:"padding:6px 4px;cursor:pointer;text-align:center;user-select:none;",
-            onclick:move |e| if switch && !e.modifiers().alt() { change.call((ParameterId::name(name),next)); },
+            onclick:move |e| if switch && !e.modifiers().alt() { change.call((id.clone(),next)); },
             div { style:"font-size:10px;color:#acb5c0;", "{label}" }
             div { style:"font-size:12px;font-weight:600;margin-top:3px;", "{text}" }
         }

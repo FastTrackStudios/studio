@@ -5175,7 +5175,7 @@ fn catalog() -> Catalog {
             EFFECT,
             "Effect",
             "FX",
-            floating(220.0, 70.0, 920.0, 700.0),
+            floating(160.0, 12.0, 1120.0, 760.0),
             Chrome::Bare,
             |panel| rsx! { EffectPanelHere { panel } },
         ),
@@ -6837,11 +6837,66 @@ fn beside_strip(mut rect: dock_model::dockspace::Rect, left: f32, right: f32, wi
     }
     let before = left >= width - right;
     let room = if before { left } else { width - right };
-    if room >= 380.0 {
-        rect.w = rect.w.min(room - 12.0);
+    if room >= rect.w + 12.0 {
         rect.x = if before { left - rect.w - 6.0 } else { right + 6.0 };
     }
     rect
+}
+
+/// The dock stores absolute bounds. A window moved to a smaller screen
+/// must still have its title bar and every edge within the dock.
+fn fit_effect(mut rect: dock_model::dockspace::Rect, (width, height): (f32, f32)) -> dock_model::dockspace::Rect {
+    rect.w = rect.w.min((width - 12.).max(1.));
+    rect.h = rect.h.min((height - 12.).max(1.));
+    rect.x = rect.x.clamp(6., (width - rect.w - 6.).max(6.));
+    rect.y = rect.y.clamp(6., (height - rect.h - 6.).max(6.));
+    rect
+}
+
+#[derive(Clone, Copy)]
+struct InsertMeters {
+    enabled: Signal<bool>,
+    readings: Memo<Option<[[f32; 2]; 2]>>,
+}
+
+#[component]
+fn InsertLevels(id: u64) -> Element {
+    let Some(InsertMeters { mut enabled, readings }) = try_use_context() else {
+        return rsx! {};
+    };
+    let screen: Screen = use_context();
+    let live = use_context::<signal_view::LiveTaps>();
+    let taps = live.0.read();
+    let comp = taps
+        .compressors
+        .iter()
+        .find(|(slot, _)| *slot == id.to_string())
+        .map(|(_, read)| read);
+    let peak = |pair: [f32; 2]| {
+        let db = pair[0].max(pair[1]);
+        if db <= -100. || !db.is_finite() {
+            "−∞".to_string()
+        } else {
+            format!("{db:.1}")
+        }
+    };
+    let label = if let Some(c) = comp {
+        format!("In {}  Out {}  GR {:.1} dB", peak(c.input_peak_db), peak(c.output_peak_db), c.gr_db)
+    } else if let Some([input, output]) = readings() {
+        format!("In {}  Out {} dB", peak(input), peak(output))
+    } else {
+        if crate::live::insert_points(&screen.project.read(), id).is_none() {
+            return rsx! {};
+        }
+        "I/O".into()
+    };
+    rsx! {
+        if comp.is_some(){
+            span{style:"font-size:12px;white-space:nowrap;color:#c7d5e9;",title:"Input and output peaks in dBFS, gain reduction in dB","{label}"}
+        }else{
+            button{"data-insert-peaks":"{enabled}",style:"height:28px; border:0; border-radius:5px; padding:0 8px; background:#27272a; color:#eee; font-size:12px;white-space:nowrap;",title:"Measure input and output peaks in dBFS",onclick:move |_|enabled.toggle(),"{label}"}
+        }
+    }
 }
 
 #[component]
@@ -6866,7 +6921,13 @@ fn EffectTools(id: u64) -> Element {
         (gain != 1. && matches!(&block.kind,signal::BlockKind::Signal(kind) if kind=="master-limiter"))
             .then(|| mixer_view_model::db_label(gain))
     });
-    let choices = use_memo(move || mixer_view_model::inserts::key_choices(&project.read(), id));
+    let choices = use_memo(move || {
+        if open() {
+            mixer_view_model::inserts::key_choices(&project.read(), id)
+        } else {
+            mixer_view_model::key_title(&project.read(), id).map(|title| (title, Vec::new()))
+        }
+    });
     let visible = use_memo(move || {
         let word = filter().to_lowercase();
         choices().map(|(title, rows)| {
@@ -6884,6 +6945,7 @@ fn EffectTools(id: u64) -> Element {
         open.set(false);
     });
     rsx! {
+        InsertLevels{id}
         if let Some(db)=post_gain(){
             button{style:"{style} color:#ffbc71;",title:"The master fader follows the limiter. Reset it to 0 dB for album mastering.",
                 onclick:move |_|{
@@ -6933,8 +6995,11 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let dock = use_dock();
     let mut block = use_signal(|| dock.state(panel).parse::<u64>().unwrap_or_default());
     let places = screen.effect_places.clone();
+    let body = use_body();
+    let song = screen.project;
+    let previous = use_hook(|| Rc::new(RefCell::new(None)));
     // Its panel is given its state just after it's made.
-    use_effect(move || {
+    use_effect(use_reactive!(|body| {
         let _ = dock.sets.read();
         let state = dock.state(panel).parse::<u64>().unwrap_or_default();
         if state != 0
@@ -6944,12 +7009,33 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
                 .iter()
                 .find(|f| f.root.stacks().iter().any(|s| s.tabs.contains(&panel)))
         {
-            places.borrow_mut().insert(state, float.bounds);
+            let desired = previous
+                .borrow()
+                .filter(|(_, applied)| *applied == float.bounds)
+                .map_or(float.bounds, |(desired, _)| desired);
+            let mut shown = desired;
+            if let Some((_, _, insert)) = song.read().effects.block(state)
+                && let signal::BlockKind::Signal(kind) = &insert.kind
+            {
+                let height = match kind.as_str() {
+                    "master-limiter" => 320.,
+                    "mic-modeling" => 390.,
+                    "bass-channel" => 620.,
+                    _ => shown.h,
+                };
+                shown.h = shown.h.min(height);
+            }
+            let visible = fit_effect(shown, body);
+            *previous.borrow_mut() = Some((desired, visible));
+            places.borrow_mut().insert(state, desired);
+            if visible != float.bounds {
+                dock.edit(|space| space.set_float_bounds(float.id, visible).ok());
+            }
         }
         if *block.peek() != state {
             block.set(state);
         }
-    });
+    }));
     let project = screen.project.read();
     let (chains, tracks) = (project.effects.clone(), project.tracks.clone());
     drop(project);
@@ -6992,14 +7078,41 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         Some(effect_chains::Owner::Item(_)) => "Item".to_owned(),
         None => String::new(),
     };
-    let (registry, catalog) = use_hook(signal_parts);
+    let registry = use_hook(signal_view::builtin::registry);
+    let kind = use_memo(move || moved.read().effects.block(block()).map(|(_, _, b)| b.kind.processor().id));
+    let catalog = use_memo(move || kind().map_or_else(signal_view_model::Catalog::default, |name| signal_view::builtin::for_panel(&name)));
     let running = screen.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
     let (turn, hold) = use_face_hand(&screen);
     if let Some(listening) = screen.platform.hub.clone() {
-        let reading = listening.clone();
-        let of = use_callback(move |block: String| reading.borrow().engine().effect_feeds(block.parse().ok()?));
         let beat = screen.live_beat;
+        let enabled = use_signal(|| false);
+        let points = use_memo(move || enabled().then(|| crate::live::insert_points(&moved.read(), block())).flatten());
+        let meters = use_hook(|| Rc::new(RefCell::new(crate::live::InsertTaps::default())));
+        let (closing, engine) = (meters.clone(), listening.clone());
+        use_drop(move || closing.borrow_mut().close(engine.borrow().engine()));
+        let reading = listening.clone();
+        let readings = use_memo(move || {
+            let Some(points) = points() else {
+                meters.borrow_mut().close(reading.borrow().engine());
+                return None;
+            };
+            let _ = beat.read();
+            meters.borrow_mut().read(reading.borrow().engine(), &points)
+        });
+        use_context_provider(|| InsertMeters { enabled, readings });
+        let reading = listening.clone();
+        let of = use_callback(move |block: String| {
+            let mut feeds = reading.borrow().engine().effect_feeds(block.parse().ok()?).unwrap_or_default();
+            if let Some(levels) = readings() {
+                for (key, pair) in ["input", "output"].into_iter().zip(levels) {
+                    if !feeds.iter().any(|(name, _)| name == key) {
+                        feeds.push((key.into(), pair.map(f64::from).to_vec()));
+                    }
+                }
+            }
+            Some(feeds)
+        });
         let tapped = use_memo(move || {
             let _ = beat.read();
             crate::live::effect(listening.borrow().engine(), block())
@@ -7011,7 +7124,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         // Listed, though there's one: only a list's keys are heeded, and what
         // one effect's window holds (its other setting) isn't the next one's.
         for id in [block()] {
-            signal_view::window::EffectWindow { key: "{id}", tools:rsx!{EffectTools{id}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog.clone(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
         }
     }
 }

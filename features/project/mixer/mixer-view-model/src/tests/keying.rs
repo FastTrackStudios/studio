@@ -342,7 +342,8 @@ fn source_picker_flattens_folders_and_pages() {
         ..Track::new(TrackId(n), format!("Input {n}"))
     });
     let (id, project) = with(&ProjectState::from_parts(tracks, []), "fts:comp");
-    let (_, choices) = inserts::key_choices(&project, id.0).unwrap();
+    let (title, choices) = inserts::key_choices(&project, id.0).unwrap();
+    assert_eq!(crate::key_title(&project, id.0), Some(title));
     assert_eq!(choices.len(), 47);
     assert!(choices.iter().all(|row| matches!(row, Row::Pick { .. })));
 }

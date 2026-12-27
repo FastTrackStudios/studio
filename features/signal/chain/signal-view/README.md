@@ -52,7 +52,7 @@ view says so instead of drawing meters.
 | `fts:pitch` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:unison` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:pitch-correction` | · | · | · | · | · | · | · | · | · | · | · | · |
-| `fts:mic-modeling` | own | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:mic-modeling` | own | · | · | · | · | · | · | · | · | · | · | own |
 | `fts:drum-trigger` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:amp-sim` | own | · | own | own | own | own | · | own | · | · | · | own |
 | `fts:cab` | own | · | own | own | own | own | · | own | · | · | · | own |

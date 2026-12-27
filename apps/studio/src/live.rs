@@ -179,3 +179,70 @@ mod tests {
         );
     }
 }
+
+/// A floating window can ask for the two peak meters around its own
+/// insert. Opening the window alone must not rebuild the playback graph.
+#[derive(Default)]
+pub(crate) struct InsertTaps {
+    open: Vec<Point>,
+}
+
+pub(crate) fn insert_points(song: &ProjectState, id: u64) -> Option<[Point; 2]> {
+    let (owner, _, block) = song.effects.block(id)?;
+    let effect_chains::Owner::Track(track) = owner else { return None };
+    let [lane] = song.effects.chain(owner)?.lanes.as_slice() else {
+        return None;
+    };
+    let place = lane.blocks.iter().filter(|b| !b.unloaded).position(|b| b.id == block.id)? as u32 + 1;
+    Some([
+        Point {
+            track,
+            at: Tap::FxIn { place },
+        },
+        Point {
+            track,
+            at: Tap::FxOut { place },
+        },
+    ])
+}
+
+impl InsertTaps {
+    pub(crate) fn close(&mut self, engine: &Engine) {
+        for point in self.open.drain(..) {
+            engine.live_taps.close(&point)
+        }
+    }
+
+    pub(crate) fn read(&mut self, engine: &Engine, points: &[Point; 2]) -> Option<[[f32; 2]; 2]> {
+        if self.open.iter().any(|p| !points.contains(p)) {
+            self.close(engine)
+        }
+        let mut out = [[-120.; 2]; 2];
+        for (i, p) in points.iter().enumerate() {
+            if let Some(audio) = engine.live_taps.heard(p, READ_SECONDS) {
+                out[i] = peaks(&audio.samples);
+            } else if !self.open.contains(p) {
+                engine.live_taps.open(p, 1.).ok()?;
+                self.open.push(p.clone());
+            }
+        }
+        Some(out)
+    }
+}
+
+fn peaks(stereo: &[f32]) -> [f32; 2] {
+    let mut peak = [1e-6_f32; 2];
+    for frame in stereo.chunks_exact(2) {
+        for i in 0..2 {
+            peak[i] = peak[i].max(frame[i].abs());
+        }
+    }
+    peak.map(|sample| 20. * sample.log10())
+}
+
+#[test]
+fn insert_peaks_are_dbfs_per_channel() {
+    let [l, r] = peaks(&[0., -0.25, -0.5, 0.1]);
+    assert!((l + 6.0206).abs() < 0.001 && (r + 12.0412).abs() < 0.001);
+    assert_eq!(peaks(&[]), [-120.; 2]);
+}
