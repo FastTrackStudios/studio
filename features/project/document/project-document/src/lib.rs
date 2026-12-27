@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 
-use loro_project::LoroProject;
+pub use loro_project::LoroProject;
 use project::{Latest, ProjectAction, ProjectError, ProjectState};
 use sync::{SyncError, Update, Version};
 use track::{TrackAction, TrackError, Tracks};
@@ -92,14 +92,14 @@ impl Drop for Reader {
 impl Reader {
     /// A reader starting from `snapshot` (the copy as it is).
     /// `None` for a copy with nothing in it.
-    fn start(peer: u64, snapshot: Option<Vec<u8>>, version: Vec<u8>) -> Reader {
+    fn start(peer: u64, snapshot: Option<Vec<u8>>, version: Vec<u8>, initial: Option<LoroProject>) -> Reader {
         let (feed, fed) = std::sync::mpsc::channel::<Fed>();
         let read: Read = Arc::default();
         let out = read.clone();
         let thread = std::thread::Builder::new()
             .name("project-reader".into())
             .spawn(move || {
-                let mut copy = LoroProject::new(peer);
+                let mut copy = initial.unwrap_or_else(|| LoroProject::new(peer));
                 if let Some(snapshot) = snapshot {
                     let _ = copy.import_all(&[snapshot]);
                 }
@@ -158,8 +158,28 @@ impl Reader {
 impl ProjectDocument {
     /// A new, empty copy. `peer` is different on every device and for every person.
     pub fn new(peer: u64) -> ProjectDocument {
+        Self::from_copy(LoroProject::new(peer))
+    }
+
+    /// Start with the local session's existing read. The normal carrier
+    /// still reconciles anything that changed between the fork and join.
+    pub fn local(copy: LoroProject, peer: u64, apart: bool) -> Self {
+        let reader = apart.then(|| copy.for_window(peer));
+        let document = Self::from_copy(copy);
+        match reader {
+            Some(Some(initial)) => {
+                let version = initial.version();
+                let _ = document.reader.set(Arc::new(Reader::start(peer, None, version, Some(initial))));
+            }
+            Some(None) => document.read_apart(peer),
+            None => {}
+        }
+        document
+    }
+
+    fn from_copy(copy: LoroProject) -> Self {
         ProjectDocument {
-            inner: Arc::new(Mutex::new(LoroProject::new(peer))),
+            inner: Arc::new(Mutex::new(copy)),
             followers: Mutex::new(Vec::new()),
             reader: OnceLock::new(),
             waiting: Arc::default(),
@@ -178,7 +198,7 @@ impl ProjectDocument {
         // An empty copy isn't exported: Loro then takes a shallow song (one
         // folded when its history was compacted) as nothing, without error.
         let snapshot = (!copy.is_empty()).then(|| copy.snapshot());
-        let _ = self.reader.set(Arc::new(Reader::start(peer, snapshot, copy.version())));
+        let _ = self.reader.set(Arc::new(Reader::start(peer, snapshot, copy.version(), None)));
     }
 
     /// The project as last read, at once ([`project::Project::latest`]).

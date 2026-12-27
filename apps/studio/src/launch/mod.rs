@@ -1043,7 +1043,14 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             };
             // A window on the display's clock reads changes from elsewhere
             // apart; headless, in place (what a step drew is what it made).
-            let copy = if options.headless {
+            let copy = if joining.is_none()
+                && product() == Product::Session
+                && options.path.is_some()
+                && options.setlists.is_empty()
+                && let Some(copy) = engine.for_window(author.peer())
+            {
+                studio_assembly::local_copy(copy, author.peer(), !options.headless)
+            } else if options.headless {
                 studio_assembly::copy(author.peer())
             } else {
                 studio_assembly::copy_reading_apart(author.peer())
