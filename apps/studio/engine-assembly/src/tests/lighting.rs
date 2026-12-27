@@ -186,6 +186,11 @@ fn start(k: u64) -> u64 {
 
 #[test]
 fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
+    super::across_blocks("lighting", lighting_frames);
+}
+
+fn lighting_frames(frames: u32) -> Vec<[u8; 512]> {
+    let mut heard = Vec::new();
     let project = project_of(&lights());
     // Evaluated inside the player's processor, as an offline render is.
     let source = LightingSource::offline();
@@ -206,7 +211,7 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
 
     // The transport, the player and the outlet, and what joins them.
     let format = Format {
-        max_frames: 256,
+        max_frames: frames,
         channels: 2,
         events: 64,
     };
@@ -247,10 +252,19 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
 
     let outlet = nodes[&Role::LightingOutlet];
     let mut universe = Universe::new(1);
-    let mut block = Block::new(0, 256, RATE);
+    let mut at = 0;
+    const EDIT: u64 = 216_000;
     let mut k = 0;
     let mut edited: Option<(ProjectState, u64)> = None;
     while k < 400 {
+        // The edit is an input at an exact sample, even when a block
+        // straddles it. Give every split the same before and after.
+        let count = if at < EDIT {
+            u64::from(frames).min(EDIT - at) as u32
+        } else {
+            frames
+        };
+        let block = Block::new(at, count, RATE);
         real_time.process(&block).unwrap();
         let out = real_time.output::<Dmx>(outlet, 0).expect("the outlet's output");
         let events: Vec<_> = out.iter().copied().collect();
@@ -264,14 +278,17 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
                 _ => predicted(&project, k),
             };
             assert_eq!(universe.levels, want, "frame {k}");
+            if k < 400 {
+                heard.push(universe.levels);
+            }
             k += 1;
         }
         for event in &events {
             universe.levels[usize::from(event.channel)] = event.level;
         }
-        block = block.next();
+        at = block.end();
         // At 4.5 s, the blue at full instead of half: from the next frame.
-        if edited.is_none() && block.start >= 216_000 {
+        if at == EDIT {
             let after = project_of(
                 &lights()
                     .apply(&Edit::SetClipIntensity {
@@ -286,6 +303,7 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
             edited = Some((after, k));
         }
     }
+    heard
 }
 
 /// Out to a rig: the engine (offline) opens the project, plays it, and the
