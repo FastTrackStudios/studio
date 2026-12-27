@@ -49,6 +49,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.paste_items", "Paste"),
                     action("command.duplicate_items", "Duplicate"),
                     action("command.duplicate_tracks", "Duplicate Tracks"),
+                    action("command.align_tracks", "Align microphones…"),
                     action("command.wrap_tracks", "Wrap Tracks in Folder"),
                     action("command.dissolve_folders", "Dissolve Folders"),
                     action("command.crossfade_items", "Crossfade"),
