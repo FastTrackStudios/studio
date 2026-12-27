@@ -1682,6 +1682,7 @@ const SECTIONS: [&str; 49] = [
     "automation-pools",
     "automation-items",
     "live-tracks",
+    "leave-points",
     "seek-preroll",
 ];
 
@@ -1996,6 +1997,9 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     if let Some(line) = root.take("lighting-declared") {
         out.parts.declared = reader.mirrored::<show::Declarations>(line, "declared findings", &[])?.0;
         out.lighting.insert("declared findings".into(), reader.place(line.span));
+    }
+    if let Some(line) = root.take("leave-points") {
+        out.parts.leave_points = reader.flag(line)?;
     }
     if let Some(line) = root.take("seek-preroll") {
         out.parts.seek_preroll = reader.mirrored::<project::SeekPreroll>(line, "seek pre-roll", &[])?.0;

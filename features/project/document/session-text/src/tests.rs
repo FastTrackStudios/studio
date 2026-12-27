@@ -4267,3 +4267,13 @@ fn automation_item_levels_mode_mute_and_transition_survive_a_diff() {
         .unwrap();
     assert_eq!(before.apply_all(&crate::changes(&before, &after)).unwrap(), after);
 }
+
+#[test]
+fn automation_follows_items_defaults_on_and_remembers_off() {
+    let plain = song();
+    assert!(!to_text(&plain).contains("leave-points"));
+    let off = plain
+        .apply(&automation::AutomationAction::SetAutomationFollowsItems { on: false }.into())
+        .unwrap();
+    assert!(from_text(&to_text(&off)).unwrap().automation.leave_points);
+}

@@ -173,10 +173,27 @@ impl ProjectState {
     fn apply_item_mut(&mut self, action: &ItemAction) -> Result<(), ProjectError> {
         // A placing is the moves and fades it is (`Items::placing`), each
         // checked as its own.
-        if let ItemAction::PlaceItem { .. } = action {
-            for placed in self.landing(action)? {
+        if let ItemAction::PlaceItem { id, track, position, copy } = action {
+            let landing = self.landing(action)?;
+            let mut automation = self.automation.clone();
+            if let Some(was) = self.items.get(*id) {
+                for ride in self.track_rides(&[automation::follow::ItemMove {
+                    from_track: was.track.0,
+                    span: automation::Span {
+                        from: was.position,
+                        to: was.end(),
+                    },
+                    to_track: track.0,
+                    by: *position - was.position,
+                    copy: copy.is_some(),
+                }]) {
+                    automation = automation.apply(&ride)?;
+                }
+            }
+            for placed in landing {
                 self.apply_item_mut(&placed)?;
             }
+            self.automation = automation;
             return Ok(());
         }
         let onto = match action {

@@ -261,6 +261,8 @@ pub enum Command {
     InsertTime,
     /// Cycle ripple editing through off, per track and all tracks.
     CycleRipple,
+    /// Carry track automation with arrangement edits.
+    ToggleAutomationFollowsItems,
     /// The selected items moved up to each other, track by track.
     CloseItemGaps,
     /// What's selected taken out and what's later on its tracks moved up.
@@ -610,6 +612,7 @@ impl Command {
             Command::GlueItems => "command.glue_items",
             Command::InsertTime => "command.insert_time",
             Command::CycleRipple => "command.cycle_ripple",
+            Command::ToggleAutomationFollowsItems => "command.toggle_automation_follows_items",
             Command::TogglePianoRoll => "command.toggle_piano_roll",
             Command::InsertTrack => "command.insert_track",
             Command::InsertRegion => "command.insert_region",
@@ -785,6 +788,7 @@ impl Command {
             | Command::GlueItems
             | Command::InsertTime
             | Command::CycleRipple
+            | Command::ToggleAutomationFollowsItems
             | Command::TogglePianoRoll
             | Command::InsertTrack
             | Command::InsertRegion

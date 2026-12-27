@@ -17,6 +17,7 @@ bindings (
     {keys "<tab>", action "audio_editor.next_hit", context @Custom"hits", desc "Select next hit"}
     {keys "<S-tab>", action "audio_editor.previous_hit", context @Custom"hits", desc "Select previous hit"}
     {keys "<A-p>", action "command.cycle_ripple", desc "Cycle ripple editing off, per track, all tracks"}
+    {keys "<C-A-p>", action "command.toggle_automation_follows_items", desc "Move automation with items"}
     {keys "<C-A-g>", action "command.glue_items", desc "Glue selected audio to files per track"}
     {keys "<C-A-i>", action "command.insert_time", desc "Insert the length of the time selection"}
     {keys "s", action "command.split_at_cursor", desc "Split items at cursor"}
