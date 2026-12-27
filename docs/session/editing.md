@@ -123,3 +123,9 @@ Tighten follows the kick and snare's close mics, one lead part, or the grid. *Sl
 
 - A stretched or trimmed edge can't be dragged on open take lanes.
 - Time can't be moved on a track where a comp plays: flatten the comp first.
+
+## Move automation with items
+
+**Follow items** beside Ripple starts on. Click it or press Ctrl+Alt+P in the Studio keymap to toggle it. Moving or copying an item carries the track envelope points under it, including hidden lanes. The curve is pinned at the edges. A copy keeps the original ride. On another track, strip automation lands on an existing envelope for the same parameter. Effects and sends stay on their own tracks. Undo restores the item and the automation together.
+
+Turn **Follow items** off to leave track automation in place during moves, copies, ripple edits and section moves. The song remembers the choice. An item's own envelopes always travel with it. The corresponding control action is `automation.set_automation_follows_items` with `on` set to true or false.

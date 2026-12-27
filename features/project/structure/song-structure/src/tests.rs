@@ -1038,3 +1038,18 @@ mod moved_takes {
         }
     }
 }
+
+#[test]
+fn automation_follows_items_can_leave_points_during_a_section_move() {
+    let mut song = song();
+    song.automation.leave_points = true;
+    let (after, _) = edited(
+        &song,
+        StructureEdit::Move {
+            region: BRIDGE,
+            before: Some(CHORUS),
+        },
+    );
+    assert_close(position(&after, C), 8.);
+    assert_eq!(after.automation, song.automation);
+}

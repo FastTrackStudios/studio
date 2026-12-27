@@ -451,6 +451,7 @@ pub fn ArrangementView(
     let _rendering = meter.as_ref().map(crate::ArrangementMeter::rendering);
     let _span = tracing::info_span!("arrangement.render").entered();
     let project = project.0;
+    let follow_automation = !project.automation.leave_points;
     let look = use_look();
     use_context_provider(painted::PageCache::default);
     let full_w = panel_width(&look);
@@ -2617,6 +2618,16 @@ pub fn ArrangementView(
                     style: "position:relative; z-index:20; flex:0 0 auto; height:{HEADER_H}px; display:flex; align-items:center; gap:8px; padding:0 10px; overflow:visible; \
                             border-bottom:1px solid {TOOLBAR_SEAM}; background:{TOOLBAR_GROUND};",
                     div { style: "flex:1 1 0; min-width:0; overflow:hidden; display:flex; align-items:center; gap:6px;", {bar} }
+                    button {
+                        title: "Move automation with items (Ctrl+Alt+P)",
+                        "aria-pressed": "{follow_automation}",
+                        "data-follow-automation": "{follow_automation}",
+                        style: "flex:none; height:22px; padding:0 7px; border:0; border-radius:4px; font:600 12px sans-serif; cursor:pointer;",
+                        background: if follow_automation { "#3b82f6" } else { "#2a2d33" },
+                        color: if follow_automation { "#ffffff" } else { "#c8ccd4" },
+                        onclick: move |_| run(Some(project::ProjectAction::from(automation::AutomationAction::SetAutomationFollowsItems { on: !follow_automation }).into())),
+                        "Follow items"
+                    }
                     crate::snap_controls::SnapControls {
                         ripple: view.ripple,
                         snap: view.snap,

@@ -1286,6 +1286,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         effects: tracing::info_span!("project.parts.effects").in_scope(|| read_owned_chains(doc)),
         fx: Vec::new(),
         envelopes: read_envelopes(doc),
+        leave_points: song_value(doc, "leave-points").unwrap_or_default(),
         automation_modes: read_records::<automation::OwnedMode>(doc, AUTOMATION_MODES)
             .into_iter()
             .map(|(_, mode)| mode)
@@ -1871,6 +1872,7 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     write_records(&doc.get_map(AUTOMATION_ITEMS), &items(before), &items(after))?;
     write_song_value(doc, LIVE_TRACKS, &before.live_tracks, &after.live_tracks)?;
     write_song_value(doc, DECLARED, &before.declared, &after.declared)?;
+    write_song_value(doc, "leave-points", &before.automation.leave_points, &after.automation.leave_points)?;
     write_song_value(doc, SEEK_PREROLL, &before.seek_preroll, &after.seek_preroll)
 }
 
@@ -4223,6 +4225,42 @@ mod items_read_again {
             ])
             .unwrap();
         project
+    }
+
+    #[test]
+    fn automation_follows_items_in_one_undo_and_remembers_the_switch() {
+        use automation::{AutomationAction as A, Envelope, EnvelopeId, Target};
+        let mut project = imported_song();
+        let mut envelope = Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)));
+        envelope.points = vec![curve::Point::new(0., 1.), curve::Point::new(0.5, 0.25), curve::Point::new(1., 1.)];
+        project.execute_all(&[A::AddEnvelope { envelope }.into()]).unwrap();
+        let before = project.state();
+        let place = |copy| {
+            ItemAction::PlaceItem {
+                id: ItemId(1),
+                track: TrackId(1),
+                position: 2.,
+                copy,
+            }
+            .into()
+        };
+        for copy in [None, Some(ItemId(2))] {
+            project.execute_all(&[place(copy)]).unwrap();
+            let now = project.state();
+            let ride = now.automation.get(EnvelopeId(1)).unwrap();
+            assert_eq!(ride.value_at(2.5), Some(0.25));
+            assert_eq!(ride.value_at(0.5), Some(if copy.is_some() { 0.25 } else { 1. }));
+            assert_eq!(now, view(&project.doc));
+            project.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+            assert_eq!(project.state(), before);
+        }
+        project.execute_all(&[A::SetAutomationFollowsItems { on: false }.into()]).unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        let off = copy.state();
+        assert!(off.automation.leave_points);
+        copy.execute_all(&[place(None)]).unwrap();
+        assert_eq!(copy.state().automation, off.automation);
     }
 
     fn rename() -> ProjectAction {

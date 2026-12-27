@@ -618,6 +618,9 @@ pub struct Automation {
     envelopes: item::SharedList<Envelope>,
     #[serde(default, skip_serializing_if = "is_default")]
     modes: TrackModes,
+    /// Leave track automation in place during arrangement edits.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub leave_points: bool,
 }
 
 impl<'de> Deserialize<'de> for Automation {
@@ -631,11 +634,20 @@ impl<'de> Deserialize<'de> for Automation {
                 envelopes: Vec<Envelope>,
                 #[serde(default)]
                 modes: TrackModes,
+                #[serde(default)]
+                leave_points: bool,
             },
             Before(Vec<Envelope>),
         }
         Ok(match Saved::deserialize(deserializer)? {
-            Saved::Now { envelopes, modes } => Automation::from_parts(envelopes, modes),
+            Saved::Now {
+                envelopes,
+                modes,
+                leave_points,
+            } => Automation {
+                leave_points,
+                ..Automation::from_parts(envelopes, modes)
+            },
             Saved::Before(envelopes) => Automation::from_envelopes(envelopes),
         })
     }
@@ -756,6 +768,7 @@ impl Automation {
     #[must_use]
     pub fn modes_alone(&self) -> Automation {
         Automation {
+            leave_points: self.leave_points,
             modes: self.modes.clone(),
             ..Automation::default()
         }
@@ -773,6 +786,7 @@ impl Automation {
     pub fn retain_targets(&self, keep: impl Fn(&Address) -> bool) -> Automation {
         Automation {
             envelopes: self.envelopes.kept(|envelope| keep(&envelope.target)),
+            leave_points: self.leave_points,
             modes: self.modes.retain(|owner| match owner {
                 ModeOwner::Track(track) => keep(&Address::new(Holder::Track(track.0), strip::VOLUME)),
                 ModeOwner::Master => true,
@@ -871,6 +885,7 @@ impl Automation {
                     next.modes.set(owner, *mode);
                 }
             }
+            AutomationAction::SetAutomationFollowsItems { on } => next.leave_points = !on,
             AutomationAction::SetTrackMode { owner, mode } => next.modes.set(*owner, *mode),
             AutomationAction::SetEnvelopeBypassed { id, bypassed } => next.envelope_mut(*id)?.bypassed = *bypassed,
             AutomationAction::SetEnvelopePlacement { id, placement } => next.envelope_mut(*id)?.placement = *placement,
@@ -1133,6 +1148,8 @@ pub enum AutomationAction {
     SetEnvelopeMode { id: EnvelopeId, mode: Mode },
     /// Set how every envelope a track (or the master) owns plays and writes.
     SetTrackMode { owner: ModeOwner, mode: Mode },
+    /// Carry track automation with moves, copies, ripple and section edits.
+    SetAutomationFollowsItems { on: bool },
     /// Keep an envelope but don't play it, or play it again.
     SetEnvelopeBypassed { id: EnvelopeId, bypassed: bool },
     /// Draw an envelope in its own lane or over the media.

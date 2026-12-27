@@ -4269,6 +4269,16 @@ fn automation_item_levels_mode_mute_and_transition_survive_a_diff() {
 }
 
 #[test]
+fn automation_follows_items_defaults_on_and_remembers_off() {
+    let plain = song();
+    assert!(!to_text(&plain).contains("leave-points"));
+    let off = plain
+        .apply(&automation::AutomationAction::SetAutomationFollowsItems { on: false }.into())
+        .unwrap();
+    assert!(from_text(&to_text(&off)).unwrap().automation.leave_points);
+}
+
+#[test]
 fn snapshot_rides_survive_reopening_and_restore_a_removed_envelope() {
     use mix_snapshot::{Category, SnapshotAction as S, SnapshotId};
     let id = SnapshotId(55);

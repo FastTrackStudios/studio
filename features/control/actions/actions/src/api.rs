@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 21);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 22);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -103,6 +103,8 @@ pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("command.next_zero", ApiVersion::new(1, 21)),
     ("command.previous_zero", ApiVersion::new(1, 21)),
     ("command.play_hovered_take", ApiVersion::new(1, 21)),
+    ("automation.set_automation_follows_items", ApiVersion::new(1, 22)),
+    ("command.toggle_automation_follows_items", ApiVersion::new(1, 22)),
     ("command.select_next_item", ApiVersion::new(1, 18)),
     ("tuning.set_tuned_transition", ApiVersion::new(1, 17)),
     ("setlist.set_entry_master", ApiVersion::new(1, 16)),

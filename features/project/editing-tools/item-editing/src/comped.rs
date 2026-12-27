@@ -73,10 +73,48 @@ impl Landed {
     }
 }
 
+/// Carry the comp choices and track automation under an item edit.
+#[must_use]
+pub fn go_along(project: &ProjectState, landed: &[Landed]) -> Vec<ProjectAction> {
+    let mut out = comps_along(project, landed);
+    // Shared fades and layered items move the same span only once.
+    if !project.automation.leave_points && !project.automation.envelopes().is_empty() {
+        let mut moves: Vec<_> = landed
+            .iter()
+            .filter(|l| l.is_there(project))
+            .filter_map(|l| {
+                let now = l.now.as_ref()?;
+                Some(automation::follow::ItemMove {
+                    from_track: l.was.track.0,
+                    to_track: now.track.0,
+                    span: automation::Span {
+                        from: l.was.position,
+                        to: l.was.end(),
+                    },
+                    by: now.position - l.was.position,
+                    copy: l.copy,
+                })
+            })
+            .collect();
+        let key = |m: &automation::follow::ItemMove| (m.from_track, m.to_track, m.copy);
+        moves.sort_by(|a, b| key(a).cmp(&key(b)).then(a.span.from.total_cmp(&b.span.from)));
+        moves.dedup_by(|next, prev| {
+            if key(next) == key(prev) && (next.by - prev.by).abs() < 1e-9 && next.span.from <= prev.span.to {
+                prev.span.to = prev.span.to.max(next.span.to);
+                true
+            } else {
+                false
+            }
+        });
+        out.extend(project.track_rides(&moves).into_iter().map(ProjectAction::from));
+    }
+    out
+}
+
 /// The comps of the tracks `landed` came from and went to, their areas gone
 /// along: as they are once the items are where they landed.
 #[must_use]
-pub fn go_along(project: &ProjectState, landed: &[Landed]) -> Vec<ProjectAction> {
+pub fn comps_along(project: &ProjectState, landed: &[Landed]) -> Vec<ProjectAction> {
     let tracks: BTreeSet<TrackId> = landed
         .iter()
         .flat_map(|landed| [Some(landed.was.track), landed.now.as_ref().map(|now| now.track)])
