@@ -179,6 +179,8 @@ pub struct Scene {
     pub gesture: Option<Gesture>,
     /// The tool the press under way took up: presence.
     pub holding: Option<timeline::Tool>,
+    /// The original press, even before the first move draws a preview.
+    pub grab: Option<Grab>,
     /// The cursor it shows, when its tool's own isn't right.
     pub cursor: Option<&'static str>,
     /// Every item the drag under way takes along, the one held first, as
@@ -781,6 +783,7 @@ impl Drag {
                 .track
                 .filter(|_| scene.bindings.gesture("empty_lane", held) == Some("drag.draw_midi"))
         });
+        scene.grab = grab;
         scene.holding = grab.as_ref().map(drag::tool_of);
         scene.cursor = grab.and_then(|grab| grab.cursor());
     }
@@ -977,6 +980,7 @@ impl Drag {
         (self.grab, self.still, self.last) = (None, None, None);
         let mut scene = self.scene.borrow_mut();
         (scene.gesture, scene.holding, scene.cursor) = (None, None, None);
+        scene.grab = None;
         scene.landings.clear();
     }
 }
