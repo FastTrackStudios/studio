@@ -769,7 +769,15 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // A session to load: the splash started now (it shows only if the load
     // takes a while), and the windows wait for the project (`splash.rs`).
     let loading = splash::wanted(options.path.as_deref(), &options.setlists, options.headless, joining.is_some(), env);
-    let splash = loading.as_deref().and_then(splash::Splash::spawn);
+    // A song opens in Session's own window only. Keep the progress
+    // window for other products, setlists and imports.
+    let direct_session = product() == Product::Session
+        && options.setlists.is_empty()
+        && options
+            .path
+            .as_ref()
+            .is_some_and(|p| p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("session")));
+    let splash = loading.as_deref().filter(|_| !direct_session).and_then(splash::Splash::spawn);
     // A joined window's engine stays silent: the host plays. It finds the
     // session's media where the host does, in the host's folder.
     // The platform's audio session, set before the sound card opens (a
@@ -794,13 +802,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     if let Some(name) = &loading {
         splash::begin(&engine, name, options.path.as_deref());
     }
-    let picture = product() == Product::Session
-        && options.setlists.is_empty()
-        && options
-            .path
-            .as_ref()
-            .is_some_and(|p| p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("session")))
-        && splash.is_some();
+    let picture = false;
     let splash = splash.map(|splash| {
         splash.follow(
             engine.loading.clone(),
