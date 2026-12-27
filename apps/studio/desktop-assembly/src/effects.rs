@@ -845,7 +845,8 @@ fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&
                 .as_deref()
                 .ok_or_else(|| failed("its state names no instrument".into()))?;
             let spec = sampler_source(Path::new(spec)).map_err(failed)?;
-            let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
+            let (controller, mut processor) = sampler_engine::Sampler::new(making.max_frames);
+            processor.set_offline(making.rendering == effect_making::Rendering::Offline);
             let controller = std::sync::Arc::new(controller);
             let rate = making.rate.hz();
             let loading = loading.cloned();
