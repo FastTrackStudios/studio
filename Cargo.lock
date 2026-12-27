@@ -2204,6 +2204,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "bass-enhancer"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "bass-enhancer-dsp"
+version = "26.12.3"
+dependencies = [
+ "bass-enhancer",
+]
+
+[[package]]
+name = "bass-enhancer-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "bass-enhancer",
+ "bass-enhancer-dsp",
+ "midi",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+]
+
+[[package]]
 name = "benchmark-scenarios"
 version = "26.12.3"
 dependencies = [
