@@ -946,7 +946,6 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
     // Its head in the panel, as the panel drew it (`tcp.envelope`).
     let head_values = Values::new()
         .text("lane.name", &view.envelope.name)
-        .flag("lane.gain", view.gain)
         .flag("envelope.armed", view.armed)
         .flag("envelope.bypassed", view.bypassed)
         .flag("envelope.fx_param", view.envelope.name.contains('/'))

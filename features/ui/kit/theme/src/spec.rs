@@ -913,7 +913,7 @@ pub const PARTS: &[Part] = &[
     drawn(
         "lane.envelope",
         "an envelope in its own lane under its track",
-        &["lane.name", "lane.tint", "track.color", "track.has_color"],
+        &["lane.name", "lane.tint", "lane.gain", "track.color", "track.has_color"],
         &["foot"],
         &["curve"],
     ),
@@ -1511,6 +1511,7 @@ pub const FIELDS: &[Field] = &[
     field("lane.reference"),
     field("lane.tinted"),
     field("lane.tint"),
+    field("lane.gain"),
     field("tick.bar"),
     field("tick.label"),
     field("tick.labelled"),
