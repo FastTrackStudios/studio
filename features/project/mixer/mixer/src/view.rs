@@ -17,6 +17,12 @@ pub enum MixerViewAction {
     /// The master's loudness (integrated, true peak, its history) measured
     /// afresh from now on.
     ResetLoudness,
+    /// Inspect the downstream prints or switch them in one document step.
+    PrintPath {
+        track: track::TrackId,
+        #[serde(default)]
+        operation: PrintOperation,
+    },
     /// The named mix versions window and its level-matched previews.
     MixVersions {
         #[serde(default)]
@@ -51,7 +57,8 @@ impl MixerViewAction {
         let to = match self {
             MixerViewAction::ScrollMixer { by } if by.is_finite() => at + by,
             MixerViewAction::ScrollMixerTo { x } if x.is_finite() => x,
-            MixerViewAction::MixVersions { .. }
+            MixerViewAction::PrintPath { .. }
+            | MixerViewAction::MixVersions { .. }
             | MixerViewAction::CompareInserts { .. }
             | MixerViewAction::ShowOnly { .. }
             | MixerViewAction::ResetLoudness => at,
@@ -90,4 +97,14 @@ pub enum VersionOperation {
     B,
     Stop,
     Close,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintOperation {
+    #[default]
+    Preview,
+    Live,
+    Replace,
+    Restore,
 }

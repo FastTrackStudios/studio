@@ -57,6 +57,7 @@ pub mod lanes;
 mod on_beats;
 mod outline;
 mod parts;
+pub mod prints;
 mod rides;
 mod seek_preroll;
 mod snapshot_rides;

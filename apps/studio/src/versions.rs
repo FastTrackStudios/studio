@@ -12,7 +12,7 @@ pub(crate) enum Preview {
     #[default]
     Idle,
     Working(Arc<()>),
-    Ready(Arc<Pair>),
+    Ready(Arc<Pair>, Option<Op>),
     Failed(String),
 }
 pub(crate) struct Pair {
@@ -57,6 +57,10 @@ pub(crate) fn execute(screen: &Screen, op: Op, id: Option<u64>) -> Result<Option
             if let Ok(e) = engine() {
                 e.audition.stop();
             }
+            let current = preview.peek().clone();
+            if let Preview::Ready(pair, _) = current {
+                preview.set(Preview::Ready(pair, None));
+            }
             if op == Op::Close {
                 open.set(false);
                 preview.set(Preview::Idle)
@@ -81,7 +85,7 @@ pub(crate) fn execute(screen: &Screen, op: Op, id: Option<u64>) -> Result<Option
                     match rx.try_recv() {
                         Ok(result) => {
                             preview.set(match result {
-                                Ok(p) => Preview::Ready(Arc::new(p)),
+                                Ok(p) => Preview::Ready(Arc::new(p), None),
                                 Err(why) => Preview::Failed(why),
                             });
                             break;
@@ -97,16 +101,17 @@ pub(crate) fn execute(screen: &Screen, op: Op, id: Option<u64>) -> Result<Option
         }
         Op::A | Op::B => {
             let e = engine()?;
-            let Preview::Ready(pair) = preview.peek().clone() else {
+            let Preview::Ready(pair, _) = preview.peek().clone() else {
                 return Err("Prepare a comparison first".into());
             };
             e.audition.play(e.audition.stop(), pair.samples[usize::from(op == Op::B)].clone())?;
+            preview.set(Preview::Ready(pair, Some(op)));
         }
     }
     Ok(Some(match &*preview.peek() {
         Preview::Idle => serde_json::json!({"status":"idle"}),
         Preview::Working(_) => serde_json::json!({"status":"measuring"}),
-        Preview::Ready(pair) => serde_json::json!({"status":"ready","name":pair.name,"lufs":pair.levels}),
+        Preview::Ready(pair, side) => serde_json::json!({"status":"ready","selected":side,"name":pair.name,"lufs":pair.levels}),
         Preview::Failed(why) => serde_json::json!({"status":"error","reason":why}),
     }))
 }
@@ -195,11 +200,11 @@ fn Panel() -> Element {
                 Preview::Idle=>rsx!{},
                 Preview::Failed(why)=>rsx!{span{"{why}"}},
                 Preview::Working(_)=>rsx!{span{"Measuring from cursor…"}},
-                Preview::Ready(pair)=>rsx!{
+                Preview::Ready(pair, side)=>rsx!{
                     div{style:"display:flex;gap:8px;align-items:center;",
                         span{style:"flex:1;",{format!("{} · Matched to {:.1} LUFS",pair.name,pair.levels[0].min(pair.levels[1]))}}
-                        button{style:btn,onclick:move |_|command.call((Op::A,None)),"A · Current"}
-                        button{style:btn,onclick:move |_|command.call((Op::B,None)),"B · Snapshot"}
+                        button{style:if *side==Some(Op::A){&blue}else{btn},onclick:move |_|command.call((Op::A,None)),"A · Current"}
+                        button{style:if *side==Some(Op::B){&blue}else{btn},onclick:move |_|command.call((Op::B,None)),"B · Snapshot"}
                         button{style:btn,onclick:move |_|command.call((Op::Stop,None)),"Stop"}
                     }
                 }
@@ -269,10 +274,15 @@ fn snapshot_song_preview() {
     let (mut window, screen) = crate::tests::window_point::draw_with_hub(studio, "Mix", Some(room.hub.clone()));
     window.in_runtime(|| {
         screen.versions.clone().set(true);
-        screen.matched.clone().set(Preview::Ready(Arc::new(pair)));
+        screen.matched.clone().set(Preview::Ready(Arc::new(pair), None));
     });
     window.settle(120.);
     assert!(window.find("[data-mix-versions]").is_some());
+    for (op, expected) in [(Op::A, Some("a")), (Op::Stop, None), (Op::B, Some("b"))] {
+        let state = window.in_runtime(|| execute(&screen, op, None)).unwrap().unwrap();
+        assert_eq!(state["selected"].as_str(), expected);
+        window.settle(50.);
+    }
     let p = window.pixels();
     let mut enc = png::Encoder::new(
         std::fs::File::create(path.with_extension("versions.png")).unwrap(),

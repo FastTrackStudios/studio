@@ -325,6 +325,7 @@ pub struct Screen {
     pub insert_panel: Signal<Option<effect_chains::Owner>>,
     pub alternates: Signal<std::collections::BTreeMap<effect_chains::Owner, signal::Chain>>,
     pub mixer_scope: Signal<Option<(track::TrackId, bool)>>,
+    pub print_path: Signal<Option<track::TrackId>>,
     pub master_history: Signal<bool>,
     pub align: Signal<bool>,
     /// The ruler's global tracks open, or folded into it (the default).
@@ -721,6 +722,7 @@ impl Screen {
             insert_panel: Signal::new(None),
             alternates: Signal::new(Default::default()),
             mixer_scope: Signal::new(None),
+            print_path: Signal::new(None),
             master_history: Signal::new(false),
             align: Signal::new(false),
             ruler_open: Signal::new(false),
@@ -1047,7 +1049,7 @@ impl Screen {
         sets.active_set().map(|set| set.name.clone())
     }
 
-    fn now(&self) -> f64 {
+    pub(crate) fn now(&self) -> f64 {
         (self.platform.now_ms)()
     }
 
@@ -1241,6 +1243,7 @@ impl Screen {
         }
         self.mixer_scope.clone().set(None);
         self.insert_panel.clone().set(None);
+        self.print_path.clone().set(None);
         self.versions.clone().set(false);
         self.matched.clone().set(Default::default());
         self.alternates.clone().write().clear();
@@ -1468,6 +1471,14 @@ impl Screen {
         if let Action::MixerView(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            if let mixer::MixerViewAction::PrintPath { track, operation } = *asked {
+                return crate::prints::execute(self, track, operation).map_err(|why| {
+                    actions::Refusal::Action(actions::ActionError::BadArguments {
+                        name: action.name().to_string(),
+                        why,
+                    })
+                });
+            }
             if let mixer::MixerViewAction::MixVersions { operation, id } = *asked {
                 return crate::versions::execute(self, operation, id).map_err(|why| {
                     actions::Refusal::Action(actions::ActionError::BadArguments {
@@ -2619,6 +2630,12 @@ impl Screen {
                 }
             }
             Command::InsertMedia => self.insert_media.clone().set(true),
+            Command::PrintPath => {
+                let id = self.timeline.peek().presence.tracks.first().copied();
+                if let Some(id) = id {
+                    self.print_path.clone().set(Some(id))
+                }
+            }
             Command::MixVersions => self.run_action(
                 mixer::MixerViewAction::MixVersions {
                     operation: mixer::view::VersionOperation::Show,
@@ -4418,6 +4435,9 @@ pub fn App() -> Element {
     let platform: Platform = use_context();
     let screen = use_hook(|| Screen::of(&platform));
     use_context_provider(|| screen.clone());
+    let mut prints = screen.print_path;
+    let show = use_callback(move |id| prints.set(Some(id)));
+    use_context_provider(|| timeline_view::PrintPath(show));
     let mut picking = screen.picking;
     let open = use_callback(move |chosen| {
         picking.set(Some(crate::folder_pick::Pick {
@@ -4583,6 +4603,7 @@ pub fn App() -> Element {
             StatusPanelHere {}
             crate::monitor::Window {}
             crate::master_history::Window {}
+            crate::prints::Window {}
             crate::insert_compare::Window {}
             crate::versions::Window {}
             // The Render window, over everything while it's open.
@@ -7361,6 +7382,7 @@ pub fn MixerPanelHere() -> Element {
         let project = project_now.read();
         project::ProjectState {
             tracks: project.tracks.clone(),
+            items: item::Items::from_items(project.items.all().iter().filter(|i| project::prints::printed(i)).cloned()),
             mixer: project.mixer.clone(),
             routing: project.routing.clone(),
             effects: project.effects.clone(),
@@ -7443,6 +7465,7 @@ pub fn MixerPanelHere() -> Element {
     let show_only = use_callback(move |(id, vca)| filter.run_action(mixer::MixerViewAction::ShowOnly { track: Some(id), vca }.into()));
     let all = screen.clone();
     use_context_provider(|| mixer_view::InsertsHost {
+        print_path: try_consume_context::<timeline_view::PrintPath>().map(|v| v.0),
         versions: Some(versions),
         compare: Some(compare),
         scope: Some(screen.mixer_scope.into()),

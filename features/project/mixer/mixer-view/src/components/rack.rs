@@ -28,6 +28,7 @@ pub struct InsertsHost {
     pub show_only: Option<Callback<(TrackId, bool)>>,
     pub versions: Option<Callback<()>>,
     pub transfer: Callback<()>,
+    pub print_path: Option<Callback<TrackId>>,
     pub freeze: Callback<TrackId>,
     pub presets: ReadSignal<signal::Presets>,
     pub open: Callback<BlockId>,
@@ -85,6 +86,11 @@ pub(super) fn done(
         Ask::MixVersions => {
             if let Some(open) = host.and_then(|h| h.versions) {
                 open.call(())
+            }
+        }
+        Ask::PrintPath(id) => {
+            if let Some(open) = host.and_then(|h| h.print_path) {
+                open.call(id)
             }
         }
         Ask::TransferMix => {
@@ -242,7 +248,16 @@ pub(super) fn InsertRack(
                         let owner=column.owner;
                         let left=index as f64*width-at;
                         let count=column.rows.len();
-                        let label=if mastering{"+  Add effect".to_owned()}else if (count+1) as f64*ROW>tall {format!("+   {count} FX ↕")}else{"+".to_owned()};
+                        let overflow=(count+1) as f64*ROW>tall;
+                        let label=if mastering{"+  Add effect".to_owned()}else if overflow {format!("+   {count} FX ↕")}else{"+".to_owned()};
+                        let print=if let Owner::Track(id)=owner{project.items.on(id).find(|i|project::prints::printed(i))}else{None};
+                        let label=match print{
+                            Some(i) if i.muted=>"+  Live".into(),
+                            Some(i) if project::prints::stale(i)=>"+  Stale".into(),
+                            Some(_)=>"+  Print".into(),
+                            None=>label,
+                        };
+                        let label=if print.is_some() && overflow {format!("{label} ↕")}else{label};
                         let names=column.rows.iter().map(|row|row.name.as_str()).collect::<Vec<_>>().join(" · ");
                         rsx!{button{key:"{owner:?}", "data-fx-add":"{owner:?}",title:"Add effect  {names}",style:"position:absolute; left:{left}px; top:0; width:{width}px; height:{ROW}px; background:transparent; border:0; border-right:1px solid {rule}; color:{ink}; font-size:12px;",
                             onclick:move |_|list.set(Some((Listed::Add(owner),left,ROW))),"{label}"}}
