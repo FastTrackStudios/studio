@@ -25,7 +25,7 @@ pub fn show(
     let selection = &presence.tracks;
     let target = menu.target;
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..));
-    let height = if matches!(target, Target::Curve(..)) { 470. } else { 380. };
+    let height = if matches!(target, Target::Curve(..)) { 550. } else { 380. };
     let width = if manager { 324. } else { 184. };
     let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
     let top = (origin.1 + menu.at.y as f32).clamp(
@@ -45,20 +45,27 @@ pub fn show(
     let button = "background:transparent;border:0;color:inherit;text-align:left;padding:6px 10px;cursor:pointer;";
     let contents = match target {
         Target::Curve(envelope, seconds) => {
-            let buttons = curve.read().buttons(song, presence, envelope, seconds);
+            let (buttons, sections) = curve.read().buttons(song, presence, envelope, seconds);
             let pool = timeline_view_model::automation_items::at(song, envelope, seconds).map(|i| i.pool.0);
             let empty = buttons.is_empty();
             rsx! {
                 if empty {div {style:"padding:6px;", "Select a time range or two points"}}
-                if let Some(pool)=pool { div {style:"padding:4px 8px;color:#8daec1;","Pool {pool}"} }
+
                 div {style:"display:grid;grid-template-columns:1fr 1fr;",
                     for (index,choice) in buttons.into_iter().enumerate() {
                         {
+                            let heading=sections.iter().find(|(start,_)|*start==index).map(|(_,name)| match (*name,pool){
+                                ("Pool", Some(id))=>format!("Pool {id}"),
+                                _=>name.to_string(),
+                            });
                             let mut state=curve;
                             let selected=curve.read().index==index;
-                            let style=format!("{button}padding:4px 7px;background:{};color:{};",if selected{"#334754"}else{"transparent"},if choice.1==Choice::Rate(curve.read().rate){"#70cef7"}else{"#d1d9df"});
+                            let style=format!("{button}padding:3px 7px;background:{};color:{};",if selected{"#334754"}else{"transparent"},if choice.1==Choice::Rate(curve.read().rate){"#70cef7"}else{"#d1d9df"});
                             let reset=choice.1.clone();
                             rsx! {
+                                if let Some(heading)=heading {
+                                    div {style:"grid-column:1 / -1;padding:5px 7px 2px;color:#8daec1;font-size:12px;", "{heading}"}
+                                }
                                 button {style,
                                     onclick:move |_|{
                                         if let Some(edit)=state.write().choose(index,&choice.1,false){finish(edit)}
@@ -360,6 +367,25 @@ fn level(item: Item, base: bool, value: f64) -> Edit {
     })
 }
 
+type Sections = Vec<(usize, &'static str)>;
+
+/// Headings span both columns. The last row in a group may have just one choice.
+fn vertical(index: usize, n: usize, sections: &Sections, down: bool) -> usize {
+    let mut rows = Vec::new();
+    for i in 0..n {
+        if sections.iter().any(|(start, _)| *start == i) || rows.last().is_none_or(|start| i - start == 2) {
+            rows.push(i);
+        }
+    }
+    let row = rows.partition_point(|start| *start <= index) - 1;
+    let next = if down {
+        (row + 1) % rows.len()
+    } else {
+        (row + rows.len() - 1) % rows.len()
+    };
+    (rows[next] + index - rows[row]).min(rows.get(next + 1).copied().unwrap_or(n) - 1)
+}
+
 impl CurveMenu {
     fn buttons(
         &self,
@@ -367,9 +393,10 @@ impl CurveMenu {
         presence: &timeline::Presence,
         envelope: automation::EnvelopeId,
         seconds: f64,
-    ) -> Vec<(String, Choice)> {
+    ) -> (Vec<(String, Choice)>, Sections) {
         use timeline::{ItemCurve, ItemWave};
         let mut buttons = Vec::new();
+        let mut sections = vec![(0, "Position")];
         let selected = presence
             .envelope_points
             .as_ref()
@@ -383,7 +410,7 @@ impl CurveMenu {
             }
         }
         let Some(i) = items::at(song, envelope, seconds).copied() else {
-            return buttons;
+            return (buttons, sections);
         };
         let id = i.id;
         for (label, at) in [("← Move", (i.at - i.length).max(0.)), ("Move →", i.at + i.length)] {
@@ -395,6 +422,16 @@ impl CurveMenu {
                 buttons.push((label.into(), Choice::Commit(action(ItemCurve::Stretch { id, end }))));
             }
         }
+        let (position, pool): (Vec<_>, Vec<_>) = items::choices(song, id, seconds).into_iter().partition(|(_, edit)| {
+            matches!(
+                edit,
+                Edit::Project(project::ProjectAction::AutomationItems(
+                    A::SplitAutomationItem { .. } | A::SetAutomationItemBounds { .. }
+                ))
+            )
+        });
+        buttons.extend(position.into_iter().map(|(label, edit)| (label.into(), Choice::Commit(edit))));
+        sections.push((buttons.len(), "Level"));
         for (label, value, base) in [("Baseline", i.baseline, true), ("Amplitude", i.amplitude, false)] {
             let shown = if self.index == buttons.len() && !self.typed.is_empty() {
                 self.typed.clone()
@@ -403,9 +440,7 @@ impl CurveMenu {
             };
             buttons.push((format!("{label} {shown}%"), Choice::Level(i, base)));
         }
-        for d in [1, 2, 4, 8, 16, 32, 64] {
-            buttons.push((format!("1/{d}"), Choice::Rate(d)));
-        }
+        sections.push((buttons.len(), "Shape"));
         for (label, wave) in [
             ("Sine", ItemWave::Sine),
             ("Triangle", ItemWave::Triangle),
@@ -422,12 +457,13 @@ impl CurveMenu {
                 })),
             ));
         }
-        buttons.extend(
-            items::choices(song, id, seconds)
-                .into_iter()
-                .map(|(label, edit)| (label.into(), Choice::Commit(edit))),
-        );
-        buttons
+        sections.push((buttons.len(), "Points per bar"));
+        for d in [1, 2, 4, 8, 16, 32, 64] {
+            buttons.push((format!("1/{d}"), Choice::Rate(d)));
+        }
+        sections.push((buttons.len(), "Pool"));
+        buttons.extend(pool.into_iter().map(|(label, edit)| (label.into(), Choice::Commit(edit))));
+        (buttons, sections)
     }
 
     fn choose(&mut self, index: usize, choice: &Choice, enter: bool) -> Option<Edit> {
@@ -454,7 +490,7 @@ impl CurveMenu {
         key: &str,
         shift: bool,
     ) -> Option<Edit> {
-        let buttons = self.buttons(song, presence, envelope, seconds);
+        let (buttons, sections) = self.buttons(song, presence, envelope, seconds);
         if buttons.is_empty() {
             return None;
         }
@@ -465,8 +501,11 @@ impl CurveMenu {
             "Tab" if shift => -1,
             "Tab" | "ArrowRight" => 1,
             "ArrowLeft" => -1,
-            "ArrowDown" => 2,
-            "ArrowUp" => -2,
+            "ArrowDown" | "ArrowUp" => {
+                self.index = vertical(self.index, n, &sections, key == "ArrowDown");
+                self.typed.clear();
+                return None;
+            }
             "Enter" | " " => return self.choose(self.index, choice, true),
             _ => {
                 if matches!(choice, Choice::Level(..)) {
@@ -488,6 +527,15 @@ impl CurveMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn headings_skip_empty_cells() {
+        let sections = vec![(0, "Shape"), (5, "Points per bar"), (12, "Pool")];
+        assert_eq!(vertical(3, 14, &sections, true), 4);
+        assert_eq!(vertical(4, 14, &sections, true), 5);
+        assert_eq!(vertical(5, 14, &sections, false), 4);
+        assert_eq!(vertical(13, 14, &sections, true), 1);
+    }
+
     #[test]
     fn typed_percentages_leave_the_other_control_alone() {
         let i = Item::new(

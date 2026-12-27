@@ -847,7 +847,14 @@ impl Drag {
             (going, landings)
         };
         let readout = landings.first().and_then(drag::land::Landing::readout);
-        let actions = acts(self.release_at(pointer, keys));
+        // A preview already has the item's destination and its actions.
+        // Retiming a kit is a commit operation: applying the release to a
+        // throwaway project here copies the entire song on every motion.
+        let actions = if landings.is_empty() {
+            acts(self.release_at(pointer, keys))
+        } else {
+            acts(drag::land::edit(landings.clone()))
+        };
         let mut scene = self.scene.borrow_mut();
         (scene.gesture, scene.landings) = (going, landings);
         Out::Preview { actions, readout }

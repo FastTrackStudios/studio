@@ -1165,7 +1165,15 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             .into())
         }
         Grab::MoveRazor { from } => move_razor(project, timeline, at.seconds - from, bindings.copies(held)),
-        _ => with_hits(project, land::edit(land::land(project, timeline, grab, at, held, bindings))),
+        _ => {
+            let landed = land::land(project, timeline, grab, at, held, bindings);
+            let kit = |track| project.editing.group_of(track).is_some();
+            let moves_kit = landed
+                .iter()
+                .any(|l| kit(l.track) || project.items.get(l.item).is_some_and(|item| kit(item.track)));
+            let edits = land::edit(landed);
+            if moves_kit { with_hits(project, edits) } else { edits }
+        }
     }
 }
 

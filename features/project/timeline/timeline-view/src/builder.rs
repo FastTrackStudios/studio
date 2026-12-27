@@ -55,10 +55,47 @@ pub(crate) struct Built {
     pub runs: Arc<Vec<Run>>,
 }
 
+/// One pending layout per window. Repeated zooms replace the waiting
+/// snapshot, and building the song always has priority over its hit areas.
+#[derive(Default)]
+struct Pending {
+    song: Option<Job>,
+    geometry: Option<Publish>,
+}
+
+#[derive(Default)]
+pub(crate) struct Layout {
+    pub kept: std::cell::RefCell<crate::geometry::Kept>,
+    pub offline: std::cell::RefCell<(u64, HashMap<media::MediaId, bool>)>,
+}
+
+pub(crate) struct Published {
+    pub key: u64,
+    pub geometry: Option<Arc<tool::Geometry>>,
+    pub elapsed: std::time::Duration,
+}
+
+pub(crate) type Publish = Box<dyn FnOnce(&Layout) -> Published + Send>;
+
+enum Work {
+    Song(Box<Job>),
+    Geometry(Publish),
+}
+
+impl Pending {
+    fn next(&mut self) -> Option<Work> {
+        if let Some(job) = self.song.take() {
+            return Some(Work::Song(Box::new(job)));
+        }
+        self.geometry.take().map(Work::Geometry)
+    }
+}
+
 /// The thread, the ask waiting for it, and what it made last.
 pub(crate) struct Builder {
-    waiting: Arc<(Mutex<Option<Job>>, std::sync::Condvar)>,
+    waiting: Arc<(Mutex<Pending>, std::sync::Condvar)>,
     made: Arc<Mutex<Option<Built>>>,
+    published: Arc<Mutex<Option<Published>>>,
     /// Builds the view is done with, let go here (25,000 rows and drawings
     /// freed is a frame's worth of work).
     retired: Arc<Mutex<Vec<Built>>>,
@@ -70,8 +107,10 @@ impl Builder {
     /// A builder that, once it has made a build, marks `scope` to render
     /// again with `wake` (callable from any thread).
     pub(crate) fn start(wake: Arc<dyn Fn(ScopeId) + Send + Sync>, scope: ScopeId) -> Builder {
-        let waiting: Arc<(Mutex<Option<Job>>, std::sync::Condvar)> = Arc::default();
+        let waiting: Arc<(Mutex<Pending>, std::sync::Condvar)> = Arc::default();
         let made: Arc<Mutex<Option<Built>>> = Arc::default();
+        let published = Arc::default();
+        let results: Arc<Mutex<Option<Published>>> = Arc::clone(&published);
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let retired: Arc<Mutex<Vec<Built>>> = Arc::default();
         let (asks, out, stopping, done_with) = (waiting.clone(), made.clone(), stop.clone(), retired.clone());
@@ -83,24 +122,34 @@ impl Builder {
                     std::cell::RefCell::new(ShownMemo::default()),
                     0u64,
                 );
+                let layout = Layout::default();
                 loop {
-                    let job = {
+                    let work = {
                         let (lock, ready) = &*asks;
                         let mut waiting = lock.lock().unwrap_or_else(PoisonError::into_inner);
                         loop {
                             if stopping.load(std::sync::atomic::Ordering::Acquire) {
                                 return;
                             }
-                            if let Some(job) = waiting.take() {
+                            if let Some(job) = waiting.next() {
                                 break job;
                             }
                             waiting = ready.wait(waiting).unwrap_or_else(PoisonError::into_inner);
                         }
                     };
                     drop(std::mem::take(&mut *done_with.lock().unwrap_or_else(PoisonError::into_inner)));
-                    revision += 1;
-                    let built = build(&job, revision, &mut items, &shown);
-                    *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
+                    match work {
+                        Work::Song(job) => {
+                            revision += 1;
+                            let built = build(&job, revision, &mut items, &shown);
+                            *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
+                        }
+                        Work::Geometry(make) => {
+                            let geometry = make(&layout);
+                            let old = results.lock().unwrap_or_else(PoisonError::into_inner).replace(geometry);
+                            drop(old);
+                        }
+                    }
                     wake(scope);
                 }
             })
@@ -108,6 +157,7 @@ impl Builder {
         Builder {
             waiting,
             made,
+            published,
             retired,
             stop,
             thread,
@@ -117,8 +167,18 @@ impl Builder {
     /// Ask for a build of `job` (replacing one not started yet).
     pub(crate) fn ask(&self, job: Job) {
         let (lock, ready) = &*self.waiting;
-        *lock.lock().unwrap_or_else(PoisonError::into_inner) = Some(job);
+        lock.lock().unwrap_or_else(PoisonError::into_inner).song = Some(job);
         ready.notify_one();
+    }
+
+    pub(crate) fn publish(&self, make: Publish) {
+        let (lock, ready) = &*self.waiting;
+        lock.lock().unwrap_or_else(PoisonError::into_inner).geometry = Some(make);
+        ready.notify_one();
+    }
+
+    pub(crate) fn take_geometry(&self) -> Option<Published> {
+        self.published.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     /// `built`, done with: let go on the builder's thread.

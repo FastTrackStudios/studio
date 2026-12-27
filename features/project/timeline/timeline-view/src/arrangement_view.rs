@@ -1153,9 +1153,7 @@ pub fn ArrangementView(
     let publish_waiting = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
     let rested = use_signal(|| 0u64);
     let _ = rested();
-    // Whether each file is offline, asked once each, until the peaks change.
-    let offline_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new((0u64, HashMap::<media::MediaId, bool>::new()))));
-    let kept_geometry = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::geometry::Kept::default())));
+    let layout = use_hook(|| Rc::new(crate::builder::Layout::default()));
     // Each panel row's hit areas, by its track, with what they were laid
     // out from: laid out again only when its row changed.
     let row_targets_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(HashMap::<track::TrackId, RowTargets>::new())));
@@ -1471,7 +1469,7 @@ pub fn ArrangementView(
         && view_moved
             .get()
             .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(PUBLISH_REST_MS));
-    let publish_now = (changed && !still_moving) || published.borrow().is_none();
+    let publish_now = changed && (!still_moving || published_from.get() == 0);
     if publish_now {
         published_from.set(publish_from);
     } else if changed && !publish_waiting.get() {
@@ -1489,7 +1487,7 @@ pub fn ArrangementView(
             *rested.write() += 1;
         });
     }
-    if publish_now {
+    let result = if publish_now {
         let colours: Vec<(track::TrackId, Option<u32>)> = tracks
             .iter()
             .filter_map(|strip| match strip.id {
@@ -1568,35 +1566,6 @@ pub fn ArrangementView(
                 ArrangeRowKind::Track(_) => None,
             })
             .collect();
-        // What's known of each item's media: offline, or its waveform drawn.
-        let media = |item: &Item| -> crate::geometry::Media {
-            let Some(waves) = waves.as_ref() else {
-                return crate::geometry::Media::default();
-            };
-            let Some(id) = item.media.clone() else {
-                return crate::geometry::Media::default();
-            };
-            // Offline: the media isn't here. Its waveform is still drawn from
-            // peaks the session carries (the canvas's rule).
-            let held = media::PeakStore::peaks(&*waves.store, id.clone()).is_some();
-            let offline = {
-                let mut memo = offline_memo.borrow_mut();
-                if memo.0 != wave_version {
-                    *memo = (wave_version, HashMap::new());
-                }
-                *memo.1.entry(id.clone()).or_insert_with(|| {
-                    waves
-                        .media
-                        .as_ref()
-                        .is_some_and(|store| media::MediaStore::availability(&**store, id.clone()) == media::Availability::Offline)
-                })
-            };
-            let waveform = held && item_page(&item.kind, true) == "item.audio";
-            crate::geometry::Media {
-                offline: offline.then(|| id.0.clone()),
-                waveform,
-            }
-        };
         // The bands under the ruler, and the tempo band's chips (each tempo
         // mark's tempo, its meter 30 px on), as the canvas draws them.
         let band_top = -(RULER_H + band_count * MARKER_BAND_H) + RULER_H;
@@ -1657,45 +1626,100 @@ pub fn ArrangementView(
                 (marker.name.clone(), at, at)
             })
             .collect();
-        let laid = crate::geometry::Laid {
-            kept: &kept_geometry,
-            regions: &region_marks,
-            markers: &marker_marks,
-            bands: &band_rows,
-            chips: &chips,
-            rows: &pointer_rows,
-            colours: &colours,
-            items: &item_list,
-            spans: &derived.spans,
-            take_lanes: &take_lanes,
-            lanes: &derived.lanes,
-            envelopes: &envelopes,
-            names: &presence_lanes.tracks,
-            media: &media,
-            panel: (row_w, &panel_rows),
-            empty: (rows_total, (lanes_h + down_px - rows_total).max(MARKER_BAND_H)),
-            renaming: renaming.peek().as_ref().map(|typing| typing.track),
-            ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
-            bars: &bar_marks,
-            pixels_per_second,
-            size: (content_w, content_h),
-            visible: (across_px, down_px, arrange_w, h),
-        };
+        let track_names = presence_lanes.tracks.clone();
+        let renaming = renaming.peek().as_ref().map(|typing| typing.track);
+        let (look, timeline, derived, pointer_rows, item_list) = (
+            look.clone(),
+            timeline.clone(),
+            derived.clone(),
+            pointer_rows.clone(),
+            item_list.clone(),
+        );
+        let waves = waves.as_ref().map(|w| (w.store.clone(), w.media.clone()));
         let last = published.borrow().clone();
-        let revision = last.as_ref().map_or(1, |last| last.revision + 1);
-        let publishing = web_time::Instant::now();
-        let now = {
+        let make: crate::builder::Publish = Box::new(move |cache| {
+            // What's known of each item's media: offline, or its waveform drawn.
+            let media = |item: &Item| -> crate::geometry::Media {
+                let Some(waves) = waves.as_ref() else {
+                    return crate::geometry::Media::default();
+                };
+                let Some(id) = item.media.clone() else {
+                    return crate::geometry::Media::default();
+                };
+                // Offline: the media isn't here. Its waveform is still drawn from
+                // peaks the session carries (the canvas's rule).
+                let held = media::PeakStore::peaks(&*waves.0, id.clone()).is_some();
+                let offline = {
+                    let mut memo = cache.offline.borrow_mut();
+                    if memo.0 != wave_version {
+                        *memo = (wave_version, HashMap::new());
+                    }
+                    *memo.1.entry(id.clone()).or_insert_with(|| {
+                        waves
+                            .1
+                            .as_ref()
+                            .is_some_and(|store| media::MediaStore::availability(&**store, id.clone()) == media::Availability::Offline)
+                    })
+                };
+                let waveform = held && item_page(&item.kind, true) == "item.audio";
+                crate::geometry::Media {
+                    offline: offline.then(|| id.0.clone()),
+                    waveform,
+                }
+            };
+            let laid = crate::geometry::Laid {
+                kept: &cache.kept,
+                regions: &region_marks,
+                markers: &marker_marks,
+                bands: &band_rows,
+                chips: &chips,
+                rows: &pointer_rows,
+                colours: &colours,
+                items: &item_list,
+                spans: &derived.spans,
+                take_lanes: &take_lanes,
+                lanes: &derived.lanes,
+                envelopes: &envelopes,
+                names: &track_names,
+                media: &media,
+                panel: (row_w, &panel_rows),
+                empty: (rows_total, (lanes_h + down_px - rows_total).max(MARKER_BAND_H)),
+                renaming,
+                ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
+                bars: &bar_marks,
+                pixels_per_second,
+                size: (content_w, content_h),
+                visible: (across_px, down_px, arrange_w, h),
+            };
+            let revision = last.as_ref().map_or(1, |last| last.revision + 1);
+            let publishing = web_time::Instant::now();
             let _span = tracing::info_span!("arrangement.publish").entered();
-            crate::geometry::publish(&look, &timeline, &laid, revision)
-        };
-        if let Some(meter) = &meter {
-            meter.published(publishing.elapsed());
-        }
-        let same = last.as_ref().is_some_and(|last| {
-            last.anchors == now.anchors && last.size == now.size && last.visible == now.visible && last.axes == now.axes
+            let now = crate::geometry::publish(&look, &timeline, &laid, revision);
+            let same = last.as_ref().is_some_and(|last| {
+                last.anchors == now.anchors && last.size == now.size && last.visible == now.visible && last.axes == now.axes
+            });
+            crate::builder::Published {
+                key: publish_from,
+                geometry: (!same).then(|| std::sync::Arc::new(now)),
+                elapsed: publishing.elapsed(),
+            }
         });
-        if !same {
-            let now = std::sync::Arc::new(now);
+        if let Some(builder) = &builder {
+            builder.publish(make);
+            None
+        } else {
+            Some(make(&layout))
+        }
+    } else {
+        builder.as_ref().and_then(|builder| builder.take_geometry())
+    };
+    if let Some(result) = result {
+        if let Some(meter) = &meter {
+            meter.published(result.elapsed);
+        }
+        if result.key == published_from.get()
+            && let Some(now) = result.geometry
+        {
             *published.borrow_mut() = Some(now.clone());
             if let Some(handler) = on_geometry {
                 handler.call(now);

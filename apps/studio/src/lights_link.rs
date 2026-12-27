@@ -58,6 +58,7 @@ impl LinkSettings {
 /// the window serving it, and when opening last failed.
 #[derive(Default)]
 struct Slot {
+    enabled: bool,
     settings: Option<LinkSettings>,
     link: Option<Arc<studio_assembly::LightsLink>>,
     owner: Option<u64>,
@@ -67,6 +68,7 @@ struct Slot {
 
 // layout:allow(static) one host per process: every window's root asks the same slot, and the link outlives any one window
 static SLOT: Mutex<Slot> = Mutex::new(Slot {
+    enabled: false,
     settings: None,
     link: None,
     owner: None,
@@ -85,7 +87,7 @@ impl Slot {
     /// The link open, if it's wanted and can be: opened now if not yet.
     fn open(&mut self) -> Option<Arc<studio_assembly::LightsLink>> {
         let settings = self.settings.clone()?;
-        if !settings.on() {
+        if !self.enabled {
             self.close();
             return None;
         }
@@ -121,6 +123,7 @@ impl Slot {
 /// first knocks). Called by the app before its windows open.
 pub fn configure(settings: LinkSettings) {
     let mut slot = slot();
+    slot.enabled = settings.on();
     slot.settings = Some(settings);
     let _ = slot.open();
 }
@@ -130,6 +133,7 @@ pub fn unconfigure() {
     let mut slot = slot();
     slot.close();
     slot.settings = None;
+    slot.enabled = false;
 }
 
 /// Whether hosting was asked for (the chip and the setting show only then).
@@ -141,7 +145,7 @@ pub fn configured() -> bool {
 /// Whether the setting is on (and hosting was asked for).
 #[must_use]
 pub fn is_on() -> bool {
-    slot().settings.as_ref().is_some_and(LinkSettings::on)
+    slot().enabled
 }
 
 /// The setting turned on or off, kept for the next launch: off closes the
@@ -168,6 +172,7 @@ pub fn set_on(on: bool) -> std::io::Result<()> {
         )?;
         slot.close();
     }
+    slot.enabled = on && !settings.forced_off;
     Ok(())
 }
 
