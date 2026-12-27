@@ -196,6 +196,10 @@ struct Schedule {
     ahead: Vec<usize>,
     live_depths: Vec<Vec<usize>>,
     ahead_depths: Vec<Vec<usize>>,
+    /// Ranks in the ahead plan refer to the ahead subset. Map them back
+    /// to the steps in the shared schedule before publishing it.
+    ahead_plan: export::Plan,
+    ahead_order: Vec<usize>,
 }
 
 // SAFETY: a schedule is read by the real-time thread and the ahead pass at
@@ -798,6 +802,16 @@ impl GraphController {
         }
         let live: Vec<usize> = (0..steps.len()).filter(|s| !ahead_steps[*s]).collect();
         let ahead: Vec<usize> = (0..steps.len()).filter(|s| ahead_steps[*s]).collect();
+        // Substitute outputs are already filled when the ahead job starts.
+        // The remaining links all come from other steps in this pass.
+        let ahead_plan = export::Plan::new(ahead.iter().map(|&i| {
+            let step = &steps[i];
+            (
+                step.slot,
+                step.links.iter().filter(|link| link.sub.is_none()).map(|link| link.from).collect(),
+            )
+        }));
+        let ahead_order = ahead_plan.order.iter().map(|&i| ahead[i]).collect();
         let side = |ahead: bool| -> Vec<Vec<usize>> {
             depths
                 .iter()
@@ -837,6 +851,8 @@ impl GraphController {
                 ahead,
                 live_depths,
                 ahead_depths,
+                ahead_plan,
+                ahead_order,
             },
             grants,
             gate,
@@ -1131,7 +1147,7 @@ struct Depth<'a> {
 // SAFETY: the steps of one depth touch disjoint data: each its own node
 // (`slots[step.slot]`, mutably), its own links and feeds, and the outputs
 // of the nodes feeding it (earlier depths, read only); a node is in one
-// step only. During export the ready bits replace the depth barrier:
+// step only. During export and ahead processing the ready bits replace the depth barrier:
 // a step is claimed once and only after acquiring every producer's
 // writes, including those through feeds (see export::Plan).
 unsafe impl Sync for Depth<'_> {}
@@ -1513,25 +1529,25 @@ impl AheadPass {
                 pool.run(&round, jobs.len());
             }
             pool.end_block();
-        } else if self.workers == 0 {
+        } else if self.workers == 0 || schedule.ahead.len() < 2 {
             for &s in &schedule.ahead {
                 // SAFETY: the ahead steps are this side's while it holds them.
                 unsafe { run(&self.core, schedule, s, &fill, block, budget) };
             }
         } else {
             let pool = self.pool.get_or_insert_with(|| pool::Pool::new(self.workers));
-            for indices in &schedule.ahead_depths {
-                let depth = Depth {
+            schedule.ahead_plan.process(
+                pool,
+                Depth {
                     pumped: None,
                     core: &self.core,
                     schedule,
-                    indices,
+                    indices: &schedule.ahead_order,
                     fill: &fill,
                     block,
                     budget,
-                };
-                pool.run(&depth, indices.len());
-            }
+                },
+            );
             pool.end_block();
         }
         for feed in &schedule.feeds {
