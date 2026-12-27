@@ -471,3 +471,23 @@ fn picking_a_whole_song_doesnt_compare_each_with_every_other() {
         assert!(compared < 100 * 8_192, "{how:?}: {compared} comparisons");
     }
 }
+
+#[test]
+fn envelope_selection_is_local_to_one_lane() {
+    use automation::{EnvelopeId, PointId, PointSet};
+    let pick = |id, point, how| SelectEnvelopePoints {
+        set: PointSet {
+            envelope: EnvelopeId(id),
+            ids: vec![PointId(point)],
+        },
+        how,
+    };
+    let mut timeline = Timeline::default();
+    for action in [pick(1, 1, Pick::Only), pick(1, 2, Pick::Add), pick(1, 1, Pick::Toggle)] {
+        timeline = timeline.apply(&action).unwrap();
+    }
+    assert_eq!(timeline.presence.envelope_points.as_ref().unwrap().ids, [PointId(2)]);
+    let other = timeline.apply(&pick(2, 3, Pick::Add)).unwrap();
+    assert_eq!(other.presence.envelope_points.as_ref().unwrap().ids, [PointId(3)]);
+    assert!(other.apply(&ClearSelection).unwrap().presence.envelope_points.is_none());
+}

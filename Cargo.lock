@@ -24759,6 +24759,7 @@ dependencies = [
 name = "timeline"
 version = "26.12.3"
 dependencies = [
+ "automation",
  "item",
  "marker",
  "schemars",

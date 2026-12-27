@@ -211,6 +211,9 @@ pub const TAIL_QUIET_MS: u32 = 100;
 /// One render asked for.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RenderRequest {
+    /// Triangular dither before quantizing integer samples.
+    #[serde(default)]
+    pub dither: bool,
     #[serde(default)]
     pub source: Source,
     #[serde(default)]

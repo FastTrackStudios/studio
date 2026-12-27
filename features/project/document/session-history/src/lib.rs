@@ -888,6 +888,10 @@ impl SessionHistory {
         Folder::check_drive(&history, opened).map_err(history_error(&history))
     }
 
+    pub fn limit_undo(&self, steps: usize) {
+        self.inner().doc.limit_undo(steps);
+    }
+
     /// The folder open, if one is.
     pub fn folder(&self) -> Option<PathBuf> {
         self.shared.folder_now.lock().unwrap_or_else(PoisonError::into_inner).clone()

@@ -156,6 +156,9 @@
   <Page name="lane.envelope">
     <Frame name="Lane" w=800 h=49 bind:w="w" bind:h="h">
       <Rectangle name="Ground" w=800 h=48 bind:w="w" bind:h="h - 1" bind:fill="$lane.ground" />
+      <Text name="UnityLabel" x=5 w=44 h=12 size=9 bind:y="max(0, (h - 5) * 0.2 - 10)" bind:fill="lane.tint" bind:visible="lane.gain">0 dB</Text>
+      <Rectangle name="Unity" w=800 h=1 bind:w="w" bind:y="2 + (h - 5) * 0.2" bind:fill="alpha(lane.tint, 0.45)" bind:visible="lane.gain" />
+      <Rectangle name="Half" w=800 h=1 bind:w="w" bind:y="2 + (h - 5) * 0.6" bind:fill="alpha(lane.tint, 0.17)" bind:visible="lane.gain" />
       <Rectangle name="%curve" w=800 h=48 bind:w="w" bind:h="h - 1" arg:ink="alpha(lane.tint, 0.9)" />
       <Rectangle name="Divider" y=48 w=800 h=1 bind:y="h - 1" bind:w="w" bind:fill="$arrange.divider" />
       <Frame name="@foot" y=46 w=800 h=5 bind:y="h - 3" bind:w="w" />

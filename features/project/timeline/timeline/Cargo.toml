@@ -10,6 +10,7 @@ description = "What the arrangement shows that isn't the document: each person's
 kind = "contract"
 
 [dependencies]
+automation.workspace = true
 track.workspace = true
 item.workspace = true
 marker.workspace = true

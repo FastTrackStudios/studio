@@ -124,7 +124,7 @@ fn claim(path: &Path) -> Option<fs::File> {
 /// The settings as a file holds them.
 pub fn text(settings: &DeviceSettings) -> String {
     format!(
-        "version {VERSION}\nkey_bindings {}\ntransport {}\nrender_ahead {}\noutput {}\nfollowing {}\nplugin_failure {}\ndisplay {}\nmidi {}\nopen_home {}\nplugin_folders {}\n",
+        "version {VERSION}\nkey_bindings {}\ntransport {}\nrender_ahead {}\noutput {}\nfollowing {}\nplugin_failure {}\ndisplay {}\nmidi {}\nopen_home {}\nplugin_folders {}\nrecovery {}\nediting {}\nexport_defaults {}\nrecording {}\n",
         session_text::value_text(&settings.key_bindings),
         session_text::value_text(&settings.transport),
         session_text::value_text(&settings.render_ahead),
@@ -135,6 +135,10 @@ pub fn text(settings: &DeviceSettings) -> String {
         session_text::value_text(&settings.midi),
         session_text::value_text(&settings.open_home),
         session_text::value_text(&settings.plugin_folders),
+        session_text::value_text(&settings.recovery),
+        session_text::value_text(&settings.editing),
+        session_text::value_text(&settings.export_defaults),
+        session_text::value_text(&settings.recording),
     )
 }
 
@@ -164,6 +168,7 @@ pub fn import(text: &str) -> Result<DeviceSettings, String> {
     if !errors.is_empty() {
         return Err(errors.join("; "));
     }
+    settings.validate_defaults().map_err(str::to_owned)?;
     let guard = &settings.render_ahead;
     let output = &settings.output;
     if !(1..=render_ahead::MOST_MS).contains(&guard.depth_ms)
@@ -255,6 +260,10 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
             "open_home" => group(value).map(|v| settings.open_home = v),
             "plugin_folders" => group(value).map(|v| settings.plugin_folders = v),
             "midi" => group(value).map(|v| settings.midi = v),
+            "recording" => group(value).map(|v| settings.recording = v),
+            "export_defaults" => group(value).map(|v| settings.export_defaults = v),
+            "editing" => group(value).map(|v| settings.editing = v),
+            "recovery" => group(value).map(|v| settings.recovery = v),
             "display" => group(value).map(|v| settings.display = v),
             "output" => group(value).map(|v| settings.output = v),
             other => Err(format!("no group is called `{other}`")),
@@ -265,6 +274,13 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
     }
     if !seen_version {
         unread.push("`version` is missing".into());
+    }
+    if let Err(reason) = settings.validate_defaults() {
+        unread.push(reason.to_owned());
+        settings.recording = before.recording.clone();
+        settings.recovery = before.recovery.clone();
+        settings.editing = before.editing.clone();
+        settings.export_defaults = before.export_defaults.clone();
     }
     (settings, unread)
 }

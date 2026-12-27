@@ -111,9 +111,10 @@
         <Rectangle name="Arm" w=18 h=18 y=1 radius=9 bind:fill="envelope.armed ? $rec : $hardware" />
         <Rectangle name="Bypass" x=22 y=3 w=13 h=14 radius=2 bind:fill="envelope.bypassed ? $hardware.mark : $hardware" />
         <Text name="Name" x=40 y=5 w=150 h=11 size=9 bind:text="lane.name" bind:fill="lighten($hardware.mark, 0.35)">Volume</Text>
-        <Rectangle name="Fader" x=192 y=8 w=56 h=4 radius=2 bind:fill="$hardware" />
-        <Rectangle name="Cap" x=192 y=2 w=10 h=16 radius=2 bind:x="192 + 46 * clamp(envelope.value, 0, 1)" bind:fill="$hardware.mark" />
-        <Text name="Readout" x=252 y=6 w=58 h=10 size=8 text-align="right" bind:text="envelope.readout" bind:fill="$accent">0.0 dB</Text>
+        <Text name="ArmLabel" x=1 y=5 w=16 h=12 size=9 text-align="center" bind:fill="$hardware.mark">R</Text>
+        <Text name="BypassLabel" x=21 y=5 w=15 h=12 size=9 text-align="center" bind:fill="$hardware.mark">B</Text>
+        <Text name="Readout" x=188 y=4 w=88 h=14 size=11 text-align="right" bind:text="envelope.readout" bind:fill="$accent">0.0 dB</Text>
+        <Text name="Hide" x=286 y=4 w=27 h=14 size=12 text-align="center" bind:fill="$hardware.mark">−</Text>
       </Frame>
       <Frame name="@arm" x=24 w=18 h=20 bind:y="max((h - 20) / 2, 1)" />
       <Frame name="@bypass" x=46 w=13 h=20 bind:y="max((h - 20) / 2, 1)" />

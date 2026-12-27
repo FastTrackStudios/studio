@@ -4,6 +4,14 @@ use device_settings::{DeviceAction, Display, Following};
 use serde_json::{Value, json};
 use studio_engine::Engine;
 
+fn patch<T: serde::Serialize + serde::de::DeserializeOwned>(current: &T, changes: &Value) -> Result<T, String> {
+    let mut updated = json!(current);
+    for (key, value) in changes.as_object().ok_or("Expected preference fields")? {
+        updated[key] = value.clone();
+    }
+    serde_json::from_value(updated).map_err(|e| e.to_string())
+}
+
 pub(crate) fn serve(engine: &Engine, args: &Value) -> Result<Value, String> {
     let fields = args.as_object().ok_or("Expected a settings object")?;
     if fields.len() > 1 {
@@ -67,6 +75,48 @@ pub(crate) fn serve(engine: &Engine, args: &Value) -> Result<Value, String> {
                 if show_follow::status().is_some_and(|s| !s.forced) {
                     show_follow::enable(engine, settings.following == Following::Automatic)?;
                 }
+            }
+            "recording" => {
+                let mut settings = engine.device_settings();
+                if let Some(alias) = value.get("input_name") {
+                    let name = alias["channel"].as_str().ok_or("Missing input")?.to_owned();
+                    let label = alias["label"].as_str().ok_or("Missing label")?;
+                    if label.is_empty() {
+                        settings.recording.inputs.remove(&name);
+                    } else {
+                        settings.recording.inputs.insert(name, label.into());
+                    }
+                } else {
+                    settings.recording = patch(&settings.recording, value)?;
+                }
+                settings.validate_defaults().map_err(str::to_owned)?;
+                engine
+                    .change_settings(DeviceAction::Recording(settings.recording))
+                    .map_err(|e| e.to_string())?;
+            }
+            "export_defaults" => {
+                let mut settings = engine.device_settings();
+                settings.export_defaults = patch(&settings.export_defaults, value)?;
+                settings.validate_defaults().map_err(str::to_owned)?;
+                engine
+                    .change_settings(DeviceAction::Export(settings.export_defaults))
+                    .map_err(|e| e.to_string())?;
+            }
+            "editing" => {
+                let mut settings = engine.device_settings();
+                settings.editing = patch(&settings.editing, value)?;
+                settings.validate_defaults().map_err(str::to_owned)?;
+                engine
+                    .change_settings(DeviceAction::Editing(settings.editing))
+                    .map_err(|e| e.to_string())?;
+            }
+            "recovery" => {
+                let mut settings = engine.device_settings();
+                settings.recovery = patch(&settings.recovery, value)?;
+                settings.validate_defaults().map_err(str::to_owned)?;
+                engine
+                    .change_settings(DeviceAction::Recovery(settings.recovery))
+                    .map_err(|e| e.to_string())?;
             }
             "display" => {
                 let mut current = json!(engine.device_settings().display);

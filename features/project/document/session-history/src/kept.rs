@@ -655,7 +655,7 @@ impl SessionHistory {
     /// The song as its text is written in another folder: media beside it is
     /// named by its whole path, or the copy would look for it there and play
     /// nothing.
-    fn for_another_folder(&self) -> ProjectState {
+    pub fn for_another_folder(&self) -> ProjectState {
         let state = self.state();
         let Some(own) = self.folder().and_then(|own| std::path::absolute(own).ok()) else {
             return state;

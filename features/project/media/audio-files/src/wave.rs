@@ -123,6 +123,16 @@ impl<W: Write + Seek> Writer<W> {
         file.write_all(b"data\0\0\0\0")?;
         Ok(Self { file, spec, bytes: 0 })
     }
+    /// A recorded sample, saturated only for the integer take format.
+    pub fn write_input(&mut self, sample: f32) -> Result<(), Error> {
+        if self.spec.sample_format == SampleFormat::Float {
+            self.write_sample(sample)
+        } else {
+            let full = (1u32 << (self.spec.bits_per_sample - 1)) as f64;
+            self.write_sample((f64::from(sample) * full).round().clamp(-full, full - 1.) as i32)
+        }
+    }
+
     pub fn write_sample<T: Sample>(&mut self, value: T) -> Result<(), Error> {
         value.write(&mut self.file, self.spec.bits_per_sample)?;
         self.bytes += u64::from(self.spec.bits_per_sample / 8);
@@ -176,7 +186,7 @@ fn sizes(file: &mut (impl Write + Seek), size: u64, data: u64, frames: u64) -> R
 }
 
 /// Restore a recorder checkpoint if the process died between the size
-/// writes. Only our reserved, float, data-last layout is repairable.
+/// writes. Only our reserved, data-last layout is repairable.
 /// A matching or older-format file needs no write access.
 pub fn recover_take(path: &Path, frames: u64, rate: u32) -> Result<(), Error> {
     use std::io::Read;
@@ -188,30 +198,35 @@ pub fn recover_take(path: &Path, frames: u64, rate: u32) -> Result<(), Error> {
     }
     file.read_exact(&mut head)?;
     let channels = u16::from_le_bytes([head[58], head[59]]);
+    let bytes = match (&head[56..58], &head[70..72]) {
+        ([3, 0], [32, 0]) => 4,
+        ([1, 0], [24, 0]) => 3,
+        _ => return Ok(()),
+    };
     if !matches!(channels, 1 | 2)
         || &head[8..12] != b"WAVE"
         || &head[16..20] != b"\x1c\0\0\0"
-        || &head[48..58] != b"fmt \x10\0\0\0\x03\0"
+        || &head[48..56] != b"fmt \x10\0\0\0"
         || head[60..64] != rate.to_le_bytes()
-        || &head[70..76] != b" \0data"
+        || &head[72..76] != b"data"
     {
         return Ok(());
     }
-    let stride = u64::from(channels) * 4;
+    let stride = u64::from(channels) * bytes;
     let data = frames
         .checked_mul(stride)
         .filter(|n| *n <= length - HEADER)
         .ok_or(Error::FormatError("short recording"))?;
-    let size = data + HEADER - 8;
+    let size = data + (data & 1) + HEADER - 8;
     // A later, complete header can be ahead of the log. Keep those samples.
     let declared = if &head[..4] == b"RF64" && &head[12..16] == b"ds64" && head[76..] == [255; 4] && head[4..8] == [255; 4] {
         let d = u64::from_le_bytes(head[28..36].try_into().unwrap());
-        (d.checked_add(HEADER - 8) == Some(u64::from_le_bytes(head[20..28].try_into().unwrap()))
+        (d.checked_add(HEADER - 8 + (d & 1)) == Some(u64::from_le_bytes(head[20..28].try_into().unwrap()))
             && d / stride == u64::from_le_bytes(head[36..44].try_into().unwrap()))
         .then_some(d)
     } else if &head[..4] == b"RIFF" && &head[12..16] == b"JUNK" {
         let d = u64::from(u32::from_le_bytes(head[76..].try_into().unwrap()));
-        (d + HEADER - 8 == u64::from(u32::from_le_bytes(head[4..8].try_into().unwrap()))).then_some(d)
+        (d + (d & 1) + HEADER - 8 == u64::from(u32::from_le_bytes(head[4..8].try_into().unwrap()))).then_some(d)
     } else {
         None
     };
@@ -219,6 +234,11 @@ pub fn recover_take(path: &Path, frames: u64, rate: u32) -> Result<(), Error> {
         return Ok(());
     }
     let mut out = File::options().write(true).open(path)?;
+    if data & 1 != 0 && length == HEADER + data {
+        out.seek(SeekFrom::End(0))?;
+        out.write_all(&[0])?;
+        out.seek(SeekFrom::Start(0))?;
+    }
     if size <= u64::from(u32::MAX) {
         out.write_all(b"RIFF")?;
         out.seek(SeekFrom::Start(12))?;
@@ -233,6 +253,36 @@ pub fn recover_take(path: &Path, frames: u64, rate: u32) -> Result<(), Error> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn packed_take_recovers_an_odd_number_of_frames() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("packed-take-{}.wav", std::process::id()));
+        let format = WavSpec {
+            channels: 1,
+            bits_per_sample: 24,
+            sample_format: SampleFormat::Int,
+            ..spec()
+        };
+        let mut writer = Writer::create(&path, format).unwrap();
+        for sample in [-2., 0.25, 2.] {
+            writer.write_input(sample).unwrap();
+        }
+        writer.finalize().unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[76..80].fill(0);
+        bytes.pop();
+        std::fs::write(&path, bytes).unwrap();
+        recover_take(&path, 3, format.sample_rate).unwrap();
+        let mut reader = hound::WavReader::open(&path).unwrap();
+        assert_eq!(reader.spec(), format);
+        assert_eq!(
+            reader.samples::<i32>().collect::<Result<Vec<_>, _>>().unwrap(),
+            [-8388608, 2097152, 8388607]
+        );
+        drop(reader);
+        std::fs::remove_file(path).unwrap();
+    }
 
     fn spec() -> WavSpec {
         WavSpec {

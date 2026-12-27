@@ -167,10 +167,14 @@ fn vocal_trim(settings: &Settings) -> Option<f64> {
 }
 
 fn vocal_gain(settings: &Settings) -> Option<(f64, f64)> {
+    curve_gain(settings, 44.)
+}
+
+fn curve_gain(settings: &Settings, knee_offset: f64) -> Option<(f64, f64)> {
     let get = |key: &str| settings.iter().find(|(k, _)| k == key).map(|(_, v)| *v);
     let threshold = get(id::THRESHOLD)?;
     let slope = 1. - get(id::RATIO)?.recip();
-    let knee = (get(id::KNEE)? + 44.).min(72.);
+    let knee = (get(id::KNEE)? + knee_offset).min(72.);
     let range = get(id::RANGE)?;
     let reduction = |db: f64| {
         let over = db - threshold;
@@ -209,6 +213,69 @@ fn vocal_makeup(bank: &[f32; 100], settings: &mut Settings) -> Option<f64> {
     Some(trim)
 }
 
+// Quiet probes with different ranges and attack times show the same
+// attack taper on Versatile and Pumping. Their gain follows the slope
+// up to the range limit. Keep the native Auto Gain switch working.
+fn parallel_gain(p: &[f32; 100], values: &mut Settings) -> Option<String> {
+    let offset = match p[0] {
+        1. => 4.,
+        13. => 0.,
+        _ => return None,
+    };
+    if p[2] != 0. || p[19] != 1. || !(0.0..=1.).contains(&p[7]) {
+        return None;
+    }
+    let mut adjusted = values.clone();
+    let get = |key: &str| values.iter().find(|(k, _)| k == key).map(|(_, v)| *v);
+    let slope = 1. - get(id::RATIO)?.recip();
+    let range = get(id::RANGE)?;
+    let attack = f64::from(p[7]);
+    let gain = (-get(id::THRESHOLD)? * slope).min(range) * (-1. - 5. * attack * attack).exp();
+    let mix = f64::from(p[88]);
+    let mut wet = get(id::MAKEUP)? + gain;
+    let mut note = String::new();
+    if mix != 1. {
+        // With an independent dry fader the original scales wet and
+        // output dB by Mix, adding a linear share of the parallel dry
+        // signal. Fold those into the two faders before summing. Scale
+        // the reduction slope, saturating at the native limiter ratio.
+        let dry = get(id::DRY_GAIN)?;
+        let output = get(id::OUTPUT_LEVEL)?;
+        if dry <= comp::DRY_OFF_DB || !(0.0..=2.).contains(&mix) || mix == 0. {
+            return None;
+        }
+        let pan = |x: f32| if p[27] == 2. { 1. - f64::from(x).abs() } else { 1. };
+        let parallel = dry + 20. * (mix * pan(p[18])).log10();
+        wet = wet * mix + 20. * pan(p[16]).log10();
+        if !(comp::DRY_OFF_DB..=36.).contains(&parallel) || (output * mix).abs() > 36. {
+            return None;
+        }
+        adjusted.retain(|(k, _)| k != id::MIX_OVER);
+        for (k, x) in &mut adjusted {
+            *x = match k.as_str() {
+                id::MIX => 1.,
+                id::RATIO => (1. - mix * slope).max(comp::RATIO_INFINITY_SENTINEL.recip()).recip(),
+                id::RANGE => (range * mix).min(60.),
+                id::OUTPUT_LEVEL => output * mix,
+                id::DRY_GAIN => parallel,
+                _ => continue,
+            };
+        }
+        note = format!(
+            " · {:.1}% mix estimated in ratio, range, parallel levels and output at full mix",
+            100. * mix
+        );
+    }
+    let (_, average) = curve_gain(&adjusted, offset)?;
+    let makeup = wet - average;
+    if !(-36.0..=36.).contains(&makeup) {
+        return None;
+    }
+    adjusted.iter_mut().find(|(k, _)| k == id::MAKEUP)?.1 = makeup;
+    *values = adjusted;
+    Some(format!(" · estimated auto gain {gain:+.2} dB, wet trim {makeup:+.2} dB{note}"))
+}
+
 fn decode(processor: &str, bytes: &[u8]) -> Option<(Settings, String)> {
     if processor == "79F415E3C8E74807AD5DA3CF7024F618" {
         let (label, rest) = preset(bytes.strip_prefix(b"FabF\x02\0\0\0")?)?;
@@ -245,6 +312,7 @@ fn decode(processor: &str, bytes: &[u8]) -> Option<(Settings, String)> {
     }
     let adjustment = vocal_makeup(&p, &mut values)
         .map(|trim| format!(" · estimated Vocal auto gain adjustment {trim:+.2} dB on wet gain"))
+        .or_else(|| parallel_gain(&p, &mut values))
         .unwrap_or_default();
     let summary = format!(
         "Pro-C 3 preset {label:?} · {} settings carried (ratio, release and hold use measured curves){adjustment} · saved fields (original only, raw values): {}",
@@ -397,6 +465,41 @@ mod tests {
             assert!((read(threshold, range, attack, 1.) - gain).abs() < 0.01);
         }
         assert_eq!(read(-12., 60., 0., 0.), 0.);
+    }
+
+    #[test]
+    fn parallel_mix_scales_db_and_adds_a_linear_share_of_dry() {
+        let read = |mix: f32, dry: f32, auto: f32| {
+            let mut data = component();
+            for (i, value) in [
+                (0, 1.),
+                (1, -10.),
+                (5, 0.),
+                (6, 10.),
+                (7, 0.),
+                (15, -0.25),
+                (17, dry),
+                (19, auto),
+                (88, mix),
+                (91, 0.25),
+            ] {
+                data[12 + i * 4..16 + i * 4].copy_from_slice(&value.to_le_bytes());
+            }
+            studio_compressor_settings(V3, &data)
+        };
+        let (values, note) = read(0.5, 0., 1.);
+        let get = |key: &str| values.iter().find(|(k, _)| k == key).unwrap().1;
+        assert!((get(id::DRY_GAIN) + 6.0206).abs() < 0.001);
+        assert_eq!(get(id::OUTPUT_LEVEL), 4.5);
+        assert_eq!(get(id::RANGE), 5.);
+        assert_eq!(get(id::MIX), 1.);
+        assert_eq!(get(id::AUTO_MAKEUP), 1.);
+        assert!(note.contains("50.0% mix"));
+        for (m, d, a) in [(0., 0., 1.), (0.5, -1., 1.), (0.5, 0., 0.)] {
+            assert!(!read(m, d, a).1.contains("mix estimated"));
+        }
+        let (over, _) = read(1.5, 0., 1.);
+        assert!(!over.iter().any(|(k, _)| k == id::MIX_OVER));
     }
 
     #[test]

@@ -34,7 +34,7 @@ fn Page() -> Element {
     };
     rsx! {
         div { style: "position:absolute; inset:0; display:flex; background:#111214;",
-            Settings { read, on_audio: move |change| asked.0.borrow_mut().push(change), section: Section::Audio, view }
+            Settings { read, on_audio: move |change| asked.0.borrow_mut().push(change), section: try_consume_context::<Section>().unwrap_or(Section::Audio), view }
         }
     }
 }
@@ -102,4 +102,98 @@ fn a_focused_settings_switch_accepts_enter_and_space() {
         *asked.0.borrow(),
         [AudioChange::SeekPrerollPlayback(false), AudioChange::SeekPrerollPlayback(false)]
     );
+}
+
+#[test]
+fn recording_settings_draw_the_current_depth_and_change_the_songs_timing() {
+    let asked = Asked(Rc::default());
+    let vdom = VirtualDom::new(Page)
+        .with_root_context(asked.clone())
+        .with_root_context(Section::Recording);
+    let mut window = headless_window::Headless::new(vdom, (900, 1300), 0.);
+    window.settle(16.);
+    let _ = window.pixels();
+    assert!(window.find("[data-settings-pick=pcm24-0][data-settings-on=true]").is_some());
+    press(&mut window, "[data-settings-toggle=count-in]", 100.);
+    press(&mut window, "[data-settings-pick=post-bars-4]", 200.);
+    assert_eq!(
+        &*asked.0.borrow(),
+        &[AudioChange::Roll(true, true), AudioChange::Count(true), AudioChange::Bars(false, 4)]
+    );
+}
+
+#[test]
+fn settings_reach_the_arrangement_new_tracks_and_render_setup() {
+    use super::common::{Room, Window, engine};
+    use project::Project as _;
+    use serde_json::json;
+    use track::{Track, TrackId};
+    let engine = engine();
+    let song = project::ProjectState::from_parts(
+        [Track::new(TrackId(1), "Keys")],
+        [item::Item::new(item::ItemId(1), TrackId(1), "audio", 1., 2.)],
+    );
+    engine.project.execute_all(song.building_actions()).unwrap();
+    for change in [
+        json!({"recording":{"monitor":1}}),
+        json!({"editing":{"ripple":2,"snap":false,"item_open":1,"fade_ms":5}}),
+        json!({"export_defaults":{"rate":44100,"sample":0,"mono":true,"dither":true,"level":1,"pattern":"Mix","folder":"Exports"}}),
+    ] {
+        crate::settings::serve(&engine, &change).unwrap();
+    }
+    assert!(crate::settings::serve(&engine, &json!({"recording":{"pattern":"../take"}})).is_err());
+    let mut room = Room::new(engine, 0);
+    let user = room.join(1, "Engineer");
+    room.pump();
+    let mut window = Window::open(user.clone(), Some(room.hub.clone()));
+    let view = user.borrow().timeline().view.clone();
+    assert!(!view.snap);
+    assert_eq!(view.ripple, timeline::Ripple::All);
+    assert_eq!(view.fades.split_ms, 5);
+    window.does(|screen| screen.open_editor(timeline_view_model::tools::Opens::Item(item::ItemId(1))));
+    assert_eq!(user.borrow().timeline().presence.items, [item::ItemId(1)]);
+    let add = timeline_view_model::gesture::add_track(&user.borrow().project());
+    window.does(|screen| screen.run(add));
+    let state = user.borrow().project();
+    assert_eq!(state.mixer.strip(TrackId(1)).monitoring, mixer::Monitoring::Off);
+    assert_eq!(state.mixer.strip(TrackId(2)).monitoring, mixer::Monitoring::Auto);
+    let setup = crate::render_window::defaults(&window.screen);
+    assert_eq!((&*setup.folder, &*setup.pattern), ("Exports", "Mix"));
+    let request = setup.request(&[]);
+    assert_eq!(request.format.sample_rate, 44100);
+    assert_eq!(request.format.channels, render::Channels::Mono);
+    assert_eq!(request.format.sample, render::Sample::Int16);
+    assert!(request.dither);
+    assert_eq!(setup.level, render_view::setup::Level::Streaming);
+}
+
+#[test]
+fn settings_pages_share_the_first_group_and_control_column() {
+    let out = std::path::Path::new(crate::tests::target_tmpdir()).join("settings");
+    std::fs::create_dir_all(&out).unwrap();
+    for width in [800, 550] {
+        let mut first = None;
+        let mut column = None;
+        for (page, field) in [
+            (Section::Audio, None),
+            (Section::Editing, Some("snap")),
+            (Section::Export, Some("aiff")),
+            (Section::Recording, Some("pcm24")),
+            (Section::General, Some("minutes")),
+        ] {
+            let vdom = VirtualDom::new(Page)
+                .with_root_context(Asked(Rc::default()))
+                .with_root_context(page);
+            let mut window = headless_window::Headless::new(vdom, (width, 1500), 0.);
+            window.settle(16.);
+            window.settle(80.);
+            headless_window::write_png(&out.join(format!("{width}-{page:?}.png")), &window.pixels()).unwrap();
+            let (x, y, _, _) = window.find("[data-settings-group]").unwrap();
+            assert_eq!(*first.get_or_insert((x, y)), (x, y), "{page:?} at {width}");
+            if let Some(field) = field {
+                let (x, _, _, _) = window.find(&format!("[data-settings-segments={field}]")).unwrap();
+                assert_eq!(*column.get_or_insert(x), x, "{page:?} at {width}");
+            }
+        }
+    }
 }

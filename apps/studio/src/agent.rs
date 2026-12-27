@@ -100,6 +100,12 @@ pub fn window_ops() -> Vec<Op> {
                 json!({"type":"object","required":["files"],"additionalProperties":false,"properties":{"files":{"type":"array","minItems":1,"items":{"type":"string"}},"seconds":{"type":"number","minimum":0},"track":{"type":"integer"},"lane":{"type":"integer"},"separate":{"type":"boolean"},"recorded":{"type":"boolean"}}}),
             ),
             Op::new(
+                "mix.transfer_items",
+                Effect::Changes,
+                "Copy track performances from a saved Session. Map source track IDs to destination IDs to replace items and comps without changing the mixer. Archive source IDs as new muted copies. Media stays at source. Preview first, repeat with confirm for one undo.",
+                json!({"type":"object","required":["path"],"additionalProperties":false,"properties":{"path":{"type":"string"},"mapping":{"type":"object","additionalProperties":{"type":"integer"}},"archive":{"type":"array","items":{"type":"integer"}},"confirm":{"type":"string"}}}),
+            ),
+            Op::new(
                 "mix.replace_inserts",
                 Effect::Changes,
                 "Preview missing inserts in the open song. Omit block for song, or set block and optionally matching for all with its processor ID. Restore using restore and replacement block ID. For a print use track and an absolute stereo WAV path starting at zero. Repeat with the returned confirm token to commit as one undo step. Use mix.unfreeze_track to restore a print.",
@@ -112,7 +118,7 @@ pub fn window_ops() -> Vec<Op> {
                 Effect::Changes,
                 "Read machine settings and connected peer IDs. Supply one change, new_pass, or import a complete Styx string. export returns Styx without secrets. Display anchors use indices 0 to 2.",
                 object(
-                    json!({"open_home":{"type":"boolean"},"plugin_folders":{"type":"array","items":{"type":"string"}},"rescan":{"type":"boolean"},"sample_rate":{"type":"integer"},"cancel_warning":{"type":"integer"},"following":{"type":"boolean"},"new_pass":{"type":"boolean"},"plugin_failure":{"enum":["warn","stop","report"]},"display":{"type":"object"},"stop":{"enum":["return","stay"]},"import":{"type":"string"},"export":{"type":"boolean"}}),
+                    json!({"recording":{"type":"object"},"editing":{"type":"object"},"recovery":{"type":"object"},"export_defaults":{"type":"object"},"open_home":{"type":"boolean"},"plugin_folders":{"type":"array","items":{"type":"string"}},"rescan":{"type":"boolean"},"sample_rate":{"type":"integer"},"cancel_warning":{"type":"integer"},"following":{"type":"boolean"},"new_pass":{"type":"boolean"},"plugin_failure":{"enum":["warn","stop","report"]},"display":{"type":"object"},"stop":{"enum":["return","stay"]},"import":{"type":"string"},"export":{"type":"boolean"}}),
                 ),
             ),
             Op::new(
@@ -287,6 +293,16 @@ impl Surface for Windows {
                     studio_engine::delivery::deliver(path("input")?, path("folder")?, &tags, args["ceiling"].as_f64().unwrap_or(-1.))
                         .map_err(|e| Fault::new(Class::Failed, e))?;
                 Ok(json!(files))
+            }
+            "mix.transfer_items" => {
+                let answer = self
+                    .client
+                    .ask(json!({"transfer_items":args}))
+                    .map_err(|e| Fault::new(Class::Failed, e.to_string()))?;
+                answer
+                    .get("ok")
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Transfer failed")))
             }
             "mix.replace_inserts" => {
                 let answer = self

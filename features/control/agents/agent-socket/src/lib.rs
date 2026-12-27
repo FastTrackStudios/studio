@@ -159,6 +159,9 @@ pub trait Host: Send + Sync {
     fn align_tracks(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
         Err("Track alignment unavailable".into())
     }
+    fn transfer_items(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
+        Err("Item transfer unavailable".into())
+    }
     fn replace_inserts(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
         Err("Insert replacement unavailable".into())
     }
@@ -683,6 +686,15 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
             match host.insert_media(window, args) {
                 Ok(answer) => json!({"id":id,"ok":answer}),
                 Err(why) => json!({"id":id,"error":why}),
+            }
+        } else if let Some(args) = request.get("transfer_items") {
+            if request.get("song").is_some() {
+                json!({"id":id,"error":"Open the song first"})
+            } else {
+                match host.transfer_items(window, args) {
+                    Ok(answer) => json!({"id":id,"ok":answer}),
+                    Err(why) => json!({"id":id,"error":why}),
+                }
             }
         } else if let Some(args) = request.get("replace_inserts") {
             if request.get("song").is_some() {
