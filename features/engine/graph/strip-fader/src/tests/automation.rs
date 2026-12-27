@@ -617,3 +617,60 @@ fn a_width_envelope_narrows_a_stereo_pan() {
     let gains = lanes.gains(&settings, 1.0, f64::from(crate::BLOCK_FRAMES) / 48_000.0);
     assert_eq!((gains.ll, gains.lr, gains.rl, gains.rr), (0.5, 0.5, 0.5, 0.5));
 }
+
+#[test]
+fn manual_mute_reverses_continuously_whatever_the_block_split() {
+    fn run(size: u32, automated: bool) -> Vec<f32> {
+        let format = Format {
+            max_frames: size,
+            channels: 2,
+            events: 8,
+        };
+        let (controller, mut fader) = StripFader::new(unity(), RATE);
+        if automated {
+            controller
+                .play(Lanes {
+                    volume: lane(&[(0., 1., Shape::Square)]),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        let mut rig = Rig::new(&fader, &format);
+        let mut out = Vec::with_capacity(1024);
+        for (end, muted) in [(128, false), (224, true), (352, false), (704, true), (1024, false)] {
+            controller.follow(Settings { silent: muted, ..unity() });
+            architect::rt::assert_no_alloc(|| {
+                while out.len() < end {
+                    let frames = size.min((end - out.len()) as u32);
+                    rig.clear_inputs(frames);
+                    rig.input::<Audio>(0).unwrap().channel_mut(0)[..frames as usize].fill(LEVEL);
+                    rig.input::<Timeline>(1).unwrap().push(TimelineEvent {
+                        offset: 0,
+                        position: Samples(out.len() as i64),
+                        playing: true,
+                        bpm: 120.,
+                        quarters_past: 0.,
+                        metronome: false,
+                        rate: 1.,
+                        fraction: 0.,
+                        looping: Default::default(),
+                        meter: Default::default(),
+                    });
+                    rig.run(&mut fader, &Block::new(out.len() as u64, frames, RATE));
+                    out.extend_from_slice(&rig.output::<Audio>(0).unwrap().channel(0)[..frames as usize]);
+                }
+            });
+        }
+        out
+    }
+    for automated in [false, true] {
+        let expected = run(1024, automated);
+        assert_eq!(expected[224], LEVEL * 0.5);
+        assert_eq!(expected[320], LEVEL);
+        assert!(expected[544..704].iter().all(|&v| v == 0.));
+        assert_eq!(expected[896], LEVEL);
+        for size in BLOCKS {
+            assert_eq!(run(size, automated), expected);
+        }
+    }
+}

@@ -421,6 +421,59 @@ const IN_FLIGHT: usize = 4;
 /// one's. A block of 1024 frames looping a 2-frame region is 512 runs.
 pub const RUNS: usize = 512;
 
+/// Manual mutes change at a block boundary. Count frames across blocks so
+/// a second press reverses the ramp from its current gain.
+struct ManualMute {
+    at: u32,
+    length: u32,
+    next: Option<i64>,
+    muted: bool,
+}
+
+impl ManualMute {
+    fn begin(&mut self, runs: &[Run], muted: bool) -> bool {
+        // A restart or seek takes the new mix on its first sample.
+        let continuous = runs.first().is_some_and(|run| run.playing && self.next == Some(run.reach(0)));
+        self.next = runs.last().filter(|run| run.playing).map(|run| run.reach(run.frames));
+        if !continuous {
+            self.at = if muted { self.length } else { 0 };
+        }
+        self.muted = muted;
+        self.at != self.target()
+    }
+
+    fn target(&self) -> u32 {
+        if self.muted { self.length } else { 0 }
+    }
+
+    fn apply(&mut self, frames: u32, outputs: &mut Outputs<'_>) {
+        if self.at == self.target() {
+            return;
+        }
+        let Some(out) = outputs.get_mut::<Audio>(0) else { return };
+        let frames = (frames as usize).min(out.frames());
+        for k in 0..frames {
+            if self.at == self.target() {
+                if self.muted {
+                    for channel in out.channels_mut() {
+                        channel[k..frames].fill(0.);
+                    }
+                }
+                break;
+            }
+            let gain = 1.0 - self.at as f32 / self.length as f32;
+            for channel in out.channels_mut() {
+                channel[k] *= gain;
+            }
+            if self.muted {
+                self.at += 1;
+            } else {
+                self.at -= 1;
+            }
+        }
+    }
+}
+
 /// A strip's fader.
 #[architect::processor(name = "track fader")]
 pub struct StripFader {
@@ -450,6 +503,7 @@ pub struct StripFader {
     /// Whether the last block played envelopes along a timeline: only then
     /// has what's replaced been heard, and a change needs a crossfade.
     heard: bool,
+    manual: ManualMute,
     /// The block's runs of the timeline (room for [`RUNS`]).
     follow: Follow,
     runs: Vec<Run>,
@@ -499,6 +553,12 @@ impl StripFader {
             [Held::Free; 2],
             [None; 2],
             false,
+            ManualMute {
+                at: 0,
+                length: ((f64::from(rate.hz()) * MUTE_RAMP_SECONDS).round() as u32).max(1),
+                next: None,
+                muted: false,
+            },
             Follow::default(),
             Vec::with_capacity(RUNS),
             f64::from(rate.hz()),
@@ -549,6 +609,7 @@ impl Processor for StripFaderProcessor {
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         self.mix(block, inputs, outputs);
+        self.manual.apply(block.frames, outputs);
         self.declick(block, inputs, outputs);
     }
 }
@@ -601,7 +662,7 @@ impl StripFaderProcessor {
                 self.fading = Some((replaced, cursors, self.crossfade));
             }
         }
-        let settings = *self.settings.read();
+        let mut settings = *self.settings.read();
         let hold = *self.hold.read();
         // A release starts a glide back from what was held.
         for (n, now) in [hold.volume, hold.pan].into_iter().enumerate() {
@@ -631,6 +692,10 @@ impl StripFaderProcessor {
         }
         // Heard along a timeline: a change from here on fades.
         self.heard = !self.runs.is_empty();
+        if self.manual.begin(&self.runs, settings.silent) {
+            // Keep mixing through the fade, including envelope changes.
+            settings.silent = false;
+        }
         if self.runs.is_empty() || (self.playing.is_empty() && self.fading.is_none() && !touched) {
             // A fade has nothing to fade along without a timeline.
             if let Some((older, _, _)) = self.fading.take() {
