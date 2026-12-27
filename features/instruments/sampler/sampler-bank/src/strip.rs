@@ -5,8 +5,8 @@ use dsp_core::audio::biquad::{Biquad, FilterType};
 
 pub(crate) struct Stage {
     effect: Effect,
+    dry: f32,
     wet: f32,
-    gain: f32,
 }
 
 enum Effect {
@@ -62,6 +62,7 @@ impl Stage {
                 .filter(|x| x.is_finite())
                 .unwrap_or(default)
         };
+        let mut gain = at("gain", 1.).clamp(-64., 64.);
         let effect = match slot.fx_type.as_str() {
             "balance" => {
                 let angle = (at("pan", 0.).clamp(-1., 1.) + 1.) * std::f32::consts::FRAC_PI_4;
@@ -78,6 +79,17 @@ impl Stage {
                     _ => FilterType::Peak { gain_db },
                 };
                 Effect::Filter(filter(kind, at("hz", 1000.), at("q", 0.707), rate))
+            }
+            // In compensated mode the drive is a linear input multiplier.
+            // Every doubling adds 6 dB before clipping and takes 3 dB back.
+            "drive" if at("compensated", 0.) > 0. => {
+                let input = at("input", 1.).clamp(1., 128.);
+                let ceiling = amp(at("ceiling_db", 0.).clamp(-48., 0.));
+                gain *= ceiling / input.sqrt();
+                Effect::Drive {
+                    level: input / ceiling,
+                    mode: at("mode", 0.) as u8,
+                }
             }
             "drive" => Effect::Drive {
                 level: 1. + 25. * at("drive", 0.).clamp(0., 1.),
@@ -113,10 +125,16 @@ impl Stage {
             ))),
             _ => return None,
         };
+        let mix = at("mix", 1.).clamp(0., 1.);
+        let (wet, dry) = if at("equal_power", 0.) > 0. && mix > 0. && mix < 1. {
+            (mix * std::f32::consts::FRAC_PI_2).sin_cos()
+        } else {
+            (mix, 1. - mix)
+        };
         Some(Self {
             effect,
-            wet: at("mix", 1.).clamp(0., 1.),
-            gain: at("gain", 1.).clamp(-64., 64.),
+            dry,
+            wet: gain * wet,
         })
     }
 
@@ -158,6 +176,10 @@ impl Stage {
                     match mode {
                         1 => v.tanh(),
                         2 => v / (1. + v * v).sqrt(),
+                        3 => {
+                            let x = v.clamp(-1., 1.);
+                            x - x * x * x / 3.
+                        }
                         _ => v.clamp(-1., 1.),
                     }
                 }),
@@ -205,7 +227,7 @@ impl Stage {
                 Effect::Room(room) => room.tick(dry),
             };
             for i in 0..2 {
-                frame[i] = dry[i] + self.wet * (self.gain * wet[i] - dry[i]);
+                frame[i] = self.dry * dry[i] + self.wet * wet[i];
             }
         }
     }
@@ -307,6 +329,27 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn strip_parallel_mix_and_compensated_clipping() {
+        let run = |params: &[(&str, f32)], mut x: [f32; 2]| {
+            let mut s = slot("drive");
+            s.overrides = params.iter().map(|&(k, v)| ParamOverride::new(k, v)).collect();
+            Stage::prepare(&s, 48000).unwrap().process(&mut x);
+            x
+        };
+        let x = [0.25, -0.25];
+        assert_eq!(run(&[("mix", 0.5)], x), x);
+        let y = run(&[("mix", 0.5), ("equal_power", 1.)], x);
+        assert!((y[0] - 0.25 * std::f32::consts::SQRT_2).abs() < 1e-6);
+        let mut params = vec![("compensated", 1.), ("input", 4.), ("equal_power", 1.)];
+        assert_eq!(run(&params, [0.125, -1.]), [0.25, -0.5]);
+        params.push(("mode", 3.));
+        let y = run(&params, [0.25, -2.]);
+        assert!((y[0] - 1. / 3.).abs() < 1e-6 && y[1] == -y[0]);
+        params.push(("mix", 0.));
+        assert_eq!(run(&params, x), x);
+    }
+
     #[test]
     fn strip_polarity_balance_and_bypass() {
         let mut s = slot("balance");
