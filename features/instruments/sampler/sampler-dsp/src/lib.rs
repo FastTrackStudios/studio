@@ -512,6 +512,7 @@ impl PlayerPatch {
                     start_mod: None,
                     tm2_block: 0,
                     fixed_pitch: false,
+                    velocity_trim_db: Vec::new(),
                     variant_starts: Vec::new(),
                     disabled: false,
                     borrowed: false,

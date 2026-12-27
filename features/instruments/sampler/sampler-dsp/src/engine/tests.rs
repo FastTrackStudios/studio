@@ -51,6 +51,7 @@ fn test_zone(rr_index: u32) -> crate::spec::ZoneSpec {
         start_mod: None,
         tm2_block: 0,
         fixed_pitch: false,
+        velocity_trim_db: Vec::new(),
         variant_starts: Vec::new(),
         disabled: false,
         borrowed: false,
@@ -1745,4 +1746,17 @@ fn a_key_whose_line_was_taken_still_lets_go() {
     eng.note_off(60);
     render_ms(&mut eng, 3000);
     assert_eq!(eng.voices.active_count(), 0, "its key is up");
+}
+
+#[test]
+fn velocity_trim_starts_at_the_layer_boundary() {
+    let mut zone = test_zone(2);
+    zone.vel_min = 96;
+    zone.gain_db = -2.0;
+    assert_eq!(zone.trigger_gain_db(96), -2.0);
+    zone.velocity_trim_db = vec![-3.0, -1.0, 0.5];
+    assert_eq!(zone.trigger_gain_db(95), -2.0);
+    assert_eq!(zone.trigger_gain_db(96), -5.0);
+    assert_eq!(zone.trigger_gain_db(98), -1.5);
+    assert_eq!(zone.trigger_gain_db(99), -2.0);
 }
