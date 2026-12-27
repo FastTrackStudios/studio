@@ -2243,7 +2243,13 @@ impl Panel {
             (Some("phase"), Some(strip)) => Some(mixer_view_model::gesture::toggle_phase(strip).into()),
             (Some("routing"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_parent_send(strip)),
             (Some("folder"), Some(strip)) => mixer_view_model::fold(strip, &scene.timeline).map(Edit::from),
-            (Some("envelopes"), _) => crate::envelope::show_envelopes(&scene.project, track),
+            (Some("envelopes"), _) => {
+                return Out::Commit(vec![Act::Menu {
+                    target: Target::Automation(track.into()),
+                    at,
+                    rename: false,
+                }]);
+            }
             (Some("hits"), _) => Some(crate::editing_ui::find_hits(&scene.project, track, keys.shift)),
             (Some("best-comp"), _) => Some(crate::editing_ui::best_comp(track)),
             // Its take lanes shown under its head, or put away (old Studio's `show_lanes`).

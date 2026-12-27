@@ -819,7 +819,7 @@ fn an_automation_item_is_drawn_on_its_envelopes_lane() {
     };
     assert_eq!(
         (item.start, item.length, item.pooled, item.name.as_str()),
-        (2.0, 2.0, false, "Pool 4")
+        (2.0, 2.0, false, "Pool 4 ↻")
     );
     assert_eq!(item.points.first().map(|p| p.0), Some(2.0));
     assert_eq!(item.points.last().map(|p| p.0), Some(4.0));

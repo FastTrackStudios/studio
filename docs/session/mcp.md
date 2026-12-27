@@ -517,6 +517,7 @@ For example, for envelope 7 with a time selection and the resulting item 1,
 
 The `timeline` actions take song seconds. The `automation_items` actions
 use the envelope’s timebase. A pool’s points are relative to its start.
+
 ### Focus the mixer
 
 Use `mixer_view.show_only` with `{"track":7,"vca":true}` to spill the

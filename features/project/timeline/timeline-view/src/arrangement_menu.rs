@@ -25,13 +25,14 @@ pub fn show(
     let selection = &presence.tracks;
     let target = menu.target;
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..));
+    let height = if matches!(target, Target::Curve(..)) { 470. } else { 380. };
     let width = if manager { 324. } else { 184. };
     let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
     let top = (origin.1 + menu.at.y as f32).clamp(
         0.,
         (size.1
             - if manager || matches!(target, Target::Point(..)) {
-                390.
+                height + 10.
             } else {
                 174.
             })
@@ -301,7 +302,7 @@ pub fn show(
         div {style:"position:absolute;left:0;top:0;width:100%;height:100%;z-index:200;",
             onmousedown:move |_|open.set(None),
             onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
-            div {style:"position:absolute;left:{left}px;top:{top}px;width:{width}px;max-height:380px;overflow-y:auto;display:flex;flex-direction:column;padding:3px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",
+            div {style:"position:absolute;left:{left}px;top:{top}px;width:{width}px;max-height:{height}px;overflow-y:auto;display:flex;flex-direction:column;padding:3px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",
                 onmousedown:move |e|e.stop_propagation(),
                 {contents}
             }
