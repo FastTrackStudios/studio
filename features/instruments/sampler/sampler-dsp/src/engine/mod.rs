@@ -2315,9 +2315,13 @@ impl SampleEngine {
 
     /// The sample at `path`: resident, or (with decode-on-miss) decoded now.
     pub(crate) fn sample_for(&self, path: &std::path::Path) -> Option<Arc<SampleData>> {
-        self.cache
-            .get_loaded(path)
-            .or_else(|| if self.decode_on_miss { self.cache.get(path).ok() } else { None })
+        self.cache.get_loaded(path).or_else(|| {
+            if self.decode_on_miss || sample_stream::stream::is_offline() {
+                self.cache.get(path).ok()
+            } else {
+                None
+            }
+        })
     }
 
     /// CSS "Releases on/off" (`$4p5kj`, spec §6). Default **off**. When on, a

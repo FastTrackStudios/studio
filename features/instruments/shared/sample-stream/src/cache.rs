@@ -221,8 +221,6 @@ pub enum Span<'a> {
     F32(&'a [f32]),
     /// Resident 16-bit PCM (scaled like [`Pcm::sample`]).
     I16(&'a [i16]),
-    /// A streamed chunk or head (scaled like the stream cursor's reads).
-    Stream(&'a [i16]),
 }
 
 impl Span<'_> {
@@ -232,7 +230,7 @@ impl Span<'_> {
     pub fn len(&self) -> usize {
         match self {
             Self::F32(v) => v.len(),
-            Self::I16(v) | Self::Stream(v) => v.len(),
+            Self::I16(v) => v.len(),
         }
     }
 
@@ -249,7 +247,6 @@ impl Span<'_> {
         match self {
             Self::F32(v) => v[i],
             Self::I16(v) => v[i] as f32 * I16_SCALE,
-            Self::Stream(v) => f32::from(v[i]) * (1.0 / 32768.0),
         }
     }
 }
@@ -686,7 +683,7 @@ impl SampleData {
                     return None;
                 }
                 let (data, lo) = cursor.held()?;
-                (lo % ch == 0).then_some((Span::Stream(data), lo / ch))
+                (lo % ch == 0).then_some((Span::F32(data), lo / ch))
             }
             _ => None,
         }
@@ -3119,7 +3116,7 @@ fn encode_flac_i24(samples: &[i32], channels: u16, sample_rate: u32) -> Result<V
 /// Decode an in-pack FLAC sample. Tries **symphonia** first (faster on 24-bit
 /// content) and falls back to **claxon** if symphonia errors, so we never
 /// silently drop a sample on an unexpected stream.
-fn load_flac_bytes(bytes: &[u8]) -> Result<SampleData, SamplerError> {
+pub(super) fn load_flac_bytes(bytes: &[u8]) -> Result<SampleData, SamplerError> {
     match decode_flac_symphonia(bytes) {
         Ok(data) => Ok(data),
         Err(e) => {

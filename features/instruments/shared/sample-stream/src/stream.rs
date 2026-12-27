@@ -1,13 +1,13 @@
 //! **Streaming samples** — Kontakt's DFD, on our FLAC packs.
 //!
-//! A streamed sample keeps a small **head** resident (the attack, as 16-bit
+//! A streamed sample keeps a small **head** resident (the attack, as floating-point
 //! PCM) and leaves the rest compressed in the memory-mapped pack. As a voice
 //! plays past the head it reads **chunks**, which a background thread decodes
 //! out of the pack using [`super::flac_index`] to find the frames. Chunks are
 //! dropped when the voice moves on.
 //!
 //! Resident memory is therefore `heads + chunks under playheads`, not
-//! `library`. A 12-second stereo note costs ~48 KB instead of 4.6 MB, and the
+//! `library`. A 12-second stereo note costs ~96 KB instead of 4.6 MB, and the
 //! pack stays FLAC on disk — no re-encoding, no second copy of the library.
 //!
 //! The audio thread never blocks and never decodes: it reads the head, or a
@@ -26,8 +26,8 @@ use arc_swap::ArcSwapOption;
 use crate::cache::PackBytes;
 use crate::flac_index::FlacIndex;
 
-/// Sample frames per chunk — a quarter second at 48 kHz, 48 KB of stereo
-/// i16. Small enough that a *playing* voice's working set is a couple of
+/// Sample frames per chunk — a quarter second at 48 kHz, 96 KB of stereo
+/// f32. Small enough that a *playing* voice's working set is a couple of
 /// hundred kilobytes, large enough that the streamer is woken a few times a
 /// second per voice rather than every block.
 pub const CHUNK_FRAMES: u32 = 12_000;
@@ -114,14 +114,13 @@ impl StreamCursor {
     /// Read `index` from the held chunk, or `None` when it falls outside it.
     #[inline]
     pub fn get(&mut self, index: usize) -> Option<f32> {
-        const SCALE: f32 = 1.0 / 32768.0;
         if index < self.lo || index >= self.hi {
             return None;
         }
         if let Some(stream) = self.head.as_ref() {
-            return stream.head.get(index).map(|s| *s as f32 * SCALE);
+            return stream.head.get(index).copied();
         }
-        let v = self.chunk.as_ref()?.get(index - self.lo).map(|s| *s as f32 * SCALE);
+        let v = self.chunk.as_ref()?.get(index - self.lo).copied();
         // Approaching the end of this chunk: ask for the next one now, so it
         // is resident before the read gets there. `request` is two atomic
         // loads once the chunk is already wanted, so this costs nothing on
@@ -147,12 +146,11 @@ impl StreamCursor {
     /// wholly inside what the cursor holds. Issues the read-ahead like `get`.
     #[inline]
     pub fn frame_pair(&mut self, a: usize, b: usize, ch: usize) -> Option<((f32, f32), (f32, f32))> {
-        const SCALE: f32 = 1.0 / 32768.0;
         let hi_needed = b + ch.max(1);
         if a < self.lo || hi_needed > self.hi {
             return None;
         }
-        let (data, base): (&[i16], usize) = if let Some(stream) = self.head.as_ref() {
+        let (data, base): (&[f32], usize) = if let Some(stream) = self.head.as_ref() {
             (&stream.head, 0)
         } else {
             (self.chunk.as_deref()?.as_slice(), self.lo)
@@ -162,12 +160,9 @@ impl StreamCursor {
             return None;
         }
         let pair = if ch >= 2 {
-            (
-                (f32::from(data[ia]) * SCALE, f32::from(data[ia + 1]) * SCALE),
-                (f32::from(data[ib]) * SCALE, f32::from(data[ib + 1]) * SCALE),
-            )
+            ((data[ia], data[ia + 1]), (data[ib], data[ib + 1]))
         } else {
-            let (x, y) = (f32::from(data[ia]) * SCALE, f32::from(data[ib]) * SCALE);
+            let (x, y) = (data[ia], data[ib]);
             ((x, x), (y, y))
         };
         if !self.prefetched
@@ -190,7 +185,7 @@ impl StreamCursor {
     /// read-ahead still fires.
     #[inline]
     #[must_use]
-    pub fn held(&self) -> Option<(&[i16], usize)> {
+    pub fn held(&self) -> Option<(&[f32], usize)> {
         if let Some(stream) = self.head.as_ref() {
             return Some((&stream.head[..self.hi.min(stream.head.len())], 0));
         }
@@ -221,7 +216,7 @@ impl StreamCursor {
     pub fn seek(&mut self, stream: &Arc<StreamedSample>, index: usize) -> bool {
         // Still inside a hole we already know about: say so without touching
         // the chunk table.
-        if index >= self.miss_lo && index < self.miss_hi && self.miss_skip > 0 {
+        if index >= self.miss_lo && index < self.miss_hi && self.miss_skip > 0 && !is_offline() {
             self.miss_skip -= 1;
             return false;
         }
@@ -327,7 +322,32 @@ pub static FILL_PEAK_NS: AtomicU64 = AtomicU64::new(0);
 ///
 /// `Vec` rather than a boxed slice because the chunk table stores these in
 /// `ArcSwapOption`, and arc-swap only holds `Sized` payloads.
-type Chunk = Arc<Vec<i16>>;
+type Chunk = Arc<Vec<f32>>;
+
+thread_local! {
+    static OFFLINE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Restore the worker's previous mode even when a nested render unwinds.
+/// The cache can be shared by a device and an export at the same time.
+#[must_use]
+pub struct OfflineReads(bool, std::marker::PhantomData<std::rc::Rc<()>>);
+
+impl Drop for OfflineReads {
+    fn drop(&mut self) {
+        OFFLINE.set(self.0);
+    }
+}
+
+/// Use only on a worker with no audio deadline, around note dispatch and rendering.
+pub fn offline_reads() -> OfflineReads {
+    OfflineReads(OFFLINE.replace(true), std::marker::PhantomData)
+}
+
+/// Whether this worker must also load missing note heads synchronously.
+pub fn is_offline() -> bool {
+    OFFLINE.get()
+}
 
 /// 64-bit words in the wanted-chunk bitmask — 512 chunks, over two minutes of
 /// audio. Beyond that a sample plays from its head and whatever the linear
@@ -350,8 +370,8 @@ pub struct StreamedSample {
     offset: usize,
     bytes: usize,
     index: FlacIndex,
-    /// Interleaved i16, the first [`HEAD_FRAMES`] frames.
-    head: Box<[i16]>,
+    /// Interleaved f32, the first [`HEAD_FRAMES`] frames.
+    head: Box<[f32]>,
     pub channels: u16,
     pub sample_rate: u32,
     pub num_frames: usize,
@@ -365,7 +385,7 @@ pub struct StreamedSample {
     /// churned the readers' arc-swap debt exactly when a chord was starting
     /// voices. Indexing costs neither: a read is a bounds check, and a fill
     /// swaps one slot.
-    chunks: Box<[ArcSwapOption<Vec<i16>>]>,
+    chunks: Box<[ArcSwapOption<Vec<f32>>]>,
     /// Chunks the audio thread has asked for and the streamer hasn't filled,
     /// as a bitmask so the request path never takes a lock. A request that
     /// has to contend with the decoder is a request that gets dropped, and a
@@ -577,12 +597,11 @@ impl StreamedSample {
     ///
     /// Never call it from a realtime context — it decodes the entire sample.
     pub fn decode_all(&self) -> Vec<f32> {
-        const SCALE: f32 = 1.0 / 32768.0;
         let ch = self.channels.max(1) as usize;
         let total = self.num_frames * ch;
         let mut out = Vec::with_capacity(total);
         // The head is already decoded and always resident.
-        out.extend(self.head.iter().map(|s| *s as f32 * SCALE));
+        out.extend_from_slice(&self.head);
         let Some(stream) = self.map.get(self.offset..self.offset + self.bytes) else {
             out.resize(total, 0.0);
             return out;
@@ -592,7 +611,7 @@ impl StreamedSample {
             let want = CHUNK_FRAMES.min(self.num_frames as u32 - frame);
             match decode_chunk(stream, &self.index, frame, want, self.channels) {
                 Some(chunk) if !chunk.is_empty() => {
-                    out.extend(chunk.iter().map(|s| *s as f32 * SCALE));
+                    out.extend_from_slice(&chunk);
                     frame += (chunk.len() / ch) as u32;
                 }
                 // A chunk that will not decode ends the decode; the length
@@ -615,15 +634,19 @@ impl StreamedSample {
     /// Anonymous bytes this sample holds right now: its head plus whatever
     /// chunks are resident.
     pub fn resident_bytes(&self) -> usize {
-        let chunks: usize = self.chunks.iter().filter_map(|slot| slot.load_full()).map(|c| c.len() * 2).sum();
-        self.head.len() * 2 + chunks
+        let chunks: usize = self
+            .chunks
+            .iter()
+            .filter_map(|slot| slot.load_full())
+            .map(|c| c.len() * size_of::<f32>())
+            .sum();
+        self.head.len() * size_of::<f32>() + chunks
     }
 
     /// One sample, converted to float. **Audio-thread safe**: never blocks,
     /// never decodes, never allocates on the hit path.
     #[inline]
     pub fn sample(self: &Arc<Self>, index: usize) -> f32 {
-        const SCALE: f32 = 1.0 / 32768.0;
         if index < self.head.len() {
             // Near the end of the head, ask for the chunk that follows it.
             // The head exists to buy exactly this lead time: a voice that
@@ -632,7 +655,7 @@ impl StreamedSample {
                 let ch = self.channels.max(1) as usize;
                 self.request((self.head.len() / ch) as u32 / CHUNK_FRAMES);
             }
-            return self.head[index] as f32 * SCALE;
+            return self.head[index];
         }
         let ch = self.channels.max(1) as usize;
         let frame = index / ch;
@@ -651,14 +674,33 @@ impl StreamedSample {
                 if within + ch * 4_800 >= chunk.len() {
                     self.request(chunk_no + 1);
                 }
-                chunk.get(within).map(|s| *s as f32 * SCALE).unwrap_or(0.0)
+                chunk.get(within).copied().unwrap_or(0.0)
             }
             None => {
+                if let Some(chunk) = self.offline_chunk(chunk_no) {
+                    return chunk.get(within).copied().unwrap_or(0.0);
+                }
                 STREAM_MISSES.fetch_add(1, Ordering::Relaxed);
                 self.request(chunk_no);
                 0.0
             }
         }
+    }
+
+    // Resolve the miss here even if a worker has already taken the request.
+    // Keep our own reference across concurrent eviction. Never spin waiting
+    // for a queued request or for an invalid frame beyond the end of a take.
+    fn offline_chunk(&self, number: u32) -> Option<Chunk> {
+        if !is_offline() {
+            return None;
+        }
+        let slot = self.chunks.get(number as usize)?;
+        let start = number * CHUNK_FRAMES;
+        let bytes = self.map.get(self.offset..self.offset + self.bytes)?;
+        let pcm = decode_chunk(bytes, &self.index, start, CHUNK_FRAMES, self.channels)?;
+        let chunk = Arc::new(pcm);
+        slot.store(Some(Arc::clone(&chunk)));
+        Some(chunk)
     }
 
     /// Read up to `out.len()` consecutive samples starting at `index`,
@@ -674,14 +716,13 @@ impl StreamedSample {
     /// remainder that crosses a chunk boundary (rare, and never in the hot
     /// middle of a chunk).
     pub fn run(self: &Arc<Self>, index: usize, out: &mut [f32]) -> usize {
-        const SCALE: f32 = 1.0 / 32768.0;
         if out.is_empty() {
             return 0;
         }
         if index < self.head.len() {
             let n = out.len().min(self.head.len() - index);
             for (o, s) in out[..n].iter_mut().zip(&self.head[index..index + n]) {
-                *o = *s as f32 * SCALE;
+                *o = *s;
             }
             if index + n >= self.head.len() - self.head.len() / 4 {
                 let ch = self.channels.max(1) as usize;
@@ -694,7 +735,13 @@ impl StreamedSample {
         let chunk_no = frame as u32 / CHUNK_FRAMES;
         let within = (frame as u32 % CHUNK_FRAMES) as usize * ch + index % ch;
         let slot = self.chunks.get(chunk_no as usize).map(|s| s.load());
-        let Some(chunk) = slot.as_ref().and_then(|g| g.as_deref()) else {
+        let fallback;
+        let chunk = if let Some(chunk) = slot.as_ref().and_then(|g| g.as_deref()) {
+            chunk
+        } else if let Some(decoded) = self.offline_chunk(chunk_no) {
+            fallback = decoded;
+            &fallback
+        } else {
             self.request(chunk_no);
             return 0;
         };
@@ -703,7 +750,7 @@ impl StreamedSample {
         }
         let n = out.len().min(chunk.len() - within);
         for (o, s) in out[..n].iter_mut().zip(&chunk[within..within + n]) {
-            *o = *s as f32 * SCALE;
+            *o = *s;
         }
         if within + n + ch * 4_800 >= chunk.len() {
             self.request(chunk_no + 1);
@@ -729,7 +776,12 @@ impl StreamedSample {
         let ch = self.channels.max(1) as usize;
         let frame = index / ch;
         let chunk_no = frame as u32 / CHUNK_FRAMES;
-        let Some(chunk) = self.chunks.get(chunk_no as usize).and_then(|slot| slot.load_full()) else {
+        let Some(chunk) = self
+            .chunks
+            .get(chunk_no as usize)
+            .and_then(|slot| slot.load_full())
+            .or_else(|| self.offline_chunk(chunk_no))
+        else {
             STREAM_MISSES.fetch_add(1, Ordering::Relaxed);
             // Was this chunk already on order? If not, no read-ahead ever
             // predicted this read and the voice was always going to gap.
@@ -964,19 +1016,19 @@ impl StreamedSample {
 }
 
 /// Chunks any one sample may hold — the one playing, the one prefetched, and
-/// slack for re-triggers and loop jumps. At 48 KB a chunk that caps a
+/// slack for re-triggers and loop jumps. At 96 KB a chunk that caps a
 /// sounding sample at ~290 KB; a sample that is merely loaded holds only its
 /// head.
 const MAX_RESIDENT_CHUNKS: usize = 24;
 
 /// Decode `frames` starting at `from_frame` out of a FLAC stream, as
-/// interleaved i16.
-fn decode_chunk(stream: &[u8], index: &FlacIndex, from_frame: u32, frames: u32, channels: u16) -> Option<Vec<i16>> {
+/// interleaved f32.
+fn decode_chunk(stream: &[u8], index: &FlacIndex, from_frame: u32, frames: u32, channels: u16) -> Option<Vec<f32>> {
     decode_chunk_why(stream, index, from_frame, frames, channels).ok()
 }
 
 /// [`decode_chunk`], saying which step failed — the streamer logs it.
-fn decode_chunk_why(stream: &[u8], index: &FlacIndex, from_frame: u32, frames: u32, channels: u16) -> Result<Vec<i16>, String> {
+fn decode_chunk_why(stream: &[u8], index: &FlacIndex, from_frame: u32, frames: u32, channels: u16) -> Result<Vec<f32>, String> {
     let (bytes, starts_at) = index.chunk(stream, from_frame, frames).ok_or_else(|| {
         format!(
             "no frame covers it (stream {} bytes, {} total frames)",
@@ -988,7 +1040,8 @@ fn decode_chunk_why(stream: &[u8], index: &FlacIndex, from_frame: u32, frames: u
     let mut reader = claxon::FlacReader::new(std::io::Cursor::new(bytes))
         .map_err(|e| format!("FLAC header: {e} ({n_bytes} bytes from frame {starts_at})"))?;
     let info = reader.streaminfo();
-    let shift = info.bits_per_sample as i32 - 16;
+    // Match the full decoder, including the low eight bits of 24-bit packs.
+    let scale = 1.0 / (1u64 << (info.bits_per_sample - 1)) as f32;
     let ch = channels.max(1) as usize;
     // The chunk starts at a frame boundary at or before what was asked for.
     let skip = (from_frame.saturating_sub(starts_at) as usize) * ch;
@@ -999,8 +1052,7 @@ fn decode_chunk_why(stream: &[u8], index: &FlacIndex, from_frame: u32, frames: u
             continue;
         }
         let v = s.map_err(|e| format!("sample {i}: {e} ({n_bytes} bytes from frame {starts_at}, wanted {from_frame})"))?;
-        let v = if shift > 0 { v >> shift } else { v << (-shift) };
-        out.push(v.clamp(i16::MIN as i32, i16::MAX as i32) as i16);
+        out.push(v as f32 * scale);
         if out.len() >= want {
             break;
         }
@@ -1010,7 +1062,7 @@ fn decode_chunk_why(stream: &[u8], index: &FlacIndex, from_frame: u32, frames: u
 
 // ── The streamer thread ─────────────────────────────────────────────────────
 
-/// Background decoder: the only place a compressed chunk is ever decoded.
+/// Background decoder for live voices.
 /// Native only — under bare `engine-core` (wasm) chunks decode synchronously
 /// in [`StreamedSample::request`].
 #[cfg(feature = "engine-native")]
@@ -1195,6 +1247,8 @@ mod tests {
         // state that used to yield silence.
         assert_eq!(s.resident_chunk_count(), 0, "expected a cold sample");
         let all = s.decode_all();
+        let full = crate::cache::load_flac_bytes(&flac).expect("full decode");
+        assert_eq!(all.as_slice(), &full.to_f32()[..all.len()]);
         assert_eq!(
             all.len(),
             n * ch as usize,
@@ -1206,6 +1260,25 @@ mod tests {
         assert!((all[far] - pcm[far]).abs() < 0.01, "far sample {far}: {} vs {}", all[far], pcm[far]);
         let tail = n * ch as usize - 4;
         assert!((all[tail] - pcm[tail]).abs() < 0.01, "tail sample: {} vs {}", all[tail], pcm[tail]);
+        // Hold the request in flight indefinitely. No worker can rescue this read.
+        s.queued.store(true, Ordering::Release);
+        let mut cursor = StreamCursor::default();
+        assert!(!cursor.seek(&s, far));
+        {
+            let _offline = offline_reads();
+            assert!(cursor.seek(&s, far));
+            assert_eq!(cursor.get(far), Some(all[far]));
+            assert_eq!(s.sample(tail), all[tail]);
+            let mut got = vec![0.0; all.len()];
+            let mut at = 0;
+            while at < got.len() {
+                let read = s.run(at, &mut got[at..]);
+                assert_ne!(read, 0);
+                at += read;
+            }
+            assert_eq!(got, all);
+        }
+        assert!(!is_offline());
         // Same answer regardless of what streaming has done in between.
         assert_eq!(all, s.decode_all(), "bulk decode must be deterministic");
         let _ = std::fs::remove_file(&tmp);
@@ -1238,7 +1311,7 @@ mod tests {
 
         let s = StreamedSample::open(Arc::clone(&map), 0, flac.len(), ch, sr, n).expect("index + head");
         // Only the head is resident to begin with.
-        assert!(s.resident_bytes() <= (HEAD_FRAMES as usize * ch as usize * 2) + 64);
+        assert!(s.resident_bytes() <= (HEAD_FRAMES as usize * ch as usize * 4) + 64);
 
         // Reading inside the head works immediately.
         for i in [0usize, 100, 1_000] {

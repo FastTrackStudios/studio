@@ -575,6 +575,7 @@ impl DocumentPlayer {
         out: &mut [f32],
     ) -> Played {
         let frames = out.len() / 2;
+        let _reads = self.offline.then(crate::offline_reads);
         if self.offline {
             // A bank the worker built doesn't know: told each block.
             self.doc.set_decode_on_miss(&self.id, true);

@@ -245,3 +245,22 @@ routing (
         assert!((a * 2.0 - b).abs() < 1e-5);
     }
 }
+
+#[test]
+fn an_offline_bank_plays_a_cold_attack_and_returns_the_worker_to_live_mode() {
+    let fixture = Fixture::new();
+    let bank = fixture.bank();
+    let cache = bank.cache_handle_for(support::ID).expect("loaded instrument");
+    assert!(cache.evict_until_under_budget(0).bytes_before > 0);
+    let (controller, mut processor) = Sampler::new(FRAMES);
+    processor.set_offline(true);
+    controller.play(bank).expect("room for a bank");
+    let mut rig = Rig::new(&processor, &FORMAT);
+    rig.clear_inputs(FRAMES);
+    rig.input::<Midi>(0).unwrap().push(messages(0)[0]);
+    rig.run(&mut processor, &Block::new(0, FRAMES, SampleRate::constant(SR)));
+    assert!(!sample_stream::stream::is_offline());
+    let (warm, _, _) = through_the_processor(&fixture);
+    assert!(warm[..FRAMES as usize].iter().any(|&x| x != 0.0));
+    assert_eq!(rig.output::<Audio>(0).unwrap().channel(0), &warm[..FRAMES as usize]);
+}

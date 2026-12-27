@@ -738,6 +738,7 @@ impl SamplerRig {
 
     /// The single MIDI entry point shared by live + offline.
     fn dispatch(&self, msg: MidiEvent) {
+        let _reads = self.is_offline().then(crate::offline_reads);
         if let Ok(mut bank) = self.bank().lock() {
             apply_midi(&mut bank, &msg);
         }
@@ -754,6 +755,7 @@ impl SamplerRig {
     /// neither can drive a bank of many instruments that must each answer
     /// independently (a pad grid, where every pad is its own instrument).
     pub fn note_on_instrument(&self, id: &str, note: u8, velocity: u8) {
+        let _reads = self.is_offline().then(crate::offline_reads);
         match self.bank().lock() {
             Ok(mut bank) => {
                 bank.note_on(id, note, velocity);
@@ -766,6 +768,7 @@ impl SamplerRig {
 
     /// The [`note_on_instrument`](Self::note_on_instrument) counterpart.
     pub fn note_off_instrument(&self, id: &str, note: u8, velocity: u8) {
+        let _reads = self.is_offline().then(crate::offline_reads);
         match self.bank().lock() {
             Ok(mut bank) => {
                 bank.note_off_with_velocity(id, note, velocity);
@@ -893,6 +896,7 @@ impl SamplerRig {
     ///
     /// Returns an error if the rig is not offline or if the bank is poisoned.
     pub fn render_offline(&self, output: &mut [f32]) -> eyre::Result<()> {
+        let _reads = self.is_offline().then(crate::offline_reads);
         if !self.is_offline() {
             return Err(eyre::eyre!("render_offline is only available on SamplerRig::new_offline"));
         }
@@ -909,6 +913,7 @@ impl SamplerRig {
     ///
     /// Returns an error if the rig is not offline, if the bank is poisoned, or if no preset is loaded.
     pub fn render_offline_buses(&self, prefix: &str, block_frames: usize) -> eyre::Result<std::collections::BTreeMap<String, Vec<f32>>> {
+        let _reads = self.is_offline().then(crate::offline_reads);
         if !self.is_offline() {
             return Err(eyre::eyre!("render_offline_buses is only available on SamplerRig::new_offline"));
         }

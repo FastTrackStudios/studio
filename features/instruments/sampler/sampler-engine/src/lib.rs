@@ -217,6 +217,9 @@ pub struct Sampler {
     /// Banks to play from the next block on, in order.
     #[command(capacity = 4)]
     banks: Box<Loaded>,
+    /// True for an export copy only. Live banks never wait on disk.
+    #[init(false)]
+    offline: bool,
     /// The bank being played.
     #[init(None)]
     playing: Option<Box<Loaded>>,
@@ -279,6 +282,13 @@ impl Sampler {
     }
 }
 
+impl SamplerProcessor {
+    /// Called when constructing an offline graph, before any bank arrives.
+    pub fn set_offline(&mut self, offline: bool) {
+        self.offline = offline;
+    }
+}
+
 impl Processor for SamplerProcessor {
     fn name(&self) -> &'static str {
         "sampler"
@@ -290,6 +300,7 @@ impl Processor for SamplerProcessor {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let _reads = self.offline.then(sampler_bank::offline_reads);
         let mut swaps = 0;
         while let Some(bank) = self.banks.pop() {
             let replaced = self.playing.replace(bank);
