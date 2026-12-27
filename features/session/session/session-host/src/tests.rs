@@ -528,3 +528,34 @@ fn a_song_not_followed_to_is_followed_to_once_it_can_be() {
     assert_eq!(joined.now(), Some(2));
     assert_eq!(joined.song(2).state(), sharing.song(2).state());
 }
+
+#[test]
+fn one_large_answer_while_a_peer_is_joining_then_repair() {
+    let network = FakeNetwork::new();
+    let source = on(&network, 1);
+    let receiver = on(&network, 2);
+    pump_source(&source, &receiver, 0.);
+    for n in 0..12_000 {
+        source.document.edit(n);
+    }
+    let before = source.host.sent();
+    pump_source(&source, &receiver, 100.);
+    assert_eq!(source.host.sent(), before + 1);
+    // The receiver is busy opening the song. Its heartbeat still says
+    // it has nothing, even twice within one turn.
+    receiver.host.inner().say_version();
+    pump_source(&source, &receiver, 2100.);
+    assert_eq!(source.host.sent(), before + 1);
+    pump_source(&source, &receiver, 10100.);
+    assert_eq!(source.host.sent(), before + 2);
+    source.document.edit(12_000);
+    pump_source(&source, &receiver, 10101.);
+    assert_eq!(source.host.sent(), before + 3);
+    receiver.host.receive(10102.);
+    assert_eq!(source.document.version(), receiver.document.version());
+
+    fn pump_source(source: &Device, receiver: &Device, now: f64) {
+        receiver.host.inner().say_version();
+        source.host.receive(now);
+    }
+}

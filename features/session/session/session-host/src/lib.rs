@@ -80,7 +80,23 @@ pub struct Host {
     inner: Arc<Mutex<Inner>>,
 }
 
+/// A joining copy can repeat its version while the first answer is still
+/// travelling or being read. Remember only the request, never its payload.
+struct Transfer {
+    document: Option<u64>,
+    from: Version,
+    to: Version,
+    sent_ms: f64,
+}
+
+impl Transfer {
+    fn pending(&self, document: Option<u64>, from: &Version, to: &Version, now_ms: f64) -> bool {
+        self.document == document && &self.from == from && &self.to == to && (0.0..10_000.0).contains(&(now_ms - self.sent_ms))
+    }
+}
+
 struct Inner {
+    transfers: std::collections::BTreeMap<PeerId, Transfer>,
     shared: SharedDocumentRef,
     /// This device on a carrier.
     peer: PeerId,
@@ -140,6 +156,7 @@ impl Host {
             network: None,
             standings: Arc::new(|_| Standing::Member),
             own: Arc::new(|_, _| false),
+            transfers: std::collections::BTreeMap::new(),
             told: std::collections::BTreeMap::new(),
             sharing: None,
             now_ms,
@@ -348,6 +365,7 @@ impl Inner {
     }
 
     fn drop_link(&mut self) {
+        self.transfers.clear();
         if let Some(link) = self.link.take() {
             self.sent_before += link.sent;
         }
@@ -559,10 +577,12 @@ impl Inner {
             let (from, bytes) = match event {
                 Event::Received { from, bytes } => (from, bytes),
                 Event::Joined { peer } => {
+                    self.transfers.remove(&peer);
                     arrived.joined.push(peer);
                     continue;
                 }
                 Event::Left { peer } => {
+                    self.transfers.remove(&peer);
                     if let Some(link) = &mut self.link {
                         link.left(peer);
                     }
@@ -595,11 +615,35 @@ impl Inner {
                         self.held_of.0.push(self.link.as_ref().and_then(|link| link.document));
                     }
                 }
-                Frame::Version(theirs) if !self.hold.locked => match self.shared.updates_since(theirs) {
-                    Ok(Some(missing)) => answers.push((from, Frame::Update(missing))),
-                    Ok(None) => {}
-                    Err(why) => tracing::debug!(error = %why, "a version that isn't one, dropped"),
-                },
+                Frame::Version(theirs) if !self.hold.locked => {
+                    let ours_now = self.shared.version();
+                    if self
+                        .transfers
+                        .get(&from)
+                        .is_some_and(|copy| copy.pending(ours, &theirs, &ours_now, now_ms))
+                    {
+                        continue;
+                    }
+                    self.transfers.remove(&from);
+                    match self.shared.updates_since(theirs.clone()) {
+                        Ok(Some(missing)) => {
+                            if missing.0.len() >= 256 * 1024 && theirs.0.len() <= 64 * 1024 {
+                                self.transfers.insert(
+                                    from,
+                                    Transfer {
+                                        document: ours,
+                                        from: theirs,
+                                        to: ours_now,
+                                        sent_ms: now_ms,
+                                    },
+                                );
+                            }
+                            answers.push((from, Frame::Update(missing)));
+                        }
+                        Ok(None) => {}
+                        Err(why) => tracing::debug!(error = %why, "a version that isn't one, dropped"),
+                    }
+                }
                 Frame::Version(_) => {}
                 Frame::Session(said) => {
                     let said = match standing {
