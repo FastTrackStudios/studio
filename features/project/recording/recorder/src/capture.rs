@@ -190,8 +190,8 @@ pub struct Capture {
     pub(crate) tap: TapOut,
     pub(crate) midi: MidiOut,
     pub(crate) input: AudioBuffer,
-    pub(crate) samples: rtrb::Producer<f32>,
-    pub(crate) pieces: rtrb::Producer<Piece>,
+    pub(crate) receive: rtrb::Consumer<Rings>,
+    pub(crate) rings: Option<Rings>,
     pub(crate) shared: Arc<Shared>,
     pub(crate) plan: Option<Plan>,
     /// The clock's frame the plan ends at, when it's cut there.
@@ -204,10 +204,20 @@ pub struct Capture {
     pub(crate) capacity: usize,
 }
 
+pub(crate) struct Rings {
+    pub(crate) samples: rtrb::Producer<f32>,
+    pub(crate) pieces: rtrb::Producer<Piece>,
+}
+
 impl Capture {
     fn apply(&mut self, command: Command) {
         match command {
             Command::Arm(plan) => {
+                // Published by start before the first Arm. Move the two
+                // handles once, without allocating or freeing in a block.
+                if self.rings.is_none() {
+                    self.rings = self.receive.pop().ok();
+                }
                 (self.plan, self.cut) = (Some(plan), None);
                 self.shared.seen.store(crate::armed_mark(plan.epoch), Ordering::Release);
             }
@@ -235,7 +245,8 @@ impl Capture {
             return;
         }
         let (channels, count) = (usize::from(plan.count), (end - first) as u32);
-        let room = self.samples.slots() >= count as usize * channels;
+        let Some(rings) = &mut self.rings else { return };
+        let room = rings.samples.slots() >= count as usize * channels;
         if room {
             for sample in first..end {
                 let at = ((sample as f64 - run.exact(0)) / run.rate).clamp(0.0, f64::from(run.frames - 1));
@@ -249,7 +260,7 @@ impl Capture {
                     } else {
                         0.0
                     };
-                    let _ = self.samples.push(heard);
+                    let _ = rings.samples.push(heard);
                 }
             }
         } else {
@@ -272,7 +283,8 @@ impl Capture {
 
     fn write(&mut self, plan: &Plan, offset: u32, at: i64, frames: u32) {
         let channels = usize::from(plan.count);
-        let room = self.samples.slots() >= frames as usize * channels;
+        let Some(rings) = &mut self.rings else { return };
+        let room = rings.samples.slots() >= frames as usize * channels;
         if room {
             for frame in offset as usize..(offset + frames) as usize {
                 for &channel in &plan.channels[..channels] {
@@ -281,7 +293,7 @@ impl Capture {
                     } else {
                         0.0
                     };
-                    let _ = self.samples.push(sample);
+                    let _ = rings.samples.push(sample);
                 }
             }
         } else {
@@ -300,10 +312,11 @@ impl Capture {
             channels: plan.count,
             dropped: !room,
         };
-        if self.pieces.push(piece).is_err() {
+        let Some(rings) = &mut self.rings else { return };
+        if rings.pieces.push(piece).is_err() {
             self.shared.lost.fetch_add(u64::from(frames), Ordering::Relaxed);
         }
-        let waiting = ((self.capacity - self.samples.slots()) / channels.max(1)) as u64;
+        let waiting = ((self.capacity - rings.samples.slots()) / channels.max(1)) as u64;
         self.shared.high_water.fetch_max(waiting, Ordering::Relaxed);
     }
 }
@@ -378,7 +391,8 @@ impl Processor for Capture {
             let Some(run) = run.filter(|run| run.playing) else { continue };
             let at = run.reach(offset - run.offset);
             if (plan.from..plan.to).contains(&at)
-                && self
+                && let Some(rings) = &mut self.rings
+                && rings
                     .pieces
                     .push(Piece::Midi {
                         epoch: plan.epoch,

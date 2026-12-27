@@ -216,10 +216,14 @@ fn items(done: &Done) -> Vec<&Item> {
 fn a_take_is_what_its_input_heard_from_where_recording_started_shifted_by_the_compensation() {
     let mut bench = Bench::new();
     let settings = RecordingSettings::default();
+    assert!(bench.capture.rings.is_none());
+    assert!(bench.recorder.first.lock().unwrap().is_some());
     let start = bench.start(&settings, vec![vocal(0)], seconds(1_024)).unwrap();
+    assert!(bench.recorder.first.lock().unwrap().is_none());
     assert_eq!(start.play_from, seconds(1_024));
     // The playhead at 1,024 while the device clock is at 0.
     bench.play(1_024, 10);
+    assert!(bench.capture.rings.is_some());
     let compensation = Compensation {
         input_frames: 30,
         output_frames: 34,
