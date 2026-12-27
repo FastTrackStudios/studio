@@ -486,7 +486,8 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::OpenSettings
         | Command::OpenAudioSettings
         | Command::InsertMedia
-        | Command::MixVersions
+        | Command::PrintPath
+            | Command::MixVersions
             | Command::CompareInserts
             | Command::SpillMixer
             | Command::MasterHistory

@@ -27,6 +27,7 @@ use crate::list::{MOST, Row, folded};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     MixVersions,
+    PrintPath(TrackId),
     TransferMix,
     CompareInserts(Owner),
     ShowOnly(TrackId, bool),

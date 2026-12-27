@@ -516,3 +516,16 @@ excerpt down to match the quieter one. Both buttons restart at the cursor.
 Use `mixer_view.mix_versions` with `{"operation":"prepare","id":1}`,
 then `{"operation":"status"}` for the original integrated LUFS readings.
 Use operations `a`, `b`, `stop`, `show` and `close` for the monitor and window.
+
+### Printed returns
+
+Choose Mix live from here on a track or mixer strip, or Ctrl+Alt+P on
+the selected track. Review which returns and inserts are involved.
+Live with replacements uses available substitutes and keeps the originals
+offline. Back to print returns to the printed audio. It leaves any shared
+bus live while another live path still needs it. A source change marks
+affected prints out of date. A supplied print remains available to compare.
+
+Use `mixer_view.print_path` with `{"track":9}` for a preview. Review
+`path`, `plugins` and `replacement` before sending the same track and
+`operation` set to `live`, `replace` or `restore`. The switch is one undo step.

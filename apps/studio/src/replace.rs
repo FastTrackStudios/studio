@@ -45,7 +45,7 @@ impl Choice {
 }
 pub(crate) struct Plan {
     pub actions: Vec<actions::Action>,
-    lines: Vec<String>,
+    pub lines: Vec<String>,
     prints: BTreeSet<u64>,
     pub token: String,
 }
@@ -240,7 +240,7 @@ pub(crate) fn plan(engine: &studio_engine::Engine, song: &ProjectState, choice: 
     preview(song, &slots, choice)
 }
 
-fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Result<Plan, String> {
+pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Result<Plan, String> {
     let mut lines = Vec::new();
     let mut prints = BTreeSet::new();
     let mut edits = Vec::new();
@@ -298,7 +298,7 @@ fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Res
                     old.state.hash(&mut hash);
                     let label = format!("{place} · #{id} {}", old.name);
                     if let Owner::Track(t) = owner {
-                        if studio_engine::freeze::frozen(song, t).is_some() {
+                        if studio_engine::freeze::frozen(song, t).is_some_and(|id| song.items.get(id).is_some_and(|i| !i.muted)) {
                             continue;
                         }
                         if choice.print.is_some() && choice.track != Some(t.0) {
