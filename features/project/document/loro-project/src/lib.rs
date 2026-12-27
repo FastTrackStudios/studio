@@ -427,6 +427,18 @@ impl LoroProject {
         laid.as_ref().and_then(|(_, laid)| laid.clone()).unwrap_or(read)
     }
 
+    /// A move on the same track leaves the item's owners, lanes, takes
+    /// and automation targets intact. Use the normal merge if its beats
+    /// require any correction against this copy's tempo.
+    fn only_moved(was: &ProjectState, item: &Item) -> bool {
+        let Some(old) = was.items.get(item.id) else { return false };
+        let mut moved = old.clone();
+        moved.position = item.position;
+        moved.beats = item.beats;
+        let place = item.placed(was.timebases.resolve(item.timebase, item.track));
+        &moved == item && item.snap_offset <= item.length && place.retime(&was.tempo) == place
+    }
+
     /// The project as it's read from the document, a chart two people changed
     /// at once only [said](chart::MERGED) to be: what [`adopt`](Self::adopt) takes.
     pub fn raw(&self) -> ProjectState {
@@ -444,6 +456,7 @@ impl LoroProject {
             *at = now;
             return project.clone();
         }
+        let moves_only = roots.gains.is_empty() && roots.names.is_empty() && roots.parts.len() == 1 && roots.parts.contains(ITEMS);
         let roots = roots.parts;
         // Only some items changed (or none), and nothing they're made valid
         // against: the last read's items, those that changed read again,
@@ -458,17 +471,31 @@ impl LoroProject {
             );
             if let ItemsChanged::Keys(keys) = keys {
                 let _span = tracing::info_span!("project.read.partly", items = keys.len(), parts = roots.len()).entered();
+                let mut moved = moves_only && !keys.is_empty();
                 let mut items = was.items.clone();
                 let map = self.doc.get_map(ITEMS);
                 for key in &keys {
-                    let Ok(id) = key.parse::<u64>() else { continue };
+                    let Ok(id) = key.parse::<u64>() else {
+                        moved = false;
+                        continue;
+                    };
                     let read = map.get(key).and_then(|value| item_of(&self.doc, key, &value.get_deep_value()));
                     // As `Items::from_items` keeps an item: valid, its takes by lane.
                     let read = read.and_then(|item| item::Items::from_items([item]).all().first().cloned());
+                    moved = moved
+                        && read
+                            .as_ref()
+                            .is_some_and(|item| item.id == ItemId(id) && Self::only_moved(was, item));
                     items.restore(ItemId(id), read);
                 }
                 // The raw items kept for a whole read are now behind: read again then.
                 *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                if moved {
+                    let mut project = was.clone();
+                    project.items = items;
+                    *seen = Some((now, project.clone()));
+                    return project;
+                }
                 let mut project = ProjectState::from_parts_with_items(read_parts(&self.doc, Vec::new()), items);
                 keep_comparing(Some(was), &mut project);
                 *seen = Some((now, project.clone()));
@@ -4422,6 +4449,34 @@ mod items_read_again {
             assert_eq!(remote, view(&peer.doc));
         }
         assert_eq!(host.state(), before);
+    }
+
+    #[test]
+    fn moving_an_item_and_undoing_it_leave_unrelated_parts_unread() {
+        let mut host = imported_song();
+        let mut peer = LoroProject::new(2);
+        peer.import_all(&[host.snapshot()]).unwrap();
+        let before = host.state();
+        assert_eq!(peer.state(), before);
+        let movement = ItemAction::MoveItem {
+            id: ItemId(1),
+            track: TrackId(1),
+            position: 3.25,
+        };
+        for action in [movement.clone().into(), ProjectAction::History(HistoryAction::Undo)] {
+            let reads = PART_READS.get();
+            peer.receive(&[host.execute_all(&[action]).unwrap()]).unwrap();
+            let local = host.state();
+            let remote = peer.state();
+            assert_eq!(PART_READS.get(), reads);
+            assert_eq!(local, remote);
+            assert_eq!(remote, view(&peer.doc));
+        }
+        assert_eq!(host.state(), before);
+        // An unread name in the same batch must not be lost.
+        peer.receive(&[host.execute_all(&[rename(), movement.into()]).unwrap()]).unwrap();
+        assert_eq!(peer.state(), view(&peer.doc));
+        assert_eq!(peer.state(), host.state());
     }
 
     #[test]
