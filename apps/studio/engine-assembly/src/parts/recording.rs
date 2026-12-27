@@ -415,7 +415,7 @@ impl Engine {
         recording::seconds_left(available, self.config.rate.hz(), channels)
     }
 
-    fn media_folder_now(&self) -> PathBuf {
+    pub(crate) fn media_folder_now(&self) -> PathBuf {
         PathBuf::from(self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone())
     }
 

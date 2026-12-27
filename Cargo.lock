@@ -23197,6 +23197,7 @@ dependencies = [
  "rpp",
  "rpp-to-project",
  "rtrb 0.4.1",
+ "rustix 1.1.6",
  "sampler",
  "sampler-bank",
  "sampler-engine",
