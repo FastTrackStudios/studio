@@ -33,7 +33,10 @@ fn each_area(now: &Now<'_>) -> Vec<On> {
 }
 
 fn on_each(now: &Now<'_>, areas: impl FnOnce(Vec<Stretch>) -> Vec<Stretch>) -> Vec<On> {
-    let razor = drag::razor_stretches(&now.timeline.presence.razor);
+    let mut razor = drag::razor_stretches(&now.timeline.presence.razor);
+    for (range, tracks) in &mut razor {
+        crate::folds::expand_razor(now.project, &now.timeline.view.folded, tracks, *range);
+    }
     if razor.is_empty() {
         return vec![selected(now.project, now.timeline)];
     }
@@ -864,6 +867,29 @@ mod tests {
             .unwrap()
             .apply(&TimelineAction::SetEditCursor { at: cursor })
             .unwrap()
+    }
+
+    #[test]
+    fn a_razor_on_just_the_shut_folder_reaches_nested_recordings() {
+        let mut song = ProjectState::from_parts(
+            [
+                Track::new(KEYS, "Folder"),
+                Track {
+                    parent: Some(KEYS),
+                    ..Track::new(AMP, "Subgroup")
+                },
+                Track {
+                    parent: Some(AMP),
+                    ..Track::new(DI, "Direct")
+                },
+            ],
+            [AudioItem::new("bass.wav").item(ItemId(1), DI, 0., 6.)],
+        );
+        let mut timeline = razored(&[razor(KEYS, 2., 4.)]);
+        timeline.view.folded = vec![KEYS];
+        press(&mut song, &mut timeline, &[], Command::DeleteSelectedItems);
+        let kept: Vec<_> = song.items.on(DI).map(|i| (i.position, i.end())).collect();
+        assert_eq!(kept, [(0., 2.), (4., 6.)]);
     }
 
     #[test]

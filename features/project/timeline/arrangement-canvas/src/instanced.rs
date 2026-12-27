@@ -1521,7 +1521,8 @@ impl Instanced {
         // Layers each in their ink (a folder item's drums), else the one.
         match wave.layers() {
             Some(layers) => {
-                for (layer, own) in layers {
+                for (index, (layer, own)) in layers.iter().enumerate() {
+                    let slot = crate::wave::layer_rect(slot, wave.stereo(), index);
                     let color = own.map_or(color, |own| {
                         let c = own.components;
                         [c[0], c[1], c[2], c[3] * alpha]

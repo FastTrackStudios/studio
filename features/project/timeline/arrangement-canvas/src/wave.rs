@@ -37,11 +37,36 @@ pub trait Wave: Send + Sync {
         None
     }
 
+    /// Stereo folder layers share the width, left above right.
+    fn stereo(&self) -> bool {
+        false
+    }
+
     /// Where its sound is pinned (stretch markers), seconds into the item,
     /// in order: a line down the waveform at each.
     fn pins(&self) -> &[f64] {
         &[]
     }
+}
+
+pub(crate) fn layer_rect(rect: Rect, stereo: bool, index: usize) -> Rect {
+    if !stereo {
+        return rect;
+    }
+    let mid = rect.y0 + rect.height() * 0.5;
+    if index == 0 {
+        Rect { y1: mid, ..rect }
+    } else {
+        Rect { y0: mid, ..rect }
+    }
+}
+
+#[test]
+fn stereo_sides_split_the_slot_and_kit_layers_share_it() {
+    let slot = Rect::new(10., 5., 110., 46.);
+    assert_eq!(layer_rect(slot, true, 0), Rect::new(10., 5., 110., 25.5));
+    assert_eq!(layer_rect(slot, true, 1), Rect::new(10., 25.5, 110., 46.));
+    assert_eq!(layer_rect(slot, false, 1), slot);
 }
 
 /// Closer than this to the one before, pixels, a pin isn't drawn: far out,
@@ -83,12 +108,21 @@ pub type WaveLayer = (Arc<dyn Wave>, Option<peniko::Color>);
 /// Waves drawn over one another, each in its ink ([`Wave::layers`]); as a
 /// wave of its own, the loudest of them (where layers aren't drawn).
 pub struct Layered {
+    stereo: bool,
     layers: Vec<WaveLayer>,
     length: f64,
     key: u64,
 }
 
 impl Layered {
+    #[must_use]
+    pub fn sides(left: Arc<dyn Wave>, right: Arc<dyn Wave>, length: f64) -> Self {
+        let mut wave = Self::new(vec![(left, None), (right, None)], length);
+        wave.stereo = true;
+        wave.key = !wave.key;
+        wave
+    }
+
     /// `layers`, first drawn first (under the rest), over `length` seconds.
     #[must_use]
     pub fn new(layers: Vec<WaveLayer>, length: f64) -> Layered {
@@ -101,11 +135,20 @@ impl Layered {
             length.to_bits().hash(&mut hasher);
             hasher.finish()
         };
-        Layered { layers, length, key }
+        Layered {
+            layers,
+            length,
+            key,
+            stereo: false,
+        }
     }
 }
 
 impl Wave for Layered {
+    fn stereo(&self) -> bool {
+        self.stereo
+    }
+
     fn key(&self) -> u64 {
         self.key
     }
@@ -253,8 +296,9 @@ impl Waves {
     pub fn draw(&mut self, wave: &dyn Wave, canvas: &mut dyn Canvas, slot: &SlotAt<'_>, (from, pixels_per_second): (f64, f64)) {
         // Layers, each in its ink, then the one centre line.
         if let Some(layers) = wave.layers() {
-            for (layer, ink) in layers {
+            for (index, (layer, ink)) in layers.iter().enumerate() {
                 let own = SlotAt {
+                    rect: layer_rect(slot.rect, wave.stereo(), index),
                     ink: ink.unwrap_or(slot.ink),
                     ..*slot
                 };

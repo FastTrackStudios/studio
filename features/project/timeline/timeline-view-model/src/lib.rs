@@ -970,7 +970,7 @@ pub fn lanes_shown(project: &ProjectState, view: &timeline::View) -> Vec<track::
     view.lanes_shown
         .iter()
         .copied()
-        .filter(|track| !project.comping(project::lanes::Owner::Track(*track)).lanes().is_empty())
+        .filter(|track| !folds::stack(project, &view.folded, *track).lanes().is_empty())
         .collect()
 }
 

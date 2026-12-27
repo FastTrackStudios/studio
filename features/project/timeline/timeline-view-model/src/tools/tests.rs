@@ -490,6 +490,25 @@ fn a_click_on_a_shut_folders_span_selects_the_items_it_was_made_from() {
         tool.input(&geometry, &Input::Release { at, held: none }),
         commit(vec![wanted.into()])
     );
+    // A fresh drag, without applying the selection above.
+    tool.input(&geometry, &press(at, none));
+    let Out::Commit(actions) = tool.input(
+        &geometry,
+        &Input::Release {
+            at: Point { x: 500.0, y: 30.0 },
+            held: none,
+        },
+    ) else {
+        panic!("a folded drag should commit");
+    };
+    let [Act::Edit(Edit::Together(changes))] = actions.as_slice() else {
+        panic!("{actions:?}")
+    };
+    let after = tool.scene.borrow().project.apply_all(changes).unwrap();
+    for (id, start) in [(20, 3.0), (21, 5.0)] {
+        let item = after.items.get(ItemId(id)).unwrap();
+        assert_eq!((item.track, item.position), (BASS, start));
+    }
 }
 
 /// The drag, checked against the tool contract's promises.
@@ -1775,6 +1794,111 @@ fn mouse_import_draws_on_the_pressed_track_and_respects_click_only_and_disabled_
     let at = Point { x: 310., y: -110. };
     ruler.input(&g, &press(at, ctrl));
     assert_eq!(ruler.input(&g, &Input::Release { at, held: ctrl }), Out::Nothing);
+}
+
+#[test]
+fn a_comp_head_selects_only_the_passage_and_moves_it_on_both_nested_tracks() {
+    let inner = TrackId(3);
+    let right = TrackId(4);
+    let mut actions = Vec::<ProjectAction>::new();
+    for (id, parent) in [(GUITAR, None), (inner, Some(GUITAR)), (BASS, Some(inner)), (right, Some(inner))] {
+        actions.push(
+            TrackAction::AddTrack {
+                track: Track {
+                    parent,
+                    ..Track::new(id, "part")
+                },
+            }
+            .into(),
+        );
+    }
+    for track in [BASS, right] {
+        actions.push(
+            ItemAction::AddItem {
+                item: Item::new(ItemId(track.0), track, "audio", 2., 8.),
+            }
+            .into(),
+        );
+    }
+    let mut scene = Scene {
+        project: ProjectState::default().apply_all(&actions).unwrap(),
+        pixels_per_second: PPS,
+        ..Scene::default()
+    };
+    scene.timeline.view.folded = vec![GUITAR];
+    let mut tool = Drag::new(Rc::new(RefCell::new(scene)));
+    let geometry = Geometry {
+        view: "arrangement".into(),
+        anchors: vec![
+            Anchor::new(
+                "lane:1",
+                "lane",
+                Rect {
+                    x: 0.,
+                    y: 0.,
+                    w: 1200.,
+                    h: 70.,
+                },
+            )
+            .with("track", Value::Num(1.)),
+            Anchor::new(
+                "item:folded:1:1:passage:2",
+                "item",
+                Rect {
+                    x: 400.,
+                    y: 1.,
+                    w: 200.,
+                    h: 67.,
+                },
+            )
+            .inside("lane:1")
+            .with("start", Value::Num(4.))
+            .with("end", Value::Num(6.)),
+        ],
+        axes: vec![Axis {
+            along: Along::X,
+            unit: "seconds".into(),
+            points: vec![(0., 0.), (PPS, 1.)],
+        }],
+        ..Geometry::default()
+    };
+    let at = Point { x: 450., y: 25. };
+    let held = tool::Held::default();
+    tool.input(&geometry, &press(at, held));
+    let areas = [GUITAR, BASS, right]
+        .into_iter()
+        .map(|track| timeline::RazorArea {
+            track,
+            range: timeline::Range { start: 4., end: 6. },
+        })
+        .collect();
+    let only = timeline::Pick::Only;
+    assert_eq!(
+        tool.input(&geometry, &Input::Release { at, held }),
+        commit(vec![
+            timeline::TimelineAction::SelectItems { items: vec![], how: only }.into(),
+            timeline::TimelineAction::SetRazor { areas, how: only }.into()
+        ])
+    );
+    tool.input(&geometry, &press(at, held));
+    let Out::Commit(actions) = tool.input(
+        &geometry,
+        &Input::Release {
+            at: Point { x: 1150., y: 25. },
+            held,
+        },
+    ) else {
+        panic!("no move")
+    };
+    let Act::Edit(Edit::Together(batch)) = &actions[0] else {
+        panic!("{actions:?}")
+    };
+    let after = tool.scene.borrow().project.apply_all(batch).unwrap();
+    for track in [BASS, right] {
+        let mut clips: Vec<_> = after.items.on(track).map(|i| (i.position, i.end())).collect();
+        clips.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(clips, [(2., 4.), (6., 10.), (11., 13.)]);
+    }
 }
 
 #[test]

@@ -558,11 +558,115 @@ fn down_box(geometry: &Geometry, item: item::ItemId, at: Point) -> Option<f64> {
     Some((at.y - rect.y) / rect.h.max(f64::EPSILON))
 }
 
+/// A comp head can show the same recording more than once. Use the
+/// clipped anchor under the pointer, never the source recording's extent.
+fn comp_passage(scene: &Scene, anchor: &tool::Anchor) -> Option<Vec<timeline::RazorArea>> {
+    let (guid, _) = anchor.id.strip_prefix("item:")?.split_once(":passage:")?;
+    let folder = TrackId(guid.strip_prefix("folded:")?.split_once(':')?.0.parse().ok()?);
+    let start = anchor.num("start");
+    let range = timeline::Range {
+        start,
+        end: anchor.num("end"),
+    };
+    let mut areas = vec![timeline::RazorArea { track: folder, range }];
+    for id in crate::folds::items_of(&scene.project, &scene.timeline.view.folded, guid)? {
+        let item = scene.project.items.get(id)?;
+        if item.position < range.end && item.end() > range.start && !areas.iter().any(|area| area.track == item.track) {
+            areas.push(timeline::RazorArea { track: item.track, range });
+        }
+    }
+    (areas.len() > 1).then_some(areas)
+}
+
+/// Resolve a synthetic row once on press. Use the ordinary drag planner with
+/// a private selection, so a cancelled gesture never changes presence.
+fn folded_grab(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<(Grab, Timeline)> {
+    if pointer_at(geometry, at).1.is_some() {
+        return None;
+    }
+    let under = geometry.at(at);
+    let id = under.iter().find_map(|anchor| {
+        let id = anchor
+            .parent
+            .as_deref()
+            .filter(|_| anchor.kind.starts_with("item@"))
+            .unwrap_or(&anchor.id);
+        id.starts_with("item:folded:").then_some(id)
+    })?;
+    if let Some(areas) = under.iter().find_map(|anchor| comp_passage(scene, anchor)) {
+        let mut timeline = scene.timeline.clone();
+        timeline.presence.razor = areas;
+        let (pointer, _) = pointer_at(geometry, at);
+        if keys.ctrl && !keys.alt {
+            return Some((
+                Grab::Razor {
+                    from: pointer,
+                    add: keys.shift,
+                },
+                timeline,
+            ));
+        }
+        return Some((Grab::MoveRazor { from: pointer.seconds }, timeline));
+    }
+    let items = crate::folds::items_of(&scene.project, &scene.timeline.view.folded, id.strip_prefix("item:")?)?;
+    let on = |kind| {
+        under
+            .iter()
+            .any(|anchor| anchor.kind == kind && anchor.parent.as_deref() == Some(id))
+    };
+    let side = |start, end| {
+        if on(start) {
+            Some(drag::ItemEdge::Start)
+        } else if on(end) {
+            Some(drag::ItemEdge::End)
+        } else {
+            None
+        }
+    };
+    let fade = side("item@fade-in", "item@fade-out");
+    let edge = side("item@start", "item@end");
+    let members = || items.iter().filter_map(|id| scene.project.items.get(*id));
+    if members().any(|item| item.locked) {
+        return None;
+    }
+    let item = if fade.or(edge) == Some(drag::ItemEdge::End) {
+        members().max_by(|a, b| a.end().total_cmp(&b.end()))
+    } else {
+        members().next()
+    }?;
+    let (pointer, _) = pointer_at(geometry, at);
+    let here = drag::Under {
+        item: Some(item),
+        edge,
+        fade,
+        faded: drag::fade_over(item, pointer.seconds),
+        join: members().find_map(|member| {
+            drag::joins::at(
+                &scene.project,
+                member,
+                pointer.seconds,
+                drag::EDGE_PX / scene.pixels_per_second.max(f64::EPSILON),
+            )
+        }),
+        gain: edge.is_none() && on("item@gain"),
+        across: pointer.across,
+        swipe: None,
+        razor: under.iter().any(|anchor| anchor.kind == "razor"),
+    };
+    let grab = drag::grab(here.does(keys, &scene.bindings)?, &here, pointer)?;
+    let mut timeline = scene.timeline.clone();
+    if !items.iter().all(|id| timeline.presence.items.contains(id)) {
+        timeline.presence.items = items;
+    }
+    Some((grab, timeline))
+}
+
 /// The lanes' drag: what [`taken`] takes hold of, previewed as it
 /// goes ([`drag::progress`], [`drag::release`]) and let go as one step.
 pub struct Drag {
     scene: SceneRef,
     grab: Option<Grab>,
+    folded: Option<Timeline>,
     drawing_on: Option<TrackId>,
     /// Where it was pressed, until the pointer has moved off it: a click.
     still: Option<Point>,
@@ -579,6 +683,7 @@ impl Drag {
         Drag {
             scene,
             grab: None,
+            folded: None,
             drawing_on: None,
             still: None,
             last: None,
@@ -590,7 +695,7 @@ impl Drag {
         self.grab.map_or_else(Vec::new, |grab| {
             drag::release(
                 &scene.project,
-                &scene.timeline,
+                self.folded.as_ref().unwrap_or(&scene.timeline),
                 grab,
                 self.snapped(grab, at, held),
                 held,
@@ -618,13 +723,27 @@ impl Drag {
         }
         // Alt on an edge stretches it: only a move copies.
         let copy = matches!(grab, Grab::Move { copy, .. } if copy || scene.bindings.copies(held));
-        drag::neighbours::pointer(&scene.project, &scene.timeline, grab, (at, gridded), scene.pixels_per_second, copy)
+        drag::neighbours::pointer(
+            &scene.project,
+            self.folded.as_ref().unwrap_or(&scene.timeline),
+            grab,
+            (at, gridded),
+            scene.pixels_per_second,
+            copy,
+        )
     }
 
     /// The pointer at `at`: down the box of the item held when that's what
     /// its drag is measured on, wherever it's gone.
     fn pointer(&self, geometry: &Geometry, at: Point) -> PointerAt {
-        let (pointer, _) = pointer_at(geometry, at);
+        let (mut pointer, _) = pointer_at(geometry, at);
+        if self.folded.is_some() {
+            // The folder is never a destination for its own recordings.
+            if let Some(Grab::Move { track, .. }) = self.grab {
+                pointer.track = Some(track);
+            }
+            return pointer;
+        }
         let Some(item) = self.grab.and_then(|grab| grab.boxed()) else {
             return pointer;
         };
@@ -635,7 +754,12 @@ impl Drag {
     }
 
     fn press(&mut self, geometry: &Geometry, at: Point, keys: Held) {
-        let grab = taken(&self.scene.borrow(), geometry, at, keys);
+        let grab = if let Some((grab, timeline)) = folded_grab(&self.scene.borrow(), geometry, at, keys) {
+            self.folded = Some(timeline);
+            Some(grab)
+        } else {
+            taken(&self.scene.borrow(), geometry, at, keys)
+        };
         self.grab = grab;
         self.still = Some(at);
         self.last = Some((self.pointer(geometry, at), keys));
@@ -652,10 +776,15 @@ impl Drag {
     /// A double-click on a gain line: 0 dB.
     fn doubled(&self, geometry: &Geometry, at: Point) -> Out<Act> {
         let scene = self.scene.borrow();
-        let Some(Grab::Gain { item, .. }) = taken(&scene, geometry, at, Held::NONE) else {
+        let folded = folded_grab(&scene, geometry, at, Held::NONE);
+        let grab = folded
+            .as_ref()
+            .map(|(grab, _)| *grab)
+            .or_else(|| taken(&scene, geometry, at, Held::NONE));
+        let Some(Grab::Gain { item, .. }) = grab else {
             return Out::Nothing;
         };
-        let edits = drag::land::unity(&scene.project, &scene.timeline, item);
+        let edits = drag::land::unity(&scene.project, self.folded.as_ref().unwrap_or(&scene.timeline), item);
         if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
     }
 
@@ -681,12 +810,20 @@ impl Drag {
             let scene = self.scene.borrow();
             let landings = match grab {
                 Grab::NextFadeShape { .. } => Vec::new(),
-                _ => drag::land::land(&scene.project, &scene.timeline, grab, snapped, keys, &scene.bindings),
+                _ => drag::land::land(
+                    &scene.project,
+                    self.folded.as_ref().unwrap_or(&scene.timeline),
+                    grab,
+                    snapped,
+                    keys,
+                    &scene.bindings,
+                ),
             };
             let going = match grab {
                 // As far as all the areas go, before the start none of them.
                 Grab::MoveRazor { from } => {
-                    let by = drag::razor_by(&scene.timeline.presence.razor, snapped.seconds - from);
+                    let timeline = self.folded.as_ref().unwrap_or(&scene.timeline);
+                    let by = drag::razor_by(&timeline.presence.razor, snapped.seconds - from);
                     let copy = scene.bindings.copies(keys);
                     (by != 0.0).then_some(Gesture::MoveRazor { by, copy })
                 }
@@ -753,12 +890,24 @@ impl Drag {
         if edits.is_empty() && pressed.is_some() && !razor_held {
             let scene = self.scene.borrow();
             let add = keys == scene.bindings.add_to_selection;
-            let under = item_under(&scene, geometry, at).and_then(|anchor| anchor.id.strip_prefix("item:"));
+            let anchor = item_under(&scene, geometry, at);
+            let under = anchor.and_then(|anchor| anchor.id.strip_prefix("item:"));
             let click = scene
                 .bindings
                 .gesture(if under.is_some() { "item.click" } else { "empty_lane.click" }, keys);
             let pointer = self.pointer(geometry, at);
-            if click == Some("click.extend_razor")
+            if let Some(areas) = anchor.and_then(|anchor| comp_passage(&scene, anchor)) {
+                edits.push(clicked(&scene, None, false));
+                edits.push(
+                    timeline::TimelineAction::SetRazor {
+                        areas,
+                        how: if add { timeline::Pick::Add } else { timeline::Pick::Only },
+                    }
+                    .into(),
+                );
+            } else if clicked_only && let Some(changes) = folder_command(&scene, under, click) {
+                edits.extend(changes);
+            } else if click == Some("click.extend_razor")
                 && let Some(track) = pointer.track
             {
                 let anchor = scene
@@ -804,6 +953,7 @@ impl Drag {
 
     /// Nothing held any more.
     fn done(&mut self) {
+        self.folded = None;
         self.drawing_on = None;
         (self.grab, self.still, self.last) = (None, None, None);
         let mut scene = self.scene.borrow_mut();
@@ -846,6 +996,47 @@ impl Tool for Drag {
             Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
         }
     }
+}
+
+/// Explicit click bindings use the same commands as the keyboard, with
+/// the clicked span as their only target. Never fall back to deleting a track.
+fn folder_command(scene: &Scene, guid: Option<&str>, click: Option<&str>) -> Option<Vec<Edit>> {
+    use crate::commands::{Asked, Now, resolve};
+    use key_bindings::Command;
+    let command = match click? {
+        "command.mute_selected_items" => Command::MuteSelectedItems,
+        "command.delete_selected_items" => Command::DeleteSelectedItems,
+        _ => return None,
+    };
+    let items = crate::folds::items_of(&scene.project, &scene.timeline.view.folded, guid?)?;
+    if items.is_empty() || items.iter().any(|id| scene.project.items.get(*id).is_none_or(|item| item.locked)) {
+        return Some(Vec::new());
+    }
+    let mut timeline = scene.timeline.clone();
+    timeline.presence.items = items;
+    timeline.presence.tracks.clear();
+    timeline.presence.razor.clear();
+    timeline.presence.time_selection = None;
+    let now = Now {
+        project: &scene.project,
+        timeline: &timeline,
+        playing: false,
+        looping: false,
+        metronome: false,
+        playhead: 0.,
+        loop_range: None,
+        held: &[],
+        held_from: None,
+    };
+    Some(
+        resolve(command, &now)
+            .into_iter()
+            .filter_map(|asked| match asked {
+                Asked::Edit(edit) => Some(edit),
+                _ => None,
+            })
+            .collect(),
+    )
 }
 
 /// A click on the item whose guid is `guid` (none: empty lane): it alone

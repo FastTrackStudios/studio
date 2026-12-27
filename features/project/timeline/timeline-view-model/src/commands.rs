@@ -301,7 +301,22 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
                 .into(),
             ))
         }
+        Command::KeepFolderTake => {
+            let Some(range) = presence.time_selection else { return Vec::new() };
+            let Some(folder) = selected_folder(now) else {return Vec::new()};
+            let stack = crate::folds::stack(now.project,&now.timeline.view.folded,folder);
+            let Some(take) = active_take(&stack,range.start).and_then(|lane|stack.lane(lane)) else {return Vec::new()};
+            together(vec![project::CompHoldsAction {group:folder,action:comping::CompHoldAction::KeepCompStretch {
+                start:range.start,end:range.end,take:comping::Take(take.name.clone())
+            }}.into()])
+        }
+        Command::RankFolderTake { up } => together(rank_folder(now,up)),
         Command::NextTake | Command::PreviousTake => {
+            if let Some(range) = presence.time_selection
+                && let Some(folder) = selected_folder(now)
+            {
+                return cycle_folder(now,folder,range,command == Command::PreviousTake).map_or_else(Vec::new,edit);
+            }
             let mut tracks = presence.tracks.clone();
             tracks.extend(presence.items.iter().filter_map(|id| now.project.items.get(*id).map(|i| i.track)));
             tracks.sort_unstable();
@@ -580,6 +595,92 @@ pub fn marks_end(marks: &marker::Marks) -> f64 {
     let regions = marks.regions().iter().map(|region| region.end);
     let markers = marks.markers().iter().map(|marker| marker.at);
     regions.chain(markers).fold(1.0, f64::max)
+}
+
+fn selected_folder(now: &Now<'_>) -> Option<TrackId> {
+    let presence = &now.timeline.presence;
+    now.timeline
+        .view
+        .folded
+        .iter()
+        .copied()
+        .find(|id| presence.tracks.contains(id))
+        .or_else(|| {
+            let track = now.project.items.get(*presence.items.first()?)?.track;
+            now.timeline
+                .view
+                .folded
+                .iter()
+                .copied()
+                .find(|folder| now.project.tracks.is_within(track, *folder))
+        })
+}
+
+fn active_take(stack: &comping::Comping, at: f64) -> Option<comping::LaneId> {
+    match stack.active() {
+        Some(comping::Choice::Lane(lane)) => Some(lane),
+        Some(comping::Choice::Comp(id)) => stack.comp(id).and_then(|comp| comp.area_at(at).map(|n| comp.areas[n].lane)),
+        None => None,
+    }
+}
+
+fn rank_folder(now: &Now<'_>, up: bool) -> Vec<ProjectAction> {
+    let Some(folder) = selected_folder(now) else { return Vec::new() };
+    let p = &now.timeline.presence;
+    let at = p.time_selection.map_or(p.edit_cursor, |range| range.start);
+    let mut actions = Vec::new();
+    for track in crate::folds::children(now.project, folder) {
+        let stack = now.project.comping(Owner::Track(track));
+        let Some(lane) = active_take(&stack, at) else { continue };
+        for item in now
+            .project
+            .items
+            .on(track)
+            .filter(|item| item.lane == Some(lane) && item.position <= at && item.end() > at)
+        {
+            let rating = match (crate::rating_of(item), up) {
+                (Some(item::Rating::Up(n)), true) => Some(item::Rating::Up(n.saturating_add(1).min(5))),
+                (Some(item::Rating::Up(n)), false) if n > 1 => Some(item::Rating::Up(n - 1)),
+                (Some(item::Rating::Up(_)), false) | (Some(item::Rating::Down), true) => None,
+                (None, true) => Some(item::Rating::Up(1)),
+                (_, false) => Some(item::Rating::Down),
+            };
+            actions.push(ItemAction::RateTake { id: item.id, lane, rating }.into());
+        }
+    }
+    actions
+}
+
+/// Cycle just the selected phrase, using the same swipe as the pointer.
+fn cycle_folder(now: &Now<'_>, folder: TrackId, range: timeline::Range, back: bool) -> Option<Edit> {
+    let source = crate::folds::stack_track(now.project, folder);
+    let stack = now.project.comping(Owner::Track(source));
+    let lanes = stack.lanes();
+    let active = active_take(&stack, range.start);
+    let start = active.and_then(|id| stack.lane_index(id)).unwrap_or_default();
+    let count = lanes.len();
+    for step in 1..count {
+        let lane = lanes[(start + if back { count - step } else { step }) % count].id;
+        if now.project.items.on(source).any(|item| {
+            item.lane == Some(lane)
+                && item.position < range.end
+                && item.end() > range.start
+                && crate::rating_of(item) != Some(item::Rating::Down)
+        }) {
+            if let Some(edit) = drag::swipe_edit(
+                now.project,
+                now.timeline,
+                folder,
+                drag::swipe_comp(now.project, source),
+                lane,
+                range.start,
+                range.end,
+            ) {
+                return Some(edit);
+            }
+        }
+    }
+    None
 }
 
 /// Quick-swap on `tracks`: each one's active comp's area under `at` taken

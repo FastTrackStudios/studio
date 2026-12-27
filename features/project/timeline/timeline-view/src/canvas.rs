@@ -11,7 +11,9 @@ use std::sync::Arc;
 use ::theme::look::Look;
 use ::theme::pages::Values;
 use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
-use midi_editor_view_model::drum_families::{LaneRole, kit_role};
+#[path = "kit_gate.rs"]
+mod kit_gate;
+use midi_editor_view_model::drum_families::{LaneRole, is_kit_folder, kit_role};
 use mixer_view_model::Strip as Track;
 use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item};
 
@@ -373,7 +375,11 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         ShownMemo::with_capacity_and_hasher(items.len(), rustc_hash::FxBuildHasher),
     );
     let look_key = std::ptr::from_ref(look) as usize;
+    let mut gates = kit_gate::Gates::default();
+    // Folded rows are appended in span order. Advance before any culling.
+    let mut folded = spans.iter();
     for item in items {
+        let span = (&*item.kind == "folder").then(|| folded.next()).flatten();
         let Some(row) = index.get(&*item.track_guid).and_then(|i| row_of[*i]) else {
             continue;
         };
@@ -382,7 +388,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         // (In its lane, in its take's colour, faint where it doesn't play;
         // and what plays again in the head over the lanes.)
         let (mut band, mut sounds, mut in_lane) = (None, true, None);
-        if let (Some(lane), Some(TrackLanes { order, plays })) = (item.lane, below.lanes.get(&*item.track_guid)) {
+        if let (Some(lane), Some(TrackLanes { order, plays, .. })) = (item.lane, below.lanes.get(&*item.track_guid)) {
             sounds = plays.contains(&lane);
             match lane_height.get(&row) {
                 Some((head, each)) => {
@@ -395,6 +401,12 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 None if !sounds => continue,
                 None => {}
             }
+        }
+        if span.is_some()
+            && item.lane.is_none()
+            && let Some((head, _)) = lane_height.get(&row)
+        {
+            band = Some((1.0, (head - 3.0).max(1.0)));
         }
         let colour = index.get(&*item.track_guid).and_then(|i| tracks[*i].color);
         // Offline: its media isn't here and there's nothing of it to draw.
@@ -553,7 +565,17 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 None => (None, 0),
             },
             (None, None) if &*item.kind == "folder" => {
-                wave = folded_wave(item, spans, &project_items, waves, (below.roles, kit));
+                wave = span.and_then(|span| {
+                    folded_wave(
+                        item,
+                        span,
+                        &project_items,
+                        waves,
+                        &mut peaks_for,
+                        (&mut gates, below.hits),
+                        (below.roles, kit),
+                    )
+                });
                 (None, wave.as_ref().map_or(0, |wave| wave.key()) ^ version)
             }
             (None, None) => (None, 0),
@@ -643,6 +665,30 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             }
             None => mine.push(shown(values, band, sounds, (run, alike(None)))),
         }
+        // A lane can play in several disjoint passages. Draw only those
+        // slices in the comp head while retaining the whole source below.
+        if span.is_some()
+            && let Some(lane) = item.lane
+            && let Some(stack) = below.lanes.get(&*item.track_guid)
+            && !stack.comp.is_empty()
+            && mine.last().is_some_and(|shown| shown.plays)
+            && let Some(head) = mine.pop()
+        {
+            for area in stack.comp.iter().filter(|area| area.lane == lane) {
+                let start = head.start.max(area.start);
+                let end = (head.start + head.length).min(area.end);
+                if end <= start {
+                    continue;
+                }
+                let mut part = head.clone();
+                part.start = start;
+                part.length = end - start;
+                part.fades = (area.fade_in, area.fade_out);
+                part.key = key_of((head.key, start.to_bits(), end.to_bits()));
+                part.wave = head.wave.as_ref().map(|wave| passage(wave, start - head.start, part.length));
+                mine.push(part);
+            }
+        }
         shown_items.extend(mine.iter().cloned());
         if let Some(key) = drawn_from {
             memo_now.insert(item.guid.clone(), (key, mine));
@@ -664,6 +710,19 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
     (lanes.items, lanes.runs)
 }
 
+fn passage(wave: &Arc<dyn arrangement_canvas::Wave>, offset: f64, length: f64) -> Arc<dyn arrangement_canvas::Wave> {
+    use arrangement_canvas::{Joined, Layered, Wave};
+    let slice = |wave: &Arc<dyn Wave>| -> Arc<dyn Wave> { Arc::new(Joined::new(vec![(-offset, wave.clone())], length)) };
+    match wave.layers() {
+        Some([left, right]) if wave.stereo() => Arc::new(Layered::sides(slice(&left.0), slice(&right.0), length)),
+        Some(layers) => Arc::new(Layered::new(
+            layers.iter().map(|(layer, ink)| (slice(layer), *ink)).collect(),
+            length,
+        )),
+        None => slice(wave),
+    }
+}
+
 /// The items and runs a lanes build made, and what they were drawn from.
 pub(crate) type KeptItems = (u64, Arc<Vec<Shown>>, Arc<Vec<arrangement_canvas::Run>>);
 
@@ -674,16 +733,17 @@ pub(crate) type KeptItems = (u64, Arc<Vec<Shown>>, Arc<Vec<arrangement_canvas::R
 pub(crate) struct TrackLanes {
     pub order: Vec<comping::LaneId>,
     pub plays: Vec<comping::LaneId>,
+    pub comp: Vec<comping::Area>,
 }
 
 /// Each track with take lanes, by its guid.
-pub(crate) fn track_lanes(project: &project::ProjectState) -> HashMap<String, TrackLanes> {
+pub(crate) fn track_lanes(project: &project::ProjectState, shut: &[track::TrackId]) -> HashMap<String, TrackLanes> {
     project
         .tracks
         .all()
         .iter()
         .filter_map(|track| {
-            let comping = project.comping(project::lanes::Owner::Track(track.id));
+            let comping = timeline_view_model::folds::stack(project, shut, track.id);
             let order: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
             if order.is_empty() {
                 return None;
@@ -698,7 +758,11 @@ pub(crate) fn track_lanes(project: &project::ProjectState) -> HashMap<String, Tr
             };
             Some((
                 mixer_view_model::guid_of(mixer::StripId::Track(track.id)),
-                TrackLanes { order, plays },
+                TrackLanes {
+                    order,
+                    plays,
+                    comp: comping.active_comp().map(|comp| comp.areas.clone()).unwrap_or_default(),
+                },
             ))
         })
         .collect()
@@ -722,9 +786,9 @@ pub(crate) struct Below<'a> {
     /// Each track's take lanes, by its guid: which an item is drawn on.
     pub lanes: &'a HashMap<String, TrackLanes>,
     /// Each track's drum, by its guid ([`roles`]).
-    pub roles: &'a HashMap<String, LaneRole>,
+    pub roles: &'a HashMap<String, FolderRole>,
     /// The hits, on their tracks (and the folders over them).
-    pub hits: &'a [timeline_view_model::hits::HitMark],
+    pub hits: &'a Arc<Vec<timeline_view_model::hits::HitMark>>,
     pub strips: &'a [timeline_view_model::hits::Strip],
     pub selected_hits: Option<&'a timeline_view_model::hits::Selection>,
     /// Each item's fields' serial, by its guid
@@ -746,12 +810,19 @@ pub(crate) struct Below<'a> {
 /// what it was drawn from: drawn again only when that changed.
 pub(crate) type ShownMemo = rustc_hash::FxHashMap<std::sync::Arc<str>, (u64, Vec<Shown>)>;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum FolderRole {
+    Drum(LaneRole),
+    Left,
+    Right,
+}
+
 /// Each of `project`'s tracks' drums, by its guid (old Studio's kit roles):
 /// its folders, nearest first, before its own name.
-pub(crate) fn roles(project: &project::ProjectState) -> HashMap<String, LaneRole> {
+pub(crate) fn roles(project: &project::ProjectState) -> HashMap<String, FolderRole> {
     let all = project.tracks.all();
     all.iter()
-        .map(|track| {
+        .filter_map(|track| {
             let mut folders: Vec<&str> = Vec::new();
             let mut at = track.parent;
             for _ in 0..64 {
@@ -761,7 +832,19 @@ pub(crate) fn roles(project: &project::ProjectState) -> HashMap<String, LaneRole
                 folders.push(&parent.name);
                 at = parent.parent;
             }
-            (mixer_view_model::guid_of(track.id.into()), kit_role(&track.name, &folders))
+            // A backing track called Kick does not turn Tracks into a kit.
+            let role = if is_kit_folder(&track.name) || folders.iter().any(|name| is_kit_folder(name)) {
+                FolderRole::Drum(kit_role(&track.name, &folders))
+            } else {
+                std::iter::once(track.name.as_str())
+                    .chain(folders)
+                    .find_map(|name| match name.trim().to_ascii_uppercase().as_str() {
+                        "L" | "LEFT" => Some(FolderRole::Left),
+                        "R" | "RIGHT" => Some(FolderRole::Right),
+                        _ => None,
+                    })?
+            };
+            Some((mixer_view_model::guid_of(track.id.into()), role))
         })
         .collect()
 }
@@ -863,25 +946,24 @@ pub(crate) struct Heads<'a> {
 /// A folder that's no kit is one layer in the item's own ink.
 fn folded_wave(
     span_row: &Item,
-    spans: &[timeline_view_model::folds::Span],
+    span: &timeline_view_model::folds::Span,
     items: &HashMap<item::ItemId, &Item>,
     waves: Option<Stores<'_>>,
-    (roles, kit): (&HashMap<String, LaneRole>, [peniko::Color; 3]),
+    peaks_for: &mut impl FnMut(Stores<'_>, &media::MediaId) -> Option<Arc<media::MediaPeaks>>,
+    (gates, hits): (&mut kit_gate::Gates, &Arc<Vec<timeline_view_model::hits::HitMark>>),
+    (roles, kit): (&HashMap<String, FolderRole>, [peniko::Color; 3]),
 ) -> Option<Arc<dyn arrangement_canvas::Wave>> {
     let waves = waves?;
-    let start = span_row.position.as_seconds();
-    let span = spans
-        .iter()
-        .find(|span| (span.start - start).abs() < 1e-9 && *span_row.track_guid == *mixer_view_model::guid_of(span.folder.into()))?;
     // Each child where it starts in the span, by its drum.
     type Members = Vec<(f64, Arc<dyn arrangement_canvas::Wave>)>;
+    let in_kit = matches!(roles.get(&*span_row.track_guid), Some(FolderRole::Drum(_)));
+    let mut sides: [Members; 2] = Default::default();
     let mut by_role: Vec<(LaneRole, Members)> = Vec::new();
     for id in &span.items {
         let Some(item) = items.get(id) else { continue };
-        let Some(peaks) = item.media.clone().and_then(|media| media::PeakStore::peaks(&**waves.store, media)) else {
+        let Some(peaks) = item.media.as_ref().and_then(|media| peaks_for(waves, media)) else {
             continue;
         };
-        let role = roles.get(&*item.track_guid).copied().unwrap_or(LaneRole::Other);
         let wave = crate::levelled::levelled(
             Arc::new(timeline_lanes::waveform::PeaksWave {
                 peaks,
@@ -895,15 +977,39 @@ fn folded_wave(
             Vec::new(),
         );
         let at = item.position.as_seconds() - span.start;
+        let role = match roles.get(&*item.track_guid) {
+            Some(FolderRole::Drum(role)) if in_kit => *role,
+            Some(FolderRole::Left) if !in_kit => {
+                sides[0].push((at, wave));
+                continue;
+            }
+            Some(FolderRole::Right) if !in_kit => {
+                sides[1].push((at, wave));
+                continue;
+            }
+            _ => LaneRole::Other,
+        };
         match by_role.iter_mut().find(|(own, _)| *own == role) {
             Some((_, members)) => members.push((at, wave)),
             None => by_role.push((role, vec![(at, wave)])),
         }
     }
+    let length = span.end - span.start;
+    if by_role.is_empty() && sides.iter().all(|side| !side.is_empty()) {
+        let [left, right] = sides.map(|items| Arc::new(arrangement_canvas::Joined::new(items, length)));
+        return Some(Arc::new(arrangement_canvas::Layered::sides(left, right, length)));
+    }
+    let mono: Members = sides.into_iter().flatten().collect();
+    if !mono.is_empty() {
+        if let Some((_, members)) = by_role.iter_mut().find(|(role, _)| *role == LaneRole::Other) {
+            members.extend(mono);
+        } else {
+            by_role.push((LaneRole::Other, mono));
+        }
+    }
     if by_role.is_empty() {
         return None;
     }
-    let length = span.end - span.start;
     let ink = |role: LaneRole| match role {
         LaneRole::Kick => Some(kit[0]),
         LaneRole::Snare => Some(kit[1]),
@@ -915,12 +1021,47 @@ fn folded_wave(
         if let Some((_, members)) = by_role.iter_mut().find(|(own, _)| *own == role) {
             members.sort_by(|a, b| a.0.total_cmp(&b.0));
             layers.push((
-                Arc::new(arrangement_canvas::Joined::new(std::mem::take(members), length)),
-                ink(role),
+                gates.layer(
+                    Arc::new(arrangement_canvas::Joined::new(std::mem::take(members), length)),
+                    span.start,
+                    span.folder,
+                    role,
+                    hits,
+                ),
+                ink(role).map(|color| if span_row.muted { color.with_alpha(0.33) } else { color }),
             ));
         }
     }
     Some(Arc::new(arrangement_canvas::Layered::new(layers, length)))
+}
+
+#[test]
+fn only_kit_folders_have_drum_layers() {
+    use track::{Track, TrackAction, TrackId};
+    let song = project::ProjectState::default()
+        .apply_all(
+            &[
+                (1, "Tracks", None),
+                (2, "Kick", Some(1)),
+                (3, "Drums", None),
+                (4, "Kick", Some(3)),
+                (5, "In", Some(4)),
+            ]
+            .map(|(id, name, parent)| {
+                TrackAction::AddTrack {
+                    track: Track {
+                        parent: parent.map(TrackId),
+                        ..Track::new(TrackId(id), name)
+                    },
+                }
+                .into()
+            }),
+        )
+        .unwrap();
+    let roles = roles(&song);
+    let role = |id| roles.get(&mixer_view_model::guid_of(TrackId(id).into())).copied();
+    assert_eq!(role(2), None);
+    assert_eq!(role(5), Some(FolderRole::Drum(LaneRole::Kick)));
 }
 
 #[cfg(test)]
