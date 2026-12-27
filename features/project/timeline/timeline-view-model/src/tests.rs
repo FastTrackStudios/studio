@@ -953,3 +953,14 @@ fn mute_draws_steps_even_for_linear_points() {
     };
     assert_eq!(crate::drawn_curve(&project(), &mute), [(1.0, 0.0), (3.0, 0.0), (3.0, 1.0)]);
 }
+
+#[test]
+fn master_automation_has_its_own_lane() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let mut env = Envelope::new(EnvelopeId(99), Target::MasterVolume);
+    env.visible = true;
+    let song = project::ProjectState::default()
+        .apply(&AutomationAction::AddEnvelope { envelope: env }.into())
+        .unwrap();
+    assert_eq!(crate::envelope_lanes(&song, None)["master"][0].id, EnvelopeId(99));
+}

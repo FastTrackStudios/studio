@@ -348,3 +348,60 @@ so and pass.
   FastTrackStudio's to carry.
 - A whole-song `listen_measure_mix` takes minutes on a real kit; measure a
   section and keep the whole-song measure for the end.
+
+## Mixing with envelope lanes
+
+In the arrangement, right-click a track and choose **Automation** or press
+Ctrl+Alt+A. With no track selected the shortcut opens MASTER. The list
+includes sends and effects on that strip. Show, arm and bypass are independent.
+The × removes the envelope and its points in one undoable step. Click a lane
+name to return to the list. Ctrl+Alt+L shows the last fader, send fader or
+built-in effect control moved in this window. An existing lane keeps its arm
+state. A new lane is armed. Use Touch for the time under your hand, Latch to
+hold the final value to stop, or Write to write during playback.
+
+Drag on empty lane space to select points. Shift-click adds to the selection
+and Ctrl-click toggles a point. Drag a selected point to move the group.
+Ctrl+Shift-drag vertically to scale around the middle of its value range.
+Double-click a point to reset it, Alt+double-click or Enter to type its value
+in dB or percent. Pan is signed, with zero in the centre. The popup shows
+the position as bar, beat and hundredths of a beat, for example `4.2.25`.
+Alt+Shift-click deletes one point. Right-click a point for segment shapes
+and scaling.
+
+| Keys with points selected | Edit |
+| --- | --- |
+| Ctrl+A | Select the whole lane |
+| Left / Right | Move by 0.01 of the envelope's time unit |
+| Up / Down | Move by 0.5 dB or 0.01 of the stored value |
+| Shift+Up / Shift+Down | Scale by 1.25 or 0.8 |
+| 1 through 6 | Linear, hold, S curve, fast start, fast end, Bézier (+50%, Shift+6 for −50%) |
+| Ctrl+C / Ctrl+V | Copy the selection and paste on that lane at the edit cursor |
+| Delete or Backspace | Remove the selection as one edit |
+| Escape | Clear point selection |
+
+In Session MCP use the `run` tool. Read `read.get_project` and pair each
+envelope's `points` with `point_ids` in order. Use those ids even after a
+point changes position. For example, these are successive calls for two
+points on envelope 7 in the open window.
+
+```json
+{"name":"timeline.show_all_automation","args":{"on":true}}
+{"name":"automation.show_envelope","args":{"id":7,"visible":true}}
+{"name":"timeline.select_envelope_points","args":{"set":{"envelope":7,"ids":[2,3]},"how":"only"}}
+{"name":"automation.set_shapes","args":{"set":{"envelope":7,"ids":[2,3]},"shape":"bezier","tension":0.35}}
+{"name":"timeline.copy_envelope_points","args":{}}
+{"name":"timeline.set_edit_cursor","args":{"at":12}}
+{"name":"timeline.paste_envelope_points","args":{}}
+```
+
+`timeline.show_last_touched` takes no arguments. For an address you know,
+use `automation.automate`. The other manager actions are
+`automation.set_track_mode`, `automation.set_envelope_armed`,
+`automation.set_envelope_bypassed` and `automation.remove_envelope`.
+`automation.move_points` and `automation.scale_points` take the same
+`set`. Use `automation.move_point` with the exact stored value and shape.
+For a live ride, bracket `automation_writing.touch_value` calls with
+`automation_writing.begin_touch` and `automation_writing.end_touch`,
+using the touch id returned by the first call. Play before beginning the
+touch and stop to finish the pass.

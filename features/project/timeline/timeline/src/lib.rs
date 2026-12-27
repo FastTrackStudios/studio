@@ -98,6 +98,9 @@ pub struct Presence {
     pub tracks: Vec<TrackId>,
     #[serde(default)]
     pub items: Vec<ItemId>,
+    /// Point ids on one envelope. Reordering points keeps the selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope_points: Option<automation::PointSet>,
     /// Selected markers and regions.
     #[serde(default)]
     pub marks: Vec<MarkId>,
@@ -351,7 +354,31 @@ impl Timeline {
     pub fn apply(&self, action: &TimelineAction) -> Result<Timeline, TimelineError> {
         let mut next = self.clone();
         let (presence, view) = (&mut next.presence, &mut next.view);
+        if matches!(
+            action,
+            TimelineAction::SelectTracks { .. }
+                | TimelineAction::SelectItems { .. }
+                | TimelineAction::SelectMarks { .. }
+                | TimelineAction::ClearSelection
+        ) {
+            presence.envelope_points = None;
+        }
         match action {
+            TimelineAction::SelectEnvelopePoints { set, how } => {
+                let mut ids = presence
+                    .envelope_points
+                    .take()
+                    .filter(|old| old.envelope == set.envelope)
+                    .map(|old| old.ids)
+                    .unwrap_or_default();
+                pick(&mut ids, &set.ids, *how);
+                presence.envelope_points = (!ids.is_empty()).then_some(automation::PointSet {
+                    envelope: set.envelope,
+                    ids,
+                });
+                presence.items.clear();
+                presence.marks.clear();
+            }
             TimelineAction::SetEditCursor { at } => {
                 check_time(*at)?;
                 presence.edit_cursor = *at;
@@ -466,6 +493,8 @@ impl Timeline {
             TimelineAction::SetSnapRelative { on } => view.snap_relative = *on,
             TimelineAction::SetFollow { on } => view.follow = *on,
             TimelineAction::SetConcertPitch { on } => view.concert = *on,
+            TimelineAction::CopyEnvelopePoints | TimelineAction::PasteEnvelopePoints => {}
+            TimelineAction::ShowLastTouched => view.automation = true,
             TimelineAction::ShowAllAutomation { on } => view.automation = *on,
         }
         Ok(next)
@@ -505,6 +534,12 @@ pub enum TimelineAction {
     /// Select tracks, or add or remove them (`how`).
     SelectTracks {
         tracks: Vec<TrackId>,
+        #[serde(default)]
+        how: Pick,
+    },
+    /// Select points on one lane. Changing lanes starts a new selection.
+    SelectEnvelopePoints {
+        set: automation::PointSet,
         #[serde(default)]
         how: Pick,
     },
@@ -567,6 +602,12 @@ pub enum TimelineAction {
     /// Show every track's automation (its envelope lanes and its button for
     /// them), or hide it all.
     ShowAllAutomation { on: bool },
+    /// The host shows the lane for the control this window last moved.
+    ShowLastTouched,
+    /// Copy the selected points into this window's clipboard.
+    CopyEnvelopePoints,
+    /// Paste the window's copied points at the edit cursor.
+    PasteEnvelopePoints,
 }
 
 impl TimelineAction {
@@ -581,6 +622,7 @@ impl TimelineAction {
             | TimelineAction::SetTimeSelection { .. }
             | TimelineAction::MarkLoopRange { .. }
             | TimelineAction::SelectTracks { .. }
+            | TimelineAction::SelectEnvelopePoints { .. }
             | TimelineAction::SelectItems { .. }
             | TimelineAction::SetRazor { .. }
             | TimelineAction::ClearRazor
@@ -600,6 +642,9 @@ impl TimelineAction {
             | TimelineAction::SetSnapRelative { .. }
             | TimelineAction::SetFollow { .. }
             | TimelineAction::SetConcertPitch { .. }
+            | TimelineAction::CopyEnvelopePoints
+            | TimelineAction::PasteEnvelopePoints
+            | TimelineAction::ShowLastTouched
             | TimelineAction::ShowAllAutomation { .. } => false,
         }
     }
@@ -609,6 +654,10 @@ impl TimelineAction {
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum TimelineError {
+    #[error("Move a fader, send or effect control first")]
+    NoTouchedControl,
+    #[error("Select and copy envelope points first")]
+    NoEnvelopePoints,
     #[error("{at} isn't a time")]
     NotATime { at: f64 },
     #[error("from {start} s to {end} s is no stretch of time")]

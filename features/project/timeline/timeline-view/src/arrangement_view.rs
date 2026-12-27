@@ -765,7 +765,17 @@ pub fn ArrangementView(
     };
     let row_h = crate::tcp::row_height(&look) * view.rows as f32;
 
-    let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
+    let (mut tracks, mut depths) = mixer_view_model::visible(&strips, &view.folded);
+    if view.automation
+        && project
+            .automation
+            .envelopes()
+            .iter()
+            .any(|env| env.visible && project.mode_owner(&env.target) == Some(automation::ModeOwner::Master))
+    {
+        tracks.push(mixer_view_model::master(&project));
+        depths.push(0);
+    }
     // A shut folder's lane shows its children's items merged (old Studio's):
     // only a folder on screen, its children hidden by the fold.
     let shut: Vec<track::TrackId> = view
@@ -876,11 +886,31 @@ pub fn ArrangementView(
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     // Automation hidden (the default): no envelope lanes under the tracks.
     let lanes_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::LanesMemo::default())));
-    let (env_lanes_snapshot, lanes_made) = if view.automation {
+    let (mut env_lanes_snapshot, lanes_made) = if view.automation {
         lanes_memo.borrow_mut().lanes(&project, drafting.read().as_ref())
     } else {
         Default::default()
     };
+    let point_selection = timeline.presence.envelope_points.as_ref();
+    if let Some(set) = point_selection
+        && let Some(lane) = env_lanes_snapshot.values_mut().flatten().find(|lane| lane.id == set.envelope)
+    {
+        let draft = drafting.read();
+        if let Some(env) = draft
+            .as_ref()
+            .map(|d| &d.envelope)
+            .filter(|env| env.id == set.envelope)
+            .or_else(|| project.automation.get(set.envelope))
+        {
+            let ids: std::collections::BTreeSet<_> = set.ids.iter().collect();
+            lane.selected = env
+                .point_ids
+                .iter()
+                .enumerate()
+                .filter_map(|(i, id)| ids.contains(id).then_some(i))
+                .collect();
+        }
+    }
     let take_counts = take_lane_counts(&project, &view);
     let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
     // The canvas's rows, at the look's height: its camera scales them.
@@ -1366,7 +1396,11 @@ pub fn ArrangementView(
     };
     // The envelope lanes as drawn (their points, their items), by track in
     // order: a point added, moved or removed is laid out again.
-    let envelopes_drawn = key_of_parts((lanes_made, view.automation.then(|| format!("{:?}", drafting.read()))));
+    let envelopes_drawn = key_of_parts((
+        lanes_made,
+        point_selection.map(|set| (set.envelope, &set.ids)),
+        view.automation.then(|| format!("{:?}", drafting.read())),
+    ));
     // Published again only when what it's laid out from changed: an edit's
     // first render (the build asked for not made yet) lays out nothing new.
     let publish_from = key_of_parts(format!(
@@ -1492,9 +1526,7 @@ pub fn ArrangementView(
             .iter()
             .filter_map(|(kind, top, height)| match kind {
                 ArrangeRowKind::EnvelopeLane { track, lane } => {
-                    let mixer::StripId::Track(id) = tracks[*track].id else {
-                        return None;
-                    };
+                    let id = tracks[*track].id;
                     let view = env_lanes_snapshot.get(&tracks[*track].guid)?.get(*lane)?;
                     Some(crate::geometry::EnvelopeLane {
                         id: view.id,
@@ -2393,6 +2425,8 @@ pub fn ArrangementView(
             // `s` splits the selected items at the edit cursor (REAPER's).
             // While a track's name is being typed, every key is the name's.
             onkeydown: {
+                let selected_strip=timeline.presence.tracks.last().copied().map(mixer::StripId::Track).unwrap_or(mixer::StripId::MASTER);
+                let points = timeline.presence.envelope_points.clone();
                 let (project, tools, drawn_geometry, zoom_dragged) = (project.clone(), tools.clone(), drawn_geometry.clone(), zoom_dragged.clone());
                 let held_changed = held_changed.clone();
                 move |evt: KeyboardEvent| {
@@ -2432,6 +2466,35 @@ pub fn ArrangementView(
                     let Some(geometry) = drawn_geometry() else { return };
                     let held = evt.modifiers();
                     let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
+                    let key = evt.key().to_string();
+                    if (keys.ctrl || keys.meta) && keys.alt && matches!(key.as_str(),"a"|"l") {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        if key=="l" {run(Some(Edit::Timeline(timeline::TimelineAction::ShowLastTouched)));}
+                        else {
+                            let mut menu=menu;
+                            menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Automation(selected_strip),at:tool::Point{x:0.,y:0.},rename:false}));
+                        }
+                        return;
+                    }
+                    if let Some(set)=points.as_ref().filter(|set|project.automation.get(set.envelope).is_some_and(|env|env.visible)) {
+                        use timeline_view_model::envelope;
+                        let used = if (keys.ctrl || keys.meta) && key=="c" {
+                            run(Some(Edit::Timeline(timeline::TimelineAction::CopyEnvelopePoints)));
+                            true
+                        } else if (keys.ctrl || keys.meta) && key=="v" {
+                            run(Some(Edit::Timeline(timeline::TimelineAction::PasteEnvelopePoints)));
+                            true
+                        } else if key=="Enter" && let Some(&point)=set.ids.first() {
+                            let mut menu=menu;
+                            menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Point(set.envelope,point),at:tool::Point{x:0.,y:0.},rename:true}));
+                            true
+                        } else if let Some(edit)=envelope::key(&project,set,&key,keys) {
+                            run(Some(edit));
+                            true
+                        } else {false};
+                        if used {evt.prevent_default();evt.stop_propagation();return;}
+                    }
                     let armed = tools.0.borrow().armed().map(str::to_owned);
                     let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Key { name: evt.key().to_string(), held: keys });
                     // A key a tool used (an edit, a gesture it belongs to, a
@@ -2642,8 +2705,11 @@ pub fn ArrangementView(
                 PlayFeed { position: play_position, playing, play: play.clone(), jumps: play_jumps }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
-                {crate::arrangement_menu::show(menu,&project,&timeline.presence.tracks,
-                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Track(_))){
+                {crate::arrangement_menu::show(menu,&project,&timeline.presence,
+                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Point(..))){
+                        (row_w-scrolled.get().0 as f32,RULER_H+band_count*MARKER_BAND_H-scrolled.get().1 as f32)
+                    }else
+                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Track(_) | timeline_view_model::tools::Target::Automation(_))){
                         (row_w,RULER_H+band_count*MARKER_BAND_H-scrolled.get().1 as f32)
                     }else{(row_w-scrolled.get().0 as f32,RULER_H+band_count*MARKER_BAND_H)},(w,h-header_h),run)}
                 if let Some((open, field)) = choosing_input() {

@@ -271,6 +271,8 @@ pub struct EnvelopePreview {
 /// `EnvelopeLaneView`.
 #[derive(Clone, PartialEq, Debug)]
 pub struct EnvelopeLaneView {
+    /// Indices into the preview, derived from live point ids after drafting.
+    pub selected: std::collections::BTreeSet<usize>,
     pub id: automation::EnvelopeId,
     pub envelope: EnvelopePreview,
     /// The value under the hand while the lane is dragged; else empty.
@@ -663,7 +665,7 @@ pub fn envelope_lanes(project: &ProjectState, draft: Option<&envelope::Draft>) -
         };
         let drafted = draft.filter(|draft| draft.envelope.id == envelope.id);
         lanes
-            .entry(mixer_view_model::guid_of(track.into()))
+            .entry(mixer_view_model::guid_of(track))
             .or_default()
             .push(drafted.map_or_else(|| lane_view(project, envelope, ""), |draft| drafted_lane(project, draft)));
     }
@@ -676,6 +678,7 @@ fn drafted_lane(project: &ProjectState, draft: &envelope::Draft) -> EnvelopeLane
 
 fn lane_view(project: &ProjectState, envelope: &Envelope, readout: &str) -> EnvelopeLaneView {
     EnvelopeLaneView {
+        selected: Default::default(),
         id: envelope.id,
         envelope: envelope_preview(project, envelope),
         readout: readout.to_owned(),

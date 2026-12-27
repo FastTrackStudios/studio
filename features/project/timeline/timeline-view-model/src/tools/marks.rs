@@ -6,6 +6,8 @@ use track::TrackId;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Target {
     Track(TrackId),
+    Automation(mixer::StripId),
+    Point(automation::EnvelopeId, automation::PointId),
     Marker(MarkId),
     Region(MarkId),
 }

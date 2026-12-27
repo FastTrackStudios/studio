@@ -433,6 +433,12 @@ pub fn profile(bindings: &Bindings) -> Profile {
                 tool: BANDS.to_owned(),
             },
             Pick {
+                over: "envelope-head".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 1),
+                tool: ENVELOPE.to_owned(),
+            },
+            Pick {
                 over: "envelope-lane@foot".into(),
                 held: None,
                 on: tool::Trigger::press(tool::Button::Left, 1),
@@ -448,6 +454,12 @@ pub fn profile(bindings: &Bindings) -> Profile {
                 over: "envelope-lane".into(),
                 held: None,
                 on: tool::Trigger::press(tool::Button::Left, 2),
+                tool: ENVELOPE.to_owned(),
+            },
+            Pick {
+                over: "envelope-lane".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Right, 1),
                 tool: ENVELOPE.to_owned(),
             },
             // The middle button pans, wherever in the lanes it's pressed.
@@ -1554,6 +1566,7 @@ fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, to
 enum Holding {
     /// A point there, by its id: another person's edit moves it in the list.
     Point(automation::PointId),
+    Marquee,
     /// A point the press on the curve made.
     New,
     /// A line (Ctrl) drawn from the press to where it's let go.
@@ -1566,6 +1579,8 @@ enum Holding {
 struct Pressed {
     id: automation::EnvelopeId,
     holds: Holding,
+    pick: timeline::Pick,
+    scale: bool,
     at: Point,
     from: (f64, f64),
     height: f64,
@@ -1576,7 +1591,7 @@ struct Pressed {
 pub const ENVELOPE: &str = "fts.envelope";
 
 /// An envelope lane: a press on a point drags it, a press on the curve
-/// makes one and drags that, each drawn as it goes; Alt on a point deletes
+/// makes one and drags that, each drawn as it goes; Alt+Shift on a point deletes
 /// it, a double-click resets it to the parameter's default; Shift or a double-click off the curve adds one
 /// there; Ctrl draws a line from there to where it's let go
 /// ([`crate::envelope`]'s maths). Times land on the grid, as items do.
@@ -1622,6 +1637,32 @@ impl Envelope {
                     let to = ((at.x - held.at.x).abs() >= 1.0).then(|| snapping.place(own_time, own_time + seconds - held.from.0));
                     lane = (own + up).clamp(0.0, 1.0);
                     let value = ((at.y - held.at.y).abs() >= 1.0).then_some(lane);
+                    if let Some(set) = scene
+                        .timeline
+                        .presence
+                        .envelope_points
+                        .as_ref()
+                        .filter(|set| set.envelope == held.id && set.ids.len() > 1 && set.ids.contains(&id))
+                    {
+                        let set = set.clone();
+                        if held.scale {
+                            return (up != 0.).then(|| {
+                                Edit::Project(
+                                    automation::AutomationAction::ScalePoints {
+                                        set,
+                                        factor: (1. + up * 2.).max(0.),
+                                        pivot: automation::Pivot::Centre,
+                                    }
+                                    .into(),
+                                )
+                            });
+                        }
+                        let by_time = to.map_or(0., |seconds| crate::envelope::time_of(&scene.project, envelope, seconds) - point.at);
+                        let space = |value| automation::edits::to_space(&envelope.target, value);
+                        let by_value = value.map_or(0., |lane| space(crate::value_at_lane(&envelope.target, lane)) - space(point.value));
+                        return (by_time != 0. || by_value != 0.)
+                            .then(|| Edit::Project(automation::AutomationAction::MovePoints { set, by_time, by_value }.into()));
+                    }
                     crate::envelope::move_point(&scene.project, held.id, index, to, value)
                 })
             }
@@ -1632,6 +1673,24 @@ impl Envelope {
                     snapping.time(seconds)
                 };
                 crate::envelope::add_point(&scene.project, held.id, to, lane)
+            }
+            Holding::Marquee => {
+                let env = scene.project.automation.get(held.id);
+                let within = |x: f64, a: f64, b: f64| (a.min(b)..=a.max(b)).contains(&x);
+                let ids = env
+                    .into_iter()
+                    .flat_map(|env| {
+                        env.identified().filter_map(move |(id, p)| {
+                            (within(crate::envelope::seconds_of(&scene.project, env, p.at), held.from.0, seconds)
+                                && within(crate::lane_value(&env.target, p.value), held.from.1, lane))
+                            .then_some(id)
+                        })
+                    })
+                    .collect();
+                Some(Edit::Timeline(timeline::TimelineAction::SelectEnvelopePoints {
+                    set: automation::PointSet { envelope: held.id, ids },
+                    how: held.pick,
+                }))
             }
             Holding::Line => crate::envelope::draw_line(&scene.project, held.id, held.from, (seconds, lane)),
         };
@@ -1658,8 +1717,38 @@ impl Tool for Envelope {
         };
         match input {
             Input::Press {
-                at, held: keys, clicks, ..
+                at,
+                held: keys,
+                clicks,
+                button,
+                ..
             } => {
+                let under = geometry.at(*at);
+                if let Some(head) = under.iter().find(|anchor| anchor.kind == "envelope-head") {
+                    use automation::AutomationAction as A;
+                    let id = automation::EnvelopeId(head.num("envelope") as u64);
+                    let Some(env) = scene.project.automation.get(id) else {
+                        return Out::Nothing;
+                    };
+                    let action = match under.iter().find_map(|anchor| anchor.kind.strip_prefix("envelope-head@")) {
+                        Some("arm") => A::SetEnvelopeArmed { id, armed: !env.armed },
+                        Some("bypass") => A::SetEnvelopeBypassed {
+                            id,
+                            bypassed: !env.bypassed,
+                        },
+                        Some("hide") => A::ShowEnvelope { id, visible: false },
+                        _ => {
+                            return crate::envelope::lane_track(&scene.project, env).map_or(Out::Nothing, |strip| {
+                                Out::Commit(vec![Act::Menu {
+                                    target: Target::Automation(strip),
+                                    at: *at,
+                                    rename: false,
+                                }])
+                            });
+                        }
+                    };
+                    return commit(Some(Edit::Project(action.into())));
+                }
                 let made = self.made.take();
                 let Some((id, lane, value)) = on_lane(geometry, *at) else {
                     return Out::Nothing;
@@ -1675,26 +1764,43 @@ impl Tool for Envelope {
                     lane.h,
                 );
                 let binding = scene.bindings.gesture("envelope_point", held(*keys));
+                let ctrl = keys.ctrl || keys.meta;
+                let scale = ctrl && keys.shift;
+                let pick = if scale {
+                    timeline::Pick::Only
+                } else if ctrl {
+                    timeline::Pick::Toggle
+                } else if keys.shift {
+                    timeline::Pick::Add
+                } else {
+                    timeline::Pick::Only
+                };
                 let holds = match point {
-                    Some(index) if binding == Some("drag.delete_point") => {
-                        return commit(crate::envelope::delete_point(&scene.project, id, index));
-                    }
-                    _ if keys.ctrl || keys.meta => Holding::Line,
                     Some(_) if double && made == Some(id) => return Out::Nothing,
-                    Some(index) if keys.alt && binding.is_none() => {
+                    Some(index) if keys.alt && keys.shift || binding == Some("drag.delete_point") && !keys.alt => {
                         return commit(crate::envelope::delete_point(&scene.project, id, index));
                     }
-                    Some(index) if double => return commit(crate::envelope::reset_point(&scene.project, id, index)),
                     Some(index) => {
-                        let ids = scene.project.automation.get(id).map(|envelope| &envelope.point_ids);
-                        let Some(point) = ids.and_then(|ids| ids.get(index)) else {
+                        let Some(&point) = scene.project.automation.get(id).and_then(|env| env.point_ids.get(index)) else {
                             return Out::Nothing;
                         };
-                        Holding::Point(*point)
+                        if *button == tool::Button::Right || double && keys.alt {
+                            return Out::Commit(vec![Act::Menu {
+                                target: Target::Point(id, point),
+                                at: *at,
+                                rename: keys.alt,
+                            }]);
+                        }
+                        if double {
+                            return commit(crate::envelope::reset_point(&scene.project, id, index));
+                        }
+                        Holding::Point(point)
                     }
-                    None if keys.shift || double => return commit(crate::envelope::add_point(&scene.project, id, seconds, value)),
-                    None if crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => Holding::New,
-                    None => return Out::Nothing,
+                    None if *button == tool::Button::Right => return Out::Nothing,
+                    None if ctrl && !keys.shift => Holding::Line,
+                    None if double => return commit(crate::envelope::add_point(&scene.project, id, seconds, value)),
+                    None if !keys.shift && crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => Holding::New,
+                    None => Holding::Marquee,
                 };
                 // One made on the curve is made where the curve is.
                 let on_the_curve = matches!(holds, Holding::New)
@@ -1703,6 +1809,8 @@ impl Tool for Envelope {
                 self.holding = Some(Pressed {
                     id,
                     holds,
+                    pick,
+                    scale,
                     at: *at,
                     from: (seconds, on_the_curve.unwrap_or(value)),
                     height: lane.h,
@@ -1724,7 +1832,24 @@ impl Tool for Envelope {
                 if matches!(held.holds, Holding::New) {
                     self.made = Some(held.id);
                 }
-                commit(Envelope::landing(&scene, &held, *at).0)
+                let edit = Envelope::landing(&scene, &held, *at).0;
+                if let Holding::Point(point) = held.holds
+                    && edit.is_none()
+                    && !held.scale
+                    && scene.project.automation.get(held.id).and_then(|e| e.index_of(point)).is_some()
+                {
+                    return commit(Some(Edit::Timeline(timeline::TimelineAction::SelectEnvelopePoints {
+                        set: automation::PointSet {
+                            envelope: held.id,
+                            ids: vec![point],
+                        },
+                        how: held.pick,
+                    })));
+                }
+                if matches!(held.holds, Holding::Marquee) && held.pick == timeline::Pick::Add && held.at == *at {
+                    return commit(crate::envelope::add_point(&scene.project, held.id, held.from.0, held.from.1));
+                }
+                commit(edit)
             }
             Input::Cancel => {
                 self.holding = None;
