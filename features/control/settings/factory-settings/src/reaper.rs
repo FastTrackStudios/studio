@@ -113,6 +113,7 @@ const MAIN: &[(u32, &str, &str)] = &[
 
 // Some actions have no factory shortcut but can be bound in reaper-kb.ini.
 const EXTRA: &[(u32, &str)] = &[
+    (40062, "command.duplicate_tracks"),
     (40036, "command.toggle_follow"),
     (40528, "command.select_items_on_selected_tracks"),
     (40717, "command.select_items_in_time_selection"),

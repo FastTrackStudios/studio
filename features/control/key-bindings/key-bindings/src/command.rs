@@ -121,6 +121,12 @@ pub enum Command {
     PasteItems,
     /// The selected items again, right after themselves (41295).
     DuplicateItems,
+    /// Duplicate selected tracks with their descendants (40062).
+    DuplicateTracks,
+    /// Put the selected tracks under a new folder.
+    WrapTracks,
+    /// Lift the children of selected folders one level.
+    DissolveFolders,
     /// The selected items `by` steps later (earlier below zero; 40118, 40119).
     NudgeItems { by: i32, step: Step },
     /// The sound in the selected items `by` steps on under their edges (40123, 40124).
@@ -556,6 +562,9 @@ impl Command {
             Command::CopyItems => "command.copy_items",
             Command::CutItems => "command.cut_items",
             Command::PasteItems => "command.paste_items",
+            Command::DuplicateTracks => "command.duplicate_tracks",
+            Command::WrapTracks => "command.wrap_tracks",
+            Command::DissolveFolders => "command.dissolve_folders",
             Command::DuplicateItems => "command.duplicate_items",
             Command::NudgeItems { .. } => "command.nudge_items",
             Command::SlipItems { .. } => "command.slip_items",
@@ -723,6 +732,9 @@ impl Command {
             | Command::CopyItems
             | Command::CutItems
             | Command::PasteItems
+            | Command::DuplicateTracks
+            | Command::WrapTracks
+            | Command::DissolveFolders
             | Command::DuplicateItems
             | Command::TrimStartToCursor
             | Command::TrimEndToCursor

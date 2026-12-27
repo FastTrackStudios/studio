@@ -21,6 +21,7 @@
 //! port's report.
 
 mod agent_pointer;
+mod arrangement_menu;
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;
