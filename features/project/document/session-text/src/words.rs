@@ -255,8 +255,10 @@ impl Word for Category {
         Category::FxEnabled,
         Category::FxParams,
         Category::FxState,
+        Category::Automation,
     ];
-    const WHAT: &'static str = "a category (volume, pan, width, mute, solo, polarity, sends, fx-enabled, fx-params or fx-state)";
+    const WHAT: &'static str =
+        "a category (volume, pan, width, mute, solo, polarity, sends, fx-enabled, fx-params, fx-state or automation)";
     fn word(self) -> &'static str {
         match self {
             Category::Volume => "volume",
@@ -268,6 +270,7 @@ impl Word for Category {
             Category::Sends => "sends",
             Category::FxEnabled => "fx-enabled",
             Category::FxParams => "fx-params",
+            Category::Automation => "automation",
             Category::FxState => "fx-state",
         }
     }

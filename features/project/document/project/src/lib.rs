@@ -59,6 +59,7 @@ mod outline;
 mod parts;
 mod rides;
 mod seek_preroll;
+mod snapshot_rides;
 mod undo;
 
 pub use self::seek_preroll::{MAX_SEEK_PREROLL_MS, SeekPreroll, SeekPrerollAction, SeekPrerollError};

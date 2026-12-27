@@ -1241,6 +1241,7 @@ actions! {
         OpenAudioSettings "open_audio_settings" Changes,
         OpenRender "open_render" Changes,
         InsertMedia "insert_media" Changes,
+        MixVersions "mix_versions" Changes,
         CompareInserts "compare_inserts" Changes,
         SpillMixer "spill_mixer" Changes,
         MasterHistory "master_history" Changes,
@@ -1753,6 +1754,7 @@ actions! {
     MixerView("mixer_view", mixer::MixerViewAction, mixer::MixerViewAction) {
         ScrollMixer "scroll_mixer" Changes,
         ScrollMixerTo "scroll_mixer_to" Changes,
+        MixVersions "mix_versions" Changes,
         CompareInserts "compare_inserts" Changes,
         ShowOnly "show_only" Changes,
         ResetLoudness "reset_loudness" Changes,

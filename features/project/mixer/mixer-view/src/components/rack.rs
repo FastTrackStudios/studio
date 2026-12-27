@@ -26,6 +26,7 @@ pub struct InsertsHost {
     pub compare: Option<Callback<Owner>>,
     pub scope: Option<ReadSignal<Option<(TrackId, bool)>>>,
     pub show_only: Option<Callback<(TrackId, bool)>>,
+    pub versions: Option<Callback<()>>,
     pub transfer: Callback<()>,
     pub freeze: Callback<TrackId>,
     pub presets: ReadSignal<signal::Presets>,
@@ -79,6 +80,11 @@ pub(super) fn done(
         Ask::ShowOnly(track, vca) => {
             if let Some(show) = host.and_then(|h| h.show_only) {
                 show.call((track, vca))
+            }
+        }
+        Ask::MixVersions => {
+            if let Some(open) = host.and_then(|h| h.versions) {
+                open.call(())
             }
         }
         Ask::TransferMix => {

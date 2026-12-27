@@ -377,6 +377,7 @@ pub enum Command {
     /// The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015).
     OpenRender,
     InsertMedia,
+    MixVersions,
     CompareInserts,
     SpillMixer,
     MasterHistory,
@@ -702,6 +703,7 @@ impl Command {
             Command::OpenSettings => "command.open_settings",
             Command::OpenAudioSettings => "command.open_audio_settings",
             Command::InsertMedia => "command.insert_media",
+            Command::MixVersions => "command.mix_versions",
             Command::CompareInserts => "command.compare_inserts",
             Command::SpillMixer => "command.spill_mixer",
             Command::MasterHistory => "command.master_history",
@@ -871,6 +873,7 @@ impl Command {
             | Command::OpenSettings
             | Command::OpenAudioSettings
             | Command::InsertMedia
+            | Command::MixVersions
             | Command::CompareInserts
             | Command::SpillMixer
             | Command::MasterHistory

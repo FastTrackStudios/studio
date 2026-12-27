@@ -495,3 +495,24 @@ and then `{"track":7,"operation":"swap"}`. Omit the track for the master.
 Operations `show` and `close` control the window. The performance query
 includes `inserts`, keyed by slot, with [latency in samples, CPU percent].
 A chain processed as a unit has no separate meter per block.
+
+### Mix snapshots
+
+Open Master → Mixes → Snapshots or press Ctrl+Alt+S. Choose Whole mix
+or Selected, choose the settings, and name the mix. Recall uses the same
+controls to narrow a saved version. A selected folder includes its children.
+Automation includes the strips’ envelopes, pooled curves and placements.
+Recalling part of a shared curve leaves the other tracks playing their edit.
+
+`mix_snapshot.take_snapshot` takes an id, name, optional scope (track ids)
+and optional only (categories). For example, recall the level and envelopes
+of track 7 via `mix_snapshot.recall_snapshot` with
+`{"id":1,"scope":[7],"only":["volume","automation"]}`.
+Omit scope and only to restore all the settings kept in that snapshot.
+
+Match A/B renders up to 12 seconds at the cursor from two offline copies,
+one current and one with the saved version recalled. It turns the louder
+excerpt down to match the quieter one. Both buttons restart at the cursor.
+Use `mixer_view.mix_versions` with `{"operation":"prepare","id":1}`,
+then `{"operation":"status"}` for the original integrated LUFS readings.
+Use operations `a`, `b`, `stop`, `show` and `close` for the monitor and window.

@@ -10,6 +10,7 @@ description = "Mix snapshots: a named capture of the mix, recalled whole or in p
 kind = "contract"
 
 [dependencies]
+automation.workspace = true
 track.workspace = true
 mixer.workspace = true
 routing.workspace = true

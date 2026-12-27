@@ -17,6 +17,13 @@ pub enum MixerViewAction {
     /// The master's loudness (integrated, true peak, its history) measured
     /// afresh from now on.
     ResetLoudness,
+    /// The named mix versions window and its level-matched previews.
+    MixVersions {
+        #[serde(default)]
+        operation: VersionOperation,
+        #[serde(default)]
+        id: Option<u64>,
+    },
     /// Inspect, store or compare a strip. Without a track use the master.
     CompareInserts {
         track: Option<track::TrackId>,
@@ -44,7 +51,10 @@ impl MixerViewAction {
         let to = match self {
             MixerViewAction::ScrollMixer { by } if by.is_finite() => at + by,
             MixerViewAction::ScrollMixerTo { x } if x.is_finite() => x,
-            MixerViewAction::CompareInserts { .. } | MixerViewAction::ShowOnly { .. } | MixerViewAction::ResetLoudness => at,
+            MixerViewAction::MixVersions { .. }
+            | MixerViewAction::CompareInserts { .. }
+            | MixerViewAction::ShowOnly { .. }
+            | MixerViewAction::ResetLoudness => at,
             MixerViewAction::ScrollMixer { .. } | MixerViewAction::ScrollMixerTo { .. } => return Err(MixerViewError::NotADistance),
         };
         Ok(to.clamp(0.0, room.max(0.0)))
@@ -66,5 +76,18 @@ pub enum InsertOperation {
     Show,
     Store,
     Swap,
+    Close,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionOperation {
+    #[default]
+    Show,
+    Prepare,
+    Status,
+    A,
+    B,
+    Stop,
     Close,
 }

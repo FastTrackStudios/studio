@@ -4277,3 +4277,37 @@ fn automation_follows_items_defaults_on_and_remembers_off() {
         .unwrap();
     assert!(from_text(&to_text(&off)).unwrap().automation.leave_points);
 }
+
+#[test]
+fn snapshot_rides_survive_reopening_and_restore_a_removed_envelope() {
+    use mix_snapshot::{Category, SnapshotAction as S, SnapshotId};
+    let id = SnapshotId(55);
+    let project = song()
+        .apply(
+            &S::TakeSnapshot {
+                id,
+                name: "First rides".into(),
+                scope: None,
+                only: Some([Category::Automation].into()),
+                parent: None,
+            }
+            .into(),
+        )
+        .unwrap();
+    let changed = project
+        .apply(&AutomationAction::RemoveEnvelope { id: EnvelopeId(1) }.into())
+        .unwrap();
+    let reopened = from_text(&to_text(&changed)).unwrap();
+    assert_eq!(reopened.snapshots, changed.snapshots);
+    let back = reopened
+        .apply(
+            &S::RecallSnapshot {
+                id,
+                scope: None,
+                only: None,
+            }
+            .into(),
+        )
+        .unwrap();
+    assert_eq!(back.automation.get(EnvelopeId(1)), project.automation.get(EnvelopeId(1)));
+}

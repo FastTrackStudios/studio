@@ -14609,6 +14609,7 @@ dependencies = [
 name = "mix-snapshot"
 version = "26.12.3"
 dependencies = [
+ "automation",
  "effect-chains",
  "item",
  "mixer",
@@ -22889,6 +22890,8 @@ dependencies = [
  "midi-sync",
  "midir",
  "midly",
+ "mix-snapshot",
+ "mix-variants",
  "mixer",
  "mixer-canvas",
  "mixer-store",

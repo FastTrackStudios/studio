@@ -1060,8 +1060,23 @@ impl<'t> Reader<'t> {
                 );
             }
         }
+        let rides = fields
+            .take("rides")
+            .map(|v| {
+                crate::value_of(v).map_err(|why| {
+                    self.error(
+                        v.span,
+                        Problem::Invalid {
+                            what: "mix automation",
+                            why,
+                        },
+                    )
+                })
+            })
+            .transpose()?;
         self.finish(fields)?;
         let snapshot = Snapshot {
+            rides,
             name,
             scope,
             only,
