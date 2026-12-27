@@ -1411,6 +1411,7 @@ fn a_snapshot_recall_is_one_action_and_puts_the_mix_back() {
         ])
         .unwrap();
     let recall: ProjectAction = SnapshotAction::RecallSnapshot {
+        scope: None,
         id: mix_snapshot::SnapshotId(1),
         only: None,
     }
@@ -3632,4 +3633,71 @@ fn dragging_tempo_up_and_back_preserves_long_fades() {
         ])
         .unwrap();
     assert_eq!(back.items.get(ItemId(10)), project.items.get(ItemId(10)));
+}
+
+#[test]
+fn snapshot_rides_recall_detaches_a_shared_pool_and_leaves_unselected_automation() {
+    use automation::{AutomationAction, AutomationItem, AutomationItemAction as Edit, AutomationItemId, Envelope, Pool, PoolId};
+    use mix_snapshot::{Category, SnapshotAction as S, SnapshotId};
+    let pool = Pool {
+        id: PoolId(1),
+        length: 1.,
+        points: vec![Point::new(0., 0.25)],
+    };
+    let mut state = song().apply(&Edit::AddPool { pool: pool.clone() }.into()).unwrap();
+    for n in [1, 2] {
+        state = state
+            .apply_all(&[
+                AutomationAction::AddEnvelope {
+                    envelope: Envelope::new(EnvelopeId(n), Target::Pan(TrackId(n))),
+                }
+                .into(),
+                Edit::AddAutomationItem {
+                    item: AutomationItem::new(AutomationItemId(n), EnvelopeId(n), pool.id, 0., 1.),
+                }
+                .into(),
+            ])
+            .unwrap();
+    }
+    let id = SnapshotId(1);
+    let saved = state
+        .apply(
+            &S::TakeSnapshot {
+                id,
+                name: "Drums".into(),
+                only: None,
+                scope: None,
+                parent: None,
+            }
+            .into(),
+        )
+        .unwrap();
+    let changed = saved
+        .apply(
+            &Edit::SetPoolPoints {
+                pool: pool.id,
+                points: vec![Point::new(0., 0.8)],
+            }
+            .into(),
+        )
+        .unwrap();
+    let recall = S::RecallSnapshot {
+        id,
+        scope: Some([TrackId(1)].into()),
+        only: Some([Category::Automation].into()),
+    };
+    let back = changed.apply(&recall.into()).unwrap();
+    let heard = |n| {
+        back.automation_items
+            .pool(back.automation_items.item(AutomationItemId(n)).unwrap().pool)
+            .unwrap()
+            .points[0]
+            .clone()
+    };
+    assert_eq!(heard(1), pool.points[0]);
+    assert_eq!(heard(2), Point::new(0., 0.8));
+    let compare = ProjectAction::from(S::CompareSnapshot { id });
+    let a = changed.apply(&compare).unwrap();
+    assert_eq!(a.automation_items, state.automation_items);
+    assert_eq!(a.apply(&compare).unwrap().automation_items, changed.automation_items);
 }

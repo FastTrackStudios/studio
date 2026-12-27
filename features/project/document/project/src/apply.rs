@@ -493,6 +493,7 @@ impl ProjectState {
                 for change in recall.changes {
                     next = next.apply(&change.into())?;
                 }
+                next.snapshot_rides(self, action)?;
             }
             // An old slot action (a saved history's): run as the chain
             // change it is, refused as the chains refuse it.

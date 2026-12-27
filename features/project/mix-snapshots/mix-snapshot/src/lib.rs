@@ -71,10 +71,11 @@ pub enum Category {
     FxEnabled,
     FxParams,
     FxState,
+    Automation,
 }
 
 impl Category {
-    pub const ALL: [Category; 10] = [
+    pub const ALL: [Category; 11] = [
         Category::Volume,
         Category::Pan,
         Category::Width,
@@ -85,6 +86,7 @@ impl Category {
         Category::FxEnabled,
         Category::FxParams,
         Category::FxState,
+        Category::Automation,
     ];
 
     /// Every category.
@@ -208,6 +210,9 @@ fn saved_params<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTr
 /// One snapshot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Snapshot {
+    /// Absent from older songs. An empty capture means erase the scoped rides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rides: Option<Rides>,
     pub name: String,
     /// The tracks it covers (each folder with what's inside it), or none:
     /// the whole mix and the master.
@@ -240,6 +245,29 @@ pub struct Snapshot {
     /// The snapshot it was taken from, if any.
     #[serde(default)]
     pub parent: Option<SnapshotId>,
+}
+
+/// Envelopes and just the pools and placements they use.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Rides {
+    pub envelopes: Vec<automation::Envelope>,
+    pub items: automation::AutomationItems,
+}
+
+impl Snapshot {
+    /// Restrict a recall further, never expanding what was stored.
+    pub fn restricted(&self, tracks: &Tracks, roots: Option<&BTreeSet<TrackId>>) -> Self {
+        let Some(roots) = roots else { return self.clone() };
+        let mut narrowed = self.clone();
+        let mut scope = subtree(tracks, roots);
+        scope.retain(|id| self.strips.contains_key(id));
+        narrowed.master = None;
+        narrowed.strips.retain(|id, _| scope.contains(id));
+        narrowed.sends.retain(|s| scope.contains(&s.from));
+        narrowed.fx.retain(|_, fx| covers(Some(&scope), tracks, fx.chain));
+        narrowed.scope = Some(scope);
+        narrowed
+    }
 }
 
 /// The mix as it stands: what a snapshot is taken from and put back onto.
@@ -334,6 +362,7 @@ pub fn capture(name: String, roots: Option<&BTreeSet<TrackId>>, only: Option<&BT
             .collect()
     });
     Snapshot {
+        rides: None,
         name,
         parents_off,
         chains_off,
@@ -963,6 +992,13 @@ pub struct MixSnapshots {
 }
 
 impl MixSnapshots {
+    /// The project supplies the automation owned by the captured strips.
+    pub fn keep_rides(&mut self, id: SnapshotId, rides: Rides) {
+        if let Some(s) = self.snapshots.get_mut(&id) {
+            s.rides = Some(rides)
+        }
+    }
+
     /// The snapshots in their order.
     pub fn all(&self) -> impl Iterator<Item = (SnapshotId, &Snapshot)> {
         self.order.iter().map(|id| (*id, &self.snapshots[id]))
@@ -1052,8 +1088,9 @@ impl MixSnapshots {
                 next.snapshots.insert(*id, snapshot);
                 next.head = Some(*id);
             }
-            SnapshotAction::RecallSnapshot { id, only } => {
-                recalled = recall(get(*id)?, only.as_ref(), mix);
+            SnapshotAction::RecallSnapshot { id, only, scope } => {
+                let kept = get(*id)?.restricted(mix.tracks, scope.as_ref());
+                recalled = recall(&kept, only.as_ref(), mix);
                 next.head = Some(*id);
                 next.comparing = None;
             }
@@ -1178,6 +1215,8 @@ pub enum SnapshotAction {
     /// Put a snapshot back: its scope, its categories narrowed by `only`.
     RecallSnapshot {
         id: SnapshotId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<BTreeSet<TrackId>>,
         #[serde(default)]
         only: Option<BTreeSet<Category>>,
     },

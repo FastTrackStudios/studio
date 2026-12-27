@@ -538,6 +538,7 @@ impl MixVariants {
                 variant.lufs = None;
                 variant.trim_db = 0.0;
                 variant.mix = Snapshot {
+                    rides: None,
                     name: String::new(),
                     scope: None,
                     only: BTreeSet::new(),
