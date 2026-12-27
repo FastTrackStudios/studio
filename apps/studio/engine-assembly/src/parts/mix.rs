@@ -27,6 +27,8 @@ pub(crate) struct PluginSays {
 
 /// The graph, and the processors in it by what each is for.
 pub(crate) struct Mix {
+    /// Only during the interactive launch, before the first window.
+    pub(crate) opening_at: Option<f64>,
     pub(crate) graph: GraphController,
     /// Tracks' MIDI inputs: the taps made, and the ports they read.
     pub(crate) live: Live,
@@ -698,6 +700,20 @@ fn from_folder(mut items: Vec<item::Item>, folder: &std::path::Path) -> Vec<item
         });
     }
     items
+}
+
+/// Keep the pieces already sounding, including a clip which spans the
+/// whole interval. Apply this after takes, comping and crossfades.
+fn opening_audio(start: f64, duration: f64, at: f64) -> bool {
+    start < at + 2.0 && start + duration > at
+}
+
+#[test]
+fn opening_audio_keeps_the_playhead_and_two_seconds_ahead() {
+    assert!(opening_audio(0.0, 65.0, 60.0));
+    assert!(opening_audio(61.999, 2.0, 60.0));
+    assert!(!opening_audio(0.0, 60.0, 60.0));
+    assert!(!opening_audio(62.0, 1.0, 60.0));
 }
 
 /// What `track`'s player of `kind` follows in `project`: nothing when the
@@ -1395,7 +1411,12 @@ impl Mix {
         }
         drop(following_span);
         for (player, sounding) in &following {
-            let items: Vec<&item::Item> = sounding.iter().collect();
+            let items: Vec<&item::Item> = sounding
+                .iter()
+                .filter(|item| {
+                    item.kind != audio_item::KIND || self.opening_at.is_none_or(|at| opening_audio(item.position, item.length, at))
+                })
+                .collect();
             let _span = tracing::info_span!("mix.player", items = items.len()).entered();
             player.follow(&items, &song);
         }

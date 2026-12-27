@@ -884,6 +884,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(invite) => ConnectionAction::Connect { invite: invite.clone() },
         None => {
             if let Some(path) = options.path.clone() {
+                if product() == Product::Session
+                    && options.setlists.is_empty()
+                    && options.import_to.is_none()
+                    && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("session"))
+                {
+                    engine.open_at_playhead();
+                }
                 match (open(&engine, &path, options.import_to.as_deref()), &instead_in) {
                     // Nobody asked for it: a new one is opened, and it says why.
                     (Err(why), Some(songs)) if not_opened.is_none() => {
@@ -1181,6 +1188,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         None => None,
     };
     let host_gone = local.as_ref().map(studio_assembly::LocalNetwork::host_gone);
+    if !options.drive {
+        engine.load_remaining();
+    }
     let ran = if options.drive {
         drive::run(&platforms, &engine, host_gone.as_ref().filter(|_| joining.is_some()))
     } else if options.headless {
