@@ -669,7 +669,8 @@ pub struct PerformanceSpec {
     /// 0x412bf8, in f32). Empty = percent / 100.
     #[facet(default)]
     pub stretch_speed_ep: Vec<i32>,
-    /// How voices read between sample frames: `"kontakt_normal"` plays
+    /// How voices read between sample frames: `"hermite"` selects four-point
+    /// cubic interpolation. `"kontakt_normal"` plays
     /// through Kontakt 8's Normal-quality resampler (a block-formed f32
     /// step, its cache-relative f32 cursor, the 4-point Lagrange; see
     /// `engine::resample`), for a library whose groups ship Normal quality

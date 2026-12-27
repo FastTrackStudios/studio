@@ -2052,10 +2052,13 @@ impl Voice {
         self.state == VoiceState::Done || self.flex.as_ref().is_some_and(FlexEnv::ended)
     }
 
-    /// Linearly-interpolated stereo read at fractional frame `pos`. Does not
+    /// Native stereo read at fractional frame `pos`. Does not
     /// advance state; `pos` must be within the playable window.
     #[inline]
     fn read_interp(&mut self, pos: f64) -> (f32, f32) {
+        if self.interp == Some(super::resample::Interp::Hermite) {
+            return self.read_hermite(pos);
+        }
         let idx = pos as usize;
         let frac = (pos - idx as f64) as f32;
         // Through this voice's own cursor: while the playhead stays inside
@@ -2697,6 +2700,7 @@ impl Voice {
             return 0;
         };
         let span_end = base + span.len() / ch;
+        let cubic = self.interp == Some(super::resample::Interp::Hermite);
         let (mut position, mut state) = (self.position, self.state.clone());
         let mut n = 0;
         let mut furthest = 0usize;
@@ -2708,6 +2712,10 @@ impl Voice {
                 break;
             }
             if idx < base || idx + 1 >= span_end || position >= seam {
+                break;
+            }
+            // A cubic read across a stream boundary needs the scalar reader.
+            if cubic && (idx == base || idx + 2 >= span_end || idx + 2 > last) {
                 break;
             }
             // The gain ramp (attack), as `next_frame` steps it.
@@ -2750,8 +2758,19 @@ impl Voice {
                 let (x, y) = (span.get(a), span.get(b));
                 ((x, x), (y, y))
             };
-            furthest = b;
-            let (l, r) = (l0 + (l1 - l0) * frac, r0 + (r1 - r0) * frac);
+            let (l, r) = if cubic {
+                furthest = b + ch;
+                let left = hermite(span.get(a - ch), l0, l1, span.get(b + ch), frac);
+                let right = if ch == 1 {
+                    left
+                } else {
+                    hermite(span.get(a - ch + 1), r0, r1, span.get(b + ch + 1), frac)
+                };
+                (left, right)
+            } else {
+                furthest = b;
+                (l0 + (l1 - l0) * frac, r0 + (r1 - r0) * frac)
+            };
             // The envelopes, as `next_frame` steps them.
             let released = Self::envelopes_released(&state, self.key_up, self.script_faded);
             let flex = match &mut self.flex {
@@ -3128,6 +3147,7 @@ impl VoicePool {
             t.origin = self.now;
         } else {
             let interp = voice.interp.unwrap_or(self.interp);
+            voice.interp = Some(interp);
             if interp.is_kontakt() {
                 // Kontakt resamples it, and applies its gain per control step
                 voice.inserts = voice.inserts.take().map(super::inserts::InsertState::with_stepped_volume);
@@ -4875,6 +4895,26 @@ pub fn note_steals() -> u64 {
 #[cfg(test)]
 mod stretch_tests {
     use super::*;
+
+    #[test]
+    fn hermite_playback_uses_four_frames_and_respects_the_voice_override() {
+        use super::super::resample::Interp;
+        let data = Arc::new(SampleData::from_f32(vec![0.0, 1.0, 0.0, 0.0], 1, 48_000, 4));
+        let mut pool = VoicePool::new();
+        pool.set_interp(Interp::parse("hermite"));
+        for quality in [None, Some(Interp::Linear)] {
+            pool.spawn(Voice::with_rate(data.clone(), 60, VoiceKind::Short, 0.5, 1.0, 64).with_interp(quality));
+        }
+        let voices = pool.voices_mut();
+        assert!(voices[0].kt.is_none());
+        assert_eq!(voices[0].read_interp(1.5), (0.5625, 0.5625));
+        assert_eq!(voices[1].read_interp(1.5), (0.5, 0.5));
+        assert_eq!(voices[0].read_interp(3.5), (0.0, 0.0));
+        let mut block = [0.0; 16];
+        voices[0].render_block(&mut block);
+        assert_eq!(block[6], 0.5625 * block[4]);
+        assert!(block[4] > 0.0);
+    }
 
     fn ramp(n: usize) -> Arc<SampleData> {
         let pcm: Vec<f32> = (0..n).map(|i| i as f32 / 65_536.0).collect();
