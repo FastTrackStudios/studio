@@ -232,7 +232,7 @@ impl Processor for StripMeterProcessor {
             let frames = frames.min(input.frames());
             let left = &input.channel(0)[..frames];
             let right = &input.channel(1.min(input.channels() - 1))[..frames];
-            meter.process_f32(left, right);
+            meter.process_strip_f32(left, right);
             let true_peak = meter.true_peak_left().max(meter.true_peak_right());
             let dbtp = if true_peak > 0.0 { 20.0 * true_peak.log10() } else { -200.0 };
             self.loud.set(Pair(meter.momentary() as f32, meter.short_term() as f32));
