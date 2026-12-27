@@ -56,9 +56,37 @@ fn encode(state: &ProjectState) -> Option<Vec<u8>> {
     let mut parts = project::Parts::from(state.clone());
     let items = std::mem::take(&mut parts.items);
     let mut bytes = serde_json::to_vec(&parts).ok()?;
-    for batch in items.chunks(items.len().div_ceil(BATCHES).max(1024)) {
-        bytes.push(b'\n');
-        serde_json::to_writer(&mut bytes, batch).ok()?;
+    if items.is_empty() {
+        return Some(bytes);
+    }
+    // A few MIDI items can outweigh thousands of audio clips. Record the
+    // separators as we write, so each reader gets about the same number
+    // of bytes. Never split an item or change the order of the song.
+    bytes.extend_from_slice(b"\n[");
+    let start = bytes.len();
+    let mut separators = Vec::with_capacity(items.len());
+    for item in &items {
+        if bytes.len() != start {
+            separators.push(bytes.len());
+            bytes.push(b',');
+        }
+        serde_json::to_writer(&mut bytes, item).ok()?;
+    }
+    let size = bytes.len() - start;
+    bytes.push(b']');
+    let count = items.len().div_ceil(1024).min(BATCHES);
+    // Work backwards so earlier offsets stay valid. A single large item
+    // can cross several boundaries, which all use one separator.
+    let mut end = bytes.len();
+    for n in (1..count).rev() {
+        let target = start + size.div_ceil(count) * n;
+        let index = separators.partition_point(|&at| at < target);
+        if let Some(&at) = separators.get(index)
+            && at < end
+        {
+            bytes.splice(at..=at, *b"]\n[");
+            end = at;
+        }
     }
     Some(bytes)
 }
@@ -149,6 +177,26 @@ mod tests {
         bytes.pop();
         assert!(decode(&bytes).is_none());
         assert!(decode(b"{}\n[]\n[]\n[]\n[]\n[]\n[]\n[]").is_none());
+    }
+
+    #[test]
+    fn large_items_share_one_batch_boundary_without_changing_order() {
+        use track::{Track, TrackId};
+        let song = ProjectState::from_parts(
+            [Track::new(TrackId(1), "Kit")],
+            (1..2300).map(|n| {
+                let mut item = item::Item::new(item::ItemId(n), TrackId(1), "audio", n as f64, 1.);
+                if n == 1 {
+                    item.notes = "big".repeat(1_000_000);
+                }
+                item
+            }),
+        );
+        let encoded = encode(&song).unwrap();
+        let lines: Vec<_> = encoded.split(|b| *b == b'\n').collect();
+        assert_eq!(lines.len(), 3);
+        assert_eq!(serde_json::from_slice::<Vec<item::Item>>(lines[1]).unwrap().len(), 1);
+        assert_eq!(decode(&encoded), Some(song));
     }
 
     #[test]
