@@ -612,6 +612,7 @@ pub struct Holding(pub Callback<bool>);
 /// id, and is remembered as the last touched (for a macro's "assign").
 #[component]
 fn BlockFace(
+    #[props(default)] floating: bool,
     tapped: bool,
     whose: ChainOwner,
     layer: String,
@@ -629,6 +630,7 @@ fn BlockFace(
             hold.call(holds);
         }
     });
+    use_context_provider(|| face::hardware::Hold(on_hold));
     let selected = (form == FormFactor::Panel && matches!(block.processor.as_str(), "fts:comp" | "fts:de-esser")).then(|| block.id.clone());
     let meters = use_memo(use_reactive!(|selected| {
         let id = selected.as_ref()?;
@@ -719,6 +721,11 @@ fn BlockFace(
     if packaged && let Some(effect) = effect {
         let held = panel_held(&block);
         let mut feeds = meters.read().as_ref().map(panel_feeds).unwrap_or_default();
+        if block.processor == "fts:de-esser"
+            && let Some(readings) = meters.read().as_ref()
+        {
+            feeds.push(("spectrum".into(), readings.spectrum_db.iter().copied().map(f64::from).collect()));
+        }
         // The chain's taps either side of the block: its levels in and out,
         // for any effect (the compressor's own readings say them already).
         if let Some(read) = own_feeds {
@@ -740,7 +747,7 @@ fn BlockFace(
         let (layer, id) = (layer.clone(), block.id.clone());
         let on_change = move |changes: Vec<effect_panel::Change>| send_panel_changes(execute, whose, &layer, &id, changes);
         return rsx! {
-            div { style: "width:900px; max-width:100%; height:620px;",
+            div { style: if floating { "width:100%; height:100%; min-width:0; min-height:0;" } else { "width:900px; max-width:100%; height:620px;" },
                 effect_panel::window::EffectPanel { slot:block.id.clone(),effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change, on_hold }
             }
         };

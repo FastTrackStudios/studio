@@ -155,6 +155,10 @@ pub struct Grab {
     horizontal_log: Option<(f64, f64)>,
 }
 
+/// Optional host undo grouping for a continuous turn.
+#[derive(Clone, Copy)]
+pub struct Hold(pub Callback<bool>);
+
 /// A face's shared drag area. The knob supplies its own parameter and
 /// start position so motion can continue over other controls.
 #[component]
@@ -164,13 +168,15 @@ pub fn KnobSurface(
     children: Element,
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
+    let hold = try_use_context::<Hold>();
     let drag = move |event: MouseEvent| {
         let Some(held) = grab.peek().clone() else { return };
-        let up = held.y - event.client_coordinates().y;
+        let scale = if event.modifiers().shift() { 0.1 } else { 1.0 };
+        let up = (held.y - event.client_coordinates().y) * scale;
         let value = if let Some((x, width)) = held.horizontal_log {
             let ratio = held.parameter.max / held.parameter.min;
             held.parameter
-                .clamp(held.parameter.plain(held.from) * ratio.powf((event.client_coordinates().x - x) / width))
+                .clamp(held.parameter.plain(held.from) * ratio.powf((event.client_coordinates().x - x) * scale / width))
         } else {
             turned(&held.parameter, held.from, up)
         };
@@ -178,9 +184,22 @@ pub fn KnobSurface(
     };
     crate::generic::DragSurface(crate::generic::DragSurfaceProps {
         cross_controls: false,
-        pressed: None,
+        pressed: Some(EventHandler::new(move |_| {
+            if grab.peek().is_some()
+                && let Some(Hold(hold)) = hold
+            {
+                hold.call(true)
+            }
+        })),
         moved: EventHandler::new(drag),
-        released: EventHandler::new(move |_| grab.set(None)),
+        released: EventHandler::new(move |_| {
+            if grab.peek().is_some()
+                && let Some(Hold(hold)) = hold
+            {
+                hold.call(false)
+            }
+            grab.set(None)
+        }),
         attributes,
         children,
     })
@@ -430,9 +449,39 @@ pub fn KnobControl(
     let text_for_edit = if start_empty { String::new() } else { text.clone() };
     let input_style = entry_style.unwrap_or_else(|| format!("width:{}px; font-size:9px; padding:0 2px; text-align:center; background:#121317; color:{INK}; border:1px solid {accent}; border-radius:2px; outline:none;", size + 12.0));
     let is_editing = *editing.read();
+    let param_step = parameter.clone();
+    let nudge = move |up: bool, fine: bool| {
+        let by = param_step
+            .step_count()
+            .map_or(if fine { 0.001 } else { 0.01 }, |n| 1. / f64::from(n.saturating_sub(1).max(1)));
+        let to = Normalized::new((position.get() + if up { by } else { -by }).clamp(0., 1.));
+        on_change.call((param_step.id.clone(), param_step.plain(to)));
+    };
+    let wheel = nudge.clone();
     rsx! {
         div {
             "data-knob": "{key}",
+            tabindex:"0",
+            onwheel:move |event:WheelEvent|{
+                let delta=event.delta().strip_units();
+                let y=if delta.y!=0.{delta.y}else{delta.x};
+                if !is_editing && y!=0. {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    wheel(y<0.,event.modifiers().shift());
+                }
+            },
+            onkeydown:move |event:KeyboardEvent|{
+                if is_editing{return;}
+                let up=match event.key().to_string().as_str(){
+                    "ArrowRight"|"ArrowUp"=>true,
+                    "ArrowLeft"|"ArrowDown"=>false,
+                    _=>return,
+                };
+                event.prevent_default();
+                event.stop_propagation();
+                nudge(up,event.modifiers().shift());
+            },
             "data-value": "{text}",
             title: "{label}: {text} (double-click to reset, Alt+double-click to type)",
             style: "{style}",

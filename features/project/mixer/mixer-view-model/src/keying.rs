@@ -476,6 +476,39 @@ pub fn sources_gone(project: &ProjectState, going: &[TrackId]) -> Vec<ProjectAct
     staying.flat_map(let_go).collect()
 }
 
+/// The closed picker needs the sources already connected, without
+/// checking a proposed routing change for every track in the project.
+pub fn key_title(project: &ProjectState, slot: u64) -> Option<String> {
+    let (Owner::Track(track), _, block) = project.effects.block(slot)? else {
+        return None;
+    };
+    let all = keyed(project, track);
+    let of = all.iter().find(|each| each.block.id == block.id)?;
+    Some(source_title(project, &listening_to(of)))
+}
+
+fn listening_to(of: &Keyed<'_>) -> Vec<TrackId> {
+    // A send alone doesn't key a processor set to its internal detector.
+    if listens(of.block) {
+        of.hears.iter().map(|aside| aside.from).collect()
+    } else {
+        Vec::new()
+    }
+}
+
+fn source_title(project: &ProjectState, sources: &[TrackId]) -> String {
+    let names: Vec<&str> = sources
+        .iter()
+        .filter_map(|from| project.tracks.get(*from))
+        .map(|track| track.name.as_str())
+        .collect();
+    if names.is_empty() {
+        "Key from".to_owned()
+    } else {
+        format!("Key from: {}", names.join(", "))
+    }
+}
+
 /// An insert's "Key from" list: every other track, the one keying it
 /// checked, those that would feed back dim. None on an effect that takes no
 /// key, or on the master, which nothing sends to.
@@ -483,11 +516,8 @@ pub(crate) fn rows(project: &ProjectState, owner: Owner, block: &Block) -> Optio
     let Owner::Track(track) = owner else { return None };
     let all = keyed(project, track);
     let of = all.iter().find(|each| each.block.id == block.id)?;
-    // Sent to it but not listened to, a source doesn't key it.
-    let sources: Vec<TrackId> = match listens(of.block) {
-        true => of.hears.iter().map(|aside| aside.from).collect(),
-        false => Vec::new(),
-    };
+    let sources = listening_to(of);
+    let label = source_title(project, &sources);
     let id = sends::fresh(project);
     let to = Destination::Track {
         track,
@@ -513,16 +543,6 @@ pub(crate) fn rows(project: &ProjectState, owner: Owner, block: &Block) -> Optio
             },
         );
     }
-    let names: Vec<&str> = sources
-        .iter()
-        .filter_map(|from| project.tracks.get(*from))
-        .map(|track| track.name.as_str())
-        .collect();
-    let label = if names.is_empty() {
-        "Key from".to_owned()
-    } else {
-        format!("Key from: {}", names.join(", "))
-    };
     Some(Row::Sub(label, list.into_iter().map(|row| row.map(&Ask::Edit)).collect()))
 }
 

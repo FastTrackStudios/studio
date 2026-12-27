@@ -23,6 +23,7 @@ const GROOVE_RETRIG: f64 = 0.050;
 #[derive(Default)]
 pub struct Lines {
     /// When each groove track plays, by time.
+    references: BTreeMap<TrackId, Vec<f64>>,
     grooves: BTreeMap<TrackId, Vec<f64>>,
     /// When each class is written, by time.
     written: BTreeMap<ClassLabel, Vec<f64>>,
@@ -184,6 +185,17 @@ impl Lines {
     /// target is one.
     pub fn read(media: &MediaStoreRef, song: &Song, group: &EditGroup, base: &Settings, plan: &[PlanStep]) -> Result<Lines, RequestError> {
         let every: Vec<Settings> = plan.iter().map(|s| base.with(&s.settings)).chain([base.clone()]).collect();
+        let mut references = BTreeMap::new();
+        for settings in &every {
+            if let Target::Follow(track) = settings.target
+                && let std::collections::btree_map::Entry::Vacant(entry) = references.entry(track)
+            {
+                if song.tracks.get(track).is_none() {
+                    return Err(RequestError::NoSuchTrack { track });
+                }
+                entry.insert(reference(media, song, track)?);
+            }
+        }
         let mut grooves = BTreeMap::new();
         for track in every.iter().filter_map(|s| s.groove) {
             if song.tracks.get(track).is_none() {
@@ -198,7 +210,7 @@ impl Lines {
         } else {
             BTreeMap::new()
         };
-        let planned = if every.iter().any(|s| s.target == Target::Planned) && !group.events.is_empty() {
+        let planned = if every.iter().any(|s| matches!(s.target, Target::Planned | Target::Follow(_))) && !group.events.is_empty() {
             // As recorded: the same plan whatever has been edited since.
             let settings = editing::plan::Settings {
                 plan_fills: base.fills != editing::Fills::Skip,
@@ -213,6 +225,7 @@ impl Lines {
             patterns.entry(triplets).or_insert_with(|| Pattern::read(song, group, triplets));
         }
         Ok(Lines {
+            references,
             grooves,
             written,
             planned,
@@ -225,7 +238,7 @@ impl Lines {
     pub fn pattern(&self, settings: &Settings) -> Option<&Pattern> {
         match settings.target {
             Target::Pattern => self.patterns.get(&triplets(settings)),
-            Target::Guided | Target::Reference | Target::Grid | Target::Planned => None,
+            Target::Guided | Target::Reference | Target::Grid | Target::Planned | Target::Follow(_) => None,
         }
     }
 
@@ -234,8 +247,19 @@ impl Lines {
     #[must_use]
     pub fn of(&self, song: &Song, settings: &Settings, grid: u32, event: &Event) -> Option<f64> {
         let (class, at) = (&event.class, event.at);
-        if settings.target == Target::Planned {
+        if matches!(settings.target, Target::Planned | Target::Follow(_)) {
             let line = *self.planned.as_ref()?.targets.get(&event.id.0)?;
+            if let Target::Follow(track) = settings.target {
+                let (_, step) = grid_line(song, grid, STRAIGHT, at);
+                let reference = self.references.get(&track)?;
+                let attack = nearest(reference, at);
+                let grid = if grid == 16 && thirds(reference, at, step, |t| straight(song, 12, t), |t| straight(song, grid, t)) {
+                    12
+                } else {
+                    grid
+                };
+                return Some(follow(at, line, step, attack, |t| straight(song, grid, t)));
+            }
             return Some(self.grooved(song, settings, grid, line).unwrap_or(line));
         }
         if settings.target == Target::Reference {
@@ -255,4 +279,105 @@ impl Lines {
         let reach = GROOVE_REACH.min(apart / 3.0);
         nearest(self.grooves.get(&settings.groove?)?, line).filter(|played| (played - line).abs() <= reach)
     }
+}
+
+/// Read the reference in project time, including comp changes, source
+/// offsets and repeated items. MIDI notes are already attacks.
+fn reference(media: &MediaStoreRef, song: &Song, track: TrackId) -> Result<Vec<f64>, RequestError> {
+    let notes = written::notes(song, track);
+    let mut times: Vec<_> = notes.iter().map(|note| note.time).collect();
+    let items = song.heard_items(track);
+    if let Some(end) = items.iter().map(item::Item::end).max_by(f64::total_cmp) {
+        let heard = audio::hear(media, &audio::chosen(song, &items), (0., end))?;
+        let width = (heard.rate / 1000.).round().max(1.) as usize;
+        times.extend(attacks(&heard.samples, width).map(|i| heard.time(i)));
+    }
+    times.sort_by(f64::total_cmp);
+    Ok(times)
+}
+
+/// A rise of 9 dB above the previous 12 ms. Gate at the recording's
+/// 60th percentile and keep the first rise of each attack.
+fn attacks(samples: &[f32], width: usize) -> impl Iterator<Item = usize> {
+    let peaks: Vec<_> = samples
+        .chunks(width)
+        .map(|chunk| {
+            let peak = chunk.iter().map(|s| s.abs()).fold(0_f32, f32::max);
+            20. * (peak + 0.0001).log10()
+        })
+        .collect();
+    let mut sorted = peaks.clone();
+    let k = sorted.len() * 3 / 5;
+    let gate = if sorted.is_empty() {
+        0.
+    } else {
+        *sorted.select_nth_unstable_by(k, f32::total_cmp).1
+    };
+    let mut last = None;
+    (0..peaks.len()).filter_map(move |i| {
+        let prior = &peaks[i.saturating_sub(12)..i];
+        let base = if prior.len() < 4 {
+            -80.
+        } else {
+            prior.iter().sum::<f32>() / prior.len() as f32
+        };
+        if peaks[i] <= gate || peaks[i] - base <= 9. {
+            return None;
+        }
+        let fresh = last.replace(i).is_none_or(|prev| i - prev > 45);
+        fresh.then_some(i * width)
+    })
+}
+
+/// Two different offbeats in the surrounding four beats must favour
+/// thirds. A lone early sixteenth cannot change the subdivision.
+fn thirds(reference: &[f64], at: f64, step: f64, triplet: impl Fn(f64) -> f64, straight: impl Fn(f64) -> f64) -> bool {
+    let mut first = None;
+    for &t in reference[reference.partition_point(|t| *t < at - 8. * step)..]
+        .iter()
+        .take_while(|t| **t <= at + 8. * step)
+    {
+        let line = triplet(t);
+        if (line - t).abs() < step * 0.14 && (straight(t) - t).abs() > step * 0.2 {
+            if first.is_some_and(|prior: f64| (prior - line).abs() > step * 0.5) {
+                return true;
+            }
+            first = Some(line);
+        }
+    }
+    false
+}
+
+fn follow(at: f64, planned: f64, step: f64, attack: Option<f64>, line: impl Fn(f64) -> f64) -> f64 {
+    let Some(t) = attack.filter(|t| (t - at).abs() <= (step * 0.68).min(0.060)) else {
+        return planned;
+    };
+    let candidate = line(t);
+    if (candidate - at).abs() <= step * 0.75 && (candidate - planned).abs() > step * 0.15 {
+        candidate
+    } else {
+        planned
+    }
+}
+
+#[test]
+fn follow_uses_the_line_not_the_reference_latency_and_keeps_departures() {
+    let grid = |t: f64| (t * 10.).round() / 10.;
+    assert_eq!(follow(1.052, 1.1, 0.1, Some(1.009), grid), 1.);
+    assert_eq!(follow(1.052, 1.1, 0.1, Some(0.9), grid), 1.1);
+    assert_eq!(follow(1.052, 1.1, 0.1, None, grid), 1.1);
+    let mut samples = [0.; 400];
+    for i in [20, 24, 100] {
+        samples[2 * i] = 1.;
+    }
+    assert_eq!(attacks(&samples, 2).collect::<Vec<_>>(), [40, 200]);
+}
+
+#[test]
+fn reference_thirds_need_distinct_neighbours() {
+    let grid = |t: f64| (t * 4.).round() / 4.;
+    let triplet = |t: f64| (t * 3.).round() / 3.;
+    assert!(!thirds(&[0., 0.33, 0.34, 0.5], 0.3, 0.25, triplet, grid));
+    assert!(thirds(&[0., 0.33, 0.67, 1.], 0.3, 0.25, triplet, grid));
+    assert!(!thirds(&[0., 0.33, 0.67, 1.], 4., 0.25, triplet, grid));
 }

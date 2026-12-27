@@ -13,6 +13,7 @@ kind = "impl"
 deesser.workspace = true
 deesser-dsp.workspace = true
 dynamics-dsp.workspace = true
+dsp-core = { workspace = true, features = ["audio"] }
 comp.workspace = true
 parameters.workspace = true
 processor.workspace = true

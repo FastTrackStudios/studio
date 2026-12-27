@@ -18,6 +18,7 @@ pub mod oversampler;
 mod parameters;
 pub mod prepared;
 pub mod shaper;
+mod tape;
 
 pub use config::{BandConfig, MultibandConfig, MultibandError, ProcessSpec};
 pub use crossover::{CrossoverDesign, CrossoverProcessor, LINEAR_PHASE_LATENCY, crossover_latency, sanitize_cutoffs};

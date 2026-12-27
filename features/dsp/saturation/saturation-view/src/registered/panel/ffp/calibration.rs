@@ -7,7 +7,7 @@ const CURVES: [(usize, [(f64, f64); 3]); 28] = [
     (3, [(0.05, -2.21), (0.75, -11.55), (1.0, -13.19)]),
     (5, [(0.05, -0.27), (0.1, -0.82), (0.15, -1.34)]),
     (30, [(0.096, -0.45), (0.330, -3.75), (0.851, -5.33)]),
-    (6, [(0.05, 0.93), (0.3, -3.43), (0.95, -8.01)]),
+    (38, [(0.2, 0.), (0.5, 0.), (0.8, 0.)]),
     (7, [(0.05, -1.79), (0.35, -7.14), (0.85, -9.6)]),
     (31, [(0.154, -4.61), (0.575, -6.54), (0.896, -5.21)]),
     (9, [(0.05, -2.87), (0.25, -4.16), (0.9, -4.48)]),
@@ -141,6 +141,16 @@ mod tests {
     use super::*;
     use saturation_dsp::multiband::{MultibandConfig, MultibandProcessor, ProcessSpec};
     use std::f64::consts::TAU;
+
+    #[test]
+    fn tape_import_preserves_drive_and_native_level() {
+        for drive in [0., 0.25, 0.6, 0.875, 1.] {
+            let (style, mapped, trim) = translate(6, drive);
+            assert_eq!(Some(style), saturation::styles::style_index("punch_tape"));
+            assert!((mapped - drive).abs() < 1e-12);
+            assert_eq!(trim, 0.);
+        }
+    }
 
     #[test]
     fn each_imported_style_selects_a_distinct_profile_at_every_drive() {

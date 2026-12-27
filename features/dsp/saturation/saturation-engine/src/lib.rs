@@ -205,7 +205,7 @@ impl Stage {
                 let el = self.emphasis[0].pre(*left);
                 let er = self.emphasis[1].pre(*right);
                 let (wl, wr) = match self.engine {
-                    Engine::Deluxe => self.deluxe.process(f64::from(el), f64::from(er)),
+                    Engine::Deluxe | Engine::DeluxeParallel => self.deluxe.process(f64::from(el), f64::from(er)),
                     Engine::Bluebox { .. } | Engine::Preamp => self.bluebox.process(f64::from(el), f64::from(er)),
                 };
                 *left = self.emphasis[0].post(wl as f32) * output;
@@ -267,7 +267,10 @@ pub fn sync(stage: &mut Stage, values: &Values) {
     }
     // The measured models take the same knobs through their own mapping.
     match profile.engine {
-        Engine::Deluxe => stage.deluxe.set(deluxe_params(&controls)),
+        Engine::Deluxe | Engine::DeluxeParallel => {
+            stage.deluxe.align_parallel(profile.engine == Engine::DeluxeParallel);
+            stage.deluxe.set(deluxe_params(&controls));
+        }
         Engine::Bluebox { sat_freq, alt_tube } => stage.bluebox.set(bluebox_params(&controls, sat_freq, alt_tube)),
         Engine::Preamp => {}
     }
@@ -287,11 +290,13 @@ pub fn stage(values: &Values, rate: SampleRate) -> Stage {
 }
 
 /// The latency `values`' profile has, given the Bluebox's: the Bluebox's
-/// on a Bluebox, none on the other engines.
+/// on a Bluebox and the dry return delay on Deluxe Parallel.
 #[must_use]
 pub fn latency_of(values: &Values, bluebox: u32) -> u32 {
     if matches!(values.profile().engine, Engine::Bluebox { .. }) {
         bluebox
+    } else if values.profile().engine == Engine::DeluxeParallel {
+        saturation_dsp::deluxe::PARALLEL_LATENCY as u32
     } else {
         0
     }

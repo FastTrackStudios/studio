@@ -1,0 +1,7 @@
+# Parallel tape and drive
+
+The importer maps Saturn 2 Warm Tape to Punch Tape. Original native Warm Tape and Deluxe keep their indices and algorithms. The new Deluxe Parallel option delays the dry signal by nine host samples to match the drive path in the passband and removes subsonic energy. It targets the parallel blend of Devil-Loc Deluxe. It does not impose the external processor’s reported 63 samples of latency.
+
+The tape model uses two operating points. Each has a pre-emphasis bank of parallel state-variable filters, a soft limiter with an odd polynomial and a small even term, and a parallel soft clipper. Separate post filters mix the branches. Exponential power followers at 1.7 and 14 ms track attack and sustained level. Both paths stay warm during drive changes. The interpolation is a prediction between two measured drive regions, with clean input at zero. Neither measured setting used crossover filters or feedback.
+
+Fit with 48 kHz sines from 60 Hz through 3.2 kHz and the first of two disjoint drum excerpts. Reserve 252 Hz, 1.6 kHz, all −24 dBFS tones and the other excerpt for checking. Score the actual imported processor using ten octaves from 20 Hz and H2–H7 at each tone. A 250 ms Hann window puts the harmonic bins 4 Hz apart. Separate bins below −85 dBFS when reporting harmonic errors. The error of a faint harmonic can be large even when the total octave energy agrees. Time-domain subtraction is diagnostic only.
