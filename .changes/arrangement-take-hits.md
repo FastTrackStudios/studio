@@ -3,6 +3,7 @@
 "editing-engine" = "patch"
 "comping" = "patch"
 "project" = "patch"
+"loro-project" = "patch"
 "timeline-view-model" = "patch"
 "timeline-view" = "patch"
 "arrangement-canvas" = "patch"
