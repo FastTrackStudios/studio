@@ -33,35 +33,43 @@ fn read(root: Node<'_, '_>, new: &mut Block) -> Option<&'static str> {
             };
             let high = |x| skew(x, 100., 6000., 20000.);
             let mult = skew(v("BassMult")?, 0.25, 1., 4.);
+            let shelf = 24. * (v("HighShelf")? - 1.);
+            let corner = high(v("HighFreq")?);
+            let cut = high(v("HighCut")?);
+            // The high shelf damps recirculating sound. Post EQ alone
+            // also darkens the first reflections. On the measured hall
+            // and plate, split the shelf and compensate the wet path.
+            let (level, post, decay, cutoff) = match mode {
+                8 => (-7.5 - 0.21 * shelf, 0., shelf / 2., (1.4 * cut).min(20000.)),
+                12 => (-12. - 0.135 * shelf, shelf / 4., shelf / 2., cut),
+                _ => (0., shelf, 0., cut),
+            };
+            let mut params = vec![
+                ("profile", profile),
+                ("wet_gain", level),
+                ("mix", v("Mix")?),
+                ("size", v("Size")?),
+                ("predelay", skew(v("PreDelay")?, 0., 100., 500.)),
+                ("decay_mode", 1.),
+                ("decay_time", skew(v("Decay")?, 0.2, 7., 70.)),
+                ("diffusion", (v("EarlyDiffusion")? + v("LateDiffusion")?) / 2.),
+                ("modulation", v("ModDepth")?),
+                ("pshape_1", 3.),
+                ("pfreq_1", (10. + 1490. * v("LowCut")?).max(20.)),
+                ("pshape_2", 4.),
+                ("pfreq_2", cutoff),
+                ("pshape_3", 2.),
+                ("pfreq_3", corner),
+                ("pgain_3", post),
+                ("dshape_1", 1.),
+                ("dfreq_1", skew(v("BassXover")?, 100., 700., 10000.)),
+                ("drate_1", (20. * mult.log10()).clamp(-12., 12.)),
+            ];
+            if decay != 0. {
+                params.extend([("dshape_2", 2.), ("dfreq_2", corner), ("drate_2", decay)]);
+            }
             (
-                vec![
-                    ("profile", profile),
-                    (
-                        "wet_gain",
-                        match mode {
-                            12 => -12.,
-                            8 => -7.5,
-                            _ => 0.,
-                        },
-                    ),
-                    ("mix", v("Mix")?),
-                    ("size", v("Size")?),
-                    ("predelay", skew(v("PreDelay")?, 0., 100., 500.)),
-                    ("decay_mode", 1.),
-                    ("decay_time", skew(v("Decay")?, 0.2, 7., 70.)),
-                    ("diffusion", (v("EarlyDiffusion")? + v("LateDiffusion")?) / 2.),
-                    ("modulation", v("ModDepth")?),
-                    ("pshape_1", 3.),
-                    ("pfreq_1", (10. + 1490. * v("LowCut")?).max(20.)),
-                    ("pshape_2", 4.),
-                    ("pfreq_2", high(v("HighCut")?)),
-                    ("pshape_3", 2.),
-                    ("pfreq_3", high(v("HighFreq")?)),
-                    ("pgain_3", 24. * (v("HighShelf")? - 1.)),
-                    ("dshape_1", 1.),
-                    ("dfreq_1", skew(v("BassXover")?, 100., 700., 10000.)),
-                    ("drate_1", (20. * mult.log10()).clamp(-12., 12.)),
-                ],
+                params,
                 "Approximate space, time, calibrated return, mix, size, tone, bass decay, averaged diffusion and modulation depth · original only: Attack, ColorMode, ModRate, exact ReverbMode and mixLock",
             )
         }
@@ -136,6 +144,24 @@ mod tests {
         bytes.truncate(15);
         assert_eq!(xml(&bytes), None);
     }
+    #[test]
+    fn damping_reaches_the_tail_and_leaves_the_direct_signal_alone() {
+        for (mode, post, rate, gain) in [(0.333333, 0., -12., -2.46), (0.5, -6., -12., -8.76), (0.541667, -24., 0., 0.)] {
+            let mut block = Block::signal("1", "reverb");
+            let xml = format!(
+                r#"<ValhallaVintageVerb ReverbMode="{mode}" Mix=".7" Size=".4" PreDelay="0" Decay=".5" BassMult=".5" BassXover=".5" EarlyDiffusion="1" LateDiffusion="1" ModDepth=".5" LowCut="0" HighCut="1" HighFreq=".5" HighShelf="0"/>"#
+            );
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            read(doc.root_element(), &mut block).unwrap();
+            let p = &block.params;
+            assert_eq!(p["mix"], 0.7);
+            assert_eq!(p["pgain_3"], post);
+            assert_eq!(p.get("drate_2").copied().unwrap_or_default(), rate);
+            assert!((p["wet_gain"] - gain).abs() < 0.001);
+            assert!(p["pfreq_2"] <= 20000.);
+        }
+    }
+
     #[test]
     fn room_uses_seconds_for_the_tail() {
         let mut block = Block::signal("1", "reverb");
