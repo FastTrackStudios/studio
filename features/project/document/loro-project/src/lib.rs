@@ -3022,8 +3022,9 @@ fn json(value: &impl Serialize) -> LoroValue {
     to_loro(&serde_json::to_value(value).expect("our own values serialize"))
 }
 
-/// Write the fields of `after` that differ from `before` (all of them for
-/// a new record) into the record `key` of `map`.
+/// New slices need only the four required fields and overrides of the
+/// reader's defaults. On existing records a reset must still be written,
+/// so it wins over the earlier value and can be undone independently.
 fn write_record(
     map: &LoroMap,
     key: &str,
@@ -3034,8 +3035,12 @@ fn write_record(
         (Some(_), Some(record)) => record,
         _ => map.insert_container(key, LoroMap::new())?,
     };
+    static DEFAULTS: std::sync::LazyLock<Vec<(&str, LoroValue)>> =
+        std::sync::LazyLock::new(|| item_fields(&Item::new(ItemId(0), TrackId(0), "", 0., 1.)));
+    let previous = before.as_deref().unwrap_or(&DEFAULTS);
     for (n, (name, value)) in after.into_iter().enumerate() {
-        if before.as_ref().is_none_or(|before| before[n].1 != value) {
+        let required = matches!(name, "track" | "kind" | "position" | "length");
+        if (before.is_none() && required) || previous[n].1 != value {
             record.insert(name, value)?;
         }
     }
@@ -4424,6 +4429,31 @@ mod items_read_again {
 
     fn named(keys: &[&str]) -> ItemsChanged {
         ItemsChanged::Keys(keys.iter().map(|key| (*key).to_owned()).collect())
+    }
+
+    #[test]
+    fn new_slice_omits_defaults_but_reset_and_undo_are_explicit() {
+        let doc = LoroDoc::new();
+        let map = doc.get_map(ITEMS);
+        let original = Item::new(ItemId(1), TrackId(1), "audio", 0., 1.);
+        let mut moved = original.clone();
+        moved.position = 3.;
+        moved.rate = 1.25;
+        moved.preserve_pitch = false;
+        let record = write_record(&map, "1", None, item_fields(&original)).unwrap();
+        assert_eq!(record.len(), 4);
+        let read = || item_of(&doc, "1", &record.get_deep_value()).unwrap();
+        assert_eq!(read(), original);
+        write_record(&map, "1", Some(item_fields(&original)), item_fields(&moved)).unwrap();
+        assert_eq!(record.len(), 6);
+        assert_eq!(read(), moved);
+        write_record(&map, "1", Some(item_fields(&moved)), item_fields(&original)).unwrap();
+        assert_eq!(read(), original);
+        // A fully populated record from an older writer reads identically.
+        for (key, value) in item_fields(&original) {
+            record.insert(key, value).unwrap();
+        }
+        assert_eq!(read(), original);
     }
 
     fn imported_song() -> LoroProject {
