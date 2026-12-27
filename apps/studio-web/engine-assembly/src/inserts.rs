@@ -19,7 +19,7 @@ const SAMPLER: &str = "sampler";
 /// The built-in effects made here: the desktop's, less those that read
 /// files (a capture, a microphone's model) or follow notes (pitch
 /// correction, the drum trigger).
-const EFFECTS: [&str; 12] = [
+const EFFECTS: [&str; 13] = [
     "saturation",
     "eq",
     "gate",
@@ -27,6 +27,7 @@ const EFFECTS: [&str; 12] = [
     "de-esser",
     "limiter",
     "transient",
+    "bass-enhancer",
     "pitch",
     "unison",
     "delay",
@@ -39,6 +40,9 @@ pub fn takes(block: &Block) -> Option<Takes> {
     // The guide's own voices are synthesized; a folder of them isn't here.
     if name == SAMPLER || name == "synth" || (name == "guide" && block.state.is_none()) {
         return Some(Takes::Midi);
+    }
+    if name == "bass-enhancer" {
+        return Some(Takes::AudioWithMidiTap);
     }
     EFFECTS.contains(&name.as_str()).then_some(Takes::Audio)
 }
@@ -169,6 +173,7 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
             (Box::new(processor) as Box<dyn Processor>, max, apply, pitch::parameters())
         }
         "transient" => fixed!(transient_engine::Transient::new(rate), transient::parameters()),
+        "bass-enhancer" => variable!(bass_enhancer_engine::BassEnhancer::new(rate), bass_enhancer::parameters()),
         "synth" => {
             let (controller, processor) = synth_engine::Synth::new(MAX_FRAMES, rate.hz() as f32);
             // Its first generator: the queue is empty, so it's always taken.

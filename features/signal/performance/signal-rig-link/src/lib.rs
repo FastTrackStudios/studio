@@ -114,6 +114,7 @@ pub fn builtin_parameters(block: &Block) -> Option<Vec<parameters::Parameter>> {
         "unison" => unison::parameters(),
         "pitch-correction" => pitch_correction::parameters(),
         "transient" => transient::parameters(),
+        "bass-enhancer" => bass_enhancer::parameters(),
         "drum-trigger" => drum_trigger::parameters(),
         "nam" => nam::parameters(),
         "amp-sim" => amp_sim::parameters(),
