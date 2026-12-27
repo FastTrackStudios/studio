@@ -742,7 +742,7 @@ pub trait Project {
     #[traced(skip)]
     fn latest(&self) -> Latest;
 
-    /// The last large local step for display only. Never a read for
+    /// The last independent local step for display only. Never a read for
     /// another edit, a save, a sync version or a history operation.
     #[traced(skip)]
     fn step_view(&self) -> Option<StepView>;

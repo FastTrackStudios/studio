@@ -706,14 +706,14 @@ impl LoroProject {
     /// own; in a batch with other actions they're refused as nothing to undo.
     /// Actions that are all [`Undo::Unstepped`] make no step and keep redo.
     pub fn execute_all(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
-        self.execute_showing(actions, |_, _, _| {})
+        self.execute_showing(actions, |_, _| {})
     }
 
     /// Run actions as [`execute_all`](Self::execute_all) does, but as no
     /// step: a change nobody asked for (where the song's media is, now it
     /// has moved), which an undo mustn't take back in place of what they did.
     pub fn mend(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
-        self.executed(actions, true, |_, _, _| {})
+        self.executed(actions, true, |_, _| {})
     }
 
     /// Show a validated, independent step before encoding the change.
@@ -721,7 +721,7 @@ impl LoroProject {
     pub fn execute_showing(
         &mut self,
         actions: &[ProjectAction],
-        show: impl FnOnce(&ProjectState, &ProjectState, usize),
+        show: impl FnOnce(&ProjectState, &ProjectState),
     ) -> Result<Vec<u8>, ProjectError> {
         self.executed(actions, false, show)
     }
@@ -730,7 +730,7 @@ impl LoroProject {
         &mut self,
         actions: &[ProjectAction],
         mending: bool,
-        show: impl FnOnce(&ProjectState, &ProjectState, usize),
+        show: impl FnOnce(&ProjectState, &ProjectState),
     ) -> Result<Vec<u8>, ProjectError> {
         let version = self.doc.oplog_vv();
         match actions {
@@ -755,7 +755,8 @@ impl LoroProject {
                     return Err(nothing_to(*history));
                 }
                 // From what's shown, over what's there: a chart laid again is written with it.
-                let mut after = self.state().apply_all(actions)?;
+                let shown = self.state();
+                let mut after = shown.apply_all(actions)?;
                 let before = self.raw();
                 let changed = if mending {
                     mend_recordings(&before, &mut after);
@@ -769,7 +770,7 @@ impl LoroProject {
                 after.items.publish_changes(&before.items, changed);
                 let changed = after.items.changed_since(&before.items);
                 if !mending && !self.grouping && actions.iter().any(|action| action.undo() != Undo::Unstepped) {
-                    show(&before, &after, changed.len());
+                    show(&shown, &after);
                 }
                 write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
                 drop(changed);
