@@ -168,6 +168,7 @@ fn across_blocks<T: Eq>(name: &str, render: impl Fn(u32) -> Vec<T>) {
 /// Compare both channels, including signed zeros. A missing processor
 /// passing dry audio through mustn't count as an effect passing the test.
 fn audio_across_blocks(name: &str, make: impl Fn(u32) -> crate::Engine) {
+    compare_with_export(name, make(128));
     across_blocks(name, |block| {
         let engine = make(block);
         instruments::play(&engine);
@@ -178,4 +179,49 @@ fn audio_across_blocks(name: &str, make: impl Fn(u32) -> crate::Engine) {
         assert!(samples.iter().any(|s| *s != 0.0), "{name}: silent");
         samples.into_iter().map(f32::to_bits).collect()
     });
+}
+
+/// Use the real mixdown copy, including its reconstruction of the effect
+/// and its parameters. The fixtures use synthetic audio.
+fn compare_with_export(name: &str, engine: crate::Engine) {
+    use ::render::{self, Listening as _};
+
+    let folder = tempfile::tempdir().unwrap();
+    let song = folder.path();
+    engine.use_media_of(song);
+    let files = engine
+        .listening
+        .render_mix(render::RenderMix {
+            request: render::RenderRequest {
+                range: render::Range::Span { from: 0., to: 1.5 },
+                naming: render::Naming {
+                    folder: "Renders".into(),
+                    pattern: "master".into(),
+                },
+                ..Default::default()
+            },
+            bypass_signal: false,
+            exact: true,
+            full: false,
+        })
+        .unwrap();
+    let mut reference = old_support::both(&std::fs::read(song.join(&files[0].path)).unwrap());
+    let latency = u64::from(engine.latency().unwrap());
+    // Play alone ramps the master in. Check those frames too.
+    for (frame, pair) in reference.chunks_exact_mut(2).take(transport::DECLICK_FRAMES as usize).enumerate() {
+        for sample in pair {
+            *sample *= frame as f32 / transport::DECLICK_FRAMES as f32;
+        }
+    }
+    instruments::play(&engine);
+    let mut played = Vec::new();
+    engine.render_into(72_000 + latency, &mut played).unwrap();
+    let played = &played[2 * latency as usize..];
+    assert_eq!(played.len(), reference.len(), "{name}");
+    assert!(played.iter().any(|s| *s != 0.), "{name} silent");
+    assert_eq!(
+        played.iter().zip(&reference).position(|(a, b)| a.to_bits() != b.to_bits()),
+        None,
+        "{name} first different interleaved sample after compensating {latency} frames"
+    );
 }

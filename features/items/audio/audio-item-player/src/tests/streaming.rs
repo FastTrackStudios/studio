@@ -793,6 +793,18 @@ fn a_guide_further_on_in_the_file_is_read_through_a_window_of_its_own() {
     assert!(!Arc::ptr_eq(own, guide));
 }
 
+#[test]
+fn a_landing_claims_its_actual_window_and_respects_an_existing_writer() {
+    use item::ItemPlayer as _;
+
+    let (player, mut processor) = follower(&store_at(HZ));
+    follow(&player, &[&cut(1, 1.0, 8.0, 0.5)]);
+    let window = windows_of(&mut processor).remove(0);
+    let id = Arc::as_ptr(&window) as usize;
+    assert!(player.claim_landing(&mut |key| key == id));
+    assert!(!player.claim_landing(&mut |key| key != id));
+}
+
 /// A locate read the file's own frames into a window at the engine's rate:
 /// a 44.1 kHz file played another place for a quarter of a second.
 #[test]
