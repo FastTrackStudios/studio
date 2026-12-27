@@ -27,6 +27,7 @@ pub mod module_spec;
 pub mod preset_spec;
 pub mod runtime;
 pub mod sampler_rig;
+mod strip;
 
 pub use crate::bank::{Playback, PreloadProfile, SamplerBank};
 pub use crate::block::{BlockParams, BlockSpec, SamplerBlock};
