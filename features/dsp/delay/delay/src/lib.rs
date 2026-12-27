@@ -60,6 +60,8 @@ pub mod id {
     pub const FLUTTER: &str = "flutter";
     pub const DUCK: &str = "duck";
     pub const MIX: &str = "mix";
+    /// Fade in repeats before fading out the original at half travel.
+    pub const UNITY_CENTER: &str = "unity_center";
     pub const CHARACTER_A: &str = "chara";
     pub const CHARACTER_B: &str = "charb";
 
@@ -181,7 +183,7 @@ fn note(id: &str, name: &str) -> Parameter {
 }
 
 /// How many parameters one stage has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = place::TAPS + 3 + PLACED_TAPS * place::TAP;
+pub const PARAMETER_COUNT: usize = place::UNITY_CENTER + 1;
 
 /// Where the groups of [`parameters`] start: a slot numbers a parameter by
 /// its place, so a group is only ever added at the end.
@@ -200,6 +202,7 @@ pub mod place {
     /// ones, [`TAP`] each.
     pub const TAPS: usize = COLOUR + 8;
     pub const TAP: usize = 4;
+    pub const UNITY_CENTER: usize = TAPS + 3 + super::PLACED_TAPS * TAP;
 }
 
 /// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
@@ -272,6 +275,7 @@ pub fn parameters() -> Vec<Parameter> {
             balance(&numbered(id::TAP_PAN, n), &format!("Tap {n} Pan")),
         ]);
     }
+    all.push(Parameter::toggle(id::UNITY_CENTER, "Unity at Center", false));
     all
 }
 
@@ -374,7 +378,9 @@ mod tests {
             assert_eq!(position(&id), Some(at), "{id}");
         }
         assert_eq!((place::FILTER_ROUTING, place::SIDES, place::COLOUR, place::TAPS), (58, 60, 67, 75));
-        assert_eq!(PARAMETER_COUNT, 138);
+        assert_eq!(position(id::UNITY_CENTER), Some(138));
+        assert_eq!(parameters()[138].default, 0.);
+        assert_eq!(PARAMETER_COUNT, 139);
     }
 
     /// What was added since does nothing until it's turned: a delay saved

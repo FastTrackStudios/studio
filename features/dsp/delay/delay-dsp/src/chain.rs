@@ -160,6 +160,8 @@ pub struct DelayChain {
     // Global parameters
     /// Dry/wet mix (0.0 = fully dry, 1.0 = fully wet).
     pub mix: f64,
+    /// Full dry and wet at the midpoint, as on a bipolar balance knob.
+    pub unity_center: bool,
     /// Stereo mode.
     pub stereo_mode: StereoMode,
     /// Stereo width (0.0 = mono, 1.0 = normal, 2.0 = extra wide).
@@ -452,6 +454,7 @@ impl DelayChain {
             delay_l: DelayEngine::new(),
             delay_r: DelayEngine::new(),
             mix: 0.5,
+            unity_center: false,
             stereo_mode: StereoMode::Stereo,
             width: 1.0,
             head_mode: HeadMode::Mode1,
@@ -1218,10 +1221,18 @@ impl DelayChain {
             wet_r *= output_level;
             heard([wet_l, wet_r]);
 
-            // Mix dry/wet
-            *slot_l = dry_l.mul_add(1.0 - mix, wet_l * mix);
-            *slot_r = dry_r.mul_add(1.0 - mix, wet_r * mix);
+            let (dry, wet) = mix_gains(mix, self.unity_center);
+            *slot_l = dry_l.mul_add(dry, wet_l * wet);
+            *slot_r = dry_r.mul_add(dry, wet_r * wet);
         }
+    }
+}
+
+fn mix_gains(mix: f64, unity_center: bool) -> (f64, f64) {
+    if unity_center {
+        ((2. * (1. - mix)).min(1.), (2. * mix).min(1.))
+    } else {
+        (1. - mix, mix)
     }
 }
 
@@ -1248,6 +1259,29 @@ mod tests {
         c.mix = 1.0;
         c.update(config());
         c
+    }
+
+    #[test]
+    fn unity_center_preserves_dry_until_the_return_is_full() {
+        for (position, expected) in [
+            (0., (1., 0.)),
+            (0.25, (1., 0.5)),
+            (0.5, (1., 1.)),
+            (0.75, (0.5, 1.)),
+            (1., (0., 1.)),
+        ] {
+            assert_eq!(mix_gains(position, true), expected);
+            assert_eq!(mix_gains(position, false), (1. - position, position));
+        }
+        let mut c = make_chain();
+        c.unity_center = true;
+        c.mix = 0.25;
+        c.reset();
+        let mut left = [0.25; 64];
+        let mut right = [-0.5; 64];
+        c.process(&mut left, &mut right);
+        assert_eq!(left, [0.25; 64]);
+        assert_eq!(right, [-0.5; 64]);
     }
 
     #[test]
