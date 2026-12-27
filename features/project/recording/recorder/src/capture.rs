@@ -46,19 +46,23 @@ impl InputTap {
     /// there's no room (no capture is taking them). Real-time safe.
     pub fn push(&mut self, frames: u32, input: &AudioBuffer) {
         let frames = (frames as usize).min(input.frames());
-        if self.channels == 0 || self.ring.slots() < frames * self.channels {
+        let channels = self.channels;
+        if channels == 0 {
             return;
         }
-        for frame in 0..frames {
-            for channel in 0..self.channels {
-                let sample = if channel < input.channels() {
+        let Ok(chunk) = self.ring.write_chunk_uninit(frames * channels) else {
+            return;
+        };
+        // Publish one complete block, including silence for missing channels.
+        chunk.fill_from_iter((0..frames).flat_map(|frame| {
+            (0..channels).map(move |channel| {
+                if channel < input.channels() {
                     input.channel(channel)[frame]
                 } else {
-                    0.0
-                };
-                let _ = self.ring.push(sample);
-            }
-        }
+                    0.
+                }
+            })
+        }));
     }
 }
 
@@ -335,7 +339,18 @@ impl Processor for Capture {
             self.apply(command);
         }
         let frames = (block.frames as usize).min(self.input.frames()) as u32;
-        self.tap.take(frames, &mut self.input);
+        // The device pushes before Arm arrives. Decide only here, so the
+        // first monitored or recorded block still gets its live input.
+        if self.plan.is_some() || self.monitors[..self.monitored].iter().any(|m| m.mode != 0) {
+            self.tap.take(frames, &mut self.input);
+        } else {
+            let pending = self.tap.ring.slots();
+            if pending > 0
+                && let Ok(chunk) = self.tap.ring.read_chunk(pending)
+            {
+                chunk.commit_all();
+            }
+        }
 
         // Where each frame of the block sits on the timeline.
         self.runs = [None; MAX_RUNS];
