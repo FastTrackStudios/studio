@@ -553,6 +553,9 @@ pub struct Band {
 /// (drawn heavier); a ghost (half the row's height).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
+    /// Offset and height inside an open row.
+    pub band: Option<(f64, f64)>,
+    pub quiet: bool,
     pub row: usize,
     pub at: f64,
     pub ink: peniko::Color,

@@ -39,6 +39,7 @@ fn quieter(class: &str) -> ProjectAction {
 
 fn refused(class: &str, at: f64) -> Refused {
     Refused {
+        take: Default::default(),
         class: ClassLabel::new(class),
         at,
     }
@@ -134,4 +135,63 @@ fn a_hit_that_cant_be_read_costs_the_kit_nothing_else() {
     assert_eq!(kit.events.iter().map(|event| event.at).collect::<Vec<_>>(), [1.0, 2.0]);
     assert_eq!((kit.name.as_str(), kit.accepted), ("Drums", vec![gap(4.0)]));
     assert!(kit.zones.is_empty());
+}
+
+#[test]
+fn saving_in_a_new_folder_keeps_the_playing_and_waiting_recordings() {
+    use editing::passes::{Pass, Recording};
+    use item::{Item, ItemAction, ItemId, KindData, KindValue};
+    use track::{Track, TrackAction, TrackId};
+    let mut doc = LoroProject::new(1);
+    let audio = |source: &str| KindData::from([("source".into(), KindValue::Text(source.into()))]);
+    let track = TrackId(1);
+    let mut group = EditGroup::new(KIT, "Kit", Preset::plain());
+    let mut actions = vec![
+        TrackAction::AddTrack {
+            track: Track::new(track, "Kick"),
+        }
+        .into(),
+    ];
+    let mut paths = Vec::new();
+    for n in 1..=2 {
+        let from = format!("Media/{n}.wav");
+        let id = ItemId(n);
+        let mut item = Item::new(id, track, "audio", 0., 2.);
+        item.data = audio(&from);
+        let mut event = Event::new(EventId::new(format!("kick{n}")), ClassLabel::new("Kick"), 1.);
+        event.take.0 = from.clone();
+        let mut gone = refused("Kick", 1.5);
+        gone.take.0 = from;
+        group.refused.push(gone);
+        let mut waiting = vec![];
+        if n == 1 {
+            group.events.push(event);
+        } else {
+            waiting.push(event);
+        }
+        group.passes.push(Pass {
+            ranges: vec![Recording::of(&item).unwrap()],
+            settings: String::new(),
+            complete: true,
+            waiting: waiting.into(),
+        });
+        actions.push(ItemAction::AddItem { item }.into());
+        paths.push(
+            ItemAction::SetItemData {
+                id,
+                data: audio(&format!("/original/Media/{n}.wav")),
+            }
+            .into(),
+        );
+    }
+    actions.push(EditingAction::AddEditGroup { group }.into());
+    doc.execute_all(&actions).unwrap();
+    doc.mend(&paths).unwrap();
+    let mut read = LoroProject::new(2);
+    read.import_all(&[doc.snapshot()]).unwrap();
+    let group = kit(&read);
+    assert_eq!(group.refused.len(), 2);
+    assert_eq!(group.events[0].take.0, "/original/Media/1.wav");
+    assert_eq!(group.passes[1].waiting[0].take.0, "/original/Media/2.wav");
+    assert_eq!(group.passes[1].ranges[0].source, group.passes[1].waiting[0].take.0);
 }

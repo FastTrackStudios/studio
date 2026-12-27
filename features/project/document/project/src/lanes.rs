@@ -411,6 +411,16 @@ impl ProjectState {
             }
         }
         next.compings.set(owner, self.comping(owner).apply(&action.action)?);
+        let track = match owner {
+            Owner::Track(track) => Some(track),
+            Owner::Item(id) => next.items.get(id).map(|i| i.track),
+        };
+        if let Some(track) = track {
+            next.editing
+                .select_pass(track, &next.items, next.compings.get(Owner::Track(track)), |id| {
+                    next.compings.get(Owner::Item(id))
+                });
+        }
         Ok(next)
     }
 

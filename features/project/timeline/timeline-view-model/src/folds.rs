@@ -53,25 +53,7 @@ pub(crate) fn expand_razor(project: &ProjectState, shut: &[TrackId], tracks: &mu
     }
 }
 
-/// Imported stacks share slots, even when their comp labels differ.
-/// If a mic lacks a slot, match by an unambiguous take name instead.
-pub(crate) fn matching_pass(from: &comping::Comping, index: usize, to: &comping::Comping) -> Option<usize> {
-    // Fixed backing parts play alongside every pass of a sibling.
-    if from.lanes().len() == 1 && to.lanes().len() > 1 {
-        return None;
-    }
-    let lane = from.lanes().get(index)?;
-    let same = to.lanes().get(index);
-    if from.lanes().len() == to.lanes().len() || same.is_some_and(|other| other.name == lane.name) {
-        return same.map(|_| index);
-    }
-    if lane.name.is_empty() {
-        return None;
-    }
-    let mut matches = to.lanes().iter().enumerate().filter(|(_, other)| other.name == lane.name);
-    let (found, _) = matches.next()?;
-    matches.next().is_none().then_some(found)
-}
+pub(crate) use comping::matching_pass;
 
 /// The child with the fullest take stack supplies the displayed lane ids.
 pub fn stack_track(project: &ProjectState, folder: TrackId) -> TrackId {

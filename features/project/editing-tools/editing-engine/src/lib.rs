@@ -40,6 +40,7 @@ pub mod follow;
 mod glue;
 pub mod judge;
 pub mod lines;
+mod passes;
 pub mod pattern;
 pub mod quantize;
 mod taken_in;
@@ -280,6 +281,11 @@ impl EditingEngine {
         else {
             return Ok(None);
         };
+        if !group.passes.is_empty() && group.passes.iter().all(|p| p.complete) {
+            outcome.editing.retain(|a| !matches!(a, EditingAction::ForgetEvents { .. }));
+            let song = song.after(&outcome)?;
+            return Ok(Some((outcome, song)));
+        }
         let mut song = song.after(&outcome)?;
         for (span, classes) in heard {
             // A trigger with no matching take still holds the old performance.
@@ -439,11 +445,13 @@ impl EditingEngine {
             EditRequest::SetUpKit { .. } => unreachable!("answered above: its group isn't there yet"),
             EditRequest::SetUpLanes { reset, .. } => comps::set_up_lanes(song, &song.takes, &group, *reset, &mut ids)?,
             EditRequest::MarkKinds { .. } => editing_only(editing::service::kinds_marked(song, &group)),
-            EditRequest::Detect { all_takes: true, .. } => {
-                return Err(RequestError::NotYet {
-                    why: "hits are found on the take that plays, not on every take at once: choose a take and detect on it".into(),
-                });
-            }
+            EditRequest::Detect {
+                all_takes: true,
+                span,
+                classes,
+                settings,
+                ..
+            } => self.every_take(song, &group, *span, classes, settings, work)?,
             EditRequest::Detect {
                 span, classes, settings, ..
             } => {
@@ -467,7 +475,14 @@ impl EditingEngine {
                 if let Some(event) = group.events.iter().find(there).filter(|_| *snap) {
                     return Err(editing::EditingError::EventExists { id: event.id.clone() }.into());
                 }
-                let made = detect::by_hand(class, at, note);
+                let mut made = detect::by_hand(class, at, note);
+                if let Some(mic) = detect::source_at(&heard, cut, class, at)
+                    && let Some(item) = heard.source_items(mic).into_iter().find(|i| i.position <= at && at < i.end())
+                    && let Some(source) = editing::service::source_of(&item)
+                {
+                    made.take = editing::TakeKey(source.to_owned());
+                    made.id.0.push_str(&format!("~{source}"));
+                }
                 let event = editing::Event {
                     peak_db: detect::peak_at(&self.media, &heard, cut, class, at),
                     // A stroke that was here may have been moved away.
@@ -1071,9 +1086,18 @@ fn level(
 impl Editor for EditingEngine {
     fn edit(&self, song: Song, request: EditRequest) -> Result<EditOutcome, RequestError> {
         request.check(&song.editing)?;
-        let label = format!("Editing: {}", serde_name(&request));
-        let mut work = Work::start(self.jobs.as_ref(), label, 2);
-        work.step()?;
+        let every = matches!(request, EditRequest::Detect { all_takes: true, .. });
+        let label = if every {
+            "Finding hits on all takes".to_owned()
+        } else {
+            format!("Editing: {}", serde_name(&request))
+        };
+        let mut work = Work::start(self.jobs.as_ref(), label, if every { 0 } else { 2 });
+        if !every {
+            work.step()?;
+        } else {
+            work.total = 2;
+        }
         let Some((mut outcome, song)) = self.with_takes_in(&song, &request)? else {
             return self.work(&song, &request, &mut work);
         };

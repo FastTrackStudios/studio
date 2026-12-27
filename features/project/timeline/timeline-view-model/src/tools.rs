@@ -2197,7 +2197,7 @@ impl Panel {
             (Some("routing"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_parent_send(strip)),
             (Some("folder"), Some(strip)) => mixer_view_model::fold(strip, &scene.timeline).map(Edit::from),
             (Some("envelopes"), _) => crate::envelope::show_envelopes(&scene.project, track),
-            (Some("hits"), _) => Some(crate::editing_ui::hits(&scene.project, track)),
+            (Some("hits"), _) => Some(crate::editing_ui::find_hits(&scene.project, track, keys.shift)),
             (Some("best-comp"), _) => Some(crate::editing_ui::best_comp(track)),
             // Its take lanes shown under its head, or put away (old Studio's `show_lanes`).
             (Some("lanes"), _) => Some(Edit::Timeline(timeline::TimelineAction::ShowLanes {
