@@ -439,8 +439,14 @@ impl Window {
     pub fn offer(&self, pass: u64, distance: u64, frame: u64) {
         if self.offered.load(Ordering::Relaxed) != pass {
             self.offered.store(pass, Ordering::Relaxed);
-        } else if distance >= self.offered_distance.load(Ordering::Relaxed) {
-            return;
+        } else {
+            // At a cut the ring starts at the winning offset. A short
+            // crossfade starting with the next clip can need earlier
+            // samples, before the ring has any history.
+            let nearest = self.offered_distance.load(Ordering::Relaxed);
+            if distance > nearest || (distance == nearest && frame >= self.wanted.load(Ordering::Relaxed)) {
+                return;
+            }
         }
         self.offered_distance.store(distance, Ordering::Relaxed);
         self.want(frame);
@@ -1005,6 +1011,24 @@ mod tests {
         window.offer(2, 30, 400);
         window.fill(&mut source, &mut scratch, 1_000);
         assert!(all_there(&window, 400, 430));
+    }
+
+    #[test]
+    fn simultaneous_clips_prefetch_the_start_of_both_in_either_order() {
+        for offsets in [[705, 700], [700, 705]] {
+            let mut source = Ramp(1_000);
+            let window = Window::open(info(1_000), &mut source, 0, SHAPE);
+            for frame in offsets {
+                window.offer(1, 100, frame);
+            }
+            window.offer(1, 101, 200);
+            window.fill(&mut source, &mut Vec::new(), 1_000);
+            assert!(all_there(&window, 700, 720));
+            // Two clips already playing have equal distance too.
+            window.offer(2, 0, 708);
+            window.offer(2, 0, 703);
+            assert_eq!(window.wanted.load(Ordering::Relaxed), 703);
+        }
     }
 
     #[test]
