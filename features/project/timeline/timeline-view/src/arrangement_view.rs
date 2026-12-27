@@ -3769,7 +3769,7 @@ impl Derived {
                 end: item.end(),
                 name: memo.name_of(item.id).unwrap_or_else(|| timeline_view_model::item_name(item).into()),
                 colour: colours.get(&item.track).copied().unwrap_or(look.tracks.none),
-                gain: timeline_view_model::drag::gain::of(item),
+                gain: memo.gain_db(item.id),
             })
             .collect();
         // By id: what presence finds a selected item by (`Lanes::item`).

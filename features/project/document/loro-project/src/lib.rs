@@ -602,8 +602,27 @@ impl LoroProject {
     /// Give the reader a handle to the same map, so the first move doesn't
     /// have to decode every key. No item values or history are requested.
     pub fn prepare_items(&self) -> impl FnOnce() -> usize + Send + 'static {
+        // Reading the length can use Loro's cached snapshot value. The
+        // first write also checks whether the record is still attached,
+        // which needs the reverse child index of the parent map.
+        let first = self
+            .seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .and_then(|(_, song)| song.items.all().first().map(|item| item.id));
         let doc = self.doc.clone();
-        move || doc.get_map(ITEMS).len()
+        move || {
+            let items = doc.get_map(ITEMS);
+            if let Some(id) = first
+                && let Some(record) = items
+                    .get(&id.0.to_string())
+                    .and_then(|value| value.into_container().ok()?.into_map().ok())
+            {
+                let _ = loro::ContainerTrait::is_deleted(&record);
+            }
+            items.len()
+        }
     }
 
     /// The document's items: as last read, with those changed since read
@@ -4488,6 +4507,29 @@ mod items_read_again {
             assert_eq!(remote, view(&peer.doc));
         }
         assert_eq!(host.state(), before);
+    }
+
+    #[test]
+    fn preparing_the_parent_index_writes_no_history_and_needs_no_item_read() {
+        let host = imported_song();
+        let mut window = host.for_window(2).unwrap();
+        let version = window.version();
+        let reads = PART_READS.get();
+        let prepare = window.prepare_items();
+        assert_eq!(prepare(), 1);
+        assert_eq!(window.version(), version);
+        assert_eq!(window.undo_count(), 0);
+        assert_eq!(PART_READS.get(), reads);
+        window
+            .execute_all(&[ItemAction::MoveItem {
+                id: ItemId(1),
+                track: TrackId(1),
+                position: 3.5,
+            }
+            .into()])
+            .unwrap();
+        window.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+        assert_eq!(window.state(), host.state());
     }
 
     #[test]
