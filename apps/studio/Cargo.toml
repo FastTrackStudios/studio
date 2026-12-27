@@ -54,7 +54,6 @@ phone = ["window", "dep:stage-feed-inprocess", "dep:library-bundle", "dep:crash-
 showcase = ["dep:showcase-kit", "dep:view-fixtures", "audio-files/default", "dep:anyrender_vello", "dep:tracing-subscriber"]
 
 [dependencies]
-tempfile = "3"
 midly = { version = "0.5", default-features = false, features = ["alloc"] }
 url = "2"
 notes-view.workspace = true
@@ -251,6 +250,9 @@ render.workspace = true
 signal.workspace = true
 signal-view-model.workspace = true
 plugin-host.workspace = true
+audio.workspace = true
+processor.workspace = true
+effect-making.workspace = true
 face.workspace = true
 face-form.workspace = true
 effect-chains.workspace = true
@@ -353,6 +355,7 @@ rpp-to-project.workspace = true
 automation.workspace = true
 mic-modeling.workspace = true
 hound.workspace = true
+tempfile = "3"
 # --lighting: old Studio's light shows, through the tree's importer.
 show-import.workspace = true
 light-fixture.workspace = true
@@ -407,7 +410,6 @@ chart-apply.workspace = true
 # What the library test reads back (tests/library.rs).
 setlist.workspace = true
 audio-item.workspace = true
-
 library-bundle.workspace = true
 # The setlist every app makes and opens (src/tests/setlist_everywhere.rs).
 setlist-conformance.workspace = true

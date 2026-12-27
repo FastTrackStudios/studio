@@ -234,6 +234,18 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
     }
 }
 
+/// One offline command. Wait for discovery on lookup, without starting
+/// the library or persisting a scan.
+pub fn offline_host(folders: Vec<PathBuf>) -> Hosting {
+    let clap = clap_host::ClapHost::new(clap_host::Setup {
+        folders: plugin_scan::tested::readable(folders),
+        helper: Some(scan_helper()),
+        offline: true,
+        ..Default::default()
+    });
+    routed(&clap, vst3_folders(), None, effect_making::Rendering::Offline, false)
+}
+
 /// Every format's host behind the router (`plugin-router`), for a mix:
 /// CLAP, VST3 and (on macOS) Audio Units each with a host in the engine,
 /// and the sandbox (`plugin-sandbox`, a `sandboxed-plugin` per plug-in)

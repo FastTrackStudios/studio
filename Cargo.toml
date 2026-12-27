@@ -85,6 +85,9 @@ automation-lane = { path = "features/project/automation/automation-lane" }
 automation-writer = { path = "features/project/automation/automation-writer" }
 automation-writing = { path = "features/project/automation/automation-writing" }
 automation-writing-conformance = { path = "features/project/automation/automation-writing-conformance" }
+bass-enhancer = { path = "features/dsp/bass-enhancer/bass-enhancer" }
+bass-enhancer-dsp = { path = "features/dsp/bass-enhancer/bass-enhancer-dsp" }
+bass-enhancer-engine = { path = "features/dsp/bass-enhancer/bass-enhancer-engine" }
 benchmark-scenarios = { path = "features/engine/benchmark/benchmark-scenarios" }
 block-faces = { path = "features/ui/kit/block-faces" }
 carrier = { path = "features/session/carriers/carrier" }
