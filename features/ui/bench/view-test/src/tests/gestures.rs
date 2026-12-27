@@ -108,7 +108,13 @@ fn a_click_on_the_ruler_moves_the_playhead_there() {
     let (x, y, _, h) = view.anchor("ruler").expect("the ruler");
     let zoom = view.timeline().view.zoom as f32;
     view.click((x + 10.0 * zoom, y + h / 2.0));
-    assert_eq!(view.applied(), [Edit::Transport(TransportAction::Seek { seconds: 10.0 })]);
+    assert_eq!(
+        view.applied(),
+        [
+            Edit::Timeline(timeline::TimelineAction::SetEditCursor { at: 10.0 }),
+            Edit::Transport(TransportAction::Seek { seconds: 10.0 })
+        ]
+    );
     assert_eq!(view.playhead(), 10.0);
 }
 

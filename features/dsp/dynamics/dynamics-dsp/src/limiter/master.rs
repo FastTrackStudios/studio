@@ -187,7 +187,8 @@ impl Master {
         let recovery = 1.0 - (-1000.0 / (release_ms * self.rate)).exp();
         let weight = 1.0 / (self.rate * 0.4);
         for (l, r) in left.iter_mut().zip(right) {
-            let input = [*l, *r];
+            // Keep a broken sample out of the delay, filters and level histories.
+            let input = [*l, *r].map(|sample| if sample.is_finite() { sample } else { 0.0 });
             let gain = self.drive.next(drive);
             let driven = self.image(input, width, hz).map(|x| x * gain);
             let peak = self.peak(driven);
@@ -213,6 +214,22 @@ impl Master {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broken_sample_is_silence_only_on_its_channel_and_frame() {
+        let run = |bad: [f64; 3]| {
+            let mut engine = Master::new(48000.0);
+            let mut left = [0.25; 1024];
+            let mut right = [-0.125; 1024];
+            left[1..4].copy_from_slice(&bad);
+            engine.process(&mut left, &mut right, [6.0, -1.0, 100.0, 1.0, 1.2, 80.0]);
+            (left, right)
+        };
+        let clean = run([0.0; 3]);
+        assert_ne!(clean.1[300], 0.0);
+        assert_ne!(clean.0[1023], 0.0);
+        assert_eq!(run([f64::NAN, f64::INFINITY, f64::NEG_INFINITY]), clean);
+    }
 
     #[test]
     fn intersample_crests_are_linked_across_irregular_blocks() {

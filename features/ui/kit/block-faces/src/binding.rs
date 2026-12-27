@@ -327,6 +327,14 @@ const LIMITER: &[Row] = &[
     row("release", "release", Scale::Same),
     row("character", "character", Scale::Same),
 ];
+const PITCH_CORRECTION: &[Row] = &[
+    row("speed", "speed", Scale::Same),
+    row("humanise", "humanise", Scale::Same),
+    row("vibrato", "vibrato", Scale::Same),
+    row("amount", "amount", Scale::Same),
+    row("mix", "mix", Scale::Same),
+    row("output", "output", Scale::Same),
+];
 const TRANSIENT: &[Row] = &[
     row("attack", "attack", Scale::Same),
     row("sustain", "sustain", Scale::Same),
@@ -666,6 +674,7 @@ fn rows(namespace: &str) -> &'static [Row] {
         "classaeq" => NEVE,
         "sat" => SATURATION,
         "lim" => LIMITER,
+        "tune" => PITCH_CORRECTION,
         "trans" => TRANSIENT,
         "trig" => DRUM_TRIGGER,
         "doubler" => UNISON,

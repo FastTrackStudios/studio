@@ -131,6 +131,7 @@ fn parameters_of(name: &str) -> Result<Option<Vec<Parameter>>, String> {
         "gate" => gate::parameters(),
         "de-esser" => deesser::parameters(),
         "limiter" => limiter::parameters(),
+        "master-limiter" => limiter::master_parameters(),
         "saturation" => saturation::parameters(),
         "modulation" => modulation::parameters(),
         "pitch" => pitch::parameters(),

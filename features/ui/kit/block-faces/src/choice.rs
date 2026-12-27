@@ -71,7 +71,7 @@ pub struct Pick<'a> {
 
 /// The face that edits a block of `kind` (`delay`, `reverb`, `gate`,
 /// `comp`, `eq`, `cab`, `nam`, `amp-sim`, `modulation`, `pitch`, `unison`,
-/// `saturation`, `limiter`, `transient`, `drum-trigger`) set up as `pick`,
+/// `saturation`, `limiter`, `pitch-correction`, `transient`, `drum-trigger`) set up as `pick`,
 /// in manifest `doc` (`rig-faces/faces.json`, parsed), if it has one.
 #[must_use]
 pub fn editor_face_in(doc: &Value, kind: &str, pick: Pick<'_>) -> Option<EditorFace> {
@@ -109,7 +109,9 @@ pub fn editor_face_in(doc: &Value, kind: &str, pick: Pick<'_>) -> Option<EditorF
         "amp-sim" => by_words(doc.get("amps")?, pick.capture)?,
         // The units drawn for the blocks with no hardware face, each
         // algorithm by its index (the first for a kind with one).
-        "saturation" | "limiter" | "transient" | "drum-trigger" => by_algorithm(doc.get("units")?.get(kind)?, pick.algorithm, "0")?,
+        "saturation" | "limiter" | "pitch-correction" | "transient" | "drum-trigger" => {
+            by_algorithm(doc.get("units")?.get(kind)?, pick.algorithm, "0")?
+        }
         _ => return None,
     };
     face_of(entry)

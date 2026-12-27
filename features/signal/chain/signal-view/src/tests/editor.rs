@@ -326,7 +326,7 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
         .filter(|id| !generic.contains(id))
         .collect();
     // In a 2U rack: the reverb's drawn space, the modulation's Frame face,
-    // and the hardware of the EQ, compressor, de-esser, gate, drive, delay, the
+    // and the hardware of the EQ, compressor, de-esser, gate, master limiter, drive, delay, the
     // amp (and the NAM player) and the cabinet.
     assert_eq!(
         own,
@@ -335,6 +335,7 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
             "fts:comp",
             "fts:de-esser",
             "fts:gate",
+            "fts:master-limiter",
             "fts:saturation",
             "fts:modulation",
             "fts:delay",

@@ -117,7 +117,11 @@ fn a_feedback_cell_is_refused_before_the_click() {
 fn a_press_sends_opens_a_send_and_switches_the_folder() {
     let project = project();
     let sent = after(&project, &done(&project, KICK, VERB));
-    assert_eq!(sent.routing.send(SendId(8)), Some(&Send::to_track(SendId(8), KICK, VERB)));
+    let effect = Send {
+        output: Some(false),
+        ..Send::to_track(SendId(8), KICK, VERB)
+    };
+    assert_eq!(sent.routing.send(SendId(8)), Some(&effect));
     assert_eq!(
         press(&project, SNARE.into(), VERB.into()),
         Press::Open(SendId(7)),

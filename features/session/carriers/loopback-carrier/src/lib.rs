@@ -17,6 +17,7 @@
 //! The wire: each frame is its length (u32, little-endian), a kind byte,
 //! two u64s and the payload.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::BTreeSet,
     io::{self, BufReader, Read, Write},
@@ -126,6 +127,8 @@ type Table = Arc<Mutex<Vec<(PeerId, TcpStream)>>>;
 /// peers already connected stay until they leave.
 pub struct Relay {
     addr: SocketAddr,
+    stopping: Arc<AtomicBool>,
+    listener: Option<thread::JoinHandle<()>>,
 }
 
 impl Relay {
@@ -139,20 +142,43 @@ impl Relay {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let addr = listener.local_addr()?;
         let table: Table = Arc::default();
-        thread::Builder::new().name("loopback relay".into()).spawn(move || {
-            for stream in listener.incoming().flatten() {
+        let stopping = Arc::new(AtomicBool::new(false));
+        let stop = stopping.clone();
+        let listener = thread::Builder::new().name("loopback relay".into()).spawn(move || {
+            for stream in listener.incoming() {
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok(stream) = stream else { continue };
                 let (table, traffic) = (table.clone(), traffic.clone());
                 let _ = thread::Builder::new()
                     .name("loopback peer".into())
                     .spawn(move || serve(stream, &table, &traffic));
             }
         })?;
-        Ok(Relay { addr })
+        Ok(Relay {
+            addr,
+            stopping,
+            listener: Some(listener),
+        })
     }
 
     /// Where peers connect: `127.0.0.1:<port>`.
     pub fn addr(&self) -> SocketAddr {
         self.addr
+    }
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        // Wake accept and release the port before returning. Each connected
+        // peer has its own thread and a share of the routing table.
+        self.stopping.store(true, Ordering::Release);
+        if TcpStream::connect_timeout(&self.addr, Duration::from_millis(200)).is_ok()
+            && let Some(listener) = self.listener.take()
+        {
+            let _ = listener.join();
+        }
     }
 }
 

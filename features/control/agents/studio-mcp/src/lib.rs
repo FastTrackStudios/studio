@@ -77,7 +77,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "multitrack",
-        about: "Every Session task's start and end: the set and the song read, the transport, the faders (volume, pan, mute, solo, trim, polarity, a send's level), mix snapshots, measuring and listening, history marks, undo and save",
+        about: "Songs, transport, faders, sends, snapshots, metering, undo and save",
         ops: &[
             "engine",
             "studio.windows",
@@ -125,7 +125,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "drums",
-        about: "Editing a drum kit, or any parts edited together, start to end: set up, find the hits, preview, quantise, judge what is left, settle or accept it, listen, export a copy",
+        about: "Find hits, preview, quantise, review and export grouped edits",
         ops: &[
             "edit.set_up_kit",
             "edit.detect",
@@ -147,7 +147,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "songs",
-        about: "The set's songs and how they play: the library, a setlist's order, keys, arrangements, tempos, notes and transitions, performing it, a song's key change (teams, events and lineups are FastTrackStudio's)",
+        about: "Library, setlists, order, keys, arrangements, tempos, notes and transitions",
         ops: &[
             "read.get_library",
             "read.get_setlist_problems",
@@ -205,7 +205,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "signal",
-        about: "Every rig task's start and end: the set and its songs (studio.use_song), the song's sections and where it is, the rigs and the patch changes at sections and bars (signal.*), the song's notes (song_notes.*), playing to hear them fire, every chain and block read, the common edits of a block, presets of a chain or a block, a song's scenes (mix snapshots), a send's level, undo and save. The rest of a chain's edits are `signal_chain`, sends and outputs `signal_routing`, automation `signal_automation`",
+        about: "Songs, sections, rigs, patch changes, notes, playback, chains, block edits, presets, scenes, sends, undo and save. See signal_chain, signal_routing and signal_automation for more.",
         ops: &[
             "engine",
             "studio.use_song",
@@ -347,7 +347,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "edit",
-        about: "Tracks, items, tempo, markers, editing recorded parts by hand and in bulk (arrange.*: split, trim, nudge, crossfade, strip silence, clean up breaths, tighten) and computed edits",
+        about: "Tracks, items, tempo, markers, splits, fades, timing and cleanup",
         ops: &[
             "track",
             "item",
@@ -473,12 +473,12 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "window",
-        about: "Workspace, docks, windows, the arrangement view, keys' commands (with one attached)",
+        about: "Attached windows, docks, arrangement and commands",
         ops: &["studio", "workspace", "dock", "windows", "arrangement", "command"],
     },
     Set {
         name: "devices",
-        about: "Audio output, key bindings, control surfaces, plug-ins, streaming, video capture",
+        about: "Audio, keys, surfaces, plug-ins, streaming and video",
         ops: &[
             "audio_output",
             "key_bindings",

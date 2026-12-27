@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn block_type_count() {
-        assert_eq!(ALL_BLOCK_TYPES.len(), 52);
+        assert_eq!(ALL_BLOCK_TYPES.len(), 53);
     }
 
     #[test]

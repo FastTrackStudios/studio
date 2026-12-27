@@ -45,3 +45,24 @@ fn the_relay_listens_on_loopback_only() {
         "never beyond loopback"
     );
 }
+
+#[test]
+fn dropping_the_relay_closes_the_door_but_keeps_connected_peers() {
+    use carrier::{Carrier, Event, To};
+
+    let traffic = Traffic::default();
+    let relay = Relay::start_counted(traffic.clone()).unwrap();
+    let addr = relay.addr();
+    let first = join_counted(addr, PeerId(1), traffic.clone()).unwrap();
+    let second = join_counted(addr, PeerId(2), traffic.clone()).unwrap();
+    assert!(traffic.settle(Duration::from_secs(10)));
+    drop(relay);
+    assert!(std::net::TcpStream::connect(addr).is_err());
+
+    first.send(To::Peer(PeerId(2)), vec![42]).unwrap();
+    assert!(traffic.settle(Duration::from_secs(10)));
+    assert!(second.receive().contains(&Event::Received {
+        from: PeerId(1),
+        bytes: vec![42]
+    }));
+}

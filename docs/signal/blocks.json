@@ -613,7 +613,8 @@
         "gate",
         "gate_hold",
         "gate_sync",
-        "gate_div"
+        "gate_div",
+        "wet_gain"
       ],
       "parameters": [
         "profile",
@@ -736,7 +737,8 @@
         "gate",
         "gate_hold",
         "gate_sync",
-        "gate_div"
+        "gate_div",
+        "wet_gain"
       ],
       "web": true
     },
@@ -6611,6 +6613,82 @@
         "wet",
         "algo",
         "output"
+      ],
+      "web": true
+    },
+    {
+      "algorithm_parameter": null,
+      "algorithms": [
+        {
+          "bound": [
+            "amount",
+            "humanise",
+            "mix",
+            "output",
+            "speed",
+            "vibrato"
+          ],
+          "face": {
+            "desktop": "135-pitch-correction",
+            "fx_row": "135-pitch-correction",
+            "ipad": null,
+            "namespace": "tune",
+            "phone": "135-pitch-correction-phone",
+            "row": null
+          },
+          "index": 0,
+          "name": "(one)",
+          "status": "the kind's face"
+        }
+      ],
+      "kind": "pitch-correction",
+      "never_bound": [
+        "key",
+        "scale",
+        "target",
+        "formant",
+        "voice",
+        "latency",
+        "reference",
+        "note-c",
+        "note-cs",
+        "note-d",
+        "note-ds",
+        "note-e",
+        "note-f",
+        "note-fs",
+        "note-g",
+        "note-gs",
+        "note-a",
+        "note-as",
+        "note-b"
+      ],
+      "parameters": [
+        "key",
+        "scale",
+        "target",
+        "speed",
+        "humanise",
+        "vibrato",
+        "amount",
+        "formant",
+        "voice",
+        "latency",
+        "reference",
+        "mix",
+        "output",
+        "note-c",
+        "note-cs",
+        "note-d",
+        "note-ds",
+        "note-e",
+        "note-f",
+        "note-fs",
+        "note-g",
+        "note-gs",
+        "note-a",
+        "note-as",
+        "note-b"
       ],
       "web": true
     },
