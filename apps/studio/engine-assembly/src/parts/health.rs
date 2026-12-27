@@ -342,6 +342,18 @@ impl Engine {
             let (missed_callbacks, deadline_incidents) = heard.times().deadline_counts();
             tracing::info!(missed_callbacks, deadline_incidents, "null device deadlines");
         }
+        if self.guard.is_some() {
+            let guard = self.with_guard(Default::default());
+            tracing::info!(
+                ahead_ms = guard.ahead_ms,
+                ahead_aim_ms = guard.ahead_aim_ms,
+                ahead_load = guard.ahead_load,
+                ahead_underruns = guard.ahead_underruns,
+                ahead_rewinds = guard.ahead_rewinds,
+                ahead_restarts = guard.ahead_restarts,
+                "buffer guard"
+            );
+        }
         let status = self.device_status();
         tracing::info!(
             { telemetry::metric::DEVICE_XRUNS } = status.xruns,

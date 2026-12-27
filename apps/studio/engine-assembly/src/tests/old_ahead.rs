@@ -575,6 +575,8 @@ fn the_performance_meter_reports_guard_work_only_while_enabled() {
     assert!(meter.ahead_cpu_pct > 0.0);
     assert_eq!(meter.ahead_short, engine.audio_health().unwrap().ahead_underruns);
     set_render_ahead(&song, false);
+    // Health intervals are consumed on read. Play the next device block.
+    let _ = song.render(u64::from(BLOCK));
     let health = engine.audio_health().unwrap();
     assert_eq!((health.ahead_ms, health.ahead_aim_ms), (0.0, 0.0));
     assert_eq!(engine.performance().ahead_cpu_pct, 0.0);
