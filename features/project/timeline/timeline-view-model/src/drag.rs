@@ -1156,16 +1156,7 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
                 return Vec::new();
             };
             let mut tracks = tracks_between(project, from.track, at.track.or(from.track));
-            let shut: Vec<_> = tracks.iter().copied().filter(|id| timeline.view.folded.contains(id)).collect();
-            for span in crate::folds::spans(project, &shut) {
-                if span.start < range.end && span.end > range.start {
-                    for item in span.items.iter().filter_map(|id| project.items.get(*id)) {
-                        if !tracks.contains(&item.track) {
-                            tracks.push(item.track);
-                        }
-                    }
-                }
-            }
+            crate::folds::expand_razor(project, &timeline.view.folded, &mut tracks, range);
             let areas = tracks.into_iter().map(|track| RazorArea { track, range }).collect();
             one(TimelineAction::SetRazor {
                 areas,

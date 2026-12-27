@@ -338,19 +338,23 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
                     let (head, each) = timeline_view_model::drag::lane_stack(height, order.len());
                     (each >= arrangement_canvas::LANE_MIN_PX).then_some(head)
                 });
-                for area in own.comp.iter().filter(|area| area.lane == lane) {
+                for (index, area) in own.comp.iter().enumerate().filter(|(_, area)| area.lane == lane) {
                     let left = x.max(area.start * pps);
                     let right = (x + w).min(area.end * pps);
                     if right > left {
                         anchors.push(
                             Anchor::new(
-                                format!("item:{}", item.guid),
+                                format!("item:{}:passage:{index}", item.guid),
                                 "item",
                                 rect(left, y, right - left, head.unwrap_or(height) - 3.0),
                             )
                             .inside(lane_name(id))
                             .with("kind", Value::Text("folder".into()))
-                            .with("start", Value::Num(left / pps))
+                            .with("start", Value::Num(area.start.max(item.position.as_seconds())))
+                            .with(
+                                "end",
+                                Value::Num(area.end.min(item.position.as_seconds() + item.length.as_seconds())),
+                            )
                             .with("length", Value::Num((right - left) / pps)),
                         );
                     }

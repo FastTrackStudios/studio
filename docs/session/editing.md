@@ -30,17 +30,22 @@ The MCP tool `studio.insert_media` takes `files` (absolute paths), `seconds`, op
 | G | join pieces of one recording |
 | Ctrl Delete | delete and close up |
 | Shift ↑/↓ | gain ±1 dB |
+| Alt M | mute or unmute selected items |
 | Alt R | reverse |
 | Tab, Shift Tab | to the next / previous note or word |
 | E | Clean Up |
 
 ### Editing a closed folder
 
-Click a folder item to select the recordings it represents. Drag it left or right to move them together while each recording stays on its own track. To cut them together, click the ruler at the cut and press **S**. **Ctrl+Z** undoes the move or cut in one step.
+Click a folder item to select its recordings, including recordings in nested folders. Drag horizontally to move them on their original tracks. **Alt** copies and **Ctrl+Alt** slips the sound. Drag an edge to trim, a top corner to fade, or the overlap to move a crossfade. Select the item first to drag its gain line. At unity the line is 30% down the row.
 
-Keep the folder closed and click **Lanes** to see its takes. Each row combines the same pass across the recorded tracks. Drag across a take to use that passage in the comp. If any recording track in the stack has no audio there on that pass, the swipe leaves the whole comp unchanged. Single-lane backing parts continue to play across takes. With the folder selected, mark a time selection and press **T** or **Shift+T** to cycle takes over that selection. In the Session key set, **Ctrl+Shift+T** keeps the pass playing at its start. **Up** and **Down** rate the playing take there, or at the cursor without a selection. Stars mark preferred takes. A cross marks a rejected take.
+To cut the recordings together, put the cursor at the cut and press **S**. **Ctrl**-drag makes a razor area. Drag that area to move the passage, or press **Delete** to remove it. **Ctrl+Z** undoes each edit in one step. The same commands work through MCP on the current selection. For example, call `run` with `command.change_item_gain` and `{"db":1}`. A `timeline.set_razor` area on a closed folder reaches the recordings inside it. For a custom mouse profile, bind `item.click` with your chosen modifiers to `command.mute_selected_items` or `command.delete_selected_items`.
 
-Routes without recordings do not supply takes. If the recorded tracks have different numbers of passes, a missing pass can prevent the swipe.
+Keep the folder closed and click **Lanes**. Each row combines one pass across the recorded tracks. Swipe across a take to use that passage in the comp. Empty routes and single-lane backing parts stay out of the swipe. If a recording track in the stack has no audio there on that pass, the whole comp stays unchanged.
+
+Click the comp head to select just the visible passage as a razor area. The same take can appear elsewhere in the song. Drag the passage to move it without moving those other appearances.
+
+With the folder selected, mark a time selection and press **T** or **Shift+T** to cycle takes. In the Session key set, **Ctrl+Shift+T** keeps the pass playing at the start of the selection. **Up** and **Down** rate only the playing take there, or at the cursor without a selection. Stars mark preferred takes and a cross marks a rejected take.
 
 ### REAPER keys
 

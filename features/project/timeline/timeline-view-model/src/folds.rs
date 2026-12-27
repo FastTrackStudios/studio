@@ -34,6 +34,25 @@ pub(crate) fn children(project: &ProjectState, folder: TrackId) -> impl Iterator
         .filter(move |&id| id != folder && project.tracks.is_within(id, folder) && project.items.on(id).any(|item| item.lane.is_some()))
 }
 
+/// A razor set by the pointer or over MCP reaches the same recorded
+/// descendants. Leave the folder in the list so its row shows the area.
+pub(crate) fn expand_razor(project: &ProjectState, shut: &[TrackId], tracks: &mut Vec<TrackId>, range: timeline::Range) {
+    let folders: Vec<_> = tracks.iter().copied().filter(|id| shut.contains(id)).collect();
+    for folder in folders {
+        for track in project.tracks.all() {
+            if !tracks.contains(&track.id)
+                && project.tracks.is_within(track.id, folder)
+                && project
+                    .items
+                    .on(track.id)
+                    .any(|item| item.position < range.end && item.end() > range.start)
+            {
+                tracks.push(track.id);
+            }
+        }
+    }
+}
+
 /// Imported stacks share slots, even when their comp labels differ.
 /// If a mic lacks a slot, match by an unambiguous take name instead.
 pub(crate) fn matching_pass(from: &comping::Comping, index: usize, to: &comping::Comping) -> Option<usize> {
