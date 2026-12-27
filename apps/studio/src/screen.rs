@@ -383,6 +383,7 @@ pub struct Screen {
     /// What the last look for the song's missing files came to, until its
     /// line is closed.
     pub missing_media: Signal<Option<media_finding::Finding>>,
+    pub(crate) media_standing: Rc<RefCell<Option<crate::missing_media::Standing>>>,
     /// The song's effects that aren't running, as the engine last said.
     pub unavailable_slots: Signal<Vec<u64>>,
     pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
@@ -752,6 +753,7 @@ impl Screen {
             low_space: Signal::new(None),
             look_history: Rc::default(),
             missing_media: Signal::new(None),
+            media_standing: Rc::default(),
             unavailable_slots: Signal::new(Vec::new()),
             effects_not_running: Signal::new(Vec::new()),
             not_imported: Signal::default(),
@@ -3366,7 +3368,12 @@ impl Screen {
             }
             return;
         }
-        // Asked of the engine last: it's what costs something.
+        // Only untitled songs need a home. The folder has its own published
+        // snapshot. Asking for the document id first would take the writer's
+        // lock while a named song is being saved.
+        if engine.session_folder().is_some() {
+            return;
+        }
         let document = engine.document();
         if keeping
             .failed
@@ -3401,19 +3408,18 @@ impl Screen {
     /// The open song's name, as its tab shows it.
     fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
-        let file = {
+        // The source already tells us whether this is a directory. Even
+        // checking its metadata can block a frame on a busy volume.
+        let name = {
             let hub = hub.borrow();
-            hub.session_folder().or_else(|| hub.engine().imported_from())
-        };
-        // A folder may have a dot in its name; a project file ends in its kind.
-        let name = file.and_then(|file| {
-            if file.is_dir() {
-                file.file_name().map(std::ffi::OsStr::to_owned)
-            } else {
-                file.file_stem().map(std::ffi::OsStr::to_owned)
+            match hub.session_folder() {
+                Some(folder) => folder.file_name().map(|name| name.to_string_lossy().into_owned()),
+                None => hub
+                    .engine()
+                    .imported_from()
+                    .and_then(|file| file.file_stem().map(|name| name.to_string_lossy().into_owned())),
             }
-        });
-        let name = name.map(|name| name.to_string_lossy().into_owned());
+        };
         let mut shown = self.song_name;
         if *shown.peek() != name {
             shown.set(name);
@@ -4240,7 +4246,7 @@ impl Screen {
             .map(|someone| (someone.name.clone(), someone.seat.clone()))
             .collect();
         match &self.platform.hub {
-            Some(hub) => crate::status_icons::reading(hub.borrow().engine(), others),
+            Some(hub) => crate::status_icons::reading_for(hub.borrow().engine(), others, &self.project.peek()),
             None => crate::status_icons::Reading {
                 others,
                 ..Default::default()
@@ -7661,8 +7667,17 @@ impl FaderTouches {
         let held = match what {
             mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
             mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {
-                for (_, touch) in self.open.drain(..) {
-                    let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
+                // A plain level change goes to the engine first. Queue the
+                // release behind it so the glide sees that level and the
+                // window never waits for the writer's delivery lock. End a
+                // recorded ride here, at the hand's actual release time.
+                let releases = self.open.drain(..).map(|(_, touch)| WritingAction::EndTouch { touch, at: None });
+                if self.wrote.is_empty() && releases.len() > 0 && matches!(what, mixer_view::Touching::LetGo) {
+                    screen.ask_apart(releases.map(|end| (Action::AutomationWriting(end), AskedFor::Done)).collect());
+                } else {
+                    for end in releases {
+                        let _ = tell(screen, end);
+                    }
                 }
                 if matches!(what, mixer_view::Touching::LetGo) {
                     self.wrote.clear();
