@@ -26,6 +26,8 @@ fn Page() -> Element {
         ..Reading::default()
     });
     let view = View {
+        engine: None,
+        command: Default::default(),
         zooming: timeline_view_model::tools::ZoomingCell::default(),
         pointer_line: Rc::new(Cell::new(false)),
         meter_hz: Rc::new(Cell::new(30)),
@@ -80,5 +82,24 @@ fn the_seek_preroll_is_shown_and_its_switches_and_wait_send_the_projects_changes
             AudioChange::SeekPrerollLiveInput(true),
             AudioChange::SeekPrerollLength(300)
         ]
+    );
+}
+
+#[test]
+fn a_focused_settings_switch_accepts_enter_and_space() {
+    let asked = Asked(Rc::default());
+    let vdom = VirtualDom::new(Page).with_root_context(asked.clone());
+    let mut window = headless_window::Headless::new(vdom, (900, 1300), 0.0);
+    window.settle(16.0);
+    press(&mut window, "[data-settings-toggle=seek-preroll]", 100.0);
+    asked.0.borrow_mut().clear();
+    window.key("Enter", 200.0);
+    window.settle(260.0);
+    window.key(" ", 300.0);
+    window.settle(360.0);
+    // Page supplies a fixed reading, so each press asks for off.
+    assert_eq!(
+        *asked.0.borrow(),
+        [AudioChange::SeekPrerollPlayback(false), AudioChange::SeekPrerollPlayback(false)]
     );
 }

@@ -364,6 +364,9 @@ fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_whe
             div { "data-render-status": "{status}", style: "text-align:center;", "{status}" }
         }
         MasterMeter { meter: report.meter.clone() }
+        if let Some(selected)=file.as_ref(){
+            for loss in &selected.losses {div {style:"color:#ffc181;","{loss}"}}
+        }
         if !running && report.files.len() > 1 {
             {
                 let count = report.files.len();

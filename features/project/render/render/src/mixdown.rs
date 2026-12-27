@@ -45,6 +45,10 @@ impl SongNow {
 
 /// One mix rendering, from where it started, block after block.
 pub trait Mixing {
+    /// Plug-ins that stopped while playing this copy, by track and time.
+    fn losses(&self) -> &[String] {
+        &[]
+    }
     fn unavailable(&self) -> Vec<(Option<u64>, String)> {
         Vec::new()
     }

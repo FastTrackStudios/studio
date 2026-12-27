@@ -392,6 +392,7 @@ fn planned(n: usize) -> Vec<PlannedFile> {
 
 fn rendered(i: usize) -> RenderedFile {
     RenderedFile {
+        losses: alloc::vec![],
         path: std::format!("Renders/{i}.wav"),
         frames: 48_000,
         loudness: measured(-14.0, -1.0, -1.2),

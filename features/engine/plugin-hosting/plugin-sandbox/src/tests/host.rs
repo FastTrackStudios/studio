@@ -450,3 +450,22 @@ fn the_most_processes_come_from_the_setting_or_the_default() {
         assert_eq!(most_processes_from(unusable), MOST_PROCESSES, "{unusable:?}");
     }
 }
+
+#[test]
+fn offline_failure_marks_the_first_dry_frame_only() {
+    let (host, children) = sandbox();
+    let instance = active(&host);
+    let mut sound = host.offline_sound(instance, RATE as f32).unwrap();
+    let first = host.offline_failure(instance).unwrap();
+    let mut rig = rig(&*sound);
+    block(&mut rig, &mut *sound, 0, 0.5);
+    assert_eq!(first.load(std::sync::atomic::Ordering::Acquire), 0);
+    children.crash_last();
+    until("the child exiting", || {
+        matches!(host.instance(instance).map(|i| i.lifecycle), Ok(Lifecycle::Crashed { .. }))
+    });
+    for n in 1..5 {
+        assert_eq!(block(&mut rig, &mut *sound, n, 0.5), 0.5);
+        assert_eq!(first.load(std::sync::atomic::Ordering::Acquire), u64::from(FRAMES) + 1);
+    }
+}

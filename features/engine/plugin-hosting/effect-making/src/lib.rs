@@ -27,6 +27,9 @@ use time::SampleRate;
 /// way to an instance's processor (the service has none: `plugin-host`);
 /// and, when the host can, reloading rebuilt bundles.
 pub struct Hosting {
+    /// Rebuild the CLAP and VST3 catalogues after search folders change.
+    #[allow(clippy::type_complexity)]
+    pub rescan: Option<Arc<dyn Fn(Vec<PathBuf>) -> plugin_host::ScanReport + Send + Sync>>,
     pub host: PluginHostRef,
     /// An instance's sound at a rate, for an engine that renders so: a
     /// render's copy of the song shares its live engine's host and still
@@ -45,6 +48,9 @@ pub struct Hosting {
     /// sandbox. What a person hearing a dropout (or a real-time test) is
     /// told.
     pub late_answers: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
+    /// Per-instance first missed offline block, never the live host's total.
+    #[allow(clippy::type_complexity)]
+    pub offline_failure: Option<Arc<dyn Fn(InstanceId) -> Option<Arc<core::sync::atomic::AtomicU64>> + Send + Sync>>,
 }
 
 /// How the engine renders: to a device, against its clock, or offline (an

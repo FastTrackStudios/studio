@@ -72,6 +72,7 @@ fn state_of(tap: render::LiveTap, heard: &render::TapHeard) -> TapState {
 
 /// One render's job: progress in frames, stopped between blocks.
 pub struct Work<'a> {
+    losses: Vec<String>,
     jobs: Option<&'a JobsRef>,
     id: Option<JobId>,
     total: u64,
@@ -86,6 +87,7 @@ pub struct Work<'a> {
 /// (interleaved stereo at the mix's rate, before it's resampled or
 /// normalised), and each file as written.
 pub trait Watch {
+    fn losses(&mut self, _index: usize, _losses: &[String]) {}
     fn file_started(&mut self, index: usize);
     fn heard(&mut self, block: &[f32]);
     fn file_written(&mut self, index: usize, written: &[f32], channels: usize, rate: u32);
@@ -94,6 +96,7 @@ pub trait Watch {
 impl<'a> Work<'a> {
     fn start(jobs: Option<&'a JobsRef>, label: String) -> Work<'a> {
         Work {
+            losses: vec![],
             id: jobs.map(|jobs| jobs.start(label, 0, true)),
             jobs,
             total: 0,
@@ -127,6 +130,7 @@ impl<'a> Work<'a> {
     /// File `index` written as `written`, for whoever watches.
     pub fn file_written(&mut self, index: usize, written: &[f32], channels: usize, rate: u32) {
         if let Some(watch) = self.watch.as_deref_mut() {
+            watch.losses(index, &self.losses);
             watch.file_written(index, written, channels, rate);
         }
     }

@@ -29,6 +29,8 @@ fn engine(effects: &Path) -> Engine {
         feed: None,
         catalog: None,
         late_answers: None,
+        rescan: None,
+        offline_failure: None,
     };
     studio_parts::start_hosting(
         Config {

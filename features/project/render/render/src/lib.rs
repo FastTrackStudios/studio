@@ -575,6 +575,9 @@ pub fn normalize_db(normalize: Normalize, loudness: &Loudness) -> f64 {
 /// One file made.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RenderedFile {
+    /// Offline effects that passed dry, including track and song position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub losses: Vec<String>,
     pub path: String,
     pub frames: u64,
     pub loudness: Loudness,

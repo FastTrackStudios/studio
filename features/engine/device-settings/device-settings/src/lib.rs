@@ -32,6 +32,49 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use transport::{TransportPreferenceAction, TransportPreferences};
 
+/// Which devices may follow this machine's transport. Automatic unless disabled.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Following {
+    #[default]
+    Automatic,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginFailure {
+    #[default]
+    Warn,
+    Stop,
+    Report,
+}
+
+/// Arrangement and mixer preferences shared by the windows on this device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Display {
+    pub time_anchor: u8,
+    pub row_anchor: u8,
+    pub drag_time: bool,
+    pub drag_rows: bool,
+    pub pointer_line: bool,
+    pub meter_hz: u32,
+}
+
+impl Default for Display {
+    fn default() -> Self {
+        Self {
+            time_anchor: 0,
+            row_anchor: 0,
+            drag_time: false,
+            drag_rows: false,
+            pointer_line: false,
+            meter_hz: 60,
+        }
+    }
+}
+
 /// This device's settings, a value per group. A group left out of a file
 /// is its default.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -44,6 +87,18 @@ pub struct DeviceSettings {
     pub render_ahead: RenderAhead,
     #[serde(default)]
     pub output: OutputChoice,
+    #[serde(default)]
+    pub following: Following,
+    #[serde(default)]
+    pub plugin_failure: PluginFailure,
+    #[serde(default)]
+    pub display: Display,
+    #[serde(default)]
+    pub midi: midi_device::MidiState,
+    #[serde(default)]
+    pub open_home: bool,
+    #[serde(default)]
+    pub plugin_folders: alloc::vec::Vec<String>,
 }
 
 /// A change to one group, as the action table names it.
@@ -54,12 +109,22 @@ pub enum DeviceAction {
     Transport(TransportPreferenceAction),
     RenderAhead(RenderAheadAction),
     Output(OutputAction),
+    Following(Following),
+    PluginFailure(PluginFailure),
+    Display(Display),
+    Midi(midi_device::MidiState),
+    OpenHome(bool),
+    PluginFolders(alloc::vec::Vec<String>),
+    Import(alloc::boxed::Box<DeviceSettings>),
 }
 
 impl DeviceAction {
     /// Whether taking this change up opens the audio device again.
     pub fn reopens(&self) -> bool {
-        matches!(self, DeviceAction::RenderAhead(_) | DeviceAction::Output(_))
+        matches!(
+            self,
+            DeviceAction::RenderAhead(_) | DeviceAction::Output(_) | DeviceAction::Import(_)
+        )
     }
 }
 
@@ -73,6 +138,23 @@ impl DeviceSettings {
             DeviceAction::KeyBindings(keys) => next.key_bindings = self.key_bindings.apply(keys, is_action)?,
             DeviceAction::Transport(preference) => next.transport = self.transport.apply(preference),
             DeviceAction::RenderAhead(ahead) => next.render_ahead = self.render_ahead.apply(ahead),
+            DeviceAction::Import(settings) => next = settings.as_ref().clone(),
+            DeviceAction::Following(value) => next.following = *value,
+            DeviceAction::PluginFailure(value) => next.plugin_failure = *value,
+            DeviceAction::OpenHome(on) => next.open_home = *on,
+            DeviceAction::PluginFolders(folders) => next.plugin_folders = folders.clone(),
+            DeviceAction::Midi(state) => {
+                next.midi = state.clone();
+                next.midi.ports.clear();
+            }
+            DeviceAction::Display(value) => {
+                next.display = Display {
+                    time_anchor: value.time_anchor.min(2),
+                    row_anchor: value.row_anchor.min(2),
+                    meter_hz: value.meter_hz.clamp(15, 120),
+                    ..*value
+                }
+            }
             DeviceAction::Output(output) => next.output = self.output.apply(output),
         }
         Ok(next)
