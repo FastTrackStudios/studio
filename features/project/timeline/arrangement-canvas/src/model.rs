@@ -266,6 +266,7 @@ pub struct Lanes {
     pub drops: Vec<Drop>,
     /// Hits on rows (old Studio's hit overlay), in order of row then time.
     pub hits: Vec<Hit>,
+    pub hit_strips: Vec<HitStrip>,
     /// The edit cursor and the time selection, seconds.
     pub edit: Option<f64>,
     pub selection: Option<(f64, f64)>,
@@ -298,6 +299,7 @@ impl Lanes {
             drops: Vec::new(),
             overlays: Default::default(),
             hits: Vec::new(),
+            hit_strips: Vec::new(),
             edit: None,
             selection: None,
             colours: Colours::default(),
@@ -558,7 +560,18 @@ pub struct Hit {
     pub hand: bool,
     pub quantized: bool,
     pub unsure: bool,
+    pub selected: Option<peniko::Color>,
     pub ghost: bool,
+}
+
+/// A zone over the row, or a changed playback rate at its foot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HitStrip {
+    pub row: usize,
+    pub start: f64,
+    pub end: f64,
+    pub rate: Option<f64>,
+    pub warn: bool,
 }
 
 /// screen, named at the left of what shows), or a marker or a chip at
