@@ -466,6 +466,12 @@ impl Headless {
         cost
     }
 
+    /// Send the desktop input method's preedit or commit through the same
+    /// focused widget as a key press.
+    pub fn ime(&mut self, event: blitz_traits::events::BlitzImeEvent, now_ms: f64) {
+        self.send(UiEvent::Ime(event), now_ms);
+    }
+
     /// A key pressed and let go, by its name (`"s"`, `"Enter"`, `"ArrowLeft"`),
     /// to whatever has the focus.
     pub fn key(&mut self, name: &str, now_ms: f64) {

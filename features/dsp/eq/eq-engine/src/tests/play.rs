@@ -735,3 +735,97 @@ fn bypass_rest_respects_the_analyzer_and_scheduled_edits() {
     control.analyzer().tick(60.);
     assert!(!eq.skip_bypassed(false));
 }
+
+#[test]
+fn processor_group_keeps_eq_history_on_return_to_single_tracks() {
+    use processor::{BatchLane, Direction, Inputs, Outputs, PortBuffer};
+    let make = || Eq::new(RATE, FRAMES);
+    let mut grouped = [make(), make()];
+    let mut scalar = [make(), make()];
+    let ports = |direction| {
+        grouped[0]
+            .1
+            .ports()
+            .iter()
+            .filter(|p| p.direction == direction)
+            .map(|p| PortBuffer::new(p.kind, &FORMAT))
+            .collect::<Vec<_>>()
+    };
+    let mut ins = [ports(Direction::Input), ports(Direction::Input)];
+    let mut outs = [ports(Direction::Output), ports(Direction::Output)];
+    let mut expected = [ports(Direction::Output), ports(Direction::Output)];
+    let batch = grouped[0].1.batch().unwrap();
+    let mut hits = 0;
+    for pass in 0..240 {
+        let block = Block::new(pass * 256, FRAMES, RATE);
+        for k in 0..2 {
+            for p in ins[k].iter_mut().chain(&mut outs[k]).chain(&mut expected[k]) {
+                p.clear(FRAMES);
+            }
+            let dry = ins[k][0].get_mut::<Audio>().unwrap();
+            for ch in 0..2 {
+                for (i, v) in dry.channel_mut(ch).iter_mut().enumerate() {
+                    *v = input(i + pass as usize * 256 + k * 77, ch);
+                }
+            }
+            if pass == 0 || pass == 201 {
+                for c in [&scalar[k].0, &grouped[k].0] {
+                    for (name, value) in [
+                        (band(id::BAND_GAIN, k), if pass == 0 { 0.8 } else { 0.25 }),
+                        (band(id::BAND_ON, k), 1.),
+                    ] {
+                        c.set(&ParameterId::name(&name), Normalized::new(value)).unwrap();
+                    }
+                }
+            }
+            scalar[k]
+                .1
+                .process(&block, &Inputs::new(&ins[k]), &mut Outputs::new(&mut expected[k]));
+        }
+        let [a, b] = &mut grouped;
+        let [l, r] = &mut outs;
+        let done = if pass < 235
+            && let (Some(x), Some(y)) = (a.1.batch_state(), b.1.batch_state())
+        {
+            let mut lanes = [
+                BatchLane {
+                    state: x,
+                    inputs: Inputs::new(&ins[0]),
+                    outputs: Outputs::new(l),
+                },
+                BatchLane {
+                    state: y,
+                    inputs: Inputs::new(&ins[1]),
+                    outputs: Outputs::new(r),
+                },
+            ];
+            architect::rt::assert_no_alloc(|| (batch.run)(&block, &mut lanes))
+        } else {
+            false
+        };
+        if done {
+            hits += 1;
+        } else {
+            for k in 0..2 {
+                grouped[k].1.process(&block, &Inputs::new(&ins[k]), &mut Outputs::new(&mut outs[k]));
+            }
+        }
+        for k in 0..2 {
+            for ch in 0..2 {
+                let x = outs[k][0].get::<Audio>().unwrap().channel(ch);
+                let y = expected[k][0].get::<Audio>().unwrap().channel(ch);
+                assert!(x.iter().zip(y).all(|(a, b)| a.to_bits() == b.to_bits()), "block {pass}");
+            }
+        }
+    }
+    assert!(hits > 0);
+}
+
+#[test]
+fn processor_group_leaves_hardware_models_out_of_the_plan() {
+    let mut values = Values::default();
+    values.0[crate::MODEL] = 1.0;
+    let (_, mut eq) = Eq::with_values(values, RATE, FRAMES);
+    assert!(eq.batch().is_none());
+    assert!(eq.batch_state().is_none());
+}

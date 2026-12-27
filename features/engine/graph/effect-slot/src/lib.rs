@@ -472,6 +472,54 @@ fn remember_dry(line: &mut [f32], at: usize, source: &[f32]) {
 }
 
 impl Processor for EffectSlot {
+    fn batch(&self) -> Option<processor::Batch> {
+        // A dry slot would make every other member fall back. If it
+        // wakes later, it runs normally until the next schedule rebuild.
+        if self.now != 1.0 || f32::from_bits(self.share.load(Ordering::Relaxed)) != 1.0 || self.share_out.is_some() {
+            return None;
+        }
+        self.effect.batch()
+    }
+
+    fn batch_state(&mut self) -> Option<&mut dyn core::any::Any> {
+        if self.now != 1.0
+            || f32::from_bits(self.share.load(Ordering::Relaxed)) != 1.0
+            || self.share_out.is_some()
+            || self.sound_in.is_none()
+            || self.sound_out.is_none()
+            || self.bypass_lane.is_some()
+            || self.priming != 0
+            || self.resting
+            || self.fading != 0
+            || !self.playing.is_empty()
+            || !self.arriving.is_empty()
+            || self.sleep.asleep()
+            || self.effect.status() != processor::sleep::Status::Continue
+        {
+            return None;
+        }
+        self.effect.batch_state()
+    }
+
+    fn batch_finished(&mut self, block: &Block, inputs: &Inputs<'_>) {
+        self.effect.batch_finished(block, inputs);
+        let length = self.lines.first().map_or(0, Vec::len);
+        if length == 0 {
+            return;
+        }
+        let Some(dry) = self.sound_in.and_then(|n| inputs.get::<Audio>(n)) else {
+            return;
+        };
+        let frames = block.frames as usize;
+        if dry.channels() == 0 || dry.frames() < frames {
+            return;
+        }
+        for (ch, line) in self.lines.iter_mut().enumerate() {
+            remember_dry(line, self.at, &dry.channel(ch.min(dry.channels() - 1))[..frames]);
+        }
+        self.at = (self.at + frames) % length;
+    }
+
     fn name(&self) -> &'static str {
         self.effect.name()
     }

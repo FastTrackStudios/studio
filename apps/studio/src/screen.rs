@@ -7358,6 +7358,10 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             me: screen.me.read().clone(),
             media: screen.media.read().clone(),
             on_pointer: move |at| pointing.pointer_at(at),
+            on_removed: {
+                let mut refused=screen.refused;
+                move |message| refused.set(Some(message))
+            },
             on_gesture: {
                 let holding = screen.clone();
                 move |(tool, gesture)| holding.hold(tool, gesture)

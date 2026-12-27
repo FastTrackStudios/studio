@@ -398,7 +398,11 @@ fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_def
 fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_profile() {
     let (controller, mut comp) = Comp::new(RATE, FRAMES);
     let done = Arc::new(AtomicBool::new(false));
+    // Under load the entire render can otherwise finish before the
+    // control thread is scheduled even once.
+    let started = Arc::new(std::sync::Barrier::new(2));
     let turner = {
+        let started = started.clone();
         let done = done.clone();
         thread::spawn(move || {
             let mut n = 0_u32;
@@ -407,11 +411,15 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
                 // Every parameter, the profile among them.
                 let _ = controller.set_index(n % comp::PARAMETER_COUNT as u32, value);
                 n += 1;
+                if n == 1 {
+                    started.wait();
+                }
             }
             n
         })
     };
     let mut rig = Rig::new(&comp, &FORMAT);
+    started.wait();
     let peak = architect::rt::assert_no_alloc(|| {
         let mut block = Block::new(0, FRAMES, RATE);
         let mut peak = 0.0_f32;
@@ -525,4 +533,87 @@ fn bypass_rest_wakes_for_a_strip_meter_without_analyzer() {
         rig.run(&mut comp, &block);
     }
     assert!(architect::rt::assert_no_alloc(|| comp.skip_bypassed(true)));
+}
+
+#[test]
+fn processor_group_returns_the_same_audio_and_published_meters() {
+    use processor::{BatchLane, Direction, Inputs, Outputs, PortBuffer};
+    let make = || Comp::new(RATE, FRAMES);
+    let mut grouped = [make(), make()];
+    let mut scalar = [make(), make()];
+    let ports = |direction| {
+        grouped[0]
+            .1
+            .ports()
+            .iter()
+            .filter(|p| p.direction == direction)
+            .map(|p| PortBuffer::new(p.kind, &FORMAT))
+            .collect::<Vec<_>>()
+    };
+    let mut ins = [ports(Direction::Input), ports(Direction::Input)];
+    let mut outs = [ports(Direction::Output), ports(Direction::Output)];
+    let mut expected = [ports(Direction::Output), ports(Direction::Output)];
+    let batch = grouped[0].1.batch().unwrap();
+    for pass in 0..12 {
+        let block = Block::new(pass * 256, FRAMES, RATE);
+        for k in 0..2 {
+            for p in ins[k].iter_mut().chain(&mut outs[k]).chain(&mut expected[k]) {
+                p.clear(FRAMES);
+            }
+            let dry = ins[k][0].get_mut::<Audio>().unwrap();
+            for ch in 0..2 {
+                for (i, v) in dry.channel_mut(ch).iter_mut().enumerate() {
+                    *v = input(i + pass as usize * 256 + k * 77, ch);
+                }
+            }
+            if pass == 4 && k == 1 {
+                for c in [&scalar[k].0, &grouped[k].0] {
+                    c.set(&ParameterId::name(id::THRESHOLD), Normalized::new(0.35)).unwrap();
+                }
+            }
+            let _ = scalar[k].0.meters().readings();
+            let _ = grouped[k].0.meters().readings();
+            scalar[k]
+                .1
+                .process(&block, &Inputs::new(&ins[k]), &mut Outputs::new(&mut expected[k]));
+        }
+        let [a, b] = &mut grouped;
+        let [l, r] = &mut outs;
+        let mut lanes = [
+            BatchLane {
+                state: a.1.batch_state().unwrap(),
+                inputs: Inputs::new(&ins[0]),
+                outputs: Outputs::new(l),
+            },
+            BatchLane {
+                state: b.1.batch_state().unwrap(),
+                inputs: Inputs::new(&ins[1]),
+                outputs: Outputs::new(r),
+            },
+        ];
+        assert!(architect::rt::assert_no_alloc(|| (batch.run)(&block, &mut lanes)));
+        for k in 0..2 {
+            for ch in 0..2 {
+                let x = outs[k][0].get::<Audio>().unwrap().channel(ch);
+                let y = expected[k][0].get::<Audio>().unwrap().channel(ch);
+                assert!(x.iter().zip(y).all(|(a, b)| a.to_bits() == b.to_bits()));
+            }
+            assert_eq!(scalar[k].1.stage.heard, grouped[k].1.stage.heard);
+            assert_eq!(scalar[k].0.meters().readings(), grouped[k].0.meters().readings());
+        }
+    }
+}
+
+#[test]
+fn processor_group_excludes_vocal_from_the_plan_and_rechecks_after_an_edit() {
+    let (_, mut comp) = Comp::new(RATE, FRAMES);
+    assert!(comp.batch().is_some());
+    let mut config = comp.stage.chain.pro_c_config();
+    let crate::Model::ProC(c) = &mut config.model else {
+        panic!("expected Clean")
+    };
+    c.style = comp::CompressionStyle::Vocal;
+    comp.stage.chain.apply_pro_c(config);
+    assert!(comp.batch().is_none());
+    assert!(comp.batch_state().is_none());
 }

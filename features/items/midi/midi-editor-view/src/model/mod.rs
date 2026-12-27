@@ -20,10 +20,10 @@ pub const TPQ: f64 = midi_item::TICKS_PER_QUARTER as f64;
 
 /// The item an editor opens on: the first MIDI item selected, else none.
 /// `items` is the project's, in its order.
-pub fn opened<'a>(items: &'a [Item], selected: &[ItemId]) -> Option<&'a Item> {
+pub fn opened<'a>(items: impl IntoIterator<Item = &'a Item> + Copy, selected: &[ItemId]) -> Option<&'a Item> {
     selected
         .iter()
-        .find_map(|id| items.iter().find(|item| item.id == *id && item.kind == midi_item::KIND))
+        .find_map(|id| items.into_iter().find(|item| item.id == *id && item.kind == midi_item::KIND))
 }
 
 #[cfg(test)]

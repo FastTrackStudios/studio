@@ -884,6 +884,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(invite) => ConnectionAction::Connect { invite: invite.clone() },
         None => {
             if let Some(path) = options.path.clone() {
+                if product() == Product::Session
+                    && options.setlists.is_empty()
+                    && options.import_to.is_none()
+                    && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("session"))
+                {
+                    engine.open_at_playhead();
+                }
                 match (open(&engine, &path, options.import_to.as_deref()), &instead_in) {
                     // Nobody asked for it: a new one is opened, and it says why.
                     (Err(why), Some(songs)) if not_opened.is_none() => {
@@ -1043,7 +1050,14 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             };
             // A window on the display's clock reads changes from elsewhere
             // apart; headless, in place (what a step drew is what it made).
-            let copy = if options.headless {
+            let copy = if joining.is_none()
+                && product() == Product::Session
+                && options.path.is_some()
+                && options.setlists.is_empty()
+                && let Some(copy) = engine.for_window(author.peer())
+            {
+                studio_assembly::local_copy(copy, author.peer(), !options.headless)
+            } else if options.headless {
                 studio_assembly::copy(author.peer())
             } else {
                 studio_assembly::copy_reading_apart(author.peer())
@@ -1174,6 +1188,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         None => None,
     };
     let host_gone = local.as_ref().map(studio_assembly::LocalNetwork::host_gone);
+    if !options.drive {
+        engine.load_remaining();
+    }
     let ran = if options.drive {
         drive::run(&platforms, &engine, host_gone.as_ref().filter(|_| joining.is_some()))
     } else if options.headless {

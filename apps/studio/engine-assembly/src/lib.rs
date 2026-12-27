@@ -891,6 +891,7 @@ fn start_shared(
     };
     let lighting_read = lighting.clone();
     let mix = Arc::new(Mutex::new(Mix {
+        opening_at: None,
         graph,
         claimed: Default::default(),
         claims: Default::default(),

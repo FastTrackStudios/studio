@@ -1405,7 +1405,8 @@ fn an_item_that_plays_another_take_is_written_as_that_take_with_the_takes_ride()
     ]);
     let written = write(&project);
     let back = read(&written.text);
-    let [heard] = back.items.all() else { panic!("{:?}", back.items) };
+    assert_eq!(back.items.all().len(), 1);
+    let heard = &back.items.all()[0];
     let source = audio_item::AudioItem::from_data(&heard.data).expect("a recording").source;
     assert!(format!("{source:?}").contains("b.wav"), "{source:?}");
     assert_eq!((heard.position, heard.length, heard.offset), (1.0, 4.0, 0.5));

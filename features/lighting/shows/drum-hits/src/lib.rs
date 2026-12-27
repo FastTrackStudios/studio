@@ -152,7 +152,7 @@ fn place(tempo: &TempoMap, seconds: f64) -> (i32, f64) {
 /// its hit items' notes (role `drum-hits`) and its markers named for a
 /// drum, per section (see the module).
 #[must_use]
-pub fn hits_with(marks: &Marks, items: &[item::Item], tempo: &TempoMap) -> Hits {
+pub fn hits_with<'a>(marks: &Marks, items: impl IntoIterator<Item = &'a item::Item>, tempo: &TempoMap) -> Hits {
     let mut found = hits(marks, tempo);
     for (seconds, kind, strength) in item_onsets(items, tempo) {
         let (bar, beat) = place(tempo, seconds);
@@ -183,10 +183,10 @@ pub fn hits_with(marks: &Marks, items: &[item::Item], tempo: &TempoMap) -> Hits 
 /// Every hit of `items`' hit items (role `drum-hits`): its time in
 /// seconds, its drum (by its note's pitch), its strength (velocity / 127).
 #[must_use]
-pub fn item_onsets(items: &[item::Item], tempo: &TempoMap) -> Vec<(f64, String, f32)> {
+pub fn item_onsets<'a>(items: impl IntoIterator<Item = &'a item::Item>, tempo: &TempoMap) -> Vec<(f64, String, f32)> {
     let mut out = Vec::new();
     for item in items
-        .iter()
+        .into_iter()
         .filter(|item| !item.muted && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::DrumHits))
     {
         let Some(content) = midi_item::MidiItem::of(item) else { continue };

@@ -430,6 +430,11 @@ impl Engine {
         self.session_host.set_network(network);
     }
 
+    /// The in-process window's own editable copy at launch.
+    pub fn for_window(&self, peer: u64) -> Option<session_history::LoroProject> {
+        self.session.for_window(peer)
+    }
+
     pub fn shared(&self) -> SharedDocumentRef {
         Arc::new(Traced(self.session.clone()))
     }

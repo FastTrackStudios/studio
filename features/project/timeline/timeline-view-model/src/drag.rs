@@ -124,6 +124,26 @@ pub enum Grab {
 }
 
 impl Grab {
+    /// A changed item is still ours to drag. Only loss of its identity
+    /// cancels the press, including either side of a shared edge.
+    #[must_use]
+    pub fn missing(self, project: &ProjectState) -> bool {
+        match self {
+            Self::Move { item, .. }
+            | Self::Trim { item, .. }
+            | Self::Fade { item, .. }
+            | Self::Slip { item, .. }
+            | Self::Pull { item, .. }
+            | Self::Stretch { item, .. }
+            | Self::Gain { item, .. }
+            | Self::FadeCurve { item, .. }
+            | Self::NextFadeShape { item, .. } => project.items.get(item).is_none(),
+            Self::Roll { join, .. } => [join.before, join.after].iter().any(|id| project.items.get(*id).is_none()),
+            Self::Swipe { track, .. } | Self::Seam { track, .. } => project.tracks.get(track).is_none(),
+            Self::Range { .. } | Self::Marquee { .. } | Self::Razor { .. } | Self::MoveRazor { .. } => false,
+        }
+    }
+
     /// The item whose box the pointer's `across` is measured down, when
     /// it's not its track's row.
     #[must_use]

@@ -40,6 +40,8 @@
 
 extern crate alloc;
 
+mod item_list;
+pub use item_list::ItemList;
 mod shared_list;
 
 pub use self::shared_list::SharedList;
@@ -932,11 +934,11 @@ pub fn fade_level_placed(at: i64, edges: FadeEdges, fade_in: FadeFrames, fade_ou
 /// Every item, in id order.
 ///
 /// Shared, not copied, when the project is: a project of 25,000 items is
-/// copied for every edit, and an edit changes one item. The list is copied
-/// on the first change to a shared one, and changed in place after.
+/// copied for every edit, and an edit changes one item. A first write copies
+/// the directory and the touched page, leaving unrelated pages shared.
 #[derive(Debug, Clone, Default)]
 pub struct Items {
-    list: Arc<Vec<Item>>,
+    list: Arc<ItemList>,
 }
 
 /// Two copies sharing one list are equal without looking at it: a window
@@ -970,7 +972,9 @@ impl Items {
             .collect();
         list.sort_by_key(|item| item.id);
         list.dedup_by_key(|item| item.id);
-        Items { list: Arc::new(list) }
+        Items {
+            list: Arc::new(ItemList::sorted(list)),
+        }
     }
 
     /// Whether this and `other` are one list, shared (neither changed
@@ -981,15 +985,12 @@ impl Items {
         Arc::ptr_eq(&self.list, &other.list)
     }
 
-    pub fn all(&self) -> &[Item] {
+    pub fn all(&self) -> &ItemList {
         &self.list
     }
 
     pub fn get(&self, id: ItemId) -> Option<&Item> {
-        self.list
-            .binary_search_by_key(&id, |item| item.id)
-            .ok()
-            .and_then(|at| self.list.get(at))
+        self.list.find(id).ok().map(|at| self.list.at(at))
     }
 
     /// The items on one track, in id order.
@@ -1050,42 +1051,38 @@ impl Items {
     }
 
     fn item_mut(&mut self, id: ItemId) -> Result<&mut Item, ItemError> {
-        let at = self
-            .list
-            .binary_search_by_key(&id, |item| item.id)
-            .map_err(|_| ItemError::NoSuchItem { id })?;
-        Ok(&mut Arc::make_mut(&mut self.list)[at])
+        let at = self.list.find(id).map_err(|_| ItemError::NoSuchItem { id })?;
+        Ok(Arc::make_mut(&mut self.list).at_mut(at))
     }
 
     /// Change the items in place, each through `change`, keeping the list
     /// shared when `change` changes none (it says whether it changed one).
     /// `change` mustn't change an item's id.
     pub fn update(&mut self, mut change: impl FnMut(&Item) -> Option<Item>) {
-        let mut changed: Vec<(usize, Item)> = Vec::new();
-        for (at, item) in self.list.iter().enumerate() {
-            if let Some(new) = change(item) {
+        let changed: Vec<_> = self
+            .list
+            .iter()
+            .filter_map(|item| {
+                let new = change(item)?;
                 debug_assert_eq!(new.id, item.id, "an update keeps the item's id");
-                changed.push((at, new));
-            }
-        }
-        if changed.is_empty() {
-            return;
-        }
-        let list = Arc::make_mut(&mut self.list);
-        for (at, item) in changed {
-            list[at] = item;
+                Some(new)
+            })
+            .collect();
+        for new in changed {
+            let id = new.id;
+            *self.item_mut(id).expect("an item just read") = new;
         }
     }
 
     /// Change one item through `change`, the list kept shared when it says
     /// there's nothing to change (or there's no such item).
     pub fn update_one(&mut self, id: ItemId, change: impl FnOnce(&Item) -> Option<Item>) {
-        let Ok(at) = self.list.binary_search_by_key(&id, |item| item.id) else {
+        let Ok(at) = self.list.find(id) else {
             return;
         };
-        if let Some(new) = change(&self.list[at]) {
+        if let Some(new) = change(self.list.at(at)) {
             debug_assert_eq!(new.id, id, "an update keeps the item's id");
-            Arc::make_mut(&mut self.list)[at] = new;
+            *Arc::make_mut(&mut self.list).at_mut(at) = new;
         }
     }
 
@@ -1103,7 +1100,7 @@ impl Items {
             }
         }
         if !gone.is_empty() {
-            Arc::make_mut(&mut self.list).retain(|item| !gone.contains(&item.id));
+            Arc::make_mut(&mut self.list).remove_all(&gone);
         }
         Ok(())
     }
@@ -1141,9 +1138,9 @@ impl Items {
     /// the items it named, saved before.
     pub fn restore(&mut self, id: ItemId, was: Option<Item>) {
         let list = Arc::make_mut(&mut self.list);
-        let at = list.binary_search_by_key(&id, |item| item.id);
+        let at = list.find(id);
         match (at, was) {
-            (Ok(at), Some(item)) => list[at] = item,
+            (Ok(at), Some(item)) => *list.at_mut(at) = item,
             (Ok(at), None) => {
                 list.remove(at);
             }
@@ -1172,17 +1169,14 @@ impl Items {
         match action {
             ItemAction::PlaceItem { .. } => unreachable!("placed above, as the actions it is"),
             ItemAction::AddItem { item } => {
-                let Err(at) = next.list.binary_search_by_key(&item.id, |item| item.id) else {
+                let Err(at) = next.list.find(item.id) else {
                     return Err(ItemError::ItemExists { id: item.id });
                 };
                 check(item)?;
                 Arc::make_mut(&mut next.list).insert(at, item.clone());
             }
             ItemAction::RemoveItem { id } => {
-                let at = next
-                    .list
-                    .binary_search_by_key(id, |item| item.id)
-                    .map_err(|_| ItemError::NoSuchItem { id: *id })?;
+                let at = next.list.find(*id).map_err(|_| ItemError::NoSuchItem { id: *id })?;
                 Arc::make_mut(&mut next.list).remove(at);
             }
             ItemAction::MoveItem { id, track, position } => {
@@ -1228,7 +1222,7 @@ impl Items {
                 second.fit();
                 item.fit();
                 let list = Arc::make_mut(&mut next.list);
-                let at = list.partition_point(|item| item.id < second.id);
+                let at = list.find(second.id).expect_err("the split id is new");
                 list.insert(at, second);
             }
             ItemAction::SetRate { id, rate } => {
