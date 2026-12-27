@@ -820,3 +820,12 @@ fn processor_group_keeps_eq_history_on_return_to_single_tracks() {
     }
     assert!(hits > 0);
 }
+
+#[test]
+fn processor_group_leaves_hardware_models_out_of_the_plan() {
+    let mut values = Values::default();
+    values.0[crate::MODEL] = 1.0;
+    let (_, mut eq) = Eq::with_values(values, RATE, FRAMES);
+    assert!(eq.batch().is_none());
+    assert!(eq.batch_state().is_none());
+}

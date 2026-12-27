@@ -603,3 +603,17 @@ fn processor_group_returns_the_same_audio_and_published_meters() {
         }
     }
 }
+
+#[test]
+fn processor_group_excludes_vocal_from_the_plan_and_rechecks_after_an_edit() {
+    let (_, mut comp) = Comp::new(RATE, FRAMES);
+    assert!(comp.batch().is_some());
+    let mut config = comp.stage.chain.pro_c_config();
+    let crate::Model::ProC(c) = &mut config.model else {
+        panic!("expected Clean")
+    };
+    c.style = comp::CompressionStyle::Vocal;
+    comp.stage.chain.apply_pro_c(config);
+    assert!(comp.batch().is_none());
+    assert!(comp.batch_state().is_none());
+}
