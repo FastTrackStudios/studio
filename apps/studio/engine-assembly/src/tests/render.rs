@@ -113,8 +113,17 @@ fn a_whole_song_master_render_is_the_bytes_it_always_was() {
     let dir = tempfile::tempdir().expect("a folder");
     let engine = small_song(dir.path());
     let (wav, frames) = engine.render_song_wav().expect("a render");
-    eprintln!("pin: ({frames}, {:#x}), {} bytes", fnv(&wav), wav.len());
-    assert_eq!((frames, fnv(&wav)), PINNED);
+    // The current writer reserves space for RF64. Pin that file too,
+    // then put its samples through the original writer for the old pin.
+    assert_eq!((frames, fnv(&wav)), (96_000, 0x30dc_a5cd_2ec1_d3af));
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap();
+    let mut legacy = std::io::Cursor::new(Vec::new());
+    let mut writer = hound::WavWriter::new(&mut legacy, reader.spec()).unwrap();
+    for sample in reader.samples::<f32>() {
+        writer.write_sample(sample.unwrap()).unwrap();
+    }
+    writer.finalize().unwrap();
+    assert_eq!((frames, fnv(legacy.get_ref())), PINNED);
 }
 
 /// A WAV file's samples.
