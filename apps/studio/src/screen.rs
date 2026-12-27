@@ -1094,6 +1094,11 @@ impl Screen {
                 *self.project_version.borrow_mut() = Some(version);
                 let latest = studio.latest();
                 self.project_behind.set(!latest.current);
+                // A large import may complete between receive calls. Mark the
+                // first refresh with its new version even in that case.
+                if latest.current {
+                    tracing::debug!(target: "studio::edits", phase = "project current", "edit");
+                }
                 latest.project
             });
             (
@@ -1668,14 +1673,18 @@ impl Screen {
         if let Some(edit) = edit {
             edit.mark("view model");
         }
+        self.redraw_after_edit(edit.filter(|_| done.is_ok()));
+        done
+    }
+
+    pub(crate) fn redraw_after_edit(&self, edit: Option<crate::meter::EditTime>) {
         self.redraw();
         if let Some(edit) = edit {
             edit.mark("refreshed");
-            if done.is_ok() && self.platform.presents {
+            if self.platform.presents {
                 self.meter.borrow_mut().edited(edit);
             }
         }
-        done
     }
 
     /// A panel of `kind` shown in this window, or hidden. Hidden, the

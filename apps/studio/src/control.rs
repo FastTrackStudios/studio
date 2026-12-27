@@ -306,7 +306,7 @@ impl Slot {
                     screen.from(crate::studio::Source::Socket, || {
                         platform.studio.borrow_mut().stepped_apart(song, before)
                     });
-                    screen.redraw();
+                    screen.redraw_after_edit(job.edit);
                     Answer::Stepped
                 }
                 Ask::Working => {
@@ -385,6 +385,10 @@ pub struct Host {
 
 impl Host {
     fn ask(&self, window: usize, ask: Ask) -> Option<Answer> {
+        self.ask_timed(window, ask, None)
+    }
+
+    fn ask_timed(&self, window: usize, ask: Ask, edit: Option<crate::meter::EditTime>) -> Option<Answer> {
         // A queued save must never time out and later overwrite a retry.
         let save = matches!(
             &ask,
@@ -392,10 +396,6 @@ impl Host {
                 if matches!(request.action, actions::Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. }))
         );
         let ticket = save.then(|| Arc::new(()));
-        let edit = match &ask {
-            Ask::Run(request) => crate::meter::EditTime::begin(&request.action),
-            _ => None,
-        };
         let waiting = self.inbox.put(window, ask, ticket.clone(), edit);
         let (answer, published) = match waiting.recv_timeout(WINDOW_ANSWERS_WITHIN) {
             Ok(reply) => reply,
@@ -409,6 +409,8 @@ impl Host {
                 }))
             })));
         }
+        // A worker handoff has no result yet. Keep timing through Stepped.
+        let edit = edit.filter(|_| !matches!(answer, Answer::Apart(..)));
         // The window has sent the edit. Only the socket thread waits for
         // the engine to take it in and the writer to put it on disk.
         if let Some(edit) = edit {
@@ -1146,11 +1148,12 @@ impl agent_socket::Host for Host {
         // read is of the same copy, so it sees the edit before it. What
         // listens to the song takes as long as the song may: the window
         // goes on drawing, and answering, meanwhile.
+        let edit = crate::meter::EditTime::begin(&request.action);
         let answer = if runs_apart(&request.action) {
             let edits = matches!(request.action, actions::Action::Edit(_) | actions::Action::Arrange(_));
             self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs(), edits))
         } else {
-            self.ask(window, Ask::Run(request.clone()))
+            self.ask_timed(window, Ask::Run(request.clone()), edit)
         };
         let restore = matches!(
             request.action,
@@ -1162,7 +1165,7 @@ impl agent_socket::Host for Host {
             Some(Answer::Apart(apart, _at_work)) => {
                 let ran = apart?.run(request.action);
                 if let Some(before) = ran.stepped_from {
-                    match self.ask(window, Ask::Stepped(ran.song, before)) {
+                    match self.ask_timed(window, Ask::Stepped(ran.song, before), edit) {
                         Some(Answer::Stepped) => {}
                         Some(Answer::Ran(Err(why))) => return Err(why),
                         _ => return unanswered(),
