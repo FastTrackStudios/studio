@@ -714,3 +714,24 @@ fn a_reader_sees_a_bands_gain_move_and_nothing_is_measured_unread() {
     play_tone(&mut eq, &mut rig, 304, 1, 1_000.0, 0.5);
     assert!((reader.read().gain_db[3] + 2.0).abs() < 1e-3, "measured again once read");
 }
+
+#[test]
+fn bypass_rest_respects_the_analyzer_and_scheduled_edits() {
+    let (control, eq) = Eq::new(RATE, FRAMES);
+    let mut eq = eq.with_sidechain().with_midi();
+    let mut rig = Rig::new(&eq, &FORMAT);
+    // The analyzer starts with a finite request to fill its history.
+    for n in 0..512 {
+        rig.run(&mut eq, &Block::new(n * u64::from(FRAMES), FRAMES, RATE));
+    }
+    assert!(architect::rt::assert_no_alloc(|| eq.skip_bypassed(true)));
+    let at = 512 * u64::from(FRAMES);
+    control
+        .schedule(at + 128, eq::position(id::OUTPUT).unwrap(), Normalized::new(0.6))
+        .unwrap();
+    assert!(!eq.skip_bypassed(false));
+    rig.run(&mut eq, &Block::new(at, FRAMES, RATE));
+    assert!(architect::rt::assert_no_alloc(|| eq.skip_bypassed(true)));
+    control.analyzer().tick(60.);
+    assert!(!eq.skip_bypassed(false));
+}

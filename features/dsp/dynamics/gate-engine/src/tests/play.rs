@@ -461,3 +461,21 @@ fn drum_cpu() {
         elapsed * 1e9 / 4_800_000.0
     );
 }
+
+#[test]
+fn bypass_rest_keeps_gate_latency_and_refuses_automation() {
+    for values in [Values::default(), drum()] {
+        let (_, mut gate) = Gate::with_values(values, RATE);
+        let mut rig = Rig::new(&gate, &FORMAT);
+        let block = Block::new(0, FRAMES, RATE);
+        rig.run(&mut gate, &block);
+        let before = gate.latency();
+        assert!(architect::rt::assert_no_alloc(|| gate.skip_bypassed(true)));
+        assert_eq!(gate.latency(), before);
+        gate.automate(0, 0, 0.5);
+        assert!(!gate.skip_bypassed(false));
+        gate.release_automation();
+        rig.run(&mut gate, &block);
+        assert!(gate.skip_bypassed(true));
+    }
+}

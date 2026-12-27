@@ -525,6 +525,25 @@ impl SaturationController {
 }
 
 impl Processor for SaturationProcessor {
+    fn skip_bypassed(&mut self, entering: bool) -> bool {
+        if self.live.is_watched() || self.values.updated() || self.automated.holds() || self.stage.crushing {
+            return false;
+        }
+        if entering {
+            self.live.rest();
+            self.bands.reset();
+            self.stage.deluxe.reset();
+            self.stage.bluebox.reset();
+            for pre in &mut self.stage.pre {
+                pre.reset();
+            }
+            for eq in &mut self.stage.emphasis {
+                eq.reset();
+            }
+        }
+        true
+    }
+
     fn name(&self) -> &'static str {
         "saturation"
     }

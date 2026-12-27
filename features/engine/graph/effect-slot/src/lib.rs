@@ -10,8 +10,8 @@
 //! - **Bypass, without a click**: bypassing moves the effect's share to 0
 //!   over [`FADE_SECONDS`] (10 ms), a straight line, frame by frame; turning
 //!   it back on moves it back the same way. Wet changes move the same way,
-//!   so nothing steps. A bypassed effect keeps running (a reverb's tail
-//!   and an instrument's voices stay where they'd be).
+//!   so nothing steps. Effects keep running through bypass unless they
+//!   explicitly permit a restart. Reverb tails and instrument voices run on.
 //! - **A bypassed slot keeps its effect's latency**, as REAPER keeps a
 //!   bypassed FX's: its sound is the dry sound delayed by it, so bypassing
 //!   or turning it back on moves nothing in time (and a REAPER project with
@@ -279,6 +279,10 @@ pub struct EffectSlot {
     bypass_lane: Option<bool>,
     /// The share heard on the last frame.
     now: f32,
+    /// After a bypass rest, keep the aligned dry path until the insert
+    /// has filled its delay again. Never advance the fade on skipped audio.
+    priming: usize,
+    resting: bool,
     /// How far the share moves in a frame.
     step: f32,
     /// Which input is the sound in, and which output the sound out.
@@ -390,6 +394,8 @@ impl EffectSlot {
                 .collect(),
             share_out: None,
             now: f32::from_bits(controller.share.load(Ordering::Relaxed)),
+            priming: 0,
+            resting: false,
             step: (1.0 / (FADE_SECONDS * f64::from(rate.hz()))).min(1.0) as f32,
             lines: (0..channels).map(|_| vec![0.0; latency]).collect(),
             at: 0,
@@ -429,6 +435,10 @@ impl EffectSlot {
 
     /// The share heard on the next frame, on its way to `target`.
     fn moved(&mut self, target: f32) -> f32 {
+        if self.priming != 0 {
+            self.priming -= 1;
+            return 0.0;
+        }
         if self.now < target {
             self.now = (self.now + self.step).min(target);
         } else if self.now > target {
@@ -436,6 +446,29 @@ impl EffectSlot {
         }
         self.now
     }
+}
+
+fn aligned_dry(line: &[f32], at: usize, delay: usize, source: &[f32], output: &mut [f32]) {
+    let past = delay.min(source.len());
+    if past > 0 {
+        let start = (at + line.len() - delay) % line.len();
+        let first = past.min(line.len() - start);
+        output[..first].copy_from_slice(&line[start..start + first]);
+        output[first..past].copy_from_slice(&line[..past - first]);
+    }
+    output[past..].copy_from_slice(&source[..source.len() - past]);
+}
+
+fn remember_dry(line: &mut [f32], at: usize, source: &[f32]) {
+    if line.is_empty() {
+        return;
+    }
+    let skip = source.len().saturating_sub(line.len());
+    let start = (at + skip) % line.len();
+    let last = &source[skip..];
+    let first = last.len().min(line.len() - start);
+    line[start..start + first].copy_from_slice(&last[..first]);
+    line[..last.len() - first].copy_from_slice(&last[first..]);
 }
 
 impl Processor for EffectSlot {
@@ -471,11 +504,37 @@ impl Processor for EffectSlot {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        self.run_effect(block, inputs, outputs);
+        // Decide once per block. An enable racing a skipped block is
+        // heard next block, never as a fade towards an empty buffer.
+        let share = f32::from_bits(self.share.load(Ordering::Relaxed));
+        let skip = self.sleeps
+            && share == 0.0
+            && self.now == 0.0
+            && self.sound_in.is_some()
+            && self.sound_out.is_some()
+            && self.playing.is_empty()
+            && self.arriving.is_empty()
+            && !self
+                .ports
+                .iter()
+                .filter(|port| port.direction == Direction::Input)
+                .enumerate()
+                .any(|(n, port)| port.kind.is::<Midi>() && inputs.get::<Midi>(n).is_some_and(|events| !events.is_empty()))
+            && self.effect.skip_bypassed(!self.resting);
+        if skip {
+            self.resting = true;
+            self.slept.fetch_add(1, Ordering::Relaxed);
+        } else {
+            if self.resting {
+                self.priming = self.delay;
+                self.resting = false;
+            }
+            self.run_effect(block, inputs, outputs);
+        }
         let target = match self.bypass_lane {
             Some(true) => 0.0,
             Some(false) => f32::from_bits(self.wet.load(Ordering::Relaxed)),
-            None => f32::from_bits(self.share.load(Ordering::Relaxed)),
+            None => share,
         };
         if let Some(out) = self.share_out {
             if let Some(share) = outputs.get_mut::<Audio>(out) {
@@ -508,6 +567,29 @@ impl Processor for EffectSlot {
         };
         let frames = (block.frames as usize).min(out.frames());
         let length = self.lines.first().map_or(0, Vec::len);
+        if self.now == target
+            && self.fading == 0
+            && self.priming == 0
+            && (target == 0.0 || target == 1.0)
+            && let Some(input) = dry
+            && input.channels() > 0
+            && input.frames() >= frames
+        {
+            // Fully wet still records the last dry samples for a later
+            // bypass. Fully dry needs only the first delay frames from
+            // the ring. Everything later already lies in this input.
+            for (ch, line) in self.lines.iter_mut().enumerate().take(out.channels()) {
+                let source = &input.channel(ch.min(input.channels() - 1))[..frames];
+                if target == 0.0 {
+                    aligned_dry(line, self.at, self.delay, source, &mut out.channel_mut(ch)[..frames]);
+                }
+                remember_dry(line, self.at, source);
+            }
+            if length > 0 {
+                self.at = (self.at + frames) % length;
+            }
+            return;
+        }
         let settled = self.now == target && target == 1.0;
         for k in 0..frames {
             let share = self.moved(target);
@@ -592,7 +674,7 @@ impl EffectSlot {
         let key = self.touched.load(Ordering::Relaxed);
         let automated = !self.playing.is_empty();
         if !automated && self.sleep.skip(input_silent, events, key) {
-            self.slept.store(self.sleep.skipped(), Ordering::Relaxed);
+            self.slept.fetch_add(1, Ordering::Relaxed);
             return;
         }
         self.automate(block, inputs);

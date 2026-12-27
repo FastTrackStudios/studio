@@ -534,3 +534,82 @@ fn a_missing_mic_uses_the_front_capsule_at_unity_unless_bypassed() {
         }
     }
 }
+
+#[test]
+fn bypass_rest_waits_for_the_fade_and_primes_before_waking() {
+    struct Restart(Inverting);
+    impl Processor for Restart {
+        fn name(&self) -> &'static str {
+            "restart"
+        }
+        fn ports(&self) -> &[Port] {
+            THROUGH
+        }
+        fn latency(&self) -> u32 {
+            64
+        }
+        fn skip_bypassed(&mut self, entering: bool) -> bool {
+            if entering {
+                self.0.line.fill([0.; 2]);
+            }
+            true
+        }
+        fn process(&mut self, b: &Block, i: &Inputs<'_>, o: &mut Outputs<'_>) {
+            self.0.process(b, i, o);
+        }
+    }
+    let (control, mut slot) = EffectSlot::new(Box::new(Restart(Inverting::new())), RATE, 2, true, 1.);
+    slot.sleeps = true;
+    let left = run(&mut slot, 14, |n| match n {
+        2 => control.follow(false, 1.),
+        8 => control.follow(true, 1.),
+        _ => {}
+    });
+    assert_eq!(control.slept(), 4);
+    for (n, &sample) in left.iter().enumerate().skip(64) {
+        let dry = input(n - 64, 0);
+        let step = |start: usize| ((n + 1).saturating_sub(start) as f32 / FADE as f32).min(1.);
+        let wet = 1. - step(2 * 256) + step(8 * 256 + 64);
+        let expected = dry * (1. - 2. * wet);
+        assert!((sample - expected).abs() < 1e-4, "frame {n}: {sample} vs {expected}");
+    }
+}
+
+#[test]
+fn bypass_keeps_an_unwilling_insert_running() {
+    let (control, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, false, 1.);
+    slot.sleeps = true;
+    let left = run(&mut slot, 8, |n| {
+        if n == 4 {
+            control.follow(true, 1.)
+        }
+    });
+    assert_eq!(control.slept(), 0);
+    for (n, &sample) in left.iter().enumerate().skip(4 * 256).take(64) {
+        let wet = (n - 4 * 256 + 1) as f32 / FADE as f32;
+        assert!((sample - input(n - 64, 0) * (1. - 2. * wet)).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn bypass_rest_preserves_wrapped_history_for_every_delay() {
+    for capacity in [0, 1, 7, 1025] {
+        let mut line = vec![0.; capacity];
+        let mut history = vec![0.; capacity];
+        let mut at = 0;
+        for frames in [3, 19, 128, 1024, 1, 0, 255] {
+            let source: Vec<_> = (0..frames).map(|n| (history.len() + n) as f32).collect();
+            let mut out = vec![0.; frames];
+            history.extend_from_slice(&source);
+            for delay in 0..=capacity {
+                crate::aligned_dry(&line, at, delay, &source, &mut out);
+                let end = history.len() - delay;
+                assert_eq!(out, history[end - frames..end]);
+            }
+            crate::remember_dry(&mut line, at, &source);
+            if capacity > 0 {
+                at = (at + frames) % capacity;
+            }
+        }
+    }
+}

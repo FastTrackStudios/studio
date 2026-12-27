@@ -357,6 +357,17 @@ impl Processor for GateProcessor {
         self.follow();
     }
 
+    fn skip_bypassed(&mut self, entering: bool) -> bool {
+        if self.values.updated() || self.automated.holds() {
+            return false;
+        }
+        if entering {
+            self.gate.reset();
+            self.classic.reset();
+        }
+        true
+    }
+
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
         self.automated.hold(index, value);
     }

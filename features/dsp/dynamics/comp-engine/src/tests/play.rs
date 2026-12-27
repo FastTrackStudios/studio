@@ -473,3 +473,18 @@ fn multiband_key_is_independent_and_linear_phase_reports_exact_latency_and_alloc
     assert!(meters.band_gr_db[1..].iter().all(|v| v.abs() < 0.01));
     assert_eq!(meters.spectrum_db.len(), 96);
 }
+
+#[test]
+fn bypass_rest_wakes_for_a_strip_meter_without_analyzer() {
+    let (control, mut comp) = Comp::new(RATE, FRAMES);
+    let mut rig = Rig::new(&comp, &FORMAT);
+    let block = Block::new(0, FRAMES, RATE);
+    rig.run(&mut comp, &block);
+    assert!(architect::rt::assert_no_alloc(|| comp.skip_bypassed(true)));
+    let _ = control.meters().readings();
+    assert!(!comp.skip_bypassed(false));
+    for _ in 0..140 {
+        rig.run(&mut comp, &block);
+    }
+    assert!(architect::rt::assert_no_alloc(|| comp.skip_bypassed(true)));
+}

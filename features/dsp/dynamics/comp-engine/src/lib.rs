@@ -46,6 +46,9 @@ pub const METER_HISTORY_LEN: usize = history::POINTS;
 
 /// Lock-free, wait-free metering bridge published on every audio block.
 pub struct CompMeters {
+    // The strip can read just the meter, without subscribing to spectra.
+    meter_watch: dsp_core::audio::watched::Watched,
+    watch_frames: u32,
     bands: bands::Display,
     /// What's measured only while a panel reads it.
     live: live::Live,
@@ -76,6 +79,8 @@ impl CompMeters {
         let floor = (-120.0_f32).to_bits();
         let zero = 0.0_f32.to_bits();
         Self {
+            meter_watch: Default::default(),
+            watch_frames: (0.7 * rate) as u32,
             bands: bands::Display::default(),
             live: live::Live::new(rate),
             input_l: AtomicU32::new(floor),
@@ -142,6 +147,7 @@ impl CompMeters {
     /// Read the most recent instantaneous meter snapshot.
     #[must_use]
     pub fn snapshot(&self) -> MeterSnapshot {
+        self.meter_watch.look(self.watch_frames);
         MeterSnapshot {
             input_db: [
                 f64::from(f32::from_bits(self.input_l.load(Ordering::Relaxed))),
@@ -823,6 +829,22 @@ impl CompController {
 }
 
 impl Processor for CompProcessor {
+    fn skip_bypassed(&mut self, entering: bool) -> bool {
+        if self.meters.meter_watch.is_watched()
+            || self.meters.live.is_watched()
+            || self.stage.multi
+            || self.values.updated()
+            || self.automated.holds()
+        {
+            return false;
+        }
+        if entering {
+            self.stage.chain.reset();
+            self.measuring.rest(&self.meters);
+        }
+        true
+    }
+
     fn name(&self) -> &'static str {
         "comp"
     }
@@ -988,6 +1010,7 @@ impl Processor for CompProcessor {
         }
         self.meters.live.went_through_bands(self.stage.multi);
         self.meters.publish(snapshot, begun);
+        self.meters.meter_watch.played(frames as u32);
     }
 }
 

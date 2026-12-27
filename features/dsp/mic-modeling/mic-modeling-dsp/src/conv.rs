@@ -44,12 +44,22 @@ pub struct Convolver {
     at: usize,
     /// The partitioned levels, smallest block first.
     levels: Vec<Level>,
+    /// Frames until every overlap pair and every spectrum has been
+    /// replaced by zeros, even if a longer kernel is selected later.
+    remaining: usize,
+    flush: usize,
 }
 
 impl Convolver {
     /// A convolver for kernels up to `max_taps` long, initially silent.
     #[must_use]
     pub fn new(max_taps: usize) -> Self {
+        // Allow for a partial block, the overlapping block after it
+        // and a full turn of each level's history at maximum capacity.
+        let flush = level_spans(max_taps)
+            .map(|(block, parts)| block.saturating_mul(parts.saturating_add(2)))
+            .max()
+            .unwrap_or(BLOCK);
         let mut planner = RealFftPlanner::<f64>::new();
         let levels = level_spans(max_taps)
             .map(|(block, parts)| Level::new(block, parts, &mut planner))
@@ -59,6 +69,8 @@ impl Convolver {
             history: [0.0; 2 * BLOCK],
             at: 0,
             levels,
+            flush,
+            remaining: 0,
         }
     }
 
@@ -75,6 +87,7 @@ impl Convolver {
 
     /// Clear all signal state (the kernel is kept).
     pub fn reset(&mut self) {
+        self.remaining = 0;
         self.history.fill(0.0);
         self.at = 0;
         self.levels.iter_mut().for_each(Level::reset);
@@ -82,6 +95,18 @@ impl Convolver {
 
     /// One sample in, one sample out.
     pub fn process(&mut self, x: f64) -> f64 {
+        if x != 0.0 {
+            self.remaining = self.flush;
+        } else if self.remaining == 0 {
+            // Keep FFT boundaries fixed. Moving the next nonzero input
+            // to a different partition changes rounding on wake.
+            for level in &mut self.levels {
+                level.pos = level.pos.wrapping_add(1) & level.block.wrapping_sub(1);
+            }
+            return 0.0;
+        } else {
+            self.remaining = self.remaining.saturating_sub(1);
+        }
         let direct = self.direct(x);
         self.levels.iter_mut().fold(direct, |acc, level| acc + level.process(x))
     }
@@ -269,6 +294,32 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silent_history_keeps_the_fft_phase_and_the_entire_tail() {
+        let mut actual = Convolver::new(32_704);
+        let mut reference = Convolver::new(32_704);
+        let kernel: Vec<_> = (0..32_704).map(|i| f64::from(i).sin()).collect();
+        for i in 0..120_000 {
+            if let Some(size) = match i {
+                0 | 60_113 => Some(32_704),
+                17 => Some(65),
+                30_011 => Some(32_704),
+                _ => None,
+            } {
+                actual.set_kernel(&kernel[..size]);
+                reference.set_kernel(&kernel[..size]);
+            }
+            let x = match i {
+                13 | 58_417 | 109_943 => 0.7,
+                58_421 => f64::MIN_POSITIVE,
+                _ => 0.0,
+            };
+            let head = reference.direct(x);
+            let expected = reference.levels.iter_mut().fold(head, |sum, level| sum + level.process(x));
+            assert_eq!(actual.process(x).to_bits(), expected.to_bits(), "frame {i}");
+        }
+    }
 
     fn direct(kernel: &[f64], x: &[f64]) -> Vec<f64> {
         (0..x.len())
