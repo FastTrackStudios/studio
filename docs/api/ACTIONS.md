@@ -140,6 +140,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
 | `open_render` | The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015). | changes |  | 1.0 |
 | `insert_media` | command.insert_media | changes |  | 1.0 |
+| `compare_inserts` | command.compare_inserts | changes |  | 1.0 |
 | `spill_mixer` | command.spill_mixer | changes |  | 1.0 |
 | `master_history` | command.master_history | changes |  | 1.0 |
 | `align_tracks` | command.align_tracks | changes |  | 1.0 |
@@ -733,6 +734,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `scroll_mixer` | The strips scrolled `by` pixels (left below zero): the wheel. | changes | `by` | 1.0 |
 | `scroll_mixer_to` | The strips scrolled so `x` is at the left edge. | changes | `x` | 1.0 |
+| `compare_inserts` | Inspect, store or compare a strip. | changes | `operation`?, `track`? | 1.0 |
 | `show_only` | Show the VCA followers or folder/bus inputs. | changes | `track`?, `vca`? | 1.0 |
 | `reset_loudness` | The master's loudness (integrated, true peak, its history) measured afresh from now on. | changes |  | 1.0 |
 
