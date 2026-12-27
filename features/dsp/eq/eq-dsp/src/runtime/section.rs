@@ -2,6 +2,9 @@
 
 use crate::design::biquad::Coeffs;
 
+mod batch;
+pub use batch::{SectionBatch, SectionLane};
+
 const MAX_CH: usize = 2;
 
 use dsp_core::{Channel, PerChannel};
