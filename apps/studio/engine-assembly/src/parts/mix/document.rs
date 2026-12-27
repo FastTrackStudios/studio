@@ -36,8 +36,8 @@ pub(crate) struct Last {
 
 impl Last {
     fn moved(&mut self, now: &ProjectState) -> Option<(TrackId, &'static str)> {
-        let ids = self.original.changed_items(now);
-        let [id] = ids.as_slice() else { return None };
+        let ids = now.items.changed_since(&self.original.items);
+        let [id] = ids.as_ref() else { return None };
         let item = now.items.get(*id)?;
         let mut was = self.original.items.get(*id)?.clone();
         was.position = item.position;

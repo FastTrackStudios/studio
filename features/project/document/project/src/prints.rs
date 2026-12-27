@@ -97,10 +97,7 @@ impl ProjectState {
     /// Added, changed and removed items, in id order. Both lists already
     /// have that order, so each item need only be compared once.
     pub fn changed_items(&self, after: &Self) -> Vec<ItemId> {
-        if self.items.shares(&after.items) {
-            return Vec::new();
-        }
-        self.items.all().changed_ids(after.items.all())
+        after.items.changed_since(&self.items).into_owned()
     }
 }
 
