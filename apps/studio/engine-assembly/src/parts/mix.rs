@@ -2239,8 +2239,51 @@ impl Mix {
     /// A locate to `seconds` is about to be made while playing: every
     /// player reads what the first moments there need (`ItemPlayer::land`).
     pub(crate) fn land(&self, seconds: f64) {
-        for player in self.players.values() {
-            player.land(seconds);
+        let serial = || {
+            for player in self.players.values() {
+                player.land(seconds);
+            }
+        };
+        if cfg!(target_family = "wasm") || self.players.len() < 32 {
+            return serial();
+        }
+        let players: Vec<_> = self
+            .players
+            .iter()
+            .filter(|((_, kind), _)| *kind == audio_item::KIND)
+            .map(|(_, player)| player)
+            .collect();
+        // A setlist can hand the same prepared window to several tracks.
+        // Preserve the original writer order in that case.
+        let mut owners = std::collections::HashMap::new();
+        for (index, player) in players.iter().enumerate() {
+            if !player.claim_landing(&mut |window| *owners.entry(window).or_insert(index) == index) {
+                return serial();
+            }
+        }
+        if owners.len() < 8 {
+            return serial();
+        }
+
+        // This is the control side, before moving the transport. Bound
+        // concurrent file reads and leave device workers out of the wait.
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let read = || {
+            while let Some(player) = players.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                player.land(seconds);
+            }
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..3 {
+                // If the OS declines a helper the caller drains the rest.
+                let _ = std::thread::Builder::new().name("media-landing".into()).spawn_scoped(scope, &read);
+            }
+            read();
+        });
+        for ((_, kind), player) in &self.players {
+            if *kind != audio_item::KIND {
+                player.land(seconds);
+            }
         }
     }
 

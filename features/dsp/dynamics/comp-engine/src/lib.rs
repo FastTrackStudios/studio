@@ -662,6 +662,7 @@ pub struct Comp {
     meters: Arc<CompMeters>,
     stage: Box<Stage>,
     levels: levels::Levels,
+    started: bool,
     pace: Pace,
     measuring: Box<live::Measuring>,
     playing: Values,
@@ -708,6 +709,7 @@ impl Comp {
             meters,
             Box::new(stage),
             levels::Levels::new(&values, f64::from(rate.hz())),
+            false,
             Pace::new(f64::from(rate.hz())),
             Box::new(live::Measuring::new(f64::from(rate.hz()))),
             values,
@@ -735,6 +737,7 @@ impl Comp {
             meters,
             Box::new(stage),
             levels::Levels::new(&Values::default(), rate),
+            true,
             Pace::new(rate),
             Box::new(live::Measuring::new(rate)),
             Values::default(),
@@ -927,6 +930,30 @@ impl CompProcessor {
             }
         }
 
+        // Track transport tempo changes for synced attack, release, and hold.
+        self.runs.clear();
+        if let Some(timeline) = inputs.get::<Timeline>(2) {
+            let runs = &mut self.runs;
+            self.follow.block(timeline, frames as u32, |run| {
+                if runs.len() < runs.capacity() {
+                    runs.push(run);
+                }
+            });
+        }
+
+        // Controllers and the initial automation run can both arrive
+        // after construction. There is no earlier sound to glide from.
+        if !self.started {
+            if let Some(run) = self.runs.first().filter(|run| run.offset == 0) {
+                self.tempo = Some(run.bpm);
+                self.stage.sync_at(&self.playing, self.tempo);
+            }
+            self.stage.chain.reset();
+            self.stage.bank.reset();
+            self.levels = levels::Levels::new(&self.playing, self.stage.rate);
+            self.started = true;
+        }
+
         let begun = self.pace.begun(frames);
         self.stage.heard = MeterSnapshot::default();
         let watched = self.meters.live.is_watched();
@@ -961,17 +988,6 @@ impl CompProcessor {
         } else {
             false
         };
-
-        // Track transport tempo changes for synced attack, release, and hold.
-        self.runs.clear();
-        if let Some(timeline) = inputs.get::<Timeline>(2) {
-            let runs = &mut self.runs;
-            self.follow.block(timeline, frames as u32, |run| {
-                if runs.len() < runs.capacity() {
-                    runs.push(run);
-                }
-            });
-        }
 
         Some(Span {
             frames,

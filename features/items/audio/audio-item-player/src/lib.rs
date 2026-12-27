@@ -1259,6 +1259,14 @@ struct Prepared {
 }
 
 impl ItemPlayer for Follower {
+    fn claim_landing(&self, claim: &mut dyn FnMut(usize) -> bool) -> bool {
+        self.landings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .all(|landing| claim(Arc::as_ptr(&landing.window) as usize))
+    }
+
     /// Each streamed window's landing read for where a locate to `seconds`
     /// lands: of its clips, the one under that point, else the next to
     /// start; read from the file, on this (the control) side.

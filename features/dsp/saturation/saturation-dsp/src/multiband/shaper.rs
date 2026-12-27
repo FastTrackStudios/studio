@@ -17,6 +17,7 @@ use crate::preamp::Shape;
 pub(crate) struct Smooth {
     current: f64,
     target: f64,
+    started: bool,
     coeff: f64,
 }
 
@@ -25,6 +26,7 @@ impl Smooth {
     pub fn new(initial: f64, time_ms: f64, sample_rate: f64) -> Self {
         let coeff = one_pole_coeff(time_ms, sample_rate);
         Self {
+            started: false,
             current: initial,
             target: initial,
             coeff,
@@ -43,7 +45,14 @@ impl Smooth {
 
     #[inline]
     pub fn next(&mut self) -> f64 {
-        self.current += (self.target - self.current) * self.coeff;
+        // A prepared band may receive saved settings and automation
+        // before it processes its first sample.
+        if !self.started {
+            self.current = self.target;
+            self.started = true;
+        } else {
+            self.current += (self.target - self.current) * self.coeff;
+        }
         self.current
     }
 }

@@ -617,3 +617,32 @@ fn processor_group_excludes_vocal_from_the_plan_and_rechecks_after_an_edit() {
     assert!(comp.batch().is_none());
     assert!(comp.batch_state().is_none());
 }
+
+#[test]
+fn opening_automation_overrides_the_slot_before_the_first_sample() {
+    let list = comp::parameters();
+    let mut values = Values::default();
+    let (control, mut processor) = Comp::new(RATE, FRAMES);
+    let at = comp::position(id::THRESHOLD).unwrap();
+    control.set_index(at as u32, list[at].normalize(-35.)).unwrap();
+    for (key, value) in [(id::THRESHOLD, 0.), (id::OUTPUT_LEVEL, -9.), (id::INPUT_PAN, 0.3)] {
+        let index = comp::position(key).unwrap();
+        let position = list[index].normalize(value);
+        processor.automate(0, index as u32, position.get());
+        values.0[index] = list[index].plain(position);
+    }
+    let (_control, mut reference) = Comp::with_values(values, RATE, FRAMES);
+    let play = |effect: &mut crate::CompProcessor| {
+        let mut rig = Rig::new(effect, &FORMAT);
+        rig.clear_inputs(FRAMES);
+        for channel in 0..2 {
+            for (n, sample) in rig.input::<Audio>(0).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                *sample = input(n, channel);
+            }
+        }
+        rig.run(effect, &Block::new(0, FRAMES, RATE));
+        let out = rig.output::<Audio>(0).unwrap();
+        [out.channel(0).to_vec(), out.channel(1).to_vec()]
+    };
+    assert_eq!(play(&mut processor), play(&mut reference));
+}

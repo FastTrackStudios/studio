@@ -1871,6 +1871,13 @@ pub trait ItemPlayer: Send + Sync {
         self.follow(&part.pieces.iter().collect::<Vec<_>>(), &song);
     }
 
+    /// Can this player land alongside others? Claim each window by its
+    /// identity while the set of players is fixed. A refused claim means
+    /// another player writes the same window, so keep the calls serial.
+    fn claim_landing(&self, _claim: &mut dyn FnMut(usize) -> bool) -> bool {
+        false
+    }
+
     /// A locate to `seconds` is about to be made while playing: read now,
     /// on the control side, what the first moments there need (media
     /// streamed from disk), so they play the moment it lands. Nothing to do
