@@ -670,8 +670,10 @@ impl Automation {
     pub fn from_parts(envelopes: impl IntoIterator<Item = Envelope>, modes: TrackModes) -> Automation {
         let mut kept = Automation::default();
         let mut votes: BTreeMap<ModeOwner, Vec<Mode>> = BTreeMap::new();
+        let mut ids = BTreeSet::new();
+        let mut targets = BTreeSet::new();
         for mut envelope in envelopes {
-            if kept.get(envelope.id).is_some() || kept.on(&envelope.target).is_some() || check_address(&envelope.target).is_err() {
+            if ids.contains(&envelope.id) || targets.contains(&envelope.target) || check_address(&envelope.target).is_err() {
                 continue;
             }
             if let Some(mode) = envelope.saved_mode.take() {
@@ -709,6 +711,8 @@ impl Automation {
             envelope.point_ids = identified.iter().map(|(id, _)| *id).collect();
             envelope.points = identified.into_iter().map(|(_, point)| point).collect();
             envelope.prune_authors();
+            ids.insert(envelope.id);
+            targets.insert(envelope.target.clone());
             kept.envelopes.push(envelope);
         }
         kept.envelopes.sort_by_key(|envelope| envelope.id);
@@ -817,14 +821,40 @@ impl Automation {
         Ok(())
     }
 
+    /// Apply a run of envelope additions in order. Index both kinds of
+    /// conflict once, including envelopes earlier in this same run.
+    pub fn adding<'a>(&'a self, additions: impl IntoIterator<Item = &'a Envelope>) -> Result<Self, AutomationError> {
+        let mut next = self.clone();
+        let mut ids = BTreeSet::new();
+        let mut targets = BTreeMap::new();
+        for envelope in self.envelopes.iter() {
+            ids.insert(envelope.id);
+            targets.insert(&envelope.target, envelope.id);
+        }
+        for envelope in additions {
+            if !ids.insert(envelope.id) {
+                return Err(AutomationError::EnvelopeExists { id: envelope.id });
+            }
+            if let Some(id) = targets.insert(&envelope.target, envelope.id) {
+                return Err(AutomationError::TargetTaken { id });
+            }
+            next.insert_unique(envelope.clone())?;
+        }
+        Ok(next)
+    }
+
     /// [`AutomationAction::AddEnvelope`], in place: refused, nothing changed.
-    pub fn add(&mut self, mut envelope: Envelope) -> Result<(), AutomationError> {
+    pub fn add(&mut self, envelope: Envelope) -> Result<(), AutomationError> {
         if self.get(envelope.id).is_some() {
             return Err(AutomationError::EnvelopeExists { id: envelope.id });
         }
         if let Some(other) = self.on(&envelope.target) {
             return Err(AutomationError::TargetTaken { id: other.id });
         }
+        self.insert_unique(envelope)
+    }
+
+    fn insert_unique(&mut self, mut envelope: Envelope) -> Result<(), AutomationError> {
         envelope.check()?;
         if envelope.points.windows(2).any(|pair| pair[1].at < pair[0].at) {
             return Err(AutomationError::OutOfOrder);

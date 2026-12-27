@@ -3702,3 +3702,35 @@ fn snapshot_rides_recall_detaches_a_shared_pool_and_leaves_unselected_automation
     assert_eq!(a.automation_items, state.automation_items);
     assert_eq!(a.apply(&compare).unwrap().automation_items, changed.automation_items);
 }
+
+#[test]
+fn adding_slice_envelopes_matches_individual_edits_and_the_first_refusal() {
+    let project = ProjectState::from_parts((1..=32).map(track), []);
+    let add = |id, owner| {
+        ProjectAction::Automation(AutomationAction::AddEnvelope {
+            envelope: Envelope::new(EnvelopeId(id), Target::Volume(TrackId(owner))),
+        })
+    };
+    let mut actions: Vec<_> = (1..=32).rev().map(|id| add(id, id)).collect();
+    let check = |project: &ProjectState, actions: &[ProjectAction]| {
+        let individual = actions.iter().try_fold(project.clone(), |state, action| state.apply(action));
+        assert_eq!(project.apply_all(actions), individual);
+    };
+    check(&project, &actions);
+    let locked = project
+        .apply(
+            &MixerAction::SetVolumeLocked {
+                id: TrackId(7).into(),
+                locked: true,
+            }
+            .into(),
+        )
+        .unwrap();
+    check(&locked, &actions);
+    for last in [add(32, 1), add(33, 32), add(33, 40)] {
+        actions.push(last);
+        check(&project, &actions);
+        check(&locked, &actions);
+        actions.pop();
+    }
+}
