@@ -118,7 +118,7 @@ pub struct Painter {
     instanced: Option<Rc<RefCell<crate::instanced::Instanced>>>,
     /// What the instanced items were placed for (the lanes and the view):
     /// the same again, they stand as they are.
-    instanced_for: Option<(usize, [u64; 6])>,
+    instanced_for: Option<(usize, usize, [u64; 6])>,
     /// Items left to the scene last frame (pages it couldn't draw instanced).
     fell_back: usize,
     /// This frame, the instanced items stand as they were: none placed.
@@ -700,6 +700,8 @@ impl Painter {
         if with_lanes && let Some(instanced) = &self.instanced {
             let now = (
                 Arc::as_ptr(&lanes.items) as usize,
+                // Detection and marker corrections can leave every item unchanged.
+                lanes.hits.as_ptr() as usize,
                 [camera.scroll, camera.zoom, camera.top, camera.rows, camera.width, camera.height].map(f64::to_bits),
             );
             // (Not while a fit is out: what stands in for it is placed again
@@ -1557,21 +1559,38 @@ impl Painter {
             let first = lanes
                 .hits
                 .partition_point(|hit| hit.row < index || (hit.row == index && hit.at < left_s));
-            let mut last_x = f64::NEG_INFINITY;
-            for hit in lanes.hits[first..].iter().take_while(|hit| hit.row == index && hit.at <= right_s) {
+
+            for (offset, hit) in lanes.hits[first..]
+                .iter()
+                .take_while(|hit| hit.row == index && hit.at <= right_s)
+                .enumerate()
+            {
                 let x = camera.x_of(hit.at);
-                let crowded = x - last_x < CLEAR;
-                last_x = x;
+                let i = first + offset;
+                let close = |other: &crate::Hit| other.row == index && (camera.x_of(other.at) - x).abs() < CLEAR;
+                let crowded = (i > 0 && close(&lanes.hits[i - 1])) || lanes.hits.get(i + 1).is_some_and(close);
                 let (row_top, row_bottom) = (y0 + top, y0 + top + height - 1.0);
                 let bottom = if hit.ghost {
                     row_top + (row_bottom - row_top) / 2.0
                 } else {
                     row_bottom
                 };
-                let ink = if hit.hand {
+                let amber = peniko::Color::from_rgb8(0xfb, 0xbf, 0x24);
+                let ink = if hit.unsure {
+                    amber
+                } else if hit.hand {
                     mix(hit.ink, peniko::Color::WHITE, 0.55)
+                } else if hit.quantized {
+                    mix(hit.ink, peniko::Color::WHITE, 0.30)
                 } else {
                     hit.ink
+                };
+                let flag_ink = if hit.unsure || hit.hand {
+                    amber
+                } else if hit.quantized {
+                    peniko::Color::WHITE
+                } else {
+                    ink
                 };
                 let alpha = if crowded { 0.45 } else { 0.7 };
                 let line = ink.multiply_alpha(alpha);
@@ -1582,7 +1601,7 @@ impl Painter {
                     kurbo::Point::new(x + 7.0, row_top + 2.5),
                     kurbo::Point::new(x, row_top + 5.0),
                 ];
-                let foot = (!crowded && height > 30.0).then(|| Rect::new(x - 2.5, row_bottom - 5.0, x + 2.5, row_bottom));
+                let foot = (!crowded && !hit.ghost && height > 30.0).then(|| Rect::new(x - 2.5, row_bottom - 5.0, x + 2.5, row_bottom));
                 match &instanced {
                     Some(instanced) => {
                         let mut instanced = instanced.borrow_mut();
@@ -1596,10 +1615,10 @@ impl Painter {
                             let p = flag_at.map(to_device);
                             if hit.auto {
                                 for (a, b) in [(p[0], p[1]), (p[1], p[2])] {
-                                    instanced.segment((a, b), device.as_coeffs()[0], ink.components, clip);
+                                    instanced.segment((a, b), device.as_coeffs()[0], flag_ink.components, clip);
                                 }
                             } else {
-                                instanced.triangle(p, ink.components, clip);
+                                instanced.triangle(p, flag_ink.components, clip);
                             }
                         }
                         if let Some(foot) = foot {
@@ -1621,10 +1640,10 @@ impl Painter {
                             path.line_to(flag_at[1]);
                             path.line_to(flag_at[2]);
                             if hit.auto {
-                                scene.stroke(&kurbo::Stroke::new(1.0), device, ink, None, &path);
+                                scene.stroke(&kurbo::Stroke::new(1.0), device, flag_ink, None, &path);
                             } else {
                                 path.close_path();
-                                scene.fill(peniko::Fill::NonZero, device, ink, None, &path);
+                                scene.fill(peniko::Fill::NonZero, device, flag_ink, None, &path);
                             }
                         }
                         if let Some(foot) = foot {

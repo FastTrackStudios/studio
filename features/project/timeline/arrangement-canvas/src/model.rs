@@ -556,6 +556,8 @@ pub struct Hit {
     pub ink: peniko::Color,
     pub auto: bool,
     pub hand: bool,
+    pub quantized: bool,
+    pub unsure: bool,
     pub ghost: bool,
 }
 
