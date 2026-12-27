@@ -286,17 +286,34 @@ pub struct Carried {
 /// An action the document refuses.
 pub fn carried(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, RequestError> {
     let after = song.after(outcome)?;
-    // Each track's edit lane, and what is on its source lane.
-    let lanes: BTreeMap<TrackId, (LaneId, Vec<Item>)> = after
+    if !outcome.items.iter().any(|action| matches!(action, ItemAction::AddItem { .. })) {
+        return Ok(Vec::new());
+    }
+    let lanes: BTreeMap<_, _> = after
         .editing
         .groups()
         .iter()
         .flat_map(|group| &group.tracks)
-        .filter_map(|track| {
-            let lanes = track.lanes?;
-            Some((track.track, (lanes.edit, after.on_lane(track.track, Some(lanes.source)))))
-        })
+        .filter_map(|track| Some((track.track, track.lanes?)))
         .collect();
+    // Preserve the old search order. Source lanes use timeline order,
+    // originals (including their takes) use document order.
+    let mut source = Recordings::default();
+    for item in after.items.all().iter() {
+        if lanes.get(&item.track).is_some_and(|lanes| item.lane == Some(lanes.source)) {
+            source.add(item, &item.data);
+        }
+    }
+    for items in source.0.values_mut() {
+        items.sort_unstable_by(|a, b| a.position.total_cmp(&b.position).then(a.id.cmp(&b.id)));
+    }
+    let mut originals = Recordings::default();
+    for item in song.items.all().iter().filter(|item| lanes.contains_key(&item.track)) {
+        originals.add(item, &item.data);
+        for take in &item.takes {
+            originals.add(item, &take.data);
+        }
+    }
     let added = outcome.items.iter().filter_map(|action| match action {
         // As the outcome leaves it: one may be trimmed once it's there.
         ItemAction::AddItem { item } => after.items.get(item.id),
@@ -304,13 +321,13 @@ pub fn carried(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, Reque
     });
     Ok(added
         .filter_map(|item| {
-            let (edit, source) = lanes.get(&item.track)?;
-            if item.lane != Some(*edit) {
-                return older(song, item);
+            let edit = lanes.get(&item.track)?.edit;
+            if item.lane != Some(edit) {
+                return older(&originals, item);
             }
             let content = item.content_time(item.position + item.length / 2.0);
             let cut_from = source
-                .iter()
+                .candidates(item)
                 .filter(|from| from.data.get(SOURCE) == item.data.get(SOURCE))
                 .map(|from| (from, from.timeline_time(content)))
                 .filter(|(from, at)| from.position <= *at && *at <= from.end())
@@ -320,7 +337,7 @@ pub fn carried(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, Reque
             let (from, starts) = if song.items.get(cut_from.id).is_some() {
                 (cut_from.id, 0.0)
             } else {
-                older(song, cut_from).map(|was| (was.from, was.starts))?
+                older(&originals, cut_from).map(|was| (was.from, was.starts))?
             };
             let rate = item.rate / cut_from.rate;
             Some(Carried {
@@ -395,11 +412,36 @@ pub fn played_before(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>,
 /// it: a fill copied over another place plays its own twice.
 const NEIGHBOURS: usize = 16;
 
-/// The item of `song` that `piece`, laid out where it was, is a piece of.
-fn older(song: &Song, piece: &Item) -> Option<Carried> {
+/// Narrow each search to one recording of one track. Non-text values
+/// share a bucket and are still compared by value by both callers.
+#[derive(Default)]
+struct Recordings<'a>(BTreeMap<(TrackId, Option<&'a str>), Vec<&'a Item>>);
+
+fn recording(data: &item::KindData) -> Option<&str> {
+    match data.get(SOURCE) {
+        Some(item::KindValue::Text(name)) => Some(name),
+        _ => None,
+    }
+}
+
+impl<'a> Recordings<'a> {
+    fn add(&mut self, item: &'a Item, data: &'a item::KindData) {
+        let items = self.0.entry((item.track, recording(data))).or_default();
+        if items.last().is_none_or(|last| last.id != item.id) {
+            items.push(item);
+        }
+    }
+
+    fn candidates<'s>(&'s self, piece: &'s Item) -> impl Iterator<Item = &'s Item> + 's {
+        self.0.get(&(piece.track, recording(&piece.data))).into_iter().flatten().copied()
+    }
+}
+
+/// The original item that `piece`, laid out where it was, is a piece of.
+fn older(originals: &Recordings<'_>, piece: &Item) -> Option<Carried> {
     let recording = piece.data.get(SOURCE)?;
     let middle = piece.position + piece.length / 2.0;
-    let was = song.items.on(piece.track).find(|was| {
+    let was = originals.candidates(piece).find(|was| {
         let mut contents = std::iter::once(&was.data).chain(was.takes.iter().map(|take| &take.data));
         was.position <= middle && middle < was.end() && contents.any(|data| data.get(SOURCE) == Some(recording))
     })?;
@@ -933,4 +975,35 @@ impl EditingEngine {
             actions,
         })
     }
+}
+
+#[test]
+fn a_slice_visits_only_its_recording_including_original_takes_in_document_order() {
+    let data = |name: String| item::KindData::from([(SOURCE.to_owned(), item::KindValue::Text(name))]);
+    let originals: Vec<_> = (1..=1000)
+        .map(|id| {
+            let mut item = Item::new(ItemId(id), TrackId(1), "audio", 0., 3.);
+            item.data = data(format!("{id}.wav"));
+            if id == 4 || id == 8 {
+                item.takes.push(item::Take::new(LaneId(2), 0., data("shared.wav".into())));
+            }
+            item
+        })
+        .collect();
+    let mut recordings = Recordings::default();
+    for item in &originals {
+        recordings.add(item, &item.data);
+        for take in &item.takes {
+            recordings.add(item, &take.data);
+        }
+    }
+    let mut piece = Item::new(ItemId(1001), TrackId(1), "audio", 1., 1.);
+    piece.data = data("shared.wav".into());
+    assert_eq!(recordings.candidates(&piece).count(), 2);
+    assert_eq!(older(&recordings, &piece).unwrap().from, ItemId(4));
+    piece.data = data("1000.wav".into());
+    assert_eq!(recordings.candidates(&piece).count(), 1);
+    assert_eq!(older(&recordings, &piece).unwrap().from, ItemId(1000));
+    piece.track = TrackId(2);
+    assert_eq!(recordings.candidates(&piece).count(), 0);
 }
