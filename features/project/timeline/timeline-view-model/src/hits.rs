@@ -363,15 +363,23 @@ impl Drag {
                 .map(|a| TrackId(a.num("track") as u64))
                 .collect();
             let span = self.seconds.min(to)..=self.seconds.max(to);
+            // A folder can hold separate passes, each an edit group. Choose
+            // the first one reached on the pressed row inside the marquee.
+            let pressed = crate::tools::pointer_at(geometry, self.start).0.track?;
+            let group = marks
+                .iter()
+                .filter(|m| m.track == pressed && span.contains(&m.at))
+                .min_by(|a, b| (a.at - self.seconds).abs().total_cmp(&(b.at - self.seconds).abs()))
+                .map_or(self.group, |m| m.group);
             let mut ids: Vec<_> = marks
                 .iter()
-                .filter(|m| m.group == self.group && tracks.contains(&m.track) && span.contains(&m.at))
+                .filter(|m| m.group == group && tracks.contains(&m.track) && span.contains(&m.at))
                 .map(|m| m.id.clone())
                 .collect();
             ids.sort();
             ids.dedup();
             *selected = Selection {
-                group: Some(self.group),
+                group: Some(group),
                 ids,
                 cleared_auto: false,
             };
@@ -463,6 +471,13 @@ mod gestures {
             Press::Edit(_) => panic!("expected drag"),
         };
         let plain = Held::default();
+        let mut earlier = mark(0.2, "other");
+        earlier.group = EditGroupId(2);
+        let passes = [earlier, marks[0].clone(), marks[1].clone()];
+        let second = drag(press(&passes, &geometry, point(75., 4.), plain, Snapping::FREE, &mut selected, false).unwrap());
+        assert!(second.release(&passes, &geometry, point(215., 40.), &mut selected).is_none());
+        assert_eq!(selected.group, Some(group));
+        assert_eq!(selected.ids.len(), 2);
         let marquee = drag(get(75., 4., plain, &mut selected));
         assert!(marquee.release(&marks, &geometry, point(215., 50.), &mut selected).is_none());
         assert_eq!(selected.ids.len(), 2);
