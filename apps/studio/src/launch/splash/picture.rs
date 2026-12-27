@@ -27,6 +27,7 @@ pub(super) struct Picture {
     stamp: String,
     end: f64,
     sections: Vec<(f64, f64, String, u32)>,
+    #[serde(rename = "shown")]
     rows: Vec<Row>,
 }
 
@@ -168,7 +169,7 @@ impl Picture {
         let rows = rows
             .into_iter()
             .enumerate()
-            .filter_map(|(i, row)| (parents[i] == i).then_some(row))
+            .filter_map(|(i, row)| (parents[i] == i && !state.mixer.look(state.tracks.all()[i].id).hidden_in_arrangement).then_some(row))
             .collect();
         let sections = state
             .marks
@@ -194,6 +195,8 @@ impl Picture {
         (picture.stamp == stamp
             && !picture.rows.is_empty()
             && (timeline::MIN_ZOOM..=timeline::MAX_ZOOM).contains(&picture.view.zoom)
+            && (timeline::MIN_ROWS..=timeline::MAX_ROWS).contains(&picture.view.rows)
+            && picture.end >= 0.
             && (1.0..=32768.0).contains(&picture.width))
         .then_some(picture)
     }
@@ -281,6 +284,7 @@ pub(super) fn listen(child: &mut Child) {
         for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Ok([zoom, scroll, top, rows]) = serde_json::from_str::<[f64; 4]>(&line)
                 && (timeline::MIN_ZOOM..=timeline::MAX_ZOOM).contains(&zoom)
+                && (timeline::MIN_ROWS..=timeline::MAX_ROWS).contains(&rows)
                 && top >= 0.
                 && scroll >= 0.
             {
@@ -365,7 +369,7 @@ fn image(p: &Picture, view: Framed, w: f64, h: f64) -> String {
                 escape(&row.name.chars().take(26).collect::<String>())
             );
         }
-        y = bottom;
+        y = bottom + 1.;
     }
     svg.push_str(r##"<rect width="100%" height="144" fill="#191d22"/>"##);
     for (start, end, name, color) in &p.sections {
@@ -400,15 +404,21 @@ pub(super) fn window(p: Arc<Picture>) -> dioxus::prelude::Element {
     let label = p.label;
     let src = image(&p, view(), w, h);
     let end = p.end;
-    let height = p.rows.iter().map(|row| row.height).sum::<f64>() - h + 144.;
+    let height = p.rows.iter().map(|row| row.height + 1.).sum::<f64>() - h + 144.;
     rsx! {div{style:"position:fixed;inset:0;background:#171a1f;color:#cbd6e3;", tabindex:"0",
         onresize:move|e|if let Ok(s)=e.get_content_box_size() && s.width>0. && s.height>0. && size()!=(s.width,s.height) {size.set((s.width,s.height));},
         onkeydown:move |event| event.prevent_default(),
         onwheel:move |event:WheelEvent|{
             event.prevent_default();
-            let delta=event.delta().strip_units();
-            let (dx,dy)=if event.modifiers().shift(){(delta.y,0.)}else{(delta.x,delta.y)};
-            let next=move_view(view(),dx,dy,event.modifiers().ctrl()||event.modifiers().meta(),(event.element_coordinates().x-label).max(0.),end,height);
+            use dioxus::html::geometry::WheelDelta;
+            let step=timeline_view_model::gesture::WHEEL_NOTCH_PX;
+            let (dx,dy)=match event.delta(){
+                WheelDelta::Lines(d)=>(d.x*step,d.y*step),
+                WheelDelta::Pixels(d)=>(d.x,d.y),
+                WheelDelta::Pages(d)=>(d.x*w,d.y*h),
+            };
+            let (dx,dy)=if event.modifiers().shift(){(dy,0.)}else{(dx,dy)};
+            let next=move_view(view(),dx,dy,event.modifiers().ctrl()||event.modifiers().meta(),(event.client_coordinates().x-label).max(0.),end,height);
             view.set(next);
             println!("[{},{},{},{}]",next.zoom,next.scroll,next.top,next.rows);
         },
