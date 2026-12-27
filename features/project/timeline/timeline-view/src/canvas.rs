@@ -67,7 +67,7 @@ pub(crate) fn lanes(
             .takes
             .iter()
             .find(|(guid, _, _)| *guid == track.guid)
-            .map(|(_, count, areas)| (*count, areas));
+            .map(|(_, lanes, areas)| (lanes, areas));
         let values = Values::new()
             .color("track.color", look.track(own))
             .flag("track.has_color", own.is_some())
@@ -119,17 +119,27 @@ pub(crate) fn lanes(
         // plays, at the track's own height: old Studio's lane stack), and
         // its comp's areas on the lanes they take from.
         let mut layers = Vec::new();
-        if let Some((count, areas)) = takes {
+        if let Some((order, areas)) = takes {
+            let count = order.len();
             let (head, each) = timeline_view_model::drag::lane_stack(f64::from(*height), count);
             lane_height.insert(lanes.rows.len(), (head, each));
-            for n in 0..count {
+            for (n, lane) in order.iter().enumerate() {
                 let values = Values::new()
                     .num("take.index", n as f64)
                     .num("take.count", count as f64)
                     .flag("take.active", areas.iter().any(|(lane, ..)| *lane == n))
                     .color("track.color", look.track(own))
                     .flag("track.has_color", own.is_some());
+                let label = below
+                    .lanes
+                    .get(&track.guid)
+                    .and_then(|stack| {
+                        let original = stack.order.iter().position(|id| id == lane)?;
+                        stack.labels.get(original).cloned()
+                    })
+                    .unwrap_or_default();
                 layers.push(Layer {
+                    label,
                     top: head + each * n as f64,
                     height: each,
                     page: "lane.take",
@@ -244,7 +254,7 @@ pub(crate) fn lanes(
                 })
             })
             .collect();
-        for (guid, _, _) in below.takes {
+        for (guid, order, _) in below.takes {
             let Some(&row) = row_by_guid.get(guid.as_str()) else {
                 continue;
             };
@@ -254,18 +264,21 @@ pub(crate) fn lanes(
             let Some(track) = below.lanes.get(guid) else {
                 continue;
             };
-            lanes.hits.extend(track.hits.iter().map(|hit| arrangement_canvas::Hit {
-                row,
-                at: hit.at,
-                band: Some((head + each * hit.lane as f64, each)),
-                quiet: !hit.active,
-                ink: ink_of(hit.class.as_str()),
-                auto: true,
-                hand: false,
-                quantized: false,
-                unsure: false,
-                selected: None,
-                ghost: hit.ghost,
+            let rows: Vec<_> = track.order.iter().map(|id| order.iter().position(|own| own == id)).collect();
+            lanes.hits.extend(track.hits.iter().filter_map(|hit| {
+                Some(arrangement_canvas::Hit {
+                    row,
+                    at: hit.at,
+                    band: Some((head + each * rows[hit.lane]? as f64, each)),
+                    quiet: !hit.active,
+                    ink: ink_of(hit.class.as_str()),
+                    auto: true,
+                    hand: false,
+                    quantized: false,
+                    unsure: false,
+                    selected: None,
+                    ghost: hit.ghost,
+                })
             }));
         }
         lanes.hits.sort_by(|a, b| a.row.cmp(&b.row).then(a.at.total_cmp(&b.at)));
@@ -338,8 +351,8 @@ pub(crate) fn row_index(
             }
             ArrangeRowKind::Track(i) => {
                 row_of[i] = Some(rows);
-                if let Some((_, count, _)) = takes.iter().find(|(guid, _, _)| *guid == tracks[i].guid) {
-                    lane_height.insert(rows, timeline_view_model::drag::lane_stack(f64::from(*height), *count));
+                if let Some((_, order, _)) = takes.iter().find(|(guid, _, _)| *guid == tracks[i].guid) {
+                    lane_height.insert(rows, timeline_view_model::drag::lane_stack(f64::from(*height), order.len()));
                 }
                 rows += 1;
             }
@@ -402,6 +415,39 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         ShownMemo::with_capacity_and_hasher(items.len(), rustc_hash::FxBuildHasher),
     );
     let look_key = std::ptr::from_ref(look) as usize;
+    let mut peaks_for = |waves: Stores<'_>, media: &media::MediaId| match peaks_of.get(media) {
+        Some(held) => held.clone(),
+        None => peaks_of
+            .entry(media.clone())
+            .or_insert_with(|| media::PeakStore::peaks(&**waves.store, media.clone()))
+            .clone(),
+    };
+    // Measure once across the folder, including passes outside the viewport.
+    // Only the drawing scale changes. Playback and item gains are untouched.
+    let mut folder_peak = HashMap::new();
+    if let Some(waves) = waves {
+        let mut sources = HashMap::new();
+        for span in spans.iter().filter(|span| span.lane.is_some()) {
+            for item in span.items.iter().filter_map(|id| project_items.get(id)) {
+                let Some(media) = item.media.as_ref() else { continue };
+                let peak = sources.entry(media).or_insert_with(|| {
+                    peaks_for(waves, media)
+                        .and_then(|peaks| {
+                            Some(
+                                peaks
+                                    .level_for(f64::MAX)?
+                                    .pairs
+                                    .iter()
+                                    .fold(0_f32, |peak, (high, low)| peak.max(high.abs()).max(low.abs())),
+                            )
+                        })
+                        .unwrap_or_default()
+                });
+                let loudest = folder_peak.entry(span.folder).or_insert(0_f64);
+                *loudest = loudest.max(f64::from(*peak) * item.level.gain.abs());
+            }
+        }
+    }
     let mut gates = kit_gate::Gates::default();
     // Folded rows are appended in span order. Advance before any culling.
     let mut folded = spans.iter();
@@ -415,11 +461,16 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         // (In its lane, in its take's colour, faint where it doesn't play;
         // and what plays again in the head over the lanes.)
         let (mut band, mut sounds, mut in_lane) = (None, true, None);
-        if let (Some(lane), Some(TrackLanes { order, plays, .. })) = (item.lane, below.lanes.get(&*item.track_guid)) {
+        if let (Some(lane), Some(TrackLanes { plays, .. })) = (item.lane, below.lanes.get(&*item.track_guid)) {
             sounds = plays.contains(&lane);
             match lane_height.get(&row) {
                 Some((head, each)) => {
-                    let Some(n) = order.iter().position(|own| *own == lane) else {
+                    let Some(n) = below
+                        .takes
+                        .iter()
+                        .find(|(guid, ..)| guid == &*item.track_guid)
+                        .and_then(|(_, order, _)| order.iter().position(|own| *own == lane))
+                    else {
                         continue;
                     };
                     band = Some((head + each * n as f64 + 1.0, (each - 2.0).max(1.0)));
@@ -439,13 +490,6 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         // Offline: its media isn't here and there's nothing of it to draw.
         // Peaks the session carries draw as a waveform (the golden session
         // with no audio on the machine).
-        let mut peaks_for = |waves: Stores<'_>, media: &media::MediaId| match peaks_of.get(media) {
-            Some(held) => held.clone(),
-            None => peaks_of
-                .entry(media.clone())
-                .or_insert_with(|| media::PeakStore::peaks(&**waves.store, media.clone()))
-                .clone(),
-        };
         let offline = waves
             .and_then(|waves| {
                 let media = item.media.as_ref()?;
@@ -597,9 +641,14 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                         item,
                         span,
                         &project_items,
-                        waves,
+                        waves.map(|mut waves| {
+                            if let Some(&peak) = folder_peak.get(&span.folder) {
+                                waves.scale *= folder_scale(peak);
+                            }
+                            waves
+                        }),
                         &mut peaks_for,
-                        (&mut gates, below.hits),
+                        (&mut gates, below.hits, below.lanes.get(&*item.track_guid)),
                         (below.roles, kit),
                     )
                 });
@@ -681,6 +730,8 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     .color("item.color", take)
                     .flag("item.muted", item.muted || !sounds)
                     .flag("item.in_lane", true);
+                // The pinned label leaves the whole lane height for the waveform.
+                let own = if span.is_some() { own.flag("item.labelled", false) } else { own };
                 mine.push(shown(own, band, false, (run, alike(lane_key))));
                 // What plays, again in the head over the lanes (alone, at
                 // the row's height, when the lanes are too thin to read).
@@ -759,6 +810,7 @@ pub(crate) type KeptItems = (u64, Arc<Vec<Shown>>, Arc<Vec<arrangement_canvas::R
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TrackLanes {
     pub hits: Vec<timeline_view_model::hits::TakeHit>,
+    pub labels: Vec<String>,
     pub order: Vec<comping::LaneId>,
     pub plays: Vec<comping::LaneId>,
     pub comp: Vec<comping::Area>,
@@ -791,6 +843,27 @@ pub(crate) fn track_lanes(
             Some((
                 mixer_view_model::guid_of(mixer::StripId::Track(track.id)),
                 TrackLanes {
+                    labels: if open.contains(&track.id) && shut.contains(&track.id) {
+                        let reference = timeline_view_model::folds::stack_track(project, track.id);
+                        order
+                            .iter()
+                            .enumerate()
+                            .map(|(i, lane)| {
+                                let rating = project
+                                    .items
+                                    .on(reference)
+                                    .filter(|item| item.lane == Some(*lane))
+                                    .find_map(timeline_view_model::rating_of);
+                                match rating {
+                                    Some(item::Rating::Up(n)) => format!("T{}  {n}/5", i + 1),
+                                    Some(item::Rating::Down) => format!("T{}  x", i + 1),
+                                    None => format!("T{}", i + 1),
+                                }
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    },
                     order,
                     plays,
                     hits: if open.contains(&track.id) {
@@ -987,7 +1060,7 @@ fn folded_wave(
     items: &HashMap<item::ItemId, &Item>,
     waves: Option<Stores<'_>>,
     peaks_for: &mut impl FnMut(Stores<'_>, &media::MediaId) -> Option<Arc<media::MediaPeaks>>,
-    (gates, hits): (&mut kit_gate::Gates, &Arc<Vec<timeline_view_model::hits::HitMark>>),
+    (gates, hits, stack): (&mut kit_gate::Gates, &[timeline_view_model::hits::HitMark], Option<&TrackLanes>),
     (roles, kit): (&HashMap<String, FolderRole>, [peniko::Color; 3]),
 ) -> Option<Arc<dyn arrangement_canvas::Wave>> {
     let waves = waves?;
@@ -1058,14 +1131,11 @@ fn folded_wave(
         if let Some((_, members)) = by_role.iter_mut().find(|(own, _)| *own == role) {
             members.sort_by(|a, b| a.0.total_cmp(&b.0));
             layers.push((
-                gates.layer(
-                    Arc::new(arrangement_canvas::Joined::new(std::mem::take(members), length)),
-                    span.start,
-                    span.folder,
-                    role,
-                    hits,
-                ),
-                ink(role).map(|color| if span_row.muted { color.with_alpha(0.33) } else { color }),
+                {
+                    let joined = Arc::new(arrangement_canvas::Joined::new(std::mem::take(members), length));
+                    gates.layer(joined, span, role, hits, stack)
+                },
+                ink(role),
             ));
         }
     }
@@ -1149,4 +1219,17 @@ fn take_marks(
             ::theme::pages::text(canvas, at, (left, y - 14.), 10., ink, &mark.name);
         }
     }
+}
+
+fn folder_scale(peak: f64) -> f64 {
+    if peak > 0. { (0.96 / peak).clamp(1., 32.) } else { 1. }
+}
+
+#[test]
+fn folder_drawing_keeps_the_ratio_of_two_passes() {
+    let scale = folder_scale(0.24);
+    assert_eq!(scale * 0.24, 0.96);
+    assert_eq!(scale * 0.06, 0.24);
+    assert_eq!(folder_scale(0.), 1.);
+    assert_eq!(folder_scale(1.), 1.);
 }

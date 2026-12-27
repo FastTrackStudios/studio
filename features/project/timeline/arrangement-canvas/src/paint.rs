@@ -1076,6 +1076,44 @@ impl Painter {
             if !lanes.hits.is_empty() && !self.keep_items {
                 self.paint_hits(lanes, (&plan, rows.clone()), camera, (device, y0), scene);
             }
+            if !self.keep_items {
+                let bounds = Rect::new(0., lanes.top, camera.width, camera.height);
+                for index in rows.clone() {
+                    let (top, _) = plan.span(index);
+                    let share = plan.share(index);
+                    for layer in &lanes.rows[index].layers {
+                        let height = layer.height * share;
+                        if layer.label.is_empty() || height < crate::model::LANE_MIN_PX.max(12.) {
+                            continue;
+                        }
+                        let y = y0 + top + layer.top * share + (height - 13.) * 0.5;
+                        let rect = Rect::new(1., y, 9. + layer.label.len() as f64 * 6., y + 13.);
+                        if rect.intersect(bounds).is_zero_area() {
+                            continue;
+                        }
+                        let ground = peniko::Color::from_rgba8(21, 23, 27, 232);
+                        let ink = peniko::Color::from_rgb8(225, 230, 237);
+                        if let Some(instanced) = &self.instanced {
+                            let clip = device.transform_rect_bbox(bounds);
+                            let mut surface = instanced.borrow_mut();
+                            surface.fill_rect(device.transform_rect_bbox(rect), ground.components, clip);
+                            surface.lane_label(device, clip, y, ink, &layer.label);
+                        } else {
+                            scene.push_clip_layer(peniko::Fill::NonZero, device, &bounds);
+                            scene.fill(peniko::Fill::NonZero, device, ground, None, &rect);
+                            theme::pages::text(
+                                &mut crate::picture::Painting(frame::theme::runtime::AnyRender(scene)),
+                                device,
+                                (5., y + 1.),
+                                10.,
+                                ink,
+                                &layer.label,
+                            );
+                            scene.pop_layer();
+                        }
+                    }
+                }
+            }
             painted.sections[2] += mark.elapsed().as_secs_f32() * 1e3;
             mark = Instant::now();
             // Pages at a time on a row (envelope points), over the items.
