@@ -7431,7 +7431,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 let drawn=screen.timeline;
                 move |published| {
                     #[cfg(feature="window")]
-                    crate::launch::splash::picture::drawn(&drawn.peek().view,f64::from(row_w),&published);
+                    crate::launch::viewport::drawn(&drawn.peek().view);
                     *geometry.borrow_mut() = Some(published)
                 }
             },
