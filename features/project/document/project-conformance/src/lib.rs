@@ -385,6 +385,7 @@ fn mixing_actions() -> Vec<ProjectAction> {
         }
         .into(),
         SnapshotAction::RecallSnapshot {
+            scope: None,
             id: SnapshotId(1),
             only: None,
         }
@@ -1406,6 +1407,7 @@ pub fn a_grouped_gesture_and_a_recall_are_one_step<P: Project>(new: impl Fn() ->
     project
         .execute(
             SnapshotAction::RecallSnapshot {
+                scope: None,
                 id: SnapshotId(1),
                 only: None,
             }

@@ -4,7 +4,7 @@ mod app;
 mod audio_editor;
 mod bays;
 mod chart_keys;
-mod common;
+pub(crate) mod common;
 mod dock_actions;
 mod drawn_copy;
 mod drum_edit;
@@ -54,7 +54,7 @@ mod toolbars;
 mod tuning_editor;
 mod two_studios;
 mod unwritten;
-mod window_point;
+pub(crate) mod window_point;
 mod your_tools;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.
