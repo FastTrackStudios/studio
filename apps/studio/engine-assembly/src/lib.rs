@@ -619,7 +619,6 @@ fn start_shared(
     };
     let workers = config.workers.unwrap_or_else(graph_engine::workers_for_this_machine);
     let (mut graph, mut player) = graph_engine::graph_with_workers(format, config.capacity, workers);
-    graph.set_event_block_frames(config.block_frames);
     let (transport, transport_processor) =
         transport_engine::transport(config.transport.unwrap_or(TransportState::new(config.rate, config.bpm)));
     let (master, master_processor) = StripFader::new(

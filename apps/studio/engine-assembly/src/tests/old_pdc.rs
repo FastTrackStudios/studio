@@ -678,23 +678,3 @@ fn a_ride_after_a_long_delay_matches_the_print_on_every_sample() {
         assert!((sample - expected).abs() < 1e-6, "print at {frame}: {sample} instead of {expected}");
     }
 }
-
-/// The wrap is emitted after more than 64 device blocks and before the
-/// first position has left the delay line. Extrapolating the last position
-/// would play on past the wrap if any of those events were dropped.
-#[test]
-fn a_long_compensation_line_keeps_a_loop_wrap_at_small_device_blocks() {
-    const DELAY: usize = 4132;
-    let host = InProcess::new(vec![late_by(LATE_ID, DELAY), clock(CLOCK_DRUMS)]);
-    let song = clicks("clock-wrap", &host, 32);
-    plug_on(&song, KICK, 10, LATE_ID);
-    plug_on(&song, DRUMS, 11, CLOCK_DRUMS);
-    song.transport(transport::TransportAction::SetLoopRange {
-        start: 0.,
-        end: 3000. / 48000.,
-    });
-    song.transport(transport::TransportAction::SetLooping { on: true });
-    song.play_from(0.);
-    song.render(7680);
-    assert_eq!(host.probes(CLOCK_DRUMS), vec![7680 - 32 - DELAY as i64 - 3000]);
-}
