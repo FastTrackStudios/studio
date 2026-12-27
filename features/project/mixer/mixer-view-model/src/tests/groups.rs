@@ -366,3 +366,12 @@ fn a_balance_group_is_made_from_the_tracks_picked_and_switched_in_its_list() {
     assert!(on);
     assert_eq!(gains(&after(&made, (on, off))), [2.0, 2.0], "together again");
 }
+
+#[test]
+fn spill_distinguishes_vca_from_folder_and_bus_inputs() {
+    let song = project();
+    let list = groups::menu(&song, DRUMS, &[KICK, SNARE]);
+    let song = after(&song, choice(&list, "New VCA: this fader over the others"));
+    assert_eq!(crate::spill::members(&song, DRUMS, true), [DRUMS, KICK, SNARE].into());
+    assert_eq!(crate::spill::members(&song, DRUMS, false), [DRUMS, KICK, SNARE, BASS].into());
+}
