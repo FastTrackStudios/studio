@@ -173,6 +173,7 @@ const STAGE: usize = 32;
 /// the whole function sixteen elements at a time and 2.0 for libm.
 ///
 /// What is left over goes sixteen at a time, then singly.
+#[inline(always)]
 pub(crate) fn tanh_lanes(data: &mut [f32]) {
     let (blocks, rest) = data.as_chunks_mut::<STAGE>();
     for b in blocks {
