@@ -665,7 +665,7 @@ fn cycle_folder(now: &Now<'_>, folder: TrackId, range: timeline::Range, back: bo
                 && item.end() > range.start
                 && crate::rating_of(item) != Some(item::Rating::Down)
         }) {
-            return drag::swipe_edit(
+            if let Some(edit) = drag::swipe_edit(
                 now.project,
                 now.timeline,
                 folder,
@@ -673,7 +673,9 @@ fn cycle_folder(now: &Now<'_>, folder: TrackId, range: timeline::Range, back: bo
                 lane,
                 range.start,
                 range.end,
-            );
+            ) {
+                return Some(edit);
+            }
         }
     }
     None

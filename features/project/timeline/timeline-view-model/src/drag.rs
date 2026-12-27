@@ -1447,7 +1447,8 @@ pub(crate) fn swipe_edit(
             if takes.lanes().len() < 2 {
                 continue;
             }
-            let take = takes.lanes().get(index)?;
+            let pass = crate::folds::matching_pass(&stack, index, &takes)?;
+            let take = takes.lanes().get(pass)?;
             if !project
                 .items
                 .on(child)
@@ -2012,6 +2013,19 @@ mod tests {
                 }
                 .into(),
             );
+            // An extra comp lane on only one mic shifts both take indices.
+            if track == GUITAR {
+                actions.push(
+                    LaneAction {
+                        owner: Owner::Track(track),
+                        action: CompingAction::AddLane {
+                            lane: Lane::new(LaneId(99), "C2"),
+                            at: None,
+                        },
+                    }
+                    .into(),
+                );
+            }
             for pass in [1, 2] {
                 let id = track.0 * 10 + pass;
                 actions.push(

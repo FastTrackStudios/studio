@@ -34,12 +34,31 @@ pub(crate) fn children(project: &ProjectState, folder: TrackId) -> impl Iterator
         .filter(move |&id| id != folder && project.tracks.is_within(id, folder) && project.items.on(id).any(|item| item.lane.is_some()))
 }
 
+/// Imported stacks share slots, even when their comp labels differ.
+/// If a mic lacks a slot, match by an unambiguous take name instead.
+pub(crate) fn matching_pass(from: &comping::Comping, index: usize, to: &comping::Comping) -> Option<usize> {
+    // Fixed backing parts play alongside every pass of a sibling.
+    if from.lanes().len() == 1 && to.lanes().len() > 1 {
+        return None;
+    }
+    let lane = from.lanes().get(index)?;
+    let same = to.lanes().get(index);
+    if from.lanes().len() == to.lanes().len() || same.is_some_and(|other| other.name == lane.name) {
+        return same.map(|_| index);
+    }
+    if lane.name.is_empty() {
+        return None;
+    }
+    let mut matches = to.lanes().iter().enumerate().filter(|(_, other)| other.name == lane.name);
+    let (found, _) = matches.next()?;
+    matches.next().is_none().then_some(found)
+}
+
 /// The child with the fullest take stack supplies the displayed lane ids.
-/// Each mic has its own ids, so match by pass number as in Studio.
 pub fn stack_track(project: &ProjectState, folder: TrackId) -> TrackId {
     children(project, folder)
         .filter_map(|track| {
-            let count = project.comping(Owner::Track(track)).lanes().len();
+            let count = project.compings.get(Owner::Track(track))?.lanes().len();
             (count > 1).then_some((count, track))
         })
         .max_by_key(|(count, _)| *count)
@@ -88,25 +107,26 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
             (!found.is_empty()).then_some((track.id, found))
         })
         .collect();
-    let passes: std::collections::HashMap<_, _> = folders_of
-        .keys()
-        .flat_map(|track| {
-            let lanes = project.comping(Owner::Track(*track));
-            lanes
-                .lanes()
-                .iter()
-                .enumerate()
-                .map(|(index, lane)| ((*track, lane.id), index))
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let mut stacks = std::collections::HashMap::new();
+    let mut passes = std::collections::HashMap::new();
+    for (&track, folders) in &folders_of {
+        let lanes = project.comping(Owner::Track(track));
+        for &folder in folders {
+            let display = stacks.entry(folder).or_insert_with(|| stack(project, shut, folder));
+            for (index, lane) in lanes.lanes().iter().enumerate() {
+                if let Some(pass) = matching_pass(&lanes, index, display) {
+                    passes.insert((folder, track, lane.id), pass);
+                }
+            }
+        }
+    }
     let mut each: std::collections::HashMap<TrackId, Vec<(usize, f64, f64, ItemId)>> = std::collections::HashMap::new();
     for item in project.items.all() {
         for folder in folders_of.get(&item.track).into_iter().flatten() {
             each.entry(*folder).or_default().push((
                 item.lane
-                    .and_then(|lane| passes.get(&(item.track, lane)).copied())
-                    .unwrap_or_default(),
+                    .and_then(|lane| passes.get(&(*folder, item.track, lane)).copied())
+                    .unwrap_or(usize::MAX),
                 item.position,
                 item.position + item.length,
                 item.id,
@@ -124,7 +144,7 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
     };
     for folder in shut.iter().copied().filter(|folder| !holds_chart(*folder)) {
         let mut items = each.remove(&folder).unwrap_or_default();
-        let stack = stack(project, shut, folder);
+        let Some(stack) = stacks.get(&folder) else { continue };
         items.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.total_cmp(&b.2)));
         let mut current: Option<Span> = None;
         for (index, start, end, id) in items {
@@ -272,6 +292,28 @@ mod tests {
     const KICK: TrackId = TrackId(2);
     const SNARE: TrackId = TrackId(3);
     const BASS: TrackId = TrackId(4);
+
+    #[test]
+    fn shared_slots_survive_different_comp_labels_and_fixed_parts_have_no_pass() {
+        let stack = |names: &[&str]| {
+            comping::Comping::from_parts(
+                names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| comping::Lane::new(comping::LaneId(i as u64 + 1), *name)),
+                None,
+                [],
+                None,
+            )
+        };
+        let audio = stack(&["C2", "C1", "1", "2"]);
+        let triggers = stack(&["C1", "1", "2", "3"]);
+        assert_eq!(matching_pass(&audio, 2, &triggers), Some(2));
+        assert_eq!(matching_pass(&triggers, 2, &audio), Some(2));
+        assert_eq!(matching_pass(&stack(&["1"]), 0, &audio), None);
+        assert_eq!(matching_pass(&audio, 2, &stack(&["C1", "1"])), Some(1));
+        assert_eq!(matching_pass(&audio, 3, &stack(&["C1", "1"])), None);
+    }
 
     /// Drums (Kick, Snare) and Bass: the kick plays 0–4 and 8–12, the snare
     /// 2–6 and 20–24, the bass 0–30.

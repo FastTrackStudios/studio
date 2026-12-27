@@ -384,6 +384,12 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 None => {}
             }
         }
+        if span.is_some()
+            && item.lane.is_none()
+            && let Some((head, _)) = lane_height.get(&row)
+        {
+            band = Some((1.0, (head - 3.0).max(1.0)));
+        }
         let colour = index.get(&*item.track_guid).and_then(|i| tracks[*i].color);
         // Offline: its media isn't here and there's nothing of it to draw.
         // Peaks the session carries draw as a waveform (the golden session
