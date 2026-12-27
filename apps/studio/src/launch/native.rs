@@ -68,6 +68,11 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
         ..app_shell_native::Config::default()
     };
     app_shell_native::launch(main_window, popout, config);
+    // A compositor disconnect can skip every close event. Release the live
+    // documents and their GPU buffers before wgpu loses its thread locals.
+    crate::menus::clear_target();
+    drop(PLATFORMS.take());
+    drop(FIRST_FRAME.take());
 }
 
 /// The window's size: `STUDIO_WINDOW_SIZE` (`402x874`, a phone's, for
