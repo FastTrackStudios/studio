@@ -299,6 +299,8 @@ impl ReverbAlgorithm for Hall {
         let t60_ny = (t60 * hf_ratio).max(0.02);
         self.fdn_l.set_t60(t60_dc, t60_ny, self.sample_rate);
         self.fdn_r.set_t60(t60_dc, t60_ny, self.sample_rate);
+        self.fdn_l.allow_rest(!params.held());
+        self.fdn_r.allow_rest(!params.held());
 
         // The Decay Rate EQ, realized exactly in the feedback path
         // (`fx.reverb.decay-eq`) — layered over the T60 shelf.
@@ -389,6 +391,7 @@ impl Hall {
     /// sees exactly the inputs, in the order, the sample loop gives it.
     fn stage_block(&mut self, left: &mut [f64], right: &mut [f64]) {
         use crate::algorithm::STAGE_BLOCK;
+        let silent = left.iter().chain(right.iter()).all(|x| *x == 0.);
         let mut er_l = [0.0f64; STAGE_BLOCK];
         let mut er_r = [0.0f64; STAGE_BLOCK];
         self.er_l.reflections(left, &mut er_l, self.er_level);
@@ -403,8 +406,8 @@ impl Hall {
         for (x, e) in right.iter_mut().zip(er_l.iter()) {
             *x = e.mul_add(self.cross_feed, *x);
         }
-        self.fdn_l.process(left);
-        self.fdn_r.process(right);
+        self.fdn_l.process_tank(left, silent);
+        self.fdn_r.process_tank(right, silent);
         for ap in &mut self.mod_ap_l {
             ap.process(left);
         }

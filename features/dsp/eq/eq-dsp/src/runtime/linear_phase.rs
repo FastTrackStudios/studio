@@ -192,7 +192,7 @@ pub struct LinearPhaseEngine {
     fdl: [Vec<Complex<f32>>; 2],
     fdl_head: usize,
 
-    // Partitioned kernels: [ll, rr, lr, rl], each length = MAX_PARTITIONS * part_bins.
+    // Partitioned kernels [ll, rr, lr, rl], reserved for all resolutions.
     kernels: [Vec<Complex<f32>>; 4],
 
     // Preallocated scratch for partition FFT/IFFT and kernel synthesis (zero RT alloc).
@@ -255,23 +255,21 @@ impl LinearPhaseEngine {
             old_out: [vec![0.0; part_size], vec![0.0; part_size]],
             pos: 0,
             fade,
-            fdl: [vec![zero_c32; fdl_len], vec![zero_c32; fdl_len]],
+            // Reserve the maximum on the control thread. Zero-latency
+            // EQ never needs to write these pages. The first linear
+            // kernel initializes only the partitions it will read.
+            fdl: core::array::from_fn(|_| Vec::with_capacity(fdl_len)),
             fdl_head: 0,
-            kernels: [
-                vec![zero_c32; fdl_len],
-                vec![zero_c32; fdl_len],
-                vec![zero_c32; fdl_len],
-                vec![zero_c32; fdl_len],
-            ],
+            kernels: core::array::from_fn(|_| Vec::with_capacity(fdl_len)),
             part_time: vec![0.0; part_fft],
             part_freq: vec![zero_c32; part_bins],
             part_fwd_scratch: vec![zero_c32; plans.part_fwd.get_scratch_len()],
             part_inv_scratch: vec![zero_c32; plans.part_inv.get_scratch_len()],
             accum: [vec![zero_c32; part_bins], vec![zero_c32; part_bins]],
-            design_freq: vec![zero_c64; max_design_bins],
+            design_freq: Vec::with_capacity(max_design_bins),
             design_time: vec![0.0; max_design_n],
             design_scratch: vec![zero_c64; max_design_scratch],
-            matrix_bins: vec![[0.0; 4]; max_design_bins],
+            matrix_bins: Vec::with_capacity(max_design_bins),
             fir_buf: vec![0.0; max_design_n + 1],
         }
     }
@@ -315,10 +313,7 @@ impl LinearPhaseEngine {
             self.curr_in[ch].fill(0.0);
             self.out_buf[ch].fill(0.0);
             self.old_out[ch].fill(0.0);
-            let used = self.active_parts * self.part_bins;
-            if let Some(slice) = self.fdl[ch].get_mut(..used) {
-                slice.fill(Complex::new(0.0, 0.0));
-            }
+            self.fdl[ch].fill(Complex::new(0.0, 0.0));
         }
         self.pos = 0;
         self.fdl_head = 0;
@@ -335,6 +330,11 @@ impl LinearPhaseEngine {
         let fir_len = design_n + 1;
         let num_parts = partition_count(self.resolution);
         self.active_parts = num_parts;
+        // A rebuild at unchanged resolution keeps the entire input
+        // history. A resolution change resets it before this point.
+        for line in &mut self.fdl {
+            line.resize(num_parts * self.part_bins, Complex::new(0., 0.));
+        }
 
         // Determine stereo routing mode across active bands.
         let mut is_mono_curve = true;
@@ -358,6 +358,7 @@ impl LinearPhaseEngine {
         self.has_cross = has_cross;
 
         // Evaluate zero-phase real stereo 2x2 transfer matrix at every design bin.
+        self.matrix_bins.clear();
         let bin_hz = self.sample_rate / design_n as f64;
         for k in 0..design_bins {
             let hz = k as f64 * bin_hz;
@@ -369,7 +370,7 @@ impl LinearPhaseEngine {
                 let mag = b.magnitude_linear(hz, self.sample_rate);
                 m = m.apply_band(mag, b.placement);
             }
-            self.matrix_bins[k] = [m.ll, m.rr, m.lr, m.rl];
+            self.matrix_bins.push([m.ll, m.rr, m.lr, m.rl]);
         }
 
         // Synthesize symmetric windowed FIR kernels and partition-FFT them.
@@ -391,9 +392,9 @@ impl LinearPhaseEngine {
 
         for slot in 0..active_slots {
             // Load real frequency response for this matrix entry.
-            for k in 0..design_bins {
-                self.design_freq[k] = Complex::new(self.matrix_bins[k][slot], 0.0);
-            }
+            self.design_freq.clear();
+            self.design_freq
+                .extend(self.matrix_bins.iter().map(|bin| Complex::new(bin[slot], 0.)));
             // Inverse real FFT -> circular zero-phase impulse in design_time[0..design_n].
             let _ = design_inv.process_with_scratch(
                 &mut self.design_freq[..design_bins],
@@ -417,6 +418,7 @@ impl LinearPhaseEngine {
             self.fir_buf[2 * half] = edge;
 
             // Partition into `num_parts` zero-padded 2*B FFTs with scaling baked in.
+            self.kernels[slot].clear();
             for p in 0..num_parts {
                 let start = p * self.part_size;
                 let end = (start + self.part_size).min(fir_len);
@@ -426,8 +428,7 @@ impl LinearPhaseEngine {
                     self.part_time[i] = (self.fir_buf[start + i] as f32) * inv_part_fft;
                 }
                 let _ = part_fwd.process_with_scratch(&mut self.part_time, &mut self.part_freq, &mut self.part_fwd_scratch);
-                let dst_start = p * self.part_bins;
-                self.kernels[slot][dst_start..dst_start + self.part_bins].copy_from_slice(&self.part_freq);
+                self.kernels[slot].extend_from_slice(&self.part_freq);
             }
         }
 
@@ -558,5 +559,34 @@ impl LinearPhaseEngine {
         } else {
             self.convolve_into(false);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unused_partitions_stay_empty_and_resolution_changes_never_allocate() {
+        let mut engine = LinearPhaseEngine::new(48000.);
+        assert!(engine.fdl.iter().chain(&engine.kernels).all(Vec::is_empty));
+        let chain = EqChain::new();
+        let (mut l, mut r) = ([0.; 1024], [0.; 1024]);
+        dsp_core::golden::assert_no_alloc(|| {
+            for res in [
+                LinearPhaseResolution::Maximum,
+                LinearPhaseResolution::Low,
+                LinearPhaseResolution::Maximum,
+            ] {
+                engine.set_resolution(res);
+                engine.process(&mut l, &mut r, &chain);
+                assert_eq!(engine.fdl[0].len(), partition_count(res) * engine.part_bins);
+                assert!(engine.fdl.iter().flatten().all(|&x| x == Complex::new(0., 0.)));
+                l[0] = 1.;
+                engine.process(&mut l, &mut r, &chain);
+                l.fill(0.);
+                r.fill(0.);
+            }
+        });
     }
 }

@@ -1018,3 +1018,23 @@ fn a_stretched_voice_is_independent_of_callback_boundaries() {
         assert_eq!(split.iter().zip(&whole).position(|(x, y)| x != y), None, "block {block}");
     }
 }
+
+#[test]
+fn constant_levels_cover_only_the_flat_part_between_placed_fades() {
+    let mut item = audio(1, 0., 0.02);
+    (item.fade_in, item.fade_out) = (Fade::linear(0.002), Fade::linear(0.004));
+    let mut clip = clips(&[item], &ramp(960)).pop().unwrap();
+    clip.fade_edges.fade_in_from = 0.25;
+    for from in 0..960 {
+        for until in [from + 1, (from + 64).min(960)] {
+            if let Some(levels) = clip.fixed_levels(from, until) {
+                for k in from..until {
+                    assert_eq!(clip.levels(k), levels);
+                }
+            }
+        }
+    }
+    assert_eq!(clip.fixed_levels(96, 120), None);
+    assert_eq!(clip.fixed_levels(97, 769), Some(clip.levels(97)));
+    assert_eq!(clip.fixed_levels(97, 770), None);
+}

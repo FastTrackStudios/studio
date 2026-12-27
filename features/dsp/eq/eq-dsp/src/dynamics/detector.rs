@@ -194,6 +194,9 @@ pub struct Detector {
     hist: LoudnessHistogram,
     // Cached at histogram cadence. Parameter changes can reuse the same levels.
     levels: Option<(f64, f64, f64)>,
+    // Learned offset depends on span and the histogram, not on the
+    // threshold knob. Keep that knob live between histogram pushes.
+    learned: Option<(f64, f64)>,
     /// RMS accumulator (one-pole mean-square — window-free, cheap).
     ms_state: f64,
     right_ms: f64,
@@ -260,6 +263,7 @@ impl Detector {
             crest_db: -200.0,
             hist: LoudnessHistogram::new(),
             levels: None,
+            learned: None,
             ms_state: 0.0,
             right_ms: 0.0,
             ms_coeff: 0.0,
@@ -325,6 +329,26 @@ impl Detector {
         }
     }
 
+    fn learn(&self, thr: f64, upper: f64, confidence: f64) -> f64 {
+        // The knob re-centres as an offset around the learned
+        // value. The knee stays tied to the range, as it is
+        // everywhere else.
+        let tracking = thr - (self.params.span_db - AUTO_HEADROOM_DB).max(0.0);
+        let absolute = AUTO_FULL_RANGE_AT_DB - self.params.span_db;
+        let steady = AUTO_TRACKING.mul_add(tracking, (1.0 - AUTO_TRACKING) * absolute);
+        let learned = programme_threshold(steady, thr, upper, self.crest_db, self.params.span_db, confidence);
+        // A cold band sits a little SHY of where it will end up —
+        // the plugin walks up into its engagement, it does not
+        // fall back into it. So the handover is a threshold that
+        // starts high and decays onto the learned one, not a
+        // crossfade from the absolute fallback: that fallback is
+        // the more engaged of the two and ramping from it moves
+        // the band the wrong way.
+        // Once the histogram is reliable, the crest already
+        // represents the programme. Do not add the startup bias twice.
+        (1.0 - self.auto_conf).mul_add(AUTO_COLD_OFFSET_DB * (1.0 - confidence), learned)
+    }
+
     /// Effective (threshold, knee) — learned values while auto is on.
     #[must_use]
     pub fn effective_threshold(&self) -> (f64, f64) {
@@ -332,23 +356,10 @@ impl Detector {
             if self.params.adaptive
                 && let Some((thr, upper, confidence)) = self.levels
             {
-                // The knob re-centres as an offset around the learned
-                // value. The knee stays tied to the range, as it is
-                // everywhere else.
-                let tracking = thr - (self.params.span_db - AUTO_HEADROOM_DB).max(0.0);
-                let absolute = AUTO_FULL_RANGE_AT_DB - self.params.span_db;
-                let steady = AUTO_TRACKING.mul_add(tracking, (1.0 - AUTO_TRACKING) * absolute);
-                let learned = programme_threshold(steady, thr, upper, self.crest_db, self.params.span_db, confidence);
-                // A cold band sits a little SHY of where it will end up —
-                // the plugin walks up into its engagement, it does not
-                // fall back into it. So the handover is a threshold that
-                // starts high and decays onto the learned one, not a
-                // crossfade from the absolute fallback: that fallback is
-                // the more engaged of the two and ramping from it moves
-                // the band the wrong way.
-                // Once the histogram is reliable, the crest already
-                // represents the programme. Do not add the startup bias twice.
-                let blended = (1.0 - self.auto_conf).mul_add(AUTO_COLD_OFFSET_DB * (1.0 - confidence), learned);
+                let blended = match self.learned {
+                    Some((span, value)) if span.to_bits() == self.params.span_db.to_bits() => value,
+                    _ => self.learn(thr, upper, confidence),
+                };
                 return (self.params.threshold_db.mul_add(0.25, blended), self.params.knee_db);
             }
             // Measured, not learned. Pro-Q's Auto behaves as a **fixed
@@ -381,6 +392,7 @@ impl Detector {
         self.tick_level(side, program)
     }
 
+    #[inline(always)]
     pub(super) fn tick_pair(&mut self, side: f64, other: f64, program: f64) -> f64 {
         let square = other * other;
         if self.right_ms <= 1.0e-18 {
@@ -390,6 +402,7 @@ impl Detector {
         self.tick_level(side, program)
     }
 
+    #[inline(always)]
     fn tick_level(&mut self, side: f64, program: f64) -> f64 {
         const RMS_TO_PEAK: f64 = std::f64::consts::SQRT_2;
         // Level: blend instantaneous |x| with a one-pole RMS.
@@ -407,7 +420,11 @@ impl Detector {
         // at every input level, uniformly.
         let rms = self.ms_state.max(self.right_ms).sqrt() * RMS_TO_PEAK;
         let level = (rms - peak).mul_add(self.params.rms_mix.clamp(0.0, 1.0), peak);
-        let mut level_db = 20.0 * level.max(1.0e-10).log10();
+        let mut level_db = if level <= 1.0e-10 {
+            -200.0
+        } else {
+            20.0 * level.max(1.0e-10).log10()
+        };
 
         if self.params.relative {
             let psq = program * program;
@@ -439,6 +456,9 @@ impl Detector {
                 self.hist.push(level_db);
                 self.levels = self.hist.programme_levels();
                 self.auto_conf += (1.0 - self.auto_conf) * self.auto_conf_coeff;
+                self.learned = self
+                    .levels
+                    .map(|(thr, upper, confidence)| (self.params.span_db, self.learn(thr, upper, confidence)));
             }
             self.push_countdown = self.push_countdown.saturating_sub(1);
         }
@@ -509,6 +529,7 @@ impl Detector {
         self.crest_db = -200.0;
         self.hist.reset();
         self.levels = None;
+        self.learned = None;
     }
 }
 
@@ -518,6 +539,30 @@ mod tests {
     use dsp_core::num;
 
     const SR: f64 = 48000.0;
+
+    #[test]
+    fn learned_offset_matches_fresh_calculation_between_pushes() {
+        let mut d = Detector::new(48_000.0);
+        d.params.auto = true;
+        d.params.adaptive = true;
+        d.update(48_000.0);
+        for i in 0..60_000 {
+            if i == 35_001 {
+                d.params.span_db = 7.5;
+            }
+            if i == 36_002 {
+                d.params.threshold_db = -3.0;
+            }
+            if i == 52_005 {
+                d.reset();
+            }
+            d.tick(f64::from(i % 31) * 0.003, 0.0);
+            let cached = d.effective_threshold();
+            let previous = d.learned.take();
+            assert_eq!(cached, d.effective_threshold());
+            d.learned = previous;
+        }
+    }
 
     #[test]
     fn auto_preserves_sustained_levels_and_does_not_chase_bleed() {

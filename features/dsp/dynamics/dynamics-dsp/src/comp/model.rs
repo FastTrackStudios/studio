@@ -1521,7 +1521,7 @@ impl CompressorProcessor {
         self.out_gain_memo.1
     }
 
-    fn process_linked<const GROUP: bool>(
+    fn process_linked<const SHARE_LEVEL: bool>(
         &mut self,
         proc_audio: [f64; 2],
         key_mag: [f64; 2],
@@ -1534,10 +1534,10 @@ impl CompressorProcessor {
                 let linked = key_mag[0].max(key_mag[1]);
                 let det0 = link.mul_add(linked - key_mag[0], key_mag[0]);
                 let det1 = link.mul_add(linked - key_mag[1], key_mag[1]);
-                if GROUP
+                if SHARE_LEVEL
                     && det0 == det1
                     && let [ChannelModel::ProC(l), ChannelModel::ProC(r)] = &mut self.channels
-                    && let Some(pair) = ProC::linked_peak(l, r, proc_audio, det0)
+                    && let Some(pair) = ProC::linked_level(l, r, proc_audio, det0)
                 {
                     return pair;
                 }
@@ -1562,7 +1562,7 @@ impl CompressorProcessor {
 
     // Both block paths accumulate input and output peaks in amplitude and
     // convert once at the end. Only reduction is read between frames.
-    fn process_proc_core_frame<const GROUP: bool>(
+    fn process_proc_core_frame<const SHARE_LEVEL: bool>(
         &mut self,
         audio_in: [f64; 2],
         key_in: [f64; 2],
@@ -1668,7 +1668,7 @@ impl CompressorProcessor {
             };
             bands.process(proc_audio, proc_sc, &mut self.channels, settings)
         } else {
-            self.process_linked::<GROUP>(proc_audio, key_mag, link, c.stereo_link_mode, out_gain_only)
+            self.process_linked::<SHARE_LEVEL>(proc_audio, key_mag, link, c.stereo_link_mode, out_gain_only)
         };
 
         let wet_lr = if use_ms {
@@ -1737,7 +1737,7 @@ impl CompressorProcessor {
     }
 
     #[inline]
-    fn one_x<const GROUP: bool>(
+    fn one_x<const SHARE_LEVEL: bool>(
         &mut self,
         left: &mut f64,
         right: &mut f64,
@@ -1754,7 +1754,7 @@ impl CompressorProcessor {
         let raw_in = [*left, *right];
         let delayed = self.lookahead.exchange(raw_in);
         let key = if use_external { ext_key.unwrap_or([0.0; 2]) } else { raw_in };
-        let out = self.process_proc_core_frame::<GROUP>(delayed, key, c, use_external);
+        let out = self.process_proc_core_frame::<SHARE_LEVEL>(delayed, key, c, use_external);
         *left = out[0];
         *right = out[1];
         in_peak[0] = in_peak[0].max(delayed[0].abs());
@@ -1797,7 +1797,7 @@ impl CompressorProcessor {
                 if self.oversampler.factor() == OversampleFactor::Off {
                     let mut peaks = Peaks::default();
                     for i in 0..left.len() {
-                        self.one_x::<false>(
+                        self.one_x::<true>(
                             &mut left[i],
                             &mut right[i],
                             ext_key.map(|(l, r)| [l[i], r[i]]),
@@ -1978,4 +1978,35 @@ struct Peaks {
     in_peak: [f64; 2],
     out_peak: [f64; 2],
     gr_extreme: [f64; 2],
+}
+
+#[cfg(test)]
+mod stereo_level_tests {
+    use super::*;
+
+    #[test]
+    fn linked_vocal_matches_two_detectors_after_unlinking_and_relinking() {
+        let spec = ProcessSpec::new(48_000., 256).unwrap();
+        let mut config = CompressorConfig::new(Model::ProC(ProCControls {
+            style: CompressionStyle::Vocal,
+            ..Default::default()
+        }));
+        let make = || config.prepare(spec).unwrap().processor();
+        let (mut a, mut b) = (make(), make());
+        for link in [1., 0., 1., 0.25, 1.] {
+            config.stereo_link = link;
+            let next = config.prepare(spec).unwrap();
+            a.apply(&next).unwrap();
+            b.apply(&next).unwrap();
+            let Model::ProC(c) = config.model else { unreachable!() };
+            for n in 0..12_000 {
+                let x = f64::from(n) * 0.07;
+                let input = [x.sin() * 0.83, (x * 0.59).cos() * 0.12];
+                let l = a.process_proc_core_frame::<true>(input, input, &c, false);
+                let r = b.process_proc_core_frame::<false>(input, input, &c, false);
+                assert_eq!(l.map(f64::to_bits), r.map(f64::to_bits));
+                assert_eq!(a.meter(), b.meter());
+            }
+        }
+    }
 }

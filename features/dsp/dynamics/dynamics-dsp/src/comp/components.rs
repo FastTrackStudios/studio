@@ -1244,21 +1244,24 @@ pub(crate) fn db_gain(db: f64) -> f64 {
 }
 
 impl Compressor<PeakRmsDetector, DynamicsCurve, AdaptiveEnvelope, CharacterStage> {
-    /// A fully linked Clean pair has one instantaneous peak and one law.
-    /// The two RMS histories, envelopes and colour stages can still differ,
-    /// e.g. after an unlinked passage or a change to the RMS blend.
+    /// Share the level and gain law when both channels hear the same
+    /// key. A detector with memory must also have identical history.
+    /// The envelopes and colour stages always run independently.
     #[inline]
-    pub(super) fn linked_peak(left: &mut Self, right: &mut Self, input: [f64; 2], key: f64) -> Option<([f64; 2], [f64; 2])> {
-        for channel in [&*left, &*right] {
-            let det = &channel.detector;
-            if det.peak_coeff != 0.
-                || det.ballistics.max_fall > 0.
-                || det.rms_mix > 1e-9
-                || det.suppress_silent_boost
-                || !channel.gain_first.rests_at(1.)
-            {
-                return None;
-            }
+    pub(super) fn linked_level(left: &mut Self, right: &mut Self, input: [f64; 2], key: f64) -> Option<([f64; 2], [f64; 2])> {
+        let (a, b) = (&left.detector, &right.detector);
+        if a.ballistics.max_fall > 0.
+            || b.ballistics.max_fall > 0.
+            || a.suppress_silent_boost
+            || b.suppress_silent_boost
+            || !left.gain_first.rests_at(1.)
+            || !right.gain_first.rests_at(1.)
+            || a.peak_coeff != b.peak_coeff
+            || a.rms_mix != b.rms_mix
+            || (a.peak_coeff != 0. && a.peak.to_bits() != b.peak.to_bits())
+            || (a.rms_mix > 1e-9 && (a.rms_coeff != b.rms_coeff || a.rms_power.to_bits() != b.rms_power.to_bits()))
+        {
+            return None;
         }
         // Both curves are configured together by the stereo model.
         debug_assert_eq!(left.gain_computer, right.gain_computer);

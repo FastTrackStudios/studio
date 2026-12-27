@@ -587,8 +587,13 @@ impl Processor for EffectSlot {
         if let Some(out) = self.share_out {
             if let Some(share) = outputs.get_mut::<Audio>(out) {
                 let frames = (block.frames as usize).min(share.frames());
-                for sample in &mut share.channel_mut(0)[..frames] {
-                    *sample = self.moved(target);
+                let samples = &mut share.channel_mut(0)[..frames];
+                if self.priming == 0 && self.now == target {
+                    samples.fill(self.now);
+                } else {
+                    for sample in samples {
+                        *sample = self.moved(target);
+                    }
                 }
             }
             return;

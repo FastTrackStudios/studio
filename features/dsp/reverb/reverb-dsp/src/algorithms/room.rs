@@ -328,6 +328,8 @@ impl ReverbAlgorithm for Room {
         let (t60_dc, t60_ny) = t60_shelf_targets(t60, params.low_decay_mult, params.high_decay_mult, params.damping);
         self.fdn_l.set_t60(t60_dc, t60_ny, self.sample_rate);
         self.fdn_r.set_t60(t60_dc, t60_ny, self.sample_rate);
+        self.fdn_l.allow_rest(!params.held());
+        self.fdn_r.allow_rest(!params.held());
 
         // Decay Rate EQ, realized in the feedback path — layered over the
         // shelf. Flat bands cost nothing.
@@ -450,18 +452,15 @@ impl Room {
     /// sample loop gives it.
     fn stage_block(&mut self, left: &mut [f64], right: &mut [f64]) {
         use crate::algorithm::STAGE_BLOCK;
+        let silent = left.iter().chain(right.iter()).all(|x| *x == 0.);
         let mut er_l = [0.0f64; STAGE_BLOCK];
         let mut er_r = [0.0f64; STAGE_BLOCK];
-        for (e, x) in er_l.iter_mut().zip(left.iter()) {
-            *e = self.er_l.tick(*x) * self.er_level;
-        }
-        for (e, x) in er_r.iter_mut().zip(right.iter()) {
-            *e = self.er_r.tick(*x) * self.er_level;
-        }
+        self.er_l.reflections(left, &mut er_l, self.er_level);
+        self.er_r.reflections(right, &mut er_r, self.er_level);
         self.diffuser_l.process(left);
         self.diffuser_r.process(right);
-        self.fdn_l.process(left);
-        self.fdn_r.process(right);
+        self.fdn_l.process_tank(left, silent);
+        self.fdn_r.process_tank(right, silent);
         for ap in &mut self.mod_ap_l {
             ap.process(left);
         }

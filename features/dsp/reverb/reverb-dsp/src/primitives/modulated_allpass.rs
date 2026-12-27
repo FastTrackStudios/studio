@@ -22,6 +22,7 @@ pub const BLOCK: usize = 32;
 
 pub struct ModulatedAllpass {
     buffer: DelayLine,
+    empty: bool,
     samples_processed: u64,
 
     // Modulation state
@@ -44,6 +45,7 @@ impl ModulatedAllpass {
     #[must_use]
     pub fn new() -> Self {
         let mut ap = Self {
+            empty: true,
             buffer: DelayLine::new(num::f64_to_index(DEFAULT_SAMPLE_RATE * BUFFER_SECONDS)),
             samples_processed: 0,
             mod_phase: 0.31, // Arbitrary initial phase
@@ -84,10 +86,12 @@ impl ModulatedAllpass {
 
     pub fn clear(&mut self) {
         self.buffer.clear();
+        self.empty = true;
     }
 
     #[inline(always)]
     pub fn tick(&mut self, input: f64) -> f64 {
+        self.empty = false;
         if self.modulation_enabled {
             self.tick_with_mod(input)
         } else {
@@ -104,23 +108,36 @@ impl ModulatedAllpass {
 
     #[inline(always)]
     fn tick_with_mod(&mut self, input: f64) -> f64 {
+        self.advance();
+        let max_delay = num::count_to_f64(self.buffer.len().saturating_sub(4));
+        let pos = self.current_delay.clamp(1.0, max_delay);
+        let buf_out = if self.interpolation_enabled {
+            self.buffer.read_cubic(pos)
+        } else {
+            self.buffer.read(num::f64_to_index(pos))
+        };
+        self.allpass_step(input, buf_out)
+    }
+
+    pub(crate) fn last_write(&self) -> f64 {
+        self.buffer.read(1)
+    }
+
+    pub(crate) fn advance_empty(&mut self) {
+        if self.modulation_enabled {
+            self.advance();
+        }
+    }
+
+    #[inline(always)]
+    fn advance(&mut self) {
         if self.samples_processed >= MOD_UPDATE_RATE {
             self.update_mod();
             self.samples_processed = 0;
         }
 
         self.current_delay += self.delay_step;
-        let max_delay = num::count_to_f64(self.buffer.len().saturating_sub(4));
-        let pos = self.current_delay.clamp(1.0, max_delay);
-
-        let buf_out = if self.interpolation_enabled {
-            self.buffer.read_cubic(pos)
-        } else {
-            self.buffer.read(num::f64_to_index(pos))
-        };
-
         self.samples_processed = self.samples_processed.saturating_add(1);
-        self.allpass_step(input, buf_out)
     }
 
     /// [`tick`](Self::tick) over every sample of `buf`, in place, with the
@@ -137,18 +154,18 @@ impl ModulatedAllpass {
     /// runs sample by sample.
     #[inline]
     pub fn process(&mut self, buf: &mut [f64]) {
-        #[cfg(target_arch = "x86_64")]
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
-            // SAFETY: both target features were checked above.
-            return unsafe { self.process_avx2(buf) };
+        // A cleared line has no taps to read until the first input.
+        // Delay reads are relative, so only the modulation clock moves.
+        if self.empty && buf.iter().all(|x| *x == 0.) {
+            if self.modulation_enabled {
+                for _ in 0..buf.len() {
+                    self.advance();
+                }
+            }
+            return;
         }
-        self.process_runs(buf);
-    }
-
-    #[cfg(target_arch = "x86_64")]
-    #[target_feature(enable = "avx2,fma")]
-    unsafe fn process_avx2(&mut self, buf: &mut [f64]) {
-        self.process_runs(buf);
+        self.empty = false;
+        process_runs!(ModulatedAllpass, self, buf);
     }
 
     // Inline the arithmetic into the selected target so mul_add stays
@@ -193,17 +210,27 @@ impl ModulatedAllpass {
         let max_delay = num::count_to_f64(self.buffer.len().saturating_sub(4));
         let mut pos = [0.0f64; BLOCK];
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-        for p in pos.iter_mut().take(n) {
+        // Between updates the ramp is monotone. Its endpoints suffice
+        // for the tap range, but still add the step once per sample so
+        // the phase on the next block is identical to the scalar loop.
+        let mut at = 0;
+        while at < n {
             if self.samples_processed >= MOD_UPDATE_RATE {
                 self.update_mod();
                 self.samples_processed = 0;
             }
-            self.current_delay += self.delay_step;
-            *p = self.current_delay.clamp(1.0, max_delay);
-            lo = lo.min(*p);
-            hi = hi.max(*p);
-            self.samples_processed = self.samples_processed.saturating_add(1);
+            let run = ((MOD_UPDATE_RATE - self.samples_processed) as usize).min(n - at);
+            let first = self.current_delay + self.delay_step;
+            for p in &mut pos[at..at + run] {
+                self.current_delay += self.delay_step;
+                *p = self.current_delay.clamp(1., max_delay);
+            }
+            lo = lo.min(first).min(self.current_delay);
+            hi = hi.max(first).max(self.current_delay);
+            self.samples_processed += run as u64;
+            at += run;
         }
+        let (lo, hi) = (lo.clamp(1., max_delay), hi.clamp(1., max_delay));
         // `read_cubic`'s whole part, the same for every sample of the block.
         let whole = num::f64_to_index(lo);
         let (data, write_pos) = self.buffer.raw();
@@ -337,6 +364,27 @@ impl Default for ModulatedAllpass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silent_modulation_and_fractional_wraps_match_each_tick() {
+        let make = || {
+            let mut ap = ModulatedAllpass::new();
+            ap.set_delay_samples(311);
+            ap.set_modulation(1.7, 9., 48000.);
+            ap.reset();
+            ap
+        };
+        let (mut scalar, mut blocks) = (make(), make());
+        for i in 0..600 {
+            let mut v = [0.; 67];
+            if i > 75 && i % 4 == 0 {
+                v[0] = 0.75;
+            }
+            let expected = v.map(|x| scalar.tick(x));
+            blocks.process(&mut v);
+            assert_eq!(v, expected);
+        }
+    }
 
     #[test]
     fn unmodulated_runs_match_ticks_even_for_short_delays() {
