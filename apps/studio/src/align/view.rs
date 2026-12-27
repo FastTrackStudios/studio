@@ -171,14 +171,24 @@ pub(super) fn Page(data: Kit, close: EventHandler<()>, apply: EventHandler<Kit>,
                     }
                 }
             }
+            div{style:"display:flex;gap:12px;color:#b5cbe0;",
+                for p in k.readings(){
+                    span{style:"width:49%;",{format!("{} pair   r {:+.3} → {:+.3}    ·    20–120 Hz   {:.2} → {:.2} dBFS",p.drum,p.before.r,p.after.r,p.before.low_dbfs,p.after.low_dbfs)}}
+                }
+            }
             div{style:"{row}color:#97a8bd;",span{"Use"}span{"Microphone"}span{"Before · smp / ms"}span{"Proposed · smp / ms"}span{"r before → after"}span{"Sample / Ø"}span{"Status"}}
             div{style:"overflow:scroll;min-height:120px;",
                 for (i,m) in k.mics.iter().enumerate(){
                     div{style:"{row}border-top:1px solid #2b323a;",background:if selected==i{"#233f5e"}else{"#191e25"},
-                        input{r#type:"checkbox",checked:m.apply,disabled:i==k.reference||m.follows.is_some(),onchange:move|e|{let mut k=kit.write();k.mics[i].apply=e.checked();k.link();}}
+                        button{role:"checkbox",aria_checked:if m.apply{"true"}else{"false"},aria_label:"Use {m.name}",
+                            style:"width:17px;height:17px;border-radius:3px;border:1px solid #66778b;padding:0;color:white;display:flex;align-items:center;justify-content:center;",
+                            background:if m.apply{"#176cbc"}else{"#10151b"},disabled:i==k.reference||m.follows.is_some(),
+                            onclick:move |_|{let mut k=kit.write();k.mics[i].apply^=true;k.link();},
+                            if m.apply{svg{width:"14",height:"14",view_box:"0 0 16 16",path{d:"M3 8L6 11L13 4",fill:"none",stroke:"white",stroke_width:"2"}}}
+                        }
                         button{style:"{button}text-align:left;background:transparent;",onclick:move |_|{first.set(false);focus.set(i)},"{m.name}"}
                         span{{delay(m.old)}}span{{delay(m.proposed)}}
-                        span{{format!("{:+.2} → {:+.2}",correlation(a,m,m.old,k.at(i)),correlation(a,m,m.proposed,k.at(i)))}}
+                        span{{format!("{:+.2} → {:+.2}",correlation(a,m,m.old,k.at(i)),correlation(a,m,m.value(true),k.at(i)))}}
                         div{if i!=k.reference && m.follows.is_none(){
                             for (text,by) in [("−",-1),("+",1),("Ø",0)]{
                                 button{style:button,onclick:move |_|{first.set(false);focus.set(i);adjust((i,by))},"{text}"}
