@@ -15,6 +15,7 @@ use crate::{Ask, Page, RenderWindow};
 /// A 4 s stereo file in slices of a second: the third slice clips on the left.
 fn file(stats: bool) -> FileReport {
     FileReport {
+        losses: vec![],
         path: "Renders/Mix.wav".into(),
         length_s: 4.0,
         series: Series {
@@ -195,6 +196,7 @@ fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
         rsx! { RenderWindow { page: Page::Bounce, report: None, bounce: report, selected: 0, tracks: Vec::new(), close_when_done: false, back_when_done: false, on: move |_: Ask| {} } }
     }
     let file = BouncedFile {
+        losses: vec![],
         path: "/album/01 One.wav".into(),
         holds: Holds::Mix,
         frames: 96_000,
@@ -269,6 +271,7 @@ fn a_finished_render_shows_its_numbers_its_meter_and_what_to_do_next() {
             vec![
                 file(true),
                 FileReport {
+                    losses: vec![],
                     path: "Renders/Mix 2.wav".into(),
                     ..file(true)
                 },

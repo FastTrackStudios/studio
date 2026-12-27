@@ -80,6 +80,7 @@ pub fn nearby(ip: IpAddr) -> bool {
 
 /// A show's relay. Dropping it closes every connection.
 pub struct Relay {
+    listener: Option<thread::JoinHandle<()>>,
     addr: SocketAddr,
     table: Table,
     stopping: Arc<AtomicBool>,
@@ -109,7 +110,7 @@ impl Relay {
         let key = pass.key();
         let serials = Arc::new(AtomicU64::new(0));
         let (serving, stopped) = (table.clone(), stopping.clone());
-        thread::Builder::new().name("lan relay".into()).spawn(move || {
+        let serving_thread = thread::Builder::new().name("lan relay".into()).spawn(move || {
             for stream in listener.incoming() {
                 if stopped.load(Ordering::Acquire) {
                     break;
@@ -136,7 +137,12 @@ impl Relay {
                 }
             }
         })?;
-        Ok(Relay { addr, table, stopping })
+        Ok(Relay {
+            addr,
+            table,
+            stopping,
+            listener: Some(serving_thread),
+        })
     }
 
     /// Where it listens.
@@ -161,7 +167,13 @@ impl Drop for Relay {
         } else {
             self.addr
         };
-        drop(TcpStream::connect_timeout(&knock, Duration::from_millis(200)));
+        if let Ok(wake) = TcpStream::connect_timeout(&knock, Duration::from_millis(200)) {
+            drop(wake);
+            // A successful stop releases the port before the next pass binds it.
+            if let Some(listener) = self.listener.take() {
+                drop(listener.join());
+            }
+        }
         for joined in guard(&self.table).iter() {
             let _ = joined.stream.shutdown(Shutdown::Both);
         }

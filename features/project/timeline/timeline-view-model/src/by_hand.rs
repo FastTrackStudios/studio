@@ -649,6 +649,11 @@ fn picked(timeline: &timeline::Timeline) -> bool {
 pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
     match command {
         Command::CopyItems | Command::SmartCopy => return Some(Vec::new()),
+        // With only tracks selected, the duplicate keys act on those tracks.
+        Command::DuplicateItems | Command::SmartDuplicate if !picked(now.timeline) => {
+            let changes = crate::track_edits::plan(now.project, &now.timeline.presence.tracks, Command::DuplicateTracks);
+            return Some(one_step(changes).into_iter().map(Asked::Edit).collect());
+        }
         Command::SmartCut | Command::SmartDuplicate => {
             let p = &now.timeline.presence;
             if p.time_selection.is_none() || !p.razor.is_empty() {

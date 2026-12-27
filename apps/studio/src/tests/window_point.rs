@@ -699,3 +699,54 @@ fn status_keeps_notices_reachable_and_opens_once_for_a_write_fault() {
     assert!(!opened(&mut window));
     assert_eq!(window.find("[data-lanes=origin]").unwrap(), origin);
 }
+
+#[test]
+fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
+    use marker::{MarkId, MarkerAction, Region};
+    let (_room, studio) = person();
+    let id = MarkId(1);
+    super::common::run(
+        &studio,
+        MarkerAction::AddRegion {
+            region: Region::new(id, 1., 4., "Verse"),
+        },
+    )
+    .unwrap();
+    let (mut window, screen) = drawn(studio.clone(), "Edit");
+    let right = |name: &str| PointerInput::Press {
+        at: place(name),
+        held: Held::NONE,
+        button: Button::Right,
+        clicks: 1,
+    };
+    let click = |w: &mut headless_window::Headless, selector: &str, time| {
+        let at = w.middle(selector).unwrap_or_else(|| panic!("missing {selector}"));
+        click_pixel(w, at, time);
+    };
+    gesture(&mut window, &screen, vec![right("tcp:1"), release()]);
+    click(&mut window, "[data-track-command=command.duplicate_tracks]", 240.);
+    assert_eq!(studio.borrow().project().tracks.all().len(), 3);
+    super::common::run(&studio, project::HistoryAction::Undo).unwrap();
+    window.in_runtime(|| screen.redraw());
+    window.settle(700.);
+    assert_eq!(studio.borrow().project().tracks.all().len(), 2);
+    gesture(&mut window, &screen, vec![right("region:1"), release()]);
+    click(&mut window, "[data-mark-colour=d66666]", 440.);
+    let region = || studio.borrow().project().marks.region(id).cloned();
+    assert_eq!(region().unwrap().color, Some(0xd66666));
+    gesture(&mut window, &screen, vec![right("region:1"), release()]);
+    click(&mut window, "[data-mark-delete=yes]", 640.);
+    assert_eq!(region(), None);
+    super::common::run(&studio, project::HistoryAction::Undo).unwrap();
+    window.in_runtime(|| screen.redraw());
+    window.settle(700.);
+    assert_eq!(region().unwrap().color, Some(0xd66666));
+    gesture(&mut window, &screen, vec![press("region:1", 2), release()]);
+    click(&mut window, "[data-mark-name=yes]", 820.);
+    window.press("Ctrl+a", 870.);
+    for key in ["h", "o", "o", "k", "Enter"] {
+        window.key(key, 900.)
+    }
+    window.settle(950.);
+    assert_eq!(region().unwrap().name, "hook");
+}

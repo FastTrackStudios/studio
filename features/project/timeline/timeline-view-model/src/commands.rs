@@ -291,6 +291,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
                 .min_by(|a, b| (a - cursor).abs().total_cmp(&(b - cursor).abs()))
                 .map_or_else(Vec::new, |at| edit(cursor_to(at)))
         }
+        Command::DuplicateTracks | Command::WrapTracks | Command::DissolveFolders => together(crate::track_edits::plan(now.project, &presence.tracks,command)),
         Command::InsertTrack => {
             let id = now.project.tracks.all().iter().map(|t| t.id.0).max().unwrap_or(0) + 1;
             edit(Edit::Project(

@@ -119,50 +119,156 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
     }
 }
 
-/// The coordinator's side: the link opened on `port` behind the pass kept
-/// at `pass_file` (minted there the first time), and a thread sending
-/// where the engine's set is for as long as the app runs. The Session app
-/// hosts it, its followers' presses done here; Ignition hosts it too, for
-/// Signal. While Live leads none are done: a press would only be undone by
-/// Live's next word.
-///
-/// # Errors
-/// The pass can't be kept or the port can't be had.
-pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16) -> Result<(), String> {
-    let link =
-        studio_assembly::lights_link(pass_file, port, show_link::HOST).map_err(|why| format!("the show link on port {port}: {why}"))?;
-    eprintln!(
-        "{}: followers reach the show on port {} (the pass is in {})",
-        crate::launch::product().name().to_lowercase(),
-        link.port,
-        pass_file.display()
-    );
+/// The relay owns the listening socket and all accepted connections. Only
+/// the publishing thread owns the relay, including while a bind is retried.
+struct Control {
+    commands: mpsc::Sender<(Command, mpsc::Sender<Result<(), String>>)>,
+    status: Mutex<Status>,
+    forced: Option<bool>,
+    file: PathBuf,
+}
+
+enum Command {
+    Enable(bool),
+    Renew,
+}
+
+#[derive(Default, Clone, PartialEq)]
+pub(crate) struct Status {
+    pub enabled: bool,
+    pub forced: bool,
+    pub listening: bool,
+    pub peers: Vec<u64>,
+    pub problem: Option<String>,
+}
+
+// layout:allow(static) one show publisher per application, shared by all windows and the agent
+static CONTROL: std::sync::OnceLock<Control> = std::sync::OnceLock::new();
+
+pub(crate) fn status() -> Option<Status> {
+    CONTROL
+        .get()
+        .map(|c| c.status.lock().unwrap_or_else(PoisonError::into_inner).clone())
+}
+
+pub(crate) fn reveal() -> Result<String, String> {
+    let control = CONTROL.get().ok_or("No show host")?;
+    pass(None, Some(&control.file))
+}
+
+fn command(command: Command) -> Result<(), String> {
+    let control = CONTROL.get().ok_or("No show host")?;
+    let (done, reply) = mpsc::channel();
+    control.commands.send((command, done)).map_err(|_| "Show host closed")?;
+    reply.recv_timeout(Duration::from_secs(7)).map_err(|_| "Show host did not answer")?
+}
+
+pub(crate) fn renew() -> Result<(), String> {
+    command(Command::Renew)
+}
+
+pub(crate) fn enable(engine: &Engine, enabled: bool) -> Result<(), String> {
+    let control = CONTROL.get().ok_or("No show host")?;
+    if control.forced.is_some() {
+        return Err("Controlled by STUDIO_SHOW_LINK".into());
+    }
+    use device_settings::{DeviceAction, Following};
+    engine
+        .change_settings(DeviceAction::Following(if enabled { Following::Automatic } else { Following::Off }))
+        .map_err(|e| e.to_string())?;
+    command(Command::Enable(enabled))
+}
+
+pub fn host(engine: Arc<Engine>, file: PathBuf, port: u16, setting: Option<String>) -> Result<(), String> {
+    let (commands, rx) = mpsc::channel();
+    let forced = setting.map(|s| s != "0");
+    let mut enabled = forced.unwrap_or(engine.device_settings().following == device_settings::Following::Automatic);
+    let status = Mutex::new(Status {
+        enabled,
+        forced: forced.is_some(),
+        ..Status::default()
+    });
+    CONTROL
+        .set(Control {
+            commands,
+            status,
+            forced,
+            file,
+        })
+        .map_err(|_| "Already hosting")?;
+    let control = CONTROL.get().expect("installed above");
     std::thread::Builder::new()
         .name("show host".into())
         .spawn(move || {
-            // The whole link moved in (a closure takes only the fields it
-            // names): the relay lives as long as the thread, the app's.
-            let link = link;
-            let mut host = ShowHost::new(link.carrier.clone());
+            let state = || control.status.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut active = None;
+            let mut acknowledge: Option<mpsc::Sender<Result<(), String>>> = None;
             let mut sections = Sections::default();
             loop {
-                let now = clock();
-                for ask in host.poll(now) {
-                    if !engine.is_led() {
-                        do_asked(&engine, ask);
-                    } else {
-                        tracing::info!(?ask, "show host: a follower's press, not done (Live leads)");
+                if enabled && active.is_none() {
+                    match studio_assembly::lights_link(&control.file, port, show_link::HOST) {
+                        Ok(link) => {
+                            let host = ShowHost::new(link.carrier.clone());
+                            active = Some((link, host));
+                            let mut current = state();
+                            current.listening = true;
+                            current.problem = None;
+                        }
+                        Err(why) => state().problem = Some(format!("Port {port} unavailable ({why}). Retrying…")),
                     }
                 }
-                // Nobody following: nothing read (the sections copy the project).
-                if host.followers() > 0 {
-                    host.publish(cue_of(&engine, now, &mut sections), now);
+                if let Some(done) = acknowledge.take() {
+                    drop(done.send(Ok(())));
                 }
-                std::thread::sleep(TICK);
+                if let Some((link, host)) = &mut active {
+                    let now = clock();
+                    for ask in host.poll(now) {
+                        if !engine.is_led() {
+                            do_asked(&engine, ask);
+                        }
+                    }
+                    if host.followers() > 0 {
+                        host.publish(cue_of(&engine, now, &mut sections), now);
+                    }
+                    state().peers = link
+                        .relay
+                        .peers()
+                        .into_iter()
+                        .filter(|p| *p != show_link::HOST)
+                        .map(|p| p.0)
+                        .collect();
+                }
+                match rx.recv_timeout(if active.is_some() { TICK } else { Duration::from_secs(2) }) {
+                    Ok((Command::Enable(on), done)) => {
+                        if enabled == on {
+                            drop(done.send(Ok(())));
+                            continue;
+                        }
+                        acknowledge = Some(done);
+                        enabled = on;
+                    }
+                    Ok((Command::Renew, done)) => {
+                        if let Err(why) = studio_assembly::renew_pass(&control.file) {
+                            let message = format!("Pass unchanged ({why})");
+                            state().problem = Some(message.clone());
+                            drop(done.send(Err(message)));
+                            continue;
+                        }
+                        acknowledge = Some(done);
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+                active = None;
+                *state() = Status {
+                    enabled,
+                    forced: forced.is_some(),
+                    ..Status::default()
+                };
             }
         })
         .map(drop)
-        .map_err(|why| format!("the show host's thread: {why}"))
+        .map_err(|why| format!("Show host: {why}"))
 }
 
 /// Ignition's side: the coordinator at `address` (`host[:port]`, the

@@ -249,6 +249,10 @@ impl Engine {
         if let Some(path) = &config.device_settings {
             *self.settings.lock().unwrap_or_else(PoisonError::into_inner) =
                 Arc::new(Traced(device_settings_file::SettingsFile::open(Some(path), actions::is_action)));
+            *self.mixdown.alerts.policy.lock().unwrap_or_else(PoisonError::into_inner) = self.device_settings().plugin_failure;
+            if let Err(why) = self.restore_midi(&self.device_settings().midi) {
+                tracing::warn!(%why,"MIDI settings could not be restored");
+            }
             // Buffer Guard as this device's settings say (off unless they
             // say on); its block and window are the engine's from its start.
             self.set_buffer_guard(self.device_settings().render_ahead.on);

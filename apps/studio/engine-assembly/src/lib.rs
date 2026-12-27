@@ -53,7 +53,7 @@ mod taps;
 
 pub use parts::chart_piano::ChartPiano;
 pub(crate) use parts::devices::Device;
-pub use parts::devices::on_saved_output;
+pub use parts::devices::{at_startup, on_saved_output};
 pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
 pub use parts::hosting::EffectReport;
@@ -474,6 +474,7 @@ pub struct Engine {
     presets: Mutex<signal::PresetLibraryRef>,
     /// This device's settings (key bindings, stop behaviour, render-ahead,
     /// the output): in memory until the app says where its config is.
+    plugin_roots: Mutex<Vec<std::path::PathBuf>>,
     settings: Mutex<device_settings::DeviceSettingsStoreRef>,
     /// Where play started, for a stop that returns there.
     play_started: Arc<Mutex<Option<f64>>>,
@@ -1067,6 +1068,7 @@ fn start_shared(
     };
     let media_folder = Arc::new(Mutex::new(String::from(".")));
     let mixdown = Arc::new(mixdown::EngineMixdown {
+        alerts: Arc::default(),
         mix: Arc::clone(&mix),
         slept: Arc::default(),
         project: Arc::new(Traced(session.clone())),
@@ -1156,6 +1158,7 @@ fn start_shared(
         session_host,
         timelines: Mutex::default(),
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
+        plugin_roots: Mutex::default(),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Arc::new(Mutex::new(None)),
         roll_refused: Default::default(),

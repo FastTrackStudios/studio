@@ -22,7 +22,13 @@ impl Engine {
         match action {
             // The computer's MIDI ports: their settings, kept until the
             // ports open when they aren't yet.
-            Action::MidiDevice(change) => self.midi_device(change).map(|state| answer(serde_json::to_value(state))),
+            Action::MidiDevice(change) => {
+                let state = self.midi_device(change)?;
+                if !matches!(change, midi_device::MidiDeviceAction::VirtualNote { .. }) {
+                    self.change_settings(device_settings::DeviceAction::Midi(state.clone()))?;
+                }
+                Ok(answer(serde_json::to_value(state)))
+            }
             // Control surfaces: hosted, heard and shown in `surface_tick`.
             Action::ControlSurface(change) => self.control_surface(change).map(|surfaces| answer(serde_json::to_value(surfaces))),
             _ => unreachable!("routed here by `run`"),
@@ -146,6 +152,20 @@ impl Engine {
 
     pub(crate) fn midi_ports(&self) -> Option<Arc<midi_ports::MidiPorts>> {
         self.midi.lock().unwrap_or_else(PoisonError::into_inner).ports.clone()
+    }
+
+    pub(crate) fn restore_midi(&self, settings: &midi_device::MidiState) -> Result<(), String> {
+        let mut wanted = settings.clone();
+        for id in self.midi_state().inputs.into_keys() {
+            wanted.inputs.entry(id).or_default();
+        }
+        for id in self.midi_state().outputs.into_keys() {
+            wanted.outputs.entry(id).or_default();
+        }
+        for action in settings_of(&wanted) {
+            self.midi_device(&action).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// A MIDI port's settings changed: on the ports once open (tracks'

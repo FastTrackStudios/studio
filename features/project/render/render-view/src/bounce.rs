@@ -69,7 +69,11 @@ pub(crate) fn BounceStatus(report: BounceReport, on: EventHandler<Ask>) -> Eleme
                                     // Over full scale between samples, or cut there.
                                     let over = file.loudness.true_peak_dbtp > 0.0;
                                     rsx! {
-                                        div { key: "{file.path}", role: "row", style: "display:flex; padding:3px 8px;",
+                                        div {key:"{file.path}",
+                                        for loss in &file.losses {
+                                            div {style:"padding:3px 8px;color:#ffc181;",{cells[0].clone()} " · {loss}"}
+                                        }
+                                        div { role: "row", style: "display:flex; padding:3px 8px;",
                                             for (c, cell) in cells.into_iter().enumerate() {
                                                 span {
                                                     key: "{c}",
@@ -77,6 +81,7 @@ pub(crate) fn BounceStatus(report: BounceReport, on: EventHandler<Ask>) -> Eleme
                                                     "{cell}"
                                                 }
                                             }
+                                        }
                                         }
                                     }
                                 }

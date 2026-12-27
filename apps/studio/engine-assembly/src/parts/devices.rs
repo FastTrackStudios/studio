@@ -258,18 +258,37 @@ impl Engine {
         self.settings.lock().unwrap_or_else(PoisonError::into_inner).settings()
     }
 
+    /// A portable copy of just this machine's preferences. Passes stay on the host.
+    pub fn settings_text(&self) -> String {
+        device_settings_file::text(&self.device_settings())
+    }
+
+    pub fn import_settings(&self, text: &str) -> Result<device_settings::DeviceSettings, String> {
+        let settings = device_settings_file::import(text)?;
+        if settings.output != self.device_settings().output {
+            let now = audio_device::OutputChoice {
+                sample_rate: 0,
+                ..settings.output.clone()
+            };
+            self.take_up_output(&now).map_err(|e| e.to_string())?;
+        }
+        self.restore_midi(&settings.midi)?;
+        self.set_buffer_guard(settings.render_ahead.on);
+        self.monitor_reference(settings.output.reference_monitor);
+        self.change_settings(device_settings::DeviceAction::Import(Box::new(settings)))
+            .map_err(|e| e.to_string())
+    }
+
     /// Change one group of this device's settings and keep it. A file that
     /// couldn't be read or written is said on the span; the change holds
     /// while the engine runs either way. Taking a new output or
     /// render-ahead up (opening the device again) waits on the engine
     /// reopening its device.
-    pub(crate) fn change_settings(
-        &self,
-        action: device_settings::DeviceAction,
-    ) -> Result<device_settings::DeviceSettings, actions::Refusal> {
+    pub fn change_settings(&self, action: device_settings::DeviceAction) -> Result<device_settings::DeviceSettings, actions::Refusal> {
         use device_settings::DeviceSettingsStore as _;
         let store = self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let settings = store.change(action).map_err(actions::Refusal::KeyBindings)?;
+        *self.mixdown.alerts.policy.lock().unwrap_or_else(PoisonError::into_inner) = settings.plugin_failure;
         if let Some(trouble) = store.trouble() {
             tracing::warn!(%trouble, "device settings not kept in their file");
         }
@@ -401,6 +420,12 @@ fn named_by(chosen: &audio_device::OutputChoice, open: &sound_card::Choice) -> s
         },
         ..open.clone()
     }
+}
+
+/// Values needed before the engine has opened its library.
+pub fn at_startup(path: &std::path::Path) -> device_settings::DeviceSettings {
+    use device_settings::DeviceSettingsStore as _;
+    device_settings_file::SettingsFile::open(Some(path), actions::is_action).settings()
 }
 
 /// `config` on the output chosen in the device settings at `path`: what an
