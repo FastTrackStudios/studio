@@ -39,6 +39,7 @@ mod effects;
 pub mod freeze;
 pub use render_engine::delivery;
 mod guard;
+mod idle;
 pub mod load_feed;
 pub use guard::BufferGuard;
 mod meters;
@@ -750,6 +751,8 @@ fn start_shared(
     let live_output = !matches!(config.output, Output::Offline);
     let (album, mut album_monitor) = render_engine::album::album(config.rate.hz());
     let (audition, mut browser_monitor) = render_engine::audition::pair(config.rate.hz());
+    let wake = Arc::new(idle::Wake::default());
+    let mut idle = idle::Idle::new(nodes[&Role::Transport], capture, wake.clone(), meters.clone());
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
         if promotes_itself && !PROMOTED.replace(true) {
             // Once a thread, on its first block: its own call. A card opened
@@ -763,7 +766,9 @@ fn start_shared(
         // MIDI that came in since the last block, handed to the tracks
         // whose input takes it, before the graph runs them; and every
         // message to the recorder, on its device frame, from its slot.
+        let mut midi = false;
         midi_in.block_with(block.frames, block.rate.hz(), |slot, event| {
+            midi = true;
             let _ = record_midi.push(
                 block.start + u64::from(event.offset),
                 u16::try_from(slot).unwrap_or(u16::MAX),
@@ -771,17 +776,34 @@ fn start_shared(
             );
         });
         // Never too long: the device's blocks are at most the graph's longest.
-        match guarded.as_mut() {
-            Some(guarded) => guarded.block(&mut player, block, outlet, out),
-            None => {
-                let _ = player.process_into::<Audio>(block, outlet, out);
+        let pumped = idle.pump(&mut player, block, input, midi, guarded.as_ref());
+        match pumped {
+            graph_engine::Pumped::Clock => {
+                for channel in out.channels_mut() {
+                    channel[..block.frames as usize].fill(0.);
+                }
             }
+            graph_engine::Pumped::Whole => {
+                player.read_outlet::<Audio>(block, outlet, out);
+                if let Some(guard) = guarded.as_mut() {
+                    guard.follow(&player, block);
+                }
+            }
+            graph_engine::Pumped::Nothing => match guarded.as_mut() {
+                Some(guarded) => guarded.block(&mut player, block, outlet, out),
+                None => {
+                    let _ = player.process_into::<Audio>(block, outlet, out);
+                }
+            },
         }
         // Never play half of an unavailable stereo pair on a mono card.
         if format.channels == 2 && out.channels() == 1 {
             out.channel_mut(0)[..block.frames as usize].fill(0.);
         }
-        player.mix_device_outputs(out, block.frames);
+        if pumped != graph_engine::Pumped::Clock {
+            player.mix_device_outputs(out, block.frames);
+            idle.heard(&player, block);
+        }
         album_monitor.process(out, block.frames as usize);
         browser_monitor.process(out, block.frames as usize);
         if live_output {
@@ -998,6 +1020,7 @@ fn start_shared(
         let lights = lights.clone();
         session.on_change(move |project| lights.set_safety(project.safety.panic, project.safety.strobe.enabled));
     }
+    let edits = wake.clone();
     let following = mix.clone();
     // Parking saves live play's cores, a second after a track goes quiet.
     // Rendering offline, every effect runs, as REAPER renders: a render
@@ -1008,6 +1031,7 @@ fn start_shared(
         // Waiting for the mix's lock (another thread making it): timed apart.
         let mut mix = tracing::info_span!("mix.lock").in_scope(|| following.lock().unwrap_or_else(PoisonError::into_inner));
         mix.follow(project);
+        edits.edited(!mix.inputs.is_empty());
         // Effects newly unheard: parked once they've stayed so a while
         // (the fader's fade and their tails done).
         if parks && mix.unheard.iter().any(|effect| !mix.quiet.contains(effect)) {
@@ -1091,6 +1115,7 @@ fn start_shared(
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
     let live_taps = Arc::new(taps::EngineTaps {
+        wake,
         mix: Arc::clone(&mix),
         project: Arc::new(Traced(session.clone())),
         rate: config.rate.hz(),

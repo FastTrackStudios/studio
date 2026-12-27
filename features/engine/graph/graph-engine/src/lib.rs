@@ -28,6 +28,8 @@
 mod audio_line;
 mod batch;
 mod pool;
+mod pump;
+pub use pump::Pumped;
 
 pub use pool::{HOT, OFFLINE_WATCH, WorkerPriority, WorkerReading, Workers, workers_for_this_machine};
 #[cfg(test)]
@@ -168,6 +170,7 @@ struct Node {
 /// What the real-time side runs: one step per processor, in order.
 #[derive(Default)]
 struct Schedule {
+    order: Vec<NodeId>,
     hardware: Vec<(NodeId, DeviceOutput)>,
     steps: Vec<UnsafeCell<Step>>,
     latency: u32,
@@ -807,6 +810,7 @@ impl GraphController {
             removals: self.removed.iter().map(|id| (id.slot() as usize, None)).collect(),
             inserts,
             schedule: Schedule {
+                order: plan.order.clone(),
                 hardware: self
                     .nodes
                     .iter()
@@ -1104,6 +1108,7 @@ pub struct GraphProcessor {
 
 /// One depth of a block: the steps a [`pool::Pool`] runs side by side.
 struct Depth<'a> {
+    pumped: Option<usize>,
     core: &'a Core,
     schedule: &'a Schedule,
     indices: &'a [usize],
@@ -1121,6 +1126,9 @@ unsafe impl Sync for Depth<'_> {}
 impl pool::Steps for Depth<'_> {
     fn run(&self, index: usize) {
         let s = self.indices[index];
+        if self.pumped == Some(s) {
+            return;
+        }
         // SAFETY: see `Sync` above: step `s` is run once in this depth, and
         // nothing else touches it or its node while it runs.
         unsafe { run(self.core, self.schedule, s, self.fill, self.block, self.budget) }
@@ -1138,7 +1146,7 @@ impl GraphProcessor {
     /// them. Real-time safe: no allocation, no freeing, no lock, no
     /// waiting.
     pub fn process(&mut self, block: &Block) -> Result<(), TooLong> {
-        self.process_with(block, None)
+        self.process_with(block, None, None)
     }
 
     /// One block of the live steps only, the nodes ahead read from `lanes`,
@@ -1147,10 +1155,10 @@ impl GraphProcessor {
     /// change is taken in, the lanes being the running schedule's.
     /// Real-time safe.
     pub fn process_live(&mut self, block: &Block, lanes: &dyn LaneSource) -> Result<(), TooLong> {
-        self.process_with(block, Some(lanes))
+        self.process_with(block, Some(lanes), None)
     }
 
-    fn process_with(&mut self, block: &Block, lanes: Option<&dyn LaneSource>) -> Result<(), TooLong> {
+    fn process_with(&mut self, block: &Block, lanes: Option<&dyn LaneSource>, pumped: Option<usize>) -> Result<(), TooLong> {
         if block.frames > self.max_frames {
             return Err(TooLong {
                 frames: block.frames,
@@ -1171,7 +1179,8 @@ impl GraphProcessor {
         let max_frames = self.max_frames;
         let pool = &mut self.pool;
         self.thread.time(budget, || {
-            if !held {
+            // Once the clock has run the block belongs to this schedule.
+            if !held && pumped.is_none() {
                 while let Ok(next) = updates.peek() {
                     // Held, and not yet to be taken on this block: it and
                     // everything after it wait.
@@ -1190,6 +1199,9 @@ impl GraphProcessor {
             let fill = if held { Fill::Live(lanes) } else { Fill::Whole };
             if pool.workers() == 0 {
                 let one = |s: usize| {
+                    if pumped == Some(s) {
+                        return;
+                    }
                     // SAFETY: one step at a time, on this thread; an ahead
                     // step only when nothing else holds it.
                     unsafe { run(core, schedule, s, &fill, block, budget) }
@@ -1203,6 +1215,7 @@ impl GraphProcessor {
             }
             for indices in if held { &schedule.live_depths } else { &schedule.depths } {
                 let depth = Depth {
+                    pumped,
                     core,
                     schedule,
                     indices,
@@ -1238,7 +1251,8 @@ impl GraphProcessor {
         Ok(())
     }
 
-    fn read_outlet<M: Media>(&self, block: &Block, outlet: NodeId, out: &mut M::Buffer) {
+    /// Copy an outlet after running a block, including a pump that woke.
+    pub fn read_outlet<M: Media>(&self, block: &Block, outlet: NodeId, out: &mut M::Buffer) {
         M::clear(out, block.frames);
         if let Some(from) = self.output::<M>(outlet, 0) {
             M::merge(out, from, block.frames);
@@ -1476,6 +1490,7 @@ impl AheadPass {
             let pool = self.pool.get_or_insert_with(|| pool::Pool::new(self.workers));
             for indices in &schedule.ahead_depths {
                 let depth = Depth {
+                    pumped: None,
                     core: &self.core,
                     schedule,
                     indices,

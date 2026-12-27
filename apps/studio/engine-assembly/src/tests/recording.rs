@@ -741,3 +741,46 @@ fn both_take_formats_reopen_on_a_comp_lane_and_export() {
         assert!(output.samples::<i32>().any(|s| s.unwrap().abs() > 100));
     }
 }
+
+#[test]
+fn queued_play_after_sleep_preserves_the_first_click_and_device_clock() {
+    let first = |wait: u64| {
+        let folder = tempfile::tempdir().unwrap();
+        let engine = engine(folder.path());
+        click_and_mic(&engine);
+        engine.render_into(wait, &mut Vec::new()).unwrap();
+        assert_eq!(engine.transport.now(), wait);
+        engine.transport.execute(TransportAction::Play).unwrap();
+        let mut samples = Vec::new();
+        engine.render_into(u64::from(BLOCK), &mut samples).unwrap();
+        assert!(engine.transport.state().playing);
+        assert_eq!(engine.transport.now(), wait + u64::from(BLOCK));
+        assert!(samples.iter().any(|&s| s != 0.));
+        samples
+    };
+    assert_eq!(first(512), first(512 * 200));
+}
+
+#[test]
+fn a_monitored_input_after_sleep_reaches_the_first_frame() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    engine
+        .project
+        .execute(
+            MixerAction::SetMonitoring {
+                id: TrackId(2),
+                monitoring: mixer::Monitoring::On,
+            }
+            .into(),
+        )
+        .unwrap();
+    engine.render_into(96_000, &mut Vec::new()).unwrap();
+    engine
+        .play_at_inputs(vec![vec![0.25; BLOCK as usize], vec![0.; BLOCK as usize]])
+        .unwrap();
+    let mut samples = Vec::new();
+    engine.render_into(u64::from(BLOCK), &mut samples).unwrap();
+    assert_eq!(samples[0], 0.25);
+}

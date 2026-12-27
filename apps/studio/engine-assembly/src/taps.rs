@@ -42,6 +42,7 @@ pub(crate) fn place_of(point: &Point) -> Option<TapPlace> {
 
 /// The engine's live taps, over its mix.
 pub struct EngineTaps {
+    pub(crate) wake: Arc<crate::idle::Wake>,
     pub(crate) mix: Arc<Mutex<Mix>>,
     pub(crate) project: ProjectRef,
     pub(crate) rate: u32,
@@ -82,6 +83,7 @@ impl EngineTaps {
                 },
             );
         }
+        self.wake.tapped.store(true, std::sync::atomic::Ordering::Release);
         mix.follow(&state);
         Ok(())
     }
@@ -106,6 +108,7 @@ impl LiveTapping for EngineTaps {
             reader: None,
             aligned: false,
         });
+        self.wake.tapped.store(true, std::sync::atomic::Ordering::Release);
         mix.follow(&state);
         Ok(())
     }
@@ -116,6 +119,7 @@ impl LiveTapping for EngineTaps {
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         if mix.taps.remove(&place).is_some() {
             mix.follow(&state);
+            self.wake.tapped.store(!mix.taps.is_empty(), std::sync::atomic::Ordering::Release);
         }
     }
 

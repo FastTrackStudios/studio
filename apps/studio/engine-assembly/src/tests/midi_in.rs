@@ -357,3 +357,12 @@ fn a_key_held_as_its_track_is_disarmed_does_not_ring_on() {
         assert!(after < 1e-3, "{off:?}: {after}");
     }
 }
+
+#[test]
+fn the_first_note_after_two_seconds_stopped_keeps_its_sample_offset() {
+    let clock = Clock::manual(0);
+    let (engine, ports, mut keyboard) = keys(Monitoring::On, &clock);
+    engine.render_into(96_000, &mut Vec::new()).unwrap();
+    let heard = play_c(&engine, &ports, &mut keyboard, &clock, 4);
+    assert_eq!(heard, by_hand(MidiEvent::note_on(120, 0, 60, 100), 4));
+}
