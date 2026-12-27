@@ -1213,6 +1213,7 @@ pub fn ArrangementView(
             if changed {
                 let number = asked.as_ref().map_or(1, |(_, _, number)| number + 1);
                 builder.ask(crate::builder::Job {
+                    inputs: (derived_from.clone(), items_from_now),
                     asked: number,
                     project: project.clone(),
                     timeline: timeline.clone(),
@@ -3668,7 +3669,7 @@ impl Driver {
 /// What [`Derived`] is made from (its project by [`ProjectState::same_as`]:
 /// its items by whether they're the same list).
 #[derive(Clone)]
-struct DerivedFrom {
+pub(crate) struct DerivedFrom {
     open_takes: Vec<track::TrackId>,
     muted_folders: Vec<track::TrackId>,
     /// The project's parts it's made from, the rest as a new project's (a

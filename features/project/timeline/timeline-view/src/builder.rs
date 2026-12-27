@@ -32,6 +32,9 @@ pub struct Apart(pub bool);
 
 /// What a build is made from.
 pub(crate) struct Job {
+    /// The view's existing invalidation inputs, including wave revision,
+    /// zoom, row plan and the identities of the project item pages.
+    pub inputs: (crate::arrangement_view::DerivedFrom, u64),
     /// Which ask this is: the newest made is the one the view uses.
     pub asked: u64,
     pub project: ProjectState,
@@ -48,6 +51,7 @@ pub(crate) struct Job {
 }
 
 /// What a build made.
+#[derive(Clone)]
 pub(crate) struct Built {
     pub asked: u64,
     pub derived: Derived,
@@ -123,6 +127,7 @@ impl Builder {
                     0u64,
                 );
                 let layout = Layout::default();
+                let mut recent = Recent::default();
                 loop {
                     let work = {
                         let (lock, ready) = &*asks;
@@ -141,7 +146,9 @@ impl Builder {
                     match work {
                         Work::Song(job) => {
                             revision += 1;
-                            let built = build(&job, revision, &mut items, &shown);
+                            let mut built = recent.get_or_build(&job.inputs, &job.look, || build(&job, revision, &mut items, &shown));
+                            built.asked = job.asked;
+                            built.derived.revision = revision;
                             *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
                         }
                         Work::Geometry(make) => {
@@ -250,4 +257,48 @@ fn build(job: &Job, revision: u64, items: &mut timeline_view_model::ItemsMemo, s
         items: drawn,
         runs,
     }
+}
+
+/// Two layouts per worker, so returning to either side of a step only
+/// exchanges shared handles. Keep the look alive with its pointer key.
+struct Recent<K, L, V>(std::collections::VecDeque<(K, Arc<L>, V)>);
+
+impl<K, L, V> Default for Recent<K, L, V> {
+    fn default() -> Self {
+        Self(std::collections::VecDeque::with_capacity(2))
+    }
+}
+
+impl<K: PartialEq + Clone, L, V: Clone> Recent<K, L, V> {
+    fn get_or_build(&mut self, key: &K, look: &Arc<L>, build: impl FnOnce() -> V) -> V {
+        if let Some(at) = self.0.iter().position(|(prior, theme, _)| Arc::ptr_eq(theme, look) && key == prior) {
+            self.0.swap(0, at);
+            tracing::debug!(target: "studio::edits", phase = "arrangement reused", "edit");
+            return self.0[0].2.clone();
+        }
+        self.0.truncate(1);
+        let built = build();
+        self.0.push_front((key.clone(), look.clone(), built.clone()));
+        built
+    }
+}
+
+#[test]
+fn alternating_views_build_twice_and_a_changed_zoom_or_look_rebuilds() {
+    let mut recent = Recent::default();
+    let look = Arc::new(());
+    let calls = std::cell::Cell::new(0);
+    let mut ask = |step, zoom, look: &Arc<()>| {
+        recent.get_or_build(&(step, zoom), look, || {
+            calls.set(calls.get() + 1);
+            calls.get()
+        })
+    };
+    for _ in 0..10 {
+        assert_eq!(ask(0, 1, &look), 1);
+        assert_eq!(ask(1, 1, &look), 2);
+    }
+    assert_eq!(ask(1, 2, &look), 3);
+    assert_eq!(ask(1, 2, &Arc::new(())), 4);
+    assert_eq!(ask(0, 1, &look), 5);
 }
