@@ -1402,3 +1402,31 @@ for 10.357 ms in the same migration wait. The largest sampled runnable
 delay in this run was 0.957 ms. The clock took no major faults. The
 serial option eliminated worker wait, but this run still missed deadlines
 under memory pressure. The two clean 256 runs provide no hard guarantee.
+
+## Closed folders in Session, A12 (2026-12-26)
+
+The test used an isolated 1600 × 1000 loft-dev desktop, Session's default
+window, null audio at 256 frames and a scratch copy of set in stone with
+32,539 items. The C13 Vulkan layer measured the time between presents.
+After setting all 26 folders with `timeline.fold_track`, each run played
+for six seconds and then scrolled down and up three times during playback
+(ten wheel steps each way, 50 ms apart). The targets from #2161 were
+15.23 ms for playback and 22 ms for scrolling at p95.
+
+On the album test host, build with `cargo build -p session-app` through
+the build queue, copy the executable to the private test directory and run
+`/run/media/Development/scratch/crescendum-album-mixing/a12/speed`.
+For ed27fb934d, run `speed8` in that directory for eight seconds of warm-up
+after each change of folder state. Both harnesses hold the desktop lock.
+Their timing files contain the monotonic
+start and end, sample count, mean, p95 and maximum milliseconds.
+
+| Revision | Folders | Playback p95, ms | Scroll p95, ms |
+|---|---|---:|---:|
+| f5d78f6dc9 | shut | 34.92 / 19.33 | 29.71 / 77.37 |
+| f5d78f6dc9 | open | 16.70 / 16.16 | 16.44 / 14.53 |
+| ed27fb934d | shut | 17.94 / 26.35 | 20.01 / 33.23 |
+| ed27fb934d | open | 17.84 / 18.31 | 22.89 / 25.25 |
+
+On f5d78f6dc9 the second shut scroll had a 961.84 ms maximum. Builds were running on
+the host during these measurements. These runs missed the target.
