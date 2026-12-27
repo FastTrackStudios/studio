@@ -122,7 +122,7 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
                 played
             } else {
                 let (left, right) = (f64::from(stage.emphasis[0].pre(dry[0])), f64::from(stage.emphasis[1].pre(dry[1])));
-                let (left, right) = if stage.engine == Engine::Deluxe {
+                let (left, right) = if matches!(stage.engine, Engine::Deluxe | Engine::DeluxeParallel) {
                     stage.deluxe.process(left, right)
                 } else {
                     stage.bluebox.process(left, right)
@@ -188,8 +188,7 @@ fn it_plays_what_saturation_dsp_plays_called_directly_through_parameter_and_prof
 }
 
 /// All dry, on every profile: the impulse comes out where the saturator
-/// says it delays its sound by: the Bluebox's latency on a Bluebox, none on
-/// the other engines.
+/// reports for each circuit, including the delayed parallel return.
 #[test]
 fn its_declared_latency_is_what_an_impulse_measures_on_every_profile() {
     let mut bluebox = None;
@@ -225,6 +224,7 @@ fn its_declared_latency_is_what_an_impulse_measures_on_every_profile() {
         );
         match profile.engine {
             Engine::Bluebox { .. } => assert_eq!(*bluebox.get_or_insert(measured), measured, "every Bluebox as late"),
+            Engine::DeluxeParallel => assert_eq!(measured, 9),
             _ => assert_eq!(measured, 0, "{} plays at once", profile.id),
         }
     }

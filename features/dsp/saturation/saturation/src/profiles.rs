@@ -90,6 +90,8 @@ pub enum Engine {
     Preamp,
     /// A Level-Loc-style crushing limiter (`saturation_dsp::deluxe`).
     Deluxe,
+    /// Drive with a delay-compensated dry return.
+    DeluxeParallel,
     /// A two-tube harmonics generator (`saturation_dsp::bluebox`), with the
     /// two switches the panel has no knob for: which band the saturation
     /// tube's output feeds back, and which tube it is.
@@ -430,23 +432,7 @@ pub static PROFILES: &[Profile] = &[
         voice: "Quantisation rather than saturation: the steps between the samples become the sound.",
     },
     // ── Measured models: whole algorithms, recreated from a reference ─────
-    Profile {
-        id: "deluxe",
-        name: "Deluxe",
-        curve: SaturationCurve::Hard,
-        // What the panel draws: a hard-edged solid-state limiter. The sound
-        // is the Deluxe engine, through `deluxe_params`.
-        voicing: Voicing {
-            positive: SideShaper::OpAmp,
-            negative: SideShaper::Hard,
-            knee: 0.6,
-            character_a: Character::ModelA, // "Crunch"
-            character_b: Character::ModelB, // "Darkness"
-            ..Voicing::base()
-        },
-        engine: Engine::Deluxe,
-        voice: "A crushing feedback limiter with a distortion stage: pumping, snarling, and dark on demand.",
-    },
+    DELUXE,
     Profile {
         id: "bluebox",
         name: "Bluebox",
@@ -567,6 +553,13 @@ pub static PROFILES: &[Profile] = &[
         },
         voice: "The hotter saturation tube, up top.",
     },
+    Profile {
+        id: "deluxe_parallel",
+        engine: Engine::DeluxeParallel,
+        name: "Deluxe Parallel",
+        voice: "Parallel crush with phase-matched dry sound and a subsonic cut.",
+        ..DELUXE
+    },
 ];
 
 /// The rail: warmest mechanism first, least musical last.
@@ -605,7 +598,7 @@ pub static CATEGORIES: &[Category] = &[
         id: "deluxe",
         label: "Deluxe",
         badge: "DLX",
-        profiles: &["deluxe"],
+        profiles: &["deluxe", "deluxe_parallel"],
     },
     Category {
         id: "bluebox",
@@ -690,3 +683,21 @@ pub fn rail_click_target(current_index: usize, clicked_category: usize) -> usize
 
 #[cfg(test)]
 mod tests;
+
+const DELUXE: Profile = Profile {
+    id: "deluxe",
+    name: "Deluxe",
+    curve: SaturationCurve::Hard,
+    // What the panel draws: a hard-edged solid-state limiter. The sound
+    // is the Deluxe engine, through `deluxe_params`.
+    voicing: Voicing {
+        positive: SideShaper::OpAmp,
+        negative: SideShaper::Hard,
+        knee: 0.6,
+        character_a: Character::ModelA, // "Crunch"
+        character_b: Character::ModelB, // "Darkness"
+        ..Voicing::base()
+    },
+    engine: Engine::Deluxe,
+    voice: "A crushing feedback limiter with a distortion stage: pumping, snarling, and dark on demand.",
+};
