@@ -422,3 +422,56 @@ fn muting_a_track_mutes_its_midi_so_a_held_note_doesnt_come_back_when_unmuted() 
     // in the item.
     assert!(after.iter().all(|sample| *sample == 0.0), "a held note came back");
 }
+
+#[test]
+fn moving_a_hit_moves_the_sampler_attack_without_a_midi_item() {
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction, Event, EventId, Preset, Shift};
+    let sine = Sine::new();
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    })
+    .unwrap();
+    let track = TrackId(1);
+    let id = EditGroupId(7);
+    let mut group = EditGroup::new(id, "Kit", Preset::plain());
+    let class = ClassLabel::new("Hit");
+    group.note_map.insert(class.clone(), 60);
+    let event = EventId::new("first");
+    group.events.push(Event::new(event.clone(), class, 12003.0 / 48000.0));
+    let mut block = effect_block(10, "fts:sampler", "Kit");
+    block.state = Some(sine.spec.display().to_string());
+    block.key = Some("hits:7".into());
+    block.params.insert("align_ms_60".into(), -0.5);
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(track, "Samples"),
+            }
+            .into(),
+            ProjectAction::Editing(EditingAction::AddEditGroup { group }),
+            add_block(effect_chains::Owner::Track(track), block),
+        ])
+        .unwrap();
+    play(&engine);
+    let attack = || {
+        assert!(engine.project.state().items.all().is_empty());
+        first_sound(&left(engine.render_wav(48000).unwrap()), 0).expect("sample plays")
+    };
+    let before = attack();
+    assert!((11979..11983).contains(&before), "{before}");
+    engine
+        .project
+        .execute(ProjectAction::Editing(EditingAction::MoveEvent {
+            id,
+            event,
+            to: Shift::To {
+                seconds: 23456.0 / 48000.0,
+            },
+        }))
+        .unwrap();
+    engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
+    assert_eq!(attack(), before + 23456 - 12003);
+}

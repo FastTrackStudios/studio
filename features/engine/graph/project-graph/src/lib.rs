@@ -501,6 +501,28 @@ fn base(main: bool) -> Description<Role> {
     description
 }
 
+/// A sampler's hit key selects an edit group instead of a sidechain.
+pub fn hit_group(block: &Block) -> Option<u64> {
+    if block.unloaded || !matches!(&block.kind, signal::BlockKind::Signal(name) if name == "sampler") {
+        return None;
+    }
+    block.key.as_deref()?.strip_prefix("hits:")?.parse().ok()
+}
+
+/// The edit group a sampler explicitly listens to. A written MIDI part
+/// takes over from the markers so printing the hits never doubles them.
+pub fn sampler_hits(project: &ProjectState, track: TrackId) -> Option<(u64, &signal::Block)> {
+    let chain = project.effects.chain(Chain::Track(track))?;
+    let layer = effects::plain(chain)?;
+    let source = layer.blocks.iter().find_map(|block| Some((hit_group(block)?, block)))?;
+    (!project.items.on(track).any(|item| item.kind == midi_item::KIND)).then_some(source)
+}
+
+/// A player is also needed for a sampler triggered directly by edits.
+pub fn plays_kind(project: &ProjectState, track: TrackId, kind: &str) -> bool {
+    project.items.on(track).any(|item| item.kind == kind) || (kind == midi_item::KIND && sampler_hits(project, track).is_some())
+}
+
 /// Whether `track` holds the click as MIDI: a MIDI item whose role is the click.
 fn holds_the_click(project: &ProjectState, track: TrackId) -> bool {
     project
@@ -577,7 +599,7 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool) -> Description
         let plays: Vec<&Plays> = makes
             .players
             .iter()
-            .filter(|plays| project.items.on(track.id).any(|item| item.kind == plays.kind))
+            .filter(|plays| plays_kind(project, track.id, plays.kind))
             .collect();
         for plays in &plays {
             description.node_ordered(Role::Player {

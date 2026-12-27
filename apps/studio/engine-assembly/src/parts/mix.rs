@@ -718,6 +718,13 @@ fn followed(
     if muted {
         return Vec::new();
     }
+    if kind == midi_item::KIND
+        && let Some((id, block)) = project_graph::sampler_hits(project, track)
+    {
+        return project.editing.group(editing::EditGroupId(id)).map_or_else(Vec::new, |group| {
+            editing_engine::reinforcement::for_player(&project.items, group, track, &block.params)
+        });
+    }
     let on_track = project.items.on(track).filter(|item| item.kind == kind);
     let lanes = project.compings.get(Owner::Track(track));
     let takes = |item| project.compings.get(Owner::Item(item));
@@ -1553,7 +1560,7 @@ impl Mix {
         let mut wanted: Vec<(TrackId, &'static str)> = Vec::new();
         for track in project.tracks.all() {
             for part in &plays {
-                if part.kind != lighting_item::KIND && project.items.on(track.id).any(|item| item.kind == part.kind) {
+                if part.kind != lighting_item::KIND && project_graph::plays_kind(project, track.id, part.kind) {
                     wanted.push((track.id, part.kind));
                 }
             }
