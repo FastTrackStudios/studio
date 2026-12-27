@@ -44,7 +44,7 @@ pub trait Ahead: Send {
 pub struct Prefs {
     /// How far ahead of the playhead to render at most.
     pub depth: usize,
-    /// The least it aims at while it keeps up with time to spare.
+    /// Playback reserve to keep while waiting for the next chunk.
     pub floor: usize,
     /// The biggest chunk it renders at once.
     pub chunk: usize,
@@ -57,6 +57,16 @@ pub struct Prefs {
 }
 
 impl Prefs {
+    /// Leave room for one chunk to drain before a batch starts and one
+    /// more to play while it renders. The target can also round down by
+    /// up to a device block (at most a chunk for a batched refill).
+    /// A 60 ms target alone leaves less than 40 ms when work begins
+    /// with 1,024-frame batches at 48 kHz.
+    /// A smaller user window always wins.
+    pub(crate) fn aim(&self) -> Aim {
+        Aim::new(self.floor.saturating_add(self.chunk.saturating_mul(3)), self.depth)
+    }
+
     /// Once the window is comfortably filled, wait until a whole guard
     /// block fits. Topping it up at each wake would run the graph at the
     /// device's block size. A shallow window still takes what fits now.
@@ -187,7 +197,7 @@ impl Worker {
         let mut edition = self.control.edition.load(Ordering::Relaxed);
         let mut print: Option<u64> = None;
         let mut edited: Option<Instant> = None;
-        let mut aim = Aim::new(self.prefs.floor, self.prefs.depth);
+        let mut aim = self.prefs.aim();
         let mut filled = false;
         let mut jumps = self.control.jumps.load(Ordering::Acquire);
         // A jump foreseen not yet reached (frame, to, heard), and the frames

@@ -746,3 +746,31 @@ fn a_filled_window_renders_guard_blocks_instead_of_device_blocks() {
         assert!(!prefs.full(block, block * 2, block));
     }
 }
+
+#[test]
+fn a_calm_window_keeps_its_reserve_through_a_batched_refill() {
+    let mut prefs = crate::Prefs::at(48_000);
+    let mut aim = prefs.aim();
+    for _ in 0..100 {
+        aim.saw(aim.target);
+        aim.settle(0.1);
+    }
+    assert!(aim.target < prefs.depth);
+    for block in [32, 64, 128, 137, 256, 512, 1024] {
+        let mut buffered = aim.target / block * block;
+        while prefs.full(buffered, aim.target, block) {
+            buffered -= block;
+        }
+        let batch = chunk_size(buffered, block, prefs.chunk, aim.target);
+        assert!(buffered >= prefs.floor + batch, "block {block}");
+        // Pass at 48 kHz: 58 ms runnable wait plus 8 ms to refill.
+        assert!(buffered >= 66 * 48);
+    }
+    prefs.depth = 50 * 48;
+    let mut shallow = prefs.aim();
+    for _ in 0..100 {
+        shallow.saw(shallow.target);
+        shallow.settle(0.1);
+    }
+    assert_eq!(shallow.target, prefs.depth);
+}
