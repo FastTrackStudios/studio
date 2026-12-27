@@ -26,6 +26,7 @@
 //! and delayed through the [`processor::Kind`] the processor declared.
 
 mod audio_line;
+mod batch;
 mod pool;
 
 pub use pool::{HOT, OFFLINE_WATCH, WorkerPriority, WorkerReading, Workers, workers_for_this_machine};
@@ -1304,6 +1305,7 @@ impl GraphProcessor {
             lanes: Vec::new(),
             subs: Vec::new(),
             generation: u64::MAX,
+            groups: None,
             workers,
             pool: None,
         }
@@ -1381,6 +1383,7 @@ pub struct AheadPass {
     format: Format,
     lanes: Vec<PortBuffer>,
     subs: Vec<PortBuffer>,
+    groups: Option<Vec<Vec<batch::Group>>>,
     generation: u64,
     /// Its own workers, at normal priority: they never hold the device's
     /// block up. Not shared with the graph's (real-time) ones, which would
@@ -1391,6 +1394,14 @@ pub struct AheadPass {
 }
 
 impl AheadPass {
+    /// Opt into synchronous same-depth processing. Choose before the first
+    /// hand-over. Processors without a batch family run as usual.
+    pub fn with_batches(mut self) -> Self {
+        self.groups = Some(Vec::new());
+        self.generation = u64::MAX;
+        self
+    }
+
     /// Start rendering: `false` (render nothing) unless the real-time side
     /// has handed the ahead steps over and not asked for them back. Sizes
     /// its lanes to a new schedule (allocating only then). Pair it with
@@ -1406,6 +1417,10 @@ impl AheadPass {
             self.generation = generation;
             // SAFETY: read only; it changes only while this side holds nothing.
             let schedule = unsafe { &*self.core.schedule.get() };
+            if let Some(groups) = &mut self.groups {
+                // SAFETY: begin holds the ahead steps and no job has started.
+                *groups = unsafe { batch::plan(&self.core, schedule, self.workers) };
+            }
             let audio = Kind::of::<Audio>();
             self.lanes = (0..schedule.lanes).map(|_| PortBuffer::new(audio, &self.format)).collect();
             self.subs = schedule.subs.iter().map(|sub| PortBuffer::new(sub.kind, &self.format)).collect();
@@ -1439,7 +1454,20 @@ impl AheadPass {
             lane.clear(frames);
         }
         let fill = Fill::Ahead(&self.subs);
-        if self.workers == 0 {
+        if let Some(groups) = &self.groups {
+            let pool = self.pool.get_or_insert_with(|| pool::Pool::new(self.workers));
+            for jobs in groups {
+                let round = batch::Round {
+                    core: &self.core,
+                    schedule,
+                    jobs,
+                    fill: &fill,
+                    block,
+                };
+                pool.run(&round, jobs.len());
+            }
+            pool.end_block();
+        } else if self.workers == 0 {
             for &s in &schedule.ahead {
                 // SAFETY: the ahead steps are this side's while it holds them.
                 unsafe { run(&self.core, schedule, s, &fill, block, budget) };
@@ -1623,12 +1651,20 @@ fn add_lane(input: &mut PortBuffer, samples: &[f32], frames: u32) {
 /// While this runs nothing else touches step `s`, its node, or its feeds,
 /// and nothing writes the nodes its links read.
 unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block: &Block, budget: u64) {
+    // SAFETY: this call owns the step and its inputs until processing finishes.
+    unsafe { prepare(core, schedule, s, fill, block, |node| process_node(node, block, budget)) }
+}
+
+/// # Safety
+/// As for `run`, until the borrow passed to `ready` ends.
+#[inline]
+unsafe fn prepare<'a>(core: &'a Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block: &Block, ready: impl FnOnce(&'a mut Node)) {
     let frames = block.frames;
     let Some(step) = schedule.steps.get(s) else { return };
-    // SAFETY: the caller's: this step is ours alone.
+    // SAFETY: the caller owns this step and its node.
     let step = unsafe { &mut *step.get() };
     let Some(cell) = core.slots().get(step.slot) else { return };
-    // SAFETY: the caller's: this step's node is ours alone.
+    // SAFETY: no other step borrows this node for the duration of the call.
     let Some(node) = (unsafe { &mut *cell.get() }).as_mut() else {
         return;
     };
@@ -1681,6 +1717,11 @@ unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block
         };
         pass(link, source, input, frames);
     }
+    ready(node);
+}
+
+#[inline]
+fn process_node(node: &mut Node, block: &Block, budget: u64) {
     let Node {
         processor,
         inputs,
