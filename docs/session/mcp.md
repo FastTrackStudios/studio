@@ -398,3 +398,17 @@ so and pass.
   FastTrackStudio's to carry.
 - A whole-song `listen_measure_mix` takes minutes on a real kit; measure a
   section and keep the whole-song measure for the end.
+
+### Master history
+
+Open **History…** beside the master or press Ctrl+Alt+H. The window measures
+a stereo render of the open mix. Each point covers 100 ms. The white trace
+is integrated LUFS so far, blue is short-term LUFS and orange is the true
+peak within that interval. Point or click to find the highest peak in a
+column. Left and Right move one reading, Enter seeks and Escape closes.
+Reopen to measure edits. Missing inserts follow the same fallback as a render.
+
+Use `mix.master_history` with no arguments for the same measurements.
+Each point has `seconds`, musical `position` (such as `4.2.25`), `integrated`,
+`short_term` and `true_peak`. Silence or an unavailable reading is null.
+Send the point's seconds to `transport_seek`.

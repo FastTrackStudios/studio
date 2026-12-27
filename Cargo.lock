@@ -22757,6 +22757,7 @@ dependencies = [
  "dock",
  "dock-model",
  "dsp-core",
+ "ebur128",
  "edit-classes-dsp",
  "editing",
  "effect-chains",

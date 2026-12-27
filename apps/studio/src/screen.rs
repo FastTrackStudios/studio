@@ -320,6 +320,7 @@ pub struct Screen {
     pub title_prefs: Signal<crate::title_bar::Prefs>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
     pub insert_media: Signal<bool>,
+    pub master_history: Signal<bool>,
     pub align: Signal<bool>,
     /// The ruler's global tracks open, or folded into it (the default).
     pub ruler_open: Signal<bool>,
@@ -707,6 +708,7 @@ impl Screen {
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             held_files: Default::default(),
             insert_media: Signal::new(false),
+            master_history: Signal::new(false),
             align: Signal::new(false),
             ruler_open: Signal::new(false),
             mode: Signal::new(mode),
@@ -2544,6 +2546,7 @@ impl Screen {
                 }
             }
             Command::InsertMedia => self.insert_media.clone().set(true),
+            Command::MasterHistory => self.master_history.clone().set(true),
             Command::AlignTracks => self.align.clone().set(true),
             Command::OpenRender => {
                 let mut sheet = self.render_sheet;
@@ -4410,6 +4413,7 @@ pub fn App() -> Element {
             // The status icons' panel (Audio's settings, MIDI, Sync).
             StatusPanelHere {}
             crate::monitor::Window {}
+            crate::master_history::Window {}
             // The Render window, over everything while it's open.
             crate::render_window::RenderHere {}
             crate::settings::ExportWarning {}

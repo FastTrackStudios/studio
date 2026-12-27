@@ -82,6 +82,12 @@ pub fn window_ops() -> Vec<Op> {
         let object = |properties: Value| json!({ "type": "object", "properties": properties, "additionalProperties": false });
         let ops = vec![
             Op::new(
+                "mix.master_history",
+                Effect::Reads,
+                "Render the open stereo master offline. Returns 100 ms points with seconds, musical position, integrated and short-term LUFS and local true peak in dBTP. Use transport.seek with the returned seconds.",
+                object(json!({})),
+            ),
+            Op::new(
                 "mix.align_tracks",
                 Effect::Changes,
                 "Measure eight seconds of selected tracks or folders against reference (default overhead). Returns signed sample corrections. Set apply to commit, override individual fixes by track id with samples and flip. Omit a track with null.",
@@ -228,6 +234,16 @@ impl Surface for Windows {
                     .get("ok")
                     .cloned()
                     .ok_or_else(|| Fault::new(Class::Failed, response["error"].as_str().unwrap_or("Settings unavailable")))
+            }
+            "mix.master_history" => {
+                let answer = self
+                    .client
+                    .ask(json!({"master_history":true}))
+                    .map_err(|e| Fault::new(Class::Failed, e.to_string()))?;
+                answer
+                    .get("ok")
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Measurement failed")))
             }
             "mix.align_tracks" => {
                 let answer = self
