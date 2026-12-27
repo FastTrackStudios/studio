@@ -2243,6 +2243,7 @@ impl Panel {
             (Some("phase"), Some(strip)) => Some(mixer_view_model::gesture::toggle_phase(strip).into()),
             (Some("routing"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_parent_send(strip)),
             (Some("folder"), Some(strip)) => mixer_view_model::fold(strip, &scene.timeline).map(Edit::from),
+            (Some("envelopes"), _) if keys.shift => crate::envelope::show_envelopes(&scene.project, track),
             (Some("envelopes"), _) => {
                 return Out::Commit(vec![Act::Menu {
                     target: Target::Automation(track.into()),

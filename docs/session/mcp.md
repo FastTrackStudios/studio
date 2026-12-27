@@ -497,7 +497,8 @@ and columns. Enter applies the highlighted action and Escape closes the
 menu. Select Baseline or Amplitude and type a percentage, then press Enter.
 Double-click resets the level. Alt+double-click selects it for typing.
 
-Right-click a track or strip control, a send or an effect knob to reach
+Click the track mode label to open its manager. Shift-click toggles the
+track envelopes directly. Right-click a track or strip control, a send or an effect knob to reach
 its envelope. For a hosted plug-in, move a control in its editor, open the
 manager with Ctrl+Alt+A and right-click **Show last touched**. Ctrl+Alt+L
 shows that envelope directly. **Over** in the manager draws a lane over
