@@ -86,12 +86,18 @@ struct Transfer {
     document: Option<u64>,
     from: Version,
     to: Version,
-    sent_ms: f64,
+    since_ms: f64,
+    deferred: bool,
 }
 
 impl Transfer {
     fn pending(&self, document: Option<u64>, from: &Version, to: &Version, now_ms: f64) -> bool {
-        self.document == document && &self.from == from && &self.to == to && (0.0..10_000.0).contains(&(now_ms - self.sent_ms))
+        let interval = if self.deferred { 6000.0 } else { 10_000.0 };
+        self.requested(document, from) && (self.deferred || &self.to == to) && (0.0..interval).contains(&(now_ms - self.since_ms))
+    }
+
+    fn requested(&self, document: Option<u64>, from: &Version) -> bool {
+        self.document == document && &self.from == from
     }
 }
 
@@ -624,19 +630,28 @@ impl Inner {
                     {
                         continue;
                     }
-                    self.transfers.remove(&from);
+                    let retry = self.transfers.remove(&from).is_some_and(|copy| copy.requested(ours, &theirs));
                     match self.shared.updates_since(theirs.clone()) {
                         Ok(Some(missing)) => {
                             if missing.0.len() >= 256 * 1024 && theirs.0.len() <= 64 * 1024 {
+                                // The sharing engine and every joined window can
+                                // answer the same request. Give the engine first
+                                // turn. A persistent gap gets a second source
+                                // after three heartbeats, even if we've edited.
+                                let deferred = self.network.is_some() && self.sharing.is_none() && !retry;
                                 self.transfers.insert(
                                     from,
                                     Transfer {
                                         document: ours,
                                         from: theirs,
                                         to: ours_now,
-                                        sent_ms: now_ms,
+                                        since_ms: now_ms,
+                                        deferred,
                                     },
                                 );
+                                if deferred {
+                                    continue;
+                                }
                             }
                             answers.push((from, Frame::Update(missing)));
                         }
