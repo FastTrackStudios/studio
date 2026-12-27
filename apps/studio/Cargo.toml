@@ -54,6 +54,8 @@ phone = ["window", "dep:stage-feed-inprocess", "dep:library-bundle", "dep:crash-
 showcase = ["dep:showcase-kit", "dep:view-fixtures", "audio-files/default", "dep:anyrender_vello", "dep:tracing-subscriber"]
 
 [dependencies]
+midly = { version = "0.5", default-features = false, features = ["alloc"] }
+url = "2"
 notes-view.workspace = true
 # Universe 1's output from the launch's flags (`--dmx-to`, `--dmx-usb`).
 dmx-out.workspace = true

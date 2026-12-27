@@ -52,6 +52,7 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
     let mut place = use_signal(|| focus.and_then(|focus| focus.0.peek().clone()).map_or(first, |focus| focus.place));
     let mut query = use_signal(Query::default);
     let mut linked = use_signal(|| true);
+    let mut files = use_signal(Vec::<(Vec<String>, Item)>::new);
     let mut picked = use_signal(|| None::<(Vec<String>, String)>);
     // An act asking for a name, and the name so far.
     let mut asking = use_signal(|| None::<(Act, String)>);
@@ -64,6 +65,7 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
             place.set(asked.place);
             query.set(Query::default());
             picked.set(None);
+            files.write().clear();
             asking.set(None);
         }
     });
@@ -122,7 +124,11 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
         }
     };
     let loading = library.clone();
-    let load_picked = move || {
+    let load_picked = move |separate| {
+        if !files.peek().is_empty() {
+            loading.0.load_files(&place.peek().source, &files.peek(), separate);
+            return;
+        }
         let Some((path, id)) = picked.peek().clone() else { return };
         let place = place.peek().clone();
         if let Some(item) = loading.0.items(&place.source, &path).into_iter().find(|item| item.id == id) {
@@ -138,7 +144,7 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
             onkeydown: move |event| {
                 if event.key().to_string() == "Enter" {
                     event.prevent_default();
-                    load_picked();
+                    load_picked(event.modifiers().shift());
                 }
             },
             // What it follows, and whether it follows the selection.
@@ -198,7 +204,7 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
                                     onclick: move |_| {
                                         place.set(Place::at(&id));
                                         query.set(Query::default());
-                                        picked.set(None);
+                                        picked.set(None); files.write().clear();
                                     },
                                     Glyph { kind: source.kind, ink: ink.to_owned() }
                                     span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{source.name}" }
@@ -243,17 +249,31 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
                                 path: path.clone(),
                                 item: item.clone(),
                                 searching: !asked.is_empty(),
-                                picked: picked() == Some((path.clone(), item.id.clone())),
+                                picked: if item.kind==Kind::Audio {files.read().iter().any(|(p,f)|p==&path&&f.id==item.id)} else {picked() == Some((path.clone(), item.id.clone()))},
+                                ondown: {
+                                    let library=library.clone();
+                                    move |(path,item,extend):(Vec<String>,Item,bool)|{
+                                        let mut selected=files.write();
+                                        if let Some(i)=selected.iter().position(|(p,f)|p==&path&&f.id==item.id){
+                                            if extend{selected.remove(i);}
+                                        }else{
+                                            if !extend{selected.clear()}
+                                            selected.push((path,item));
+                                        }
+                                        library.0.press_files(&place.peek().source,&selected);
+                                    }
+                                },
                                 onpress: {
                                     let library = library.clone();
                                     move |(path, item): (Vec<String>, Item)| {
                                         let source = place.peek().source.clone();
+                                        if item.kind!=Kind::Audio{files.write().clear();}
                                         if item.opens {
                                             let mut into = path.clone();
                                             into.push(item.id.clone());
                                             place.set(Place { source, path: into });
                                             query.set(Query::default());
-                                            picked.set(None);
+                                            picked.set(None); files.write().clear();
                                         } else {
                                             picked.set(Some((path.clone(), item.id.clone())));
                                             library.0.audition(&source, &path, &item);
@@ -338,6 +358,7 @@ fn Row(
     item: Item,
     searching: bool,
     picked: bool,
+    ondown: EventHandler<(Vec<String>, Item, bool)>,
     onpress: EventHandler<(Vec<String>, Item)>,
     onload: EventHandler<(Vec<String>, Item)>,
 ) -> Element {
@@ -345,6 +366,7 @@ fn Row(
     let (ground, text) = if picked { (LIT, "#ffffff") } else { ("transparent", TEXT) };
     let class = if picked { "" } else { "fts-browse-row" };
     let detail_ink = if picked { "#dbe6ff" } else { FAINT };
+    let down = (path.clone(), item.clone());
     let (pressing, loading, adding) = ((path.clone(), item.clone()), (path.clone(), item.clone()), (path, item.clone()));
     rsx! {
         div {
@@ -353,6 +375,7 @@ fn Row(
             "data-browser-kind": "{item.kind:?}",
             title: "{item.detail}",
             style: "height:24px; display:flex; align-items:center; gap:7px; padding:0 7px; border-radius:5px; cursor:default; background:{ground}; color:{text};",
+            onmousedown:move |e| if down.1.kind==Kind::Audio {ondown.call((down.0.clone(),down.1.clone(),e.modifiers().ctrl()||e.modifiers().meta()))},
             onclick: move |_| onpress.call(pressing.clone()),
             ondoubleclick: move |_| {
                 if !loading.1.opens {

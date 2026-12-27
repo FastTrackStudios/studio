@@ -61,6 +61,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.insert_marker", "Insert Marker"),
                 ],
             ),
+            Menu::new("Insert", vec![action("command.insert_media", "Audio or MIDI file…")]),
             Menu::new(
                 "View",
                 vec![
