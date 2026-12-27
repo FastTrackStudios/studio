@@ -740,6 +740,40 @@ impl agent_socket::Host for Host {
         Ok(json!(result))
     }
 
+    fn insert_media(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
+        use project::Project;
+        let window = window.unwrap_or(0);
+        self.engine.home_for_media(self.engine.document())?;
+        let before = if self.windows == 0 {
+            self.engine.project.state()
+        } else if let Some(Answer::InsertSong(song)) = self.ask(window, Ask::InsertSong) {
+            *song
+        } else {
+            return Err("Window unavailable".into());
+        };
+        let actions = crate::insert_media::requested(&self.engine, &before, args)?;
+        let count = actions.len();
+        if self.windows == 0 {
+            if self.engine.project.state() != before {
+                return Err("Song changed during import".into());
+            }
+            self.engine
+                .run_batch(actions::Batch {
+                    by: session::Author::LOCAL,
+                    actions,
+                    label: Some("Insert media".into()),
+                    if_revision: None,
+                })
+                .map_err(|why| format!("{why:?}"))?;
+        } else {
+            let Some(Answer::Ran(done)) = self.ask(window, Ask::Inserts(Box::new(before), actions)) else {
+                return Err("Window unavailable or song changed".into());
+            };
+            done.map_err(|why| why.to_string())?;
+        }
+        Ok(json!({"edits":count}))
+    }
+
     fn replace_inserts(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
         use project::Project;
         // A previous replacement can still be on its way to the graph.

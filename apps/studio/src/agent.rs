@@ -82,6 +82,12 @@ pub fn window_ops() -> Vec<Op> {
         let object = |properties: Value| json!({ "type": "object", "properties": properties, "additionalProperties": false });
         let ops = vec![
             Op::new(
+                "studio.insert_media",
+                Effect::Changes,
+                "Copy local audio or MIDI files into the open song at seconds (default zero). Omit track for a new track. Use separate for one track per file or recorded for BWF timestamps.",
+                json!({"type":"object","required":["files"],"additionalProperties":false,"properties":{"files":{"type":"array","minItems":1,"items":{"type":"string"}},"seconds":{"type":"number","minimum":0},"track":{"type":"integer"},"lane":{"type":"integer"},"separate":{"type":"boolean"},"recorded":{"type":"boolean"}}}),
+            ),
+            Op::new(
                 "mix.replace_inserts",
                 Effect::Changes,
                 "Preview missing inserts in the open song. Omit block for song, or set block and optionally matching for all with its processor ID. Restore using restore and replacement block ID. For a print use track and an absolute stereo WAV path starting at zero. Repeat with the returned confirm token to commit as one undo step. Use mix.unfreeze_track to restore a print.",
@@ -199,6 +205,16 @@ impl Surface for Windows {
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
         let name = self.op(op)?.name.clone();
         match name.as_str() {
+            "studio.insert_media" => {
+                let answer = self
+                    .client
+                    .ask(json!({"insert_media":args}))
+                    .map_err(|e| Fault::new(Class::Failed, e.to_string()))?;
+                answer
+                    .get("ok")
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Import failed")))
+            }
             "listen.deliver_album" => {
                 let answer = self
                     .client

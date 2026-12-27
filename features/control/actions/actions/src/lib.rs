@@ -1234,6 +1234,7 @@ actions! {
         OpenSettings "open_settings" Changes,
         OpenAudioSettings "open_audio_settings" Changes,
         OpenRender "open_render" Changes,
+        InsertMedia "insert_media" Changes,
         NewProject "new_project" Changes,
         OpenProject "open_project" Changes,
         ToggleLightsManual "toggle_lights_manual" Changes,

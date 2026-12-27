@@ -4,7 +4,7 @@
 //! its encoder delay and padding trimmed where the file says them; then resampled to the engine's rate with `rubato` when
 //! that differs, and held once, shared by everything that plays it. A WAV
 //! hound refuses (WAVE_FORMAT_EXTENSIBLE with an odd mask, say) goes to
-//! symphonia too. RF64/BW64 isn't read: old Studio didn't either.
+//! symphonia too. RF64, BW64 and Wave64 use wide_wave.
 //!
 //! Resampling: `rubato`'s FFT resampler (0.16.2, today's Studio's version),
 //! because `dsp-core` has no general resampler (it oversamples by 2 and 4
@@ -30,6 +30,7 @@ mod loads;
 pub mod resampled;
 mod seen;
 pub mod stream;
+mod wide_wave;
 
 /// Which files a store reads while they play, and how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,7 +198,9 @@ impl FileStore {
             .as_deref()
             .map_or(0, |source| at_rate(source) * source.channels() as u64 * size_of::<f32>() as u64);
         let long = source.filter(|source| at_rate(source.as_ref()) >= streaming.longer_than);
-        let source = long.filter(|_| is_riff_wave(&path) || self.reads_as_it_plays(&path, streaming.most_whole));
+        let source = long.filter(|_| {
+            is_riff_wave(&path) || wide_wave::WideWave::open(&path).is_ok() || self.reads_as_it_plays(&path, streaming.most_whole)
+        });
         let own_rate = source.as_ref().map(|source| source.rate());
         let resampled = source.map(|source| at_rate_of(source, self.rate));
         match (resampled, own_rate) {
@@ -492,6 +495,9 @@ impl media::MediaStore for FileStore {
         if !path.is_file() {
             return Err(MediaError::NotFound { id });
         }
+        if let Ok(wave) = wide_wave::WideWave::open(&path) {
+            return Ok(Box::new(wave));
+        }
         if is_riff_wave(&path)
             && let Ok(frames) = stream::WavFrames::open(&path)
         {
@@ -507,6 +513,9 @@ impl media::MediaStore for FileStore {
 /// project plays the same samples), anything else, or a WAV hound refuses,
 /// through symphonia.
 fn read(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
+    if let Ok(wave) = wide_wave::WideWave::open(path) {
+        return wave.whole();
+    }
     let wav = is_riff_wave(path);
     let hound = if wav { Some(read_wav(path)) } else { None };
     match hound {
@@ -527,6 +536,9 @@ fn is_riff_wave(path: &Path) -> bool {
 fn open_file(path: &Path) -> Option<Box<dyn Frames>> {
     if is_riff_wave(path) {
         return Some(Box::new(stream::WavFrames::open(path).ok()?));
+    }
+    if let Ok(wave) = wide_wave::WideWave::open(path) {
+        return Some(Box::new(wave));
     }
     Some(Box::new(coded::CodedFrames::open(path).ok()?))
 }

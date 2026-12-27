@@ -312,6 +312,26 @@ impl Engine {
         kept_in.is_some() && kept_in == self.session.folder()
     }
 
+    /// Give even an unedited import its own folder before copying files.
+    /// The first save rebases all existing links to the original project.
+    pub fn home_for_media(&self, document: u64) -> Result<PathBuf, String> {
+        let _one = self.leaving.saving.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.document() != document {
+            return Err("Song changed during import".into());
+        }
+        if let Some(folder) = self.session.folder() {
+            return Ok(folder);
+        }
+        if !self.has_no_folder() || self.recorder.state().recording() {
+            return Err("Save the song before inserting media".into());
+        }
+        let folder = self.home_folder().ok_or("Save the song before inserting media")?;
+        if let Some(home) = &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
+            (home.claim)(&folder)?;
+        }
+        self.keep_in(&folder).map_err(|why| why.to_string())
+    }
+
     /// A song with no folder is given one before it's recorded into, edited
     /// or not: its takes and the log of them are then in it from the first
     /// block, and found again if the app ends. One that can't be is recorded

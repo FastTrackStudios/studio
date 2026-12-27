@@ -313,6 +313,8 @@ pub struct Screen {
     /// Browser Focus): a rig's module or slot.
     pub browse_focus: Signal<Option<browser::Focus>>,
     pub title_prefs: Signal<crate::title_bar::Prefs>,
+    pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
+    pub insert_media: Signal<bool>,
     /// The ruler's global tracks open, or folded into it (the default).
     pub ruler_open: Signal<bool>,
     /// The workspace's mode (Organize, Record, Edit, Mix…), as drawn: which
@@ -683,6 +685,8 @@ impl Screen {
             played_in: Rc::new(Cell::new(None)),
             browse_focus: Signal::new(None),
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
+            held_files: Default::default(),
+            insert_media: Signal::new(false),
             ruler_open: Signal::new(false),
             mode: Signal::new(mode),
             zooming: timeline_view_model::tools::ZoomingCell::default(),
@@ -2435,6 +2439,7 @@ impl Screen {
                     open.call(section);
                 }
             }
+            Command::InsertMedia => self.insert_media.clone().set(true),
             Command::OpenRender => {
                 let mut sheet = self.render_sheet;
                 let opened = sheet.peek().opened();
@@ -6809,6 +6814,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
         // A key on its way to the window: the arrangement's bindings first.
         onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
+        crate::insert_media::Picker {}
         // The left rail (the track templates in Organize and Record):
         // none in a mode that shows none there.
         crate::toolbars::LeftToolbar {}
