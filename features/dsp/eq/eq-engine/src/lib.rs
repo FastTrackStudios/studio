@@ -415,6 +415,24 @@ impl EqController {
 }
 
 impl Processor for EqProcessor {
+    fn skip_bypassed(&mut self, entering: bool) -> bool {
+        if self.feed.is_watched() || self.surround.is_some() || !self.lane_edits.is_empty() {
+            return false;
+        }
+        if self.pending.is_none() {
+            self.pending = self.edits.pop();
+        }
+        if self.pending.is_some() {
+            return false;
+        }
+        self.receive_settings();
+        self.follow();
+        if entering {
+            self.stage.reset();
+        }
+        true
+    }
+
     fn name(&self) -> &'static str {
         "eq"
     }

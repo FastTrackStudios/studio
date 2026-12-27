@@ -437,6 +437,16 @@ pub trait Processor: Send {
     /// One block. Inputs are filled and outputs are empty.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>);
 
+    /// May an insert omit this block while fully bypassed? The host still
+    /// delays the dry signal and primes the wet path before fading back in.
+    /// Called on every candidate block, with `entering` true until the
+    /// first skip after processing. Recheck readers and pending control
+    /// work every time. Return false for tails, events or other work which
+    /// must continue. The same real-time restrictions as `process` apply.
+    fn skip_bypassed(&mut self, _entering: bool) -> bool {
+        false
+    }
+
     /// What it needs after the block it just ran ([`sleep`]): `Continue`
     /// (the default) has it called every block; one that says it has
     /// nothing to do may be left asleep until input, an event or a change

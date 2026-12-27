@@ -431,3 +431,12 @@ fn turning_the_bias_is_heard_as_no_step() {
     assert!(jump > 0.0, "the bias moves the circuit");
     assert!(jump < 0.02, "a step of {jump}");
 }
+
+#[test]
+fn bypass_rest_resets_the_saturator_without_allocating() {
+    let (_control, mut effect) = Saturation::new(RATE, FRAMES);
+    let mut rig = Rig::new(&effect, &FORMAT);
+    rig.run(&mut effect, &Block::new(0, FRAMES, RATE));
+    assert!(architect::rt::assert_no_alloc(|| effect.skip_bypassed(true)));
+    assert!(architect::rt::assert_no_alloc(|| effect.skip_bypassed(false)));
+}
