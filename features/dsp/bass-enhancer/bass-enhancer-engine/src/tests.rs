@@ -2,11 +2,12 @@ processor_conformance::suite!(|| crate::BassEnhancer::new(time::SampleRate::cons
 
 #[test]
 fn its_envelopes_are_heard() {
-    processor_conformance::its_envelopes_are_heard(
+    processor_conformance::check_rides(
         || crate::BassEnhancer::new(time::SampleRate::constant(48_000)),
         |controller, index, value| controller.set_all([(index, value)]),
         &bass_enhancer::parameters(),
         &[("boost", 0.9), ("output", 0.2)],
+        &["oversampling"],
     );
 }
 use parameters::Normalized;
@@ -95,5 +96,25 @@ fn bass_enhancer_follows_note_on_at_its_sample_and_reports_oversampling_delay() 
             reference.note_on(28);
         }
         assert_eq!(*sample, reference.tick([0.25, 0.]).0[0]);
+    }
+}
+
+#[test]
+fn oversampling_keeps_the_delay_the_graph_has_compensated() {
+    use processor::Processor;
+    let rate = SampleRate::constant(48_000);
+    let (controller, mut dsp) = crate::BassEnhancer::new(rate);
+    let mut rig = Rig::new(&dsp, &processor_conformance::FORMAT);
+    let mut block = Block::new(0, 128, rate);
+    let index = crate::OVERSAMPLING as u32;
+    for (setting, delay) in [(0., 0), (1., 3), (0., 0)] {
+        controller.set_index(index, Normalized::new(setting)).unwrap();
+        dsp.automate(block.start, index, 1. - setting);
+        rig.clear_inputs(block.frames);
+        rig.run(&mut dsp, &block);
+        assert_eq!(controller.latency(), delay);
+        assert_eq!(dsp.latency(), delay);
+        dsp.release_automation();
+        block = block.next();
     }
 }

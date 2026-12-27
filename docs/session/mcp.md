@@ -528,6 +528,7 @@ can work between compatible settings and stay put at other settings.
 | Built-in effect | Settings that can require a new graph or loaded model |
 |---|---|
 | Bass Channel | Transpose |
+| Bass Enhancer | Oversampling |
 | Compressor | Lookahead, oversampling |
 | De-esser | Lookahead |
 | Delay, reverb | Profile, including changes to the convolution source |
@@ -539,7 +540,7 @@ can work between compatible settings and stay put at other settings.
 | Pitch | Algorithm |
 | Saturation | Profile, multiband mode and band layout |
 
-Amp Sim, Bass Enhancer, Limiter, Neural Amp, Transient and Unison also
+Amp Sim, Limiter, Neural Amp, Transient and Unison also
 accept rides. A control on an inactive band or unloaded model can have
 no audible effect. For a hosted plug-in use its published parameter id.
 A whole Signal chain and its macro controls do not expose individual

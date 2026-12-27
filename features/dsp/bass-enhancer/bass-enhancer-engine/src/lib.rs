@@ -57,10 +57,12 @@ impl BassEnhancer {
     }
 }
 
+const OVERSAMPLING: usize = 7;
+
 impl BassEnhancerController {
     #[must_use]
     pub fn latency(&self) -> u32 {
-        if self.values().0[7] >= 0.5 { 3 } else { 0 }
+        if self.values().0[OVERSAMPLING] >= 0.5 { 3 } else { 0 }
     }
     #[must_use]
     pub const fn most_latency(&self) -> u32 {
@@ -164,7 +166,10 @@ impl Processor for BassEnhancerProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() | self.automated.moved() {
             let mut values = *self.values.read();
-            self.automated.over(&mut values.0, |_| true);
+            // The graph compensates the three extra samples when the
+            // controller switches oversampling. A ride cannot retime it.
+            let twice = values.0[OVERSAMPLING] >= 0.5;
+            self.automated.over(&mut values.0, |next| (next[OVERSAMPLING] >= 0.5) == twice);
             self.dsp.set(values.0);
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
