@@ -32,6 +32,7 @@ mod carry;
 )]
 pub mod doc;
 pub mod folder;
+mod legacy_signal;
 pub mod model;
 pub mod store;
 mod words;
@@ -144,6 +145,8 @@ pub enum What {
     /// An item with nothing the project plays: an empty take (a label), or
     /// a source of a kind it doesn't know.
     NoAudio { source: String },
+    /// The source reference was absent. Its timeline item is still visible.
+    MissingSource,
     /// A video item's sound: a linked audio item the media store can't
     /// decode from a video file yet.
     VideoSound,

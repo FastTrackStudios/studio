@@ -320,6 +320,8 @@ pub struct Screen {
     pub title_prefs: Signal<crate::title_bar::Prefs>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
     pub insert_media: Signal<bool>,
+    pub insert_panel: Signal<Option<effect_chains::Owner>>,
+    pub alternates: Signal<std::collections::BTreeMap<effect_chains::Owner, signal::Chain>>,
     pub mixer_scope: Signal<Option<(track::TrackId, bool)>>,
     pub master_history: Signal<bool>,
     pub align: Signal<bool>,
@@ -712,6 +714,8 @@ impl Screen {
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             held_files: Default::default(),
             insert_media: Signal::new(false),
+            insert_panel: Signal::new(None),
+            alternates: Signal::new(Default::default()),
             mixer_scope: Signal::new(None),
             master_history: Signal::new(false),
             align: Signal::new(false),
@@ -1231,8 +1235,13 @@ impl Screen {
         if self.asked_on.replace(song) == song {
             return;
         }
+        self.mixer_scope.clone().set(None);
+        self.insert_panel.clone().set(None);
+        self.alternates.clone().write().clear();
         let mut failure = self.status.save_error;
         failure.set(None);
+        let mut saving = self.status.saving;
+        saving.set(false);
         let mut staging = self.staging;
         staging.write().clear();
         let mut pins = self.pinned_effects;
@@ -1319,6 +1328,20 @@ impl Screen {
         Ok(())
     }
 
+    /// Accept a save on this frame. Only its requester waits for the durable write.
+    pub(crate) fn socket_save(&self, action: Action, reply: SaveReply) -> Result<(), actions::Refusal> {
+        self.waits(&action)?;
+        self.hear(|| serde_json::to_value(&action).unwrap_or_default());
+        if let Some(apart) = self.platform.studio.borrow().apart() {
+            self.send_asks(&apart, vec![(action, AskedFor::Save(Some(reply)))]);
+        } else {
+            return Err(actions::Refusal::Action(actions::ActionError::NotServed {
+                name: action.name().to_string(),
+            }));
+        }
+        Ok(())
+    }
+
     /// Run one named action as this window's person and say what it
     /// answered: what a press does ([`Screen::run_action`]), and what a
     /// request from outside the process runs (`crate::control`).
@@ -1349,17 +1372,20 @@ impl Screen {
         }
         self.waits(&action)?;
         // Saving a named song includes encoding the whole arrangement and
-        // syncing it to disk. Keep first-save prompts and socket replies inline.
-        if matches!(
-            action,
-            Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: None })
-        ) && matches!(
-            self.platform.studio.borrow().source.get(),
-            crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
-        ) && self.song_file().0.is_some()
+        // syncing it to disk. Explicit destinations also run on the writer.
+        if matches!(action, Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. }))
+            && matches!(
+                self.platform.studio.borrow().source.get(),
+                crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
+            )
+            && (self.song_file().0.is_some()
+                || matches!(
+                    &action,
+                    Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: Some(_) })
+                ))
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
-            self.send_asks(&apart, vec![(action, AskedFor::Save)]);
+            self.send_asks(&apart, vec![(action, AskedFor::Save(None))]);
             return Ok(None);
         }
         // A kit can add tens of thousands of slices in one step. Undo and
@@ -1436,6 +1462,14 @@ impl Screen {
         if let Action::MixerView(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            if let mixer::MixerViewAction::CompareInserts { track, operation } = *asked {
+                return crate::insert_compare::execute(self, track, operation).map_err(|why| {
+                    actions::Refusal::Action(actions::ActionError::BadArguments {
+                        name: action.name().to_string(),
+                        why,
+                    })
+                });
+            }
             if let mixer::MixerViewAction::ShowOnly { track, vca } = *asked {
                 if let Some(id) = track
                     && self.project.peek().tracks.get(id).is_none()
@@ -2571,6 +2605,16 @@ impl Screen {
                 }
             }
             Command::InsertMedia => self.insert_media.clone().set(true),
+            Command::CompareInserts => {
+                let track = self.timeline.peek().presence.tracks.first().copied();
+                self.run_action(
+                    mixer::MixerViewAction::CompareInserts {
+                        track,
+                        operation: mixer::view::InsertOperation::Show,
+                    }
+                    .into(),
+                )
+            }
             Command::SpillMixer => {
                 let chosen = self.timeline.peek().presence.tracks.first().copied();
                 let track = if self.mixer_scope.peek().is_some() { None } else { chosen };
@@ -2951,6 +2995,10 @@ impl Screen {
         let steps = asks.iter().filter(|(_, asked)| asked.changes_the_song()).count();
         self.working.set(self.working.get() + steps);
         for (actions, asked) in asks {
+            if matches!(asked, AskedFor::Save(_)) {
+                let mut saving = self.status.saving;
+                saving.set(true);
+            }
             let queue = if matches!(asked, AskedFor::Staging(..)) {
                 &self.measurements
             } else {
@@ -3118,7 +3166,9 @@ impl Screen {
             let left = hearing.peek().saturating_sub(1);
             hearing.set(left);
         }
-        if matches!(asked, AskedFor::Save) {
+        if matches!(asked, AskedFor::Save(_)) {
+            let mut saving = self.status.saving;
+            saving.set(false);
             let mut failure = self.status.save_error;
             failure.set(ran.answer.err().map(|why| why.to_string()));
             return;
@@ -4469,6 +4519,7 @@ pub fn App() -> Element {
             StatusPanelHere {}
             crate::monitor::Window {}
             crate::master_history::Window {}
+            crate::insert_compare::Window {}
             // The Render window, over everything while it's open.
             crate::render_window::RenderHere {}
             crate::settings::ExportWarning {}
@@ -5693,12 +5744,14 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
     sets
 }
 
+pub(crate) type SaveReply = std::sync::mpsc::Sender<Result<Option<serde_json::Value>, actions::Refusal>>;
+
 /// What the window does with an engine's answer.
 #[derive(Debug, Clone)]
 enum AskedFor {
     /// Nothing: the engine did it.
     Done,
-    Save,
+    Save(Option<SaveReply>),
     /// The engine did it to these items: what it made is selected with them.
     Pieces(Vec<item::ItemId>),
     /// The best comp proposed is made, of this editing group.
@@ -5753,7 +5806,7 @@ impl AskedFor {
     /// Whether a step of the song's comes of it.
     fn changes_the_song(&self) -> bool {
         match self {
-            AskedFor::Save | AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging(..) => true,
+            AskedFor::Save(_) | AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging(..) => true,
             AskedFor::CleanUp(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
@@ -5900,6 +5953,9 @@ impl EngineAsks {
                         apart.run_together(&actions)
                     }
                 };
+                if let AskedFor::Save(Some(reply)) = &wanted {
+                    let _ = reply.send(ran.answer.clone());
+                }
                 // The window may have closed: nobody to tell is fine.
                 let _ = answer.send((ran, wanted, source));
             }
@@ -7201,10 +7257,13 @@ pub fn MixerPanelHere() -> Element {
     let freeze = use_callback(move |id| freezing.set(Some(id)));
     let mut transfer_open = use_signal(|| false);
     let transfer = use_callback(move |()| transfer_open.set(true));
+    let comparing = screen.clone();
+    let compare = use_callback(move |owner| comparing.run_action(crate::insert_compare::action(owner, mixer::view::InsertOperation::Show)));
     let filter = screen.clone();
     let show_only = use_callback(move |(id, vca)| filter.run_action(mixer::MixerViewAction::ShowOnly { track: Some(id), vca }.into()));
     let all = screen.clone();
     use_context_provider(|| mixer_view::InsertsHost {
+        compare: Some(compare),
         scope: Some(screen.mixer_scope.into()),
         show_only: Some(show_only),
         refused: screen.refused,
@@ -8165,4 +8224,15 @@ mod right_group_tests {
         show_or_hide_stacked(&mut space, NOTES);
         assert_eq!(space.edges.get_mut(Side::Right).shown, Shown::Hidden);
     }
+}
+
+/// Blitz routes keys only to the focused node. Return them when the
+/// dialog subtree disappears, including Escape, Apply and external close.
+pub(crate) fn use_dialog_keys() {
+    let home = try_use_context::<components::WindowKeys>();
+    use_drop(move || {
+        if let Some(home) = home {
+            home.0.call(());
+        }
+    });
 }

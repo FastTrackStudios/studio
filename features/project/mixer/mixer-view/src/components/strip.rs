@@ -89,10 +89,14 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
     let tint = own.map_or(look.mixer.strip, |_| colour.mix(Color::rgb(0, 0, 0), 0.3));
     let label = level_label(track.volume);
     let peak = levels.hold_left.max(levels.hold_right);
+    // Keep fitting off the meter paint path. Console has a one-pixel
+    // inset and tighter tracking on the compact face. Keep the full name
+    // in track.name for editing and themes that supply their own layout.
+    let (name, size) = ::theme::pages::fit_label(&track.name, f64::from(strip_width(look)) - 2., 11., 9., -0.4);
     let values = Values::new()
         .text("track.name", &track.name)
-        .text("track.label", &track.name)
-        .num("track.label_size", 11.0)
+        .text("track.label", &name)
+        .num("track.label_size", size)
         .num("track.number", f64::from(track.index + 1))
         .color("track.color", colour)
         .flag("track.has_color", own.is_some())
@@ -305,6 +309,32 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strip_labels_keep_the_bus_suffix_and_the_full_editable_name() {
+        let look = ::theme::Look::fts();
+        for (name, size) in [
+            ("Bass", 11.),
+            ("CLICK + GUIDE BUS", 9.),
+            ("Vocal doubles and harmony returns BUS", 9.),
+        ] {
+            let track = Track::new(track::TrackId(1), 0, name);
+            let values = strip_values(&look, &track, 300., Levels::default(), None);
+            assert_eq!(values.text_of("track.name"), Some(name));
+            assert_eq!(values.num_of("track.label_size"), Some(size));
+            let label = values.text_of("track.label").unwrap();
+            if name.starts_with("Vocal") {
+                assert!(label.starts_with("Voc") && label.contains('…') && label.ends_with("BUS"), "{label}");
+            } else {
+                assert_eq!(label, name);
+            }
+            let drawn = look
+                .pages
+                .draw(STRIP, (86., 300.), &values, "k", look.chrome.text, &mut |_, _| {})
+                .unwrap();
+            assert_eq!(drawn.svg.matches(&format!(">{label}</text>")).count(), 1);
+        }
+    }
 
     #[test]
     fn every_control_and_field_is_one_the_spec_lists_for_the_strip() {

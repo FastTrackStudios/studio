@@ -23,6 +23,7 @@ pub struct InsertsHost {
     pub song: ReadSignal<ProjectState>,
     pub timeline: ReadSignal<timeline::Timeline>,
     pub replace: Callback<Option<BlockId>>,
+    pub compare: Option<Callback<Owner>>,
     pub scope: Option<ReadSignal<Option<(TrackId, bool)>>>,
     pub show_only: Option<Callback<(TrackId, bool)>>,
     pub transfer: Callback<()>,
@@ -68,6 +69,11 @@ pub(super) fn done(
         Ask::Freeze(track) => {
             if let Some(host) = host {
                 host.freeze.call(track);
+            }
+        }
+        Ask::CompareInserts(owner) => {
+            if let Some(show) = host.and_then(|h| h.compare) {
+                show.call(owner)
             }
         }
         Ask::ShowOnly(track, vca) => {
@@ -160,6 +166,7 @@ pub(super) fn InsertRack(
     let mastering = try_use_context::<AlbumRack>().is_some();
     let kept = presets();
     let guis = use_embedded_fx_guis();
+    let mut copy_on_press = use_signal(|| false);
     let mut held = use_signal(|| None::<Held>);
     let mut list = use_signal(|| None::<(Listed, f64, f64)>);
     // How far down the rack is scrolled: its lists open outside what scrolls.
@@ -283,6 +290,7 @@ pub(super) fn InsertRack(
                             if evt.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary) {
                                 return;
                             }
+                            copy_on_press.set(evt.modifiers().alt());
                             held.set(Some(Held::new(spot, (on.x, on.y))));
                         },
                         oncontextmenu: move |evt: MouseEvent| {
@@ -310,7 +318,7 @@ pub(super) fn InsertRack(
                             move |evt: MouseEvent| {
                                 evt.stop_propagation();
                                 let keys = evt.modifiers();
-                                release(keys.ctrl() || keys.alt() || keys.meta(), at);
+                                release(copy_on_press() || keys.ctrl() || keys.alt() || keys.meta(), at);
                             }
                         },
                         onmouseleave: move |_| {

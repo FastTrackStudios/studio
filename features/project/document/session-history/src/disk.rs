@@ -418,11 +418,12 @@ pub(crate) fn write_over(file: &Path, text: &str, seen: Stamp) -> Result<Option<
         return Ok(None);
     }
     fs::rename(&partial, &file).map_err(file_error(&file))?;
-    // The move itself on the disk. A system that can't open a folder (or a
-    // drive that won't) has the file whole all the same.
+    // Confirm the rename too. A failed directory sync means the new
+    // name may be visible without surviving a power loss.
     #[cfg(unix)]
-    if let Some(Ok(folder)) = file.parent().map(fs::File::open) {
-        let _ = folder.sync_all();
+    if let Some(folder) = file.parent() {
+        let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
+        fs::File::open(folder).and_then(|dir| dir.sync_all()).map_err(file_error(folder))?;
     }
     Ok(Some(written))
 }

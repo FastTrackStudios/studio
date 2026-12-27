@@ -71,6 +71,7 @@ impl fmt::Display for What {
             What::GainClamped { gain } => write!(f, "a gain of {gain}: held at the most there is"),
             What::ItemsOutsideTracks { count } => write!(f, "{count} items on a track that isn't in the session"),
             What::NoAudio { source } => write!(f, "nothing to play ({source}): left out"),
+            What::MissingSource => write!(f, "missing recording or events, kept as a silent item"),
             What::VideoSound => write!(f, "a video item's sound, which the media store can't decode yet"),
             What::Takes { count } => write!(f, "{count} takes: only the playing one is kept"),
             What::TakeNotAudio { take } => write!(f, "the take {take:?} isn't audio: its lane plays nothing"),

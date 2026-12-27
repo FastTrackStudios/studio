@@ -27,6 +27,7 @@ use crate::list::{MOST, Row, folded};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     TransferMix,
+    CompareInserts(Owner),
     ShowOnly(TrackId, bool),
     Replace(Option<BlockId>),
     Freeze(TrackId),
@@ -659,16 +660,13 @@ pub fn chain_menu(project: &ProjectState, owner: Owner, picked: &[TrackId], pres
     if blocks.is_empty() {
         return rows;
     }
-    // All of them off, or, when they are, all on.
-    let bypass = blocks.iter().any(|(_, block)| !block.bypass);
-    let each = |action: &dyn Fn(String, String) -> ChainAction| {
-        Edit::Together(
-            blocks
-                .iter()
-                .map(|(layer, block)| effects(owner, action(layer.clone(), block.id.clone())))
-                .collect(),
-        )
-    };
+    // Keep individual bypass states intact across a whole-chain audition.
+    let bypass = !chain.is_some_and(|chain| chain.bypass);
+    rows.push(Row::Pick {
+        label: "Compare and performance…".into(),
+        checked: false,
+        edit: Ask::CompareInserts(owner),
+    });
     let whole: Vec<BlockId> = blocks.iter().filter_map(|(_, block)| block.id.parse().ok().map(BlockId)).collect();
     let pick = |label: &str, checked: bool, edit: Edit| Row::Pick {
         label: label.into(),
@@ -679,7 +677,7 @@ pub fn chain_menu(project: &ProjectState, owner: Owner, picked: &[TrackId], pres
         pick(
             "All bypassed",
             !bypass,
-            each(&|layer, block| ChainAction::BypassBlock { layer, block, bypass }),
+            Edit::Project(effects(owner, ChainAction::BypassChain { bypass })),
         ),
         Row::Sub("Copy all to".into(), copy_rows(project, owner, &whole, picked)),
         Row::Separator,
@@ -861,6 +859,14 @@ mod tests {
     }
 
     #[test]
+    fn a_moved_effect_keeps_its_automation() {
+        let song = ridden();
+        let over = done(&song, dropped(&song, BlockId(2), SNARE, 0, false));
+        assert_eq!(over.effects.block(2).unwrap().0, SNARE);
+        assert_eq!(rides(&over, 2), rides(&song, 2));
+    }
+
+    #[test]
     fn a_copied_effect_keeps_its_automation() {
         let song = ridden();
         let drawn = rides(&song, 2);
@@ -905,6 +911,14 @@ mod tests {
         let song = song();
         let rows = chain_menu(&song, KICK, &[], &Presets::default());
         let after = |named: &str| done(&song, edit(&song, pick(&rows, named)));
+        let mixed = done(&song, toggle_bypass(&song, BlockId(2)));
+        let toggle = |song: &ProjectState| {
+            done(
+                song,
+                edit(song, pick(&chain_menu(song, KICK, &[], &Presets::default()), "All bypassed")),
+            )
+        };
+        assert_eq!(toggle(&toggle(&mixed)).effects, mixed.effects);
         let off = after("All bypassed");
         assert!(crate::fx_rows(&off, KICK).iter().all(|row| !row.enabled));
         let back = done(

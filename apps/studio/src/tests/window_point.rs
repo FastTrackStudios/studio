@@ -63,7 +63,7 @@ fn Shelled(props: ShelledProps) -> Element {
 fn drawn(studio: Rc<RefCell<Studio>>, screenset: &str) -> (headless_window::Headless, Screen) {
     draw_with_hub(studio, screenset, None)
 }
-fn draw_with_hub(
+pub(super) fn draw_with_hub(
     studio: Rc<RefCell<Studio>>,
     screenset: &str,
     hub: Option<Rc<RefCell<crate::hub::Hub>>>,

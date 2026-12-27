@@ -10,6 +10,7 @@ pub(crate) struct Status {
     jobs: Signal<Vec<Job>>,
     device: Signal<Device>,
     pub overload: Signal<Option<(track::TrackId, u32)>>,
+    pub saving: Signal<bool>,
     pub save_error: Signal<Option<String>>,
 }
 
@@ -40,7 +41,9 @@ impl Status {
             parts.push(format!("CPU {cpu:.0}%"));
         }
         parts.push(count(status.xruns as usize, "dropout", "dropouts"));
-        if let Some(saved) = engine.song_saved() {
+        if *self.saving.peek() {
+            parts.push("Saving…".into());
+        } else if let Some(saved) = engine.song_saved() {
             parts.push(
                 if saved && screen.unwritten.peek().is_none() && self.save_error.peek().is_none() {
                     "Saved"
@@ -184,7 +187,7 @@ pub(crate) fn describe(screen: &Screen) -> serde_json::Value {
         "notices":notices(screen), "missing_media":crate::missing_media::current(screen),
         "effects_off":screen.effects_not_running.peek().iter().map(crate::effects_not_running::row).collect::<Vec<_>>(),
         "not_imported":&**screen.not_imported.peek(), "unwritten":&*screen.unwritten.peek(),
-        "message":&*screen.told.peek(),"refused":&*screen.refused.peek(),"save_error":&*screen.status.save_error.peek(),
+        "message":&*screen.told.peek(),"refused":&*screen.refused.peek(),"saving":*screen.status.saving.peek(),"save_error":&*screen.status.save_error.peek(),
         "overload":&*screen.status.overload.peek()
     })
 }
