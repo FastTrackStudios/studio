@@ -550,13 +550,29 @@ fn recall_gives_the_changes_and_moves_the_head() {
     let snapshots = take(&snapshots, &song, 2, "Other");
     song.run(&scramble());
     let (snapshots, recall) = snapshots
-        .apply(&RecallSnapshot { id: s(1), only: None }, song.mix())
+        .apply(
+            &RecallSnapshot {
+                scope: None,
+                id: s(1),
+                only: None,
+            },
+            song.mix(),
+        )
         .expect("allowed");
     assert_eq!(snapshots.head, Some(s(1)));
     song.run(&recall.changes);
     assert!(same(&song.snapshot(None, None), snapshots.get(s(1)).expect("there")));
     assert_eq!(
-        snapshots.apply(&RecallSnapshot { id: s(9), only: None }, song.mix()).map(|_| ()),
+        snapshots
+            .apply(
+                &RecallSnapshot {
+                    scope: None,
+                    id: s(9),
+                    only: None
+                },
+                song.mix()
+            )
+            .map(|_| ()),
         Err(SnapshotError::NoSuchSnapshot { id: s(9) })
     );
 }
@@ -864,6 +880,7 @@ fn json_reads_as_written() {
     assert_eq!(
         action,
         RecallSnapshot {
+            scope: None,
             id: s(2),
             only: Some([Category::Volume, Category::FxParams].into())
         }

@@ -4267,3 +4267,37 @@ fn automation_item_levels_mode_mute_and_transition_survive_a_diff() {
         .unwrap();
     assert_eq!(before.apply_all(&crate::changes(&before, &after)).unwrap(), after);
 }
+
+#[test]
+fn snapshot_rides_survive_reopening_and_restore_a_removed_envelope() {
+    use mix_snapshot::{Category, SnapshotAction as S, SnapshotId};
+    let id = SnapshotId(55);
+    let project = song()
+        .apply(
+            &S::TakeSnapshot {
+                id,
+                name: "First rides".into(),
+                scope: None,
+                only: Some([Category::Automation].into()),
+                parent: None,
+            }
+            .into(),
+        )
+        .unwrap();
+    let changed = project
+        .apply(&AutomationAction::RemoveEnvelope { id: EnvelopeId(1) }.into())
+        .unwrap();
+    let reopened = from_text(&to_text(&changed)).unwrap();
+    assert_eq!(reopened.snapshots, changed.snapshots);
+    let back = reopened
+        .apply(
+            &S::RecallSnapshot {
+                id,
+                scope: None,
+                only: None,
+            }
+            .into(),
+        )
+        .unwrap();
+    assert_eq!(back.automation.get(EnvelopeId(1)), project.automation.get(EnvelopeId(1)));
+}

@@ -19,6 +19,7 @@ fn parts(id: SnapshotId, snapshot: &Snapshot) -> Vec<Row> {
         ("Mute and solo", &[Mute, Solo]),
         ("Polarity", &[Polarity]),
         ("Sends and outputs", &[Sends]),
+        ("Automation", &[Category::Automation]),
         ("Effects", &[Category::FxEnabled, Category::FxParams, Category::FxState]),
     ];
     groups
@@ -28,7 +29,14 @@ fn parts(id: SnapshotId, snapshot: &Snapshot) -> Vec<Row> {
             (!only.is_empty() && only != snapshot.only).then(|| Row::Pick {
                 label: (*name).into(),
                 checked: false,
-                edit: Edit::Project(SnapshotAction::RecallSnapshot { id, only: Some(only) }.into()),
+                edit: Edit::Project(
+                    SnapshotAction::RecallSnapshot {
+                        scope: None,
+                        id,
+                        only: Some(only),
+                    }
+                    .into(),
+                ),
             })
         })
         .collect()
@@ -109,7 +117,15 @@ pub fn menu(project: &ProjectState) -> Vec<Row> {
         .into_iter()
         .map(|(id, snapshot)| {
             let mut rows = vec![
-                pick("Go back to it", false, SnapshotAction::RecallSnapshot { id, only: None }),
+                pick(
+                    "Go back to it",
+                    false,
+                    SnapshotAction::RecallSnapshot {
+                        scope: None,
+                        id,
+                        only: None,
+                    },
+                ),
                 pick("Compare", heard == Some(id), SnapshotAction::CompareSnapshot { id }),
                 pick("Keep the mix as it is now", false, SnapshotAction::UpdateSnapshot { id }),
                 Row::Separator,

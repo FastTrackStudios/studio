@@ -320,6 +320,8 @@ pub struct Screen {
     pub title_prefs: Signal<crate::title_bar::Prefs>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
     pub insert_media: Signal<bool>,
+    pub(crate) versions: Signal<bool>,
+    pub(crate) matched: Signal<crate::versions::Preview>,
     pub insert_panel: Signal<Option<effect_chains::Owner>>,
     pub alternates: Signal<std::collections::BTreeMap<effect_chains::Owner, signal::Chain>>,
     pub mixer_scope: Signal<Option<(track::TrackId, bool)>>,
@@ -714,6 +716,8 @@ impl Screen {
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             held_files: Default::default(),
             insert_media: Signal::new(false),
+            versions: Signal::new(false),
+            matched: Signal::new(Default::default()),
             insert_panel: Signal::new(None),
             alternates: Signal::new(Default::default()),
             mixer_scope: Signal::new(None),
@@ -1237,6 +1241,8 @@ impl Screen {
         }
         self.mixer_scope.clone().set(None);
         self.insert_panel.clone().set(None);
+        self.versions.clone().set(false);
+        self.matched.clone().set(Default::default());
         self.alternates.clone().write().clear();
         let mut failure = self.status.save_error;
         failure.set(None);
@@ -1462,6 +1468,14 @@ impl Screen {
         if let Action::MixerView(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            if let mixer::MixerViewAction::MixVersions { operation, id } = *asked {
+                return crate::versions::execute(self, operation, id).map_err(|why| {
+                    actions::Refusal::Action(actions::ActionError::BadArguments {
+                        name: action.name().to_string(),
+                        why,
+                    })
+                });
+            }
             if let mixer::MixerViewAction::CompareInserts { track, operation } = *asked {
                 return crate::insert_compare::execute(self, track, operation).map_err(|why| {
                     actions::Refusal::Action(actions::ActionError::BadArguments {
@@ -2605,6 +2619,13 @@ impl Screen {
                 }
             }
             Command::InsertMedia => self.insert_media.clone().set(true),
+            Command::MixVersions => self.run_action(
+                mixer::MixerViewAction::MixVersions {
+                    operation: mixer::view::VersionOperation::Show,
+                    id: None,
+                }
+                .into(),
+            ),
             Command::CompareInserts => {
                 let track = self.timeline.peek().presence.tracks.first().copied();
                 self.run_action(
@@ -4551,6 +4572,7 @@ pub fn App() -> Element {
             crate::monitor::Window {}
             crate::master_history::Window {}
             crate::insert_compare::Window {}
+            crate::versions::Window {}
             // The Render window, over everything while it's open.
             crate::render_window::RenderHere {}
             crate::settings::ExportWarning {}
@@ -7288,12 +7310,15 @@ pub fn MixerPanelHere() -> Element {
     let freeze = use_callback(move |id| freezing.set(Some(id)));
     let mut transfer_open = use_signal(|| false);
     let transfer = use_callback(move |()| transfer_open.set(true));
+    let versions_screen = screen.clone();
+    let versions = use_callback(move |_| versions_screen.run_command(key_bindings::Command::MixVersions));
     let comparing = screen.clone();
     let compare = use_callback(move |owner| comparing.run_action(crate::insert_compare::action(owner, mixer::view::InsertOperation::Show)));
     let filter = screen.clone();
     let show_only = use_callback(move |(id, vca)| filter.run_action(mixer::MixerViewAction::ShowOnly { track: Some(id), vca }.into()));
     let all = screen.clone();
     use_context_provider(|| mixer_view::InsertsHost {
+        versions: Some(versions),
         compare: Some(compare),
         scope: Some(screen.mixer_scope.into()),
         show_only: Some(show_only),

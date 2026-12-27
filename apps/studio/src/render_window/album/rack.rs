@@ -210,6 +210,7 @@ pub(super) fn Rack(
         compare: None,
         scope: None,
         show_only: None,
+        versions: None,
         transfer,
         stage,
         presets: screen.presets.into(),

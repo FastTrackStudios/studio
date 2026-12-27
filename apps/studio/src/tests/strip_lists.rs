@@ -580,3 +580,44 @@ fn strip_insert_comparison_swaps_settings_and_undoes_together() {
     window.in_runtime(|| screen.run_action(project::HistoryAction::Undo.into()));
     assert_eq!(chain(), a);
 }
+
+#[test]
+fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
+    let (_room, studio, mut window, screen) = mixing();
+    let strip = || studio.borrow().project().mixer.strip(KICK);
+    let version = mix_snapshot::SnapshotAction::TakeSnapshot {
+        id: mix_snapshot::SnapshotId(1),
+        name: "Drum balance".into(),
+        scope: Some([DRUMS].into()),
+        only: None,
+        parent: None,
+    };
+    window.in_runtime(|| {
+        screen.run_request(actions::Action::MixSnapshot(version)).unwrap();
+        screen.run_action(
+            mixer::MixerAction::SetVolume {
+                id: KICK.into(),
+                gain: 0.25,
+            }
+            .into(),
+        );
+        screen.run_action(mixer::MixerAction::SetPan { id: KICK.into(), pan: 0.4 }.into());
+        screen.run_command(key_bindings::Command::MixVersions);
+    });
+    settle(&mut window, 200.);
+    assert!(window.find("[data-mix-versions]").is_some());
+    click(&mut window, "[data-mix-kind=Pan]", 300.);
+    let b = strip();
+    if let Some(path) = std::env::var_os("VERSIONS_PNG") {
+        let p = window.pixels();
+        let mut enc = png::Encoder::new(std::fs::File::create(path).unwrap(), p.width, p.height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&p.rgba).unwrap();
+    }
+    click(&mut window, "[data-version-recall=1]", 400.);
+    assert_eq!(strip().pan, b.pan);
+    assert_eq!(strip().gain, 1.);
+    window.in_runtime(|| screen.run_action(project::HistoryAction::Undo.into()));
+    assert_eq!(strip(), b);
+}

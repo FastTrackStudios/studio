@@ -851,3 +851,45 @@ impl SongAsItWas {
     }
 }
 pub(crate) mod album;
+
+impl Engine {
+    /// Two independent copies of the same interval, with the snapshot applied
+    /// to one. Never recall or trim the project being played.
+    pub fn snapshot_pair(&self, id: mix_snapshot::SnapshotId, from: f64) -> Result<[Vec<f32>; 2], String> {
+        let mut song = self.mixdown.as_it_is();
+        let current = song.song();
+        let end = render::song_end(current.items_end, &current.marks).min(from + 12.);
+        if end - from < 0.4 {
+            return Err("Move the cursor into the song".into());
+        }
+        let frames = ((end - from) * f64::from(song.rate())).round() as u64;
+        let play = |song: &SongAsItWas| {
+            let mut copy = song.start(&Hears::Master, from, end)?;
+            let mut audio = Vec::new();
+            copy.render(frames, &mut audio)?;
+            if let Some(why) = copy.losses().first() {
+                return Err(why.clone());
+            }
+            Ok(audio)
+        };
+        let a = play(&song)?;
+        let saved = song
+            .state
+            .apply(
+                &mix_snapshot::SnapshotAction::RecallSnapshot {
+                    id,
+                    scope: None,
+                    only: None,
+                }
+                .into(),
+            )
+            .map_err(|why| why.to_string())?;
+        // Live hosted state must not override a changed saved setting.
+        song.plugins.retain(|(effect, _)| match effect {
+            crate::Effect::Block(id) => song.state.effects.block(*id) == saved.effects.block(*id),
+            crate::Effect::Chain(owner) => song.state.effects.chain(*owner) == saved.effects.chain(*owner),
+        });
+        song.state = saved;
+        Ok([a, play(&song)?])
+    }
+}

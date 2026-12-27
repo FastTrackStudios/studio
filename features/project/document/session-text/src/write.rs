@@ -414,6 +414,7 @@ fn strip_mix(mix: &StripMix) -> String {
 /// send and effect.
 fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
     let Snapshot {
+        rides,
         name,
         scope,
         only,
@@ -435,6 +436,9 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
             "scope",
             format!("({})", scope.iter().map(|track| track.0.to_string()).collect::<Vec<_>>().join(" ")),
         );
+    }
+    if let Some(rides) = rides {
+        line.field("rides", crate::value_text(rides));
     }
     if *only != Category::all() {
         line.field("only", words(only.iter().copied()));

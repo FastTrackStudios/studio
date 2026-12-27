@@ -1049,6 +1049,16 @@ fn rows_of(
                 StripId::Track(_) => Vec::new(),
                 StripId::Master(_) => {
                     let mut rows = edits(mixer_view_model::mixes::menu(project));
+                    if host.and_then(|h| h.versions).is_some() {
+                        rows.insert(
+                            0,
+                            Row::Pick {
+                                label: "Snapshots…".into(),
+                                checked: false,
+                                edit: Ask::MixVersions,
+                            },
+                        );
+                    }
                     rows.insert(
                         0,
                         Row::Pick {
