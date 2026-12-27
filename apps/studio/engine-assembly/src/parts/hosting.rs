@@ -167,14 +167,22 @@ impl Engine {
             .hosting
             .as_ref()
             .and_then(|hosting| hosting.catalog.clone());
+        let began = std::time::Instant::now();
         if let Some(catalog) = &catalog {
-            let began = std::time::Instant::now();
             while catalog.scanning() && began.elapsed() < timeout {
                 catalog.wait(catalog.generation(), timeout.saturating_sub(began.elapsed()));
             }
         }
         remake_scanning(&self.mix, &self.project);
-        let waiting = waiting_slots(&self.mix.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(changed) = mix.preparing.as_ref().map(|loader| loader.changed.clone()) {
+            (mix, _) = changed
+                .wait_timeout_while(mix, timeout.saturating_sub(began.elapsed()), |mix| {
+                    mix.effects.values().any(|node| node.ticket.is_some())
+                })
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        let waiting = waiting_slots(&mix);
         match waiting.is_empty() {
             true => Ok(()),
             false => Err(RenderError::PluginsLoading { slots: waiting }),
@@ -622,6 +630,16 @@ impl Engine {
     /// them) nor whole chains. `None` while the engine is making effects: a
     /// window asks again rather than wait on them.
     pub fn not_running(&self) -> Option<Vec<(u64, String)>> {
+        self.slot_problems(false)
+    }
+
+    /// Include pending inserts for the window only. Replacement tools
+    /// should never propose replacing a plug-in still on its way.
+    pub fn pending_or_missing(&self) -> Option<Vec<(u64, String)>> {
+        self.slot_problems(true)
+    }
+
+    fn slot_problems(&self, include_pending: bool) -> Option<Vec<(u64, String)>> {
         use plugin_host::PluginError;
         let mix = match self.mix.try_lock() {
             Ok(mix) => mix,
@@ -632,9 +650,10 @@ impl Engine {
             .effects
             .iter()
             .filter_map(|(id, node)| match (id, &node.status) {
-                (Effect::Block(slot), EffectStatus::Unavailable { why }) if !why.is_scanning() => Some((
+                (Effect::Block(slot), EffectStatus::Unavailable { why }) if include_pending || !why.is_scanning() => Some((
                     *slot,
                     match why {
+                        pending if pending.is_scanning() => "loading · silent until ready".to_owned(),
                         effects::Unmade::Host {
                             error: PluginError::NoSuchPlugin { .. },
                         } => "not on this computer".to_owned(),
@@ -779,6 +798,7 @@ fn remake_scanning(mix: &Mutex<Mix>, project: &ProjectRef) {
     for node in mix.effects.values_mut() {
         if let EffectStatus::Unavailable { why } = &node.status
             && why.is_scanning()
+            && node.ticket.is_none()
         {
             if let Some(host) = &scanning {
                 let id = node.made.kind.processor();
@@ -796,7 +816,9 @@ fn remake_scanning(mix: &Mutex<Mix>, project: &ProjectRef) {
         }
     }
     if any {
+        mix.discovered = true;
         mix.follow(&project.state());
+        mix.discovered = false;
     }
 }
 

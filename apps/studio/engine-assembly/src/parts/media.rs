@@ -22,6 +22,7 @@ impl Engine {
         if matches!(mix.rendering, effect_making::Rendering::Live) {
             self.peak_builder.paused.store(true, std::sync::atomic::Ordering::Release);
             mix.opening_at = Some(self.playhead());
+            mix.preparing = Some(super::prepare::Loader::new(self));
         }
     }
 

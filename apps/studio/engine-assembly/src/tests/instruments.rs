@@ -390,6 +390,7 @@ fn muting_a_track_mutes_its_midi_so_a_held_note_doesnt_come_back_when_unmuted() 
             reloading: None,
             feed: None,
             catalog: None,
+            prepare_apart: None,
             late_answers: None,
             rescan: None,
             offline_failure: None,

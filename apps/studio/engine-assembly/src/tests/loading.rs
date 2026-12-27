@@ -23,7 +23,7 @@ fn engine() -> Engine {
     .expect("the offline output always opens")
 }
 
-fn tone(path: &std::path::Path, frames: u32) {
+pub(super) fn tone(path: &std::path::Path, frames: u32) {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: 48_000,

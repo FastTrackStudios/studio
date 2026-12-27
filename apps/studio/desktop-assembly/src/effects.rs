@@ -444,7 +444,14 @@ pub fn routed(
         purpose: plugin_host::Purpose::Mix,
     });
     let sound = router.clone();
+    let placement = router.clone();
     Hosting {
+        prepare_apart: Some(Arc::new(move |id| {
+            use plugin_host::Placing as _;
+            placement
+                .placement(id.clone(), plugin_host::Purpose::Mix)
+                .is_ok_and(|p| p.placement == plugin_host::Placement::Sandboxed)
+        })),
         host: Arc::new(architect::Traced(router.clone())),
         sound: Box::new(move |instance, rate, rendering| match rendering {
             effect_making::Rendering::Live => plugin_audio::PluginSound::sound(&sound, instance, rate),
@@ -556,6 +563,7 @@ pub fn clap(host: &clap_host::ClapHost) -> Hosting {
         reloading: Some(Arc::new(architect::Traced(host.clone()))),
         feed: Some(Arc::new(host.clone())),
         catalog: None,
+        prepare_apart: None,
         late_answers: None,
         rescan: None,
         offline_failure: None,

@@ -28,6 +28,7 @@ fn engine(effects: &Path) -> Engine {
         reloading: None,
         feed: None,
         catalog: None,
+        prepare_apart: None,
         late_answers: None,
         rescan: None,
         offline_failure: None,

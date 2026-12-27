@@ -231,6 +231,7 @@ fn with_launcher(launch: Arc<dyn plugin_sandbox::launch::Launch>) -> effect_maki
         reloading: None,
         feed: None,
         catalog: None,
+        prepare_apart: None,
         late_answers: None,
         rescan: None,
         offline_failure: Some(Arc::new(move |id| sandbox.offline_failure(id))),
