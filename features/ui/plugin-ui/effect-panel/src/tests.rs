@@ -1150,3 +1150,43 @@ fn every_factory_package_draws() {
         shot(&mut panel, &format!("package-{}.png", package.face.id()));
     }
 }
+
+#[test]
+fn bass_enhancer_pro_edits_and_restores_the_return() {
+    use plugin_input::controls::{ControlKey, Fineness};
+    let library = library();
+    let package = library.pro("bass-enhancer").expect("the bass panel");
+    let mut pro = PanelSurface::new(Arc::clone(package));
+    let mut held = Held::new();
+    pro.show(&held);
+    let address = "bass/boost";
+    let xy = pro.centre_of(address).unwrap();
+    assert!(matches!(&pro.drag(xy,(xy.0,xy.1-24.),0.)[..],[Change::Parameter{id,..},..] if id=="boost"));
+    assert!(matches!(
+        view::keyed(package, &held, Some(address), ControlKey::StepUp(Fineness::Plain)),
+        Some(view::Keyed::Changes(_))
+    ));
+    let typed = pro.typed(address, "67 %").unwrap();
+    assert!(matches!(&typed[..],[Change::Parameter{id,value}] if id=="boost"&&(*value-0.67).abs()<1e-6));
+    held.extend([
+        ("boost".into(), 0.67),
+        ("focus".into(), 60.293396),
+        ("harmonics".into(), 0.9),
+        ("range".into(), 1.),
+        ("slope".into(), 0.),
+    ]);
+    let mut pro = PanelSurface::new(Arc::clone(package));
+    pro.show(&held);
+    assert!(matches!(&pro.reset(address).unwrap()[..],[Change::Parameter{id,value}] if id=="boost"&&*value==0.5));
+    pro.show(&held);
+    for (name, hz) in [("spectrum_input", 60.), ("spectrum_wet", 120.)] {
+        let levels: Vec<_> = (0..128)
+            .map(|i| {
+                let f = 20. * 1000f64.powf(f64::from(i) / 127.);
+                -16. - 32. * (f / hz).log2().abs() - 6. * (f * 0.08).cos()
+            })
+            .collect();
+        pro.feed(name, &levels, 0.);
+    }
+    shot(&mut pro, "bass-enhancer.png");
+}

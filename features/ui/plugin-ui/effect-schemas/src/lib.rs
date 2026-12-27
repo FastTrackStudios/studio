@@ -458,6 +458,7 @@ pub fn all() -> Vec<Schema> {
         eq(),
         limiter(),
         transient(),
+        bass_enhancer(),
         saturation(),
         delay(),
         reverb(),
@@ -542,5 +543,18 @@ mod tests {
         assert!(amp_sim().parameter("input_db").is_some());
         assert_eq!(nam().parameters.len(), ::nam::PARAMETER_COUNT);
         assert_eq!(cab().parameters.len(), 1);
+    }
+}
+
+pub const BASS_ENHANCER_VERSION: u32 = 1;
+
+#[must_use]
+pub fn bass_enhancer() -> Schema {
+    Schema {
+        effect: "bass-enhancer".into(),
+        version: BASS_ENHANCER_VERSION,
+        parameters: bass_enhancer::parameters(),
+        algorithm: None,
+        feeds: vec!["spectrum_input".into(), "spectrum_wet".into()],
     }
 }

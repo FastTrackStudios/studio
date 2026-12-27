@@ -88,6 +88,7 @@ automation-writing-conformance = { path = "features/project/automation/automatio
 bass-enhancer = { path = "features/dsp/bass-enhancer/bass-enhancer" }
 bass-enhancer-dsp = { path = "features/dsp/bass-enhancer/bass-enhancer-dsp" }
 bass-enhancer-engine = { path = "features/dsp/bass-enhancer/bass-enhancer-engine" }
+bass-enhancer-view = { path = "features/dsp/bass-enhancer/bass-enhancer-view" }
 benchmark-scenarios = { path = "features/engine/benchmark/benchmark-scenarios" }
 block-faces = { path = "features/ui/kit/block-faces" }
 carrier = { path = "features/session/carriers/carrier" }

@@ -54,6 +54,7 @@ pub const ENGINES: &[&str] = &[
     "unison",
     "pitch-correction",
     "transient",
+    "bass-enhancer",
     "mic-modeling",
     "drum-trigger",
     "nam",
@@ -133,6 +134,7 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
         "unison" => unison::parameters(),
         "pitch-correction" => pitch_correction::parameters(),
         "transient" => transient::parameters(),
+        "bass-enhancer" => bass_enhancer::parameters(),
         "mic-modeling" => mic_modeling::parameters(),
         "drum-trigger" => drum_trigger::parameters(),
         "nam" => nam::parameters(),
@@ -160,7 +162,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
     }
 
     fn takes(&self, name: &str) -> Option<Takes> {
-        if matches!(name, "eq" | "saturation" | "pitch-correction") {
+        if matches!(name, "eq" | "saturation" | "pitch-correction" | "bass-enhancer") {
             Some(Takes::AudioWithMidiTap)
         } else if INSTRUMENTS.contains(&name) {
             Some(Takes::Midi)
@@ -724,6 +726,15 @@ fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&
         "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
         "pitch-correction" => Ok(pitch_correction_made(making)),
         "transient" => made!(transient_engine::Transient::new(making.rate)),
+        "bass-enhancer" => made!(
+            bass_enhancer_engine::BassEnhancer::new(making.rate),
+            latency,
+            |_| None,
+            |controller: &bass_enhancer_engine::BassEnhancerController| {
+                let read = controller.reader();
+                Some(Arc::new(read) as effect_making::EffectFeeds)
+            }
+        ),
         "mic-modeling" => {
             // The models are private files, installed where old Studio put them.
             let env = std::env::var_os;
