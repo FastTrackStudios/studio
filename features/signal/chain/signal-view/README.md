@@ -41,6 +41,7 @@ view says so instead of drawing meters.
 | `fts:de-esser` | own | · | own | own | own | · | · | own | · | · | · | own |
 | `fts:gate` | · | · | own | own | · | · | · | own | · | · | · | own |
 | `fts:limiter` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:master-limiter` | · | · | own | own | · | · | · | own | · | · | · | own |
 | `fts:transient` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:saturation` | own | · | own | own | own | · | · | own | · | · | · | own |
 | `fts:modulation` | · | · | · | · | · | · | · | own | · | · | · | · |
@@ -48,6 +49,7 @@ view says so instead of drawing meters.
 | `fts:reverb` | own | · | own | own | own | own | · | own | · | · | · | own |
 | `fts:pitch` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:unison` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:pitch-correction` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:mic-modeling` | own | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:drum-trigger` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:amp-sim` | own | · | own | own | own | own | · | own | · | · | · | own |
