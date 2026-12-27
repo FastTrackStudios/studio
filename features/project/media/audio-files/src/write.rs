@@ -32,7 +32,7 @@ pub fn write_wav_f32(path: &Path, sample_rate: u32, channels: &[Vec<f32>]) -> Re
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
-    let mut writer = hound::WavWriter::create(path, spec).map_err(to_err)?;
+    let mut writer = crate::wave::Writer::create(path, spec).map_err(to_err)?;
     for frame in 0..frames {
         for ch in channels {
             writer.write_sample(ch[frame]).map_err(to_err)?;

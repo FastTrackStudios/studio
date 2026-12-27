@@ -69,7 +69,7 @@ impl Recording {
             sample_format: hound::SampleFormat::Float,
         };
         let words = |why: hound::Error| why.to_string();
-        let mut wav = hound::WavWriter::new(BufWriter::new(file), spec).map_err(words)?;
+        let mut wav = audio_files::wave::Writer::new(BufWriter::new(file), spec).map_err(words)?;
         for n in 0..self.channels[0].len() {
             self.channels
                 .iter()

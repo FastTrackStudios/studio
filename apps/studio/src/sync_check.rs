@@ -75,7 +75,8 @@ fn mono(samples: &[f32], channels: usize) -> Vec<f32> {
 }
 
 fn read_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
-    let mut reader = hound::WavReader::new(std::io::Cursor::new(bytes)).map_err(|why| why.to_string())?;
+    let mut reader =
+        audio_files::wave::Reader::from_stream(std::io::Cursor::new(bytes), Path::new("render")).map_err(|why| why.to_string())?;
     let spec = reader.spec();
     let samples: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>().map_err(|why| why.to_string())?,

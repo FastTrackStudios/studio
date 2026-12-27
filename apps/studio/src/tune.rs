@@ -156,7 +156,7 @@ struct Take {
 
 fn read(path: &Path) -> Result<Take, String> {
     let words = |why: hound::Error| format!("{}: {why}", path.display());
-    let mut wav = hound::WavReader::open(path).map_err(words)?;
+    let mut wav = audio_files::wave::Reader::open(path).map_err(words)?;
     let spec = wav.spec();
     let samples: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => wav.samples::<f32>().collect::<Result<_, _>>().map_err(words)?,
@@ -273,7 +273,7 @@ fn render_file(ask: &Ask, path: &Path, out: &Path) -> Result<(), String> {
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
-    let mut wav = hound::WavWriter::create(out, spec).map_err(words)?;
+    let mut wav = audio_files::wave::Writer::create(out, spec).map_err(words)?;
     for n in 0..channels[0].len() {
         channels
             .iter()

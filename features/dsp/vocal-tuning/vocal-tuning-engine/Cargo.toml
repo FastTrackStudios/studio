@@ -19,6 +19,7 @@ media.workspace = true
 # How far the listening is, in the bottom bar.
 jobs.workspace = true
 # A tuned take written to a file.
+audio-files = { path = "../../../project/media/audio-files", default-features = false, features = ["write"] }
 hound.workspace = true
 tracing.workspace = true
 

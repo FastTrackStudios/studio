@@ -23,6 +23,7 @@ tempo-map.workspace = true
 time.workspace = true
 # Hearing a track: its items' media, through the engine's store.
 media.workspace = true
+audio-files = { path = "../../media/audio-files", default-features = false, features = ["write"] }
 hound.workspace = true
 # Progress and cancelling, when the engine is given jobs.
 jobs.workspace = true

@@ -300,20 +300,12 @@ impl Engine {
             self.files.read(ProjectFileQuery::ListVersions),
             ProjectFileAnswer::Versions { unsaved: Some(false), .. }
         );
-        // Probe the recording volume on the keeper thread, never on a frame.
-        #[cfg(unix)]
-        let free = self
-            .recorder_state()
-            .recording()
-            .then(|| rustix::fs::statvfs(self.media_folder_now()).ok())
-            .flatten()
-            .map(|stat| stat.f_bavail.saturating_mul(stat.f_frsize));
-        #[cfg(not(unix))]
-        let free = None;
+        // Check the recording volume on the keeper, outside the frame loop.
+        let remaining = self.space_for(&state);
         {
             let mut load = self.effect_load.lock().unwrap_or_else(PoisonError::into_inner);
             load.observe(&readings, budget);
-            load.free = free;
+            load.remaining = remaining;
             load.saved = Some(saved);
         }
         let status = self.device_status();
@@ -329,9 +321,9 @@ impl Engine {
         self.effect_load.try_lock().ok()?.saved
     }
 
-    /// Available bytes on the recording volume while capturing.
-    pub fn recording_space(&self) -> Option<u64> {
-        self.effect_load.try_lock().ok()?.free
+    /// Time on the recording volume at the armed inputs’ current PCM rate.
+    pub fn recording_seconds_left(&self) -> Option<u64> {
+        self.effect_load.try_lock().ok()?.remaining
     }
 
     /// Last keeper sample, without consuming the audio health interval.
@@ -392,7 +384,7 @@ pub(crate) fn looping_of(transport: &transport::TransportState) -> Option<(f64, 
 pub(crate) struct EffectLoad {
     blocks: u64,
     cpu: f64,
-    free: Option<u64>,
+    remaining: Option<u64>,
     saved: Option<bool>,
     micros: BTreeMap<TrackId, f64>,
     worst: Option<(TrackId, u32)>,

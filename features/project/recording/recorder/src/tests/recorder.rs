@@ -777,7 +777,7 @@ fn a_full_disk_ends_the_take_where_the_file_does_and_says_why() {
 }
 
 /// `left`'s takes, as a song whose media is in `folder` takes them.
-fn placed(left: crate::LeftOver, folder: &Path) -> Option<Done> {
+pub(crate) fn placed(left: crate::LeftOver, folder: &Path) -> Option<Done> {
     left.place(StopContext {
         folder,
         compensation: Compensation::default(),

@@ -139,7 +139,7 @@ pub fn write_wav(rendered: &Rendered, to: impl io::Write + io::Seek) -> Result<(
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
-    let mut writer = hound::WavWriter::new(to, spec)?;
+    let mut writer = audio_files::wave::Writer::new(to, spec)?;
     for sample in &rendered.samples {
         writer.write_sample(*sample)?;
     }
