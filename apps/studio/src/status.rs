@@ -15,6 +15,7 @@ pub(crate) struct Status {
 
 #[derive(Clone, Default, PartialEq, serde::Serialize)]
 struct Device {
+    recording_seconds_left: Option<u64>,
     lost: bool,
     text: String,
 }
@@ -39,9 +40,6 @@ impl Status {
             parts.push(format!("CPU {cpu:.0}%"));
         }
         parts.push(count(status.xruns as usize, "dropout", "dropouts"));
-        if let Some(bytes) = engine.recording_space() {
-            parts.push(format!("{:.1} GB free", bytes as f64 / 1e9));
-        }
         if let Some(saved) = engine.song_saved() {
             parts.push(
                 if saved && screen.unwritten.peek().is_none() && self.save_error.peek().is_none() {
@@ -53,6 +51,7 @@ impl Status {
             );
         }
         let now = Device {
+            recording_seconds_left: engine.recording_seconds_left(),
             lost: status.lost || matches!(engine.device_name().as_str(), "" | "offline"),
             text: parts.join("   ·   "),
         };
@@ -111,6 +110,15 @@ fn notices(screen: &Screen) -> Notices {
         following: screen.link.read().lock.is_some() && !screen.link.read().detached,
         ..Default::default()
     };
+    if screen
+        .status
+        .device
+        .read()
+        .recording_seconds_left
+        .is_some_and(|seconds| seconds < 300)
+    {
+        list.urgent.push("Recording drive almost full".into());
+    }
     if list.lost {
         list.urgent.push("No audio device".into());
     }
@@ -211,7 +219,12 @@ fn Activity() -> Element {
 fn Numbers(#[props(default)] compact: bool) -> Element {
     let screen: Screen = use_context();
     let device = (screen.status.device)();
-    rsx! {span{class:if compact{"studio-readings"}else{"studio-details"},"{device.text}"}}
+    rsx! {
+        if let Some(seconds)=device.recording_seconds_left.filter(|s|compact || *s>=300) {
+            crate::record_space::TimeLeft { seconds }
+        }
+        span{class:if compact{"studio-readings"}else{"studio-details"},"{device.text}"}
+    }
 }
 
 #[component]
@@ -286,6 +299,11 @@ pub(crate) fn Bar() -> Element {
                     title: "Close (Escape)", style:"color:inherit; padding:4px 8px;",
                     onclick: move |_| open.set(false),
                     "×"
+                }
+            }
+            if let Some(seconds @ 0..300)=screen.status.device.read().recording_seconds_left {
+                div { style:"padding:8px; color:{look.meters.danger.css()};",
+                    "Recording drive · " crate::record_space::TimeLeft {seconds}
                 }
             }
             if list.lost {

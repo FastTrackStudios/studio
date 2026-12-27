@@ -3968,10 +3968,6 @@ impl Screen {
         }
     }
 
-    pub fn recording_seconds_left(&self) -> Option<u64> {
-        self.platform.hub.as_ref()?.borrow().engine().recording_seconds_left()
-    }
-
     /// What the title bar's status icons say: the sound card, its
     /// devices, the MIDI inputs, and who else is in the session.
     pub fn status_now(&self) -> crate::status_icons::Reading {

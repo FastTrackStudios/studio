@@ -18768,7 +18768,6 @@ dependencies = [
  "processor-conformance",
  "recording",
  "rtrb 0.4.1",
- "rustix 1.1.6",
  "serde",
  "serde_json",
  "tempfile",

@@ -43,6 +43,3 @@ tracing.workspace = true
 architect = { workspace = true, features = ["rt"] }
 processor-conformance.workspace = true
 tempfile = "3.8"
-
-[target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["fs"] }

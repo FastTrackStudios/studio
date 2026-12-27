@@ -2,7 +2,14 @@
 use crate::screen::Screen;
 use dioxus::prelude::*;
 
-fn display(seconds: u64) -> (String, &'static str) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    Normal,
+    Warning,
+    Urgent,
+}
+
+fn display(seconds: u64) -> (String, Level) {
     let minutes = seconds / 60;
     let label = match minutes {
         0 => format!("{seconds} s left"),
@@ -10,31 +17,23 @@ fn display(seconds: u64) -> (String, &'static str) {
         _ => format!("{} h {} min left", minutes / 60, minutes % 60),
     };
     let color = match minutes {
-        0..5 => "var(--danger, #ff736b)",
-        5..30 => "var(--warning, #efbd68)",
-        _ => "inherit",
+        0..5 => Level::Urgent,
+        5..30 => Level::Warning,
+        _ => Level::Normal,
     };
     (label, color)
 }
 
 #[component]
-pub fn TimeLeft() -> Element {
-    let screen: Screen = use_context();
-    let mut value = use_signal(|| screen.recording_seconds_left().map(display));
-    use_future(move || {
-        let screen = screen.clone();
-        async move {
-            loop {
-                futures_timer::Delay::new(std::time::Duration::from_secs(1)).await;
-                let next = screen.recording_seconds_left().map(display);
-                if next != *value.peek() {
-                    value.set(next)
-                }
-            }
-        }
-    });
-    let Some((text, color)) = value() else { return rsx! {} };
-    rsx! {span{title:"Recording drive",style:"color:{color};white-space:nowrap","{text}"}}
+pub(crate) fn TimeLeft(seconds: u64) -> Element {
+    let look = theme::current::use_look();
+    let (text, level) = display(seconds);
+    let color = match level {
+        Level::Normal => look.chrome.text_dim,
+        Level::Warning => look.meters.warn,
+        Level::Urgent => look.meters.danger,
+    };
+    rsx! {span{title:"Recording drive",style:"color:{color.css()};white-space:nowrap","{text}"}}
 }
 
 #[component]
@@ -99,7 +98,7 @@ fn recording_warning_buttons_only_confirm_on_explicit_start() {
 #[test]
 fn recording_warning_thresholds() {
     assert_eq!(display(11400).0, "3 h 10 min left");
-    assert_eq!(display(1800).1, "inherit");
+    assert_eq!(display(1800).1, Level::Normal);
     assert_ne!(display(1799).1, display(1800).1);
     assert_eq!(display(300).1, display(1799).1);
     assert_ne!(display(299).1, display(300).1);

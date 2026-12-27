@@ -837,24 +837,3 @@ fn place_of(channels: &mut Vec<u16>, channel: u16) -> usize {
 
 #[cfg(test)]
 mod tests;
-
-/// Space available to this user, including when the take directory
-/// hasn't been created yet. Never consult a parent of an offline mount.
-pub fn available_bytes(folder: &Path) -> Option<u64> {
-    #[cfg(unix)]
-    {
-        let mut path = folder;
-        loop {
-            match rustix::fs::statvfs(path) {
-                Ok(stat) => return Some(stat.f_bavail.saturating_mul(stat.f_frsize)),
-                Err(rustix::io::Errno::NOENT) => path = path.parent()?,
-                Err(_) => return None,
-            }
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = folder;
-        None
-    }
-}

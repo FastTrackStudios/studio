@@ -391,12 +391,7 @@ impl Engine {
         }
     }
 
-    /// At the armed inputs' current PCM byte rate. No estimate for MIDI alone.
-    pub fn recording_seconds_left(&self) -> Option<u64> {
-        self.space_for(&self.project.state())
-    }
-
-    fn space_for(&self, state: &ProjectState) -> Option<u64> {
+    pub(crate) fn space_for(&self, state: &ProjectState) -> Option<u64> {
         let channels: u64 = state
             .mixer
             .strips()
@@ -411,7 +406,7 @@ impl Engine {
             return None;
         }
         let folder = self.media_folder_now();
-        let available = recorder::available_bytes(&folder)?;
+        let available = available_bytes(&folder)?;
         recording::seconds_left(available, self.config.rate.hz(), channels)
     }
 
@@ -774,6 +769,27 @@ pub(crate) const RECORD_HEADROOM: f64 = 10.0;
 /// recorder names it; none while it isn't there, or no ports are open.
 fn midi_slot(ports: Option<&midi_ports::MidiPorts>, device: u8, port: Option<&mixer::MidiPort>) -> Option<u16> {
     crate::parts::midi::input_slot(ports?, device, port).and_then(|slot| u16::try_from(slot).ok())
+}
+
+/// Space available to this user, including when the take directory
+/// hasn't been created yet.
+fn available_bytes(folder: &std::path::Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let mut path = folder;
+        loop {
+            match rustix::fs::statvfs(path) {
+                Ok(stat) => return Some(stat.f_bavail.saturating_mul(stat.f_frsize)),
+                Err(rustix::io::Errno::NOENT) => path = path.parent()?,
+                Err(_) => return None,
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = folder;
+        None
+    }
 }
 
 #[cfg(test)]

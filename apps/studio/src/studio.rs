@@ -911,10 +911,8 @@ impl Studio {
         }
         // A synchronous caller can read or undo the notes immediately,
         // without waiting for an engine-side change to reach this copy.
-        if matches!(
-            action,
-            Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. })
-        ) && let Some(apart) = self.apart()
+        if matches!(action, Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. }))
+            && let Some(apart) = self.apart()
         {
             let ran = apart.run(action);
             if let Some(before) = ran.stepped_from {
