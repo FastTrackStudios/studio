@@ -314,7 +314,7 @@ pub struct Vst3Processor {
     key_in: Option<usize>,
     /// The graph input the key comes in on.
     key: Option<usize>,
-    main_out: Option<usize>,
+    output_pairs: Vec<(usize, usize)>,
     changes: ComWrapper<Changes>,
     notes: ComWrapper<Notes>,
     takes_notes: bool,
@@ -386,7 +386,7 @@ fn bus_buffers(buses: &mut [Bus]) -> Vec<AudioBusBuffers> {
 impl Vst3Processor {
     pub(crate) fn new(making: Making) -> Vst3Processor {
         let frames = making.max_frames as usize;
-        let ports = plugin_audio::with_main_pairs(plugin_audio::ports_for(&making.ports), &making.ports);
+        let ports = plugin_audio::vst3_ports(&making.ports);
         let input = |name: &str| {
             ports
                 .iter()
@@ -394,7 +394,7 @@ impl Vst3Processor {
                 .position(|port| port.name == name)
         };
         let (mut ins, main_in) = buses_of(&making.ports.audio_in, frames);
-        let (mut outs, main_out) = buses_of(&making.ports.audio_out, frames);
+        let (mut outs, _) = buses_of(&making.ports.audio_out, frames);
         Vst3Processor {
             processor: making.processor,
             mains_in: plugin_audio::main_pair_ports(&ports, Direction::Input),
@@ -411,7 +411,7 @@ impl Vst3Processor {
             main_in,
             key_in: making.ports.key_input(),
             key: input(plugin_audio::KEY),
-            main_out,
+            output_pairs: plugin_audio::output_pairs(&making.ports),
             changes: ComWrapper::new(Changes::new()),
             notes: ComWrapper::new(Notes(RefCell::new(Vec::with_capacity(NOTES)))),
             takes_notes: making.ports.midi_in,
@@ -627,18 +627,14 @@ impl Processor for Vst3Processor {
                 self.call(block, inputs, run.offset as usize, run.frames as usize);
             }
         }
-        // The main output into the graph's, pair by pair; a mono plug-in
-        // fills both sides of the first.
-        if let Some(main) = self.main_out {
-            let produced = &self.outs[main].buffers;
-            for (pair, port) in self.mains_out.iter().enumerate() {
-                let Some(out) = outputs.get_mut::<Audio>(*port) else { continue };
-                for (side, buffer) in out.channels_mut().enumerate() {
-                    let frames = frames.min(buffer.len());
-                    match side_of(produced.len(), 2 * pair + side) {
-                        Some(channel) => buffer[..frames].copy_from_slice(&produced[channel][..frames]),
-                        None => buffer[..frames].fill(0.0),
-                    }
+        for (&port, &(bus, first)) in self.mains_out.iter().zip(&self.output_pairs) {
+            let Some(out) = outputs.get_mut::<Audio>(port) else { continue };
+            let produced = &self.outs[bus].buffers;
+            for (side, buffer) in out.channels_mut().enumerate() {
+                let frames = frames.min(buffer.len());
+                match side_of(produced.len(), first + side) {
+                    Some(channel) => buffer[..frames].copy_from_slice(&produced[channel][..frames]),
+                    None => buffer[..frames].fill(0.0),
                 }
             }
         }
