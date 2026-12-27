@@ -204,3 +204,38 @@ fn local_window_starts_current_and_undo_keeps_the_edit_between_fork_and_join() {
         assert_eq!(engine.undo_count(), 2);
     }
 }
+
+#[test]
+fn a_hundred_current_reads_queue_one_item_index_and_no_edits() {
+    use crate::{Fed, Reader};
+    use item::{Item, ItemId};
+    use std::sync::{Arc, Mutex, mpsc};
+
+    let mut original = crate::LoroProject::new(1);
+    let song = ProjectState::from_parts(
+        [Track::new(VERB, "Kit")],
+        (1..=513).map(|i| Item::new(ItemId(i), VERB, "audio", i as f64, 1.0)),
+    );
+    original.execute_all(&song.building_actions()).unwrap();
+    let window = ProjectDocument::local(original.for_window(2).unwrap(), 2, false);
+    let before = window.version();
+    let (feed, received) = mpsc::channel();
+    let reader = Reader {
+        items: std::sync::Once::new(),
+        feed: Some(feed),
+        read: Arc::default(),
+        sent: Mutex::new(before.clone()),
+        thread: None,
+    };
+    assert!(window.reader.set(Arc::new(reader)).is_ok());
+    for _ in 0..100 {
+        assert!(window.latest().current);
+    }
+    let Fed::PrepareItems(prepare) = received.try_recv().unwrap() else {
+        panic!("expected the item index");
+    };
+    assert_eq!(prepare(), 513);
+    assert!(received.try_recv().is_err());
+    assert_eq!(window.version(), before);
+    assert_eq!(window.copy().undo_count(), 0);
+}

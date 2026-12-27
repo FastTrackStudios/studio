@@ -63,6 +63,8 @@ pub struct ProjectDocument {
 /// state (reading 25,000 items after a change from elsewhere is 10 to 15
 /// ms, which a window's frame can't wait for).
 struct Reader {
+    /// Once a populated window is current, prepare its item index once.
+    items: std::sync::Once,
     feed: Option<std::sync::mpsc::Sender<Fed>>,
     /// The reader's last read, and the state it was read at.
     read: Read,
@@ -73,6 +75,7 @@ struct Reader {
 
 /// What the reader is sent.
 enum Fed {
+    PrepareItems(Box<dyn FnOnce() -> usize + Send>),
     /// What the copy has that the reader lacks.
     Changes(Vec<u8>),
     /// The copy itself, folded (a shallow song the reader hasn't reached:
@@ -105,15 +108,23 @@ impl Reader {
                 }
                 while let Ok(first) = fed.recv() {
                     let mut batch: Vec<Vec<u8>> = Vec::new();
+                    let mut replaced = false;
                     for next in std::iter::once(first).chain(fed.try_iter()) {
                         match next {
+                            Fed::PrepareItems(prepare) => {
+                                prepare();
+                            }
                             Fed::Changes(changes) => batch.push(changes),
                             Fed::Whole(whole) => {
                                 copy = LoroProject::new(peer);
                                 let _ = copy.import_all(&[whole]);
                                 batch.clear();
+                                replaced = true;
                             }
                         }
+                    }
+                    if !replaced && batch.is_empty() {
+                        continue;
                     }
                     let _ = copy.receive(&batch);
                     let project = {
@@ -125,6 +136,7 @@ impl Reader {
             })
             .ok();
         Reader {
+            items: std::sync::Once::new(),
             feed: Some(feed),
             read,
             sent: Mutex::new(version),
@@ -223,6 +235,13 @@ impl ProjectDocument {
                 },
             }
         };
+        if latest.current && !latest.project.items.all().is_empty() {
+            reader.items.call_once(|| {
+                if let Some(feed) = &reader.feed {
+                    let _ = feed.send(Fed::PrepareItems(Box::new(copy.prepare_items())));
+                }
+            });
+        }
         self.answered.lock().unwrap_or_else(PoisonError::into_inner).0 = Some(latest.project.clone());
         latest
     }

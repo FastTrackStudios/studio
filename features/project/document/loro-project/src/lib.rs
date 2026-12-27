@@ -598,6 +598,14 @@ impl LoroProject {
         *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
+    /// A fork with a borrowed read has not necessarily decoded its item map.
+    /// Give the reader a handle to the same map, so the first move doesn't
+    /// have to decode every key. No item values or history are requested.
+    pub fn prepare_items(&self) -> impl FnOnce() -> usize + Send + 'static {
+        let doc = self.doc.clone();
+        move || doc.get_map(ITEMS).len()
+    }
+
     /// The document's items: as last read, with those changed since read
     /// again (all of them the first time, or after a change that didn't
     /// say whose).
