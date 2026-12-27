@@ -1,4 +1,5 @@
 ---
+"face-library" = "patch"
 "saturation" = "minor"
 "saturation-dsp" = "minor"
 "saturation-engine" = "patch"
