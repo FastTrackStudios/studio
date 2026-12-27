@@ -28,7 +28,8 @@
 use core::arch::x86_64::{
     __m256, __m512, _mm256_add_ps, _mm256_broadcast_ss, _mm256_castps_pd, _mm256_fmadd_ps, _mm256_loadu_ps, _mm256_set1_ps,
     _mm256_setzero_ps, _mm256_storeu_ps, _mm512_add_ps, _mm512_broadcast_f32x8, _mm512_castpd_ps, _mm512_castps_pd, _mm512_castps256_ps512,
-    _mm512_fmadd_ps, _mm512_insertf64x4, _mm512_loadu_ps, _mm512_set1_ps, _mm512_setzero_ps, _mm512_storeu_ps,
+    _mm512_fmadd_ps, _mm512_insertf64x4, _mm512_loadu_ps, _mm512_permutexvar_ps, _mm512_set1_epi32, _mm512_set1_ps, _mm512_setzero_ps,
+    _mm512_storeu_ps,
 };
 
 use super::{FusedLayers, Layer, Sink};
@@ -301,17 +302,22 @@ unsafe fn twice(p: *const f32) -> __m512 {
 
 /// [`chain`] over `P` pairs of frames: eight inputs, eight outputs.
 #[inline(always)]
-unsafe fn chain_pair<const P: usize>(acc: &mut [Z; P], w: &[f32], x: &[*const f32]) {
-    assert!(w.len() >= 64 && x.len() >= 2 * P);
-    let w = w.as_ptr();
-    for i in 0..8 {
-        // SAFETY: column `i` is eight floats inside `w`; `x[t] + i` is
-        // inside frame `t`, which has eight.
-        unsafe {
-            let col = Z(twice(w.add(i * 8)));
-            for (p, a) in acc.iter_mut().enumerate() {
-                let xi = Z(pair_bcast(x[2 * p].add(i), x[2 * p + 1].add(i)));
-                *a = a.fma(col, xi);
+unsafe fn chain_pair<const P: usize>(acc: &mut [Z; P], w: &[f32], frames: &[f32]) {
+    assert!(w.len() >= 64 && frames.len() >= 16 * P);
+    // SAFETY: each pair holds two adjacent eight-channel frames.
+    // Load it once, then broadcast channel i in each half in-register.
+    unsafe {
+        let pairs: [__m512; P] = core::array::from_fn(|p| _mm512_loadu_ps(frames.as_ptr().add(16 * p)));
+        for i in 0..8 {
+            let col = Z(twice(w.as_ptr().add(i * 8)));
+            let indices = core::arch::x86_64::_mm512_mask_add_epi32(
+                _mm512_set1_epi32(i as i32),
+                0xff00,
+                _mm512_set1_epi32(i as i32),
+                _mm512_set1_epi32(8),
+            );
+            for (a, pair) in acc.iter_mut().zip(pairs.iter()) {
+                *a = a.fma(col, Z(_mm512_permutexvar_ps(indices, *pair)));
             }
         }
     }
@@ -331,9 +337,8 @@ unsafe fn conv_tiles_pair<const P: usize>(layer: &Layer, starts: &[usize], cond:
             for (k, &start) in starts.iter().enumerate() {
                 let w = &layer.conv_w[k * C * C..(k + 1) * C * C];
                 let tile = &layer.ring[(start + at) * C..(start + at + 2 * P) * C];
-                let x: [*const f32; 16] = core::array::from_fn(|t| tile[(t % (2 * P)) * C..].as_ptr());
                 let mut acc = [zero; P];
-                chain_pair::<P>(&mut acc, w, &x);
+                chain_pair::<P>(&mut acc, w, tile);
                 for (s, a) in sum.iter_mut().zip(&acc) {
                     *s = s.add(*a);
                 }
@@ -363,9 +368,8 @@ unsafe fn mix_tiles_pair<const P: usize>(layer: &Layer, z: &[f32], x: &[f32], ou
         let bias = Z(twice(layer.l1x1_b.as_ptr()));
         while at + 2 * P <= frames {
             let zt = &z[at * C..(at + 2 * P) * C];
-            let zp: [*const f32; 16] = core::array::from_fn(|t| zt[(t % (2 * P)) * C..].as_ptr());
             let mut acc = [zero; P];
-            chain_pair::<P>(&mut acc, &layer.l1x1_w, &zp);
+            chain_pair::<P>(&mut acc, &layer.l1x1_w, zt);
             let xt = &x[at * C..(at + 2 * P) * C];
             let o = &mut out[at * C..(at + 2 * P) * C];
             for (p, a) in acc.iter().enumerate() {
@@ -520,7 +524,11 @@ impl FusedLayers {
             let (done, rest) = layers.split_at_mut(i + 1);
             let layer = &mut done[i];
             unsafe { layer.convolve_wide::<W, R, T, P>(c, cond, z, starts, n) };
-            layer.activation.apply(&mut z[..n * c]);
+            if matches!(layer.activation, crate::activations::Activation::Tanh) {
+                crate::activations::tanh_lanes(&mut z[..n * c]);
+            } else {
+                layer.activation.apply(&mut z[..n * c]);
+            }
             for (h, z) in head.left_mut(n).iter_mut().zip(&z[..n * c]) {
                 *h += *z;
             }
