@@ -83,7 +83,7 @@ impl Mix {
             // Any other document answer, including a remote edit, evicts it.
             if (project == &*preview.pair.before || project == &*preview.pair.after)
                 && let Some(last) = self.previous.as_mut()
-                && last.frozen.is_none()
+                && last.files.unchanged()
                 && last.original == *project
             {
                 last.preview = Some(preview);
@@ -205,6 +205,39 @@ mod tests {
     }
 
     #[test]
+    fn a_stale_print_does_not_replace_its_player_but_a_mute_needs_full_follow() {
+        let mut print = item::Item::new(item::ItemId(2), TrackId(2), audio_item::KIND, 0., 5.);
+        print.data.insert("freeze_post_fx".into(), item::KindValue::Flag(true));
+        print.data.insert("supplied_print".into(), item::KindValue::Flag(true));
+        let before = ProjectState::from_parts(
+            [Track::new(TrackId(1), "Kit"), Track::new(TrackId(2), "Print")],
+            [
+                item::Item::new(item::ItemId(1), TrackId(1), audio_item::KIND, 0., 1.),
+                print.clone(),
+            ],
+        );
+        let mut after = before.clone();
+        after.items.update_one(item::ItemId(1), |item| {
+            Some(item::Item {
+                position: 1.,
+                ..item.clone()
+            })
+        });
+        print.data.insert("print_stale".into(), item::KindValue::Flag(true));
+        after.items.restore(print.id, Some(print.clone()));
+        let mut pair = project::StepView {
+            before: before.into(),
+            after: after.into(),
+            writing: true,
+            undone: false,
+        };
+        assert_eq!(audio_tracks(&pair), Some([TrackId(1)].into_iter().collect()));
+        print.muted = true;
+        std::sync::Arc::make_mut(&mut pair.after).items.restore(print.id, Some(print));
+        assert_eq!(audio_tracks(&pair), None);
+    }
+
+    #[test]
     fn movement_visits_only_the_destination_player_and_its_items() {
         let one = TrackId(1);
         let two = TrackId(2);
@@ -263,6 +296,7 @@ type Inputs = Vec<(TrackId, Vec<item::Item>)>;
 /// untouched until the document catches up or another edit arrives.
 pub(super) struct Audition {
     pair: project::StepView,
+    heard: project::StepView,
     tracks: std::collections::BTreeSet<TrackId>,
     before: Option<Inputs>,
     after: Option<Inputs>,
@@ -285,6 +319,22 @@ impl crate::Engine {
     }
 }
 
+/// Only the availability of supplied prints can affect which of these
+/// players sounds. A changed freeze or a change of routing uses full follow.
+fn heard_pair(last: &Last, pair: &project::StepView, folder: Option<&std::path::Path>) -> Option<project::StepView> {
+    let mut heard = pair.clone();
+    let Some(frozen) = &last.frozen else { return Some(heard) };
+    let mut files = crate::freeze::Files::default();
+    if pair.undone {
+        heard.after = frozen.clone().into();
+        heard.before = crate::freeze::playback_for_mix(&pair.before, folder, &mut files)?.into();
+    } else {
+        heard.before = frozen.clone().into();
+        heard.after = crate::freeze::playback_for_mix(&pair.after, folder, &mut files)?.into();
+    }
+    files.unchanged().then_some(heard)
+}
+
 fn audio_tracks(pair: &project::StepView) -> Option<std::collections::BTreeSet<TrackId>> {
     let mut base = (*pair.before).clone();
     base.items = pair.after.items.clone();
@@ -294,7 +344,21 @@ fn audio_tracks(pair: &project::StepView) -> Option<std::collections::BTreeSet<T
     }
     let mut tracks = std::collections::BTreeSet::new();
     for id in pair.after.items.changed_since(&pair.before.items).iter() {
-        for item in [pair.before.items.get(*id), pair.after.items.get(*id)].into_iter().flatten() {
+        let old = pair.before.items.get(*id);
+        let new = pair.after.items.get(*id);
+        if let (Some(before), Some(after)) = (old, new)
+            && crate::freeze::cache(before)
+            && crate::freeze::cache(after)
+        {
+            let mut before = before.clone();
+            let mut after = after.clone();
+            before.data.remove("print_stale");
+            after.data.remove("print_stale");
+            if before == after {
+                continue;
+            }
+        }
+        for item in [old, new].into_iter().flatten() {
             if item.kind != audio_item::KIND || crate::freeze::cache(item) {
                 return None;
             }
@@ -316,9 +380,9 @@ impl Mix {
             || self.compared.on
             || self.chart_piano.is_some()
             || !self.remaining.pending.is_empty()
-            || last.frozen.is_some()
             || !last.files.unchanged()
         {
+            tracing::debug!(target:"studio::edits", phase="playback fallback", reason="player state", "edit");
             return false;
         }
         let undo = pair.undone;
@@ -327,23 +391,31 @@ impl Mix {
         }) {
             let expected = if undo { &pair.after } else { &pair.before };
             if last.original != **expected {
+                tracing::debug!(target:"studio::edits", phase="playback fallback", reason="different document", "edit");
                 return false;
             }
             last.preview = None;
         }
-        let target = if undo { pair.before.clone() } else { pair.after.clone() };
         if last.preview.is_none() {
-            let Some(tracks) = audio_tracks(&pair) else { return false };
+            let Some(heard) = heard_pair(last, &pair, self.song_folder.as_deref()) else {
+                return false;
+            };
+            let Some(tracks) = audio_tracks(&heard) else {
+                tracing::debug!(target:"studio::edits", phase="playback fallback", reason="owners", "edit");
+                return false;
+            };
             if tracks.iter().any(|id| !self.players.contains_key(&(*id, audio_item::KIND)))
-                || self
-                    .players
-                    .keys()
-                    .any(|(track, _)| project_graph::sampler_hits(&target, *track).is_some())
+                || self.players.keys().any(|(track, _)| {
+                    project_graph::sampler_hits(&heard.after, *track).is_some()
+                        || project_graph::sampler_hits(&heard.before, *track).is_some()
+                })
             {
+                tracing::debug!(target:"studio::edits", phase="playback fallback", reason="player set", "edit");
                 return false;
             }
             last.preview = Some(Box::new(Audition {
                 pair,
+                heard,
                 tracks,
                 before: None,
                 after: None,
@@ -353,6 +425,11 @@ impl Mix {
         if preview.tracks.iter().any(|id| !self.players.contains_key(&(*id, audio_item::KIND))) {
             return false;
         }
+        let target = if undo {
+            preview.heard.before.clone()
+        } else {
+            preview.heard.after.clone()
+        };
         let inputs = if undo { &mut preview.before } else { &mut preview.after };
         if inputs.is_none() {
             let plays = self
