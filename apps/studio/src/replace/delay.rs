@@ -82,11 +82,12 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
             ("time_sync", 0.),
             ("feedback", feedback),
             ("mix", mix),
+            ("unity_center", 1.),
         ]
         .map(|(k, v)| (k.to_owned(), v)),
     );
     format!(
-        "Free time {time:.1} ms, feedback {:.1}%, mix {:.1}%, {filters} loop filters, crossfeed, polarity and calibrated main tap · original only: time and feedback pan, offset, sync, read mode, additional taps, filter styles, slopes, Q and pan, effects, levels, ducking, modulation, MIDI and routing",
+        "Free time {time:.1} ms, feedback {:.1}%, mix {:.1}% (unity at center), {filters} loop filters, crossfeed, polarity and calibrated main tap · original only: time and feedback pan, offset, sync, read mode, additional taps, filter styles, slopes, Q and pan, effects, levels, ducking, modulation, MIDI and routing",
         feedback * 100.,
         mix * 100.
     )
@@ -106,6 +107,10 @@ mod tests {
         let (time, feedback, mix) = decode(&data).unwrap();
         assert!((time - 200.).abs() < 0.2);
         assert_eq!((feedback, mix), (0.25, 0.25));
+        let mut block = Block::signal("1", "delay");
+        carry(&data, &mut block);
+        assert_eq!(block.params["unity_center"], 1.);
+        assert_eq!(block.params["mix"], 0.25);
         data[24..28].copy_from_slice(&1f32.to_le_bytes());
         assert!(decode(&data).is_none());
         assert!(decode(&data[..120]).is_none());
