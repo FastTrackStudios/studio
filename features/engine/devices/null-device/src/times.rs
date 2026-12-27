@@ -4,7 +4,7 @@
 //! to more than the block lasts). Counted with atomics on the device's
 //! thread; read, and reset, from any other.
 
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 /// Buckets of one microsecond: blocks up to this long are told apart, a
 /// longer one counts in the last.
@@ -15,6 +15,8 @@ pub struct BlockTimes {
     buckets: Box<[AtomicU64]>,
     blocks: AtomicU64,
     missed: AtomicU64,
+    incidents: AtomicU64,
+    catching_up: AtomicBool,
     worst_ns: AtomicU64,
     busy_ns: AtomicU64,
     late_worst_ns: AtomicU64,
@@ -26,6 +28,8 @@ impl Default for BlockTimes {
             buckets: (0..BUCKETS).map(|_| AtomicU64::new(0)).collect(),
             blocks: AtomicU64::new(0),
             missed: AtomicU64::new(0),
+            incidents: AtomicU64::new(0),
+            catching_up: AtomicBool::new(false),
             worst_ns: AtomicU64::new(0),
             busy_ns: AtomicU64::new(0),
             late_worst_ns: AtomicU64::new(0),
@@ -39,6 +43,8 @@ pub struct Summary {
     pub blocks: u64,
     /// Blocks whose lateness and time together ran past the block's length.
     pub missed: u64,
+    /// Runs of consecutive misses. One stall can leave many callbacks late.
+    pub incidents: u64,
     pub p50_ns: u64,
     pub p99_ns: u64,
     pub p999_ns: u64,
@@ -60,6 +66,11 @@ impl BlockTimes {
         self.late_worst_ns.fetch_max(late_ns, Relaxed);
         if late_ns.saturating_add(took_ns) > block_ns {
             self.missed.fetch_add(1, Relaxed);
+            if !self.catching_up.swap(true, Relaxed) {
+                self.incidents.fetch_add(1, Relaxed);
+            }
+        } else {
+            self.catching_up.store(false, Relaxed);
         }
     }
 
@@ -69,9 +80,23 @@ impl BlockTimes {
         for bucket in &*self.buckets {
             bucket.store(0, Relaxed);
         }
-        for counter in [&self.blocks, &self.missed, &self.worst_ns, &self.busy_ns, &self.late_worst_ns] {
+        self.catching_up.store(false, Relaxed);
+        for counter in [
+            &self.incidents,
+            &self.blocks,
+            &self.missed,
+            &self.worst_ns,
+            &self.busy_ns,
+            &self.late_worst_ns,
+        ] {
             counter.store(0, Relaxed);
         }
+    }
+
+    /// Missed callbacks and distinct runs of misses, without scanning the histogram.
+    #[must_use]
+    pub fn deadline_counts(&self) -> (u64, u64) {
+        (self.missed.load(Relaxed), self.incidents.load(Relaxed))
     }
 
     /// The blocks so far, summed up.
@@ -82,6 +107,7 @@ impl BlockTimes {
         Summary {
             blocks,
             missed: self.missed.load(Relaxed),
+            incidents: self.incidents.load(Relaxed),
             p50_ns: percentile_us(&counts, 0.5) * 1_000,
             p99_ns: percentile_us(&counts, 0.99) * 1_000,
             p999_ns: percentile_us(&counts, 0.999) * 1_000,
@@ -130,6 +156,20 @@ mod tests {
         assert_eq!(percentile_us(&counts, 0.999), 6);
         assert_eq!(percentile_us(&counts, 1.0), 41);
         assert_eq!(percentile_us(&[0; 4], 0.99), 0, "no blocks");
+    }
+
+    #[test]
+    fn one_stall_and_its_late_wakes_count_as_one_incident() {
+        let times = BlockTimes::default();
+        for (late, took) in [(0, 3500), (2500, 100), (1600, 100), (700, 300), (0, 1001)] {
+            times.record(late, took, 1000);
+        }
+        let summary = times.summary();
+        assert_eq!((summary.incidents, summary.missed), (2, 4));
+        assert_eq!(times.deadline_counts(), (4, 2));
+        times.reset();
+        times.record(1001, 0, 1000);
+        assert_eq!(times.summary().incidents, 1);
     }
 
     #[test]
