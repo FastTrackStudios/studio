@@ -396,3 +396,46 @@ fn peaks_asked_for_beside_a_file_with_reaper_s_alone_are_written_from_them() {
         assert_eq!(std::fs::read(&ours).unwrap(), made);
     }
 }
+
+#[test]
+fn held_waveforms_reserve_only_their_pairs() {
+    let dir = tempfile::tempdir().unwrap();
+    file(dir.path());
+    let store = store(dir.path(), &Arc::new(AtomicU32::new(0)));
+    let id = media::MediaId("Media/Tone.wav".into());
+    store.build(id.clone()).unwrap();
+    let held = store.peaks(id).unwrap();
+    for level in &held.levels {
+        assert_eq!(level.pairs.capacity(), level.pairs.len());
+    }
+}
+
+#[test]
+#[ignore = "set PEAK_SONG to a song with cached waveforms"]
+fn waveform_bytes_per_song() {
+    fn measure(dir: &Path, files: &mut usize, bytes: &mut usize, used: &mut usize) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if entry.file_type().unwrap().is_dir() {
+                measure(&path, files, bytes, used);
+            } else if path.extension().is_some_and(|e| e == "sessionpeaks") {
+                let peaks = crate::ReaPeaks::read(&path).unwrap();
+                *files += 1;
+                for level in crate::peaks_of(&peaks).levels {
+                    *bytes += level.pairs.capacity() * size_of::<(f32, f32)>();
+                    *used += std::mem::size_of_val(level.pairs.as_slice());
+                }
+            }
+        }
+    }
+    let (mut files, mut bytes, mut used) = (0, 0, 0);
+    measure(
+        Path::new(&std::env::var_os("PEAK_SONG").unwrap()),
+        &mut files,
+        &mut bytes,
+        &mut used,
+    );
+    assert_ne!(files, 0);
+    eprintln!("{files} files, {used} bytes of peaks, {bytes} bytes reserved");
+}
