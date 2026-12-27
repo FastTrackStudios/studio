@@ -740,6 +740,19 @@ impl Item {
         self.position + self.length
     }
 
+    /// Keep both edges of a short imported audio edit. Some editors let
+    /// the two fades cross (or extend past the clip). The player already
+    /// multiplies the two ramps. Ordinary trims still require room for both.
+    pub fn keep_overlapping_fades(&mut self) {
+        if self.kind == "audio" && self.fade_in.seconds + self.fade_out.seconds > self.length {
+            self.data.insert("overlapping_fades".into(), KindValue::Flag(true));
+        }
+    }
+
+    fn overlapping_fades(&self) -> bool {
+        self.kind == "audio" && self.data.get("overlapping_fades") == Some(&KindValue::Flag(true))
+    }
+
     /// On the timeline, longer than nothing, from inside its content, at a
     /// rate it can play, with fades that fit.
     pub fn is_valid(&self) -> bool {
@@ -753,7 +766,7 @@ impl Item {
             && (MIN_RATE..=MAX_RATE).contains(&self.rate)
             && self.fade_in.seconds >= 0.0
             && self.fade_out.seconds >= 0.0
-            && fades <= self.length
+            && (fades <= self.length || (fades.is_finite() && self.overlapping_fades()))
             && (-1.0..=1.0).contains(&self.fade_in.curve)
             && (-1.0..=1.0).contains(&self.fade_out.curve)
             && (0.0..=self.length).contains(&self.snap_offset)
@@ -775,7 +788,7 @@ impl Item {
             return;
         }
         self.snap_offset = self.snap_offset.min(self.length);
-        if fades > self.length && self.fade_in.seconds >= 0.0 && self.fade_out.seconds >= 0.0 {
+        if fades > self.length && !self.overlapping_fades() && self.fade_in.seconds >= 0.0 && self.fade_out.seconds >= 0.0 {
             self.fade_in.seconds = (self.fade_in.seconds * (self.length / fades)).min(self.length);
             self.fade_out.seconds = self.length - self.fade_in.seconds;
             while self.fade_in.seconds + self.fade_out.seconds > self.length {
