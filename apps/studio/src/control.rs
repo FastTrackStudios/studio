@@ -132,7 +132,19 @@ struct Job {
 
 /// The requests waiting for the windows to take them in.
 #[derive(Clone, Default)]
-pub struct Inbox(Arc<Mutex<VecDeque<Job>>>);
+pub struct Inbox(Arc<Waiting>);
+
+#[derive(Default)]
+struct Waiting {
+    queue: Mutex<Queue>,
+    kept: std::sync::Condvar,
+}
+
+#[derive(Default)]
+struct Queue {
+    jobs: VecDeque<Job>,
+    windows: std::collections::BTreeMap<usize, std::task::Waker>,
+}
 
 impl Inbox {
     fn put(
@@ -143,19 +155,52 @@ impl Inbox {
         edit: Option<crate::meter::EditTime>,
     ) -> mpsc::Receiver<(Answer, Option<sync::Version>)> {
         let (reply, answer) = mpsc::channel();
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).push_back(Job {
+        let mut queue = self.0.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        queue.jobs.push_back(Job {
             edit,
             window,
             ask,
             reply,
             ticket,
         });
+        let wake = queue.windows.remove(&window);
+        drop(queue);
+        self.0.kept.notify_one();
+        if let Some(wake) = wake {
+            wake.wake();
+        }
         answer
+    }
+
+    /// A kept process serves all its windows on one thread. Sleep only
+    /// while their shared queue is empty, at most to the next frame.
+    pub(crate) fn wait(&self, time: Duration) {
+        let queue = self.0.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(
+            self.0
+                .kept
+                .wait_timeout_while(queue, time, |queue| queue.jobs.is_empty())
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+    }
+
+    /// Register under the same lock as insertion so an arrival between
+    /// serving one batch and waiting for the next cannot get lost.
+    pub(crate) async fn ready(&self, window: usize) {
+        std::future::poll_fn(|cx| {
+            let mut queue = self.0.queue.lock().unwrap_or_else(PoisonError::into_inner);
+            if queue.jobs.iter().any(|job| job.window == window) {
+                return std::task::Poll::Ready(());
+            }
+            queue.windows.insert(window, cx.waker().clone());
+            std::task::Poll::Pending
+        })
+        .await
     }
 
     /// Only a request the window hasn't taken can still be cancelled.
     fn cancel(&self, ticket: &Arc<()>) -> bool {
-        let mut jobs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let jobs = &mut self.0.queue.lock().unwrap_or_else(PoisonError::into_inner).jobs;
         let Some(index) = jobs
             .iter()
             .position(|job| job.ticket.as_ref().is_some_and(|t| Arc::ptr_eq(t, ticket)))
@@ -167,7 +212,7 @@ impl Inbox {
     }
 
     fn take(&self, window: usize) -> Vec<Job> {
-        let mut waiting = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let waiting = &mut self.0.queue.lock().unwrap_or_else(PoisonError::into_inner).jobs;
         let (mine, others): (VecDeque<Job>, VecDeque<Job>) = waiting.drain(..).partition(|job| job.window == window);
         *waiting = others;
         mine.into()
@@ -1661,6 +1706,42 @@ fn png(picture: &Picture) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_burst_wakes_only_its_window_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::task::{Context, Wake, Waker};
+        #[derive(Default)]
+        struct Count(AtomicUsize);
+        impl Wake for Count {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let inbox = Inbox::default();
+        let parked = |window| {
+            let count = Arc::new(Count::default());
+            let waker = Waker::from(count.clone());
+            assert!(
+                std::pin::pin!(inbox.ready(window))
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_pending()
+            );
+            count
+        };
+        let (first, other) = (parked(1), parked(2));
+        for _ in 0..4 {
+            drop(inbox.put(1, Ask::Version, None, None));
+        }
+        assert_eq!(first.0.load(Ordering::Relaxed), 1);
+        assert_eq!(other.0.load(Ordering::Relaxed), 0);
+        assert!(
+            std::pin::pin!(inbox.ready(1))
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_ready()
+        );
+        assert_eq!(inbox.take(1).len(), 4);
+    }
 
     fn picture(width: u32, height: u32) -> Picture {
         let rgba = (0..width * height).flat_map(|n| [(n % 256) as u8, 0, 0, 255]).collect();

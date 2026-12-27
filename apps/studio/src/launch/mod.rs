@@ -1799,10 +1799,31 @@ fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
     }
     eprintln!("studio: headless, kept running: stop it to end");
     stop_on_signal();
+    let inbox = platforms.iter().find_map(|p| p.control.as_ref().map(|slot| &slot.inbox));
+    let period = Duration::from_micros(16_667);
+    let mut next = std::time::Instant::now() + period;
     while !STOPPED.load(std::sync::atomic::Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_micros(16_667));
+        let wait = next.saturating_duration_since(std::time::Instant::now());
+        if let Some(inbox) = inbox {
+            inbox.wait(wait);
+        } else {
+            std::thread::sleep(wait);
+        }
+        let tick = std::time::Instant::now() >= next;
+        if tick {
+            next = std::time::Instant::now() + period;
+        }
         for (dom, screen) in &mut windows {
-            dom.in_runtime(|| screen.tick());
+            if tick {
+                dom.in_runtime(|| screen.tick());
+            } else if !screen
+                .platform
+                .control
+                .as_ref()
+                .is_some_and(|slot| dom.in_runtime(|| slot.serve(screen, &screen.platform)) != 0)
+            {
+                continue;
+            }
             // Its tasks too, as a window's document polls them (the lights'
             // link host is one): each woken one run, nothing waited on.
             let mut cx = std::task::Context::from_waker(std::task::Waker::noop());

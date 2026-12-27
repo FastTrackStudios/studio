@@ -4545,6 +4545,22 @@ pub fn App() -> Element {
     Renders::count(&screen.renders.root);
     screen.meter.borrow_mut().rendered();
 
+    // A socket request wakes only its window, even between display ticks.
+    // Leave presence, playback and deferred actions on their own clock.
+    let serving = screen.clone();
+    use_future(move || {
+        let screen = serving.clone();
+        async move {
+            if screen.platform.kind == "desktop"
+                && let Some(slot) = &screen.platform.control
+            {
+                loop {
+                    slot.inbox.ready(slot.window).await;
+                    slot.serve(&screen, &screen.platform);
+                }
+            }
+        }
+    });
     let next_frame = platform.next_frame;
     let ticking = screen.clone();
     use_future(move || {
