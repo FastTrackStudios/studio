@@ -44,6 +44,15 @@ pub(super) fn Packs(face: FaceProps, values: Values) -> Element {
         None => String::new(),
     };
     let preferred = use_hook(pack::preferred);
+    let grab = use_signal(|| None::<hardware::Grab>);
+    let advance = use_callback(move |(_, value): (ParameterId, f64)| {
+        if let Some(key) = pack::name(session.state.as_deref()) {
+            let frames = value.round() as u32;
+            if frames != alignment {
+                session.apply.call((vec![], Some(pack::aligned(key, frames))));
+            }
+        }
+    });
     rsx! {
         div{style:"display:flex;align-items:center;gap:8px;padding:8px 12px;background:#171e26;font-size:12px;flex-wrap:wrap;",
             strong{style:"color:#85c3ff;","{name}"}
@@ -55,14 +64,64 @@ pub(super) fn Packs(face: FaceProps, values: Values) -> Element {
             if let Some(lib)=library{
                 button{style:BUTTON,onclick:move |_|lib.open.call(folder),"Load pack…"}
             }
-            if let Some(k)=key{
-                label{style:"color:#abbaca;","Advance "
-                    input{r#type:"number",min:0,max:64,style:"width:48px;background:#11171e;border:1px solid #384453;color:#deedfc;",value:"{alignment}",
-                        onchange:move |event|if let Ok(frames)=event.value().parse::<u32>(){session.apply.call((vec![],Some(pack::aligned(&k,frames))))}}
-                    " samples"
+            if key.is_some(){
+                hardware::KnobSurface {
+                    grab,
+                    on_change:advance,
+                    style:"width:115px;",
+                    Control{
+                        parameter:Parameter::new("advance","Advance (samples)",Unit::Number{decimals:0},0.,64.,0.).with_steps(65),
+                        value:f64::from(alignment),
+                        grab,
+                        change:advance
+                    }
                 }
                 button{style:BUTTON,onclick:move |_|{error.set(String::new());apply(&face,vec![],Some("[null,null]".into()))},"Built-in"}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use headless_window::Headless;
+
+    fn panel_with_missing_pack() -> Element {
+        // An invalid key is always missing, even on a developer machine.
+        let mut state = use_signal(|| pack::aligned("../absent", 5));
+        let apply = use_callback(move |(_, next): face::PanelChange| {
+            if let Some(key) = next {
+                state.set(key);
+            }
+        });
+        let face = FaceProps {
+            session: Some(face::PanelSession {
+                slot: "1".into(),
+                state: Some(state()),
+                apply,
+            }),
+            parameters: bass_channel::parameters(),
+            values: DEFAULTS.to_vec(),
+            form: FormFactor::Panel,
+            name: "Bass Channel".into(),
+            processor: "fts:bass-channel".into(),
+            bypassed: false,
+            on_change: use_callback(|_| {}),
+            on_bypass: None,
+        };
+        rsx! { Packs { face, values:DEFAULTS } }
+    }
+
+    #[test]
+    fn missing_pack_keeps_alignment_editable() {
+        let mut window = Headless::new(VirtualDom::new(panel_with_missing_pack), (870, 120), 0.);
+        let start = window.middle("[data-knob=advance][data-value=5]").unwrap();
+        window.down(start, 20.);
+        let end = (start.0, start.1 - 20.);
+        window.move_to(end, true, 40.);
+        window.up(end, 60.);
+        assert!(window.middle("[data-knob=advance]").is_some());
+        assert!(window.middle("[data-knob=advance][data-value=5]").is_none());
     }
 }
