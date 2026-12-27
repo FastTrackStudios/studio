@@ -1,1 +1,1 @@
-mod recorder;
+pub(crate) mod recorder;

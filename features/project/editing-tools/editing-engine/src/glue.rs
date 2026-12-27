@@ -98,7 +98,7 @@ impl Glue {
             bits_per_sample: 32,
             sample_format: hound::SampleFormat::Float,
         };
-        let mut writer = hound::WavWriter::new(BufWriter::new(file), spec).map_err(|e| e.to_string())?;
+        let mut writer = audio_files::wave::Writer::new(BufWriter::new(file), spec).map_err(|e| e.to_string())?;
         (self.render)(media, self.rate, row, curves, &mut |left, right| {
             for (&l, &r) in left.iter().zip(right) {
                 writer

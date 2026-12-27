@@ -426,3 +426,27 @@ fn a_recording_starts_in_the_mode_the_window_shows() {
     // The last recording's loop doesn't outlive the repeat.
     assert_eq!(mode_of_start(round, false, selection), M::Normal);
 }
+
+#[cfg(unix)]
+#[test]
+fn recording_warning_uses_the_armed_inputs_and_confirmation_still_places_one_undoable_take() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    here.engine.report();
+    assert!(here.engine.recording_seconds_left().is_some());
+    does(&mut here, RecorderAction::RecordAnyway);
+    here.engine.render_wav(24_000).unwrap();
+    does(&mut here, RecorderAction::StopRecording);
+    assert_eq!(takes(&here).len(), 1);
+    does(&mut here, project::HistoryAction::Undo);
+    assert!(takes(&here).is_empty());
+    does(
+        &mut here,
+        MixerAction::SetRecordArm {
+            id: TrackId(1),
+            armed: false,
+        },
+    );
+    here.engine.report();
+    assert_eq!(here.engine.recording_seconds_left(), None);
+}

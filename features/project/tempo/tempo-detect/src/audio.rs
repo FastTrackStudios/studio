@@ -52,9 +52,9 @@ impl std::error::Error for AudioError {}
 ///
 /// A file that is not a WAV.
 pub fn duration(path: &Path) -> Result<f64, AudioError> {
-    let reader = hound::WavReader::open(path).map_err(|e| AudioError(format!("{}: {e}", path.display())))?;
+    let reader = audio_files::wave::Reader::open(path).map_err(|e| AudioError(format!("{}: {e}", path.display())))?;
     let spec = reader.spec();
-    Ok(f64::from(reader.duration()) / f64::from(spec.sample_rate.max(1)))
+    Ok(reader.duration() as f64 / f64::from(spec.sample_rate.max(1)))
 }
 
 /// The file at `path` as mono, at its own rate.
@@ -64,7 +64,7 @@ pub fn duration(path: &Path) -> Result<f64, AudioError> {
 /// A file that is not a WAV, or one that stops short.
 pub fn read_mono(path: &Path) -> Result<Audio, AudioError> {
     let err = |e: hound::Error| AudioError(format!("{}: {e}", path.display()));
-    let mut reader = hound::WavReader::open(path).map_err(err)?;
+    let mut reader = audio_files::wave::Reader::open(path).map_err(err)?;
     let spec = reader.spec();
     let channels = usize::from(spec.channels.max(1));
     let frames = reader.duration() as usize;

@@ -13,8 +13,6 @@
 //! fair: a second a track as a song with many long files opened.)
 
 use std::{
-    fs::File,
-    io::BufReader,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError, Weak,
@@ -168,7 +166,7 @@ fn pass(shared: &Shared, windows: &mut Vec<Reading>, scratch: &mut Vec<f32>) -> 
 pub struct WavFrames {
     path: PathBuf,
     /// None while the file is away…
-    reader: Option<hound::WavReader<BufReader<File>>>,
+    reader: Option<audio_files::wave::Reader>,
     /// …and looked for again from then.
     look_at: Instant,
     /// Where it's there and doesn't read, and since when.
@@ -187,9 +185,9 @@ pub(crate) const BAD_SPOT: Duration = Duration::from_millis(1_500);
 
 impl WavFrames {
     pub fn open(path: &Path) -> Result<WavFrames, hound::Error> {
-        let reader = hound::WavReader::open(path)?;
+        let reader = audio_files::wave::Reader::open(path)?;
         let spec = reader.spec();
-        let frames = u64::from(reader.duration());
+        let frames = reader.duration();
         Ok(WavFrames {
             path: path.to_path_buf(),
             reader: Some(reader),
@@ -207,9 +205,9 @@ impl WavFrames {
     }
 
     /// The file opened again; none while it's away, or another is there.
-    fn again(&self) -> Option<hound::WavReader<BufReader<File>>> {
-        let reader = hound::WavReader::open(&self.path).ok()?;
-        (reader.spec() == self.spec && u64::from(reader.duration()) == self.frames).then_some(reader)
+    fn again(&self) -> Option<audio_files::wave::Reader> {
+        let reader = audio_files::wave::Reader::open(&self.path).ok()?;
+        (reader.spec() == self.spec && reader.duration() == self.frames).then_some(reader)
     }
 }
 
@@ -231,7 +229,7 @@ impl Frames for WavFrames {
     fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
         let channels = self.channels();
         let count = (into.len() / channels).min(self.frames.saturating_sub(from) as usize);
-        let Ok(at) = u32::try_from(from) else { return 0 };
+        let at = from;
         if count == 0 {
             return 0;
         }
@@ -273,7 +271,7 @@ impl Frames for WavFrames {
 }
 
 /// `into` from `reader`'s frame `at`; how many samples it read.
-fn read_at(reader: &mut hound::WavReader<BufReader<File>>, spec: hound::WavSpec, at: u32, into: &mut [f32]) -> usize {
+fn read_at(reader: &mut audio_files::wave::Reader, spec: hound::WavSpec, at: u64, into: &mut [f32]) -> usize {
     if reader.seek(at).is_err() {
         return 0;
     }
@@ -349,5 +347,38 @@ mod tests {
         std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
         assert_eq!(read(0, true), first);
         assert_eq!(read(30_000, true), vec![0.0; 2_000]);
+    }
+}
+
+#[test]
+fn streaming_beyond_four_billion_frames() {
+    use std::io::{Seek, SeekFrom, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.wav");
+    let file = std::fs::File::create(&path).unwrap();
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    audio_files::wave::Writer::new(file, spec).unwrap().finalize().unwrap();
+    let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    let frames = (1u64 << 32) + 2;
+    file.set_len(80 + 4 * frames).unwrap();
+    audio_files::wave::recover_take(&path, frames, 48000).unwrap();
+    file.seek(SeekFrom::End(-8)).unwrap();
+    file.write_all(&0.25f32.to_le_bytes()).unwrap();
+    file.write_all(&(-0.5f32).to_le_bytes()).unwrap();
+    for tag in [b"RF64", b"BW64"] {
+        file.rewind().unwrap();
+        file.write_all(tag).unwrap();
+        let mut reader = super::open_file(&path).unwrap();
+        assert_eq!(reader.frames(), frames);
+        let mut out = [0.; 3];
+        assert_eq!(reader.read(frames - 3, &mut out), 3);
+        assert_eq!(out, [0., 0.25, -0.5]);
+        assert_eq!(reader.read(frames - 1, &mut out), 1);
+        assert_eq!(out[0], -0.5);
     }
 }

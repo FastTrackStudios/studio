@@ -363,6 +363,7 @@ pub struct Screen {
     /// When the meters are next read, and when they last were (ms).
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
+    pub(crate) low_space: Signal<Option<u64>>,
     /// This window's edits of the looks and colour presets, to take back.
     pub look_history: Rc<RefCell<desk_items::look_history::LookHistory>>,
     /// What the last look for the song's missing files came to, until its
@@ -710,6 +711,7 @@ impl Screen {
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
+            low_space: Signal::new(None),
             look_history: Rc::default(),
             missing_media: Signal::new(None),
             unavailable_slots: Signal::new(Vec::new()),
@@ -1138,6 +1140,10 @@ impl Screen {
         let done = self.run_request(action);
         let mut refused = self.refused;
         match done {
+            Err(actions::Refusal::Recording(recording::RecordingError::LowSpace { seconds })) => {
+                let mut ask = self.low_space;
+                ask.set(Some(seconds));
+            }
             // A person's first save of an imported song: asked where.
             Err(actions::Refusal::ProjectFile(project_file::ProjectFileError::Untitled)) => self.choose_first_save(),
             Ok(_) => {}
@@ -4052,7 +4058,7 @@ impl Screen {
     }
 
     #[tracing::instrument(skip_all, name = "ui.follow_transport")]
-    fn follow_transport(&self) {
+    pub(crate) fn follow_transport(&self) {
         let (state, now) = {
             let studio = self.platform.studio.borrow();
             let transport = studio.transport();
@@ -4277,6 +4283,7 @@ pub fn App() -> Element {
                 NavigatorHere {}
                 div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
             }
+            crate::record_space::Confirm {}
             KeyLine {}
             PerfLine {}
             SignalPedalHere {}

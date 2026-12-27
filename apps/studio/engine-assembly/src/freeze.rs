@@ -219,8 +219,8 @@ impl crate::Engine {
         {
             return Err("No aligned pre-fader tap".into());
         }
-        let mut file = hound::WavReader::open(&path).map_err(|e| e.to_string())?;
-        if u64::from(file.duration()) != frames || file.spec().sample_rate != rate || file.spec().channels != 2 {
+        let mut file = audio_files::wave::Reader::open(&path).map_err(|e| e.to_string())?;
+        if file.duration() != frames || file.spec().sample_rate != rate || file.spec().channels != 2 {
             return Err("Incomplete freeze file".into());
         }
         let mut audible = false;

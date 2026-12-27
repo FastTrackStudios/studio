@@ -17,6 +17,7 @@ media-finding.workspace = true
 # Where a media file's proxy is (`proxy_path`): played when the file isn't here.
 media-streaming.workspace = true
 time.workspace = true
+audio-files = { path = "../audio-files", default-features = false, features = ["write"] }
 hound.workspace = true
 rubato.workspace = true
 # Everything that isn't a WAV hound reads: symphonia 0.5 (MPL-2.0, pure
