@@ -53,6 +53,7 @@ const fn default_block() -> u32 {
 
 /// Whether the engine renders ahead, and how far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
 pub struct RenderAhead {
     pub on: bool,
     /// How far ahead of the playhead, ms: 1 to [`MOST_MS`].
@@ -65,11 +66,10 @@ pub struct RenderAhead {
 }
 
 impl Default for RenderAhead {
-    /// Off (Buffer Guard waits on its soak and the Linux numbers before it
-    /// is on by default), 200 ms deep when on (REAPER's), blocks of 1,024.
+    /// A new device renders 200 ms ahead in blocks of 1,024 frames.
     fn default() -> Self {
         RenderAhead {
-            on: false,
+            on: true,
             depth_ms: 200,
             block_frames: default_block(),
         }
@@ -183,11 +183,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_is_reapers() {
+    fn new_devices_render_ahead() {
         assert_eq!(
             RenderAhead::default(),
             RenderAhead {
-                on: false,
+                on: true,
                 depth_ms: 200,
                 block_frames: 1_024
             }
@@ -197,12 +197,26 @@ mod tests {
     }
 
     #[test]
+    fn omitted_fields_take_the_default_and_an_explicit_off_survives() {
+        let partial: RenderAhead = serde_json::from_str(r#"{"depth_ms": 400}"#).unwrap();
+        assert_eq!(
+            partial,
+            RenderAhead {
+                depth_ms: 400,
+                ..RenderAhead::default()
+            }
+        );
+        let off: RenderAhead = serde_json::from_str(r#"{"on": false}"#).unwrap();
+        assert!(!off.on);
+        assert_eq!(
+            serde_json::from_str::<RenderAhead>(&serde_json::to_string(&off).unwrap()).unwrap(),
+            off
+        );
+    }
+
+    #[test]
     fn set_render_ahead_changes_what_it_names() {
-        let off = RenderAhead {
-            on: true,
-            ..RenderAhead::default()
-        }
-        .apply(&RenderAheadAction::SetRenderAhead {
+        let off = RenderAhead::default().apply(&RenderAheadAction::SetRenderAhead {
             on: Some(false),
             depth_ms: None,
             block_frames: None,

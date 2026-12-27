@@ -33,7 +33,12 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
 /// An engine whose config folder is `dir`.
 fn engine(dir: &Path) -> Engine {
     let engine = offline();
-    engine.open_library(&studio_config::Config {
+    engine.open_library(&library(dir));
+    engine
+}
+
+fn library(dir: &Path) -> studio_config::Config {
+    studio_config::Config {
         songs: dir.join("Songs"),
         setlists: dir.join("Setlists"),
         presets: dir.join("Presets"),
@@ -47,8 +52,32 @@ fn engine(dir: &Path) -> Engine {
         plugin_folders: Vec::new(),
         file: None,
         reference: false,
-    });
-    engine
+    }
+}
+
+#[test]
+fn guard_starts_on_unless_the_device_saved_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = |config: &studio_config::Config| {
+        let engine = studio_parts::start(Config {
+            output: Output::Offline,
+            buffer_guard: Some(crate::BufferGuard::default()),
+            ..Config::default()
+        })
+        .unwrap();
+        engine.open_library(config);
+        engine
+    };
+    let on = |engine: &Engine| engine.guard.as_ref().unwrap().shared.on.load(std::sync::atomic::Ordering::Relaxed);
+    let mut config = library(dir.path());
+    let first = open(&config);
+    assert!(on(&first));
+    run(&first, "render_ahead.set_render_ahead", json!({"on": false})).unwrap();
+    assert!(!on(&first));
+    drop(first);
+    assert!(!on(&open(&config)));
+    config.device_settings = None;
+    assert!(on(&open(&config)));
 }
 
 fn sample(name: &str) -> Option<Value> {
