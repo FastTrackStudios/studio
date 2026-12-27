@@ -104,14 +104,26 @@ fn compression_releases_after_a_loud_tone_at_each_rate() {
 #[test]
 fn transpose_moves_a_bass_note_by_the_requested_interval() {
     for rate in [44100, 48000, 96000] {
-        for semitones in [-12., -3., 5., 12.] {
+        for (semitones, splice) in [
+            (-12., 0.),
+            (-3., 0.),
+            (5., 0.),
+            (12., 0.),
+            (-12., 1.),
+            (-4., 1.),
+            (-5., 1.),
+            (5., 1.),
+            (12., 1.),
+        ] {
             let mut v = DEFAULTS;
             v[2] = 0.;
             v[5] = 0.;
             v[24] = 0.;
             v[4] = semitones;
+            v[40] = splice;
             let mut channel = Channel::new(rate as f64, [[None, None], [None, None]]).unwrap();
             channel.configure(v);
+            assert_eq!(channel.pitch_latency() == 0, splice == 1.);
             let mut crossings = 0;
             let mut last = 0.;
             for i in 0..2 * rate {

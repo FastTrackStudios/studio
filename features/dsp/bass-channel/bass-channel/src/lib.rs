@@ -6,11 +6,11 @@ use alloc::vec::Vec;
 use parameters::{Parameter, ParameterId, Unit};
 
 pub const MICS: [&str; 7] = ["Dynamic A", "Dynamic B", "Dynamic C", "Condenser", "Ribbon A", "Ribbon B", "Custom"];
-pub const PARAMETER_COUNT: usize = 40;
+pub const PARAMETER_COUNT: usize = 41;
 pub type Values = [f64; PARAMETER_COUNT];
 pub const DEFAULTS: Values = [
     0., 0., 1., -80., 0., 1., 1., 0.5, 200., -12., 1., 0.5, -12., 1., 0.5, 800., -12., 1., 0., 0., 0., 0., 0., 0., 1., 1., 0., 0.5, 0., 0.,
-    0., 0., 1., 4., 0.5, 0., 0., 0., 0., 0.,
+    0., 0., 1., 4., 0.5, 0., 0., 0., 0., 0., 0.,
 ];
 pub fn position(id: &str) -> Option<usize> {
     parameters().iter().position(|p| p.id == ParameterId::name(id))
@@ -63,6 +63,7 @@ pub fn parameters() -> Vec<Parameter> {
     }
     p[33].default = 4.;
     p.push(Parameter::toggle("stereo", "Stereo", false));
+    p.push(Parameter::toggle("splice", "Splice", false));
     p
 }
 #[cfg(test)]
