@@ -1435,6 +1435,7 @@ pub fn render_schedule(
     schedule: &Schedule,
     opts: &DocumentRenderOptions,
 ) -> DocumentRenderResult {
+    let _reads = crate::offline_reads();
     let mut audio: Vec<f32> = Vec::new();
     let mut buf: Vec<f32> = Vec::new();
     let (transitions, reactive_fallbacks, reconstructed_events, emitted_markers) =
@@ -1479,6 +1480,7 @@ pub fn render_schedule_buses(
     opts: &DocumentRenderOptions,
     routing: &std::collections::BTreeMap<ArticClass, String>,
 ) -> DocumentBusRenderResult {
+    let _reads = crate::offline_reads();
     let bus_of = |class: ArticClass| -> String { routing.get(&class).cloned().unwrap_or_else(|| "main".to_string()) };
     let longs_bus = bus_of(ArticClass::Longs);
     let shorts_bus = bus_of(ArticClass::Shorts);
