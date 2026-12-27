@@ -1042,6 +1042,7 @@ impl FtsEq {
     }
 }
 
+mod group;
 mod output;
 mod processing;
 mod routing;

@@ -46,6 +46,12 @@ impl Inverting {
 const THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
 
 impl Processor for Inverting {
+    fn batch(&self) -> Option<processor::Batch> {
+        Some(processor::Batch::new::<Self>(|_, _| false))
+    }
+    fn batch_state(&mut self) -> Option<&mut dyn core::any::Any> {
+        Some(self)
+    }
     fn name(&self) -> &'static str {
         "inverting"
     }
@@ -612,4 +618,41 @@ fn bypass_rest_preserves_wrapped_history_for_every_delay() {
             }
         }
     }
+}
+
+#[test]
+fn processor_group_keeps_delayed_dry_audio_for_the_next_bypass() {
+    use processor::PortBuffer;
+    let (control, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 1.0);
+    assert!(slot.batch().is_some());
+    let mut buffer = [PortBuffer::new(THROUGH[0].kind, &FORMAT)];
+    for pass in 0..4 {
+        buffer[0].clear(93);
+        let dry = buffer[0].get_mut::<Audio>().unwrap();
+        for ch in 0..2 {
+            for (i, x) in dry.channel_mut(ch).iter_mut().enumerate() {
+                *x = input(pass * 93 + i, ch);
+            }
+        }
+        let block = Block::new((pass * 93) as u64, 93, RATE);
+        architect::rt::assert_no_alloc(|| {
+            assert!(slot.batch_state().is_some());
+            slot.batch_finished(&block, &Inputs::new(&buffer));
+        });
+        for ch in 0..2 {
+            for i in 0..64 {
+                assert_eq!(slot.lines[ch][(slot.at + i) % 64], input((pass + 1) * 93 - 64 + i, ch));
+            }
+        }
+    }
+    control.follow(false, 1.0);
+    assert!(slot.batch().is_none());
+    assert!(slot.batch_state().is_none());
+    control.follow(true, 0.5);
+    assert!(slot.batch_state().is_none());
+    run(&mut slot, 1, |_| {});
+    control.follow(true, 1.0);
+    assert!(slot.batch_state().is_none());
+    run(&mut slot, 3, |_| {});
+    assert!(slot.batch_state().is_some());
 }

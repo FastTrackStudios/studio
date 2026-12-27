@@ -90,6 +90,18 @@ impl Tdf2Section {
         output
     }
 
+    // A second positive-zero input must leave the very same state,
+    // including signed zero. Never infer this from the last output.
+    pub(super) fn rests_at_zero(&self) -> bool {
+        let mut probe = self.clone();
+        (0..2).all(|ch| {
+            let i = Channel::new(ch);
+            probe.tick(0.0, ch).to_bits() == 0
+                && self.state[i].s1.to_bits() == probe.state[i].s1.to_bits()
+                && self.state[i].s2.to_bits() == probe.state[i].s2.to_bits()
+        })
+    }
+
     /// Reset all state to zero.
     pub const fn reset(&mut self) {
         self.state.fill(Tdf2State { s1: 0.0, s2: 0.0 });

@@ -415,6 +415,27 @@ impl EqController {
 }
 
 impl Processor for EqProcessor {
+    fn batch(&self) -> Option<processor::Batch> {
+        Some(processor::Batch::new::<Self>(Self::process_group))
+    }
+    fn batch_state(&mut self) -> Option<&mut dyn core::any::Any> {
+        if self.feed.is_watched()
+            || self.surround.is_some()
+            || self.pending.is_some()
+            || !self.lane_edits.is_empty()
+            || self.values.updated()
+            || self.taken != self.playing
+            || !self.stage.can_group(self.left.len())
+        {
+            return None;
+        }
+        self.pending = self.edits.pop();
+        if self.pending.is_some() {
+            return None;
+        }
+        Some(self)
+    }
+
     fn skip_bypassed(&mut self, entering: bool) -> bool {
         if self.feed.is_watched() || self.surround.is_some() || !self.lane_edits.is_empty() {
             return false;
@@ -593,3 +614,5 @@ impl EqProcessor {
 
 #[cfg(test)]
 mod tests;
+
+mod group;

@@ -10,6 +10,7 @@ description = "The EQ on the engine: one stage of the FTS EQ (its parametric eng
 kind = "impl"
 
 [dependencies]
+arrayvec = "0.7"
 eq.workspace = true
 eq-dsp.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }

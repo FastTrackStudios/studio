@@ -155,6 +155,7 @@ fn on(value: f64) -> bool {
 /// playing, then the output gain.
 pub struct Stage {
     pub parametric: Box<CanonicalEq>,
+    batch: crate::runtime::section::SectionBatch,
     pub neve: Neve1073Model,
     pub pultec: HardwareEqModel,
     pub api: HardwareEqModel,
@@ -182,6 +183,7 @@ impl Stage {
         let mut parametric = Box::new(CanonicalEq::new(hz));
         parametric.prepare(hz, max_frames.max(1));
         Stage {
+            batch: Default::default(),
             parametric,
             neve: Neve1073Model::new(hz, Neve1073Settings::default()),
             pultec: HardwareEqModel::new(hz, HardwareEqSettings::Pultec(PultecEqp1aSettings::default())),
@@ -226,12 +228,51 @@ impl Stage {
             4 | 5 => self.ssl.process(left, right),
             _ => self.parametric.process_keyed(left, right, key),
         }
+        self.apply_level(left, right);
+    }
+
+    fn apply_level(&mut self, left: &mut [f64], right: &mut [f64]) {
         // At 0 dB a multiply by exactly 1.0: the EQ is untouched.
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let gain = self.level.next(self.output_gain);
             *l *= gain;
             *r *= gain;
         }
+    }
+}
+
+/// A fully prepared parametric EQ and a stereo span between edits.
+pub struct EqLane<'a> {
+    pub stage: &'a mut Stage,
+    pub left: &'a mut [f64],
+    pub right: &'a mut [f64],
+}
+
+impl Stage {
+    /// A conservative fast path. Any other model, transitioning band
+    /// or dynamic path keeps the ordinary processor.
+    pub fn can_group(&self, frames: usize) -> bool {
+        self.model == 0 && self.parametric.can_group(frames)
+    }
+
+    /// Refuse every lane before any samples or histories change.
+    #[must_use]
+    pub fn process_group(lanes: &mut [EqLane<'_>]) -> bool {
+        let Some(first) = lanes.first() else { return false };
+        let frames = first.left.len();
+        if !(2..=16).contains(&lanes.len())
+            || frames == 0
+            || lanes
+                .iter()
+                .any(|x| x.left.len() != frames || x.right.len() != frames || !x.stage.can_group(frames))
+        {
+            return false;
+        }
+        CanonicalEq::process_group(first.stage.batch, lanes);
+        for lane in lanes {
+            lane.stage.apply_level(lane.left, lane.right);
+        }
+        true
     }
 }
 

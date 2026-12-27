@@ -114,6 +114,11 @@ impl EqChain {
         if !self.has_active_bands() {
             return;
         }
+        // Only a fixed point can skip a whole block. A silent input
+        // alone says nothing about a resonant filter's remaining tail.
+        if left.iter().chain(right.iter()).all(|x| x.to_bits() == 0) && self.bands.iter().all(Band::rests_at_zero) {
+            return;
+        }
         // Band by band over the block, not sample by sample through every
         // band: a band's output at a sample depends only on its own state
         // and the band before it at that sample, so the order is free, and
@@ -195,6 +200,38 @@ mod tests {
                         *ri = m - s;
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn silence_skips_only_stationary_filters_and_preserves_the_tail() {
+        let make = || {
+            let mut c = EqChain::new();
+            let i = c.add_band().unwrap();
+            let b = c.band_mut(i).unwrap();
+            b.enabled = true;
+            b.filter_type = FilterType::Lowpass;
+            b.freq_hz = 200.0;
+            c.update_band(i);
+            c.band_mut(i).unwrap().snap_bypass();
+            c
+        };
+        let (mut actual, mut reference) = (make(), make());
+        for block in 0..10 {
+            let mut l = [0.0; 93];
+            let mut r = l;
+            if block == 3 || block == 8 {
+                l[92] = 0.75;
+                r[92] = -0.25;
+            }
+            let (mut a, mut b) = (l, r);
+            actual.process(&mut l, &mut r);
+            sample_outer(&mut reference, &mut a, &mut b);
+            assert_eq!(l.map(f64::to_bits), a.map(f64::to_bits));
+            assert_eq!(r.map(f64::to_bits), b.map(f64::to_bits));
+            if block == 1 || block == 3 {
+                assert_eq!(actual.band(0).unwrap().rests_at_zero(), block == 1);
             }
         }
     }
