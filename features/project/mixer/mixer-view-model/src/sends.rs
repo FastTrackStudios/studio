@@ -271,6 +271,17 @@ pub fn send_rows(project: &ProjectState, row: &SendRow) -> Vec<Row> {
         edit: toggle_mute(row),
     }];
     if row.audio {
+        let holder = parameters::Holder::Send(row.id.0);
+        for (label, name) in [
+            ("Envelope · Level", parameters::strip::VOLUME),
+            ("Envelope · Pan", parameters::strip::PAN),
+            ("Envelope · Mute", parameters::strip::MUTE),
+        ] {
+            rows.push(Row::Sub(
+                label.into(),
+                crate::passes::envelope_rows(project, parameters::Address::new(holder, name)),
+            ));
+        }
         rows.extend([
             Row::Sub(format!("Level: {} dB", db_label(row.gain)), levels(row)),
             Row::Sub("Pan".into(), pans(row)),

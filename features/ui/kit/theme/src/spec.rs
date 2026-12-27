@@ -737,6 +737,7 @@ const TCP_ROW: &[&str] = &[
     "row.name_size",
     "row.input",
     "row.renaming",
+    "track.automation",
     "ui.recording",
     "ui.automation",
     "ui.hover",

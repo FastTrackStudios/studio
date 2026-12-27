@@ -22,6 +22,11 @@
 
 mod agent_pointer;
 mod arrangement_menu;
+
+/// The window knows which hosted editor was last moved. Read only when
+/// the user opens the menu, without subscribing every track to touches.
+#[derive(Clone, Copy)]
+pub struct LastTouchedMenu(pub dioxus::prelude::Callback<(), Vec<mixer_view_model::list::Row>>);
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;

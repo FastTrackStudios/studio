@@ -150,6 +150,7 @@ pub enum Drag {
 /// A list a press opens, to pick from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
+    Envelope(Control),
     Input,
     Output,
     PanMode,
@@ -167,6 +168,7 @@ impl Menu {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
+            Menu::Envelope(_) => "envelope",
             Menu::Input => "input",
             Menu::Output => "output",
             Menu::PanMode => "pan-mode",
