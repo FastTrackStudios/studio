@@ -94,6 +94,7 @@ struct Shared {
     /// generation, read by a worker only after it claims a step of it.
     job: UnsafeCell<Option<*const (dyn Steps + 'static)>>,
     quit: AtomicBool,
+    serial_export: AtomicBool,
     /// The workers parked (bit `n` for worker `n`): the ones a job wakes.
     /// The rest are hot and take the job without a wake-up.
     parked: AtomicU64,
@@ -149,6 +150,12 @@ pub struct Workers {
 }
 
 impl Workers {
+    /// Leave offline printing to its caller while the device needs the
+    /// cores. A block already in progress always finishes with its team.
+    pub fn set_serial_export(&self, serial: bool) {
+        self.shared.serial_export.store(serial, Ordering::Relaxed);
+    }
+
     /// The workers to take `priority` (`None`: as they are), each from its
     /// own thread, at once.
     pub fn set_priority(&self, priority: Option<WorkerPriority>) {
@@ -226,6 +233,7 @@ impl Pool {
             done: AtomicUsize::new(0),
             job: UnsafeCell::new(None),
             quit: AtomicBool::new(false),
+            serial_export: AtomicBool::new(false),
             parked: AtomicU64::new(0),
             watch_ns: AtomicU64::new(HOT.as_nanos() as u64),
             priority: Mutex::new(None),
@@ -271,6 +279,10 @@ impl Pool {
             self.shared.longest_wait.fetch_max(self.block_wait, Ordering::Relaxed);
             self.block_wait = 0;
         }
+    }
+
+    pub(crate) fn serial_export(&self) -> bool {
+        self.shared.serial_export.load(Ordering::Relaxed)
     }
 
     /// How many workers it has besides the real-time thread.

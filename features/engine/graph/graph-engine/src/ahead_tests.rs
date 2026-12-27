@@ -437,6 +437,8 @@ fn export_includes_feeds_and_preserves_delay_compensation() {
     m.controller.commit().unwrap();
     let mut printed = Vec::new();
     for b in 0..100 {
+        // Playback starts and stops during a print.
+        m.controller.workers().set_serial_export((20..60).contains(&b));
         m.processor.process(&Block::new(b * u64::from(FRAMES), FRAMES, RATE)).unwrap();
         take(&m, &mut printed);
     }

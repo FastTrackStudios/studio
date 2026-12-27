@@ -1104,6 +1104,15 @@ fn start_shared(
     };
     let media_folder = Arc::new(Mutex::new(String::from(".")));
     let mixdown = Arc::new(mixdown::EngineMixdown {
+        device_busy: {
+            let (transport, recorder, wake) = (transport.clone(), Arc::downgrade(&recorder), wake.clone());
+            Arc::new(move || {
+                live_output
+                    && (wake.monitoring.load(std::sync::atomic::Ordering::Relaxed)
+                        || transport.state().playing
+                        || recorder.upgrade().is_some_and(|r| r.state().recording()))
+            })
+        },
         alerts: Arc::default(),
         mix: Arc::clone(&mix),
         slept: Arc::default(),

@@ -1210,7 +1210,7 @@ impl GraphProcessor {
             // SAFETY: read only here; its cells are written by whoever runs them.
             let schedule = unsafe { &*core.schedule.get() };
             let fill = if held { Fill::Live(lanes) } else { Fill::Whole };
-            if pool.workers() == 0 {
+            if pool.workers() == 0 || (schedule.export.is_some() && pool.serial_export()) {
                 let one = |s: usize| {
                     if pumped == Some(s) {
                         return;

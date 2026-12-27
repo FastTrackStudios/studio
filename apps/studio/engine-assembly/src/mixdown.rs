@@ -35,6 +35,7 @@ use crate::{Config, Engine, Output};
 
 /// The engine's mix for renders and listens.
 pub struct EngineMixdown {
+    pub(crate) device_busy: Arc<dyn Fn() -> bool + Send + Sync>,
     pub(crate) alerts: Arc<failures::Alerts>,
     /// The live engine's mix: its plug-in host and its instances' state,
     /// which a copy hosts and loads instances of its own from.
@@ -81,6 +82,7 @@ impl EngineMixdown {
             mix: Arc::clone(&self.mix),
             slept: Arc::clone(&self.slept),
             config: self.config,
+            device_busy: self.device_busy.clone(),
             media: self.folder(),
             session: self.session.folder(),
             state,
@@ -113,6 +115,7 @@ impl EngineMixdown {
                 mix: Arc::clone(&self.mix),
                 slept: Arc::default(),
                 config: self.config,
+                device_busy: self.device_busy.clone(),
                 media: folder.display().to_string(),
                 session: Some(folder.to_path_buf()),
                 state,
@@ -126,6 +129,7 @@ impl EngineMixdown {
 
 /// A song as it was at one moment: a [`Mixdown`] nothing changes.
 pub(crate) struct SongAsItWas {
+    device_busy: Arc<dyn Fn() -> bool + Send + Sync>,
     pub(crate) alerts: Arc<failures::Alerts>,
     /// The live engine's mix, for its plug-in host.
     mix: Arc<Mutex<crate::Mix>>,
@@ -555,6 +559,8 @@ fn silent_items(state: &ProjectState, heard: &[ProjectAction], tapped: &[TrackId
 /// where the song does, not as late as its graph is. Dropped, its plug-ins'
 /// instances go with it.
 struct Copy {
+    workers: graph_engine::Workers,
+    device_busy: Arc<dyn Fn() -> bool + Send + Sync>,
     pub(crate) alerts: Arc<failures::Alerts>,
     engine: Engine,
     failures: failures::Watch,
@@ -619,6 +625,9 @@ impl Mixing for Copy {
     /// master `line_up` by the song's latency, `listen/render.rs`): the
     /// render is the song in time, whatever its effects' latency.
     fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String> {
+        // Check on every pull, including during a long export, off the
+        // audio thread. Recording and stopped input monitoring count too.
+        self.workers.set_serial_export((self.device_busy)());
         if !self.lined_up {
             self.lined_up = true;
             let late = self.engine.latency().map_err(|why| why.to_string())?;
@@ -661,6 +670,14 @@ impl SongAsItWas {
             Config {
                 output: Output::Offline,
                 realtime_workers: Some(false),
+                // More helpers than the device uses on large machines.
+                // Beyond twelve, contention outweighed the gain on long
+                // mixes. Honour an explicit count, including serial.
+                workers: Some(
+                    self.config
+                        .workers
+                        .unwrap_or_else(|| std::thread::available_parallelism().map_or(0, |n| n.get().saturating_sub(1).min(12))),
+                ),
                 channels: 2,
                 // Rendered in the offline block, at least: fewer crossings
                 // into sandboxed plug-ins for the same sound.
@@ -677,7 +694,14 @@ impl SongAsItWas {
         )
         .map_err(|why| why.to_string())?;
         // Already the copy: refused below, it lets go of what it made.
+        let workers = {
+            let mut mix = copy.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            mix.graph.for_export();
+            mix.graph.workers().clone()
+        };
         let copy = Copy {
+            workers,
+            device_busy: self.device_busy.clone(),
             engine: copy,
             failures: Default::default(),
             from,
@@ -685,9 +709,6 @@ impl SongAsItWas {
             lined_up: false,
             slept: Arc::clone(&self.slept),
         };
-        // The offline copy alone can let independent tracks run at
-        // different depths. Keep the device graph on its live schedule.
-        copy.engine.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.for_export();
         // No video part: only the copy's sound is kept, and a render would
         // wait for every picture of the song.
         copy.engine.media_in(Path::new(&self.media));
