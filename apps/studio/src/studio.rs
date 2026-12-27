@@ -921,14 +921,23 @@ impl Studio {
     /// Every action is one `action.run` span: its name, where it came
     /// from and whether it was done.
     pub fn execute(&mut self, request: Request, now_ms: f64) -> Result<Option<Value>, Refusal> {
+        self.execute_timed(None, request, now_ms)
+    }
+
+    pub(crate) fn execute_timed(
+        &mut self,
+        edit: Option<crate::meter::EditTime>,
+        request: Request,
+        now_ms: f64,
+    ) -> Result<Option<Value>, Refusal> {
         let span = tracing::info_span!("action.run", action = %request.action.name(), source = self.source.get().word(), outcome = tracing::field::Empty);
         let _entered = span.enter();
-        let done = self.execute_here(request, now_ms);
+        let done = self.execute_here(edit, request, now_ms);
         span.record("outcome", if done.is_ok() { "done" } else { "refused" });
         done
     }
 
-    fn execute_here(&mut self, request: Request, now_ms: f64) -> Result<Option<Value>, Refusal> {
+    fn execute_here(&mut self, edit: Option<crate::meter::EditTime>, request: Request, now_ms: f64) -> Result<Option<Value>, Refusal> {
         let Request { by, action } = request;
         if by != self.who.author {
             // A window acts as its own person only.
@@ -967,9 +976,15 @@ impl Studio {
                 None
             };
             let mut actions = studio_engine::with_written_notes(&state, vec![project]);
+            if let Some(edit) = edit {
+                edit.mark("document");
+            }
             match actions.len() {
                 1 => self.project.execute(actions.remove(0))?,
                 _ => self.project.execute_all(actions)?,
+            }
+            if let Some(edit) = edit {
+                edit.mark("document done");
             }
             self.named = self.named.joined(now);
             self.stepped(before);
@@ -1062,6 +1077,7 @@ impl Studio {
                     .paste(&self.project.state(), self.timeline.presence.edit_cursor)
                     .ok_or(timeline::TimelineError::NoEnvelopePoints)?;
                 self.execute_here(
+                    edit,
                     Request {
                         by,
                         action: Action::Automation(action),
@@ -1075,6 +1091,7 @@ impl Studio {
                 let action = timeline_view_model::envelope::reveal(&state, address);
                 if let Some(action) = action {
                     self.execute_here(
+                        edit,
                         Request {
                             by,
                             action: Action::Automation(action),

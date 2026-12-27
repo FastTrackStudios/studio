@@ -93,6 +93,14 @@ pub mod metric {
     pub const UI_FRAMES: &str = "histogram.ui_frames";
     /// The usual time between frames, in milliseconds (the median).
     pub const UI_FRAME_MS: &str = "histogram.ui_frame_ms";
+    /// Time between frames at the 95th percentile.
+    pub const UI_FRAME_P95_MS: &str = "histogram.ui_frame_p95_ms";
+    /// Presents per second, including intervals when the window didn't draw.
+    pub const UI_FPS: &str = "histogram.ui_fps";
+    /// Root component renders per second.
+    pub const UI_RENDERS_PER_SECOND: &str = "histogram.ui_renders_per_second";
+    /// Incoming session messages per second.
+    pub const UI_MESSAGES_PER_SECOND: &str = "histogram.ui_messages_per_second";
     /// 99 in 100 frames came sooner than this, in milliseconds.
     pub const UI_FRAME_P99_MS: &str = "histogram.ui_frame_p99_ms";
     /// The longest time between frames, in milliseconds.
@@ -185,6 +193,10 @@ pub mod metric {
         TRACKS_RECOLOURED,
         UI_FRAMES,
         UI_FRAME_MS,
+        UI_FRAME_P95_MS,
+        UI_FPS,
+        UI_RENDERS_PER_SECOND,
+        UI_MESSAGES_PER_SECOND,
         UI_FRAME_P99_MS,
         UI_FRAME_MAX_MS,
         UI_LONG_FRAMES,
