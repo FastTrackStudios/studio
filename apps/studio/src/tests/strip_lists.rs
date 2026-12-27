@@ -528,3 +528,55 @@ fn redo_after_undo_removes_the_focused_effect() {
     }
     assert!(window.find("[data-effect-window]").is_some());
 }
+
+#[test]
+fn strip_insert_comparison_swaps_settings_and_undoes_together() {
+    use mixer::view::InsertOperation as Op;
+    let (mut room, studio, old, _) = an_effects_window();
+    drop(old);
+    room.pump();
+    let engine = room.hub.borrow().engine().clone();
+    engine.render_wav(4800).unwrap();
+    assert_eq!(engine.insert_costs().len(), 2);
+    let (mut window, screen) = super::window_point::draw_with_hub(studio.clone(), "Mix", Some(room.hub.clone()));
+    let owner = effect_chains::Owner::Track(KICK);
+    let chain = || studio.borrow().project().effects.chain(owner).unwrap().clone();
+    let a = chain();
+    window
+        .in_runtime(|| screen.run_request(crate::insert_compare::action(owner, Op::Show)))
+        .unwrap();
+    settle(&mut window, 1300.);
+    click(&mut window, "[data-store-inserts]", 1400.);
+    window.in_runtime(|| {
+        for block in ["1", "2"] {
+            screen
+                .run_request(actions::Action::Effects(effect_chains::EffectsAction {
+                    owner,
+                    action: signal::ChainAction::SetBlockWet {
+                        layer: signal::MAIN.into(),
+                        block: block.into(),
+                        wet: 0.5,
+                    },
+                }))
+                .unwrap();
+        }
+    });
+    settle(&mut window, 1500.);
+    let b = chain();
+    assert_ne!(a, b);
+    if let Some(path) = std::env::var_os("INSERT_PNG") {
+        let p = window.pixels();
+        let mut enc = png::Encoder::new(std::fs::File::create(path).unwrap(), p.width, p.height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&p.rgba).unwrap();
+    }
+    click(&mut window, "[data-swap-inserts]", 1600.);
+    assert_eq!(chain(), a);
+    window
+        .in_runtime(|| screen.run_request(crate::insert_compare::action(owner, Op::Swap)))
+        .unwrap();
+    assert_eq!(chain(), b);
+    window.in_runtime(|| screen.run_action(project::HistoryAction::Undo.into()));
+    assert_eq!(chain(), a);
+}
