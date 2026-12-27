@@ -254,16 +254,21 @@ mod tests {
                 item.data.insert(flag.into(), item::KindValue::Flag(true));
             }
             item.data.insert(audio_item::SOURCE.into(), item::KindValue::Text(source.into()));
-            ProjectState::from_parts([Track::new(track, "Kit")], [item])
+            item
+        };
+        let print = |ids: core::ops::RangeInclusive<u64>, source| {
+            ProjectState::from_parts([Track::new(track, "Kit")], ids.map(|n| slice(n, source)))
         };
         let mut pair = project::StepView {
-            before: slice(1, "kit.wav").into(),
-            after: slice(2, "kit.wav").into(),
+            before: print(1..=3, "kit.wav").into(),
+            after: print(2..=3, "kit.wav").into(),
             writing: true,
             undone: false,
         };
         assert_eq!(audio_tracks(&pair), Some([track].into_iter().collect()));
-        pair.after = slice(2, "other.wav").into();
+        pair.after = print(4..=10, "kit.wav").into();
+        assert_eq!(audio_tracks(&pair), Some([track].into_iter().collect()));
+        pair.after = print(4..=10, "other.wav").into();
         assert_eq!(audio_tracks(&pair), None);
     }
 
@@ -347,7 +352,10 @@ mod tests {
     }
 }
 
-type Inputs = Vec<(TrackId, Vec<item::Item>)>;
+struct Inputs {
+    pieces: Vec<(TrackId, Vec<item::Item>)>,
+    envelopes: item::ItemEnvelopes,
+}
 
 /// At most the two sides of one step. The authoritative Last remains
 /// untouched until the document catches up or another edit arrives.
@@ -451,12 +459,32 @@ fn audio_tracks(pair: &project::StepView) -> Option<std::collections::BTreeSet<T
                 };
                 if item.muted
                     || item.data.get("supplied_print") != Some(&item::KindValue::Flag(true))
-                    || side.insert(item.track, source).is_some()
+                    || side.insert(item.track, source).is_some_and(|previous| previous != source)
                 {
                     return None;
                 }
             }
             tracks.insert(item.track);
+        }
+    }
+    // A split can leave one or more pieces unchanged. The changed IDs
+    // alone then name the print on just one side. Both sides are already
+    // filtered to the chosen recording, so any retained piece identifies it.
+    if prints[0] != prints[1] {
+        for (side, state) in prints.iter_mut().zip([&pair.before, &pair.after]) {
+            for track in &tracks {
+                if !side.contains_key(track)
+                    && let Some(piece) = state.items.on(*track).find(|i| crate::freeze::cache(i))
+                {
+                    let Some(item::KindValue::Text(source)) = piece.data.get(audio_item::SOURCE) else {
+                        return None;
+                    };
+                    if piece.data.get("supplied_print") != Some(&item::KindValue::Flag(true)) {
+                        return None;
+                    }
+                    side.insert(*track, source);
+                }
+            }
         }
     }
     (!tracks.is_empty() && prints[0] == prints[1]).then_some(tracks)
@@ -535,8 +563,9 @@ impl Mix {
                 })
                 .collect::<Vec<_>>();
             let by_track = ByTrack::new(&target);
-            *inputs = Some(
-                preview
+            *inputs = Some(Inputs {
+                envelopes: strips::item_envelopes(&target),
+                pieces: preview
                     .tracks
                     .iter()
                     .copied()
@@ -553,14 +582,15 @@ impl Mix {
                         (id, pieces)
                     })
                     .collect(),
-            );
+            });
         }
+        let inputs = inputs.as_ref().expect("prepared above");
         let song = Song {
             tempo: &target.tempo,
             timebases: &target.timebases,
-            envelopes: &strips::item_envelopes(&target),
+            envelopes: &inputs.envelopes,
         };
-        for (id, pieces) in inputs.as_ref().expect("prepared above") {
+        for (id, pieces) in &inputs.pieces {
             let Some(player) = self.players.get(&(*id, audio_item::KIND)) else {
                 return false;
             };
