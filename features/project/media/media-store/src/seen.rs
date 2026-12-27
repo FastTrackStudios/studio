@@ -86,7 +86,7 @@ pub(crate) struct Watch {
     pub(crate) whole: Weak<Mutex<HashMap<PathBuf, u64>>>,
     pub(crate) opened: Weak<Mutex<HashMap<PathBuf, Vec<Weak<Window>>>>>,
     /// Files this long or longer are streamed, never held whole.
-    pub(crate) longer_than: Option<u64>,
+    pub(crate) streaming: Option<crate::Streaming>,
     pub(crate) loads: Weak<Loads>,
     pub(crate) rate: u32,
 }
@@ -149,11 +149,12 @@ impl Watch {
     /// Whether `path` is long enough to be streamed.
     fn streamed(&self, path: &Path) -> bool {
         use media::Frames as _;
-        let Some(longer_than) = self.longer_than.filter(|_| crate::is_riff_wave(path)) else {
+        let Some(streaming) = self.streaming.filter(|_| crate::is_riff_wave(path)) else {
             return false;
         };
-        crate::stream::WavFrames::open(path)
-            .is_ok_and(|file| file.frames() * u64::from(self.rate) / u64::from(file.rate().max(1)) >= longer_than)
+        crate::stream::WavFrames::open(path).is_ok_and(|file| {
+            file.frames() * u64::from(self.rate) / u64::from(file.rate().max(1)) >= streaming.threshold(file.rate() == self.rate)
+        })
     }
 
     /// What was loaded for `path` (its proxy's, or what it held before)
