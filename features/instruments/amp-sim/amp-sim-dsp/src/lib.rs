@@ -15,6 +15,7 @@
 
 pub mod amp_blend;
 pub mod assets;
+pub mod cab;
 pub mod convolver;
 pub mod loudness;
 pub mod nam;
