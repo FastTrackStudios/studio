@@ -752,8 +752,8 @@ const REMAKE_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
 fn remake_as_found(catalog: &dyn plugin_host::PluginCatalog, mix: &Mutex<Mix>, project: &ProjectRef) {
     let mut seen = 0;
     loop {
-        let scanning = catalog.scanning();
         let now = catalog.wait(seen, std::time::Duration::from_secs(1));
+        let scanning = catalog.scanning();
         if now > seen || !scanning {
             seen = now;
             remake_scanning(mix, project);
@@ -765,14 +765,32 @@ fn remake_as_found(catalog: &dyn plugin_host::PluginCatalog, mix: &Mutex<Mix>, p
     }
 }
 
-/// Make again every slot unmade only because its plug-in wasn't found yet.
+/// A catalogue generation counts bundles, including unrelated ones. While
+/// scanning, only rebuild slots we can now make. At the end resolve every
+/// remaining miss once so that it no longer blocks rendering.
 fn remake_scanning(mix: &Mutex<Mix>, project: &ProjectRef) {
     let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+    let scanning = mix
+        .hosting
+        .as_ref()
+        .and_then(|h| h.catalog.as_ref().filter(|c| c.scanning()).map(|_| h.host.clone()));
+    let mut shelf = None;
     let mut any = false;
     for node in mix.effects.values_mut() {
         if let EffectStatus::Unavailable { why } = &node.status
             && why.is_scanning()
         {
+            if let Some(host) = &scanning {
+                let id = node.made.kind.processor();
+                // VST2 chunks can be played by the corresponding VST3. The
+                // chunk changes its initial state, never which one matches.
+                if host.find(id.clone()).is_none()
+                    && (id.format != plugin_host::Format::Vst
+                        || plugin_host::stand_in(&id, None, shelf.get_or_insert_with(|| host.plugins())).is_none())
+                {
+                    continue;
+                }
+            }
             node.made.kind = signal::BlockKind::Signal(String::new());
             any = true;
         }
