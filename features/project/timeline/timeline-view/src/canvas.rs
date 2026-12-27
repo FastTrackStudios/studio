@@ -857,7 +857,9 @@ pub(crate) fn track_lanes(
                                 let name = &comping.lanes()[i].name;
                                 let number = if name.parse::<u64>().is_ok() {
                                     format!("T{name}")
-                                } else if name.strip_prefix('C').is_some_and(|n| n.parse::<u64>().is_ok()) {
+                                } else if matches!(name.as_str(), "Source" | "COMP" | "EDIT" | "Edit")
+                                    || name.strip_prefix('C').is_some_and(|n| n.parse::<u64>().is_ok())
+                                {
                                     name.clone()
                                 } else {
                                     format!("T{}", i + 1)
@@ -1143,7 +1145,7 @@ fn folded_wave(
                     let joined = Arc::new(arrangement_canvas::Joined::new(std::mem::take(members), length));
                     gates.layer(joined, span, role, hits, stack)
                 },
-                ink(role),
+                ink(role).map(|ink| if span_row.muted { ink.multiply_alpha(0.58) } else { ink }),
             ));
         }
     }
