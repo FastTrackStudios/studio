@@ -67,6 +67,7 @@ mixer.workspace = true
 routing.workspace = true
 effect-chains.workspace = true
 automation.workspace = true
+timebase.workspace = true
 tempo-map.workspace = true
 # Times on the tempo map.
 time.workspace = true

@@ -456,6 +456,8 @@ pub fn ArrangementView(
     let full_w = panel_width(&look);
     let row_w = track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w));
     // A track's name being typed: this window's only, never sent.
+    let menu = use_signal(|| None::<crate::arrangement_menu::Menu>);
+    let mark_draft = use_signal(|| None::<marker::MarkerAction>);
     let drafting = use_signal(|| None::<timeline_view_model::envelope::Draft>);
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
     // An armed track's input list, open under its field (tools' coordinates).
@@ -708,6 +710,14 @@ pub fn ArrangementView(
             timeline_view_model::tools::Act::Draft(draft) => Some((**draft).clone()),
             _ => None,
         });
+        let change = acts.iter().find_map(|act| match act {
+            timeline_view_model::tools::Act::MarkDraft(action) => Some(action.clone()),
+            _ => None,
+        });
+        let mut mark_draft = mark_draft;
+        if *mark_draft.peek() != change {
+            mark_draft.set(change)
+        }
         let mut drafting = drafting;
         if *drafting.peek() != draft {
             drafting.set(draft);
@@ -733,7 +743,11 @@ pub fn ArrangementView(
                     let mut retyped = retyping;
                     retyped.set(Some(typing));
                 }
-                timeline_view_model::tools::Act::Draft(_) => {}
+                timeline_view_model::tools::Act::Menu { target, at, rename } => {
+                    let mut menu = menu;
+                    menu.set(Some(crate::arrangement_menu::Menu { target, at, rename }));
+                }
+                timeline_view_model::tools::Act::MarkDraft(_) | timeline_view_model::tools::Act::Draft(_) => {}
                 timeline_view_model::tools::Act::RowsTo(to) => zoom_rows.call((1.0, Some(f64::from(to)))),
                 timeline_view_model::tools::Act::Call { call, live } => calls.call((call, live)),
                 timeline_view_model::tools::Act::Open(what) => {
@@ -849,8 +863,10 @@ pub fn ArrangementView(
     let hit_snap = timeline_view_model::snapping::Snapping::of(&view, timeline_view_model::ruler(&project), false);
     let spans = derived.spans.clone();
     let item_list = derived.items.clone();
-    let markers = timeline_view_model::markers(&project, Some(&timeline));
-    let regions = timeline_view_model::regions(&project, Some(&timeline));
+    let preview = mark_draft().and_then(|change| project.apply(&change.into()).ok());
+    let shown = preview.as_ref().unwrap_or(&project);
+    let markers = timeline_view_model::markers(shown, Some(&timeline));
+    let regions = timeline_view_model::regions(shown, Some(&timeline));
     let ruler = timeline_view_model::ruler(&project);
     // Drawn at the box the dock gives, measured on mount — the same move
     // the mixer makes, for the same reason.
@@ -2626,6 +2642,10 @@ pub fn ArrangementView(
                 PlayFeed { position: play_position, playing, play: play.clone(), jumps: play_jumps }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
+                {crate::arrangement_menu::show(menu,&project,&timeline.presence.tracks,
+                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Track(_))){
+                        (row_w,RULER_H+band_count*MARKER_BAND_H-scrolled.get().1 as f32)
+                    }else{(row_w-scrolled.get().0 as f32,RULER_H+band_count*MARKER_BAND_H)},(w,h-header_h),run)}
                 if let Some((open, field)) = choosing_input() {
                     if let Some(strip) = tracks.iter().find(|strip| strip.id == mixer::StripId::Track(open)) {
                         crate::tcp::InputList {
@@ -2737,6 +2757,7 @@ pub fn ArrangementView(
                     // A press, a move and a release in the lanes go to the
                     // tool host (#1138), in the lanes' own coordinates: the
                     // tool the profile picks does the gesture's maths.
+                    oncontextmenu:move |e|e.prevent_default(),
                     onmousedown: {
                         let press = pointing.press.clone();
                         move |evt: MouseEvent| {
