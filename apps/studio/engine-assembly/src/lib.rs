@@ -43,6 +43,7 @@ pub mod load_feed;
 pub use guard::BufferGuard;
 mod meters;
 mod mixdown;
+mod monitor;
 mod parts;
 mod peaks;
 mod quiet;
@@ -380,6 +381,7 @@ pub struct Engine {
     bounces: render_engine::bounce::Bounces,
     album: render_engine::album::Album,
     pub audition: render_engine::audition::Audition,
+    monitor_pair: monitor::Control,
     /// Renders and listens of songs that aren't open, by folder: each over
     /// that song's document, made when first asked (`parts::songs`).
     song_listening: Mutex<BTreeMap<PathBuf, (SessionHistory, render::ListeningRef)>>,
@@ -744,6 +746,8 @@ fn start_shared(
         ),
         None => (None, None),
     };
+    let (monitor_pair, mut listening) = monitor::pair(config.rate.hz());
+    let live_output = !matches!(config.output, Output::Offline);
     let (album, mut album_monitor) = render_engine::album::album(config.rate.hz());
     let (audition, mut browser_monitor) = render_engine::audition::pair(config.rate.hz());
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
@@ -780,6 +784,9 @@ fn start_shared(
         player.mix_device_outputs(out, block.frames);
         album_monitor.process(out, block.frames as usize);
         browser_monitor.process(out, block.frames as usize);
+        if live_output {
+            listening.process(out, block.frames as usize)
+        }
         // What nodes sent to the MIDI ports this block, stamped to it.
         midi_in.after(block.frames, block.rate.hz());
     };
@@ -1123,6 +1130,7 @@ fn start_shared(
         files,
         album,
         audition,
+        monitor_pair,
         bounces: render_engine::bounce::Bounces::new(jobs.clone()),
         jobs,
         readings: Mutex::new((0, engine_readings::Health::default())),

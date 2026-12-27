@@ -640,3 +640,93 @@ fn album_keeps_an_unavailable_insert_in_the_session_graph() {
     assert_eq!(copy.state.effects.chain(owner), Some(&chain));
     assert!(make(&Default::default()).unwrap().process.is_none());
 }
+
+#[test]
+fn monitor_controls_leave_render_bounce_freeze_and_album_samples_unchanged() {
+    use serde_json::json;
+    fn outputs(monitor: Option<(&str, &str)>) -> (Vec<u8>, Vec<f32>, Vec<f32>, Vec<f32>) {
+        let root = tempfile::tempdir().unwrap();
+        let folders = Folders {
+            songs: root.path().join("Songs"),
+            setlists: root.path().join("Setlists"),
+        };
+        let engine = engine();
+        let folder = make_song(&engine, &folders.songs, 1);
+        engine
+            .project
+            .execute_all(vec![project::ProjectAction::Track(track::TrackAction::AddTrack {
+                track: track::Track::new(track::TrackId(2), "Empty"),
+            })])
+            .unwrap();
+        let run = |body| engine.run(request(body)).unwrap();
+        if let Some((mode, solo)) = monitor {
+            run(
+                json!({"action":"audio_output.set_monitor","mode":mode,"cut":true,"dim":true,"dim_db":-30,"reference_db":-42,"level_db":-60}),
+            );
+            run(json!({"action":"audio_output.toggle_monitor","control":"reference"}));
+            assert_eq!(engine.device_settings().output.monitor.level_db, -42);
+            run(json!({"action":"mixer.set_solo_mode","mode":solo}));
+            run(json!({"action":"mixer.set_solo","id":2,"soloed":true}));
+        }
+        engine.save().unwrap();
+        let render = engine.render_song_wav().unwrap().0;
+        let floats = |path: &Path| {
+            hound::WavReader::open(path)
+                .unwrap()
+                .into_samples::<f32>()
+                .map(Result::unwrap)
+                .collect::<Vec<_>>()
+        };
+        let item::ItemAction::AddItem { item } = engine.freeze_in(track::TrackId(1), 0., &folder).unwrap() else {
+            panic!()
+        };
+        let frozen = floats(&folder.join(audio_item::AudioItem::from_data(&item.data).unwrap().source.0));
+        run(json!({"action":"listen.start_bounce","sample":"float32","tail_ms":200,"tail_until_db":null}));
+        engine.bounces.wait();
+        let report = engine.bounces.read(None).unwrap();
+        let bounced = floats(Path::new(&report.songs[0].files[0].path));
+        engine.open_setlists(folders);
+        let store = engine.setlist_store().unwrap();
+        let id = SetlistId("album".into());
+        store
+            .execute(SetlistAction::CreateSetlist {
+                id: id.clone(),
+                name: "Album".into(),
+                details: Details::default(),
+            })
+            .unwrap();
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id,
+                piece: Piece::song(SongId("song-1".into()), "Song 1"),
+                at: None,
+            })
+            .unwrap();
+        run(json!({"action":"listen.album","command":{"op":"prepare","setlist":"album"}}));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while engine.album.read().preparing {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        let audio = engine.album.prepared().unwrap();
+        let reports = crate::delivery::export_album(&audio, root.path(), "Album", "Artist", -1.).unwrap();
+        let program = reports.iter().find(|r| r.bits == 24 && r.tags.track == 0).unwrap();
+        let wav = hound::WavReader::open(&program.path).unwrap();
+        assert_eq!(wav.len() as usize, audio.samples().len());
+        for (sample, code) in audio.samples().iter().zip(wav.into_samples::<i32>()) {
+            assert!((f64::from(*sample) * 8388608. - f64::from(code.unwrap())).abs() <= 1.5);
+        }
+        for samples in [&frozen[..], &bounced[..], audio.samples()] {
+            assert!(samples.iter().any(|x| x.abs() > 0.01));
+        }
+        (render, frozen, bounced, audio.samples().to_vec())
+    }
+    let baseline = outputs(None);
+    for setting in [("mono", "pfl"), ("difference", "afl"), ("left", "pfl"), ("right", "afl")] {
+        let heard = outputs(Some(setting));
+        assert!(baseline.0 == heard.0, "render {setting:?}");
+        assert!(baseline.1 == heard.1, "freeze {setting:?}");
+        assert!(baseline.2 == heard.2, "bounce {setting:?}");
+        assert!(baseline.3 == heard.3, "album {setting:?}");
+    }
+}

@@ -6,6 +6,7 @@
 //! Taking a change up opens the audio device again, which is the engine's
 //! to do when the choice changed. Empty and `0` mean the default.
 
+use crate::{ListenMode, Monitor, MonitorSwitch};
 use alloc::string::String;
 
 use schemars::JsonSchema;
@@ -14,6 +15,8 @@ use serde::{Deserialize, Serialize};
 /// The output the engine opens.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct OutputChoice {
+    #[serde(default)]
+    pub monitor: Monitor,
     /// Part of the output device's name; empty: the system's default.
     #[serde(default)]
     pub output_device: String,
@@ -97,6 +100,31 @@ impl OutputChoice {
     /// `AudioDevice::open`, with `DeviceError::Unsupported`).
     pub fn apply(&self, action: &OutputAction) -> OutputChoice {
         match action {
+            OutputAction::ToggleMonitor { control } => OutputChoice {
+                monitor: self.monitor.toggled(*control),
+                ..self.clone()
+            },
+            OutputAction::SetMonitor {
+                mode,
+                dim,
+                cut,
+                dim_db,
+                level_db,
+                reference_db,
+            } => {
+                let m = self.monitor;
+                OutputChoice {
+                    monitor: Monitor {
+                        mode: mode.unwrap_or(m.mode),
+                        dim: dim.unwrap_or(m.dim),
+                        cut: cut.unwrap_or(m.cut),
+                        dim_db: dim_db.unwrap_or(m.dim_db).clamp(-60, -1),
+                        level_db: level_db.unwrap_or(m.level_db).clamp(-90, 0),
+                        reference_db: reference_db.unwrap_or(m.reference_db).clamp(-90, 0),
+                    },
+                    ..self.clone()
+                }
+            }
             OutputAction::ChooseOutput {
                 output_device,
                 sample_rate,
@@ -130,6 +158,17 @@ impl OutputChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum OutputAction {
+    ToggleMonitor {
+        control: MonitorSwitch,
+    },
+    SetMonitor {
+        mode: Option<ListenMode>,
+        dim: Option<bool>,
+        cut: Option<bool>,
+        dim_db: Option<i16>,
+        level_db: Option<i16>,
+        reference_db: Option<i16>,
+    },
     /// The device (part of its name, or `system default`: the computer's
     /// own output), rate and block size; any left out stays.
     ChooseOutput {
@@ -142,7 +181,9 @@ pub enum OutputAction {
     },
     /// The input device tracks record from (part of its name, or `system
     /// default`: the computer's own input).
-    ChooseInput { input_device: String },
+    ChooseInput {
+        input_device: String,
+    },
     /// The reference monitor: on or off, the output pair by its first
     /// output (from 1; 3: outputs 3-4), or back on the master's own
     /// (`master`); any left out stays.

@@ -408,3 +408,19 @@ fn freeze_uses_a_supplied_print_after_reopen_and_reconnects_when_missing() {
     assert_eq!(crate::freeze::playback(&replay, Some(missing.path())).unwrap(), original);
     assert_eq!(replay.apply(&ItemAction::RemoveItem { id: ItemId(2) }.into()).unwrap(), original);
 }
+
+#[test]
+fn monitor_solo_hears_unattenuated_pfl_and_the_actual_fader_on_afl() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sine_track(dir.path());
+    // Compile the same graph as the audio card, clocked by hand.
+    engine.mix.lock().unwrap().rendering = effect_making::Rendering::Live;
+    for (mode, expected) in [("pfl", 1_f32), ("afl", 10_f32.powf(-6. / 20.))] {
+        run(&engine, "mixer.set_solo_mode", json!({"mode":mode})).unwrap();
+        run(&engine, "mixer.set_solo", json!({"id":1,"soloed":true})).unwrap();
+        let mut heard = Vec::new();
+        engine.render_into(u64::from(RATE), &mut heard).unwrap();
+        let peak = heard[RATE as usize..].iter().copied().fold(0_f32, f32::max);
+        assert!((peak - expected).abs() < 1e-5, "{mode}: {peak}");
+    }
+}
