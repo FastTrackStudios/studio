@@ -1,4 +1,5 @@
 //! One transfer planner shared by the preview window and the agent.
+pub(crate) mod items;
 use architect_surface::{Class, Effect, Fault, Op, Surface};
 use dioxus::prelude::*;
 use mixer_view_model::transfer::{self, Mapping, PARTS};
@@ -7,7 +8,7 @@ use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
 use track::TrackId;
 
-fn load(path: &str) -> Result<ProjectState, String> {
+pub(crate) fn load(path: &str) -> Result<ProjectState, String> {
     let file = Path::new(path.trim());
     if file.extension().and_then(|x| x.to_str()) != Some("session") || !file.is_file() {
         return Err("Choose a saved .session file".into());
@@ -74,6 +75,8 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     let mut source = use_signal(|| None::<Arc<ProjectState>>);
     let mut problem = use_signal(String::new);
     let mut mapping = use_signal(Mapping::new);
+    let mut performances = use_signal(|| false);
+    let mut archive = use_signal(Vec::<TrackId>::new);
     let mut parts = use_signal(|| [true; 7]);
     let mut choosing = use_signal(|| None::<TrackId>);
     let mut search = use_signal(String::new);
@@ -82,7 +85,12 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     let available = use_hook(|| recovery(&recover));
     let read = move |_| match load(&path.peek()) {
         Ok(song) => {
-            mapping.set(transfer::suggest(&song, &current.peek()));
+            archive.set(Vec::new());
+            mapping.set(if performances() {
+                Mapping::new()
+            } else {
+                transfer::suggest(&song, &current.peek())
+            });
             source.set(Some(Arc::new(song)));
             problem.set(String::new());
             choosing.set(None);
@@ -94,16 +102,24 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     };
     let target = current.read();
     let song = source();
-    let planned = song
-        .as_ref()
-        .map(|song| transfer::preview(song, &target, &mapping.read(), &parts()));
+    let planned = song.as_ref().map(|song| {
+        if performances() {
+            items::plan(song, &target, &path.read(), &mapping.read(), &archive.read())
+        } else {
+            transfer::preview(song, &target, &mapping.read(), &parts())
+        }
+    });
     let mut rows = Vec::new();
     if let Some(song) = &song {
         for t in song.tracks.all() {
             let id = t.id;
             let to = mapping.read().get(&id).copied();
             let left = title(song, id);
-            let right = to.map_or_else(|| "Skip".into(), |id| title(&target, id));
+            let right = if archive.read().contains(&id) {
+                "Muted copy".into()
+            } else {
+                to.map_or_else(|| "Skip".into(), |id| title(&target, id))
+            };
             rows.push(rsx!{
                 div {key:"{id.0}",style:"display:flex;align-items:center;gap:12px;border-bottom:1px solid #30343b;padding:4px;",
                     span {style:"flex:1;", "{left}"}
@@ -118,7 +134,11 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
             div {class:"mix-transfer",style:"background:#181a20;border:1px solid #414651;border-radius:10px;padding:18px;width:840px;max-width:92%;max-height:90%;display:flex;flex-direction:column;gap:10px;",
                 style {" .mix-transfer button,.mix-transfer input {{background:#282c34;color:#e2e6ec;border:1px solid #454c59;border-radius:4px;padding:6px 10px;}} .mix-transfer button:hover {{background:#394864;}} "}
                 div {style:"display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:16px;",
-                    "Copy mix from song"
+                    "Copy from song"
+                    button {onclick:move |_|{
+                        performances.toggle();archive.set(Vec::new());choosing.set(None);
+                        mapping.set(if performances(){Mapping::new()}else{source.peek().as_ref().map(|s|transfer::suggest(s,&current.peek())).unwrap_or_default()});
+                    },if performances(){"Switch to mix"}else{"Copy track items…"}}
                     if let Some(name)=available {
                         button { onclick:move |_|{
                             if recovery(&recover).as_ref()!=Some(&name){problem.set("Song changed since the copy".into());return;}
@@ -138,24 +158,25 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
                     if let Some(song)=&song{ strong {"Match {title(song,from)}"} }
                     div {style:"display:flex;gap:8px;",
                         input {placeholder:"Find destination",value:"{search}",oninput:move|e|search.set(e.value())}
-                        button {onclick:move |_|{mapping.write().remove(&from);choosing.set(None);},"Skip"}
+                        button {onclick:move |_|{mapping.write().remove(&from);archive.write().retain(|t|*t!=from);choosing.set(None);},"Skip"}
+                        if performances(){button {onclick:move |_|{mapping.write().remove(&from);if !archive.peek().contains(&from){archive.write().push(from);}choosing.set(None);},"Muted copy"}}
                         button {onclick:move |_|choosing.set(None),"Back"}
                     }
                     div {style:"overflow-y:auto;max-height:48vh;display:flex;flex-direction:column;",
                         for t in target.tracks.all().iter().filter(|t|title(&target,t.id).to_lowercase().contains(&search.read().to_lowercase())){
-                            {let to=t.id;rsx!{button {key:"{to.0}",style:"text-align:left;flex-shrink:0;",onclick:move |_|{mapping.write().insert(from,to);choosing.set(None);},"{title(&target,to)}"}}}
+                            {let to=t.id;rsx!{button {key:"{to.0}",style:"text-align:left;flex-shrink:0;",onclick:move |_|{archive.write().retain(|t|*t!=from);mapping.write().insert(from,to);choosing.set(None);},"{title(&target,to)}"}}}
                         }
                     }
                 } else if let Some(plan)=planned {
                     div {style:"display:flex;gap:5px;flex-wrap:wrap;",
-                        for (i,name) in PARTS.iter().enumerate(){
+                        if !performances(){for (i,name) in PARTS.iter().enumerate(){
                             button {key:"{i}",style:if parts()[i]{"background:#255db7;"}else{""},onclick:move |_|parts.with_mut(|p|p[i]=!p[i]),"{name}"}
-                        }
+                        }}
                     }
-                    span {style:"color:#b7bfca;","{SCOPE}"}
+                    span {style:"color:#b7bfca;",if performances(){"Replace items, lanes, takes, fades and rides on matched tracks. Media stays in the source folder. Muted copies go in a new folder."}else{"{SCOPE}"}}
                     div {style:"display:flex;justify-content:space-between;",
                         strong {"Source · {mapping.read().len()} of {rows.len()} matched"}
-                        button {onclick:move |_|mapping.set(Mapping::new()),"Skip all"}
+                        button {onclick:move |_|{mapping.set(Mapping::new());archive.set(Vec::new());},"Skip all"}
                         strong {"Destination"}
                     }
                     div {style:"height:36vh;overflow-y:auto;", for row in rows { {row} }}

@@ -281,14 +281,7 @@ fn surroundings(source: &ModelSource, notes: &mut Notes) {
 fn project_notes(model: &SessionModel, notes: &mut Notes) {
     let project = &Place::Project;
     let settings = &model.project;
-    if !model.take_markers.is_empty() {
-        notes.add(
-            project,
-            What::TakeMarkers {
-                count: model.take_markers.len(),
-            },
-        );
-    }
+
     if !settings.ext.is_empty() {
         notes.add(
             project,
@@ -953,7 +946,12 @@ fn items(
         notes.add(&Place::Project, What::ItemsOutsideTracks { count: outside });
     }
     ordered.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.position.total_cmp(&b.2.position)).then(a.1.cmp(b.1)));
-    for (n, _, from) in ordered {
+    let mut marks = BTreeMap::<&str, Vec<_>>::new();
+    for marker in model.take_markers.values() {
+        marks.entry(&marker.source).or_default().push(marker);
+    }
+    let mut kept = std::collections::BTreeSet::new();
+    for (n, guid, from) in ordered {
         let track = &model.tracks[n];
         let place = Place::Item {
             track: n + 1,
@@ -965,7 +963,57 @@ fn items(
         let lane = from
             .fixed_lane
             .and_then(|lane| lane_ids.get(&n).and_then(|ids| ids.get(lane as usize)).copied());
-        if let Some((item, takes)) = carried_item(from, id, Tracks::id(n), lane, media, numbers, &place, notes) {
+        if let Some((mut item, takes)) = carried_item(from, id, Tracks::id(n), lane, media, numbers, &place, notes) {
+            for (index, take) in from.takes().into_iter().enumerate() {
+                let own = takes.as_ref().and_then(|c| c.lanes().get(index)).map(|l| l.id);
+                if !take.volume.is_empty() {
+                    let target = own.map_or(Target::ItemVolume(id), |lane| Target::TakeVolume { item: id, lane });
+                    if item.kind == audio_item::KIND
+                        && take
+                            .volume
+                            .iter()
+                            .all(|p| p.at.is_finite() && (0.0..=automation::MAX_GAIN).contains(&p.value))
+                    {
+                        let mut ride = Envelope::new(numbers.envelope(), target);
+                        ride.points = take.volume.iter().map(|p| Point::new(p.at, p.value)).collect();
+                        ride.points.sort_by(|a, b| a.at.total_cmp(&b.at));
+                        parts.envelopes.push(ride);
+                    } else {
+                        notes.add(&place, What::TakeVolume { points: take.volume.len() });
+                    }
+                }
+                let Some(lane) = own.or(item.lane) else { continue };
+                let local = format!("take:{guid}:{index}");
+                let source = take.source.as_deref().unwrap_or_default();
+                let mut markers = Vec::new();
+                for marker in [source, &local].into_iter().filter_map(|s| marks.get(s)).flatten() {
+                    // A recording can be cut into thousands of items. Attach only
+                    // the part of its marker list that overlaps this slice.
+                    if marker.end.unwrap_or(marker.at) < take.start_offset || marker.at >= take.start_offset + item.length * item.rate {
+                        continue;
+                    }
+                    markers.push(item::TakeMarker {
+                        id: item::TakeMarkerId(markers.len() as u64 + 1),
+                        at: marker.at,
+                        length: marker.end.map(|end| (end - marker.at).max(0.0)),
+                        color: marker.color,
+                        name: marker.name.clone(),
+                    });
+                    if marker.hit.is_none() && marker.note.is_empty() {
+                        kept.insert((&marker.source, &marker.id));
+                    }
+                }
+                if !markers.is_empty() {
+                    markers.sort_by(|a, b| a.at.total_cmp(&b.at));
+                    if let Some(t) = item.takes.iter_mut().find(|t| t.lane == lane) {
+                        t.markers = markers;
+                    } else {
+                        let mut t = item::Take::new(lane, item.offset, item.data.clone());
+                        t.markers = markers;
+                        item.takes.push(t);
+                    }
+                }
+            }
             if let Some(comping) = takes {
                 parts.compings.push(OwnedComping {
                     owner: Owner::Item(item.id),
@@ -974,6 +1022,10 @@ fn items(
             }
             parts.items.push(item);
         }
+    }
+    let count = model.take_markers.len() - kept.len();
+    if count > 0 {
+        notes.add(&Place::Project, What::TakeMarkers { count });
     }
 }
 
@@ -1210,6 +1262,7 @@ fn common(from: &ItemState, take: &TakeState, item: &mut Item, place: &Place, no
     item.preserve_pitch = take.preserve_pitch;
     item.fade_in = fade(from.fade_in, &from.fade_in_shape);
     item.fade_out = fade(from.fade_out, &from.fade_out_shape);
+    item.keep_overlapping_fades();
     item.muted = from.muted;
     item.locked = from.locked;
     item.timebase = match from.timing.beat_attach.as_str() {
@@ -1255,9 +1308,7 @@ fn take_notes(take: &TakeState, place: &Place, notes: &mut Notes) {
     if take.color.is_some() {
         notes.add(place, What::TakeColor);
     }
-    if !take.volume.is_empty() {
-        notes.add(place, What::TakeVolume { points: take.volume.len() });
-    }
+
     if !take.envelopes.is_empty() {
         notes.add(
             place,

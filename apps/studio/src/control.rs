@@ -815,6 +815,60 @@ impl agent_socket::Host for Host {
         Ok(json!({"edits":count}))
     }
 
+    fn transfer_items(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
+        use project::Project;
+        let before = if self.windows == 0 {
+            self.engine.project.state()
+        } else if let Some(Answer::InsertSong(song)) = self.ask(window.unwrap_or(0), Ask::InsertSong) {
+            *song
+        } else {
+            return Err("Window unavailable".into());
+        };
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let path = args["path"].as_str().ok_or("Choose a source session")?;
+        let source = crate::mix_transfer::load(path)?;
+        let mapping = serde_json::from_value(args.get("mapping").cloned().unwrap_or(json!({}))).map_err(|e| e.to_string())?;
+        let archive: Vec<track::TrackId> =
+            serde_json::from_value(args.get("archive").cloned().unwrap_or(json!([]))).map_err(|e| e.to_string())?;
+        let plan = crate::mix_transfer::items::plan(&source, &before, path, &mapping, &archive)?;
+        let mut hash = DefaultHasher::new();
+        serde_json::to_vec(&before).map_err(|e| e.to_string())?.hash(&mut hash);
+        serde_json::to_vec(&plan.actions).map_err(|e| e.to_string())?.hash(&mut hash);
+        let token = format!("{:016x}", hash.finish());
+        let mut report = json!({"applied":false,"confirm":token,"preview":plan.notices,"changes":plan.actions.len()});
+        if let Some(confirm) = args.get("confirm") {
+            if confirm.as_str() != Some(&token) || plan.actions.is_empty() {
+                return Err("Nothing to apply or preview changed. Preview again".into());
+            }
+            let actions = plan
+                .actions
+                .into_iter()
+                .map(crate::studio::named)
+                .collect::<Option<Vec<_>>>()
+                .ok_or("Unsupported item edit")?;
+            if self.windows == 0 {
+                if self.engine.project.state() != before {
+                    return Err("Song changed. Preview again".into());
+                }
+                self.engine
+                    .run_batch(actions::Batch {
+                        by: session::Author::LOCAL,
+                        actions,
+                        label: Some("Copy track items".into()),
+                        if_revision: None,
+                    })
+                    .map_err(|e| format!("{e:?}"))?;
+            } else {
+                let Some(Answer::Ran(done)) = self.ask(window.unwrap_or(0), Ask::Inserts(Box::new(before), actions)) else {
+                    return Err("Window unavailable or song changed. Preview again".into());
+                };
+                done.map_err(|e| e.to_string())?;
+            }
+            report["applied"] = json!(true);
+        }
+        Ok(report)
+    }
+
     fn replace_inserts(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
         use project::Project;
         // A previous replacement can still be on its way to the graph.
