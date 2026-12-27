@@ -109,7 +109,7 @@ pub(crate) fn execute(screen: &Screen, op: Op, id: Option<u64>) -> Result<Option
     Ok(Some(match &*preview.peek() {
         Preview::Idle => serde_json::json!({"status":"idle"}),
         Preview::Working(_) => serde_json::json!({"status":"measuring"}),
-        Preview::Ready(pair, _) => serde_json::json!({"status":"ready","name":pair.name,"lufs":pair.levels}),
+        Preview::Ready(pair, side) => serde_json::json!({"status":"ready","selected":side,"name":pair.name,"lufs":pair.levels}),
         Preview::Failed(why) => serde_json::json!({"status":"error","reason":why}),
     }))
 }
@@ -276,9 +276,10 @@ fn snapshot_song_preview() {
     });
     window.settle(120.);
     assert!(window.find("[data-mix-versions]").is_some());
-    for (op, expected) in [(Op::A, Some("a")), (Op::B, Some("b")), (Op::Stop, None)] {
+    for (op, expected) in [(Op::A, Some("a")), (Op::Stop, None), (Op::B, Some("b"))] {
         let state = window.in_runtime(|| execute(&screen, op, None)).unwrap().unwrap();
         assert_eq!(state["selected"].as_str(), expected);
+        window.settle(50.);
     }
     let p = window.pixels();
     let mut enc = png::Encoder::new(
