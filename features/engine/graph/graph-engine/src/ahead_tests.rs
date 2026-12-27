@@ -427,3 +427,5 @@ fn a_processor_that_never_goes_ahead_is_live_with_what_it_feeds() {
     assert!(!g.is_ahead(outside), "it never goes ahead");
     assert!(!g.is_ahead(after), "nor what it feeds");
 }
+
+mod groups;

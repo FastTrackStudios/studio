@@ -13,6 +13,7 @@ mod toys;
     reason = "the folder is the old `tests/graph/` program, whose own `graph` module holds its tests"
 )]
 mod graph;
+mod groups;
 mod latency;
 mod meters;
 mod no_alloc;
