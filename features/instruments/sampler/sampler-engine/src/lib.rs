@@ -220,6 +220,8 @@ pub struct Sampler {
     /// True for an export copy only. Live banks never wait on disk.
     #[init(false)]
     offline: bool,
+    #[init(None)]
+    ahead: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// The bank being played.
     #[init(None)]
     playing: Option<Box<Loaded>>,
@@ -283,6 +285,11 @@ impl Sampler {
 }
 
 impl SamplerProcessor {
+    /// The control side publishes arming and monitoring changes here.
+    pub fn follow_partition(&mut self, ahead: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) {
+        self.ahead = ahead;
+    }
+
     /// Called when constructing an offline graph, before any bank arrives.
     pub fn set_offline(&mut self, offline: bool) {
         self.offline = offline;
@@ -300,6 +307,16 @@ impl Processor for SamplerProcessor {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let ahead = self
+            .ahead
+            .as_ref()
+            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire));
+        sampler_bank::in_partition(ahead, || self.play_block(block, inputs, outputs));
+    }
+}
+
+impl SamplerProcessor {
+    fn play_block(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let _reads = self.offline.then(sampler_bank::offline_reads);
         let mut swaps = 0;
         while let Some(bank) = self.banks.pop() {

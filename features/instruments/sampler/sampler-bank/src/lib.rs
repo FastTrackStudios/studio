@@ -47,4 +47,4 @@ pub use crate::sampler_rig::SamplerRig;
 #[cfg(test)]
 mod tests;
 
-pub use sample_stream::stream::offline_reads;
+pub use sample_stream::stream::{in_partition, offline_reads};

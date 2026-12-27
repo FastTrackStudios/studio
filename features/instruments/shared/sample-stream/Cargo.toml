@@ -35,7 +35,7 @@ engine-core = [
     "dep:symphonia-codec-vorbis",
 ]
 # The native half: mmap'd packs, parallel preload, the streamer threads, the stream cache, pack writing.
-engine-native = ["engine-core", "dep:memmap2", "dep:rayon", "dep:flacenc", "dep:vorbis_rs"]
+engine-native = ["engine-core", "dep:crossbeam-channel", "dep:memmap2", "dep:rayon", "dep:flacenc", "dep:vorbis_rs"]
 engine = ["engine-native"]
 
 [dependencies]

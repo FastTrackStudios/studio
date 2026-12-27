@@ -180,6 +180,12 @@ pub fn slot_values(values: &Values) -> impl Iterator<Item = (u32, Normalized)> +
 /// `fts:reverb`). The signal chain (`fts:signal`) and the signal blocks
 /// that stand alone are the engine's own, never asked here.
 pub trait BuiltIns: Send + Sync {
+    /// A sampler follows the same partition as its MIDI input. A track
+    /// can change sides without rebuilding or resetting the instrument.
+    fn for_sampler(&self, _ahead: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Option<BuiltInsRef> {
+        None
+    }
+
     /// A separate factory for exports when built-ins offer offline quality.
     fn offline(&self) -> Option<BuiltInsRef> {
         None
