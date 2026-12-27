@@ -450,3 +450,43 @@ fn recording_warning_uses_the_armed_inputs_and_confirmation_still_places_one_und
     here.engine.report();
     assert_eq!(here.engine.recording_seconds_left(), None);
 }
+
+#[test]
+fn duplicating_the_recorded_track_by_command_is_one_window_and_engine_undo() {
+    use key_bindings::Command;
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(24000).unwrap();
+    does(&mut here, RecorderAction::StopRecording);
+    let before = here.person.borrow().project();
+    let mut timeline = timeline::Timeline::default();
+    timeline.presence.tracks.push(TrackId(1));
+    let now = timeline_view_model::commands::Now {
+        project: &before,
+        timeline: &timeline,
+        playing: false,
+        looping: false,
+        metronome: false,
+        playhead: 0.,
+        loop_range: None,
+        held: &[],
+        held_from: None,
+    };
+    let named = |c: Command| crate::keys::command_actions(&c.call(), &now).unwrap();
+    let actions = named(Command::DuplicateTracks);
+    assert_eq!(actions, named(Command::SmartDuplicate));
+    assert_eq!(actions, named(Command::DuplicateItems));
+    let by = here.person.borrow().who().author;
+    here.person.borrow_mut().execute_all(by, actions, 0.).unwrap();
+    run(&mut [&mut here]);
+    let after = here.person.borrow().project();
+    assert_eq!(after.items.on(TrackId(2)).count(), 1);
+    assert!(!after.mixer.strip(TrackId(2)).armed);
+    assert_eq!(here.engine.project.state().items, after.items);
+    does(&mut here, project::HistoryAction::Undo);
+    assert_eq!(here.person.borrow().project().tracks, before.tracks);
+    assert_eq!(here.engine.project.state().items, before.items);
+    does(&mut here, project::HistoryAction::Redo);
+    assert_eq!(here.engine.project.state().items, after.items);
+}

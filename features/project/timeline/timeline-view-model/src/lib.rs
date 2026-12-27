@@ -55,6 +55,7 @@ pub mod song_lanes;
 pub mod take_marks;
 pub mod templates;
 pub mod tools;
+pub mod track_edits;
 
 /// A time on the timeline, in seconds: old `daw_proto`'s position type,
 /// kept so the moved code's `position.as_seconds()` reads as it did.

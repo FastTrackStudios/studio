@@ -1776,3 +1776,93 @@ fn mouse_import_draws_on_the_pressed_track_and_respects_click_only_and_disabled_
     ruler.input(&g, &press(at, ctrl));
     assert_eq!(ruler.input(&g, &Input::Release { at, held: ctrl }), Out::Nothing);
 }
+
+#[test]
+fn ruler_edits_preview_snap_and_commit_only_the_mark_on_release() {
+    use marker::{MarkId, Marker, MarkerAction as M, Region};
+    let scene = scene();
+    let flag = MarkId(1);
+    let id = MarkId(2);
+    let song = scene
+        .borrow()
+        .project
+        .apply_all(&[
+            M::AddMarker {
+                marker: Marker::new(flag, 1., "In"),
+            }
+            .into(),
+            M::AddRegion {
+                region: Region::new(id, 2., 6., "Verse"),
+            }
+            .into(),
+        ])
+        .unwrap();
+    scene.borrow_mut().project = song.clone();
+    scene.borrow_mut().timeline.view.snap = true;
+    scene.borrow_mut().timeline.view.grid = timeline::Grid::Note { value: 4, triplet: false };
+    let mut bands = Bands::new(scene.clone());
+    let mut g = bands_geometry();
+    g.anchors.push(
+        Anchor::new(
+            "band:regions",
+            "band",
+            Rect {
+                x: 0.,
+                y: -100.,
+                w: 2000.,
+                h: 20.,
+            },
+        )
+        .with("band", Value::Text("regions".into())),
+    );
+    let none = tool::Held::default();
+    for (x, y, dx, free, change) in [
+        (101., -70., 91., false, M::MoveMarker { id: flag, at: 2. }),
+        (101., -70., 25., true, M::MoveMarker { id: flag, at: 1.25 }),
+        (201., -90., 101., false, M::SetRegionBounds { id, start: 3., end: 6. }),
+        (599., -90., -97., false, M::SetRegionBounds { id, start: 2., end: 5. }),
+        (310., -90., 97., false, M::SetRegionBounds { id, start: 3., end: 7. }),
+    ] {
+        let held = tool::Held { shift: free, ..none };
+        assert_eq!(bands.input(&g, &press(Point { x, y }, held)), Out::Nothing);
+        let at = Point { x: x + dx, y };
+        assert_eq!(
+            bands.input(&g, &Input::Move { at, held }),
+            Out::Preview {
+                actions: vec![Act::MarkDraft(change.clone())],
+                readout: None
+            }
+        );
+        assert_eq!(
+            bands.input(&g, &Input::Release { at, held }),
+            commit(vec![Edit::Project(change.clone().into())])
+        );
+        assert_eq!(song.items, song.apply(&change.into()).unwrap().items);
+    }
+    let at = Point { x: 310., y: -90. };
+    bands.input(&g, &press(at, none));
+    assert_eq!(bands.input(&g, &Input::Cancel), Out::Cancel);
+    assert_eq!(bands.input(&g, &Input::Release { at, held: none }), Out::Nothing);
+    assert_eq!(
+        bands.input(&g, &press_n(at, none, 2)),
+        Out::Commit(vec![Act::Menu {
+            target: Target::Region(id),
+            at,
+            rename: true
+        }])
+    );
+    g.anchors.retain(|a| a.kind != "band" || a.text("band") != "markers");
+    let at = Point { x: 101., y: -90. };
+    let mut right = press(at, none);
+    if let Input::Press { button, .. } = &mut right {
+        *button = tool::Button::Right
+    }
+    assert_eq!(
+        bands.input(&g, &right),
+        Out::Commit(vec![Act::Menu {
+            target: Target::Marker(flag),
+            at,
+            rename: false
+        }])
+    );
+}
