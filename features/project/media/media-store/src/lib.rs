@@ -393,6 +393,11 @@ impl FileStore {
         }
     }
 
+    /// Move queued resident reads under the new playhead ahead of later ones.
+    pub fn prefer(&self, ids: &std::collections::HashSet<MediaId>) {
+        self.loads.prefer(ids);
+    }
+
     /// The windows its reader fills, and the memory they hold, bytes.
     pub fn streamed(&self) -> (usize, usize) {
         self.reader

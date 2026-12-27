@@ -47,6 +47,7 @@ struct Job {
 #[derive(Default)]
 struct State {
     pending: HashSet<PathBuf>,
+    queued: std::collections::VecDeque<Job>,
     failed: HashMap<PathBuf, Failed>,
 }
 
@@ -73,7 +74,7 @@ pub(crate) struct Loads {
     /// Loads ended since the store began.
     ended_count: std::sync::atomic::AtomicU64,
     ended: Condvar,
-    jobs: Mutex<Option<mpsc::Sender<Job>>>,
+    jobs: Mutex<Option<mpsc::Sender<()>>>,
     wakes: Mutex<Vec<Wake>>,
 }
 
@@ -100,22 +101,23 @@ impl Loads {
             return Loading::Pending;
         }
         self.count.store(state.pending.len(), std::sync::atomic::Ordering::Release);
-        drop(state);
-        let job = Job {
+        state.queued.push_back(Job {
             key: key.clone(),
             read_from,
             id,
             rate,
-        };
+        });
+        drop(state);
         let sent = {
             let mut jobs = lock(&self.jobs);
             let sender = jobs.get_or_insert_with(|| self.start(held));
-            sender.send(job).is_ok()
+            sender.send(()).is_ok()
         };
         if !sent {
             // No thread to load it: said as a failure, not left pending.
             let mut state = lock(&self.state);
             state.pending.remove(&key);
+            state.queued.retain(|job| job.key != key);
             self.count.store(state.pending.len(), std::sync::atomic::Ordering::Release);
             return Loading::Failed {
                 why: MediaError::Unreadable {
@@ -127,9 +129,18 @@ impl Loads {
         Loading::Pending
     }
 
+    /// One wake per queued job. Preserve order within each deadline, even
+    /// when a second seek supersedes the first before workers wake.
+    pub(crate) fn prefer(&self, ids: &HashSet<MediaId>) {
+        if ids.is_empty() || self.pending() == 0 {
+            return;
+        }
+        lock(&self.state).queued.make_contiguous().sort_by_key(|job| !ids.contains(&job.id));
+    }
+
     /// The loading threads, and the queue they take from.
-    fn start(self: &Arc<Self>, held: &Held) -> mpsc::Sender<Job> {
-        let (sender, receiver) = mpsc::channel::<Job>();
+    fn start(self: &Arc<Self>, held: &Held) -> mpsc::Sender<()> {
+        let (sender, receiver) = mpsc::channel::<()>();
         let receiver = Arc::new(Mutex::new(receiver));
         for n in 0..THREADS {
             let (loads, held, receiver) = (Arc::downgrade(self), Arc::clone(held), Arc::clone(&receiver));
@@ -208,11 +219,14 @@ impl Loads {
 }
 
 /// A loading thread: takes jobs until the store is gone.
-fn work(loads: &Weak<Loads>, held: &Held, receiver: &Mutex<mpsc::Receiver<Job>>) {
+fn work(loads: &Weak<Loads>, held: &Held, receiver: &Mutex<mpsc::Receiver<()>>) {
     loop {
-        let Ok(job) = lock(receiver).recv() else { return };
-        let decoded = crate::decode(&job.read_from, job.rate);
+        let Ok(()) = lock(receiver).recv() else { return };
         let Some(loads) = loads.upgrade() else { return };
+        let Some(job) = lock(&loads.state).queued.pop_front() else {
+            continue;
+        };
+        let decoded = crate::decode(&job.read_from, job.rate);
         match decoded {
             Ok(decoded) => {
                 lock(held).insert(job.key.clone(), decoded);
@@ -228,4 +242,23 @@ fn work(loads: &Weak<Loads>, held: &Held, receiver: &Mutex<mpsc::Receiver<Job>>)
             }
         }
     }
+}
+
+#[test]
+fn opening_seek_prefers_the_latest_deadline_without_losing_jobs() {
+    let loads = Loads::default();
+    for name in ["later", "now", "soon", "also now"] {
+        lock(&loads.state).queued.push_back(Job {
+            key: name.into(),
+            read_from: name.into(),
+            id: MediaId(name.into()),
+            rate: 48000,
+        });
+    }
+    loads.count.store(4, std::sync::atomic::Ordering::Release);
+    let prefer = |names: &[&str]| loads.prefer(&names.iter().map(|n| MediaId((*n).into())).collect());
+    prefer(&["soon"]);
+    prefer(&["now", "also now"]);
+    let order = lock(&loads.state).queued.iter().map(|j| j.id.0.clone()).collect::<Vec<_>>();
+    assert_eq!(order, ["now", "also now", "soon", "later"]);
 }

@@ -20,7 +20,7 @@ use project::ProjectState;
 pub(crate) struct Builder {
     asking: mpsc::Sender<(u64, Vec<MediaId>)>,
     song: Arc<AtomicU64>,
-    asked: Mutex<HashSet<MediaId>>,
+    asked: Mutex<(HashSet<MediaId>, Option<item::Items>)>,
     /// Whether any are built ([`crate::Config::peaks`]).
     on: bool,
     pub(crate) paused: std::sync::atomic::AtomicBool,
@@ -66,7 +66,7 @@ impl Builder {
         Builder {
             asking,
             song,
-            asked: Mutex::new(HashSet::new()),
+            asked: Mutex::default(),
             on,
             paused: Default::default(),
         }
@@ -81,6 +81,13 @@ impl Builder {
         }
         let mut batch = Vec::new();
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let (asked, seen) = &mut *asked;
+        // A fader edit, a plugin arrival and an undo outside the arrangement
+        // all keep the same item list. Don't decode its source IDs again.
+        if seen.as_ref().is_some_and(|items| items.shares(&project.items)) {
+            return;
+        }
+        *seen = Some(project.items.clone());
         for item in project.items.all() {
             if item.kind != audio_item::KIND {
                 continue;
@@ -102,6 +109,7 @@ impl Builder {
     pub(crate) fn forget(&self) {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         self.song.fetch_add(1, Ordering::Release);
-        asked.clear();
+        asked.0.clear();
+        asked.1 = None;
     }
 }

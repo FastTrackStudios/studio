@@ -1006,15 +1006,16 @@ impl Engine {
         // Read the landing before the first block can ask for it. While
         // stopped the cursor can move freely. Only Play needs the samples.
         let landing = match action {
-            transport::TransportAction::Seek { seconds } if before.playing => Some(seconds),
+            transport::TransportAction::Seek { seconds } | transport::TransportAction::SeekNow { seconds } if before.playing => {
+                Some(seconds)
+            }
             transport::TransportAction::Play if !playing && !coming => Some(here),
             _ => None,
         };
         if let Some(seconds) = landing {
-            if self.peak_builder.paused.load(std::sync::atomic::Ordering::Acquire) {
-                self.finish_opening();
-            }
-            self.mix.lock().unwrap_or_else(PoisonError::into_inner).land(seconds);
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            mix.prioritize(seconds, &self.streamed.0);
+            mix.land(seconds);
         }
         if let transport::TransportAction::Seek { seconds } | transport::TransportAction::SeekNow { seconds } = action
             && let Some(ms) = self.seek_preroll(playing)

@@ -126,6 +126,7 @@ lighting-item-player.workspace = true
 # `lighting_item_read.unreachable`: what an item plays that no press could.
 desk-items.workspace = true
 tempo-map.workspace = true
+timebase.workspace = true
 chart-editing.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
@@ -374,7 +375,6 @@ view-fixtures.workspace = true
 signal-view-model.workspace = true
 # Video items played with the fake decoder (tests/video_linked.rs).
 video-decoder-fake.workspace = true
-timebase.workspace = true
 # An in-process network for the session test.
 carrier-fake.workspace = true
 # Mackie Control's wire, for a simulated surface (tests/device_hosts.rs).

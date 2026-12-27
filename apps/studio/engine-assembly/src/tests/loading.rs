@@ -295,3 +295,43 @@ fn opening_requests_only_the_first_audio_and_render_restores_the_rest() {
     engine.wait_for_media();
     assert!(engine.media.audio(media::MediaId("later.wav".into())).is_some());
 }
+
+#[test]
+fn opening_seek_puts_the_destination_before_the_remaining_tracks() {
+    let engine = engine();
+    let root = tempfile::tempdir().unwrap();
+    engine.new_session(root.path()).unwrap();
+    engine.peak_builder.paused.store(true, std::sync::atomic::Ordering::Release);
+    engine.mix.lock().unwrap().opening_at = Some(0.);
+    let mut actions: Vec<ProjectAction> = vec![];
+    for (id, name, start) in [(1, "last.wav", 120.), (2, "near.wav", 64.), (3, "target.wav", 60.)] {
+        let track = TrackId(id);
+        tone(&root.path().join(name), 4800);
+        actions.push(
+            TrackAction::AddTrack {
+                track: Track::new(track, name),
+            }
+            .into(),
+        );
+        actions.push(
+            ItemAction::AddItem {
+                item: AudioItem::new(name).item(ItemId(id), track, start, 0.1),
+            }
+            .into(),
+        );
+    }
+    engine.project.execute_all(actions).unwrap();
+    let heard = |name: &str| engine.media.audio(media::MediaId(name.into())).is_some();
+    assert!(!heard("target.wav"));
+    engine.mix.lock().unwrap().prioritize(60., &engine.streamed.0);
+    assert!(engine.media.wait_loaded(std::time::Duration::from_secs(5)));
+    assert!(heard("target.wav"));
+    assert!(!heard("near.wav") && !heard("last.wav"));
+    assert!(engine.mix.lock().unwrap().next_audio());
+    assert!(engine.media.wait_loaded(std::time::Duration::from_secs(5)));
+    assert!(heard("near.wav"));
+    assert!(!heard("last.wav"));
+    engine.wait_for_media();
+    assert!(heard("last.wav"));
+    assert!(!engine.peak_builder.paused.load(std::sync::atomic::Ordering::Acquire));
+}
