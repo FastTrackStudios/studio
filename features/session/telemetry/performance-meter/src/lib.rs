@@ -26,6 +26,9 @@ use serde::{Deserialize, Serialize};
 /// song it is playing.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PerformanceMeter {
+    /// Live sampler reads that found a missing chunk since process start.
+    #[serde(default)]
+    pub sampler_late_reads: u64,
     /// Counts up with every reading, so a reader knows it's new.
     pub version: u64,
     pub cores: u32,
@@ -111,6 +114,9 @@ impl PerformanceMeter {
 /// (the last two seconds). None before the device has played.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AudioHealth {
+    /// Live sampler reads that found a missing chunk since process start.
+    #[serde(default)]
+    pub sampler_late_reads: u64,
     /// Blocks rendered, and the device's block, frames.
     pub blocks: u64,
     pub frames: u32,

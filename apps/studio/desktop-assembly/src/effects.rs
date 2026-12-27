@@ -84,6 +84,7 @@ pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp", "de-esser", "saturation"
 pub struct StudioEffects<const OFFLINE: bool = false> {
     /// Told how each instrument's loading goes.
     loading: Option<TellLoading>,
+    sampler_ahead: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// How a sampled instrument's loading goes.
@@ -108,7 +109,10 @@ pub fn all() -> Arc<dyn BuiltIns> {
 /// [`all`], `loading` told how each instrument's loading goes.
 #[must_use]
 pub fn telling(loading: TellLoading) -> Arc<dyn BuiltIns> {
-    Arc::new(StudioEffects::<false> { loading: Some(loading) })
+    Arc::new(StudioEffects::<false> {
+        loading: Some(loading),
+        ..Default::default()
+    })
 }
 
 /// The built-ins' parameter lists, by name: `None` for a name that has none.
@@ -149,9 +153,17 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
 }
 
 impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
+    fn for_sampler(&self, ahead: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Option<effect_making::BuiltInsRef> {
+        Some(Arc::new(Self {
+            sampler_ahead: Some(ahead),
+            ..self.clone()
+        }))
+    }
+
     fn offline(&self) -> Option<effect_making::BuiltInsRef> {
         Some(Arc::new(StudioEffects::<true> {
             loading: self.loading.clone(),
+            sampler_ahead: None,
         }))
     }
 
@@ -204,7 +216,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
         if OFFLINE && name == "saturation" {
             return offline_saturation(making);
         }
-        built_in(name, block, making, self.loading.as_ref())
+        built_in(name, block, making, self.loading.as_ref(), self.sampler_ahead.as_ref())
     }
 
     fn chain(&self, chain: &signal::Chain, making: Making) -> Result<Made, String> {
@@ -693,7 +705,13 @@ fn pitch_correction_made(making: Making) -> Made {
     }
 }
 
-fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&TellLoading>) -> Result<Made, Unmade> {
+fn built_in(
+    name: &str,
+    block: &signal::Block,
+    making: Making,
+    loading: Option<&TellLoading>,
+    ahead: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+) -> Result<Made, Unmade> {
     let failed = |why: String| Unmade::Failed {
         id: block.kind.processor().to_string(),
         why,
@@ -846,6 +864,7 @@ fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&
                 .ok_or_else(|| failed("its state names no instrument".into()))?;
             let spec = sampler_source(Path::new(spec)).map_err(failed)?;
             let (controller, mut processor) = sampler_engine::Sampler::new(making.max_frames);
+            processor.follow_partition(ahead.cloned());
             processor.set_offline(making.rendering == effect_making::Rendering::Offline);
             let controller = std::sync::Arc::new(controller);
             let rate = making.rate.hz();

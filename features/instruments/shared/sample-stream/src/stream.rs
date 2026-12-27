@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "engine-native")]
-use std::sync::{Condvar, OnceLock, Weak};
+use std::sync::{OnceLock, Weak};
 
 use arc_swap::ArcSwapOption;
 
@@ -39,11 +39,11 @@ pub const HEAD_FRAMES: u32 = 12_000;
 
 /// How far ahead of the end of a chunk to ask for the next one, in frames.
 ///
-/// 4,800 frames is 100ms at 48kHz — two orders of magnitude more than a
+/// One whole chunk gives the worker 250 ms at 48 kHz, longer than a
 /// chunk decode costs (~0.4ms measured), so the streamer has room even when
 /// a chord asks for a hundred chunks at once. The same figure `sample()` and
 /// `run()` use.
-pub const READ_AHEAD_FRAMES: u32 = 4_800;
+pub const READ_AHEAD_FRAMES: u32 = CHUNK_FRAMES;
 
 /// A single voice's private read cursor into a streamed sample.
 ///
@@ -131,7 +131,7 @@ impl StreamCursor {
             let ch = stream.channels.max(1) as usize;
             if index + ch * READ_AHEAD_FRAMES as usize >= self.hi {
                 let chunk_no = (self.lo / ch) as u32 / CHUNK_FRAMES;
-                stream.request(chunk_no + 1);
+                stream.request_in(chunk_no + 1, (self.hi - index) / ch);
                 self.prefetched = true;
             }
         }
@@ -172,7 +172,7 @@ impl StreamCursor {
             let ch = stream.channels.max(1) as usize;
             if b + ch * READ_AHEAD_FRAMES as usize >= self.hi {
                 let chunk_no = (self.lo / ch) as u32 / CHUNK_FRAMES;
-                stream.request(chunk_no + 1);
+                stream.request_in(chunk_no + 1, self.hi.saturating_sub(b) / ch);
                 self.prefetched = true;
             }
         }
@@ -204,7 +204,7 @@ impl StreamCursor {
             let ch = stream.channels.max(1) as usize;
             if b + ch * READ_AHEAD_FRAMES as usize >= self.hi {
                 let chunk_no = (self.lo / ch) as u32 / CHUNK_FRAMES;
-                stream.request(chunk_no + 1);
+                stream.request_in(chunk_no + 1, self.hi.saturating_sub(b) / ch);
                 self.prefetched = true;
             }
         }
@@ -240,7 +240,7 @@ impl StreamCursor {
             // request is idempotent and the streamer is idle) and buys the
             // whole head, 0.25s, as lead.
             let ch = stream.channels.max(1) as usize;
-            stream.request((stream.head.len() / ch) as u32 / CHUNK_FRAMES);
+            stream.request_in((stream.head.len() / ch) as u32 / CHUNK_FRAMES, (stream.head.len() - index) / ch);
             return true;
         }
         self.head = None;
@@ -325,7 +325,32 @@ pub static FILL_PEAK_NS: AtomicU64 = AtomicU64::new(0);
 type Chunk = Arc<Vec<f32>>;
 
 thread_local! {
+    static AHEAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static OFFLINE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Apply the graph partition only to this processor call. A pool worker
+/// can run both kinds of nodes, and their block clocks are unrelated.
+pub fn in_partition<R>(ahead: bool, run: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            AHEAD.set(self.0);
+        }
+    }
+    let _guard = Restore(AHEAD.replace(ahead));
+    run()
+}
+
+/// Count failed live reads, including bulk reads, across the shared streamer.
+pub fn late_reads() -> u64 {
+    STREAM_MISSES.load(Ordering::Relaxed)
+}
+
+#[cfg(feature = "engine-native")]
+fn priority(now_ms: u64, frames: usize, rate: u32, ahead: bool) -> u64 {
+    let lead = frames as u64 * 1000 / u64::from(rate.max(1));
+    (now_ms + lead) * 2 + u64::from(ahead)
 }
 
 /// Restore the worker's previous mode even when a nested render unwinds.
@@ -391,6 +416,8 @@ pub struct StreamedSample {
     /// has to contend with the decoder is a request that gets dropped, and a
     /// dropped request is a hole in the audio at the next chunk boundary.
     wanted: [AtomicU64; WANTED_WORDS],
+    #[cfg(feature = "engine-native")]
+    deadlines: Box<[AtomicU64]>,
     /// Chunks this sample has decoded at least once, ever — for [`REDECODES`].
     ever: [AtomicU64; WANTED_WORDS],
     /// Set while this sample is queued with the streamer.
@@ -502,6 +529,8 @@ impl StreamedSample {
                 .map(|_| ArcSwapOption::empty())
                 .collect::<Vec<_>>()
                 .into_boxed_slice(),
+            #[cfg(feature = "engine-native")]
+            deadlines: (0..chunk_slots(num_frames)).map(|_| AtomicU64::new(u64::MAX)).collect(),
             wanted: [const { AtomicU64::new(0) }; WANTED_WORDS],
             ever: [const { AtomicU64::new(0) }; WANTED_WORDS],
             queued: AtomicBool::new(false),
@@ -545,8 +574,10 @@ impl StreamedSample {
     /// miss.
     pub fn prefetch_at(self: &Arc<Self>, frame: usize) {
         let chunk = (frame as u32) / CHUNK_FRAMES;
-        self.request(chunk);
-        self.request(chunk + 1);
+        if frame >= self.head.len() / self.channels.max(1) as usize {
+            self.request(chunk);
+        }
+        self.request_in(chunk + 1, CHUNK_FRAMES as usize - frame % CHUNK_FRAMES as usize);
     }
 
     /// Whether any voice is holding a region of this sample.
@@ -653,7 +684,7 @@ impl StreamedSample {
             // walks off it must never find nothing there.
             if index >= self.head.len() - self.head.len() / 4 {
                 let ch = self.channels.max(1) as usize;
-                self.request((self.head.len() / ch) as u32 / CHUNK_FRAMES);
+                self.request_in((self.head.len() / ch) as u32 / CHUNK_FRAMES, (self.head.len() - index) / ch);
             }
             return self.head[index];
         }
@@ -672,7 +703,7 @@ impl StreamedSample {
                 // left to play — that lead time is what keeps the read path
                 // from ever missing.
                 if within + ch * 4_800 >= chunk.len() {
-                    self.request(chunk_no + 1);
+                    self.request_in(chunk_no + 1, chunk.len().saturating_sub(within) / ch);
                 }
                 chunk.get(within).copied().unwrap_or(0.0)
             }
@@ -726,7 +757,7 @@ impl StreamedSample {
             }
             if index + n >= self.head.len() - self.head.len() / 4 {
                 let ch = self.channels.max(1) as usize;
-                self.request((self.head.len() / ch) as u32 / CHUNK_FRAMES);
+                self.request_in((self.head.len() / ch) as u32 / CHUNK_FRAMES, (self.head.len() - index) / ch);
             }
             return n;
         }
@@ -742,6 +773,7 @@ impl StreamedSample {
             fallback = decoded;
             &fallback
         } else {
+            STREAM_MISSES.fetch_add(1, Ordering::Relaxed);
             self.request(chunk_no);
             return 0;
         };
@@ -753,7 +785,7 @@ impl StreamedSample {
             *o = *s;
         }
         if within + n + ch * 4_800 >= chunk.len() {
-            self.request(chunk_no + 1);
+            self.request_in(chunk_no + 1, chunk.len().saturating_sub(within) / ch);
         }
         n
     }
@@ -800,8 +832,8 @@ impl StreamedSample {
         };
         let lo = chunk_no as usize * CHUNK_FRAMES as usize * ch;
         let hi = lo + chunk.len();
-        if index + ch * 4_800 >= hi {
-            self.request(chunk_no + 1);
+        if index + ch * READ_AHEAD_FRAMES as usize >= hi {
+            self.request_in(chunk_no + 1, hi.saturating_sub(index) / ch);
         }
         STREAM_HITS.fetch_add(1, Ordering::Relaxed);
         Some((chunk, lo, hi))
@@ -810,6 +842,10 @@ impl StreamedSample {
     /// Note the chunk as wanted and make sure the streamer knows about us.
     /// Lock-free: safe to call from the audio thread, and never dropped.
     fn request(self: &Arc<Self>, chunk_no: u32) {
+        self.request_in(chunk_no, 0);
+    }
+
+    fn request_in(self: &Arc<Self>, chunk_no: u32, _frames: usize) {
         if chunk_no as usize * CHUNK_FRAMES as usize >= self.num_frames {
             return;
         }
@@ -817,36 +853,26 @@ impl StreamedSample {
         if word >= WANTED_WORDS {
             return;
         }
-        // FAST PATH — and it is the overwhelmingly common one. `sample()`
-        // calls this once per audio sample for the last stretch of every
-        // chunk, so with a chord's worth of voices it runs tens of thousands
-        // of times a block. Doing the three read-modify-writes below every
-        // time put three contended atomics per sample on lines the streamer
-        // thread is also touching, and the resulting cache-line ping-pong
-        // cost 200-600 ms of callback time per chord against a 5.33 ms
-        // budget — the keys rig's glitch, measured.
-        //
-        // Once a chunk is wanted and the streamer knows about us, asking
-        // again changes nothing, and that question can be answered with
-        // plain loads: shared reads leave every core's copy valid.
         let mask = 1u64 << bit;
-        let already_wanted = self.wanted[word].load(Ordering::Acquire) & mask != 0;
-        #[cfg(feature = "engine-native")]
-        let known = already_wanted && self.queued.load(Ordering::Acquire);
-        #[cfg(not(feature = "engine-native"))]
-        let known = already_wanted;
-        if known {
-            // Keep the sample off the eviction sweep, but only WRITE when the
-            // tick actually moved — an unconditional store would invalidate
-            // the line on every sample and undo the point of this path.
-            let tick = sweep_tick();
-            if self.last_touch.load(Ordering::Relaxed) != tick {
-                self.last_touch.store(tick, Ordering::Relaxed);
-            }
+        let tick = sweep_tick();
+        if self.last_touch.load(Ordering::Relaxed) != tick {
+            self.last_touch.store(tick, Ordering::Relaxed);
+        }
+        if self.chunks[chunk_no as usize].load().is_some() {
             return;
         }
-
-        self.last_touch.store(sweep_tick(), Ordering::Relaxed);
+        #[cfg(feature = "engine-native")]
+        {
+            let queue = streamer();
+            let due = priority(queue.origin.elapsed().as_millis() as u64, _frames, self.sample_rate, AHEAD.get());
+            let deadline = &self.deadlines[chunk_no as usize];
+            if deadline.load(Ordering::Relaxed) > due {
+                deadline.fetch_min(due, Ordering::Relaxed);
+            }
+        }
+        if self.wanted[word].load(Ordering::Acquire) & mask != 0 {
+            return;
+        }
         self.wanted[word].fetch_or(mask, Ordering::Release);
         #[cfg(feature = "engine-native")]
         if !self.queued.swap(true, Ordering::AcqRel) {
@@ -890,6 +916,7 @@ impl StreamedSample {
     }
 
     /// Take the wanted set, clearing it.
+    #[cfg(not(feature = "engine-native"))]
     fn take_wanted(&self) -> Vec<u32> {
         let mut out = Vec::new();
         for (w, word) in self.wanted.iter().enumerate() {
@@ -903,6 +930,33 @@ impl StreamedSample {
         out
     }
 
+    #[cfg(feature = "engine-native")]
+    fn nearest(&self) -> Option<(u64, u32)> {
+        let mut first = None;
+        for (word, wanted) in self.wanted.iter().enumerate() {
+            let mut bits = wanted.load(Ordering::Acquire);
+            while bits != 0 {
+                let i = word * 64 + bits.trailing_zeros() as usize;
+                let key = (self.deadlines[i].load(Ordering::Relaxed), i as u32);
+                if first.is_none_or(|old| key < old) {
+                    first = Some(key);
+                }
+                bits &= bits - 1;
+            }
+        }
+        first
+    }
+
+    // Take just one, then compete with every other instrument again.
+    #[cfg(feature = "engine-native")]
+    fn take_wanted(&self) -> Option<u32> {
+        let (_, chunk) = self.nearest()?;
+        let i = chunk as usize;
+        self.deadlines[i].store(u64::MAX, Ordering::Relaxed);
+        self.wanted[i / 64].fetch_and(!(1 << (i % 64)), Ordering::AcqRel);
+        Some(chunk)
+    }
+
     /// Anything still asked for after a fill?
     #[cfg(feature = "engine-native")]
     fn has_wanted(&self) -> bool {
@@ -914,8 +968,8 @@ impl StreamedSample {
     fn fill(self: &Arc<Self>) {
         let fill_started = std::time::Instant::now();
         FILLS.fetch_add(1, Ordering::Relaxed);
-        let wanted = self.take_wanted();
-        if wanted.is_empty() {
+        let mut wanted = self.take_wanted().into_iter().peekable();
+        if wanted.peek().is_none() {
             self.queued.store(false, Ordering::Release);
             return;
         }
@@ -1067,8 +1121,11 @@ fn decode_chunk_why(stream: &[u8], index: &FlacIndex, from_frame: u32, frames: u
 /// in [`StreamedSample::request`].
 #[cfg(feature = "engine-native")]
 struct Streamer {
-    queue: Mutex<Vec<Weak<StreamedSample>>>,
-    wake: Condvar,
+    incoming: crossbeam_channel::Sender<Weak<StreamedSample>>,
+    requests: crossbeam_channel::Receiver<Weak<StreamedSample>>,
+    pending: Mutex<Vec<Arc<StreamedSample>>>,
+    overflow: AtomicBool,
+    origin: std::time::Instant,
     /// Every live streamed sample, for the idle sweep.
     registry: Mutex<Vec<Weak<StreamedSample>>>,
 }
@@ -1089,9 +1146,13 @@ fn streamer() -> &'static Streamer {
     // layout:allow(static) the background streamer threads, one set per process; ported as it was, to be handed in when the sampler processor lands
     static STREAMER: OnceLock<Streamer> = OnceLock::new();
     STREAMER.get_or_init(|| {
+        let (incoming, requests) = crossbeam_channel::bounded(65536);
         let s = Streamer {
-            queue: Mutex::new(Vec::with_capacity(4096)),
-            wake: Condvar::new(),
+            incoming,
+            requests,
+            pending: Mutex::new(Vec::new()),
+            overflow: AtomicBool::new(false),
+            origin: std::time::Instant::now(),
             registry: Mutex::new(Vec::new()),
         };
         // A pool, not a thread: one decoder is fine until the machine is
@@ -1138,59 +1199,52 @@ impl Streamer {
     }
 
     fn enqueue(&self, sample: Weak<StreamedSample>) {
-        if let Ok(mut q) = self.queue.lock() {
-            q.push(sample);
-            self.wake.notify_one();
+        if let Err(error) = self.incoming.try_send(sample) {
+            // Leave the wanted bits set. A worker collects unqueued requests
+            // from the registry when the bounded mailbox fills.
+            if let Some(sample) = error.into_inner().upgrade() {
+                sample.queued.store(false, Ordering::Release);
+            }
+            self.overflow.store(true, Ordering::Release);
         }
+    }
+
+    fn next(&self) -> Option<Arc<StreamedSample>> {
+        // Only decoders take this lock. Keep one shared waiting list across
+        // the kit and all other instruments, including reprioritised seeks.
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if self.overflow.swap(false, Ordering::AcqRel) {
+            for sample in self
+                .registry
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .filter_map(Weak::upgrade)
+            {
+                if sample.has_wanted() && !sample.queued.swap(true, Ordering::AcqRel) {
+                    pending.push(sample);
+                }
+            }
+        }
+        if pending.is_empty() {
+            let first = self.requests.recv_timeout(SWEEP).ok()?;
+            if let Some(sample) = first.upgrade() {
+                pending.push(sample);
+            }
+        }
+        pending.extend(self.requests.try_iter().filter_map(|w| w.upgrade()));
+        let i = pending.iter().enumerate().min_by_key(|(_, s)| s.nearest()).map(|(i, _)| i)?;
+        Some(pending.swap_remove(i))
     }
 
     fn run(&self) -> ! {
-        // Leave room for a whole kit's simultaneous attacks. Taking the
-        // vector left the next audio callback allocating on its first push.
-        let mut batch = Vec::with_capacity(4096);
         loop {
-            {
-                let Ok(mut q) = self.queue.lock() else {
-                    continue;
-                };
-                while q.is_empty() {
-                    let Ok((next, timeout)) = self.wake.wait_timeout(q, SWEEP) else {
-                        return_never()
-                    };
-                    q = next;
-                    if timeout.timed_out() {
-                        break;
-                    }
-                }
-                std::mem::swap(&mut *q, &mut batch);
-            }
-            if batch.is_empty() {
-                // Whichever worker wakes on the timeout does the sweep.
+            if let Some(sample) = self.next() {
+                sample.fill();
+            } else {
                 self.sweep();
-                continue;
             }
-            for weak in batch.drain(..) {
-                if let Some(sample) = weak.upgrade() {
-                    sample.fill();
-                }
-            }
-            // NO sweep here. The sweep's clock is what decides "nobody has
-            // read this lately", so it has to advance with TIME — ticking it
-            // once per batch made it advance every few milliseconds, and a
-            // chunk was shed almost as soon as it arrived. That is a note
-            // that plays its head and then fizzles out.
-            //
-            // Only the idle timeout below ticks it.
         }
-    }
-}
-
-/// A poisoned streamer queue means the process is already unwinding; parking
-/// forever is better than spinning on a lock nobody will release.
-#[cfg(feature = "engine-native")]
-fn return_never() -> ! {
-    loop {
-        std::thread::park();
     }
 }
 
@@ -1211,6 +1265,19 @@ mod slot_tests {
 #[cfg(all(test, feature = "engine-native"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_nearest_read_wins_across_instruments_and_live_wins_a_tie() {
+        assert_eq!(priority(100, 12000, 48000, true), 701);
+        assert!(priority(120, 480, 48000, true) < priority(100, 12000, 48000, false));
+        assert!(priority(100, 480, 48000, false) < priority(100, 441, 44100, true));
+        in_partition(true, || {
+            assert!(AHEAD.get());
+            in_partition(false, || assert!(!AHEAD.get()));
+            assert!(AHEAD.get());
+        });
+        assert!(!AHEAD.get());
+    }
 
     /// Both streaming tests share one background streamer, so running them
     /// side by side makes fill latency (not correctness) the thing under
@@ -1262,8 +1329,38 @@ mod tests {
         assert!((all[tail] - pcm[tail]).abs() < 0.01, "tail sample: {} vs {}", all[tail], pcm[tail]);
         // Hold the request in flight indefinitely. No worker can rescue this read.
         s.queued.store(true, Ordering::Release);
+        // Two instruments queued before the workers run. A nearer request
+        // for the same take after a locate must promote its existing job.
+        let other = StreamedSample::open(Arc::clone(&map), 0, flac.len(), ch, sr, n).unwrap();
+        other.queued.store(true, Ordering::Release);
+        let (incoming, requests) = crossbeam_channel::bounded(4);
+        let pool = Streamer {
+            incoming,
+            requests,
+            pending: Mutex::new(Vec::new()),
+            overflow: AtomicBool::new(false),
+            origin: std::time::Instant::now(),
+            registry: Mutex::new(Vec::new()),
+        };
+        s.request_in(3, 12000);
+        other.request_in(2, 4800);
+        s.request_in(1, 0);
+        // Pin times so a descheduled test has the same ordering.
+        s.deadlines[3].store(500, Ordering::Relaxed);
+        s.deadlines[1].store(0, Ordering::Relaxed);
+        other.deadlines[2].store(200, Ordering::Relaxed);
+        pool.enqueue(Arc::downgrade(&other));
+        pool.enqueue(Arc::downgrade(&s));
+        let first = pool.next().unwrap();
+        assert!(Arc::ptr_eq(&first, &s));
+        assert_eq!(first.take_wanted(), Some(1));
+        pool.enqueue(Arc::downgrade(&first));
+        assert!(Arc::ptr_eq(&pool.next().unwrap(), &other));
+        assert!(Arc::ptr_eq(&pool.next().unwrap(), &s));
         let mut cursor = StreamCursor::default();
+        let before = late_reads();
         assert!(!cursor.seek(&s, far));
+        assert!(late_reads() > before);
         {
             let _offline = offline_reads();
             assert!(cursor.seek(&s, far));

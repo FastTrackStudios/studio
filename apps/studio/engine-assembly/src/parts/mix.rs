@@ -233,6 +233,7 @@ pub(crate) struct ChordsFrom {
 
 /// One effect node in the graph.
 pub(crate) struct EffectNode {
+    sampler_ahead: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) compressor_meters: Option<effect_making::CompressorMeters>,
     pub(crate) feeds: Option<effect_making::EffectFeeds>,
     /// The block its effect was made from (its processor and state), its
@@ -1963,6 +1964,11 @@ impl Mix {
             // An edit to what is rendered ahead: heard at once.
             thread.unpark();
         }
+        for (id, node) in &self.effects {
+            if let Some(flag) = &node.sampler_ahead {
+                flag.store(ahead.contains(&Role::Effect(*id)), Release);
+            }
+        }
         if ahead == self.ahead {
             return;
         }
@@ -2325,6 +2331,8 @@ impl Mix {
                 };
                 self.made_effects += 1;
                 let mut patches = None;
+                let sampler_ahead = (block.kind.processor().id == "sampler").then(|| Arc::new(std::sync::atomic::AtomicBool::new(false)));
+                let instrument = sampler_ahead.as_ref().and_then(|flag| self.built_ins.for_sampler(Arc::clone(flag)));
                 let made = if crate::rig::holds_patches(&block) {
                     let made = crate::rig::make(&block, &self.built_ins, making).map(|(control, made)| {
                         patches = Some(control);
@@ -2333,7 +2341,7 @@ impl Mix {
                     self.rig_unmade = made.as_ref().err().map(ToString::to_string);
                     made
                 } else {
-                    effects::make_caught(&block, &self.built_ins, hosting, making)
+                    effects::make_caught(&block, instrument.as_ref().unwrap_or(&self.built_ins), hosting, making)
                 };
                 let (stage, shown) = loaded_as(&block, &self.built_ins, hosting, run.owner, project);
                 match &made {
@@ -2393,6 +2401,7 @@ impl Mix {
                         (
                             Box::new(processor) as Box<dyn processor::Processor>,
                             EffectNode {
+                                sampler_ahead,
                                 laid,
                                 // Its values follow (a chain of it alone holds its own).
                                 made: match effects::by_its_processor(&block, &self.built_ins) {
@@ -2455,6 +2464,7 @@ impl Mix {
                         (
                             processor,
                             EffectNode {
+                                sampler_ahead: None,
                                 laid,
                                 made: signal::Block { state: written, ..block },
                                 controller,

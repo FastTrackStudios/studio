@@ -10,6 +10,7 @@ description = "Builds the engine: names every implementation, wires each to what
 kind = "assembly"
 
 [dependencies]
+sample-stream = { workspace = true, features = ["engine-core"] }
 limiter-engine.workspace = true
 limiter.workspace = true
 comp.workspace = true

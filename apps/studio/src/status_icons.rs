@@ -51,6 +51,7 @@ pub struct Reading {
     pub block: Option<u32>,
     /// Glitches since it opened.
     pub xruns: u64,
+    pub sampler_late_reads: u64,
     /// The round trip, in then out, ms, once open.
     pub latency_ms: Option<f64>,
     /// The input's and the output's latency, ms, once open.
@@ -99,6 +100,7 @@ pub(crate) fn reading_for(engine: &studio_engine::Engine, others: Vec<(String, S
         rate,
         block: status.config.map(|config| config.block_frames),
         xruns: status.xruns,
+        sampler_late_reads: engine.sampler_late_reads(),
         latency_ms: rate.map(|hz| f64::from(frames) * 1000.0 / f64::from(hz)),
         // Only Settings offers a choice. Listing hardware here blocks
         // the window every second, even during playback.
@@ -215,7 +217,7 @@ pub fn audio_tone(reading: &Reading) -> &'static str {
         _ if reading.lost => DOWN,
         // Offline: the engine keeps time and nothing is heard.
         ("" | "null" | "offline", _) => DOWN,
-        (_, 0) => OK,
+        (_, 0) if reading.sampler_late_reads == 0 => OK,
         _ => WARN,
     }
 }
@@ -399,6 +401,7 @@ pub fn status_rows(panel: Panel, reading: &Reading) -> (Vec<components::MenuRow>
                 reading.latency_ms.map_or("–".to_owned(), |ms| format!("{ms:.1} ms round trip")),
             ),
             info("Glitches", reading.xruns.to_string()),
+            info("Late sampler reads", reading.sampler_late_reads.to_string()),
             (MenuRow::Separator, None),
             (
                 MenuRow::item("Audio Settings…", false),
@@ -489,6 +492,13 @@ mod tests {
             DOWN
         );
         assert_eq!(audio_tone(&clean), OK);
+        assert_eq!(
+            audio_tone(&Reading {
+                sampler_late_reads: 1,
+                ..clean.clone()
+            }),
+            WARN
+        );
         for silent in [
             Reading {
                 lost: true,
