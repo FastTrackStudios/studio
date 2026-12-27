@@ -348,7 +348,12 @@ impl EditingEngine {
             targets: targets.targets,
             ..Edit::default()
         };
-        if let Some(plan) = asked.lines.planned.as_ref().filter(|_| settings.target == Target::Planned) {
+        if let Some(plan) = asked
+            .lines
+            .planned
+            .as_ref()
+            .filter(|_| matches!(settings.target, Target::Planned | Target::Follow(_)))
+        {
             let planned = written::decisions(plan);
             // The plan is the whole song's: only what was asked for, and
             // nothing a hand has placed (unless it starts again without).
@@ -373,10 +378,12 @@ impl EditingEngine {
         }
         let mut said = unheard_edits(song, group);
         said.extend(left_beside(song, group));
-        if settings.target == Target::Planned && asked.patch.swing.is_some_and(|swing| swing != editing::STRAIGHT) {
+        if matches!(settings.target, Target::Planned | Target::Follow(_))
+            && asked.patch.swing.is_some_and(|swing| swing != editing::STRAIGHT)
+        {
             said.push("swing isn't used: the lines are the planner's (target Grid with a grid takes it)".into());
         }
-        let (edit, kept) = cut::settled(song, group, &settings, edit, base, &targets.staying);
+        let (edit, kept) = cut::settled(song, group, &settings, edit, base, &targets.staying, &targets.fallback);
         let mut outcome = cut::cut_with(song, group, &settings, &edit, base, stretching, ids)?;
         // On its line now (or, started again without them, where the
         // recording has it), it is no longer where a hand put it.
@@ -805,6 +812,7 @@ impl EditingEngine {
                         written::decisions(&plan),
                         Base::Now,
                         &BTreeSet::new(),
+                        &BTreeMap::new(),
                     );
                     let mut made = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
                     made.report.notes.extend(kept);

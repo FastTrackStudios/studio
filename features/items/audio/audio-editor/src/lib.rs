@@ -98,6 +98,8 @@ pub struct Quantise {
     pub leave_ms: f64,
     /// Play like this track instead of the grid.
     pub groove: Option<TrackId>,
+    /// Use the selected track to choose lines instead of copying its feel.
+    pub follow_reference: bool,
     pub method: Method,
 }
 
@@ -109,6 +111,7 @@ impl Default for Quantise {
             strength: 100.0,
             leave_ms: 3.0,
             groove: None,
+            follow_reference: false,
             method: Method::Slice,
         }
     }

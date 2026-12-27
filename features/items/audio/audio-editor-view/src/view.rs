@@ -1483,7 +1483,7 @@ pub fn AudioEditor(
                     },
                 }
             }
-            if let Some((left, (rows, picks))) = grooving().zip(opened.read().as_ref().map(|shown| quantise::groove_rows(&project.read(), shown, quantises.groove))) {
+            if let Some((left, (rows, picks))) = grooving().zip(opened.read().as_ref().map(|shown| quantise::groove_rows(&project.read(), shown, quantises))) {
                 Menu {
                     rows,
                     left,
@@ -1491,8 +1491,8 @@ pub fn AudioEditor(
                     width: 220.0,
                     room: Some((HEADS + size().0, under + size().1)),
                     on_pick: move |n: usize| {
-                        if let Some(groove) = picks.get(n) {
-                            send.call(Edit::View(AudioEditorAction::SetQuantise { quantise: Quantise { groove: *groove, ..quantises } }));
+                        if let Some(&(groove, follow_reference)) = picks.get(n) {
+                            send.call(Edit::View(AudioEditorAction::SetQuantise { quantise: Quantise { groove, follow_reference, ..quantises } }));
                         }
                     },
                     on_close: move |()| {

@@ -41,6 +41,9 @@ pub enum Target {
     /// say, not the nearest; an event in no slot (most of a sixteenth from
     /// one, or too few bars to tell) as Guided.
     Pattern,
+    /// Plan the part, using nearby audio attacks or MIDI notes on this
+    /// track as evidence for the grid line, without copying their timing.
+    Follow(TrackId),
 }
 
 /// What a slip does with the fills.
