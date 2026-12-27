@@ -127,6 +127,48 @@ mod tests {
     }
 
     #[test]
+    fn stepping_and_quantizing_a_bass_selection_use_its_group_only() {
+        let mut project = ProjectState::default();
+        let mut group = EditGroup::new(EditGroupId(9), "Bass", Preset::plain());
+        group.tracks = vec![GroupTrack::new(TrackId(1), [ClassLabel::new("Note")])];
+        group.events = vec![event("a", "Note", 1.), event("b", "Note", 2.)];
+        let zone = |id, origin| editing::Zone {
+            id: editing::ZoneId(id),
+            start: 1.,
+            end: 2.,
+            kind: editing::ZoneKind::Fill,
+            origin,
+            note: String::new(),
+            grid: None,
+        };
+        group.zones = vec![zone(1, editing::ZoneOrigin::Approved), zone(2, editing::ZoneOrigin::Rejected)];
+        project.editing = editing::Editing::from_groups([group]);
+        assert_eq!(
+            strips(&project),
+            [Strip {
+                track: TrackId(1),
+                start: 1.,
+                end: 2.,
+                rate: None,
+                warn: false
+            }]
+        );
+        let marks = hit_marks(&project);
+        let mut selected = Selection::one(&marks[0]);
+        assert!(selected.step(&marks, false).is_some());
+        assert!(selected.contains(&marks[1]));
+        assert!(selected.step(&marks, true).is_some());
+        let Some(Edit::Engine(asks)) = selected.timing(&project, Some(Quantize::default()), false) else {
+            panic!("a quantize")
+        };
+        assert!(
+            matches!(asks.as_slice(),[EngineAsk::Edit(EditRequest::SetUpLanes{reset:false,..}),EngineAsk::Edit(EditRequest::QuantizeEvents{group:EditGroupId(9),place,..})] if place.spans[0].contains(1.) && !place.spans[0].contains(2.))
+        );
+        selected.ids.clear();
+        assert!(selected.timing(&project, None, true).is_none());
+    }
+
+    #[test]
     fn a_bass_and_a_kit_can_share_an_event_name_on_their_parent() {
         let mut project = ProjectState::default();
         let parent = TrackId(3);
@@ -151,4 +193,453 @@ mod tests {
         assert!(marks[0].unsure && marks[0].auto);
         assert!(marks[1].hand && !marks[1].auto);
     }
+}
+
+use crate::{Edit, editing_ui::EngineAsk, snapping::Snapping};
+use editing::{EditGroupId, EditRequest, EditingAction, EventId, EventMark, Shift};
+use tool::{Along, Geometry, Held, Point};
+
+/// Only identities are selected. Times always come from the current playing lanes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Selection {
+    pub group: Option<EditGroupId>,
+    pub ids: Vec<EventId>,
+    /// A hand placement can stretch its neighbours. They still play off
+    /// their recorded times after automatic edits have been cleared.
+    pub cleared_auto: bool,
+}
+
+impl Selection {
+    pub fn contains(&self, mark: &HitMark) -> bool {
+        self.group == Some(mark.group) && self.ids.contains(&mark.id)
+    }
+
+    fn one(mark: &HitMark) -> Self {
+        Self {
+            group: Some(mark.group),
+            ids: vec![mark.id.clone()],
+            cleared_auto: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Handle {
+    Flag,
+    Foot,
+    Marker,
+    Marquee,
+}
+
+#[derive(Clone, Debug)]
+pub struct Drag {
+    start: Point,
+    seconds: f64,
+    group: EditGroupId,
+    handle: Handle,
+    hit: f64,
+    snap: Snapping,
+}
+
+pub enum Press {
+    Drag(Drag),
+    Edit(Edit),
+}
+
+/// Reserve the flag strip and visible feet. Folder item tools keep the waveform body.
+pub fn press(
+    marks: &[HitMark],
+    geometry: &Geometry,
+    at: Point,
+    held: Held,
+    snap: Snapping,
+    selected: &mut Selection,
+    double: bool,
+) -> Option<Press> {
+    selected.cleared_auto = false;
+    let lane = geometry.at(at).into_iter().find(|a| a.kind == "lane")?;
+    let track = TrackId(lane.num("track") as u64);
+    let y = at.y - lane.rect.y;
+    let foot = lane.rect.h > 30.0 && y >= lane.rect.h - 8.0;
+    if !foot && y > 10.0 {
+        return None;
+    }
+    let seconds = geometry.to_unit(Along::X, "seconds", at.x)?;
+    let row = &marks[marks.partition_point(|m| m.track < track)..marks.partition_point(|m| m.track <= track)];
+    let first = row.first()?;
+    let distance = |m: &HitMark| {
+        geometry
+            .to_px(Along::X, "seconds", m.at)
+            .map_or(f64::INFINITY, |x| (x - at.x).abs())
+    };
+    let from = geometry.to_unit(Along::X, "seconds", at.x - 6.)?;
+    let to = geometry.to_unit(Along::X, "seconds", at.x + 6.)?;
+    let nearby = &row[row.partition_point(|m| m.at < from)..row.partition_point(|m| m.at <= to)];
+    let nearest = nearby
+        .iter()
+        .filter(|m| !foot || !m.ghost)
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .filter(|m| distance(m) <= 6.);
+    let Some(mark) = nearest else {
+        if foot || held.ctrl || held.alt || held.shift {
+            return None;
+        }
+        if double && row.iter().all(|m| m.group == first.group && m.class == first.class) {
+            return Some(Press::Edit(Edit::Engine(vec![EngineAsk::Edit(EditRequest::AddSnappedEvent {
+                group: first.group,
+                class: editing::ClassLabel::new(&first.class),
+                at: seconds,
+                now: true,
+                snap: true,
+                note: String::new(),
+            })])));
+        }
+        *selected = Selection::default();
+        return Some(Press::Drag(Drag {
+            start: at,
+            seconds,
+            group: first.group,
+            handle: Handle::Marquee,
+            hit: seconds,
+            snap,
+        }));
+    };
+    if held.alt || held.shift {
+        let id = mark.group;
+        let ids = vec![mark.id.clone()];
+        let action = if held.alt {
+            *selected = Selection::default();
+            EditingAction::RemoveEditEvents { id, ids }
+        } else {
+            EditingAction::MarkEvents {
+                id,
+                ids,
+                mark: EventMark {
+                    approve: Some(true),
+                    ..Default::default()
+                },
+            }
+        };
+        return Some(Press::Edit(Edit::Engine(vec![EngineAsk::Editing(action)])));
+    }
+    if !selected.contains(mark) {
+        *selected = Selection::one(mark);
+    }
+    let handle = if held.ctrl {
+        Handle::Marker
+    } else if foot {
+        Handle::Foot
+    } else {
+        Handle::Flag
+    };
+    Some(Press::Drag(Drag {
+        start: at,
+        seconds,
+        group: mark.group,
+        handle,
+        hit: mark.at,
+        snap,
+    }))
+}
+
+impl Drag {
+    pub fn target(&self, geometry: &Geometry, at: Point) -> Option<f64> {
+        let to = self.hit + geometry.to_unit(Along::X, "seconds", at.x)? - self.seconds;
+        Some(match self.handle {
+            Handle::Flag | Handle::Foot => self.snap.place(self.hit, to),
+            Handle::Marker | Handle::Marquee => to.max(0.),
+        })
+    }
+
+    pub fn release(self, marks: &[HitMark], geometry: &Geometry, at: Point, selected: &mut Selection) -> Option<Edit> {
+        if (at.x - self.start.x).abs() < 2. {
+            return None;
+        }
+        let to = self.target(geometry, at)?;
+        if self.handle == Handle::Marquee {
+            let tracks: HashSet<_> = geometry
+                .of_kind("lane")
+                .filter(|a| a.rect.y <= self.start.y.max(at.y) && a.rect.y + a.rect.h >= self.start.y.min(at.y))
+                .map(|a| TrackId(a.num("track") as u64))
+                .collect();
+            let span = self.seconds.min(to)..=self.seconds.max(to);
+            let mut ids: Vec<_> = marks
+                .iter()
+                .filter(|m| m.group == self.group && tracks.contains(&m.track) && span.contains(&m.at))
+                .map(|m| m.id.clone())
+                .collect();
+            ids.sort();
+            ids.dedup();
+            *selected = Selection {
+                group: Some(self.group),
+                ids,
+                cleared_auto: false,
+            };
+            return None;
+        }
+        self.movement(to, selected)
+    }
+
+    fn movement(&self, target: f64, selected: &Selection) -> Option<Edit> {
+        let group = self.group;
+        if selected.ids.is_empty() || selected.group != Some(group) || (target - self.hit).abs() < 1e-9 {
+            return None;
+        }
+        let to = Shift::By {
+            ms: (target - self.hit) * 1000.,
+        };
+        let ids = selected.ids.clone();
+        let mut asks = Vec::new();
+        match self.handle {
+            Handle::Marker => asks.extend(
+                ids.into_iter()
+                    .map(|event| EngineAsk::Editing(EditingAction::MoveEvent { id: group, event, to })),
+            ),
+            Handle::Flag | Handle::Foot => {
+                asks.push(EngineAsk::Edit(EditRequest::SetUpLanes { group, reset: false }));
+                if self.handle == Handle::Flag {
+                    asks.push(EngineAsk::Edit(EditRequest::Place {
+                        group,
+                        ids,
+                        to,
+                        snap: false,
+                    }));
+                } else {
+                    asks.extend(ids.into_iter().map(|id| EngineAsk::Edit(EditRequest::Stretch { group, id, to })));
+                }
+            }
+            Handle::Marquee => return None,
+        }
+        Some(Edit::Engine(asks))
+    }
+}
+
+#[cfg(test)]
+mod gestures {
+    use super::*;
+    use tool::{Anchor, Axis, Rect, Value};
+    #[test]
+    fn flag_foot_correction_and_marquee_use_the_same_lane() {
+        let geometry = Geometry {
+            axes: vec![Axis {
+                along: Along::X,
+                unit: "seconds".into(),
+                points: vec![(0., 0.), (100., 1.)],
+            }],
+            anchors: vec![
+                Anchor::new(
+                    "track",
+                    "lane",
+                    Rect {
+                        x: 0.,
+                        y: 0.,
+                        w: 500.,
+                        h: 60.,
+                    },
+                )
+                .with("track", Value::Num(1.)),
+            ],
+            ..Default::default()
+        };
+        let group = EditGroupId(1);
+        let mark = |at, id: &str| HitMark {
+            track: TrackId(1),
+            group,
+            id: EventId::new(id),
+            at,
+            class: "Bass".into(),
+            auto: true,
+            hand: false,
+            quantized: false,
+            ghost: false,
+            unsure: false,
+        };
+        let marks = [mark(1., "a"), mark(2., "b")];
+        let mut selected = Selection::default();
+        let point = |x, y| Point { x, y };
+        let get = |x, y, held, s: &mut Selection| press(&marks, &geometry, point(x, y), held, Snapping::FREE, s, false).unwrap();
+        let drag = |p| match p {
+            Press::Drag(d) => d,
+            Press::Edit(_) => panic!("expected drag"),
+        };
+        let plain = Held::default();
+        let marquee = drag(get(75., 4., plain, &mut selected));
+        assert!(marquee.release(&marks, &geometry, point(215., 50.), &mut selected).is_none());
+        assert_eq!(selected.ids.len(), 2);
+        let mut moved = |y, held| {
+            let d = drag(get(100., y, held, &mut selected));
+            let Some(Edit::Engine(asks)) = d.release(&marks, &geometry, point(125., y), &mut selected) else {
+                panic!("expected engine edit")
+            };
+            asks
+        };
+        assert!(
+            matches!(moved(3.,plain).as_slice(),[_,EngineAsk::Edit(EditRequest::Place{ids,to:Shift::By{ms:250.},snap:false,..})] if ids.len()==2)
+        );
+        assert!(matches!(
+            moved(56., plain).as_slice(),
+            [
+                _,
+                EngineAsk::Edit(EditRequest::Stretch { .. }),
+                EngineAsk::Edit(EditRequest::Stretch { .. })
+            ]
+        ));
+        assert!(matches!(
+            moved(3., Held { ctrl: true, ..plain }).as_slice(),
+            [
+                EngineAsk::Editing(EditingAction::MoveEvent { .. }),
+                EngineAsk::Editing(EditingAction::MoveEvent { .. })
+            ]
+        ));
+        assert!(
+            matches!(get(100.,3.,Held{shift:true,..plain},&mut selected),Press::Edit(Edit::Engine(a)) if matches!(a.as_slice(),[EngineAsk::Editing(EditingAction::MarkEvents{..})]))
+        );
+        assert!(
+            matches!(get(100.,3.,Held{alt:true,..plain},&mut selected),Press::Edit(Edit::Engine(a)) if matches!(a.as_slice(),[EngineAsk::Editing(EditingAction::RemoveEditEvents{..})]))
+        );
+        assert!(
+            matches!(press(&marks,&geometry,point(150.,4.),plain,Snapping::FREE,&mut selected,true),Some(Press::Edit(Edit::Engine(a))) if matches!(a.as_slice(),[EngineAsk::Edit(EditRequest::AddSnappedEvent{..})]))
+        );
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Quantize {
+    pub grid: u32,
+    pub strength: f64,
+    pub open: bool,
+}
+
+impl Default for Quantize {
+    fn default() -> Self {
+        Self {
+            grid: 16,
+            strength: 1.,
+            open: false,
+        }
+    }
+}
+
+impl Selection {
+    /// The same stroke can appear on several rows. Walk it only once.
+    pub fn step(&mut self, marks: &[HitMark], back: bool) -> Option<Edit> {
+        let edge = marks
+            .iter()
+            .filter(|m| self.contains(m))
+            .map(|m| m.at)
+            .reduce(if back { f64::min } else { f64::max })?;
+        let next = marks
+            .iter()
+            .filter(|m| Some(m.group) == self.group && if back { m.at < edge } else { m.at > edge })
+            .min_by(|a, b| (a.at - edge).abs().total_cmp(&(b.at - edge).abs()))?;
+        *self = Self::one(next);
+        Some(timeline::TimelineAction::SetEditCursor { at: next.at }.into())
+    }
+
+    /// Quantize reads recorded positions. Revert resolves its seams in playing time.
+    pub fn timing(&mut self, project: &ProjectState, quantize: Option<Quantize>, clear_auto_first: bool) -> Option<Edit> {
+        let group = self.group?;
+        let kit = project.editing.group(group)?;
+        let song = editing::service::Song {
+            editing: project.editing.clone(),
+            items: project.items.clone(),
+            ..Default::default()
+        };
+        let playing = song.playing(kit);
+        let mut times = Vec::new();
+        let mut automated = false;
+        for id in &self.ids {
+            let event = kit.event(id)?;
+            let at = playing.plays(event)?;
+            automated |= event.placed.is_none() && (event.at - at).abs() > 1e-6;
+            times.push(if quantize.is_some() { event.at } else { at });
+        }
+        times.sort_by(f64::total_cmp);
+        let place = editing::Where::span((*times.first()? - 0.0001).max(0.), times.last()? + 0.001);
+        let mut asks = Vec::new();
+        let keep_manual = clear_auto_first && automated && !self.cleared_auto;
+        self.cleared_auto = keep_manual;
+        let request = if let Some(q) = quantize {
+            asks.push(EngineAsk::Edit(EditRequest::SetUpLanes { group, reset: false }));
+            EditRequest::QuantizeEvents {
+                group,
+                place,
+                settings: editing::Patch {
+                    grid: Some(q.grid),
+                    strength: Some(q.strength),
+                    ..Default::default()
+                },
+                lock: None,
+                plan: Vec::new(),
+            }
+        } else {
+            EditRequest::Revert {
+                group,
+                place,
+                hold: false,
+                keep_manual,
+            }
+        };
+        asks.push(EngineAsk::Edit(request));
+        Some(Edit::Engine(asks))
+    }
+}
+
+/// A fill or exception across the group, or a rate on an edit lane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strip {
+    pub track: TrackId,
+    pub start: f64,
+    pub end: f64,
+    pub rate: Option<f64>,
+    pub warn: bool,
+}
+
+pub fn strips(project: &ProjectState) -> Vec<Strip> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for group in project.editing.groups() {
+        for member in &group.tracks {
+            let mut tracks = Vec::new();
+            let mut current = Some(member.track);
+            while let Some(id) = current {
+                if tracks.contains(&id) {
+                    break;
+                }
+                tracks.push(id);
+                current = project.tracks.get(id).and_then(|t| t.parent);
+            }
+            let mut add = |start: f64, end: f64, rate: Option<f64>, warn: bool| {
+                for &track in &tracks {
+                    if seen.insert((track, start.to_bits(), end.to_bits(), rate.map(f64::to_bits), warn)) {
+                        out.push(Strip {
+                            track,
+                            start,
+                            end,
+                            rate,
+                            warn,
+                        });
+                    }
+                }
+            };
+            for zone in group.zones.iter().filter(|z| z.holds()) {
+                add(
+                    zone.start,
+                    zone.end,
+                    None,
+                    zone.origin == editing::ZoneOrigin::Auto || zone.kind == editing::ZoneKind::Protect,
+                );
+            }
+            if let Some(lanes) = member.lanes {
+                for item in project
+                    .items
+                    .on(member.track)
+                    .filter(|i| i.lane == Some(lanes.edit) && (i.rate - 1.).abs() > 1e-6)
+                {
+                    add(item.position, item.end(), Some(item.rate), false);
+                }
+            }
+        }
+    }
+    out
 }

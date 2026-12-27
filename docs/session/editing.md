@@ -69,6 +69,21 @@ Click **Hits** on the closed Drums folder. If the button is hidden, make the row
 
 Hollow flags are unchecked detections. Solid flags are checked or placed by hand. Amber lines warn of possible bleed or an uncertain detection. A brighter line with a white flag marks quantized timing. A heavier line with an amber flag marks a hand placement. Ghost notes have half-height lines. Zoom in to separate strokes less than six pixels apart.
 
+Click a flag to select it. To select several hits in one group, start in the top ten pixels of the row between flags and drag across them. The blue line from the ruler shows where the grabbed hit will land. The middle of the waveform stays available for item edits.
+
+| Gesture | Result |
+|---|---|
+| Shift-click a flag | Approve the hit so detection keeps it |
+| Drag a flag | Move the selected hits with the group’s audio, using the current snap setting |
+| Ctrl-drag a flag | Correct the marker without moving audio |
+| Drag the square at the foot | Stretch the audio on either side |
+| Alt-click a flag | Remove the marker and leave the audio in place |
+| Double-click between flags at the top of a single-piece row | Add a hit near the attack |
+
+While hits are selected, use **Tab** and **Shift+Tab** to step forward and back. **Shift+Q** shows the grid and strength. **Q** quantizes the selected stretch. **Alt+Q** restores the recorded timing. **Backspace** clears automatic timing first. Press it again to clear hand placements. Click the waveform away from the flag strip to return to item shortcuts.
+
+Shading marks fills and protected ranges. At the foot of an edit row, blue marks a changed rate of at least 0.85×, amber marks slower audio and red marks 0.50× or slower. Zoom in to read the rate.
+
 ## Clean Up
 
 A page each for **Silence**, **Breaths** (clicks and noise too), **Tighten** and **Level**. It works on the selection, or on whole selected tracks. What it would do is listed as the settings change: press a line to hear it there, switch it off to leave it alone. **Put Back** takes the found gains off and closes the cuts.

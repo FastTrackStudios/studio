@@ -229,6 +229,8 @@ pub struct Screen {
     pub(crate) platform: Platform,
     pub project: Signal<ProjectState>,
     pub timeline: Signal<Timeline>,
+    pub hit_selection: Signal<timeline_view_model::hits::Selection>,
+    pub hit_quantize: Signal<timeline_view_model::hits::Quantize>,
     /// The notes this person has selected in the MIDI editor, and what
     /// this window's editor shows (`midi_selection`, `midi_editor`).
     pub midi_shown: Signal<(midi_selection::MidiSelection, midi_editor::MidiView)>,
@@ -651,6 +653,8 @@ impl Screen {
             people_looked: Rc::new(Cell::new(None)),
             project: Signal::new(project),
             timeline: Signal::new(timeline),
+            hit_selection: Signal::new(Default::default()),
+            hit_quantize: Signal::new(Default::default()),
             midi_shown: Signal::new(Default::default()),
             others: Signal::new(others),
             people: Signal::new(everyone),
@@ -1850,6 +1854,62 @@ impl Screen {
         self.redraw();
     }
 
+    fn hit_key(&self, chord: &key_bindings::Chord, repeat: bool) -> bool {
+        use key_bindings::{Context, Keys, Lookup};
+        let mut selection = self.hit_selection;
+        if selection.peek().ids.is_empty() {
+            return false;
+        }
+        let context = Context::Custom("hits".into());
+        let action = {
+            let keys = self.keys.borrow();
+            let Lookup::Run(binding) = keys.lookup(&context, &Keys(vec![chord.clone()])) else {
+                return false;
+            };
+            if binding.context != context {
+                return false;
+            }
+            binding.run.name.clone()
+        };
+        let mut selected = selection.peek().clone();
+        let mut quantize = self.hit_quantize;
+        let project = self.platform.studio.borrow().project();
+        if !selected
+            .group
+            .and_then(|id| project.editing.group(id))
+            .is_some_and(|g| selected.ids.iter().all(|id| g.event(id).is_some()))
+        {
+            selection.set(Default::default());
+            return false;
+        }
+        let step = matches!(action.as_str(), "audio_editor.next_hit" | "audio_editor.previous_hit");
+        if repeat && !step {
+            return true;
+        }
+        let edit = match action.as_str() {
+            "audio_editor.quantise_bar" => {
+                let open = quantize.peek().open;
+                quantize.write().open = !open;
+                None
+            }
+            "audio_editor.quantise" => selected.timing(&project, Some(*quantize.peek()), false),
+            "edit.revert" => selected.timing(&project, None, false),
+            "audio_editor.delete_hits" => selected.timing(&project, None, true),
+            "audio_editor.next_hit" | "audio_editor.previous_hit" => selected.step(
+                &timeline_view_model::hits::hit_marks(&project),
+                action == "audio_editor.previous_hit",
+            ),
+            _ => return false,
+        };
+        if *selection.peek() != selected {
+            selection.set(selected);
+        }
+        if let Some(edit) = edit {
+            self.run(edit);
+        }
+        true
+    }
+
     /// A key gone down in the window: its one owner of keys. Typing comes
     /// first (a field with focus takes every key); then the focused
     /// panel's tools (a key a panel used reaches here with `used`); then the
@@ -1862,6 +1922,16 @@ impl Screen {
         let context = self.key_context.borrow_mut().take().unwrap_or_default();
         if keyboard_focus::typing() || used {
             return false;
+        }
+        if matches!(context, key_bindings::Context::Global | key_bindings::Context::Main)
+            && self.sequence.borrow().pending().0.is_empty()
+            && self.hit_key(&chord, repeat)
+        {
+            return true;
+        }
+        if self.hit_selection.peek().cleared_auto {
+            let mut selected = self.hit_selection;
+            selected.write().cleared_auto = false;
         }
         // Escape puts the effect's window on top away first, once no
         // sequence is waiting for it.
@@ -4155,6 +4225,8 @@ pub fn App() -> Element {
     use_context_provider(|| screen.mouse.clone());
     use_context_provider(|| screen.values.clone());
     use_context_provider(|| screen.midi_mouse.clone());
+    use_context_provider(|| screen.hit_selection);
+    use_context_provider(|| screen.hit_quantize);
     use_context_provider(|| screen.your_tools.clone());
     use_context_provider({
         let screen = screen.clone();
