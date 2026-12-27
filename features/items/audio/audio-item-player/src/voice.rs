@@ -25,6 +25,11 @@ use crate::warp::Warp;
 /// Frames rendered at a time: the stack buffers' size.
 const CHUNK: usize = 256;
 
+/// A moving warp or pitch envelope is sampled on the voice's own clock.
+/// Carry a partial interval across callbacks, including a change between
+/// the live and render-ahead block sizes.
+const CONTROL_FRAMES: usize = 64;
+
 /// The slowest and fastest the vocoder is run, input frames per output.
 const SPEEDS: (f64, f64) = (1e-3, 64.0);
 
@@ -97,7 +102,10 @@ struct State {
     stretcher: Stretcher,
     /// The item frame the next block should start on, to carry on.
     next: Option<i64>,
-    /// The vocoder coordinate of its next output frame.
+    speed: f64,
+    transpose: f32,
+    remaining: usize,
+    /// The vocoder coordinate at the end of the current interval.
     position: f64,
 }
 
@@ -154,6 +162,9 @@ impl Voice {
                 stretcher: Stretcher::new(Config::for_sample_rate(frames_per_second)),
                 next: None,
                 position: 0.0,
+                speed: 1.0,
+                transpose: 1.0,
+                remaining: 0,
             }),
         };
         // Locked once here: on macOS the first lock of a std mutex
@@ -221,21 +232,34 @@ impl Voice {
             base: self.base,
             direction: self.direction,
         };
-        if state.next != Some(from) {
-            let position = self.coordinate(from);
-            let speed = self.speed(position, from, CHUNK);
-            state.stretcher.seek(position, speed, self.transpose(speed, from), &mut pull);
-            state.position = position;
+        let interval = if self.warp.pins.is_empty() && self.pitch_curve.is_empty() {
+            CHUNK
+        } else {
+            CONTROL_FRAMES
+        };
+        let mut seek = state.next != Some(from);
+        if seek {
+            state.position = self.coordinate(from);
+            state.remaining = 0;
         }
         let (mut left, mut right) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
         let mut k = from;
         while k < until {
-            let n = ((until - k) as usize).min(CHUNK);
-            let speed = self.speed(state.position, k, n);
+            if state.remaining == 0 {
+                state.speed = self.speed(state.position, k, interval);
+                state.transpose = self.transpose(state.speed, k);
+                if seek {
+                    state.stretcher.seek(state.position, state.speed, state.transpose, &mut pull);
+                    seek = false;
+                }
+                state.position += state.speed * interval as f64;
+                state.remaining = interval;
+            }
+            let n = ((until - k) as usize).min(state.remaining);
             state
                 .stretcher
-                .render(&mut left[..n], &mut right[..n], speed, self.transpose(speed, k), &mut pull);
-            state.position += speed * n as f64;
+                .render(&mut left[..n], &mut right[..n], state.speed, state.transpose, &mut pull);
+            state.remaining -= n;
             for j in 0..n {
                 add(k + j as i64, left[j], right[j]);
             }
