@@ -73,6 +73,14 @@ impl Last {
 }
 
 impl Mix {
+    /// The player or fader is current. Update Buffer Guard from the same
+    /// playback projection so a pre-rendered block cannot hide the edit.
+    fn followed_part(&mut self) {
+        let last = self.previous.take().expect("an incremental follow has a previous project");
+        self.follow_sides(last.frozen.as_ref().unwrap_or(&last.original));
+        self.previous = Some(last);
+    }
+
     pub(crate) fn follow_document(&mut self, project: &ProjectState) {
         if !self.uncommitted
             && self.coming.is_none()
@@ -117,7 +125,7 @@ impl Mix {
                     if let Some((start, _)) = self.looping {
                         player.land_loop(start);
                     }
-                    return;
+                    return self.followed_part();
                 }
                 return self.follow(project);
             }
@@ -132,14 +140,14 @@ impl Mix {
                     let mut settings = strips::master_settings(project);
                     settings.silent |= waiting || self.following;
                     self.master.follow(settings, strips::master_lanes(project));
-                    return;
+                    return self.followed_part();
                 }
                 StripId::Track(id) => {
                     if let Some(fader) = self.faders.get_mut(&id) {
                         let mut settings = strips::track_settings(project, id);
                         settings.silent |= loading.contains(&id);
                         fader.follow(settings, strips::track_lanes(project, id));
-                        return;
+                        return self.followed_part();
                     }
                 }
             }
