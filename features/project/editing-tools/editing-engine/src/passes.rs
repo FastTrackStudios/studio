@@ -151,7 +151,10 @@ impl EditingEngine {
                 // The overlap gives the transient detector context at each seam.
                 let region = Span::between((from - 0.25).max(start), (to + 0.25).min(end));
                 let (action, warnings) = detect::analyse(&pass, &kit, Some(region), classes, patch, |items, range| {
-                    audio::read(&self.media, items, range, audio::SILENT_RATE)
+                    if !items.iter().any(|i| i.position < range.1 && i.end() > range.0) {
+                        return Ok(None);
+                    }
+                    audio::read(&self.media, items, range, audio::SILENT_RATE).map(Some)
                 })?;
                 notes.extend(warnings);
                 if let EditingAction::ReplaceFound { events, .. } = action {
@@ -178,6 +181,7 @@ impl EditingEngine {
                 work.step()?;
             }
             keep.extend(found);
+            keep.sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
             let available = keep.iter().map(|e| e.id.clone()).collect::<std::collections::BTreeSet<_>>();
             for e in &mut keep {
                 if e.ride.as_ref().is_some_and(|r| !available.contains(&r.leader)) {

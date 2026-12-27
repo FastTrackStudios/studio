@@ -75,6 +75,7 @@ impl EditGroup {
                 let waiting = Arc::make_mut(&mut pass.waiting);
                 self.events.extend(waiting.extract_if(.., |e| entering(e)));
                 waiting.extend(self.events.extract_if(.., |e| leaving(e)));
+                waiting.sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
             }
         }
         self.sort();

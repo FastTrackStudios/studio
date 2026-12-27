@@ -39,6 +39,7 @@ fn quieter(class: &str) -> ProjectAction {
 
 fn refused(class: &str, at: f64) -> Refused {
     Refused {
+        take: Default::default(),
         class: ClassLabel::new(class),
         at,
     }

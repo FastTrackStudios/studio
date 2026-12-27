@@ -1157,7 +1157,7 @@ pub fn ArrangementView(
                 builder.ask(crate::builder::Job {
                     asked: number,
                     project: project.clone(),
-                    timeline: Timeline::default(),
+                    timeline: timeline.clone(),
                     look: look.clone(),
                     tracks: tracks.clone(),
                     shut: shut.clone(),
@@ -3482,7 +3482,6 @@ impl Derived {
         // Not what's selected: that's drawn over them (presence's
         // `selection.item`, this person's too), so picking an item never
         // makes 25,000 items again.
-        let _ = timeline;
         let mut items = memo.items(project, None);
         let spans = timeline_view_model::folds::spans(project, shut);
         items.extend(timeline_view_model::folds::rows(project, &spans, &[]));

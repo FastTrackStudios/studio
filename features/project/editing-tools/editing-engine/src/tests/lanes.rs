@@ -385,9 +385,42 @@ fn every_take_keeps_corrections_through_a_comp_and_reopen() {
     assert_eq!(other.len(), 1);
     assert_ne!(other[0].id, id);
     assert_eq!(other[0].take.0, "b.wav");
+    let mut only_other = detect.clone();
+    if let EditRequest::Detect { all_takes, .. } = &mut only_other {
+        *all_takes = false;
+    }
+    song = song.after(&engine.edit(song.clone(), only_other).unwrap()).unwrap();
     song = song.after(&engine.edit(song.clone(), detect).unwrap()).unwrap();
     song.editing = serde_json::from_slice(&serde_json::to_vec(&song.editing).unwrap()).unwrap();
     select(&mut song, comped());
     assert_eq!(song.group(GROUP).unwrap().events.len(), 1);
     assert_eq!(song.group(GROUP).unwrap().event(&id).unwrap().at, 3.03);
+}
+
+#[test]
+fn a_trigger_only_recording_uses_its_own_attacks() {
+    let mut samples = silence(20., 7);
+    strike(&mut samples, 2., 60., 0.7, 0.2, 2);
+    let media = Memory::with([("57-T1 Trig-260906_1700.wav", samples)]);
+    let mut trigger = item();
+    trigger.takes.clear();
+    trigger.data = data("57-T1 Trig-260906_1700.wav");
+    let mut song = song(trigger, None);
+    let mut group = song.group(GROUP).unwrap().clone();
+    group.preset = edit_classes_dsp::presets::drums();
+    let class = ClassLabel::new("Tom 1");
+    group.tracks[0].classes = vec![class.clone()];
+    group.tracks[0].key = true;
+    group.tracks.push(GroupTrack::new(TrackId(92), [class]));
+    song.editing = Editing::from_groups([group]);
+    let detect = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: vec![],
+        settings: DetectPatch::default(),
+        all_takes: true,
+    };
+    let outcome = EditingEngine::new(media).edit(song.clone(), detect).unwrap();
+    let after = song.after(&outcome).unwrap();
+    assert_eq!(after.group(GROUP).unwrap().events[0].take.0, "57-T1 Trig-260906_1700.wav");
 }

@@ -106,7 +106,9 @@ pub fn detect(
     asked: &[ClassLabel],
     patch: &DetectPatch,
 ) -> Result<(EditingAction, Vec<String>), RequestError> {
-    analyse(song, group, span, asked, patch, |items, range| audio::hear(media, items, range))
+    analyse(song, group, span, asked, patch, |items, range| {
+        audio::hear(media, items, range).map(Some)
+    })
 }
 
 pub(super) fn analyse(
@@ -115,7 +117,7 @@ pub(super) fn analyse(
     span: Option<Span>,
     asked: &[ClassLabel],
     patch: &DetectPatch,
-    read: impl Fn(&[item::Item], (f64, f64)) -> Result<audio::Heard, RequestError>,
+    read: impl Fn(&[item::Item], (f64, f64)) -> Result<Option<audio::Heard>, RequestError>,
 ) -> Result<(EditingAction, Vec<String>), RequestError> {
     let Some(whole) = extent(song, group) else {
         let nothing = EditingAction::ReplaceFound {
@@ -143,7 +145,7 @@ pub(super) fn analyse(
     // Each mic that can't be heard, once, with why.
     let mut unheard: BTreeMap<track::TrackId, RequestError> = BTreeMap::new();
     let mut hear = |t: &GroupTrack| match read(&song.source_items(t), (from, to)) {
-        Ok(heard) => Some(heard),
+        Ok(heard) => heard,
         Err(why) => {
             unheard.entry(t.track).or_insert(why);
             None
