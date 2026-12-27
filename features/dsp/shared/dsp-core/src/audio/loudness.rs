@@ -216,6 +216,8 @@ mod meter_ebur128 {
         read_every: u32,
         /// Frames fed since the readings were last read.
         unread: u32,
+        /// Contiguous 100 ms energies for the strip's three-second reading.
+        energies: [f64; 30],
     }
 
     impl LoudnessMeter {
@@ -230,6 +232,7 @@ mod meter_ebur128 {
                 true_peak_r: 0.0,
                 read_every: 0,
                 unread: 0,
+                energies: [0.0; 30],
             }
         }
 
@@ -266,6 +269,40 @@ mod meter_ebur128 {
         /// summing each window again every time.
         pub fn read_after_every_block(&mut self) {
             self.read_every = 0;
+        }
+
+        /// Feed a live strip. Read at exact 100 ms boundaries, even when a
+        /// device block straddles one. Only sum the newest 100 ms of audio.
+        /// The 400 ms and 3 s windows are means of 4 and 30 equal energies.
+        /// Keep the library's own gating, integrated LUFS and true peak.
+        pub fn process_strip_f32(&mut self, left: &[f32], right: &[f32]) {
+            if self.read_every == 0 || !self.sample_rate.is_multiple_of(10) {
+                self.process_f32(left, right);
+                return;
+            }
+            let Some(inner) = self.inner.as_mut() else { return };
+            let mut start = 0;
+            let frames = left.len().min(right.len());
+            while start < frames {
+                let end = frames.min(start + (self.read_every - self.unread) as usize);
+                let _ = inner.add_frames_planar_f32(&[&left[start..end], &right[start..end]]);
+                self.unread += (end - start) as u32;
+                start = end;
+                if self.unread == self.read_every {
+                    self.unread = 0;
+                    // LUFS includes a constant offset. It cancels when
+                    // converting back, so retain it in the linear values.
+                    let lufs = inner.loudness_window(100).unwrap_or(f64::NEG_INFINITY);
+                    self.energies.rotate_right(1);
+                    self.energies[0] = 10_f64.powf(lufs / 10.0);
+                    let loudness = |n: usize| 10.0 * (self.energies[..n].iter().sum::<f64>() / n as f64).log10();
+                    self.momentary = loudness(4);
+                    self.short_term = loudness(30);
+                    self.integrated = inner.loudness_global().unwrap_or(-200.0);
+                    self.true_peak_l = inner.true_peak(0).unwrap_or(0.0);
+                    self.true_peak_r = inner.true_peak(1).unwrap_or(0.0);
+                }
+            }
         }
 
         /// Feed a block of stereo audio (planar f32) and update every
@@ -383,6 +420,8 @@ mod meter_ebur128 {
         pub fn reset(&mut self) {
             if let Some(inner) = self.inner.as_mut() {
                 inner.reset();
+                self.unread = 0;
+                self.energies.fill(0.0);
             }
             self.momentary = -200.0;
             self.short_term = -200.0;

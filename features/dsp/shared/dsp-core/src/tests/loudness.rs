@@ -454,3 +454,43 @@ fn a_live_meter_reads_each_100_ms_as_a_meter_read_every_block_does() {
         }
     }
 }
+
+#[cfg(feature = "loudness")]
+#[test]
+fn strip_windows_match_full_scans_across_device_blocks_and_reset() {
+    for (rate, block) in [(44100, 257), (48000, 32), (96000, 16384)] {
+        let step = rate / 10;
+        let mut strip = LoudnessMeter::live(rate as f64);
+        let mut reference = LoudnessMeter::live(rate as f64);
+        for _ in 0..2 {
+            let left: Vec<_> = (0..step * 68)
+                .map(|i| if i < step * 33 { (i as f32 * 0.13).sin() * 0.2 } else { 0.0 })
+                .collect();
+            let right: Vec<_> = left.iter().map(|x| -0.7 * x).collect();
+            let mut read = 0;
+            for start in (0..left.len()).step_by(block) {
+                let end = (start + block).min(left.len());
+                strip.process_strip_f32(&left[start..end], &right[start..end]);
+                while read + step <= end {
+                    reference.process_f32(&left[read..read + step], &right[read..read + step]);
+                    read += step;
+                }
+                for (a, b) in [
+                    (strip.short_term(), reference.short_term()),
+                    (strip.momentary(), reference.momentary()),
+                    (strip.integrated(), reference.integrated()),
+                    (strip.true_peak_left(), reference.true_peak_left()),
+                    (strip.true_peak_right(), reference.true_peak_right()),
+                ] {
+                    assert!(
+                        a == b || (a < -200.0 && b < -200.0) || (a - b).abs() < 1e-7,
+                        "{rate} Hz, {end} frames: {a} vs {b}"
+                    );
+                }
+            }
+            strip.process_strip_f32(&left[..19], &right[..19]);
+            strip.reset();
+            reference.reset();
+        }
+    }
+}
