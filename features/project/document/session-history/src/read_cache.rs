@@ -24,7 +24,7 @@ pub(super) fn location(folder: &Path) -> Option<PathBuf> {
 /// content across two unrelated files. Bump when projection rules change.
 fn stamp(all: &[Vec<u8>], at: &[u8]) -> [u8; 32] {
     let mut hash = Sha256::new();
-    hash.update(concat!("read-1/", env!("CARGO_PKG_VERSION")));
+    hash.update(concat!("read-2/", env!("CARGO_PKG_VERSION")));
     for bytes in all.iter().map(Vec::as_slice).chain([at]) {
         hash.update((bytes.len() as u64).to_le_bytes());
         hash.update(bytes);
@@ -44,12 +44,55 @@ fn cached(path: &Path, expected: &[u8; 32]) -> Option<ProjectState> {
     if bytes.len() != size as usize || &bytes[..32] != expected || Sha256::digest(&bytes[64..])[..] != bytes[32..64] {
         return None;
     }
-    serde_json::from_slice(&bytes[64..]).ok()
+    decode(&bytes[64..])
+}
+
+// Compact JSON escapes newlines inside strings. Each line after the
+// first holds an independent batch of items. Validate the whole payload
+// before decoding, then apply the project's rules once, in original order.
+const BATCHES: usize = 6;
+
+fn encode(state: &ProjectState) -> Option<Vec<u8>> {
+    let mut parts = project::Parts::from(state.clone());
+    let items = std::mem::take(&mut parts.items);
+    let mut bytes = serde_json::to_vec(&parts).ok()?;
+    for batch in items.chunks(items.len().div_ceil(BATCHES).max(1024)) {
+        bytes.push(b'\n');
+        serde_json::to_writer(&mut bytes, batch).ok()?;
+    }
+    Some(bytes)
+}
+
+fn decode(bytes: &[u8]) -> Option<ProjectState> {
+    let mut lines = bytes.split(|b| *b == b'\n');
+    let first = lines.next()?;
+    std::thread::scope(|scope| {
+        let mut readers = Vec::new();
+        for line in lines {
+            if readers.len() == BATCHES {
+                return None;
+            }
+            readers.push(
+                std::thread::Builder::new()
+                    .name("song items".into())
+                    .spawn_scoped(scope, move || serde_json::from_slice::<Vec<item::Item>>(line))
+                    .ok()?,
+            );
+        }
+        let mut parts: project::Parts = serde_json::from_slice(first).ok()?;
+        if !parts.items.is_empty() {
+            return None;
+        }
+        for reader in readers {
+            parts.items.append(&mut reader.join().ok()?.ok()?);
+        }
+        Some(parts.into())
+    })
 }
 
 fn publish(path: &Path, stamp: &[u8; 32], state: &ProjectState) -> Option<()> {
-    let bytes = serde_json::to_vec(state).ok()?;
-    if bytes.len() as u64 + 64 > LIMIT || serde_json::from_slice::<ProjectState>(&bytes).ok()?.ne(state) {
+    let bytes = encode(state)?;
+    if bytes.len() as u64 + 64 > LIMIT || decode(&bytes)?.ne(state) {
         return None;
     }
     fs::create_dir_all(path.parent()?).ok()?;
@@ -94,6 +137,20 @@ pub(super) fn warm(folder: &Path, doc: &LoroProject, all: &[Vec<u8>]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cached_batches_keep_every_item_and_reject_a_broken_batch() {
+        use track::{Track, TrackId};
+        let song = ProjectState::from_parts(
+            [Track::new(TrackId(1), "Kit\nMic")],
+            (1..2200).map(|n| item::Item::new(item::ItemId(n), TrackId(1), "audio", n as f64, 1.)),
+        );
+        let mut bytes = encode(&song).unwrap();
+        assert_eq!(decode(&bytes), Some(song));
+        bytes.pop();
+        assert!(decode(&bytes).is_none());
+        assert!(decode(b"{}\n[]\n[]\n[]\n[]\n[]\n[]\n[]").is_none());
+    }
+
     #[test]
     fn cached_read_requires_exact_history_and_intact_bytes() {
         let dir = tempfile::tempdir().unwrap();
