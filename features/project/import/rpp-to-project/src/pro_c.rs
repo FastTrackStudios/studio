@@ -162,6 +162,11 @@ fn older_settings(label: &str, bank: &[f32; 46]) -> (Settings, String) {
 // Keep Auto Gain active and expose the difference as an editable trim.
 // Mirror the Vocal soft knee in dynamics-dsp (styles and DynamicsCurve).
 fn vocal_trim(settings: &Settings) -> Option<f64> {
+    let (peak, average) = vocal_gain(settings)?;
+    Some(peak - average)
+}
+
+fn vocal_gain(settings: &Settings) -> Option<(f64, f64)> {
     let get = |key: &str| settings.iter().find(|(k, _)| k == key).map(|(_, v)| *v);
     let threshold = get(id::THRESHOLD)?;
     let slope = 1. - get(id::RATIO)?.recip();
@@ -178,7 +183,30 @@ fn vocal_trim(settings: &Settings) -> Option<f64> {
     };
     let peak = reduction(-6.);
     let average = 0.5 * reduction(-18.) + 0.35 * reduction(-12.) + 0.15 * peak;
-    Some(peak.min(24.) - average.min(24.))
+    Some((peak.min(24.), average.min(24.)))
+}
+
+// A quiet signal through the newer Vocal style gains about 0.67 dB
+// per dB of threshold, capped by Range before the attack taper. Ratio,
+// release and knee had no effect on that gain. Compensate the difference
+// from the native auto gain on the wet path, leaving the dry path alone.
+fn vocal_makeup(bank: &[f32; 100], settings: &mut Settings) -> Option<f64> {
+    if bank[0] != 10. || bank[19] != 1. || bank[2] != 0. || bank[88] != 1. {
+        return None;
+    }
+    let (_, average) = vocal_gain(settings)?;
+    let attack = f64::from(bank[7]);
+    if !(0.0..=1.0).contains(&attack) {
+        return None;
+    }
+    let target = 0.67 * f64::from((-bank[1]).min(bank[6])) * (-5. * attack * attack).exp();
+    let trim = target - average;
+    let (_, makeup) = settings.iter_mut().find(|(k, _)| k == id::MAKEUP)?;
+    if !(-36.0..=36.0).contains(&(*makeup + trim)) {
+        return None;
+    }
+    *makeup += trim;
+    Some(trim)
 }
 
 fn decode(processor: &str, bytes: &[u8]) -> Option<(Settings, String)> {
@@ -215,8 +243,11 @@ fn decode(processor: &str, bytes: &[u8]) -> Option<(Settings, String)> {
             manual.push(format!("{}={v}", name(i)));
         }
     }
+    let adjustment = vocal_makeup(&p, &mut values)
+        .map(|trim| format!(" · estimated Vocal auto gain adjustment {trim:+.2} dB on wet gain"))
+        .unwrap_or_default();
     let summary = format!(
-        "Pro-C 3 preset {label:?} · {} settings carried (ratio, release and hold use measured curves) · saved fields (original only, raw values): {}",
+        "Pro-C 3 preset {label:?} · {} settings carried (ratio, release and hold use measured curves){adjustment} · saved fields (original only, raw values): {}",
         values.len(),
         manual.join(", ")
     );
@@ -270,6 +301,7 @@ fn translate(i: usize, x: f64) -> Option<(&'static str, f64)> {
         7 if unit => (id::ATTACK, 0.005 + 250. * x.powi(3)),
         8 if unit => (id::RELEASE, curves::interpolate(x, 2)),
         9 if toggle => (id::AUTO_RELEASE, x),
+        10 if (0.0..=comp::MAX_LOOKAHEAD_MS).contains(&x) => (id::LOOKAHEAD, x),
         11 if unit => (id::HOLD, curves::interpolate(x, 3)),
         17 if x == -1. => (id::DRY_GAIN, comp::DRY_OFF_DB),
         15 | 17 | 89 | 91 if x > -1. && x <= 1. => {
@@ -337,10 +369,36 @@ mod tests {
         assert_eq!(get(id::HOLD), 40.);
         assert_eq!(get(id::MIX_OVER), 0.25);
         assert_eq!(get(id::DRY_GAIN), comp::DRY_OFF_DB);
-        assert!(line.contains("Lookahead=2"));
+        assert_eq!(get(id::LOOKAHEAD), 2.);
+        assert!(!line.contains("Lookahead=2"));
         assert_eq!(translate(0, 2.), None);
         assert_eq!(translate(1, -61.), None);
     }
+    #[test]
+    fn vocal_makeup_tracks_threshold_range_and_attack_without_changing_dry_gain() {
+        let read = |threshold: f32, range: f32, attack: f32, auto: f32| {
+            let mut data = component();
+            for (i, value) in [(1, threshold), (4, 0.6), (6, range), (7, attack), (19, auto), (88, 1.)] {
+                data[12 + i * 4..16 + i * 4].copy_from_slice(&value.to_le_bytes());
+            }
+            let (settings, summary) = studio_compressor_settings(V3, &data);
+            let get = |key: &str| settings.iter().find(|(k, _)| k == key).unwrap().1;
+            assert_eq!(get(id::DRY_GAIN), comp::DRY_OFF_DB);
+            assert_eq!(get(id::AUTO_MAKEUP), f64::from(auto));
+            assert_eq!(summary.contains("estimated Vocal"), auto == 1.);
+            get(id::MAKEUP) + vocal_gain(&settings).unwrap().1 * f64::from(auto)
+        };
+        for (threshold, range, attack, gain) in [
+            (-12., 60., 0., 8.041),
+            (-20.122, 60., 0., 13.48),
+            (-12., 5., 0., 3.349),
+            (-12., 60., 0.5, 2.302),
+        ] {
+            assert!((read(threshold, range, attack, 1.) - gain).abs() < 0.01);
+        }
+        assert_eq!(read(-12., 60., 0., 0.), 0.);
+    }
+
     #[test]
     fn older_bank_carries_vocal_controls_and_reports_untranslated_words() {
         let mut b = b"FabF\x02\0\0\0\x03\0\0\0Vox\0\0\0\0.\0\0\0".to_vec();
