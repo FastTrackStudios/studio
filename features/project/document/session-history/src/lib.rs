@@ -1886,7 +1886,7 @@ impl Folder {
         let taken = match OnDisk::read(&self.path, &self.text_file()) {
             Ok((stamps, disk)) => {
                 let taken = match &disk {
-                    Some(disk) => disk::take_in(doc, self, disk),
+                    Some(disk) => disk::writes(self).and_then(|saved| disk::take_in(doc, self, disk, &saved)),
                     None => Ok(None),
                 };
                 taken.map(|taken| (stamps, disk, taken))

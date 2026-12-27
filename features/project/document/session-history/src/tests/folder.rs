@@ -451,6 +451,23 @@ fn a_copied_song_plays_its_own_audio_even_when_the_original_is_online() {
 }
 
 #[test]
+fn reopening_checks_for_damage_and_outside_edits_with_one_saved_text_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    session.save().unwrap();
+    session.execute_all(&[volume(1, 0.625)]).unwrap();
+    let wanted = session.state();
+    drop(session);
+
+    let again = SessionHistory::new(2);
+    crate::disk::SAVED_TEXT_READS.set(0);
+    assert_eq!(again.open(&folder).unwrap(), Opened::History);
+    assert_eq!(crate::disk::SAVED_TEXT_READS.get(), 1);
+    assert_eq!(again.state(), wanted);
+}
+
+#[test]
 fn torn_song_text_recovers_the_latest_edit_and_preserves_the_damage() {
     for left in [b"version 1\ntracks (".as_slice(), b"version 1\n", &[0xff, 0xfe], b""] {
         let dir = tempfile::tempdir().unwrap();
