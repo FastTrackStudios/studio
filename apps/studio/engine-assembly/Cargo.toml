@@ -250,6 +250,7 @@ serde_json.workspace = true
 # The schema of every action, for the command line and MCP.
 schemars.workspace = true
 thiserror = { workspace = true, features = ["std"] }
+audio-files = { path = "../../../features/project/media/audio-files", default-features = false, features = ["write"] }
 hound.workspace = true
 tracing.workspace = true
 

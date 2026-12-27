@@ -40,6 +40,14 @@ arm, input and monitor on the mixer's strips.
 | 5c | Save | works, seen | Ctrl/Cmd+S; on a Mac, File ▸ Save → `project_file.save_session`, which writes `Untitled.session`. The menu bar is the Mac's only: on Linux the key is the one way, and nothing on screen names it. |
 | 5d | Reopen | works, seen | The session was in Home's recent list after a restart, and opened from there as it was left. |
 
+## Long recordings and free space
+
+An armed mono input uses four bytes per sample. A stereo input uses eight. Monitor-only and MIDI tracks do not count toward the audio estimate. The remaining time is an estimate for the recording volume at the current sample rate. Other writes and quotas can change it.
+
+With less than one minute available, starting asks for confirmation. Cancel leaves the recorder idle. Record anyway starts the same take. The estimate never stops an active take. An agent gets a low-space refusal from `recorder.start_recording` or `recorder.toggle_recording` and can explicitly confirm with `recorder.record_anyway`.
+
+Session records float WAV. It reserves a chunk near the start of each file for 64-bit sizes. If the RIFF size overflows, that file becomes RF64 at the next checkpoint without moving the samples or changing the file name. Reopen the song after a crash to recover the last complete checkpoint. Keep the hidden recording log beside the song and the WAV files in their original recording folder until recovery finishes.
+
 ## MIDI inputs: off until Settings, and kept by their port
 
 - **A new hardware port starts off**, as REAPER has them

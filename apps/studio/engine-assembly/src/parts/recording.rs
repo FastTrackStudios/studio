@@ -86,9 +86,15 @@ impl Engine {
         let state = self.project.state();
         let json = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
-            A::StartRecording | A::ToggleRecording => {
+            A::StartRecording | A::ToggleRecording | A::RecordAnyway => {
                 let mode = state.recording.mode;
-                Ok(json(serde_json::to_value(self.start_step(state, mode, by, false)?)))
+                Ok(json(serde_json::to_value(self.start_step(
+                    state,
+                    mode,
+                    by,
+                    false,
+                    action == A::RecordAnyway,
+                )?)))
             }
             A::StopRecording => {
                 // The song it was recorded in, when another is open by now
@@ -146,12 +152,17 @@ impl Engine {
     ///
     /// # Errors
     /// The recorder's refusal; an input the open device hasn't got.
-    pub fn start_recording(&self, mode: recording::RecordMode, by: session::Author) -> Result<f64, recording::RecordingError> {
+    pub fn start_recording(
+        &self,
+        mode: recording::RecordMode,
+        by: session::Author,
+        confirmed: bool,
+    ) -> Result<f64, recording::RecordingError> {
         if !self.recorder.state().recording() {
             self.home_before_recording();
         }
         let _step = self.recording_step();
-        self.start_step(self.project.state(), mode, by, true)
+        self.start_step(self.project.state(), mode, by, true, confirmed)
     }
 
     /// Recording started, [`recording_step`](Self::recording_step) held.
@@ -161,6 +172,7 @@ impl Engine {
         mode: recording::RecordMode,
         by: session::Author,
         window: bool,
+        confirmed: bool,
     ) -> Result<f64, recording::RecordingError> {
         state.recording.mode = mode;
         let at = self.playhead();
@@ -188,6 +200,7 @@ impl Engine {
             })
             .collect();
         inputs_there(&armed, self.input_names().len())?;
+        recording::Recorder::check_space(self.space_for(&state), confirmed)?;
         let record_from = state.recording.mode.records_from(at);
         let measure_seconds = measure_before(&state.tempo, record_from, state.recording.pre_roll.lead_measures());
         let (folder, song) = (self.media_folder_now(), self.session.folder());
@@ -376,6 +389,30 @@ impl Engine {
             output_frames: latency.output_frames.saturating_add(self.latency().unwrap_or(0)),
             manual_frames,
         }
+    }
+
+    /// At the armed inputs' current PCM byte rate. No estimate for MIDI alone.
+    pub fn recording_seconds_left(&self) -> Option<u64> {
+        self.space_for(&self.project.state())
+    }
+
+    fn space_for(&self, state: &ProjectState) -> Option<u64> {
+        let channels: u64 = state
+            .mixer
+            .strips()
+            .filter(|(_, s)| s.records())
+            .map(|(_, s)| match s.input {
+                Some(mixer::Input::Midi { .. }) => 0,
+                Some(mixer::Input::Stereo { .. }) => 2,
+                _ => 1,
+            })
+            .sum();
+        if channels == 0 {
+            return None;
+        }
+        let folder = self.media_folder_now();
+        let available = recorder::available_bytes(&folder)?;
+        recording::seconds_left(available, self.config.rate.hz(), channels)
     }
 
     fn media_folder_now(&self) -> PathBuf {

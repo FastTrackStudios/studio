@@ -815,6 +815,10 @@ fn the_record_button_starts_and_stops_and_each_refusal_says_why() {
         at,
         measure_seconds: 2.0,
     };
+    assert_eq!(
+        Recorder::Idle.apply(&RecorderAction::RecordAnyway, at(vec![T1], 2.0)),
+        Recorder::Idle.apply(&RecorderAction::StartRecording, at(vec![T1], 2.0))
+    );
     let Ok(RecorderStep::Started(start)) = Recorder::Idle.apply(&RecorderAction::ToggleRecording, at(vec![T1], 2.0)) else {
         panic!("a toggle when idle starts");
     };
@@ -875,4 +879,20 @@ fn a_pass_has_one_name_on_the_tracks_recorded_together() {
     let placed = take_at(5.0, 1.0).place_on(ItemId(9), "audio", KindData::new(), &snare, &snares, "2", LaneId(7));
     assert_eq!(placed.lane, None);
     assert!(matches!(placed.item, ItemAction::AddItem { item } if item.lane == Some(LaneId(2))));
+}
+
+#[test]
+fn recording_time_counts_each_armed_channel() {
+    assert_eq!(Recorder::check_space(Some(60), false), Ok(()));
+    assert_eq!(
+        Recorder::check_space(Some(59), false),
+        Err(RecordingError::LowSpace { seconds: 59 })
+    );
+    assert_eq!(Recorder::check_space(Some(0), true), Ok(()));
+    assert_eq!(Recorder::check_space(None, false), Ok(()));
+    let bytes = 48000 * 4 * 3 * 60;
+    assert_eq!(crate::seconds_left(bytes, 48000, 3), Some(60));
+    assert_eq!(crate::seconds_left(bytes - 1, 48000, 3), Some(59));
+    assert_eq!(crate::seconds_left(bytes, 48000, 0), None);
+    assert_eq!(crate::seconds_left(bytes, 96000, 1), Some(90));
 }

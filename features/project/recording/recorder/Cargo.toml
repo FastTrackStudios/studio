@@ -31,6 +31,7 @@ timebase.workspace = true
 # The queues between the control side and the audio thread.
 architect = { workspace = true, features = ["rt"] }
 rtrb.workspace = true
+audio-files = { path = "../../media/audio-files", default-features = false, features = ["write"] }
 hound.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 serde.workspace = true
@@ -42,3 +43,6 @@ tracing.workspace = true
 architect = { workspace = true, features = ["rt"] }
 processor-conformance.workspace = true
 tempfile = "3.8"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }

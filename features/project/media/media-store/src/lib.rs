@@ -520,7 +520,8 @@ fn read(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
 fn is_riff_wave(path: &Path) -> bool {
     use std::io::Read;
     let mut head = [0; 12];
-    std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head)).is_ok() && &head[..4] == b"RIFF" && &head[8..] == b"WAVE"
+    std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head)).is_ok()
+        && ((matches!(&head[..4], b"RIFF" | b"RF64" | b"BW64") && &head[8..] == b"WAVE") || &head[..4] == b"riff")
 }
 
 /// The file at `path`, read where it's asked, at its own rate.
@@ -657,7 +658,7 @@ fn kept(decoded: usize, declared: Option<u64>, exact: bool, longest: usize) -> u
 
 /// A WAV file's rate and its channels as `f32` from −1 to 1.
 fn read_wav(path: &Path) -> Result<(u32, Vec<Vec<f32>>), hound::Error> {
-    let mut reader = hound::WavReader::open(path)?;
+    let mut reader = audio_files::wave::Reader::open(path)?;
     let spec = reader.spec();
     let interleaved: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>()?,

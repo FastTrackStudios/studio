@@ -437,7 +437,7 @@ impl Recorder {
                     bits_per_sample: 32,
                     sample_format: hound::SampleFormat::Float,
                 };
-                hound::WavWriter::new(sink, spec).map_err(|why| RecorderError::Create {
+                audio_files::wave::Writer::new(sink, spec).map_err(|why| RecorderError::Create {
                     path: path.display().to_string(),
                     why: why.to_string(),
                 })
@@ -837,3 +837,24 @@ fn place_of(channels: &mut Vec<u16>, channel: u16) -> usize {
 
 #[cfg(test)]
 mod tests;
+
+/// Space available to this user, including when the take directory
+/// hasn't been created yet. Never consult a parent of an offline mount.
+pub fn available_bytes(folder: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let mut path = folder;
+        loop {
+            match rustix::fs::statvfs(path) {
+                Ok(stat) => return Some(stat.f_bavail.saturating_mul(stat.f_frsize)),
+                Err(rustix::io::Errno::NOENT) => path = path.parent()?,
+                Err(_) => return None,
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = folder;
+        None
+    }
+}

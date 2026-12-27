@@ -150,12 +150,12 @@ pub(crate) fn stereo_length(file: &str) -> Result<f64, String> {
     if !path.is_absolute() || !path.is_file() {
         return Err("Choose an existing WAV".into());
     }
-    let reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+    let reader = audio_files::wave::Reader::open(path).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     if spec.channels != 2 || spec.sample_rate == 0 || reader.duration() == 0 {
         return Err("Use a non-empty stereo WAV".into());
     }
-    Ok(f64::from(reader.duration()) / f64::from(spec.sample_rate))
+    Ok(reader.duration() as f64 / f64::from(spec.sample_rate))
 }
 
 fn reference_edits(song: &project::ProjectState, file: &str, length: f64) -> Result<Vec<project::ProjectAction>, String> {
