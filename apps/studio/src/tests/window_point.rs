@@ -832,3 +832,67 @@ fn spill_mixer_only_filters_the_mixer_and_returns_to_the_same_folds() {
     assert_eq!(studio.borrow().project().tracks, before.tracks);
     assert!(window.in_runtime(|| crate::control::point_in(&screen, point("Bass"))).is_ok());
 }
+
+#[test]
+fn a_remote_rename_keeps_the_editor_and_caret_until_the_track_disappears() {
+    use super::common::run;
+    use blitz_traits::events::BlitzImeEvent as Ime;
+    use track::TrackAction;
+    for count in [2, 5] {
+        let (mut room, local) = person();
+        let others: Vec<_> = (2..=count).map(|id| room.join(id, &format!("Editor {id}"))).collect();
+        room.pump();
+        let (mut window, screen) = drawn(local.clone(), "Edit");
+        let id = TrackId(1);
+        let start = |window: &mut headless_window::Headless| {
+            let _ = gesture(window, &screen, vec![press("tcp:1@name", 2)]);
+            window.settle(200.0);
+            assert!(window.find("[data-track-rename]").is_some());
+        };
+        start(&mut window);
+        for key in ["K", "t", "ArrowLeft"] {
+            window.key(key, 300.0);
+        }
+        window.ime(Ime::Enabled, 320.0);
+        window.ime(Ime::Preedit("い".into(), Some((3, 3))), 340.0);
+        for (i, other) in others.iter().enumerate() {
+            run(
+                other,
+                TrackAction::RenameTrack {
+                    id,
+                    name: format!("Remote {i}"),
+                },
+            )
+            .unwrap();
+        }
+        room.pump();
+        window.in_runtime(|| screen.tick());
+        window.settle(400.0);
+        let before = local.borrow().project();
+        window.ime(Ime::Preedit(String::new(), None), 460.0);
+        window.ime(Ime::Commit("い".into()), 480.0);
+        window.key("Enter", 500.0);
+        window.settle(600.0);
+        room.pump();
+        assert_eq!(local.borrow().project().tracks.get(id).unwrap().name, "Kいt");
+        for peer in &others {
+            assert_eq!(peer.borrow().project(), local.borrow().project());
+        }
+        run(&local, project::HistoryAction::Undo).unwrap();
+        room.pump();
+        assert_eq!(local.borrow().project(), before);
+        start(&mut window);
+        run(&others[0], TrackAction::RemoveTrack { id }).unwrap();
+        room.pump();
+        window.in_runtime(|| screen.tick());
+        window.settle(900.0);
+        assert!(window.find("[data-track-rename]").is_none());
+        assert_eq!(
+            window.in_runtime(|| screen.refused.peek().clone()).as_deref(),
+            Some("The track was removed.")
+        );
+        for peer in &others {
+            assert_eq!(peer.borrow().project(), local.borrow().project());
+        }
+    }
+}

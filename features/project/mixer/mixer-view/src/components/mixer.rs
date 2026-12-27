@@ -387,7 +387,11 @@ pub fn MixerPanel(
                     return (Vec::new(), Vec::new());
                 };
                 let mut gripped = gripped.borrow_mut();
-                let gripped = gripped.get_or_insert_with(|| Gripped { sends_to, rides: riding() });
+                let gripped = gripped.get_or_insert_with(|| Gripped {
+                    id,
+                    sends_to,
+                    rides: riding(),
+                });
                 // The faders changed under the hand, or it has nothing there.
                 if gripped.sends_to != sends_to || sends_to.is_some_and(|to| !mixer_view_model::faders::moves(&song, to, id, drag)) {
                     return (Vec::new(), Vec::new());
@@ -502,6 +506,35 @@ pub fn MixerPanel(
             }
         }
     };
+
+    // A disappeared strip cannot take a release. Cancel through the
+    // same tool path as Escape so grouped drafts and touch end together.
+    let missing = |id| matches!(id,StripId::Track(track) if project.tracks.get(track).is_none());
+    let lost_drag = gripped.borrow().as_ref().is_some_and(|grip| missing(grip.id));
+    let lost_field = typing
+        .peek()
+        .as_ref()
+        .and_then(|field| mixer_view_model::id_of(&field.guid))
+        .is_some_and(missing);
+    if lost_drag {
+        let effects = tools.borrow_mut().input(
+            &aimed.borrow(),
+            &tool_host::host::Raw::Key {
+                name: "Escape".into(),
+                held: tool::Held::NONE,
+            },
+        );
+        apply.clone()(effects, (0.0, 0.0));
+        dragged.set(None);
+    }
+    if lost_field {
+        typing.set(None);
+    }
+    if (lost_drag || lost_field)
+        && let Some(mut host) = inserts_host
+    {
+        host.refused.set(Some("The track was removed.".into()));
+    }
 
     // Who's under a point (strips' coordinates): the strip, and its step or
     // its page's hit area there.
@@ -965,6 +998,7 @@ fn SendsBar(name: Option<String>, onshut: EventHandler<()>) -> Element {
 /// What a drag was taken hold of in: the faders as they were, and where the
 /// envelopes played them.
 struct Gripped {
+    id: StripId,
     sends_to: Option<track::TrackId>,
     rides: Vec<mixer_view_model::rides::Ride>,
 }
@@ -1211,7 +1245,9 @@ fn geometry(
 ) -> tool::Geometry {
     use tool::{Anchor, Rect, Value};
     let mut anchors = Vec::new();
-    let visible = strips.between(scroll, scroll + width);
+    // Before the first size report (or with a headless event host),
+    // keep the first strip addressable without laying out the song.
+    let visible = strips.between(scroll, scroll + if width > 0.0 { width } else { strips.width });
     for (index, (strip, track)) in strips.strips.iter().zip(shown).enumerate() {
         let x = index as f64 * strips.width;
         let top = if strip.step.is_some() { strips.step_h } else { 0.0 };
@@ -1414,6 +1450,9 @@ fn scrolling_places_the_controls_of_newly_visible_strips() {
     let places = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
     let at = |scroll| geometry(&strips, &shown, &places, (scroll, 86., 371.));
     let has = |view: &tool::Geometry, name: &str| view.anchors.iter().any(|a| a.id.as_ref() == name);
+    let unmeasured = geometry(&strips, &shown, &places, (0., 0., 371.));
+    assert!(has(&unmeasured, "strip:1@fader"));
+    assert_eq!(places.iter().filter(|cell| cell.get().is_some()).count(), 1);
     let first = at(0.);
     assert!(has(&first, "strip:1@fader") && has(&first, "strip:2"));
     assert!(places[1].get().is_none());

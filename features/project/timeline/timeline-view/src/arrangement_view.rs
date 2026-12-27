@@ -406,6 +406,9 @@ pub fn ArrangementView(
     /// the middle of, as they change: their presence, for the others.
     #[props(default)]
     on_gesture: Option<EventHandler<(timeline::Tool, Option<timeline::Gesture>)>>,
+    /// The target of a local gesture disappeared while it was held.
+    #[props(default)]
+    on_removed: Option<EventHandler<String>>,
     /// What the view draws, as `tool::Geometry` (its lanes, items and
     /// their pages' hit areas, this person's selection), each time it
     /// changes: what tools, overlays and annotations work over (#1138).
@@ -1902,6 +1905,76 @@ pub fn ArrangementView(
     // each step so what's dragged goes with the view (`edge`).
     let edge_held = use_hook(|| Rc::new(Cell::new(EdgeHeld::default())));
     let refeed = use_hook(|| Rc::new(std::cell::RefCell::new(None::<MoveFn>)));
+    // Reconcile by id, never by row or by a version of the song.
+    let lost_name = renaming
+        .peek()
+        .as_ref()
+        .is_some_and(|draft| project.tracks.get(draft.track).is_none());
+    let lost_drag = scene.borrow().grab.is_some_and(|grab| grab.missing(&project));
+    if lost_name {
+        renaming.set(None);
+    }
+    if lost_drag {
+        tools.0.borrow_mut().input(
+            &tool::Geometry::default(),
+            &tool_host::host::Raw::Key {
+                name: "Escape".into(),
+                held: tool::Held::NONE,
+            },
+        );
+        edge_held.set(EdgeHeld::default());
+        ghost.set(Ghost::Gone);
+        mine.set(None);
+        let mut landings = landings;
+        landings.set(Vec::new());
+        told.set((timeline::Tool::Pointer, false));
+        if let Some(handler) = on_gesture {
+            handler.call((timeline::Tool::Pointer, None));
+        }
+    }
+    if (lost_name || lost_drag)
+        && let Some(handler) = on_removed
+    {
+        handler.call(
+            if lost_name {
+                "The track was removed."
+            } else {
+                "The item was removed."
+            }
+            .into(),
+        );
+    }
+
+    // Keep one native editor mounted for the whole rename. Its selection
+    // and IME preedit belong to the input, never to a project snapshot.
+    let name_field=renaming.peek().as_ref().map(|draft|{
+        let track=draft.track;
+        let rect=drawn_geometry().and_then(|g|g.get(&format!("tcp:{}@name",track.0)).map(|a|a.rect)).unwrap_or_default();
+        let left=f64::from(row_w)+rect.x;
+        let top=f64::from(RULER_H + band_count * MARKER_BAND_H - down_px)+rect.y;
+        let (width,height)=(rect.w.max(48.0),rect.h.max(18.0));
+        let current=project.tracks.get(track).map(|t|t.name.clone()).unwrap_or_default();
+        rsx!{
+            input {
+                key:"{track.0}",
+                "data-track-rename":"{track.0}",
+                r#type:"text",
+                style:"position:absolute; z-index:5; left:{left}px; top:{top}px; width:{width}px; height:{height}px; box-sizing:border-box; padding:0 3px; font-size:12px; background:#0b0b0d; color:#f4f4f5; border:1px solid #3b82f6; outline:none;",
+                onmounted: move |evt:MountedEvent|async move {let _=evt.set_focus(true).await;},
+                onmousedown:move |evt:MouseEvent|evt.stop_propagation(),
+                ondoubleclick:move |evt:MouseEvent|evt.stop_propagation(),
+                oninput:move |evt:FormEvent|{if let Some(name)=renaming.write().as_mut(){name.typed=evt.value();}},
+                onkeydown:move |evt:KeyboardEvent|{
+                    evt.stop_propagation();
+                    if !evt.is_composing() && matches!(evt.key().to_string().as_str(),"Enter"|"Escape") {
+                        evt.prevent_default();
+                        if let Some(name)=renaming.take() && let gesture::Typed::Done(edit)=gesture::rename_key(&name,&evt.key().to_string(),&current){run(edit);}
+                    }
+                },
+                onblur:move |_|renaming.set(None),
+            }
+        }
+    });
     let drag_zooming = try_consume_context::<timeline_view_model::tools::ZoomingCell>();
     // A callback of the view's: its loop ends with the view, whoever drags.
     let hold_at_edge = {
@@ -3023,6 +3096,7 @@ pub fn ArrangementView(
                             overlay: overlay.clone(),
                         }
                     }
+                    {name_field}
                     HitGuide { x:hit_guide, left:row_w }
                     LaneTip { tip:lane_tip }
                     if let Some(mut settings)=hit_quantize && settings.read().open && !selection.read().ids.is_empty() {
