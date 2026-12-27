@@ -722,3 +722,27 @@ fn blocks_allocate_nothing_while_the_render_ahead_hands_over_edits_and_takes_bac
         edits.load(Ordering::Relaxed)
     );
 }
+
+#[test]
+fn a_filled_window_renders_guard_blocks_instead_of_device_blocks() {
+    let prefs = crate::Prefs::at(48_000);
+    for block in [32, 64, 128, 137, 256, 512] {
+        let batch = prefs.chunk / block * block;
+        let depth = prefs.depth / block * block;
+        let mut buffered = depth;
+        let mut runs = 0;
+        for _ in 0..(8 * batch / block) {
+            buffered -= block;
+            if !prefs.full(buffered, depth, block) {
+                let frames = chunk_size(buffered, block, prefs.chunk, depth);
+                assert_eq!(frames, batch);
+                buffered += frames;
+                runs += 1;
+            }
+        }
+        assert_eq!(runs, 8);
+        assert_eq!(buffered, depth);
+        assert!(!prefs.full(0, depth, block));
+        assert!(!prefs.full(block, block * 2, block));
+    }
+}
