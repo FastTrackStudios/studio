@@ -416,7 +416,7 @@ impl EqController {
 
 impl Processor for EqProcessor {
     fn batch(&self) -> Option<processor::Batch> {
-        Some(processor::Batch::new::<Self>(Self::process_group))
+        (self.surround.is_none() && self.stage.can_group(self.left.len())).then(|| processor::Batch::new::<Self>(Self::process_group))
     }
     fn batch_state(&mut self) -> Option<&mut dyn core::any::Any> {
         if self.feed.is_watched()

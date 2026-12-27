@@ -881,13 +881,13 @@ impl Processor for CompProcessor {
     }
 
     fn batch(&self) -> Option<processor::Batch> {
-        Some(processor::Batch::new::<Self>(Self::process_group))
+        (!self.stage.multi && self.stage.chain.can_group_clean()).then(|| processor::Batch::new::<Self>(Self::process_group))
     }
 
     fn batch_state(&mut self) -> Option<&mut dyn core::any::Any> {
-        // Exclude other models before grouping. The block can still
-        // switch models when prepare_span applies a pending edit.
-        self.stage.clean_lane(&mut self.left, &mut self.right, None)?;
+        if self.stage.multi || !self.stage.chain.can_group_clean() {
+            return None;
+        }
         Some(self)
     }
 }
