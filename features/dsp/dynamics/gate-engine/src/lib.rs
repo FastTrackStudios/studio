@@ -337,6 +337,11 @@ impl GateProcessor {
 }
 
 impl Processor for GateProcessor {
+    fn restart_dynamics(&mut self) {
+        self.gate.reset();
+        self.classic.reset();
+    }
+
     fn name(&self) -> &'static str {
         "gate"
     }

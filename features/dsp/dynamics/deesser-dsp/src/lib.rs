@@ -188,6 +188,22 @@ fn decode([l, r]: [f64; 2], mode: StereoLinkMode) -> [f64; 2] {
     }
 }
 impl Processor {
+    /// Clear the delayed signal and the speech and gain detectors in place.
+    pub fn reset(&mut self) {
+        self.memory.fill([0.; 4]);
+        self.cursor = 0;
+        for cell in &mut self.cells {
+            cell.reset();
+        }
+        self.hp.reset();
+        self.lp.reset();
+        self.air.reset();
+        self.voice = Default::default();
+        self.split = [0.; 2];
+        self.os.reset();
+        self.detection = 0.;
+        self.reduction = 0.;
+    }
     pub fn latency(&self) -> usize {
         self.target.latency()
     }

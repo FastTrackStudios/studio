@@ -80,6 +80,13 @@ pub struct Enhancer {
 }
 
 impl Enhancer {
+    /// Forget envelope followers and delayed samples from the previous passage.
+    pub fn restart_dynamics(&mut self) {
+        self.channels = Default::default();
+        self.delay.fill([0.; 2]);
+        self.cursor = 0;
+        self.bypass = Default::default();
+    }
     #[must_use]
     pub fn new(rate: f64) -> Self {
         let root = Corner::new(rate, 80., 2);

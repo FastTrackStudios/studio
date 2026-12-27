@@ -91,6 +91,11 @@ struct Group {
 }
 
 impl Surround {
+    pub(super) fn reset(&mut self) {
+        for group in &mut self.groups {
+            group.stage.reset();
+        }
+    }
     fn new(routing: Arc<Routing>, values: Values, rate: SampleRate, frames: u32, spectral: u32) -> Self {
         let groups = [[0, 1], [2, 2], [3, 3]]
             .into_iter()

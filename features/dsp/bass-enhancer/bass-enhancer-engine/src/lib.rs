@@ -142,6 +142,10 @@ impl BassEnhancerController {
 }
 
 impl Processor for BassEnhancerProcessor {
+    fn restart_dynamics(&mut self) {
+        self.dsp.restart_dynamics();
+    }
+
     fn name(&self) -> &'static str {
         "bass-enhancer"
     }

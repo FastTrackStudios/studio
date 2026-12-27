@@ -88,6 +88,7 @@ pub const FADE_FRAMES: usize = 128;
 /// wet, or 0 while bypassed).
 #[derive(Clone)]
 pub struct EffectSlotController {
+    playback: Arc<AtomicBool>,
     share: Arc<AtomicU32>,
     /// Its wet, on or off: what a bypass envelope plays it at.
     wet: Arc<AtomicU32>,
@@ -230,6 +231,12 @@ const IN_FLIGHT: usize = 4;
 const RUNS: usize = 512;
 
 impl EffectSlotController {
+    /// Only a playback insert learns from the transport. Monitored
+    /// inputs keep their running detector even when stopped.
+    pub fn playback_learning(&self, enabled: bool) {
+        self.playback.store(enabled, Ordering::Relaxed);
+    }
+
     /// Follow the slot: on and `wet`, or bypassed. Never waits.
     pub fn follow(&self, enabled: bool, wet: f64) {
         let share = if enabled { wet.clamp(0.0, 1.0) as f32 } else { 0.0 };
@@ -269,8 +276,40 @@ impl EffectSlotController {
     }
 }
 
+/// The transport of a playback-only detector. Carry the last event
+/// over blocks without a new stamp. A stop or locate starts a fresh
+/// observation period, including a jump back to the same opening.
+#[derive(Default)]
+struct Learning {
+    follow: Follow,
+    next: Option<f64>,
+    ran: bool,
+    quiet: usize,
+}
+
+impl Learning {
+    fn passage(&mut self, timeline: &processor::Events<transport::TimelineEvent>, frames: u32) -> (bool, bool) {
+        let mut playing = false;
+        let mut restart = false;
+        self.follow.block(timeline, frames, |run| {
+            if run.playing {
+                if run.offset == 0 && self.ran && self.next.is_none_or(|at| (at - run.exact(0)).abs() > 0.5) {
+                    restart = true;
+                }
+                playing = true;
+                self.next = Some(run.exact(run.frames));
+            } else {
+                self.next = None;
+            }
+        });
+        (playing, restart)
+    }
+}
+
 /// An effect in its slot.
 pub struct EffectSlot {
+    playback: Arc<AtomicBool>,
+    learning: Learning,
     effect: Box<dyn Processor>,
     share: Arc<AtomicU32>,
     wet: Arc<AtomicU32>,
@@ -355,6 +394,7 @@ impl EffectSlot {
         let (sender, arriving) = rtrb::RingBuffer::new(IN_FLIGHT);
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let controller = EffectSlotController {
+            playback: Arc::new(AtomicBool::new(false)),
             share: Arc::new(AtomicU32::new(0)),
             wet: Arc::new(AtomicU32::new(0)),
             bypassed: Arc::new(AtomicBool::new(!enabled)),
@@ -385,6 +425,8 @@ impl EffectSlot {
             }
         };
         let slot = EffectSlot {
+            playback: controller.playback.clone(),
+            learning: Learning::default(),
             sound_in: sound_port(ports, Direction::Input, "in"),
             sound_out: sound_port(ports, Direction::Output, "out"),
             returns_out: ports
@@ -567,6 +609,7 @@ impl Processor for EffectSlot {
         // Decide once per block. An enable racing a skipped block is
         // heard next block, never as a fade towards an empty buffer.
         let share = f32::from_bits(self.share.load(Ordering::Relaxed));
+        let idle = self.hold_detector(block, inputs);
         let skip = self.sleeps
             && share == 0.0
             && self.now == 0.0
@@ -581,7 +624,9 @@ impl Processor for EffectSlot {
                 .enumerate()
                 .any(|(n, port)| port.kind.is::<Midi>() && inputs.get::<Midi>(n).is_some_and(|events| !events.is_empty()))
             && self.effect.skip_bypassed(!self.resting);
-        if skip {
+        if idle {
+            self.automate(block, inputs);
+        } else if skip {
             self.resting = true;
             self.slept.fetch_add(1, Ordering::Relaxed);
         } else {
@@ -590,6 +635,15 @@ impl Processor for EffectSlot {
                 self.resting = false;
             }
             self.run_effect(block, inputs, outputs);
+            if self.playback.load(Ordering::Relaxed) {
+                self.learning.ran = true;
+                if self.learning.quiet > 0
+                    && let Some(audio) = self.sound_out.and_then(|n| outputs.get_mut::<Audio>(n))
+                    && (0..audio.channels()).any(|ch| audio.channel(ch).iter().take(block.frames as usize).any(|x| *x != 0.))
+                {
+                    self.learning.quiet = 0;
+                }
+            }
         }
         let target = match self.bypass_lane {
             Some(true) => 0.0,
@@ -713,6 +767,44 @@ impl Processor for EffectSlot {
 }
 
 impl EffectSlot {
+    /// Drain a previous passage before parking. Never swallow a sidechain,
+    /// a live signal, a note or a delayed output during the stopped interval.
+    fn hold_detector(&mut self, block: &Block, inputs: &Inputs<'_>) -> bool {
+        if !self.playback.load(Ordering::Relaxed) || block.frames == 0 {
+            return false;
+        }
+        let Some(events) = inputs.get::<Timeline>(self.timeline) else {
+            return false;
+        };
+        let (playing, restart) = self.learning.passage(events, block.frames);
+        if restart {
+            self.effect.restart_dynamics();
+            for line in &mut self.lines {
+                line.fill(0.);
+            }
+            self.sleep = SleepState::default();
+        }
+        if playing
+            || self
+                .ports
+                .iter()
+                .filter(|port| port.direction == Direction::Input)
+                .enumerate()
+                .any(|(n, _)| {
+                    inputs
+                        .get::<Audio>(n)
+                        .is_some_and(|a| (0..a.channels()).any(|ch| a.channel(ch).iter().take(block.frames as usize).any(|x| *x != 0.)))
+                        || inputs.get::<Midi>(n).is_some_and(|m| !m.is_empty())
+                })
+        {
+            self.learning.quiet = 0;
+            return false;
+        }
+        let drained = !self.learning.ran || self.learning.quiet > self.delay;
+        self.learning.quiet = self.learning.quiet.saturating_add(block.frames as usize);
+        drained
+    }
+
     /// Run the effect on `block`, or leave it asleep (its outputs as they
     /// came: empty), and say after whether it sleeps from here.
     fn run_effect(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {

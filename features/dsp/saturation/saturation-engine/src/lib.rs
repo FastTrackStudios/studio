@@ -525,6 +525,9 @@ impl SaturationController {
 }
 
 impl Processor for SaturationProcessor {
+    fn restart_dynamics(&mut self) {
+        self.bands.reset();
+    }
     fn skip_bypassed(&mut self, entering: bool) -> bool {
         if self.live.is_watched() || self.values.updated() || self.automated.holds() || self.stage.crushing {
             return false;

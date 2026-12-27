@@ -525,6 +525,10 @@ impl TriggerProcessor {
 }
 
 impl Processor for TriggerProcessor {
+    fn restart_dynamics(&mut self) {
+        self.chain.reset();
+    }
+
     fn name(&self) -> &'static str {
         "drum-trigger"
     }

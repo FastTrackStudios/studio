@@ -79,6 +79,13 @@ pub struct Channel {
     eq: FilterProcessor,
 }
 impl Channel {
+    /// The expander and low-band compressor track input level, even in bypass.
+    pub fn restart_dynamics(&mut self) {
+        for side in &mut self.sides {
+            side.gate = Gate::new(self.rate);
+        }
+        self.low.reset_reduction();
+    }
     pub fn new(rate: f64, custom: [[Option<Convolver>; 2]; 2]) -> Result<Self, eq_dsp::Error> {
         let mut channel = Self {
             rate,

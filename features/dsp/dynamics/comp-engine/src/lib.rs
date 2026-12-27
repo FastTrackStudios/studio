@@ -832,6 +832,10 @@ impl CompController {
 }
 
 impl Processor for CompProcessor {
+    fn restart_dynamics(&mut self) {
+        self.started = false;
+    }
+
     fn skip_bypassed(&mut self, entering: bool) -> bool {
         if self.meters.meter_watch.is_watched()
             || self.meters.live.is_watched()

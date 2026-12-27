@@ -93,6 +93,27 @@ pub struct Master {
 }
 
 impl Master {
+    /// Forget peak and matching history without resizing either lookahead.
+    pub fn reset(&mut self) {
+        self.history.fill([0.; 2]);
+        self.delay.fill(([0.; 2], [0.; 2]));
+        self.clock = 0;
+        self.minima.clear();
+        self.envelope = 1.;
+        self.minimum = 1.;
+        for average in &mut self.attack {
+            average.line.fill(1.);
+            average.sum = average.line.len() as f64;
+            average.at = 0;
+        }
+        for filter in &mut self.side {
+            filter.reset();
+        }
+        self.dry = Power::new(self.rate);
+        self.wet = Power::new(self.rate);
+        self.matched = Glide::new(self.rate);
+    }
+
     #[must_use]
     pub fn new(rate: f64) -> Self {
         let ramp = (rate * 0.0025).ceil().max(1.0) as usize;

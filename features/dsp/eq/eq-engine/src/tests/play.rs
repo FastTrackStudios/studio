@@ -829,3 +829,35 @@ fn processor_group_leaves_hardware_models_out_of_the_plan() {
     assert!(eq.batch().is_none());
     assert!(eq.batch_state().is_none());
 }
+
+#[test]
+fn a_new_passage_forgets_auto_threshold_history_and_sampling_phase() {
+    let dynamic = [
+        (id::BAND_ON, 2, 1.0),
+        (id::BAND_GAIN, 2, 3.0),
+        (id::BAND_DYN_RANGE, 2, -9.0),
+        (id::BAND_DYN_AUTO, 2, 1.0),
+    ];
+    let (_control, mut eq) = Eq::with_values(with(&dynamic), RATE, FRAMES);
+    let mut rig = Rig::new(&eq, &FORMAT);
+    let mut passage = |restart| {
+        if restart {
+            architect::rt::assert_no_alloc(|| eq.restart_dynamics());
+        }
+        let mut heard = Vec::new();
+        for n in 0..101 {
+            rig.clear_inputs(FRAMES);
+            for ch in 0..2 {
+                for (i, x) in rig.input::<Audio>(0).unwrap().channel_mut(ch).iter_mut().enumerate() {
+                    *x = input(n * FRAMES as usize + i, ch);
+                }
+            }
+            rig.run(&mut eq, &Block::new((n as u64) * u64::from(FRAMES), FRAMES, RATE));
+            heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+        }
+        heard
+    };
+    let fresh = passage(false);
+    assert_ne!(fresh, passage(false));
+    assert_eq!(fresh.iter().zip(passage(true)).position(|(a, b)| *a != b), None);
+}

@@ -943,6 +943,33 @@ pub(crate) fn input_hearing(strip: &mixer::Strip, recording: bool) -> device_inp
     device_input::Hearing { channel, pair, heard }
 }
 
+fn playback_detector(project: &ProjectState, owner: effect_chains::Owner, block: &signal::Block) -> bool {
+    use effect_chains::Owner;
+    let playback = match owner {
+        Owner::Track(track) => !project.mixer.strip(track).hears_input(false, false),
+        Owner::Master | Owner::Item(_) => true,
+        Owner::Monitoring | Owner::Input(_) => false,
+    };
+    let signal::BlockKind::Signal(name) = &block.kind else {
+        return false;
+    };
+    playback
+        && matches!(
+            name.as_str(),
+            "eq" | "comp"
+                | "saturation"
+                | "gate"
+                | "limiter"
+                | "master-limiter"
+                | "de-esser"
+                | "transient"
+                | "bass-channel"
+                | "bass-enhancer"
+                | "pitch-correction"
+                | "drum-trigger"
+        )
+}
+
 impl Mix {
     /// Each track input node's channel and hearing, as its strip says now.
     #[tracing::instrument(skip_all, name = "mix.follow_inputs")]
@@ -1293,6 +1320,9 @@ impl Mix {
                 continue;
             };
             if let Some(controller) = &node.controller {
+                if self.rendering == effect_making::Rendering::Live {
+                    controller.playback_learning(playback_detector(project, run.owner, &node.made));
+                }
                 controller.follow(run.on, run.wet);
                 controller.collect();
             }

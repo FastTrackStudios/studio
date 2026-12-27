@@ -224,6 +224,10 @@ impl TransientController {
 }
 
 impl Processor for TransientProcessor {
+    fn restart_dynamics(&mut self) {
+        self.shaper.reset();
+    }
+
     fn name(&self) -> &'static str {
         "transient"
     }
