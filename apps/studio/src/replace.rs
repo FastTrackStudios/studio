@@ -46,7 +46,7 @@ impl Choice {
 }
 pub(crate) struct Plan {
     pub actions: Vec<actions::Action>,
-    lines: Vec<String>,
+    pub lines: Vec<String>,
     prints: BTreeSet<u64>,
     pub token: String,
 }
@@ -57,7 +57,7 @@ impl Plan {
 }
 pub(crate) mod bass_channel_state;
 
-fn substitute(id: &str) -> Option<&'static str> {
+pub(crate) fn substitute(id: &str) -> Option<&'static str> {
     Some(match id {
         "Parallax X.vst" | "Parallax X.dll" | "aumf.NPAX.NDSP" | "5653544E504158706172616C6C617878" => "bass-channel",
         "ABCDEF019182FAEB544C61624D694D6D" => "mic-modeling",
@@ -65,7 +65,7 @@ fn substitute(id: &str) -> Option<&'static str> {
         "ABCDEF019182FAEB424C5341536C6E63" => "gate",
         "ABCDEF019182FAEB5346504456787475" => "pitch-correction",
         "5653545275756D76616C68616C6C6172" | "5653547665653376616C68616C6C6176" => "reverb",
-        "com.FabFilter.preset-discovery.Saturn.2" => "saturation",
+        "com.FabFilter.preset-discovery.Saturn.2" | "8D067533D8A0491DBAA36C064C6ABBFB" => "saturation",
         "com.FabFilter.Pro-Q.4" | "ED57BD725C60467EA64DD2F400758B6F" => "eq",
         "com.FabFilter.Pro-C.3" | "79F415E3C8E74807AD5DA3CF7024F618" | "B0A765D64EFE42FA8C7EFA87BF5DA0A9" => "comp",
         "com.FabFilter.preset-discovery.Pro-R.2" => "reverb",
@@ -91,7 +91,7 @@ fn state(old: &Block) -> Vec<u8> {
     };
     component.to_vec()
 }
-fn settings(old: &Block, new: &mut Block) -> String {
+pub(crate) fn settings(old: &Block, new: &mut Block) -> String {
     let data = state(old);
     let component = data.as_slice();
     match new.kind.processor().id.as_str() {
@@ -242,7 +242,7 @@ pub(crate) fn plan(engine: &studio_engine::Engine, song: &ProjectState, choice: 
     preview(song, &slots, choice)
 }
 
-fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Result<Plan, String> {
+pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Result<Plan, String> {
     let mut lines = Vec::new();
     let mut prints = BTreeSet::new();
     let mut edits = Vec::new();
@@ -300,7 +300,7 @@ fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Res
                     old.state.hash(&mut hash);
                     let label = format!("{place} · #{id} {}", old.name);
                     if let Owner::Track(t) = owner {
-                        if studio_engine::freeze::frozen(song, t).is_some() {
+                        if studio_engine::freeze::frozen(song, t).is_some_and(|id| song.items.get(id).is_some_and(|i| !i.muted)) {
                             continue;
                         }
                         if choice.print.is_some() && choice.track != Some(t.0) {

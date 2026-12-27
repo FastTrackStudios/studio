@@ -44,6 +44,8 @@ fn inputs(song: &ProjectState, item: &Item) -> Option<item::KindValue> {
     let mut hash = DefaultHasher::new();
     let mut descriptor = item.clone();
     descriptor.data.remove(INPUTS);
+    descriptor.data.remove("live_from");
+    descriptor.data.remove("print_stale");
     serde_json::to_vec(&(
         &descriptor,
         &song.tempo,

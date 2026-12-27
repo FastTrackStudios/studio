@@ -343,6 +343,13 @@ impl SamplerBank {
         mic: impl Into<String>,
     ) -> eyre::Result<()> {
         let id = id.into();
+        if spec_path.extension().is_some_and(|ext| ext == "signalpreset") {
+            let preset = crate::preset_spec::PresetSpec::from_file(spec_path)?;
+            let dir = spec_path.parent().unwrap_or(Path::new(""));
+            self.install_preset(&id, &preset, dir, false)?;
+            self.set_default_instrument(id);
+            return Ok(());
+        }
         let patch = if let Some(root) = samples_root {
             sampler_dsp::PlayerPatch::load(spec_path, root)?
         } else {
@@ -1053,6 +1060,16 @@ impl SamplerBank {
         preset: &crate::preset_spec::PresetSpec,
         preset_dir: &Path,
     ) -> eyre::Result<Vec<InstrumentId>> {
+        self.install_preset(id_prefix, preset, preset_dir, true)
+    }
+
+    fn install_preset(
+        &mut self,
+        id_prefix: &str,
+        preset: &crate::preset_spec::PresetSpec,
+        preset_dir: &Path,
+        background: bool,
+    ) -> eyre::Result<Vec<InstrumentId>> {
         // Build engines first so we can collect block + spec + id triples
         // for the PresetRuntime constructor.
         let mut engine_triples: Vec<(String, EngineSpec, SamplerBlock)> = Vec::new();
@@ -1068,13 +1085,13 @@ impl SamplerBank {
             let mut block = SamplerBlock::from_pack(&pack_path, self.sample_rate)?;
             block.apply_overrides(&engine_spec.block.overrides);
             block.apply_overrides(&engine_ref.overrides);
-            let cache = block.cache_handle();
-            let paths = self.preload_profile.ordered_paths(&block);
-            let prio = self.preload_profile.engine_priority(&engine_spec.engine_type);
 
             let id: InstrumentId = format!("{id_prefix}:{}", engine_ref.id);
             slot_ids.push(id.clone());
-            preload_work.push((id.clone(), cache, paths, prio));
+            if background {
+                let prio = self.preload_profile.engine_priority(&engine_spec.engine_type);
+                preload_work.push((id.clone(), block.cache_handle(), self.preload_profile.ordered_paths(&block), prio));
+            }
             self.instrument_to_preset
                 .insert(id.clone(), (id_prefix.to_string(), engine_ref.id.clone()));
             engine_triples.push((engine_ref.id.clone(), engine_spec, block));
@@ -1086,6 +1103,9 @@ impl SamplerBank {
         // Replace any prior preset registered under the same prefix.
         self.presets.insert(id_prefix.to_string(), runtime);
 
+        if !background {
+            return Ok(slot_ids);
+        }
         // Sort preload work by drum priority.
         preload_work.sort_by_key(|(_, _, _, p)| *p);
 
@@ -1336,6 +1356,17 @@ impl SamplerBank {
     ///
     /// Returns an error if the instrument is not loaded.
     pub fn preload_instrument(&mut self, id: &str) -> eyre::Result<PreloadStats> {
+        if let Some(preset) = self.presets.get_mut(id) {
+            let mut total = PreloadStats::default();
+            for engine in &mut preset.engines {
+                let stats = engine.block.preload_samples();
+                total.loaded += stats.loaded;
+                total.failed += stats.failed;
+                total.bytes += stats.bytes;
+                total.skipped += stats.skipped;
+            }
+            return Ok(total);
+        }
         if let Some(slot) = self.instruments.get_mut(id) {
             return Ok(slot.engine.block.preload_samples());
         }
@@ -1420,10 +1451,10 @@ impl SamplerBank {
         }
         // id may itself be a preset prefix.
         if let Some(preset) = self.presets.get_mut(id)
-            && let Some(targets) = preset.note_routing.get(&note).cloned()
+            && let Some(targets) = preset.note_routing.get_mut(&note)
         {
             for (ti, artic) in targets {
-                preset.engines[ti].block.note_on_articulated(note, velocity, artic.as_deref());
+                preset.engines[*ti].block.note_on_routed(note, velocity, artic);
             }
             return;
         }
@@ -1444,10 +1475,10 @@ impl SamplerBank {
             return;
         }
         if let Some(preset) = self.presets.get_mut(id)
-            && let Some(targets) = preset.note_routing.get(&note).cloned()
+            && let Some(targets) = preset.note_routing.get(&note)
         {
             for (ti, _artic) in targets {
-                preset.engines[ti].block.note_off(note);
+                preset.engines[*ti].block.note_off(note);
             }
             return;
         }
@@ -1467,10 +1498,10 @@ impl SamplerBank {
             return;
         }
         if let Some(preset) = self.presets.get_mut(id)
-            && let Some(targets) = preset.note_routing.get(&note).cloned()
+            && let Some(targets) = preset.note_routing.get(&note)
         {
             for (ti, _artic) in targets {
-                preset.engines[ti].block.note_off_with_velocity(note, velocity);
+                preset.engines[*ti].block.note_off_with_velocity(note, velocity);
             }
             return;
         }
@@ -1624,6 +1655,15 @@ impl SamplerBank {
             if let Some(buf) = slot.engine.layers.get(port.layer_index).and_then(|l| l.out_buffer.get(..n)) {
                 each(i, buf);
             }
+        }
+    }
+
+    /// Visit contributions to the additional stereo pairs of the last render.
+    /// The callback receives a zero-based output index, its gain and the
+    /// interleaved samples. Multiple mics may share one return.
+    pub fn for_each_return(&self, mut add: impl FnMut(usize, f32, &[f32])) {
+        for preset in self.presets.values() {
+            preset.for_each_return(&mut add);
         }
     }
 

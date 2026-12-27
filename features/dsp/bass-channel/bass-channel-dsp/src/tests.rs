@@ -226,3 +226,25 @@ fn changing_drive_at_silence_does_not_charge_the_coupling_filter() {
         }
     }
 }
+
+#[test]
+fn dynamic_drive_is_silent_at_rest_and_stable_at_full_drive() {
+    for rate in [44100., 48000., 96000.] {
+        let mut c = Channel::new(rate, [[None, None], [None, None]]).unwrap();
+        let mut v = DEFAULTS;
+        v[41] = 1.;
+        v[11] = 1.;
+        v[14] = 1.;
+        c.configure(v);
+        for _ in 0..256 {
+            assert_eq!(c.frame([0.; 2]), [0.; 2]);
+        }
+        let mut peak = 0f64;
+        for i in 0..8192 {
+            let y = c.frame([(i as f64 * 0.04).sin(); 2]);
+            assert!(y[0].is_finite());
+            peak = peak.max(y[0].abs());
+        }
+        assert!(peak > 0.);
+    }
+}

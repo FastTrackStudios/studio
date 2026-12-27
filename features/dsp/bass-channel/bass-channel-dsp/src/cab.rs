@@ -1,7 +1,10 @@
 //! The factory cabinet is synthesized from a damped cone resonance,
 //! a low-pass and a short reflection. Custom slots use the amp convolver.
 use crate::drive::Pole;
-use amp_sim_dsp::Convolver;
+use amp_sim_dsp::{
+    Convolver,
+    cab::{Cabinet, Mic, Moving},
+};
 
 pub struct Slot {
     custom: Option<Convolver>,
@@ -14,6 +17,8 @@ pub struct Slot {
     delay: usize,
     gains: [f64; 2],
     external: bool,
+    voice: Option<Moving>,
+    last: Option<(usize, f32, f32)>,
 }
 impl Slot {
     pub fn new(custom: Option<Convolver>) -> Self {
@@ -28,7 +33,13 @@ impl Slot {
             delay: 1,
             gains: [0.; 2],
             external: false,
+            voice: None,
+            last: None,
         }
+    }
+    pub fn attach(&mut self, cabinet: &Cabinet) {
+        self.voice = Some(cabinet.moving(&[], true));
+        self.last = None;
     }
     pub fn update(&mut self, rate: f64, controls: &[f64]) {
         let [on, mic, position, distance, db, pan, reverse] = controls else {
@@ -49,13 +60,36 @@ impl Slot {
         } else {
             10_f64.powf(db / 20.) * if *reverse >= 0.5 { -1. } else { 1. }
         };
+        if let Some(voice) = &mut self.voice {
+            let mic = Mic {
+                model: kind,
+                position: *position as f32,
+                distance: *distance as f32,
+                gain: 1.,
+            };
+            let key = (kind, mic.position, mic.distance);
+            if self.last.is_none() {
+                voice.start(&[mic], true);
+            } else if self.last != Some(key) {
+                voice.move_to(&[mic], true);
+            }
+            self.last = Some(key);
+            // Quadratic balance through unity at centre and +3 dB at the edge.
+            let side = |x: f64| gain * (1. + x) * (1. - (1. - 0.5 * 10_f64.powf(3. / 20.)) * x);
+            self.gains = [side(-pan), side(*pan)];
+            return;
+        }
         self.gains = [gain * (1. - pan.max(0.)), gain * (1. + pan.min(0.))];
     }
     pub fn process(&mut self, input: f64) -> [f64; 2] {
         if self.gains == [0.; 2] {
             return [0.; 2];
         }
-        let value = if self.external {
+        let value = if let Some(voice) = &mut self.voice {
+            let mut sample = [input as f32];
+            voice.process(&mut sample);
+            f64::from(sample[0])
+        } else if self.external {
             let Some(c) = &mut self.custom else { return [0.; 2] };
             let mut pair = [input as f32; 2];
             c.process_interleaved(&mut pair);

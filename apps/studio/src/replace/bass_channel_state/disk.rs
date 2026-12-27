@@ -44,8 +44,7 @@ pub(crate) fn list(root: &Path) -> Result<Vec<BassPreset>, String> {
                     *value = v;
                 }
             }
-            // Only the channel is imported. Don't resolve paths embedded in a preset.
-            values[24] = 0.;
+            // The editor applies mic settings only with a local pack selected.
             values[40] = f64::from(values[4].round() != 0.);
             let name = path
                 .strip_prefix(root)
@@ -65,8 +64,12 @@ pub(crate) fn list(root: &Path) -> Result<Vec<BassPreset>, String> {
 
 // Compare both settings on the same short bass probe. Never boost a
 // quiet preset to make it hit a target. Check both RMS and peak gain.
-fn levels(settings: Values) -> Result<[f64; 2], String> {
+fn levels(settings: Values, key: Option<&str>) -> Result<[f64; 2], String> {
     let mut channel = bass_channel_dsp::Channel::new(48000., [[None, None], [None, None]]).map_err(|_| "Cannot prepare audition")?;
+    if let Some(k) = key {
+        let grid = bass_channel_dsp::pack::load(k).ok();
+        channel.set_cabinet(grid.as_ref());
+    }
     channel.configure(settings);
     let mut peak = 0.0_f64;
     let mut energy = 0.;
@@ -89,9 +92,9 @@ fn levels(settings: Values) -> Result<[f64; 2], String> {
     Ok([(energy / f64::from(frames)).sqrt(), peak])
 }
 
-pub(crate) fn balance(previous: Values, mut next: Values) -> Result<Values, String> {
-    let [rms, peak] = levels(previous)?;
-    let [new_rms, new_peak] = levels(next)?;
+pub(crate) fn balance(previous: Values, mut next: Values, key: Option<&str>) -> Result<Values, String> {
+    let [rms, peak] = levels(previous, key)?;
+    let [new_rms, new_peak] = levels(next, key)?;
     let ratio = (new_rms / (rms.max(0.0005) * 1.41253)).max(new_peak / (peak.max(0.0025) * 1.41253).min(0.95));
     let cut = 20. * ratio.max(1.).log10();
     if !cut.is_finite() || next[1] - cut < -24. {
@@ -132,14 +135,14 @@ mod tests {
         plain[24] = 0.;
         let mut hot = plain;
         hot[1] = 18.;
-        let safe = balance(plain, hot).unwrap();
+        let safe = balance(plain, hot, None).unwrap();
         assert!((safe[1] - 3.).abs() < 0.01 || safe[1] < 3.);
-        let before = levels(plain).unwrap();
-        let after = levels(safe).unwrap();
+        let before = levels(plain, None).unwrap();
+        let after = levels(safe, None).unwrap();
         assert!(after[0] <= before[0] * 1.413 && after[1] <= before[1] * 1.413 && after[1] <= 0.951);
         let mut quiet = plain;
         quiet[1] = -22.;
-        assert_eq!(balance(plain, quiet).unwrap(), quiet);
+        assert_eq!(balance(plain, quiet, None).unwrap(), quiet);
     }
     #[test]
     fn folder_import_keeps_artist_and_ignores_bad_files_and_links() {
@@ -158,6 +161,6 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].name, "Group / Tone");
         assert_eq!(rows[0].values[11], 0.7);
-        assert_eq!(rows[0].values[24], 0.);
+        assert_eq!(rows[0].values[24], 1.);
     }
 }

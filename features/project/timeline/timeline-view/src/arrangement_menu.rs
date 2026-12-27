@@ -256,12 +256,19 @@ pub fn show(
             }
         }
         Target::Track(id) => {
+            let path = try_consume_context::<crate::PrintPath>();
+            let prints = project::prints::returns(song, id);
+            let back = prints.iter().any(|i| project::prints::owners(i).contains(&id.0));
+            let printable = back || prints.iter().any(|i| !i.muted);
             let selected = if selection.contains(&id) { selection.to_vec() } else { vec![id] };
             let folder = song.tracks.all().iter().any(|t| t.parent.is_some_and(|p| selected.contains(&p)));
             let song = song.clone();
             let choose = move |command| finish(Edit::Together(track_edits::plan(&song, &selected, command)));
             rsx! {
                 button {style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(id.into()),..menu})),"Automation…"}
+                if let Some(path)=path && printable{
+                    button{style:button,onclick:move |_|{open.set(None);path.0.call(id)},if back{"Back to print…"}else{"Mix live from here…"}}
+                }
                 for (label,command) in [("Duplicate tracks",Command::DuplicateTracks),("Wrap in folder",Command::WrapTracks),("Dissolve folder",Command::DissolveFolders)] {
                     if folder || command!=Command::DissolveFolders {
                         button {"data-track-command":command.name(),style:button,onclick:{let mut choose=choose.clone();move |_|choose(command)},"{label}"}

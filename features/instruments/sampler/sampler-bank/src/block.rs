@@ -66,8 +66,7 @@ pub struct BlockParams {
     /// pitched samplers.
     #[facet(default)]
     pub transpose: i8,
-    /// Fine-tune in cents (informational for now — not yet applied to
-    /// per-voice playback rate at the engine level).
+    /// Fine-tune every mic in cents without changing the triggering key.
     #[facet(default)]
     pub tune_cents: i16,
 }
@@ -143,7 +142,10 @@ impl SamplerBlock {
     /// Used by code paths that need to supply a non-default section/mic
     /// at load time (e.g. legacy `load_instrument`); for new code prefer
     /// `from_pack` or `from_spec`.
-    pub fn from_engine(name: String, engine: SampleEngine, params: BlockParams) -> Self {
+    pub fn from_engine(name: String, mut engine: SampleEngine, params: BlockParams) -> Self {
+        if params.tune_cents != 0 {
+            engine.set_tune(0.0, f32::from(params.tune_cents));
+        }
         let gain_lin = db_to_lin(params.gain_db);
         let (pan_l, pan_r) = pan_gains(params.pan);
         Self {
@@ -213,7 +215,8 @@ impl SamplerBlock {
         };
         let section = patch.spec.sections.first().map(|s| s.id.clone()).unwrap_or_default();
         let mic = patch.spec.mics.first().map(|m| m.id.clone()).unwrap_or_default();
-        let engine = SampleEngine::new(patch, sample_rate, section, mic);
+        let mut engine = SampleEngine::new(patch, sample_rate, section, mic);
+        engine.set_tune(0.0, f32::from(params.tune_cents));
         let gain_lin = db_to_lin(params.gain_db);
         let (pan_l, pan_r) = pan_gains(params.pan);
         Ok(Self {
@@ -235,6 +238,11 @@ impl SamplerBlock {
     pub fn note_on_articulated(&mut self, note: u8, velocity: u8, articulation: Option<&str>) {
         let n = transposed(note, self.params.transpose);
         self.engine.note_on_articulated(n, velocity, articulation);
+    }
+
+    pub(crate) fn note_on_routed(&mut self, note: u8, velocity: u8, articulation: &mut Option<String>) {
+        self.engine
+            .note_on_routed(transposed(note, self.params.transpose), velocity, articulation);
     }
 
     pub fn note_on(&mut self, note: u8, velocity: u8) {
@@ -581,6 +589,7 @@ impl SamplerBlock {
 
     pub fn set_tune_cents(&mut self, cents: i16) {
         self.params.tune_cents = cents;
+        self.engine.set_tune(0.0, f32::from(cents));
     }
 
     /// Pin this block's engine to a single articulation (percussion kits) —

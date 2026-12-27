@@ -883,7 +883,11 @@ impl agent_socket::Host for Host {
         let mapping = serde_json::from_value(args.get("mapping").cloned().unwrap_or(json!({}))).map_err(|e| e.to_string())?;
         let archive: Vec<track::TrackId> =
             serde_json::from_value(args.get("archive").cloned().unwrap_or(json!([]))).map_err(|e| e.to_string())?;
-        let plan = crate::mix_transfer::items::plan(&source, &before, path, &mapping, &archive)?;
+        let plan = if let Some(options) = args.get("mix") {
+            crate::mix_transfer::mapped_mix(&source, &before, &mapping, options.clone())?
+        } else {
+            crate::mix_transfer::items::plan(&source, &before, path, &mapping, &archive)?
+        };
         let mut hash = DefaultHasher::new();
         serde_json::to_vec(&before).map_err(|e| e.to_string())?.hash(&mut hash);
         serde_json::to_vec(&plan.actions).map_err(|e| e.to_string())?.hash(&mut hash);
@@ -907,7 +911,14 @@ impl agent_socket::Host for Host {
                     .run_batch(actions::Batch {
                         by: session::Author::LOCAL,
                         actions,
-                        label: Some("Copy track items".into()),
+                        label: Some(
+                            if args.get("mix").is_some() {
+                                "Bring in a mix"
+                            } else {
+                                "Copy track items"
+                            }
+                            .into(),
+                        ),
                         if_revision: None,
                     })
                     .map_err(|e| format!("{e:?}"))?;

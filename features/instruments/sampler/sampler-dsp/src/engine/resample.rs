@@ -31,6 +31,8 @@ pub enum Interp {
     /// Linear interpolation on an f64 cursor (the engine's own).
     #[default]
     Linear,
+    /// Four-point Hermite interpolation on the native cursor.
+    Hermite,
     /// Kontakt's Normal quality (`FillBlock_ResL`): the block-formed f32
     /// step, the cache-relative f32 cursor and the 4-point Lagrange.
     KontaktNormal,
@@ -42,12 +44,13 @@ pub enum Interp {
 }
 
 impl Interp {
-    /// A spec's `interpolation`: `"kontakt_normal"` (or `"kontakt"`),
+    /// A spec's `interpolation`: `"hermite"`, `"kontakt_normal"` (or `"kontakt"`),
     /// `"kontakt_high"`, `"kontakt_ultra"`; anything else (`""`, `"linear"`)
     /// is [`Interp::Linear`].
     #[must_use]
     pub fn parse(s: &str) -> Self {
         match s.trim() {
+            "hermite" => Self::Hermite,
             "kontakt_normal" | "kontakt" => Self::KontaktNormal,
             "kontakt_high" => Self::KontaktHigh,
             "kontakt_ultra" => Self::KontaktUltra,
@@ -58,7 +61,7 @@ impl Interp {
     /// Played through Kontakt's resampler.
     #[must_use]
     pub fn is_kontakt(self) -> bool {
-        self != Self::Linear
+        matches!(self, Self::KontaktNormal | Self::KontaktHigh | Self::KontaktUltra)
     }
 
     /// A windowed sinc (High or Ultra).

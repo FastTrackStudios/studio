@@ -2219,6 +2219,7 @@ dependencies = [
  "bass-channel",
  "dynamics-dsp",
  "eq-dsp",
+ "hound",
  "pitch-dsp",
 ]
 
@@ -2245,6 +2246,7 @@ version = "26.12.3"
 dependencies = [
  "audio-editor-canvas",
  "bass-channel",
+ "bass-channel-dsp",
  "dioxus",
  "dioxus-ssr",
  "face",
@@ -19924,6 +19926,7 @@ name = "sampler-bank"
 version = "26.12.3"
 dependencies = [
  "amp-sim-dsp",
+ "dsp-core",
  "eyre",
  "facet",
  "facet-styx",
@@ -19970,6 +19973,7 @@ dependencies = [
  "parameters",
  "processor",
  "processor-conformance",
+ "sample-stream",
  "sampler",
  "sampler-bank",
  "sampler-dsp",

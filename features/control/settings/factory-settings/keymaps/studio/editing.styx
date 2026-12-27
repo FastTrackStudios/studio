@@ -1,4 +1,5 @@
 bindings (
+    {keys "<C-A-u>", action "command.print_path", desc "Review prints on selected track path"}
     {keys "<C-A-s>", action "command.mix_versions", desc "Mix snapshots"}
     {keys "<C-A-b>", action "command.compare_inserts", desc "Compare inserts and show CPU and latency"}
     {keys "<C-A-v>", action "command.spill_mixer", desc "Show selected VCA, folder or bus / return to all"}

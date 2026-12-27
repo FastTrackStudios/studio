@@ -28,11 +28,11 @@
 //! [`Playback`] ([`playback`]), as it does a bank swapped in.
 //!
 //! Ports: `midi` in ([`Midi`]), `out` ([`Audio`], the bank's stereo mix: the
-//! left channel on channel 0, the right on channel 1). Latency: none (the
+//! left channel on channel 0, the right on channel 1), and `main2` through `main16` for routed preset returns. Latency: none (the
 //! bank plays live; document mode's look-ahead is its offline render).
 
 use architect::rt::{self, Busy, Collector, GiveBack};
-use audio::{Audio, AudioBuffer};
+use audio::Audio;
 use midi::Midi;
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -124,20 +124,25 @@ impl Loaded {
 
     /// Render frames `from..to` of the block into `out`, through `scratch`
     /// (interleaved stereo, as the bank renders).
-    fn render(&mut self, scratch: &mut [f32], out: &mut AudioBuffer, from: usize, to: usize) {
+    fn render(&mut self, scratch: &mut [f32], outputs: &mut Outputs<'_>, from: usize, to: usize) {
         let Some(scratch) = scratch.get_mut(..(to - from) * 2) else {
             return;
         };
         scratch.fill(0.0);
         self.bank.render(scratch);
-        for side in 0..out.channels().min(2) {
-            let Some(channel) = out.channel_mut(side).get_mut(from..to) else {
-                continue;
-            };
-            for (sample, frame) in channel.iter_mut().zip(scratch.as_chunks::<2>().0) {
-                *sample += frame[side];
+        let mut add = |pair, gain: f32, data: &[f32]| {
+            let Some(out) = outputs.get_mut::<Audio>(pair) else { return };
+            for side in 0..out.channels().min(2) {
+                let Some(channel) = out.channel_mut(side).get_mut(from..to) else {
+                    continue;
+                };
+                for (sample, frame) in channel.iter_mut().zip(data.as_chunks::<2>().0) {
+                    *sample += frame[side] * gain;
+                }
             }
-        }
+        };
+        add(0, 1.0, scratch);
+        self.bank.for_each_return(add);
     }
 
     /// One MIDI message, to the instrument its channel routes to.
@@ -235,7 +240,25 @@ pub struct Sampler {
     pub swaps: u64,
 }
 
-const PORTS: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+const PORTS: &[Port] = &[
+    Port::input::<Midi>("midi"),
+    Port::output::<Audio>("out"),
+    Port::output::<Audio>("main2"),
+    Port::output::<Audio>("main3"),
+    Port::output::<Audio>("main4"),
+    Port::output::<Audio>("main5"),
+    Port::output::<Audio>("main6"),
+    Port::output::<Audio>("main7"),
+    Port::output::<Audio>("main8"),
+    Port::output::<Audio>("main9"),
+    Port::output::<Audio>("main10"),
+    Port::output::<Audio>("main11"),
+    Port::output::<Audio>("main12"),
+    Port::output::<Audio>("main13"),
+    Port::output::<Audio>("main14"),
+    Port::output::<Audio>("main15"),
+    Port::output::<Audio>("main16"),
+];
 
 impl Sampler {
     /// A sampler for blocks of up to `max_frames`, playing nothing until it
@@ -284,7 +307,7 @@ impl Processor for SamplerProcessor {
                 self.moved.tell(loaded);
             }
         }
-        let (Some(midi), Some(out)) = (inputs.get::<Midi>(0), outputs.get_mut::<Audio>(0)) else {
+        let Some(midi) = inputs.get::<Midi>(0) else {
             return;
         };
         for event in midi.iter() {
@@ -296,13 +319,13 @@ impl Processor for SamplerProcessor {
         for event in midi.iter() {
             let offset = (event.offset as usize).min(frames);
             if offset > at {
-                loaded.render(&mut self.scratch, out, at, offset);
+                loaded.render(&mut self.scratch, outputs, at, offset);
                 at = offset;
             }
             loaded.message(event.bytes);
         }
         if at < frames {
-            loaded.render(&mut self.scratch, out, at, frames);
+            loaded.render(&mut self.scratch, outputs, at, frames);
         }
         let voices_back = &mut self.voices_back;
         loaded.bank.take_finished_voices(|voice| voices_back.give(voice));

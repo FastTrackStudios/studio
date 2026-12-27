@@ -257,7 +257,19 @@ fn microphones(new: &mut Block, root: Option<&std::path::Path>) -> String {
     notes.join(" · ")
 }
 pub(super) fn carry(data: &[u8], new: &mut Block) -> String {
+    use bass_channel_dsp::pack;
     match read(data, new) {
+        Some(n) if new.params.get("cab") == Some(&1.) && ["a_mic", "b_mic"].iter().all(|k| new.params.get(*k).is_none_or(|v| *v < 5.5)) => {
+            let Some(key) = pack::preferred() else {
+                new.params.insert("cab".into(), 0.);
+                return format!("{n} settings carried · no microphone pack selected · cabinet off");
+            };
+            new.state = Some(pack::state(&key));
+            if pack::load(&key).is_err() {
+                return format!("{n} settings carried · missing microphone pack {key} · cabinet off");
+            }
+            format!("{n} settings carried · microphone pack {key}")
+        }
         Some(38) if data.windows(6).any(|s| s == b"PARAM\0") => {
             "38 legacy settings · check section switches and mic choices · quality unavailable".into()
         }

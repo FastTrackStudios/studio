@@ -71,6 +71,12 @@ fn fresh_chain(chain: &mut signal::Chain, current: Option<&signal::Chain>, next:
             };
             ids.insert((lane.name.clone(), std::mem::replace(&mut block.id, id.clone())), id);
         }
+        for block in &mut lane.blocks {
+            if let Some(previous) = &mut block.replaces {
+                let fresh = ids.get(&(lane.name.clone(), previous.clone())).ok_or("Missing original effect")?;
+                previous.clone_from(fresh);
+            }
+        }
         for port in lane.sends.iter_mut().filter_map(|send| send.port.as_mut()) {
             if let Some(id) = ids.get(&(lane.name.clone(), port.block.clone())) {
                 port.block.clone_from(id);
@@ -364,5 +370,15 @@ mod tests {
         let after = b.apply_all(&plan.actions).unwrap();
         assert_eq!(after.effects.block(1).unwrap().0, Owner::Track(TrackId(14)));
         assert_eq!(after.effects.block(2).unwrap().0, Owner::Track(TrackId(11)));
+    }
+
+    #[test]
+    fn transfer_keeps_replacements_linked_to_the_new_original_id() {
+        let mut chain = effect_chains::new_chain(Owner::Track(TrackId(5)));
+        let mut replacement = signal::Block::signal("9", "eq");
+        replacement.replaces = Some("8".into());
+        chain.lanes[0].blocks = vec![signal::Block::signal("8", "eq"), replacement];
+        fresh_chain(&mut chain, None, &mut 15).unwrap();
+        assert_eq!(chain.lanes[0].blocks[1].replaces.as_deref(), Some("15"));
     }
 }

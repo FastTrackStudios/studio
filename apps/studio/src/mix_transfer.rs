@@ -1,5 +1,6 @@
 //! One transfer planner shared by the preview window and the agent.
 pub(crate) mod items;
+mod mix;
 use architect_surface::{Class, Effect, Fault, Op, Surface};
 use dioxus::prelude::*;
 use mixer_view_model::transfer::{self, Mapping, PARTS};
@@ -20,7 +21,7 @@ fn title(song: &ProjectState, id: TrackId) -> String {
     format!("#{}  {}", id.0, transfer::label(song, id))
 }
 
-const SCOPE: &str = "Replace selected settings on matched strips. Effects include input chains. Sends include hardware and parent routing. Items, folders and song automation stay local.";
+const SCOPE: &str = "Replace selected settings on matched strips. Effects include input chains. Sends include hardware and parent routing. Items and automation stay local. Folders move only when selected.";
 
 // The local undo stack belongs to this window. A mark in the song's own
 // history survives reopening. Offer it here only while the complete result
@@ -78,7 +79,9 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     let mut mapping = use_signal(Mapping::new);
     let mut performances = use_signal(|| false);
     let mut archive = use_signal(Vec::<TrackId>::new);
-    let mut parts = use_signal(|| [true; 7]);
+    let mut parts = use_signal(|| [true, true, false, false, true, true, false]);
+    let mut entries = use_signal(std::collections::BTreeMap::<TrackId, [String; 2]>::new);
+    let mut options = use_signal(mix::Options::default);
     let mut choosing = use_signal(|| None::<TrackId>);
     let mut search = use_signal(String::new);
     let current = screen.project;
@@ -86,11 +89,17 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     let available = use_hook(|| recovery(&recover));
     let read = move |_| match load(&path.peek()) {
         Ok(song) => {
+            entries.write().clear();
             archive.set(Vec::new());
             mapping.set(if performances() {
                 Mapping::new()
             } else {
-                transfer::suggest(&song, &current.peek())
+                let map = mix::suggest(&song, &current.peek());
+                options.set(mix::Options {
+                    groups: Some(mix::defaults(&song, &current.peek(), &map)),
+                    ..Default::default()
+                });
+                map
             });
             source.set(Some(Arc::new(song)));
             problem.set(String::new());
@@ -107,7 +116,15 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
         if performances() {
             items::plan(song, &target, &path.read(), &mapping.read(), &archive.read())
         } else {
-            transfer::preview(song, &target, &mapping.read(), &parts())
+            let mut opts = options();
+            let map = mix::selected(song, &mapping.read(), &opts.groups.clone().unwrap_or_default());
+            opts.levels = entries
+                .read()
+                .iter()
+                .filter(|(id, _)| map.contains_key(id))
+                .map(|(&id, pair)| (id, pair.each_ref().map(|v| v.trim().parse().ok())))
+                .collect();
+            mix::plan(song, &target, &map, &parts(), &opts)
         }
     });
     let mut rows = Vec::new();
@@ -116,15 +133,30 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
             let id = t.id;
             let to = mapping.read().get(&id).copied();
             let left = title(song, id);
+            let on = options.read().groups.as_ref().is_some_and(|g| g.contains(&mix::group(song, id)));
+            let levels = entries.read().get(&id).cloned();
             let right = if archive.read().contains(&id) {
                 "Muted copy".into()
             } else {
-                to.map_or_else(|| "Skip".into(), |id| title(&target, id))
+                to.map_or_else(
+                    || if performances() { "Skip".into() } else { "Unmatched".into() },
+                    |id| title(&target, id),
+                )
             };
             rows.push(rsx!{
                 div {key:"{id.0}",style:"display:flex;align-items:center;gap:12px;border-bottom:1px solid #30343b;padding:4px;",
                     span {style:"flex:1;", "{left}"}
-                    button {style:"width:49%;text-align:left;",onclick:move |_|{search.set(String::new());choosing.set(Some(id));},"{right}"}
+                    if !performances() && on && to.is_some(){
+                        button {style:if levels.is_some(){"background:#255db7;"}else{""},onclick:move |_|entries.with_mut(|v|{if v.remove(&id).is_none(){v.insert(id,Default::default());}}),"Match input level"}
+                        if let Some(ref pair)=levels {
+                            for (i,label) in ["Source input RMS dBFS","Target raw RMS dBFS"].into_iter().enumerate(){
+                                span {if i==0{"From"}else{"To"}}
+                                input {style:"width:78px;height:32px;",title:"{label}",placeholder:"dBFS",value:"{pair[i]}",oninput:move |e|entries.with_mut(|v|v.entry(id).or_default()[i]=e.value())}
+                            }
+                            if let [Ok(from),Ok(to)]=pair.each_ref().map(|v|v.trim().parse::<f64>()){span { {format!("{:+.2} dB",from-to)} }}
+                        }
+                    }
+                    button {style:"width:33%;text-align:left;",onclick:move |_|{search.set(String::new());choosing.set(Some(id));},"{right}"}
                 }
             });
         }
@@ -132,13 +164,13 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     rsx! {
         div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
             onkeydown:move |e|{e.stop_propagation();if e.key().to_string()=="Escape"{if choosing.peek().is_some(){choosing.set(None);}else{open.set(false);}}},
-            div {class:"mix-transfer",style:"background:#181a20;border:1px solid #414651;border-radius:10px;padding:18px;width:840px;max-width:92%;max-height:90%;display:flex;flex-direction:column;gap:10px;",
+            div {class:"mix-transfer",style:"background:#181a20;border:1px solid #414651;border-radius:10px;padding:18px;width:840px;max-width:92%;max-height:90%;overflow:auto;display:flex;flex-direction:column;gap:10px;",
                 style {" .mix-transfer button,.mix-transfer input {{background:#282c34;color:#e2e6ec;border:1px solid #454c59;border-radius:4px;padding:6px 10px;}} .mix-transfer button:hover {{background:#394864;}} "}
                 div {style:"display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:16px;",
-                    "Copy from song"
+                    if performances(){"Copy track items"}else{"Bring in a mix from another song"}
                     button {onclick:move |_|{
-                        performances.toggle();archive.set(Vec::new());choosing.set(None);
-                        mapping.set(if performances(){Mapping::new()}else{source.peek().as_ref().map(|s|transfer::suggest(s,&current.peek())).unwrap_or_default()});
+                        performances.toggle();entries.write().clear();archive.set(Vec::new());choosing.set(None);
+                        mapping.set(if performances(){Mapping::new()}else{source.peek().as_ref().map(|s|{let map=mix::suggest(s,&current.peek());options.set(mix::Options{groups:Some(mix::defaults(s,&current.peek(),&map)),..Default::default()});map}).unwrap_or_default()});
                     },if performances(){"Switch to mix"}else{"Copy track items…"}}
                     if let Some(name)=available {
                         button { onclick:move |_|{
@@ -159,17 +191,36 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
                     if let Some(song)=&song{ strong {"Match {title(song,from)}"} }
                     div {style:"display:flex;gap:8px;",
                         input {placeholder:"Find destination",value:"{search}",oninput:move|e|search.set(e.value())}
-                        button {onclick:move |_|{mapping.write().remove(&from);archive.write().retain(|t|*t!=from);choosing.set(None);},"Skip"}
+                        button {onclick:move |_|{mapping.write().remove(&from);entries.write().remove(&from);archive.write().retain(|t|*t!=from);choosing.set(None);},"Skip"}
                         if performances(){button {onclick:move |_|{mapping.write().remove(&from);if !archive.peek().contains(&from){archive.write().push(from);}choosing.set(None);},"Muted copy"}}
                         button {onclick:move |_|choosing.set(None),"Back"}
                     }
                     div {style:"overflow-y:auto;max-height:48vh;display:flex;flex-direction:column;",
                         for t in target.tracks.all().iter().filter(|t|title(&target,t.id).to_lowercase().contains(&search.read().to_lowercase())){
-                            {let to=t.id;rsx!{button {key:"{to.0}",style:"text-align:left;flex-shrink:0;",onclick:move |_|{archive.write().retain(|t|*t!=from);mapping.write().insert(from,to);choosing.set(None);},"{title(&target,to)}"}}}
+                            {let to=t.id;rsx!{button {key:"{to.0}",style:"text-align:left;flex-shrink:0;",onclick:move |_|{archive.write().retain(|t|*t!=from);entries.write().remove(&from);mapping.write().insert(from,to);choosing.set(None);},"{title(&target,to)}"}}}
                         }
                     }
                 } else if let Some(plan)=planned {
+                    if !performances(){
+                        if let Some(song)=&song{
+                            div {style:"display:flex;gap:6px;flex-wrap:wrap;max-height:10vh;overflow:auto;",
+                                for name in mix::groups(song){
+                                    button {key:"{name}",style:if options.read().groups.as_ref().is_some_and(|g|g.contains(&name)){"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|{
+                                        let groups=o.groups.get_or_insert_with(Default::default);
+                                        if !groups.remove(&name){groups.insert(name.clone());}
+                                    }),"{name}"}
+                                }
+                            }
+                        }
+                    }
                     div {style:"display:flex;gap:5px;flex-wrap:wrap;",
+                        if !performances(){
+                            button {style:if options.read().folders{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|o.folders=!o.folders),"Folders / buses"}
+                            button {style:if options.read().colours{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|o.colours=!o.colours),"Colours"}
+                            for (mode,name) in ["As saved","Session effects","Original plug-ins"].into_iter().enumerate(){
+                                button {style:if mode==if options.read().native{1}else if options.read().originals{2}else{0}{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|{o.native=mode==1;o.originals=mode==2;}),"{name}"}
+                            }
+                        }
                         if !performances(){for (i,name) in PARTS.iter().enumerate(){
                             button {key:"{i}",style:if parts()[i]{"background:#255db7;"}else{""},onclick:move |_|parts.with_mut(|p|p[i]=!p[i]),"{name}"}
                         }}
@@ -177,10 +228,10 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
                     span {style:"color:#b7bfca;",if performances(){"Replace items, lanes, takes, fades and rides on matched tracks. Media stays in the source folder. Muted copies go in a new folder."}else{"{SCOPE}"}}
                     div {style:"display:flex;justify-content:space-between;",
                         strong {"Source · {mapping.read().len()} of {rows.len()} matched"}
-                        button {onclick:move |_|{mapping.set(Mapping::new());archive.set(Vec::new());},"Skip all"}
+                        button {onclick:move |_|{entries.write().clear();mapping.set(Mapping::new());archive.set(Vec::new());},"Skip all"}
                         strong {"Destination"}
                     }
-                    div {style:"height:36vh;overflow-y:auto;", for row in rows { {row} }}
+                    div {style:"height:36vh;min-height:120px;overflow-y:auto;", for row in rows { {row} }}
                     match plan {
                         Err(why)=>rsx!{div {style:"color:#ffb087;","{why}"}},
                         Ok(plan)=>rsx!{
@@ -193,7 +244,7 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
                                 if let Err(e)=saved {problem.set(e);return}
                                 screen.run_actions(actions);
                                 open.set(false);
-                            },"Apply {plan.actions.len()} changes"}
+                            },if plan.actions.len()==1{"Apply 1 change"}else{"Apply {plan.actions.len()} changes"}}
                         }
                     }
                 }
@@ -211,6 +262,7 @@ impl Tools {
     pub fn new(inner: Arc<dyn Surface>) -> Self {
         let args = json!({"type":"object","required":["path"],"additionalProperties":false,"properties":{
             "path":{"type":"string"},"mapping":{"type":"object","additionalProperties":{"type":"integer"}},
+            "groups":{"type":"array","items":{"type":"string"}},"folders":{"type":"boolean"},"colours":{"type":"boolean"},"native":{"type":"boolean"},"originals":{"type":"boolean","description":"Restore saved originals from replacement pairs"},"levels":{"type":"object","description":"Source track ID to [source RMS dBFS, destination RMS dBFS] before inserts, excluding destination trim","additionalProperties":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},
             "parts":{"type":"array","items":{"type":"string","enum":PARTS}},"confirm":{"type":"string"}
         }});
         Self {
@@ -220,7 +272,7 @@ impl Tools {
                     "mix.preview_transfer",
                     Effect::Reads,
                     format!(
-                        "Preview from a saved .session path. Optional mapping is the complete source ID to destination ID map. Omit unmatched IDs. Optional parts default to all. {SCOPE}"
+                        "Preview from a saved .session path. Optional mapping is the complete source ID to destination ID map. Omit unmatched IDs. Default groups protect mixed tracks. Explicit mapping selects those tracks. Default parts are Levels, Pan and width, Sends and Effects. Set native for Session translations. {SCOPE}"
                     ),
                     args.clone(),
                 ),
@@ -247,9 +299,20 @@ impl Surface for Tools {
             serde_json::from_value(self.inner.call("read.get_project", json!({}))?).map_err(|e| bad(e.to_string()))?;
         let map = match args.get("mapping") {
             Some(v) => serde_json::from_value(v.clone()).map_err(|e| bad(e.to_string()))?,
-            None => transfer::suggest(&source, &target),
+            None => mix::suggest(&source, &target),
         };
-        let mut parts = [true; 7];
+        let opts: mix::Options = serde_json::from_value(args.clone()).map_err(|e| bad(e.to_string()))?;
+        let defaults = mix::defaults(&source, &target, &map);
+        let groups = opts.groups.clone().unwrap_or_else(|| {
+            if args.get("mapping").is_some() {
+                mix::groups(&source)
+            } else {
+                defaults.clone()
+            }
+        });
+        let matches = map;
+        let map = mix::selected(&source, &matches, &groups);
+        let mut parts = [true, true, false, false, true, true, false];
         if let Some(v) = args.get("parts") {
             parts.fill(false);
             for p in v.as_array().ok_or_else(|| bad("Expected parts array".into()))? {
@@ -257,13 +320,14 @@ impl Surface for Tools {
                 parts[i] = true;
             }
         }
-        let plan = transfer::preview(&source, &target, &map, &parts).map_err(bad)?;
+        let plan = mix::plan(&source, &target, &map, &parts, &opts).map_err(bad)?;
         let mut hash = DefaultHasher::new();
         for song in [&source, &target] {
             serde_json::to_vec(song).map_err(|e| bad(e.to_string()))?.hash(&mut hash);
         }
         map.hash(&mut hash);
         parts.hash(&mut hash);
+        serde_json::to_vec(&opts).map_err(|e| bad(e.to_string()))?.hash(&mut hash);
         let confirm = format!("{:016x}", hash.finish());
         let count = plan.actions.len();
         if op == "mix.preview_transfer" {
@@ -271,11 +335,11 @@ impl Surface for Tools {
                 .tracks
                 .all()
                 .iter()
-                .map(|t| json!({"source":title(&source,t.id),"destination":map.get(&t.id).map(|id|title(&target,*id))}))
+                .map(|t| json!({"source":title(&source,t.id),"group":mix::group(&source,t.id),"selected":map.contains_key(&t.id),"destination":matches.get(&t.id).map(|id|title(&target,*id))}))
                 .collect();
             let destinations: Vec<_> = target.tracks.all().iter().map(|t| title(&target, t.id)).collect();
             return Ok(
-                json!({"confirm":confirm,"changes":count,"scope":SCOPE,"mapping":map,"tracks":rows,"destinations":destinations,"notices":plan.notices}),
+                json!({"confirm":confirm,"changes":count,"groups":mix::groups(&source),"selected_groups":groups,"default_groups":defaults,"scope":SCOPE,"mapping":map,"tracks":rows,"destinations":destinations,"notices":plan.notices}),
             );
         }
         if op != "mix.apply_transfer" || args["confirm"] != confirm {
@@ -324,4 +388,15 @@ mod tests {
         assert!(!name.starts_with(&result_key(&before).unwrap()));
         assert!(!name.starts_with(&result_key(&copied.apply(&gain(0.4)).unwrap()).unwrap()));
     }
+}
+
+pub(crate) fn mapped_mix(source: &ProjectState, target: &ProjectState, map: &Mapping, options: Value) -> Result<transfer::Plan, String> {
+    let mut parts = [false; 7];
+    for name in options["parts"].as_array().ok_or("Select mix parts")? {
+        let i = PARTS.iter().position(|p| name == p).ok_or("Unknown mix part")?;
+        parts[i] = true;
+    }
+    let opts: mix::Options = serde_json::from_value(options).map_err(|e| e.to_string())?;
+    let selected = opts.groups.as_ref().map(|g| mix::selected(source, map, g));
+    mix::plan(source, target, selected.as_ref().unwrap_or(map), &parts, &opts)
 }

@@ -196,3 +196,6 @@ pub fn person_colour(hue: u16) -> ::theme::Color {
 
 #[cfg(test)]
 mod tests;
+
+#[derive(Clone, Copy)]
+pub struct PrintPath(pub dioxus::prelude::Callback<track::TrackId>);

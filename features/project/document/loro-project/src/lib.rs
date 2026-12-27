@@ -548,6 +548,9 @@ impl LoroProject {
                 // From what's shown, over what's there: a chart laid again is written with it.
                 let mut after = self.state().apply_all(actions)?;
                 let before = self.raw();
+                if !mending {
+                    project::prints::mark_changes(&before, &mut after)?;
+                }
                 if mending {
                     mend_recordings(&before, &mut after);
                 }
@@ -4677,3 +4680,61 @@ mod declared_findings {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn print_path_shared_bus_stays_open_and_source_edits_warn_across_reopen() {
+    use item::{Item, ItemAction, ItemId, KindValue};
+    use project::{HistoryAction, ProjectAction, ProjectState, prints};
+    use track::{Track, TrackId};
+    let tracks = [(1, None), (2, Some(1)), (3, Some(2)), (4, Some(1))].map(|(id, parent)| Track {
+        parent: parent.map(TrackId),
+        ..Track::new(TrackId(id), "Drums")
+    });
+    let mut items: Vec<_> = (1..=4)
+        .map(|id| {
+            let mut i = Item::new(ItemId(id), TrackId(id), "audio", 0., 1.);
+            i.data.insert("freeze_post_fx".into(), KindValue::Flag(true));
+            i
+        })
+        .collect();
+    items.push(Item::new(ItemId(5), TrackId(3), "audio", 0., 1.));
+    let mut doc = LoroProject::new(1);
+    doc.execute_all(&ProjectState::from_parts(tracks, items).building_actions())
+        .unwrap();
+    let switch = |doc: &mut LoroProject, id, live| {
+        let edits: Vec<ProjectAction> = prints::switch(&doc.state(), TrackId(id), live)
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        doc.execute_all(&edits).unwrap();
+    };
+    let muted = |d: &LoroProject| [1, 2, 3, 4].map(|id| d.state().items.get(ItemId(id)).unwrap().muted);
+    switch(&mut doc, 3, true);
+    assert_eq!(muted(&doc), [true, true, true, false]);
+    doc.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+    assert_eq!(muted(&doc), [false; 4]);
+    doc.execute_all(&[ProjectAction::History(HistoryAction::Redo)]).unwrap();
+    switch(&mut doc, 4, true);
+    switch(&mut doc, 3, false);
+    assert_eq!(muted(&doc), [true, false, false, true]);
+    let mut saved = LoroProject::new(3);
+    saved.import_all(&[doc.snapshot()]).unwrap();
+    assert_eq!(muted(&saved), muted(&doc));
+    switch(&mut saved, 4, false);
+    assert_eq!(muted(&saved), [false; 4]);
+    switch(&mut doc, 4, false);
+    doc.execute_all(&[ItemAction::SetItemMute {
+        id: ItemId(5),
+        muted: true,
+    }
+    .into()])
+        .unwrap();
+    let mut reopened = LoroProject::new(2);
+    reopened.import_all(&[doc.snapshot()]).unwrap();
+    assert_eq!(
+        [1, 2, 3, 4].map(|id| prints::stale(reopened.state().items.get(ItemId(id)).unwrap())),
+        [true, true, true, false]
+    );
+    doc.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+    assert!(!doc.state().items.all().iter().any(prints::stale));
+}

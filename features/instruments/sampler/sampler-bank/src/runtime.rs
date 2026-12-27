@@ -12,7 +12,7 @@
 //! 2. The `PresetRuntime::render` walks resolved edges (engines → modules →
 //!    master), summing source buffers into target buffers with edge gain.
 //! 3. Each `ModuleInstance::render` zeros its outputs and copies the
-//!    summed input mix to all outputs (FX chain is no-op for v1).
+//!    processed input mix to all outputs.
 //!
 //! All path strings (`"engine_id.port_id"`, `"module_id.input_id"`,
 //! `"master"`) resolve to `BufferRef` indices once at load time so the
@@ -415,10 +415,10 @@ impl EngineInstance {
 // ── Module runtime ────────────────────────────────────────────────────────
 
 /// One Module instance. Holds pre-allocated input + output buffers.
-/// Render: sums all input buffers into one internal mix, copies the mix
-/// to each output buffer. FX chain is parse-only.
+/// Sum the inputs and process the mix before copying it to each output.
 pub struct ModuleInstance {
     pub spec: ModuleSpec,
+    chain: Vec<crate::strip::Stage>,
     pub muted: bool,
     /// Input buffers, parallel to `spec.inputs`. Pre-allocated.
     input_buffers: Vec<Vec<f32>>,
@@ -430,11 +430,21 @@ pub struct ModuleInstance {
 impl ModuleInstance {
     #[must_use]
     pub fn new(spec: ModuleSpec, block_frames: usize) -> Self {
+        Self::at_rate(spec, block_frames, 48_000)
+    }
+
+    fn at_rate(spec: ModuleSpec, block_frames: usize, sample_rate: u32) -> Self {
+        let chain = spec
+            .fx_chain
+            .iter()
+            .filter_map(|slot| crate::strip::Stage::prepare(slot, sample_rate))
+            .collect();
         let input_buffers = (0..spec.inputs.len().max(1)).map(|_| vec![0.0; block_frames * 2]).collect();
         let output_buffers = (0..spec.outputs.len().max(1)).map(|_| vec![0.0; block_frames * 2]).collect();
         Self {
             spec,
             muted: false,
+            chain,
             input_buffers,
             output_buffers,
             block_frames,
@@ -479,8 +489,7 @@ impl ModuleInstance {
         }
     }
 
-    /// Render: sum all inputs to a mix, copy to each output. FX chain
-    /// no-op. Output buffers are zeroed first.
+    /// Sum the inputs, process the chain once and copy to each output.
     pub fn render(&mut self) {
         for buf in &mut self.output_buffers {
             for s in buf.iter_mut() {
@@ -500,6 +509,9 @@ impl ModuleInstance {
             for (o, i) in out.iter_mut().zip(input.iter()) {
                 *o += *i;
             }
+        }
+        for stage in &mut self.chain {
+            stage.process(&mut self.output_buffers[0]);
         }
         // Subsequent outputs = copy of first.
         if self.output_buffers.len() > 1 {
@@ -525,6 +537,8 @@ pub enum BufferRef {
     ModuleInput { module_idx: usize, port_idx: usize },
     /// The preset master output (the buffer passed to `render`).
     Master,
+    /// An additional stereo output, zero based (main2 is index 1).
+    Return(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -618,7 +632,7 @@ impl PresetRuntime {
                 }
             };
             module_id_to_idx.insert(mr.id.clone(), module_instances.len());
-            module_instances.push(ModuleInstance::new(spec, block_frames));
+            module_instances.push(ModuleInstance::at_rate(spec, block_frames, sample_rate));
         }
 
         // Resolve routing edges.
@@ -806,7 +820,7 @@ impl PresetRuntime {
         //    to summing every engine's first port into master. This is
         //    the back-compat path used by single-engine presets and
         //    `load_pack` / `load_engine_spec`.
-        let has_master_edges = self.edges.iter().any(|e| matches!(e.to, BufferRef::Master));
+        let has_master_edges = self.edges.iter().any(|e| matches!(e.to, BufferRef::Master | BufferRef::Return(_)));
         if !has_master_edges {
             for eng in &self.engines {
                 if let Some(port) = eng.ports.first() {
@@ -824,6 +838,16 @@ impl PresetRuntime {
         if !self.master_fx.is_empty() {
             let len = master.len();
             self.master_fx.process(&mut master[..len]);
+        }
+    }
+
+    pub(crate) fn for_each_return(&self, add: &mut impl FnMut(usize, f32, &[f32])) {
+        for edge in &self.edges {
+            if let BufferRef::Return(pair) = edge.to
+                && let Some(src) = source_samples(&edge.from, &self.engines, &self.modules)
+            {
+                add(pair, edge.gain_lin, src);
+            }
         }
     }
 
@@ -878,12 +902,18 @@ impl PresetRuntime {
         for engine in &mut self.engines {
             engine.panic();
         }
+        for stage in self.modules.iter_mut().flat_map(|module| &mut module.chain) {
+            stage.reset();
+        }
     }
 
     /// Every engine as loaded (`SampleEngine::restart`).
     pub fn restart(&mut self) {
         for engine in &mut self.engines {
             engine.restart();
+        }
+        for stage in self.modules.iter_mut().flat_map(|module| &mut module.chain) {
+            stage.reset();
         }
     }
 
@@ -946,24 +976,21 @@ fn accumulate_edge_into_module(
 }
 
 fn sum_buffer_ref_into(bref: &BufferRef, engines: &[EngineInstance], modules: &[ModuleInstance], gain: f32, dst: &mut [f32]) {
-    match bref {
+    if let Some(src) = source_samples(bref, engines, modules) {
+        for (d, s) in dst.iter_mut().zip(src) {
+            *d += *s * gain;
+        }
+    }
+}
+
+fn source_samples<'a>(bref: &BufferRef, engines: &'a [EngineInstance], modules: &'a [ModuleInstance]) -> Option<&'a [f32]> {
+    match *bref {
         BufferRef::EnginePort { engine_idx, port_idx } => {
-            let eng = &engines[*engine_idx];
-            if let Some(port) = eng.ports.get(*port_idx) {
-                let src = &eng.layers[port.layer_index].out_buffer;
-                for (d, s) in dst.iter_mut().zip(src.iter()) {
-                    *d += *s * gain;
-                }
-            }
+            let engine = engines.get(engine_idx)?;
+            Some(&engine.layers[engine.ports.get(port_idx)?.layer_index].out_buffer)
         }
-        BufferRef::ModuleOutput { module_idx, port_idx } => {
-            if let Some(src) = modules[*module_idx].output_buffer(*port_idx) {
-                for (d, s) in dst.iter_mut().zip(src.iter()) {
-                    *d += *s * gain;
-                }
-            }
-        }
-        _ => {}
+        BufferRef::ModuleOutput { module_idx, port_idx } => modules.get(module_idx)?.output_buffer(port_idx),
+        _ => None,
     }
 }
 
@@ -1000,6 +1027,9 @@ fn resolve_source(
 }
 
 fn resolve_target(s: &str, module_idx: &HashMap<String, usize>, modules: &[ModuleInstance]) -> Option<BufferRef> {
+    if let Some(pair @ 2..=16) = s.strip_prefix("main").and_then(|v| v.parse::<usize>().ok()) {
+        return Some(BufferRef::Return(pair - 1));
+    }
     if s == "master" {
         return Some(BufferRef::Master);
     }
