@@ -357,6 +357,20 @@ impl CompChain {
         *right = out_r;
     }
 
+    /// Borrow the running Clean model for an ahead group. An override
+    /// or unfinished model fade keeps the whole chain on its normal path.
+    pub fn clean_lane<'a>(
+        &'a mut self,
+        left: &'a mut [f64],
+        right: &'a mut [f64],
+        key: Option<(&'a [f64], &'a [f64])>,
+    ) -> Option<super::model::CleanLane<'a>> {
+        if self.override_enabled || self.override_mix > 0.0 {
+            return None;
+        }
+        super::model::CleanLane::new(&mut self.pro_c, left, right, key)
+    }
+
     /// Process a stereo block in-place (enables 2x/4x/8x oversampling when selected).
     pub fn process_block(&mut self, left: &mut [f64], right: &mut [f64], key: Option<(&[f64], &[f64])>) {
         if !self.override_enabled && self.override_mix <= 0.0 {

@@ -1178,7 +1178,8 @@ impl<D: LevelDetector, G: GainComputer, E: Envelope, C: Coloration> Compressor<D
     pub fn process(&mut self, input: f64) -> f64 {
         self.process_with_sidechain(input, input)
     }
-    pub fn process_with_sidechain(&mut self, input: f64, sidechain: f64) -> f64 {
+    #[inline]
+    fn update_quiet(&mut self) {
         let quiet_db = self.gain_computer.quiet_db().unwrap_or(f64::NAN);
         if quiet_db.to_bits() != self.quiet.0.to_bits() {
             let linear = if quiet_db.is_nan() {
@@ -1188,6 +1189,9 @@ impl<D: LevelDetector, G: GainComputer, E: Envelope, C: Coloration> Compressor<D
             };
             self.quiet = (quiet_db, linear);
         }
+    }
+    pub fn process_with_sidechain(&mut self, input: f64, sidechain: f64) -> f64 {
+        self.update_quiet();
         // Under the threshold the law asks for nothing: what it would
         // have said, without the `log10`.
         let target = match self.detector.level_db_unless_under(sidechain, self.quiet.1) {
@@ -1236,6 +1240,47 @@ pub(crate) fn db_gain(db: f64) -> f64 {
         1.0
     } else {
         (db * (core::f64::consts::LN_10 / 20.0)).exp()
+    }
+}
+
+impl Compressor<PeakRmsDetector, DynamicsCurve, AdaptiveEnvelope, CharacterStage> {
+    /// A fully linked Clean pair has one instantaneous peak and one law.
+    /// The two RMS histories, envelopes and colour stages can still differ,
+    /// e.g. after an unlinked passage or a change to the RMS blend.
+    #[inline]
+    pub(super) fn linked_peak(left: &mut Self, right: &mut Self, input: [f64; 2], key: f64) -> Option<([f64; 2], [f64; 2])> {
+        for channel in [&*left, &*right] {
+            let det = &channel.detector;
+            if det.peak_coeff != 0.
+                || det.ballistics.max_fall > 0.
+                || det.rms_mix > 1e-9
+                || det.suppress_silent_boost
+                || !channel.gain_first.rests_at(1.)
+            {
+                return None;
+            }
+        }
+        // Both curves are configured together by the stereo model.
+        debug_assert_eq!(left.gain_computer, right.gain_computer);
+        left.update_quiet();
+        right.detector.track_amplitude(key);
+        let target = if let Some(level) = left.detector.level_db_unless_under(key, left.quiet.1) {
+            left.envelope.observe_level_db(level);
+            right.envelope.observe_level_db(level);
+            left.gain_computer.reduction_db(level)
+        } else {
+            0.
+        };
+        left.reduction_db = left.envelope.reduction_db(target);
+        right.reduction_db = right.envelope.reduction_db(target);
+        let a = left.makeup_db - left.reduction_db;
+        let b = right.makeup_db - right.reduction_db;
+        let gain = db_gain(a);
+        let other = if a == b { gain } else { db_gain(b) };
+        Some((
+            [left.coloration.process(input[0] * gain), right.coloration.process(input[1] * other)],
+            [left.reduction_db, right.reduction_db],
+        ))
     }
 }
 

@@ -2,7 +2,7 @@
 //! computes the spectrum from a rolling window, outside the audio callback.
 use super::{AUTO_THRESHOLD, AtomicU32, MAKEUP, Ordering, SC_LEVEL, Stage, Values};
 use comp::{BAND_PARAMS, BAND_START, CompressionStyle, WIDEBAND};
-use dynamics_dsp::comp::{CompressionBand, DynamicsMode, ProCControls, SidechainSource, multiband::MultibandConfig};
+use dynamics_dsp::comp::{CleanLane, CompressionBand, DynamicsMode, ProCControls, SidechainSource, multiband::MultibandConfig};
 use multiband_dsp::Phase;
 use std::sync::atomic::AtomicUsize;
 
@@ -52,6 +52,20 @@ pub fn multiband_config(values: &Values) -> MultibandConfig {
 }
 
 impl Stage {
+    /// Borrow a single-band Clean span after the preceding control changes.
+    /// A refusal leaves both audio and the block meter ready for process_block.
+    pub fn clean_lane<'a>(
+        &'a mut self,
+        left: &'a mut [f64],
+        right: &'a mut [f64],
+        key: Option<(&'a [f64], &'a [f64])>,
+    ) -> Option<CleanLane<'a>> {
+        if self.multi {
+            return None;
+        }
+        Some(self.chain.clean_lane(left, right, key)?.with_meter(&mut self.heard))
+    }
+
     pub fn process_block(&mut self, l: &mut [f64], r: &mut [f64], key: Option<(&[f64], &[f64])>) {
         if !self.multi {
             self.chain.process_block(l, r, key);
