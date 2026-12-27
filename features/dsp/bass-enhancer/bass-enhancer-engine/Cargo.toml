@@ -12,6 +12,7 @@ kind = "impl"
 [dependencies]
 bass-enhancer.workspace = true
 bass-enhancer-dsp.workspace = true
+reverb-dsp.workspace = true
 midi.workspace = true
 parameters.workspace = true
 processor.workspace = true

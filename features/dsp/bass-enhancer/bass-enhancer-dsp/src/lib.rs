@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod curves;
 mod filter;
+mod resample;
 use filter::{Corner, Filter, Mode, pole};
 
 pub type Settings = [f64; 15];
@@ -11,7 +12,7 @@ struct Channel {
     dry: [Filter; 3],
     wet: [Filter; 3],
     memory: [[f64; 2]; 3],
-    previous: f64,
+    converter: resample::Resampler,
 }
 
 struct Shape {
@@ -70,8 +71,12 @@ pub struct Enhancer {
     output: f64,
     boost: f64,
     delay: Vec<[f64; 2]>,
-    lag: usize,
+    lag: f64,
+    target: f64,
+    slew: f64,
+    priming: Option<usize>,
     cursor: usize,
+    bypass: [[f32; 2]; 3],
 }
 
 impl Enhancer {
@@ -91,8 +96,12 @@ impl Enhancer {
             output: 1.,
             boost: 0.,
             delay: vec![[0.; 2]; (rate * 0.1).ceil() as usize + 1],
-            lag: 0,
+            lag: 0.,
+            target: 0.,
+            slew: 1. - (-4.00957372 / rate).exp(),
+            priming: None,
             cursor: 0,
+            bypass: Default::default(),
         };
         effect.set(effect.settings);
         effect
@@ -113,15 +122,16 @@ impl Enhancer {
             _ => None,
         };
         let hz = note.map_or(s[0], |m| 440. * ((m - 69.) / 12.).exp2()).clamp(20., 320.);
+        let rate = if s[7] >= 0.5 { self.rate * 2. } else { self.rate };
         let order = 1 << s[5].round().clamp(0., 2.) as usize;
-        self.root = Corner::new(self.rate, hz, order);
-        self.upper = Corner::new(self.rate, hz * s[4].exp2(), order);
+        self.root = Corner::new(rate, hz, order);
+        self.upper = Corner::new(rate, hz * s[4].exp2(), order);
         self.polarity = if order == 1 { -1. } else { 1. };
     }
 
     /// Plain values in slot order.
     pub fn set(&mut self, s: Settings) {
-        if s[5].round() != self.settings[5].round() {
+        if s[5].round() != self.settings[5].round() || (s[7] >= 0.5) != self.shape.twice {
             self.channels = Default::default();
         }
         self.settings = s;
@@ -133,41 +143,77 @@ impl Enhancer {
         let x = s[2].clamp(0., 1.) * 100.;
         let i = (x as usize).min(99);
         self.boost = curves::BOOST[i] + (x - i as f64) * (curves::BOOST[i + 1] - curves::BOOST[i]);
-        self.lag = (s[6].clamp(0., 100.) * self.rate * 0.001).round() as usize;
+        self.target = s[6].clamp(0., 100.) * self.rate * 0.001;
+    }
+
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        if self.shape.twice { 3 } else { 0 }
+    }
+
+    /// At startup the return begins moving to its delay after the first host block.
+    pub fn begin_block(&mut self, frames: usize) {
+        self.priming.get_or_insert(frames);
     }
 
     /// One stereo frame, plus the isolated harmonic return for metering.
     pub fn tick(&mut self, input: [f32; 2]) -> ([f32; 2], [f32; 2]) {
         let s = self.settings;
+        let bypassed = if self.shape.twice {
+            let first = self.bypass[0];
+            self.bypass.rotate_left(1);
+            self.bypass[2] = input;
+            first
+        } else {
+            input
+        };
         if s[13] < 0.5 || s[14] >= 0.5 {
-            return (input, [0.; 2]);
+            return (bypassed, [0.; 2]);
         }
         let mut dry = [0.; 2];
         let mut wet = [0.; 2];
+        let mut samples = [[0.; 2]; 2];
         for (i, ch) in self.channels.iter_mut().enumerate() {
             let x = f64::from(input[i]) * self.input;
-            let [a, b, c] = &mut ch.dry;
-            let y = self.root.run(a, x, Mode::Phase);
-            let y = self.root.run(b, y, Mode::Phase);
-            dry[i] = self.upper.run(c, y, Mode::Phase);
-            let [a, b, c] = &mut ch.wet;
-            let u = self.polarity * self.root.run(a, x, Mode::Low);
-            let mut shape = |v| self.shape.rectify(v, &mut ch.memory);
-            let v = if self.shape.twice {
-                0.5 * (shape((ch.previous + u) * 0.5) + shape(u))
-            } else {
-                shape(u)
+            samples[i] = if self.shape.twice { ch.converter.up(x) } else { [x, 0.] };
+        }
+        for (i, ch) in self.channels.iter_mut().enumerate() {
+            let mut process = |phase: usize| {
+                let x = samples[i][phase];
+                // Narrow only the signal feeding the rectifiers. Mixing their
+                // outputs would discard the intermodulation between channels.
+                let mono = 0.5 * (samples[0][phase] + samples[1][phase]);
+                let source = x + s[3] * (mono - x);
+                let [a, b, c] = &mut ch.dry;
+                let y = self.root.run(a, x, Mode::Phase);
+                let y = self.root.run(b, y, Mode::Phase);
+                let dry = self.upper.run(c, y, Mode::Phase);
+                let [a, b, c] = &mut ch.wet;
+                let u = self.polarity * self.root.run(a, source, Mode::Low);
+                let v = self.shape.rectify(u, &mut ch.memory);
+                let v = self.root.run(b, v, Mode::High);
+                [dry, self.upper.run(c, v, Mode::Low)]
             };
-            ch.previous = u;
-            let v = self.root.run(b, v, Mode::High);
-            wet[i] = self.upper.run(c, v, Mode::Low);
+            [dry[i], wet[i]] = if self.shape.twice {
+                ch.converter.down(process(0), process(1))
+            } else {
+                process(0)
+            };
         }
         let len = self.delay.len();
         self.delay[self.cursor] = wet;
-        let wet = self.delay[(self.cursor + len - self.lag) % len];
+        let remaining = self.priming.get_or_insert(0);
+        if *remaining > 0 {
+            *remaining -= 1;
+        } else {
+            self.lag += self.slew * (self.target - self.lag);
+        }
+        let index = (self.cursor + len - self.lag as usize) % len;
+        let now = self.delay[index];
+        let previous = self.delay[(index + len - 1) % len];
+        let wet: [f64; 2] = core::array::from_fn(|i| now[i] + self.lag.fract() * (previous[i] - now[i]));
         self.cursor = (self.cursor + 1) % len;
-        let mid = (wet[0] + wet[1]) * 0.5;
-        let harmonics = wet.map(|v| (v + s[3] * (mid - v)) * self.boost);
+        let harmonics = wet.map(|v| v * self.boost);
         let out = core::array::from_fn(|i| {
             let clean = if s[8] >= 0.5 { 0. } else { dry[i] };
             ((clean + harmonics[i]) * self.output) as f32

@@ -32,6 +32,7 @@ pitch.workspace = true
 unison.workspace = true
 pitch-correction.workspace = true
 transient.workspace = true
+bass-enhancer.workspace = true
 drum-trigger.workspace = true
 nam.workspace = true
 amp-sim.workspace = true

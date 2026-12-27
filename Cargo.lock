@@ -2229,8 +2229,20 @@ dependencies = [
  "parameters",
  "processor",
  "processor-conformance",
+ "reverb-dsp",
  "thiserror 2.0.21",
  "time 26.12.3",
+]
+
+[[package]]
+name = "bass-enhancer-view"
+version = "26.12.3"
+dependencies = [
+ "bass-enhancer",
+ "dioxus",
+ "face",
+ "face-form",
+ "parameters",
 ]
 
 [[package]]
@@ -8099,6 +8111,7 @@ name = "effect-schemas"
 version = "26.12.3"
 dependencies = [
  "amp-sim",
+ "bass-enhancer",
  "comp",
  "deesser",
  "delay",
@@ -17847,6 +17860,7 @@ name = "pro-faces"
 version = "26.12.3"
 dependencies = [
  "amp-sim",
+ "bass-enhancer",
  "comp",
  "deesser",
  "delay",
@@ -21205,6 +21219,7 @@ dependencies = [
  "architect",
  "audio",
  "audio-device",
+ "bass-enhancer-engine",
  "carrier",
  "comp-engine",
  "deesser-engine",
@@ -21554,6 +21569,7 @@ name = "signal-rig-link"
 version = "26.12.3"
 dependencies = [
  "amp-sim",
+ "bass-enhancer",
  "carrier",
  "carrier-fake",
  "comp",
@@ -21597,6 +21613,8 @@ version = "26.12.3"
 dependencies = [
  "amp-sim",
  "amp-sim-view",
+ "bass-enhancer",
+ "bass-enhancer-view",
  "comp",
  "deesser",
  "deesser-view",
@@ -21666,6 +21684,7 @@ dependencies = [
  "amp-sim",
  "amp-sim-engine",
  "audio",
+ "bass-enhancer-engine",
  "comp-engine",
  "deesser-engine",
  "delay-engine",
@@ -22932,6 +22951,8 @@ dependencies = [
  "audio-session",
  "audio-session-ios",
  "audio-session-none",
+ "bass-enhancer",
+ "bass-enhancer-engine",
  "carrier",
  "chart-part",
  "clap-host",
@@ -23073,6 +23094,8 @@ dependencies = [
  "automation-writer",
  "automation-writing",
  "base64 0.22.1",
+ "bass-enhancer",
+ "bass-enhancer-engine",
  "benchmark-scenarios",
  "carrier",
  "carrier-fake",
@@ -23480,6 +23503,8 @@ dependencies = [
  "audio-item",
  "audio-item-player",
  "automation",
+ "bass-enhancer",
+ "bass-enhancer-engine",
  "chart-playback",
  "comp",
  "comp-engine",
