@@ -3,8 +3,10 @@
 #![forbid(unsafe_code)]
 mod cab;
 mod drive;
+mod dynamic;
 mod gate;
 mod low;
+pub mod pack;
 mod splice;
 mod weights;
 
@@ -70,6 +72,8 @@ pub struct Channel {
     sides: [Side; 2],
     history: [[f64; 2]; 4],
     slots: [[cab::Slot; 2]; 2],
+    pack_models: Option<usize>,
+    alignment: u32,
     low: low::Low,
     last_low: [f64; 6],
     eq: FilterProcessor,
@@ -82,6 +86,8 @@ impl Channel {
             levels: [0.; 5],
             history: [[0.; 2]; 4],
             sides: std::array::from_fn(|_| Side::new(rate)),
+            pack_models: None,
+            alignment: 0,
             slots: custom.map(|pair| pair.map(cab::Slot::new)),
             last_low: [0.; 6],
             low: low::Low::new(rate, 200., 0.5)?,
@@ -89,6 +95,28 @@ impl Channel {
         };
         channel.configure(DEFAULTS);
         Ok(channel)
+    }
+    /// Prepare the selected local grid before playback. A missing named
+    /// grid bypasses the entire cabinet, leaving the channel strip intact.
+    pub fn set_cabinet(&mut self, grid: Option<&amp_sim_dsp::cab::Cabinet>) {
+        self.pack_models = Some(0);
+        self.alignment = 0;
+        if let Some(grid) = grid {
+            let grid = grid.at_rate(self.rate as u32);
+            self.pack_models = Some(grid.models());
+            for pair in &mut self.slots {
+                for slot in pair {
+                    slot.attach(&grid);
+                }
+            }
+        }
+        // Force initial microphone selection even when the host sends defaults.
+        self.values[24] = -1.;
+    }
+    pub fn set_alignment(&mut self, frames: u32) {
+        if self.pack_models.is_some_and(|n| n > 0) {
+            self.alignment = frames.min(64);
+        }
     }
     pub fn meters(&self) -> [f64; 2] {
         [
@@ -102,7 +130,7 @@ impl Channel {
     }
     pub fn base_latency(&self) -> u32 {
         // Six frames for drive filtering, four more to align the low path at 44.1 kHz.
-        self.sides[0].lookahead.len() as u32 + 6 + if self.rate as u32 == 44100 { 4 } else { 0 }
+        self.alignment + self.sides[0].lookahead.len() as u32 + 6 + if self.rate as u32 == 44100 { 4 } else { 0 }
     }
     pub fn spectral_latency(&self) -> u32 {
         self.sides[0].pitch.latency() as u32
@@ -125,6 +153,8 @@ impl Channel {
             }
             side.pitch.speed = 2_f64.powf(v[4].round() / 12.);
             side.splice.tune(if v[40] >= 0.5 { side.pitch.speed } else { 1. });
+            side.mid.dynamic = v[41] >= 0.5;
+            side.high.dynamic = v[41] >= 0.5;
             side.mid.update(v[11], 400., v[0]);
             side.high.update(v[14], v[15], v[0]);
         }
@@ -169,7 +199,10 @@ impl Channel {
             self.sides[i].dry.rotate_left(1);
             let dry = std::mem::replace(&mut self.sides[i].dry[5], x);
             let upper = if strip { self.sides[i].driven(x, v, &self.levels) } else { dry };
-            let pair = if v[24] >= 0.5 {
+            let available = self
+                .pack_models
+                .is_none_or(|n| n > 0 && (v[25] < 0.5 || (v[26] as usize) < n) && (v[32] < 0.5 || (v[33] as usize) < n));
+            let pair = if v[24] >= 0.5 && available {
                 let send = if strip { upper * 7.943282347 } else { upper };
                 let a = self.slots[i][0].process(send);
                 let b = self.slots[i][1].process(send);

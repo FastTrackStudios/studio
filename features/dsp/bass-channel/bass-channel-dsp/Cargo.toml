@@ -15,3 +15,4 @@ eq-dsp.workspace = true
 dynamics-dsp.workspace = true
 amp-sim-dsp.workspace = true
 pitch-dsp.workspace = true
+hound.workspace = true

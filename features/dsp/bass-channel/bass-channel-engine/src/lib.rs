@@ -42,6 +42,16 @@ pub struct BassChannel {
 
 impl BassChannel {
     pub fn make(rate: SampleRate, irs: [Option<&[u8]>; 2]) -> Result<(BassChannelController, BassChannelProcessor), String> {
+        Self::with_state(rate, irs, None)
+    }
+
+    /// Resolve only the local library key. A missing grid must never
+    /// prevent the rest of the insert (or the whole graph) from playing.
+    pub fn with_state(
+        rate: SampleRate,
+        irs: [Option<&[u8]>; 2],
+        state: Option<&str>,
+    ) -> Result<(BassChannelController, BassChannelProcessor), String> {
         let rate = f64::from(rate.hz());
         let pair = || {
             let load = |bytes: Option<&[u8]>| {
@@ -51,7 +61,12 @@ impl BassChannel {
             };
             Ok::<_, String>([load(irs[0])?, load(irs[1])?])
         };
-        let channel = Channel::new(rate, [pair()?, pair()?]).map_err(|e| format!("{e:?}"))?;
+        let mut channel = Channel::new(rate, [pair()?, pair()?]).map_err(|e| format!("{e:?}"))?;
+        if let Some(key) = bass_channel_dsp::pack::name(state) {
+            let grid = bass_channel_dsp::pack::load(key).ok();
+            channel.set_cabinet(grid.as_ref());
+            channel.set_alignment(bass_channel_dsp::pack::alignment(state));
+        }
         let meters = Meters::default();
         Ok(Self::pair(
             (
@@ -163,6 +178,38 @@ mod tests {
     const RATE: SampleRate = SampleRate::constant(48000);
     processor_conformance::suite!(|| BassChannel::make(RATE, [None, None]).unwrap().1);
     #[test]
+    fn pack_motion_and_dynamic_drive_allocate_nothing_in_audio() {
+        assert_eq!(paths(Some("cabinet:Test:5")).unwrap(), [None, None]);
+        let mut bytes = b"CAB1".to_vec();
+        for x in [48000u32, 1, 6, 3, 2] {
+            bytes.extend(x.to_le_bytes());
+        }
+        for i in 0..18 {
+            for x in [0f32, (i + 1) as f32 / 18., 0.] {
+                bytes.extend(x.to_le_bytes());
+            }
+        }
+        let cab = amp_sim_dsp::cab::Cabinet::read(&bytes, 48000).unwrap();
+        let mut channel = Channel::new(48000., [[None, None], [None, None]]).unwrap();
+        let latency = channel.base_latency();
+        channel.set_cabinet(Some(&cab));
+        channel.set_alignment(5);
+        assert_eq!(channel.base_latency(), latency + 5);
+        let mut v = DEFAULTS;
+        v[33] = 0.;
+        v[41] = 1.;
+        architect::rt::assert_no_alloc(|| {
+            for i in 0..1024 {
+                if i % 64 == 0 {
+                    v[27] = i as f64 / 1024.;
+                    v[35] = 1. - v[27];
+                    channel.configure(v);
+                }
+                assert!(channel.frame([0.05; 2])[0].is_finite());
+            }
+        });
+    }
+    #[test]
     fn its_envelopes_are_heard() {
         processor_conformance::check_rides(
             || BassChannel::make(RATE, [None, None]).unwrap(),
@@ -243,6 +290,7 @@ mod tests {
 /// Optional file names in microphone order, kept in the block's state.
 pub fn paths(state: Option<&str>) -> Result<[Option<String>; 2], String> {
     state
+        .filter(|s| bass_channel_dsp::pack::name(Some(s)).is_none())
         .map(serde_json::from_str)
         .transpose()
         .map(Option::unwrap_or_default)

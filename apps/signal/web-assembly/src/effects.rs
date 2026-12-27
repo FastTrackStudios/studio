@@ -320,7 +320,11 @@ fn built_in(name: &str, block: &Block, assets: &Assets, making: Making) -> Resul
                 paths[0].as_deref().map(file).transpose()?,
                 paths[1].as_deref().map(file).transpose()?,
             );
-            made!(bass_channel_engine::BassChannel::make(rate, [a.as_deref(), b.as_deref()])?)
+            made!(bass_channel_engine::BassChannel::with_state(
+                rate,
+                [a.as_deref(), b.as_deref()],
+                block.state.as_deref()
+            )?)
         }
         "limiter" => made!(limiter_engine::Limiter::new(rate, max_frames)),
         "saturation" => made!(saturation_engine::Saturation::new(rate, max_frames)),

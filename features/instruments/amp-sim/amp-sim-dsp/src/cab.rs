@@ -1,8 +1,9 @@
-//! Experimental movable cabinet. Nothing registers it by default.
+//! Movable cabinet and shared microphone grid.
 //! Prepare a grid off-thread. Mix any number of aligned microphones into
 //! one mono send, or use one send per slot for independent pan and phase.
 
 use crate::convolver::{Convolver, MAX_TAPS, dot};
+use std::sync::Arc;
 
 /// Uniform radial position (centre to rim) and distance (near to far).
 #[derive(Clone, Copy)]
@@ -14,12 +15,13 @@ pub struct Mic {
     pub gain: f32,
 }
 
+#[derive(Clone)]
 pub struct Cabinet {
     rate: u32,
     positions: usize,
     distances: usize,
     taps: usize,
-    nodes: Vec<f32>,
+    nodes: Arc<[f32]>,
     length: usize,
 }
 
@@ -58,9 +60,45 @@ impl Cabinet {
             positions,
             distances,
             taps,
-            nodes,
+            nodes: nodes.into(),
             length,
         })
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+    pub fn models(&self) -> usize {
+        self.nodes.len() / (self.taps + 1) / self.positions / self.distances
+    }
+
+    /// Prepare all nodes once at the playback rate, preserving arrival times.
+    pub fn at_rate(&self, rate: u32) -> Self {
+        if rate == self.rate {
+            return self.clone();
+        }
+        let ratio = rate as f32 / self.rate as f32;
+        let mut nodes = Vec::new();
+        let mut length = 0;
+        let mut taps = 0;
+        for node in self.nodes.chunks_exact(self.taps + 1) {
+            let delay = node[0] * ratio;
+            let mut response = dsp_core::resample::resample_response(node[1..].to_vec(), self.rate.into(), rate.into());
+            if response.is_empty() {
+                response.push(node[1]);
+            }
+            taps = response.len();
+            length = length.max(taps + delay.ceil() as usize);
+            nodes.push(delay);
+            nodes.extend(response);
+        }
+        Self {
+            rate,
+            length,
+            taps,
+            nodes: nodes.into(),
+            ..self.clone()
+        }
     }
 
     fn mix(&self, mics: &[Mic], travel: bool, out: &mut [f32]) {
@@ -113,12 +151,12 @@ impl Cabinet {
     }
 
     /// Allocate all storage before starting audio.
-    pub fn moving(&self, mics: &[Mic], travel: bool) -> Moving<'_> {
+    pub fn moving(&self, mics: &[Mic], travel: bool) -> Moving {
         let mut current = vec![0.; self.length];
         self.mix(mics, travel, &mut current);
         current.reverse();
         Moving {
-            cab: self,
+            cab: self.clone(),
             current,
             target: vec![0.; self.length],
             history: vec![0.; 2 * self.length],
@@ -129,8 +167,8 @@ impl Cabinet {
 }
 
 /// Two filters share one input history, including on interrupted fades.
-pub struct Moving<'a> {
-    cab: &'a Cabinet,
+pub struct Moving {
+    cab: Cabinet,
     current: Vec<f32>,
     target: Vec<f32>,
     history: Vec<f32>,
@@ -138,7 +176,14 @@ pub struct Moving<'a> {
     left: u32,
 }
 
-impl Moving<'_> {
+impl Moving {
+    /// Set the initial response without fading in from a different microphone.
+    pub fn start(&mut self, mics: &[Mic], travel: bool) {
+        self.cab.mix(mics, travel, &mut self.current);
+        self.current.reverse();
+        self.left = 0;
+    }
+
     fn fade(&self) -> f32 {
         1. - self.left as f32 / (self.cab.rate / 100) as f32
     }

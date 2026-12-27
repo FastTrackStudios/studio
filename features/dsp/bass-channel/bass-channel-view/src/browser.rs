@@ -11,7 +11,7 @@ pub struct BassPreset {
 pub struct Library {
     pub open: Callback<EventHandler<PathBuf>>,
     pub scan: fn(PathBuf, EventHandler<Result<Vec<BassPreset>, String>>),
-    pub balance: fn(Values, Values) -> Result<Values, String>,
+    pub balance: fn(Values, Values, Option<&str>) -> Result<Values, String>,
 }
 #[derive(Clone, Copy)]
 pub struct Save(pub Callback<String, Result<(), String>>);
@@ -83,13 +83,20 @@ pub(super) fn Browser(face: FaceProps) -> Element {
         cursor.set(Some(i));
         let current = std::array::from_fn(|i| face.values.get(i).copied().unwrap_or(DEFAULTS[i]));
         let mut next = p.values;
-        next[25..39].copy_from_slice(&current[25..39]);
-        match (library.balance)(current, next) {
+        let key = bass_channel_dsp::pack::name(face.session.as_ref().and_then(|s| s.state.as_deref()));
+        if key.is_none() {
+            next[24] = 0.;
+            next[25..39].copy_from_slice(&current[25..39]);
+        }
+        match (library.balance)(current, next, key) {
             Ok(v) => {
                 trim.set(v[1] - next[1]);
                 apply(
                     &face,
-                    v.into_iter().enumerate().filter(|(i, _)| *i <= 24 || *i >= 39).collect(),
+                    v.into_iter()
+                        .enumerate()
+                        .filter(|(i, _)| key.is_some() || *i <= 24 || *i >= 39)
+                        .collect(),
                     None,
                 );
                 active.set(Some(i));

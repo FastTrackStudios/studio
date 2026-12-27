@@ -189,7 +189,8 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
         "comp" => variable!(comp_engine::Comp::new(rate, MAX_FRAMES), comp::parameters()),
         "gate" => variable!(gate_engine::Gate::new(rate), gate::parameters()),
         "bass-channel" => variable!(
-            bass_channel_engine::BassChannel::make(rate, [None, None]).expect("valid engine rate and built-in microphones"),
+            bass_channel_engine::BassChannel::with_state(rate, [None, None], run.block.state.as_deref())
+                .expect("valid engine rate and built-in microphones"),
             bass_channel::parameters()
         ),
         "limiter" => fixed!(limiter_engine::Limiter::new(rate, MAX_FRAMES), limiter::parameters()),
