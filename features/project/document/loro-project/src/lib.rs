@@ -269,20 +269,22 @@ impl ItemsChanged {
 struct ChangedRoots {
     parts: BTreeSet<String>,
     gains: BTreeSet<String>,
+    names: BTreeSet<String>,
 }
 
 impl ChangedRoots {
     // A new track, a removal or any other field goes through read_parts.
-    // A fader alone cannot change membership, routing or item validity.
-    fn refresh_mixer(&self, doc: &LoroDoc, project: &mut ProjectState) -> bool {
-        if self.parts.iter().any(|root| root != MASTER) || self.parts.is_empty() && self.gains.is_empty() {
+    // Neither a name nor a fader can change routing or item validity.
+    fn refresh_strips(&self, doc: &LoroDoc, project: &mut ProjectState) -> bool {
+        if self.parts.iter().any(|root| root != MASTER) || self.parts.is_empty() && self.gains.is_empty() && self.names.is_empty() {
             return false;
         }
         let mut mixer = project.mixer.clone();
         if self.parts.contains(MASTER) {
             mixer.master = mixer::Mixer::from_parts(read_master(doc), [], &project.tracks).master;
         }
-        for key in &self.gains {
+        let mut tracks = project.tracks.clone();
+        for key in self.gains.union(&self.names) {
             let Ok(id) = key.parse::<u64>() else { return false };
             if id.to_string() != *key {
                 return false;
@@ -291,15 +293,24 @@ impl ChangedRoots {
             let Some(track) = read_record::<TrackRecord>(&value.get_deep_value()) else {
                 return false;
             };
-            let action = mixer::MixerAction::SetVolume {
-                id: TrackId(id).into(),
-                gain: track.strip.gain,
-            };
-            let Ok(next) = mixer.apply(&project.tracks, &action) else {
-                return false;
-            };
-            mixer = next;
+            if self.names.contains(key) {
+                let action = track::TrackAction::RenameTrack {
+                    id: TrackId(id),
+                    name: track.name,
+                };
+                let Ok(next) = tracks.apply(&action) else { return false };
+                tracks = next;
+            }
+            if self.gains.contains(key) {
+                let action = mixer::MixerAction::SetVolume {
+                    id: TrackId(id).into(),
+                    gain: track.strip.gain,
+                };
+                let Ok(next) = mixer.apply(&tracks, &action) else { return false };
+                mixer = next;
+            }
         }
+        project.tracks = tracks;
         project.mixer = mixer;
         true
     }
@@ -316,10 +327,15 @@ fn watch_roots(doc: &LoroDoc, roots: std::sync::Arc<std::sync::Mutex<ChangedRoot
                     if name.as_str() == TRACKS
                         && let [_, (_, loro::Index::Key(key))] = diff.path
                         && let loro::event::Diff::Map(delta) = &diff.diff
-                        && delta.updated.len() == 1
-                        && delta.updated.contains_key("gain")
+                        && !delta.updated.is_empty()
+                        && delta.updated.keys().all(|field| matches!(&**field, "gain" | "name"))
                     {
-                        roots.gains.insert(key.to_string());
+                        if delta.updated.contains_key("gain") {
+                            roots.gains.insert(key.to_string());
+                        }
+                        if delta.updated.contains_key("name") {
+                            roots.names.insert(key.to_string());
+                        }
                     } else {
                         roots.parts.insert(name.to_string());
                     }
@@ -423,7 +439,7 @@ impl LoroProject {
         }
         let roots = std::mem::take(&mut *self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         if let Some((at, project)) = seen.as_mut()
-            && roots.refresh_mixer(&self.doc, project)
+            && roots.refresh_strips(&self.doc, project)
         {
             *at = now;
             return project.clone();
@@ -4380,6 +4396,31 @@ mod items_read_again {
             }
             assert_eq!(host.state(), before);
         }
+    }
+
+    #[test]
+    fn a_name_and_fader_arriving_together_and_their_undo_keep_the_items() {
+        let mut host = imported_song();
+        let mut peer = LoroProject::new(2);
+        peer.import_all(&[host.snapshot()]).unwrap();
+        let before = host.state();
+        let there = peer.state();
+        let gain = mixer::MixerAction::SetVolume {
+            id: TrackId(1).into(),
+            gain: 0.43,
+        };
+        for actions in [vec![rename(), gain.into()], vec![ProjectAction::History(HistoryAction::Undo)]] {
+            let reads = PART_READS.get();
+            peer.receive(&[host.execute_all(&actions).unwrap()]).unwrap();
+            let local = host.state();
+            let remote = peer.state();
+            assert!(local.items.shares(&before.items));
+            assert!(remote.items.shares(&there.items));
+            assert_eq!(PART_READS.get(), reads);
+            assert_eq!(local, remote);
+            assert_eq!(remote, view(&peer.doc));
+        }
+        assert_eq!(host.state(), before);
     }
 
     #[test]
