@@ -61,17 +61,16 @@ pub(crate) struct OnDisk {
 impl OnDisk {
     /// A file cut at a complete line can still parse. Treat a strict
     /// prefix of a known save as damage, never a mass deletion.
-    pub(crate) fn truncated(&self, folder: &Folder) -> Result<bool, SessionError> {
-        let saved = writes(folder)?;
+    pub(super) fn truncated(&self, saved: &[(i64, Written)]) -> bool {
         if saved.iter().any(|(_, written)| written.song == self.song_hash) {
-            return Ok(false);
+            return false;
         }
         let body = |s: &str| s.find("version ").unwrap_or(0);
         let text = &self.song[body(&self.song)..];
-        Ok(saved.iter().any(|(_, written)| {
+        saved.iter().any(|(_, written)| {
             let whole = &written.text[body(&written.text)..];
             whole.len() > text.len() && whole.starts_with(text)
-        }))
+        })
     }
 
     /// The folder's text files and their stamps from just before they were
@@ -157,14 +156,21 @@ impl OnDisk {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static SAVED_TEXT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The writes noted that count ([`Store::writes`](crate::store::Store::writes)).
 /// Files somebody else wrote are noted before what they changed goes in the
 /// history: cut short between the two, they weren't taken in yet; after,
 /// the project was last made from them, whatever was noted before.
-fn writes(folder: &Folder) -> Result<Vec<(i64, Written)>, SessionError> {
+pub(super) fn writes(folder: &Folder) -> Result<Vec<(i64, Written)>, SessionError> {
     let read = || {
         let store = folder.store.store();
         let last_update = store.last_update()?;
+        #[cfg(test)]
+        SAVED_TEXT_READS.set(SAVED_TEXT_READS.get() + 1);
         let mut writes = store.writes()?;
         // Saved since by a build that doesn't note them: the files aren't
         // made from any of these.
@@ -248,9 +254,13 @@ fn made_from(folder: &Folder, writes: &[(i64, Written)], text: &str) -> Result<O
 /// The files are read against the project they were last made from: only
 /// what was changed in them comes in, and every step made here since stays
 /// (nobody else ever saw those).
-pub(crate) fn take_in(doc: &mut LoroProject, folder: &mut Folder, disk: &OnDisk) -> Result<Option<usize>, SessionError> {
+pub(super) fn take_in(
+    doc: &mut LoroProject,
+    folder: &mut Folder,
+    disk: &OnDisk,
+    writes: &[(i64, Written)],
+) -> Result<Option<usize>, SessionError> {
     let history = folder.path.join(crate::HISTORY);
-    let writes = writes(folder)?;
     if !writes.iter().any(|(_, written)| written.song == disk.song_hash) {
         // Somebody else says which show it plays. (Else one chosen here and
         // not saved yet stands.)
@@ -285,11 +295,11 @@ pub(crate) fn take_in(doc: &mut LoroProject, folder: &mut Folder, disk: &OnDisk)
         }
         return Ok(None);
     }
-    if disk.ours(&writes) {
+    if disk.ours(writes) {
         return Ok(None);
     }
     let now = doc.state();
-    let base = made_from(folder, &writes, &disk.joined(&folder.path, &now)?)?;
+    let base = made_from(folder, writes, &disk.joined(&folder.path, &now)?)?;
     let text = disk.joined(&folder.path, base.as_ref().unwrap_or(&now))?;
     let last_save = folder.store.store().last_save().map_err(history_error(&history))?;
     if last_save.is_some_and(|save| save.hash == hash_of(&text)) {
