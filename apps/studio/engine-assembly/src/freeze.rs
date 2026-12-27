@@ -238,6 +238,9 @@ impl crate::Engine {
         }
         let mut item = AudioItem::new(format!("Media/Freeze/{name}")).item(ItemId(next), track, 0.0, frames as f64 / f64::from(rate));
         item.data.insert(MARK.into(), item::KindValue::Flag(true));
+        if let Ok(losses) = std::fs::read_to_string(path.with_extension("wav.losses.txt")) {
+            item.data.insert("freeze_losses".into(), item::KindValue::Text(losses));
+        }
         item.timebase = Some(Default::default());
         let source = inputs(&song, &item).ok_or("Cannot identify the freeze inputs")?;
         item.data.insert(INPUTS.into(), source);

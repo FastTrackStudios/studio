@@ -295,6 +295,11 @@ impl PluginHost for PluginRouter {
 }
 
 impl PluginSound for PluginRouter {
+    fn offline_failure(&self, instance: InstanceId) -> Option<std::sync::Arc<std::sync::atomic::AtomicU64>> {
+        let (backend, inner) = self.route(instance).ok()?;
+        backend.sound.offline_failure(inner)
+    }
+
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
         let (backend, inner) = self.route(instance)?;
         backend.sound.sound(inner, rate)

@@ -229,6 +229,12 @@ pub fn song_position(run: &Run, rate: f64) -> SongPosition {
 /// Gives hosted instances' sound to the graph. The assembly holds one per
 /// host and puts what it gives in the graph.
 pub trait PluginSound: Send + Sync {
+    /// First block passed dry during export, as its clock frame plus one.
+    /// Zero means the instance has delivered every block so far.
+    fn offline_failure(&self, _instance: InstanceId) -> Option<alloc::sync::Arc<core::sync::atomic::AtomicU64>> {
+        None
+    }
+
     /// The sound of `instance`, an active instance this host made, at
     /// `rate`: refused unless it's active and no other processor holds it.
     /// Its ports are [`ports_for`] its plug-in's.

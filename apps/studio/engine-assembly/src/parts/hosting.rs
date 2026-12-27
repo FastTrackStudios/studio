@@ -77,7 +77,9 @@ impl Engine {
     /// may have its plug-in. The instruments' own plug-in loading
     /// (`plugin_instance::HostedPlugin::load`) goes through the same host
     /// (the first engine to host plug-ins installs it, for the process).
-    pub fn host_plugins(&self, folders: Vec<PathBuf>) {
+    pub fn host_plugins(&self, mut folders: Vec<PathBuf>) {
+        *self.plugin_roots.lock().unwrap_or_else(PoisonError::into_inner) = folders.clone();
+        folders.extend(self.device_settings().plugin_folders.into_iter().map(PathBuf::from));
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         if mix.hosting.is_some() {
             return;
@@ -95,6 +97,32 @@ impl Engine {
         mix.follow(&self.project.state());
         drop(mix);
         self.watch_catalog();
+    }
+
+    /// Run only on a worker. Scan helpers can take seconds per bundle.
+    pub fn rescan_plugins(&self) -> Result<plugin_host::ScanReport, String> {
+        let hosting = self
+            .mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .hosting
+            .clone()
+            .ok_or("Plug-in hosting unavailable")?;
+        if hosting.catalog.as_ref().is_some_and(|c| c.scanning()) {
+            return Err("Startup scan in progress".into());
+        }
+        let scan = hosting.rescan.as_ref().ok_or("Plug-in scan unavailable")?;
+        let mut folders = self.plugin_roots.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        folders.extend(self.device_settings().plugin_folders.into_iter().map(PathBuf::from));
+        let result = scan(folders);
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        for node in mix.effects.values_mut() {
+            if matches!(node.status, EffectStatus::Unavailable { .. }) {
+                node.made.kind = signal::BlockKind::Signal(String::new());
+            }
+        }
+        mix.follow(&self.project.state());
+        Ok(result)
     }
 
     /// While the host's plug-ins are still being found: each slot waiting

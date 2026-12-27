@@ -6,6 +6,7 @@ use crate::{HEADS, length, page, row, signed};
 
 fn file(path: &str, stats: Option<FileStats>) -> FileReport {
     FileReport {
+        losses: vec![],
         path: path.into(),
         length_s: 456.504,
         series: Series {

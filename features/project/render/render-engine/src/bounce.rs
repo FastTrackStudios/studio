@@ -338,7 +338,10 @@ impl Run {
             let mut refused = None;
             for one in done {
                 match one {
-                    Ok(file) => written.push(file),
+                    Ok(mut file) => {
+                        file.losses = passed.losses.clone();
+                        written.push(file)
+                    }
                     Err(why) => refused = Some(why),
                 }
             }
@@ -399,6 +402,7 @@ impl Run {
                 Ok(all)
             };
             let mut passed = self.pass(&mut heard, &paths, length, rate)?;
+            passed.losses = playing.losses().to_vec();
             passed.peaks.remove(0);
             return Ok(passed);
         }
@@ -410,7 +414,9 @@ impl Run {
                 playing.render(frames, &mut played)?;
                 Ok(vec![played])
             };
-            run.pass(&mut heard, &[path], length, rate)
+            let mut passed = run.pass(&mut heard, &[path], length, rate)?;
+            passed.losses = playing.losses().to_vec();
+            Ok::<_, ListenError>(passed)
         };
         // The master's tail says how long they all are.
         let mut passed = alone(self, &Hears::Master, master, length)?;
@@ -422,6 +428,7 @@ impl Run {
         };
         for (n, point) in points.into_iter().enumerate() {
             let one = alone(self, &Hears::Point { point }, stem(n), as_long)?;
+            passed.losses.extend(one.losses);
             passed.peaks.extend(one.peaks);
         }
         Ok(passed)
@@ -478,7 +485,11 @@ impl Run {
         for (writer, path) in writers.into_iter().zip(paths) {
             writer.finalize().map_err(|why| failed(path, why))?;
         }
-        Ok(Passed { frames, peaks })
+        Ok(Passed {
+            frames,
+            peaks,
+            losses: Vec::new(),
+        })
     }
 }
 
@@ -495,6 +506,7 @@ struct Length {
 
 /// What a pass came to: its length, and each bus's highest sample.
 struct Passed {
+    losses: Vec<String>,
     frames: u64,
     peaks: Vec<f32>,
 }
@@ -595,6 +607,7 @@ fn finish(part: &Path, path: &Path, holds: Holds, from: u32, format: render::For
     let clips = samples.iter().filter(|sample| sample.abs() > 1.0).count() as u64;
     files::write_new(path, &samples, format)?;
     Ok(BouncedFile {
+        losses: vec![],
         path: path.display().to_string(),
         holds,
         frames: frames as u64,

@@ -727,6 +727,9 @@ fn waits_on_the_song(action: &actions::Action) -> bool {
 }
 
 impl agent_socket::Host for Host {
+    fn settings(&self, args: &Value) -> Result<Value, String> {
+        crate::settings::serve(&self.engine, args)
+    }
     fn deliver_album(&self, args: &Value) -> Result<Value, String> {
         let prepared = self.engine.prepared_album().ok_or("Prepare the album first")?;
         let name = args["album"].as_str().ok_or("Expected album name")?;
@@ -794,8 +797,14 @@ impl agent_socket::Host for Host {
         let track = track::TrackId(track);
         let before = self.engine.project.state();
         let action = crate::freeze::edit(&self.engine, &before, track, tail)?;
+        let mut losses = None;
         let id = match &action {
-            item::ItemAction::AddItem { item } => item.id,
+            item::ItemAction::AddItem { item } => {
+                if let Some(item::KindValue::Text(text)) = item.data.get("freeze_losses") {
+                    losses = Some(text.clone());
+                }
+                item.id
+            }
             item::ItemAction::RemoveItem { id } => *id,
             _ => return Err("Unexpected freeze edit".into()),
         };
@@ -810,7 +819,7 @@ impl agent_socket::Host for Host {
                 _ => return Err("No reply from freeze window".into()),
             }
         }
-        Ok(json!({"track":track,"item":id,"frozen":tail.is_some()}))
+        Ok(json!({"track":track,"item":id,"frozen":tail.is_some(),"losses":losses}))
     }
 
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {

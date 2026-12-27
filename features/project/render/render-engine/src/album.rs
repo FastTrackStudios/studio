@@ -144,7 +144,10 @@ impl Prepared {
             "{:?}",
             (&source.key, source.entry, source.span, source.fade_in_ms, source.fade_out_ms,)
         );
-        let mut song = if let Some(item) = cache.iter().find(|c| c.key == key && matches!((c.inspect)(), MixChange::Current)) {
+        let mut song = if let Some(item) = cache
+            .iter()
+            .find(|c| c.stats.losses.is_empty() && c.key == key && matches!((c.inspect)(), MixChange::Current))
+        {
             let mut old = item.clone();
             old.stats.reused = old.master.settings == source.settings;
             if !old.stats.reused {
@@ -191,6 +194,7 @@ impl Prepared {
                 left -= n;
             }
             let unavailable = playing.unavailable();
+            let losses = playing.losses().to_vec();
             drop(playing);
             drop(mix);
             let mut master = Master {
@@ -204,6 +208,7 @@ impl Prepared {
                 guard: 1.,
             };
             let mut stats = AlbumMeasurement {
+                losses,
                 entry: Some(source.entry),
                 title: String::new(),
                 artist: String::new(),
@@ -305,6 +310,7 @@ impl Prepared {
             start: self.album_end,
             end: self.album_end + length,
             stats: AlbumMeasurement {
+                losses: vec![],
                 entry: None,
                 spectrum: measure::spectrum(&stereo, rate),
                 rack: String::new(),
@@ -894,6 +900,7 @@ mod tests {
             start: ready.album_end,
             end: ready.album_end + 1,
             stats: AlbumMeasurement {
+                losses: vec![],
                 entry: None,
                 ..ready.tracks[0].stats.clone()
             },

@@ -50,6 +50,7 @@ pub const SPIN: Duration = Duration::from_micros(20);
 /// What the audio thread and the host share about one sandboxed instance.
 #[derive(Debug, Default)]
 pub struct Watch {
+    pub(crate) first_dry: Arc<AtomicU64>,
     dead: AtomicBool,
     late: AtomicU64,
     dropped: AtomicU64,
@@ -154,6 +155,7 @@ pub struct SandboxedProcessor {
     number: u32,
     /// The child hasn't finished block `number` yet.
     waiting: bool,
+    pub(crate) offline: bool,
     /// Automation for the next block handed over.
     values: Vec<Value>,
     watch: Arc<Watch>,
@@ -229,6 +231,7 @@ impl SandboxedProcessor {
             latency: latency.now,
             deadline,
             waiting: false,
+            offline: false,
             values: Vec::with_capacity(VALUES),
             watch,
         }
@@ -334,7 +337,7 @@ impl SandboxedProcessor {
                 std::hint::spin_loop();
             }
             let waited = started.elapsed();
-            if waited >= self.deadline {
+            if waited >= self.deadline || self.watch.is_dead() {
                 return false;
             }
             if waited >= SPIN {
@@ -342,7 +345,8 @@ impl SandboxedProcessor {
                 if done == self.number {
                     return true;
                 }
-                self.region.sleep_while_done_is(done, self.deadline - waited);
+                self.region
+                    .sleep_while_done_is(done, (self.deadline - waited).min(Duration::from_millis(10)));
             }
         }
     }
@@ -422,7 +426,13 @@ impl Processor for SandboxedProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames.min(self.region.shape().max_frames);
         let kept = self.dry.keep(inputs, &self.mains_in, frames as usize);
-        if self.watch.is_dead() {
+        if self.watch.is_dead() || (self.offline && self.watch.first_dry.load(Ordering::Relaxed) != 0) {
+            if self.offline {
+                self.watch
+                    .first_dry
+                    .compare_exchange(0, block.start.saturating_add(1), Ordering::Release, Ordering::Relaxed)
+                    .ok();
+            }
             self.skip_timeline(inputs, frames);
             return self.dry(kept, outputs, frames as usize);
         }
@@ -437,6 +447,10 @@ impl Processor for SandboxedProcessor {
         if self.wait() {
             self.take(outputs, frames as usize);
         } else {
+            if self.offline {
+                // Never splice a recovered processor with stale state into a print.
+                self.watch.first_dry.store(block.start.saturating_add(1), Ordering::Release);
+            }
             self.waiting = true;
             self.late(kept, outputs, frames as usize);
         }

@@ -150,6 +150,8 @@ impl InProcess {
             feed: None,
             catalog: None,
             late_answers: None,
+            rescan: None,
+            offline_failure: None,
         }
     }
 

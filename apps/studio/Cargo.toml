@@ -107,6 +107,7 @@ telemetry-view.workspace = true
 libc.workspace = true
 # The implementations, named: the engine, the copies of the project, the carrier.
 studio-assembly.workspace = true
+device-settings.workspace = true
 studio-engine.workspace = true
 # The recorder's actions, from the transport bar's record button.
 recording.workspace = true

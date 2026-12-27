@@ -22,6 +22,7 @@ key-bindings.workspace = true
 transport.workspace = true
 render-ahead.workspace = true
 audio-device.workspace = true
+midi-device.workspace = true
 
 [dev-dependencies]
 architect = { workspace = true, features = ["fake"] }

@@ -17,6 +17,7 @@
 //! here: what's sent into a track and its children's sum aren't told apart
 //! yet. A block inside Signal isn't tapped.
 
+pub(crate) mod failures;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
@@ -34,6 +35,7 @@ use crate::{Config, Engine, Output};
 
 /// The engine's mix for renders and listens.
 pub struct EngineMixdown {
+    pub(crate) alerts: Arc<failures::Alerts>,
     /// The live engine's mix: its plug-in host and its instances' state,
     /// which a copy hosts and loads instances of its own from.
     pub(crate) mix: Arc<Mutex<crate::Mix>>,
@@ -75,6 +77,7 @@ impl EngineMixdown {
             (Vec::new(), None)
         };
         SongAsItWas {
+            alerts: self.alerts.clone(),
             mix: Arc::clone(&self.mix),
             slept: Arc::clone(&self.slept),
             config: self.config,
@@ -106,6 +109,7 @@ impl EngineMixdown {
                 }
             };
             return Ok(SongAsItWas {
+                alerts: self.alerts.clone(),
                 mix: Arc::clone(&self.mix),
                 slept: Arc::default(),
                 config: self.config,
@@ -122,6 +126,7 @@ impl EngineMixdown {
 
 /// A song as it was at one moment: a [`Mixdown`] nothing changes.
 pub(crate) struct SongAsItWas {
+    pub(crate) alerts: Arc<failures::Alerts>,
     /// The live engine's mix, for its plug-in host.
     mix: Arc<Mutex<crate::Mix>>,
     slept: Arc<std::sync::atomic::AtomicU64>,
@@ -550,7 +555,10 @@ fn silent_items(state: &ProjectState, heard: &[ProjectAction], tapped: &[TrackId
 /// where the song does, not as late as its graph is. Dropped, its plug-ins'
 /// instances go with it.
 struct Copy {
+    pub(crate) alerts: Arc<failures::Alerts>,
     engine: Engine,
+    failures: failures::Watch,
+    from: f64,
     lined_up: bool,
     /// Where its effects' sleep is added up when it's done.
     slept: Arc<std::sync::atomic::AtomicU64>,
@@ -572,6 +580,9 @@ struct TappedCopy {
 }
 
 impl Mixing for TappedCopy {
+    fn losses(&self) -> &[String] {
+        self.copy.losses()
+    }
     fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String> {
         self.copy.render(frames, out)
     }
@@ -587,6 +598,9 @@ impl render::TappedMixing for TappedCopy {
 }
 
 impl Mixing for Copy {
+    fn losses(&self) -> &[String] {
+        &self.failures.losses
+    }
     fn unavailable(&self) -> Vec<(Option<u64>, String)> {
         // This private render is finished, so no other graph owns the lock.
         // Only master slots can be addressed by the album's insert host.
@@ -608,6 +622,7 @@ impl Mixing for Copy {
         if !self.lined_up {
             self.lined_up = true;
             let late = self.engine.latency().map_err(|why| why.to_string())?;
+            self.failures.begin(&self.engine, late);
             if late > 0 {
                 let mut dropped = Vec::new();
                 self.engine
@@ -615,7 +630,8 @@ impl Mixing for Copy {
                     .map_err(|why| why.to_string())?;
             }
         }
-        self.engine.render_into(frames, out).map_err(|why| why.to_string())
+        self.engine.render_into(frames, out).map_err(|why| why.to_string())?;
+        self.failures.check(&self.alerts, self.engine.config.rate.hz(), self.from)
     }
 }
 
@@ -662,6 +678,9 @@ impl SongAsItWas {
         // Already the copy: refused below, it lets go of what it made.
         let copy = Copy {
             engine: copy,
+            failures: Default::default(),
+            from,
+            alerts: self.alerts.clone(),
             lined_up: false,
             slept: Arc::clone(&self.slept),
         };

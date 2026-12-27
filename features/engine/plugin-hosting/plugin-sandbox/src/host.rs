@@ -636,6 +636,10 @@ impl PluginHost for SandboxHost {
 /// A sandboxed instance's sound: a region made for it, served by its
 /// child, waited for by the engine up to the deadline.
 impl PluginSound for SandboxHost {
+    fn offline_failure(&self, instance: InstanceId) -> Option<Arc<std::sync::atomic::AtomicU64>> {
+        Some(self.hosted(instance).ok()?.watch.first_dry.clone())
+    }
+
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
         self.sound_waiting(instance, rate, self.0.setup.wait)
     }
@@ -708,7 +712,7 @@ impl SandboxHost {
             now: latency,
             most: latency.max(rate as u32),
         };
-        Ok(Box::new(SandboxedProcessor::new(
+        let mut processor = SandboxedProcessor::new(
             region,
             // A CLAP tells live notes from the track's: its live port too.
             plugin_audio::with_main_pairs(
@@ -722,7 +726,9 @@ impl SandboxHost {
             latency,
             deadline,
             Arc::clone(&hosted.watch),
-        )))
+        );
+        processor.offline = matches!(wait, Wait::Offline);
+        Ok(Box::new(processor))
     }
 }
 

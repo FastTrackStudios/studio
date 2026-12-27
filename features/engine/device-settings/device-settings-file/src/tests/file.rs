@@ -111,3 +111,71 @@ fn two_apps_open_on_one_device_keep_each_other_s_settings() {
     }
     assert_eq!(open().settings().transport, both.transport);
 }
+
+#[test]
+fn sharing_export_and_display_survive_reopening_and_independent_damage() {
+    use device_settings::{Display, Following, PluginFailure};
+    let store = in_a_folder(device_settings_conformance::IS_ACTION);
+    assert_eq!(store.settings().following, Following::Automatic);
+    assert_eq!(store.settings().plugin_failure, PluginFailure::Warn);
+    store.change(DeviceAction::Following(Following::Off)).unwrap();
+    store.change(DeviceAction::PluginFailure(PluginFailure::Stop)).unwrap();
+    store
+        .change(DeviceAction::Display(Display {
+            meter_hz: 30,
+            pointer_line: true,
+            ..Default::default()
+        }))
+        .unwrap();
+    let saved = text(&store.settings());
+    assert_eq!(crate::import(&saved).unwrap(), store.settings());
+    let bad = saved.replace("meter_hz 30", "meter_hz nope");
+    assert!(crate::import(&bad).is_err());
+    let path = store.path().unwrap();
+    std::fs::write(path, bad).unwrap();
+    let again = SettingsFile::open(Some(path), device_settings_conformance::IS_ACTION);
+    assert_eq!(again.settings().following, Following::Off);
+    assert_eq!(again.settings().plugin_failure, PluginFailure::Stop);
+    assert_eq!(again.settings().display, store.settings().display);
+    assert!(again.trouble().is_some());
+    again.change(stay()).unwrap();
+    assert!(aside(path).exists());
+}
+
+#[test]
+fn a_broken_settings_file_does_not_reopen_a_disabled_listener() {
+    let store = in_a_folder(device_settings_conformance::IS_ACTION);
+    store.change(DeviceAction::Following(device_settings::Following::Off)).unwrap();
+    let path = store.path().unwrap();
+    for broken in [&[255u8, 0][..], b"version 1\nfollowing {", b""] {
+        std::fs::write(path, broken).unwrap();
+        let again = SettingsFile::open(Some(path), device_settings_conformance::IS_ACTION);
+        assert_eq!(again.settings(), store.settings());
+        assert!(again.trouble().is_some());
+    }
+    assert!(crate::import("version 1").is_err());
+}
+
+#[test]
+fn a_port_not_present_and_directories_with_spaces_are_kept() {
+    let store = in_a_folder(device_settings_conformance::IS_ACTION);
+    let mut midi = midi_device::MidiState::default();
+    midi.inputs.insert(
+        "Keyboard A".into(),
+        midi_device::InputSettings {
+            enabled: true,
+            clock: true,
+            ..Default::default()
+        },
+    );
+    midi.ports.push(midi_device::PortInfo::input("Keyboard A", "Keyboard"));
+    store.change(DeviceAction::Midi(midi)).unwrap();
+    store
+        .change(DeviceAction::PluginFolders(vec!["/Volumes/Local Effects".into()]))
+        .unwrap();
+    store.change(DeviceAction::OpenHome(true)).unwrap();
+    let loaded = crate::import(&text(&store.settings())).unwrap();
+    assert_eq!(loaded, store.settings());
+    assert!(loaded.midi.ports.is_empty());
+    assert!(loaded.midi.inputs[&midi_device::PortId::from("Keyboard A")].clock);
+}

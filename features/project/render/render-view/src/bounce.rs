@@ -56,6 +56,9 @@ pub(crate) fn BounceStatus(report: BounceReport, on: EventHandler<Ask>) -> Eleme
                                 span { style: "font-weight:600; color:{INK};", "{song.title}" }
                                 span { style: "color:{ink};", "{says}" }
                             }
+                            if let Some(first)=song.files.first(){
+                                for loss in &first.losses {div {style:"padding:3px 8px;color:#ffc181;","{loss}"}}
+                            }
                             for file in song.files.iter() {
                                 {
                                     let name = file.path.rsplit(['/', '\\']).next().unwrap_or(&file.path).to_owned();

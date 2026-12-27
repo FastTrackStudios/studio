@@ -329,6 +329,7 @@ pub struct Screen {
     /// How many times a second the meters are read, Hz (REAPER's meter
     /// update frequency; set in Settings).
     pub meter_hz: Rc<Cell<u32>>,
+    settings_command: Rc<Cell<Option<key_bindings::Command>>>,
     pub perf: Signal<Option<Perf>>,
     /// What the arrangement costs, taken into each report.
     pub arrangement: timeline_view::ArrangementMeter,
@@ -627,6 +628,11 @@ fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
 
 impl Screen {
     fn new(platform: Platform) -> Screen {
+        let display = platform
+            .hub
+            .as_ref()
+            .map(|hub| hub.borrow().engine().device_settings().display)
+            .unwrap_or_default();
         let now = (platform.now_ms)();
         let seen = Rc::new(RefCell::new(people::Seen::default()));
         let (project, timeline, others, everyone, me) = {
@@ -685,10 +691,11 @@ impl Screen {
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             ruler_open: Signal::new(false),
             mode: Signal::new(mode),
-            zooming: timeline_view_model::tools::ZoomingCell::default(),
+            zooming: timeline_view_model::tools::ZoomingCell(Rc::new(Cell::new(crate::settings::zoom(display)))),
             open_settings: Rc::default(),
-            pointer_line: Rc::new(Cell::new(false)),
-            meter_hz: Rc::new(Cell::new(mixer_view_model::meters::DEFAULT_HZ)),
+            pointer_line: Rc::new(Cell::new(display.pointer_line)),
+            meter_hz: Rc::new(Cell::new(mixer_view_model::meters::rate(display.meter_hz))),
+            settings_command: Default::default(),
             transport: Signal::new(Shown::default()),
             // The root writes it (each report): owned there, not by `Hosted`.
             perf: Signal::new_in_scope(None, dioxus::prelude::ScopeId::ROOT),
@@ -3545,6 +3552,9 @@ impl Screen {
             self.follow_effects();
             self.follow_import();
         }
+        if let Some(command) = self.settings_command.take() {
+            self.run_command(command);
+        }
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
             self.follow_theme_files();
@@ -3552,6 +3562,12 @@ impl Screen {
         if now - self.kept_looked.get() >= KEPT_EVERY_MS {
             self.kept_looked.set(now);
             self.follow_kept(now);
+            if let Some(hub) = &self.platform.hub {
+                let display = hub.borrow().engine().device_settings().display;
+                self.zooming.0.set(crate::settings::zoom(display));
+                self.pointer_line.set(display.pointer_line);
+                self.meter_hz.set(mixer_view_model::meters::rate(display.meter_hz));
+            }
         }
         // Requests from outside the process for this window (an agent's
         // tools), taken in as presses are.
@@ -3975,6 +3991,7 @@ impl Screen {
             zooming: self.zooming.clone(),
             pointer_line: self.pointer_line.clone(),
             meter_hz: self.meter_hz.clone(),
+            command: self.settings_command.clone(),
         })
     }
 
@@ -4281,6 +4298,7 @@ pub fn App() -> Element {
             StatusPanelHere {}
             // The Render window, over everything while it's open.
             crate::render_window::RenderHere {}
+            crate::settings::ExportWarning {}
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
             // The title bar's menus (the clock's units, the tempo's note,
@@ -4325,7 +4343,7 @@ fn StatusPanelHere() -> Element {
             div {
                 "data-settings-drawer": "",
                 style: "position:absolute; top:0; right:0; bottom:0; width:min(560px, 100%); z-index:51; background:#111214; border-left:1px solid #2a2c31;",
-                crate::settings::Settings { read, on_audio: move |change| changing.change_audio(change), section, view: crate::settings::View { zooming: screen.zooming.clone(), pointer_line: screen.pointer_line.clone(), meter_hz: screen.meter_hz.clone() } }
+                crate::settings::Settings { read, on_audio: move |change| changing.change_audio(change), section, view: crate::settings::View { engine:screen.platform.hub.as_ref().map(|hub|hub.borrow().engine().clone()),command:screen.settings_command.clone(), zooming: screen.zooming.clone(), pointer_line: screen.pointer_line.clone(), meter_hz: screen.meter_hz.clone() } }
             }
         }
     }
@@ -4354,10 +4372,10 @@ pub(crate) fn use_open_settings_on(screen: &Screen) -> EventHandler<Option<crate
                 &id,
                 "Settings",
                 Some(app_shell::Rect {
-                    x: 240.0,
-                    y: 140.0,
-                    w: 900.0,
-                    h: 680.0,
+                    x: 72.0,
+                    y: 48.0,
+                    w: 920.0,
+                    h: 620.0,
                 }),
             );
             return;

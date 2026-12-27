@@ -22,6 +22,8 @@ pub struct Tags {
 
 #[derive(Debug, Serialize)]
 pub struct Report {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub losses: Vec<String>,
     pub path: PathBuf,
     pub tags: Tags,
     pub bits: u16,
@@ -150,6 +152,7 @@ fn masters(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64) -
 }
 
 struct Song {
+    losses: Vec<String>,
     tags: Tags,
     frames: std::ops::Range<usize>,
 }
@@ -192,6 +195,7 @@ pub fn export_album(
         .songs()
         .enumerate()
         .map(|(i, (stats, frames))| Song {
+            losses: stats.losses.iter().map(|loss| format!("{} · {loss}", stats.title)).collect(),
             tags: Tags {
                 track: i as u32 + 1,
                 title: stats.title.clone(),
@@ -284,6 +288,11 @@ fn program(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64, s
                 return Err(format!("Final PCM exceeds ceiling on {title}"));
             }
             let result = Report {
+                losses: songs
+                    .iter()
+                    .filter(|s| part.track == 0 || part.track == s.tags.track)
+                    .flat_map(|s| s.losses.iter().cloned())
+                    .collect(),
                 path: path.clone(),
                 tags: part.clone(),
                 bits,
@@ -324,7 +333,7 @@ fn cue(songs: &[Song], rate: u32, file: &Path, name: &str, artist: &str) -> Resu
     );
     let mut last = 0;
     let mut previous = None;
-    for (index, Song { tags: stats, frames }) in songs.iter().enumerate() {
+    for (index, Song { tags: stats, frames, .. }) in songs.iter().enumerate() {
         let start = sector(frames.start, rate);
         if index >= 99 || previous.is_some_and(|p| start <= p) {
             return Err("Cue sheet needs up to 99 distinct track positions".into());
@@ -390,10 +399,12 @@ mod tests {
         };
         let songs = [
             Song {
+                losses: vec![],
                 tags: tags(1),
                 frames: 0..48000,
             },
             Song {
+                losses: vec![],
                 tags: tags(2),
                 frames: 57600..105600,
             },

@@ -230,7 +230,13 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
             offline: rendering == effect_making::Rendering::Offline,
         });
         plugin_instance::hosted::install_loader(host.loader());
-        Some(routed(&host, vst3_folders(), scan_cache(), rendering, true))
+        let mut vst = self::vst3_folders();
+        for folder in host.folders() {
+            if !vst.contains(folder) {
+                vst.push(folder.clone());
+            }
+        }
+        Some(routed(&host, vst, scan_cache(), rendering, true))
     }
 }
 
@@ -293,6 +299,31 @@ pub fn routed(
             },
         ]) as Arc<dyn plugin_host::PluginCatalog>
     });
+    let refresh = {
+        let (clap, vst3) = (clap.clone(), vst3.clone());
+        move |folders: Vec<PathBuf>| {
+            let folders = plugin_scan::tested::readable(folders);
+            let mut vst = self::vst3_folders();
+            for folder in &folders {
+                if !vst.contains(folder) {
+                    vst.push(folder.clone());
+                }
+            }
+            let fresh = plugin_scan::ScanCatalog::new(plugin_scan::Setup {
+                program: helper("sandboxed-plugin"),
+                folders: vec![(Format::Clap, folders), (Format::Vst3, vst)],
+                cache: None,
+                timeout: std::time::Duration::from_secs(30),
+                turn: Some(scan_turn()),
+            });
+            let mut report = clap.end_scan(fresh.scan(Format::Clap));
+            let other = vst3.end_scan(fresh.scan(Format::Vst3));
+            report.found.extend(other.found);
+            report.failed.extend(other.failed);
+            report.blocked.extend(other.blocked);
+            report
+        }
+    };
     let mut in_the_engine = vec![
         (
             Format::Clap,
@@ -391,7 +422,9 @@ pub fn routed(
             effect_making::Rendering::Offline => plugin_audio::PluginSound::offline_sound(&sound, instance, rate),
         }),
         reloading: Some(Arc::new(architect::Traced(router.clone()))),
-        feed: Some(Arc::new(architect::Traced(router))),
+        feed: Some(Arc::new(architect::Traced(router.clone()))),
+        rescan: Some(Arc::new(refresh)),
+        offline_failure: Some(Arc::new(move |id| plugin_audio::PluginSound::offline_failure(&router, id))),
         catalog: scanning,
         late_answers: Some(Arc::new(move || sandbox.late_total())),
     }
@@ -495,6 +528,8 @@ pub fn clap(host: &clap_host::ClapHost) -> Hosting {
         feed: Some(Arc::new(host.clone())),
         catalog: None,
         late_answers: None,
+        rescan: None,
+        offline_failure: None,
     }
 }
 

@@ -142,6 +142,9 @@ pub trait Host: Send + Sync {
             name: format!("{} on another song", request.action.name()),
         }))
     }
+    fn settings(&self, _args: &Value) -> Result<Value, String> {
+        Err("Device settings unavailable".into())
+    }
     /// Write the running application's prepared programme.
     fn deliver_album(&self, _args: &Value) -> Result<Value, String> {
         Err("No prepared album".into())
@@ -661,6 +664,11 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                     Ok(answer) => json!({"id":id,"ok":answer}),
                     Err(why) => json!({"id":id,"error":why}),
                 }
+            }
+        } else if let Some(args) = request.get("settings") {
+            match host.settings(args) {
+                Ok(answer) => json!({"id":id,"ok":answer}),
+                Err(why) => json!({"id":id,"error":why}),
             }
         } else if let Some(args) = request.get("deliver_album") {
             match host.deliver_album(args) {
