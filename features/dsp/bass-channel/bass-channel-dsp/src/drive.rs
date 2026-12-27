@@ -1,7 +1,7 @@
 //! Parallel resonators around two asymmetric clipping stages. Each supplies a
 //! band-pass and a low-pass from the same state. Drive changes the gain before
 //! clipping and trims the output, leaving the poles and history alone.
-use crate::weights::{HIGH, HIGH_TONE, MID, MID_TONE};
+use crate::weights::{CROSSOVER, HIGH, HIGH_TONE, MID, MID_TONE};
 
 use std::f64::consts::PI;
 
@@ -105,6 +105,16 @@ impl Drive {
         let basis = [1., x, 2. * x * x - 1., x * (4. * x * x - 3.), (-d).max(0.), (0.24 - d).max(0.)];
         let surface = if self.high { &HIGH_TONE } else { &MID_TONE };
         self.tone = std::array::from_fn(|i| surface.iter().zip(basis).map(|(row, v)| row[i] * v).sum());
+        // Moving the high-pass changes how much low-frequency energy
+        // drives the shaper. Correct the resulting tilt around 800 Hz.
+        if self.high {
+            let h = (hz / 800.).log2() * 0.5;
+            for (row, factor) in CROSSOVER.iter().zip([h, h * x, h * x * x, h * h]) {
+                for (tap, weight) in self.tone.iter_mut().zip(row) {
+                    *tap += weight * factor;
+                }
+            }
+        }
         self.tone[0] += 1.;
         let shelf = if self.high {
             0.069 - 0.032 * amount

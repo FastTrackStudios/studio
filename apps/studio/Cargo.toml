@@ -255,6 +255,7 @@ signal.workspace = true
 signal-view-model.workspace = true
 plugin-host.workspace = true
 bass-channel.workspace = true
+bass-channel-dsp.workspace = true
 audio.workspace = true
 processor.workspace = true
 effect-making.workspace = true
