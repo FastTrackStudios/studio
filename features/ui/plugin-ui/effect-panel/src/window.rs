@@ -45,9 +45,47 @@ const RELOAD: Duration = Duration::from_millis(400);
 /// root ([`use_faces_provider`]).
 #[derive(Clone)]
 pub struct Faces {
-    pub library: Arc<RwLock<Library>>,
+    pub library: PanelLibrary,
     /// Bumped each time the library is read again (a file saved).
     pub generation: Signal<u64>,
+}
+
+type Watched = (Arc<RwLock<Library>>, Arc<AtomicU64>);
+
+/// Shared by panels in the same window. The generation timer must not
+/// trigger the first read itself.
+#[derive(Clone)]
+pub struct PanelLibrary(Rc<std::cell::LazyCell<Watched, Box<dyn FnOnce() -> Watched>>>);
+
+impl PanelLibrary {
+    fn deferred(start: fn() -> Library) -> Self {
+        Self::new(move || face_library::load(start, RELOAD))
+    }
+
+    fn new(start: impl FnOnce() -> Watched + 'static) -> Self {
+        Self(Rc::new(std::cell::LazyCell::new(Box::new(start))))
+    }
+
+    fn generation(&self) -> u64 {
+        std::cell::LazyCell::get(&self.0).map_or(0, |(_, reads)| reads.load(Ordering::Acquire))
+    }
+}
+
+impl std::ops::Deref for PanelLibrary {
+    type Target = Arc<RwLock<Library>>;
+    fn deref(&self) -> &Self::Target {
+        &std::cell::LazyCell::force(&self.0).0
+    }
+}
+
+#[test]
+fn only_the_first_panel_starts_the_shared_library() {
+    let library = PanelLibrary::deferred(|| Library::open(Vec::new(), Vec::new()));
+    let second = library.clone();
+    assert_eq!(second.generation(), 0);
+    assert!(std::cell::LazyCell::get(&library.0).is_none());
+    assert!(Arc::ptr_eq(&library, &second));
+    assert!(std::cell::LazyCell::get(&library.0).is_some());
 }
 
 /// The tempo every panel below reads, quarter notes a minute, from its
@@ -124,18 +162,34 @@ pub fn use_faces_loading(library: impl FnOnce() -> Library + Send + 'static) -> 
 
 /// `library` for every panel below, drawn again as `reads` counts on.
 fn use_faces_of(library: Arc<RwLock<Library>>, reads: Arc<AtomicU64>) -> Faces {
+    let shared = use_hook(|| {
+        let shared = PanelLibrary::new(move || (library, reads));
+        std::cell::LazyCell::force(&shared.0);
+        shared
+    });
+    use_panel_library(shared)
+}
+
+/// Start the background loader and folder watcher when a panel first
+/// needs a face. Windows without effects never read the factory.
+pub fn use_faces_on_demand(start: fn() -> Library) -> Faces {
+    let library = use_hook(|| PanelLibrary::deferred(start));
+    use_panel_library(library)
+}
+
+fn use_panel_library(library: PanelLibrary) -> Faces {
     let mut generation = use_signal(|| 0_u64);
     let faces = use_context_provider(|| Faces {
-        library: Arc::clone(&library),
+        library: library.clone(),
         generation,
     });
     use_future(move || {
-        let reads = Arc::clone(&reads);
+        let library = library.clone();
         async move {
             let mut seen = 0;
             loop {
                 futures_timer::Delay::new(RELOAD).await;
-                let now = reads.load(Ordering::Acquire);
+                let now = library.generation();
                 if seen != now {
                     seen = now;
                     *generation.write() += 1;
