@@ -828,7 +828,7 @@ dependencies = [
 [[package]]
 name = "anyrender_vello"
 version = "0.15.0"
-source = "git+https://github.com/FastTrackStudios/vendor?rev=2365ad99a4ef4e7520c57f485f7c74ad7f135eb4#2365ad99a4ef4e7520c57f485f7c74ad7f135eb4"
+source = "git+https://github.com/FastTrackStudios/vendor?rev=1fde79cb93748f9f3a2f5329a6069cd4c4d868e4#1fde79cb93748f9f3a2f5329a6069cd4c4d868e4"
 dependencies = [
  "anyrender",
  "debug_timer 0.1.3 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -905,7 +905,7 @@ dependencies = [
 [[package]]
 name = "app-shell"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=e02b9caa5fead357ca90adc040240e1434bfc1f8#e02b9caa5fead357ca90adc040240e1434bfc1f8"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=0328f2975a0f3d5cf7ffe10883bed7035b003796#0328f2975a0f3d5cf7ffe10883bed7035b003796"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -920,7 +920,7 @@ dependencies = [
 [[package]]
 name = "app-shell-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=e02b9caa5fead357ca90adc040240e1434bfc1f8#e02b9caa5fead357ca90adc040240e1434bfc1f8"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=0328f2975a0f3d5cf7ffe10883bed7035b003796#0328f2975a0f3d5cf7ffe10883bed7035b003796"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -948,7 +948,6 @@ dependencies = [
  "opentelemetry_sdk 0.30.0",
  "peniko 0.6.1",
  "png 0.17.16",
- "serde_json",
  "tokio",
  "tracing",
  "tracing-opentelemetry 0.31.0",

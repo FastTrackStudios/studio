@@ -884,3 +884,92 @@ fn a_kit_cut_inside_long_fades_keeps_the_recorded_level() {
     reopened.open(&path).unwrap();
     assert!(reopened.project.state() == engine.project.state());
 }
+
+#[test]
+fn quantized_prints_follow_the_source_cuts_through_playback_export_and_undo() {
+    use project::lanes::Owner;
+    use render::Listening as _;
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, _) = kit(dir.path());
+    run(&engine, "edit.detect", json!({})).unwrap();
+    for (id, file) in [(1, "kick.wav"), (2, "snare.wav"), (3, "overheads.wav")] {
+        let path = dir.path().join(format!("print-{file}"));
+        std::fs::copy(dir.path().join(file), &path).unwrap();
+        let print = crate::freeze::supplied_print(path.display().to_string(), item::ItemId(100 + id), TrackId(id), 9.);
+        engine.execute(EngineAction::Project(print.into())).unwrap();
+    }
+    run(&engine, "edit.set_up_lanes", json!({})).unwrap();
+    let folder = dir.path().join("Song");
+    run(&engine, "project_file.save_session", json!({"to":folder.display().to_string()})).unwrap();
+    let engine = offline();
+    engine.open(&folder).unwrap();
+    let play = || {
+        let samples = from_the_top(&engine);
+        engine.execute(EngineAction::Transport(transport::TransportAction::Stop)).unwrap();
+        samples
+    };
+    // Prime the freshly opened engine. Its first block differs even on
+    // unedited replay. Compare complete passes from the same warm state.
+    drop(play());
+    let original = play();
+    assert!(original.iter().any(|sample| sample.abs() > 0.1));
+    assert!(original == play(), "unchanged playback must repeat exactly");
+    let before = engine.project.state();
+    run(
+        &engine,
+        "edit.quantize_events",
+        json!({"settings":{"grid":16,"target":"Grid","tolerance_ms":0.5}}),
+    )
+    .unwrap();
+    let song = engine.project.state();
+    let heard = crate::freeze::playback(&song, Some(&folder)).unwrap();
+    for track in [TrackId(1), TrackId(2), TrackId(3)] {
+        let cuts = |state: &project::ProjectState, printed| {
+            let on_track = state.items.on(track).filter(|i| crate::freeze::cache(i) == printed);
+            let mut pieces = audio_item::comp::pieces(on_track, state.compings.get(Owner::Track(track)), |id| {
+                state.compings.get(Owner::Item(id))
+            });
+            pieces.sort_by(|a, b| a.position.total_cmp(&b.position));
+            pieces
+                .into_iter()
+                .map(|i| (i.position, i.length, i.offset, i.rate, i.fade_in, i.fade_out))
+                .collect::<Vec<_>>()
+        };
+        let printed = cuts(&heard, true);
+        assert!(printed.len() > 3, "track {track:?} must play the whole cut recording");
+        assert_eq!(printed, cuts(&song, false));
+        assert!(
+            printed
+                .windows(2)
+                .any(|w| w[0].0 + w[0].1 > w[1].0 && w[0].5.seconds > 0. && w[1].4.seconds > 0.)
+        );
+    }
+    let quantized = play();
+    assert!(quantized.iter().any(|sample| sample.abs() > 0.1));
+    assert!(quantized != original);
+    let files = engine
+        .listening
+        .render_mix(render::RenderMix {
+            request: render::RenderRequest {
+                range: render::Range::Span { from: 0., to: 8. },
+                ..Default::default()
+            },
+            bypass_signal: false,
+            exact: true,
+            full: false,
+        })
+        .unwrap();
+    let samples: Vec<_> = hound::WavReader::open(folder.join(&files[0].path))
+        .unwrap()
+        .samples::<f32>()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(samples.len(), quantized.len());
+    assert!(samples == quantized, "export differs from playback");
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .unwrap();
+    assert!(before == engine.project.state());
+    let reverted = play();
+    assert!(original == reverted, "undo must restore the original audio");
+}

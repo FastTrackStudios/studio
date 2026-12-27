@@ -270,7 +270,10 @@ fn a_seek_misses_until_the_reader_comes_and_a_loop_back_to_the_start_doesnt() {
     player.block(to + i64::from(BLOCK), &mut there);
     let first = (to + i64::from(BLOCK) - 24_000 + 12_000) as u64;
     assert!(
-        there.iter().enumerate().all(|(k, (l, _))| *l == ramp(first + k as u64, 0)),
+        there
+            .iter()
+            .enumerate()
+            .all(|(k, (l, _))| *l == ramp(first + k as u64, 0) * (k.min(64) as f32 / 64.)),
         "after the seek"
     );
     // A loop back to the item's start: the head is there.
@@ -387,7 +390,7 @@ fn a_seek_into_a_warped_streamed_clip_misses_once_then_plays_where_the_warp_says
         there
             .iter()
             .enumerate()
-            .all(|(j, (l, _))| *l == ramp(12_000 + 2 * (k0 + j as u64), 0)),
+            .all(|(j, (l, _))| *l == ramp(12_000 + 2 * (k0 + j as u64), 0) * (j.min(64) as f32 / 64.)),
         "after the seek"
     );
 }
@@ -484,6 +487,7 @@ fn store_at(rate: u32) -> Arc<Store> {
 fn follower(store: &Arc<Store>) -> (crate::Follower, AudioItemPlayerProcessor) {
     let (controller, processor) = AudioItemPlayer::pair();
     let follower = crate::Follower {
+        cursor: processor.cursor.clone(),
         playing: Default::default(),
         controller,
         media: store.clone(),
@@ -542,10 +546,10 @@ fn every_pass_of_a_long_loop_starts_at_once() {
 
 /// The window each clip `processor` plays is read through.
 fn windows_of(processor: &mut AudioItemPlayerProcessor) -> Vec<Arc<Window>> {
-    let schedule = processor.schedule.read();
+    let schedule = &processor.schedule.read().clips;
     schedule
         .iter()
-        .map(|clip| match &clip.media {
+        .map(|entry| match &entry.clip.media {
             Source::Streamed(window) => window.clone(),
             Source::Resident(_) => panic!("streamed"),
         })
@@ -608,10 +612,10 @@ fn looped_slices_of_one_take_share_its_window_and_play_unlooped() {
         .collect();
     let mut processor = follow_with(&store, &slices.iter().collect::<Vec<_>>());
     assert_eq!(store.streams.load(Ordering::Relaxed), 1, "one window for the take");
-    let schedule = processor.schedule.read();
+    let schedule = &processor.schedule.read().clips;
     assert_eq!(schedule.len(), 268);
     assert!(
-        schedule.iter().all(|clip| !clip.looped),
+        schedule.iter().all(|entry| !entry.clip.looped),
         "never reaching the take's end, none loops"
     );
     let first = |clip: &crate::Clip| match &clip.media {
@@ -619,7 +623,7 @@ fn looped_slices_of_one_take_share_its_window_and_play_unlooped() {
         Source::Resident(_) => panic!("streamed"),
     };
     assert!(
-        schedule.iter().all(|clip| first(clip) == first(&schedule[0])),
+        schedule.iter().all(|entry| first(&entry.clip) == first(&schedule[0].clip)),
         "every slice reads the one window"
     );
 }
@@ -635,7 +639,7 @@ fn a_cut_to_another_place_in_the_file_plays_from_its_first_frame() {
         let store = counting_store();
         let mut processor = follow_with(&store, &items.each_ref());
         let windows = windows_of(&mut processor);
-        let streamed: Vec<Clip> = processor.schedule.read().to_vec();
+        let streamed: Vec<Clip> = processor.schedule.read().clips.iter().map(|entry| entry.clip.clone()).collect();
         let held: Vec<Clip> = items
             .iter()
             .filter_map(|item| clip(item, RATE, |_| Some(Source::Resident(decoded()))))
@@ -782,8 +786,8 @@ fn a_guide_further_on_in_the_file_is_read_through_a_window_of_its_own() {
     .to_data();
     let store = counting_store();
     let mut processor = follow_with(&store, &[&guided]);
-    let schedule = processor.schedule.read();
-    let (Source::Streamed(own), Some((Source::Streamed(guide), _))) = (&schedule[0].media, &schedule[0].guide) else {
+    let schedule = &processor.schedule.read().clips;
+    let (Source::Streamed(own), Some((Source::Streamed(guide), _))) = (&schedule[0].clip.media, &schedule[0].clip.guide) else {
         panic!("both streamed");
     };
     assert!(!Arc::ptr_eq(own, guide));
@@ -896,7 +900,7 @@ fn a_seek_into_a_reversed_streamed_clip_misses_once_then_plays_back_from_there()
         there
             .iter()
             .enumerate()
-            .all(|(j, (l, _))| *l == ramp(12_000 + 143_999 - (k0 + j as u64), 0)),
+            .all(|(j, (l, _))| *l == ramp(12_000 + 143_999 - (k0 + j as u64), 0) * (j.min(64) as f32 / 64.)),
         "after the seek"
     );
 }
@@ -1026,4 +1030,64 @@ fn a_landing_does_not_open_a_file_needed_only_much_later() {
     assert!(frames.is_empty());
     follower.land_each(19.999, media::LANDING, |_, _, frame| frames.push(frame));
     assert_eq!(frames, [5 * u64::from(HZ)]);
+}
+
+#[test]
+fn undo_primes_the_restored_take_before_publishing_it() {
+    let (follower, mut processor) = follower(&counting_store());
+    let take = item();
+    follow(&follower, &[&take]);
+    follow(&follower, &[]);
+    let at = 5 * i64::from(HZ);
+    processor.cursor.store(at, Ordering::Relaxed);
+    follow(&follower, &[&take]);
+    let window = windows_of(&mut processor).remove(0);
+    let frame = (at - 12_000 + i64::from(BLOCK)) as u64;
+    let reading = window.read(frame, frame + u64::from(BLOCK)).expect("already primed");
+    assert_eq!(reading.sample(frame, 0), ramp(frame, 0));
+}
+
+#[test]
+fn a_starved_take_fades_without_ducking_the_other_take() {
+    let mut source = Ramp { pause: Duration::ZERO };
+    let window = window(&mut source);
+    let mut player = Player::new(Source::Streamed(window.clone()));
+    let other = decoded();
+    let take = item();
+    player._controller.play([
+        clip(&take, RATE, |_| Some(Source::Resident(other.clone()))).unwrap(),
+        clip(&take, RATE, |_| Some(Source::Streamed(window.clone()))).unwrap(),
+    ]);
+    let at = 24_000 + 4_800 - i64::from(BLOCK) - 1;
+    player.block(at, &mut Vec::new());
+    let mut out = Vec::new();
+    player.block(at + i64::from(BLOCK), &mut out);
+    let mut scratch = Vec::new();
+    window.fill(&mut source, &mut scratch, 4_800);
+    player.block(at + 2 * i64::from(BLOCK), &mut out);
+    assert_eq!(window.underruns(), 1);
+    for (i, &(left, right)) in out.iter().enumerate() {
+        let other = ramp(16_799 + i as u64, 0);
+        let take = if i < BLOCK as usize {
+            ramp(16_798, 0) * (63_usize.saturating_sub(i) as f32 / 64.)
+        } else {
+            other * ((i - BLOCK as usize).min(64) as f32 / 64.)
+        };
+        assert!((left - other - take).abs() < 1e-6 && (right + 0.5 * left).abs() < 1e-6, "frame {i}");
+    }
+}
+
+#[test]
+fn a_cut_just_after_a_seek_can_read_earlier_in_the_file() {
+    use item::ItemPlayer as _;
+    let (follower, mut processor) = follower(&counting_store());
+    let clips = [cut(1, 0., 5.02, 1.), cut(2, 5.01, 2., 5.96)];
+    follow(&follower, &clips.each_ref());
+    let windows = windows_of(&mut processor);
+    assert!(Arc::ptr_eq(&windows[0], &windows[1]));
+    follower.land(5.);
+    let first = 6 * u64::from(HZ);
+    let next = first - 1920;
+    assert!(windows[0].read(first, first + 1025).is_some());
+    assert!(windows[0].read(next, next + 1025).is_some());
 }
