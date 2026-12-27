@@ -807,6 +807,7 @@ pub fn ArrangementView(
             items: project.items.clone(),
             tracks: project.tracks.clone(),
             compings: project.compings.clone(),
+            editing: project.editing.clone(),
             tempo: project.tempo.clone(),
             show: project.show.clone(),
             patch: project.patch.clone(),

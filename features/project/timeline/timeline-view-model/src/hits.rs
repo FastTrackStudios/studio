@@ -15,6 +15,9 @@ use track::TrackId;
 #[derive(Debug, Clone, PartialEq)]
 pub struct HitMark {
     pub track: TrackId,
+    pub group: editing::EditGroupId,
+    pub id: editing::EventId,
+    pub quantized: bool,
     pub at: f64,
     pub class: String,
     /// Found and not yet looked at (its flag outlined), or decided.
@@ -35,26 +38,30 @@ pub fn hit_marks(project: &ProjectState) -> Vec<HitMark> {
         ..editing::service::Song::default()
     };
     let mut out = Vec::new();
-    let mut seen: HashSet<(TrackId, String)> = HashSet::new();
+
     for group in project.editing.groups() {
         let playing = song.playing(group);
+        let mut seen = HashSet::new();
         for event in &group.events {
             let Some(at) = playing.plays(event) else { continue };
             let mark = |track: TrackId| HitMark {
                 track,
+                group: group.id,
+                id: event.id.clone(),
+                quantized: event.placed.is_none() && (event.at - at).abs() > 1e-6,
                 at,
                 class: event.class.as_str().to_owned(),
-                auto: event.origin == Origin::Auto,
-                hand: event.origin == Origin::Manual || event.placed.is_some(),
+                auto: event.origin == Origin::Auto && event.placed.is_none(),
+                hand: event.placed.is_some(),
                 ghost: event.flags.contains(&Flag::Ghost),
-                unsure: event.flags.contains(&Flag::Unsure),
+                unsure: event.flags.contains(&Flag::Unsure) || event.flags.contains(&Flag::Bleed),
             };
             for source in group.sources(&event.class) {
                 // Its source's row, and each folder over it.
                 let mut at_track = Some(source.track);
                 for _ in 0..64 {
                     let Some(track) = at_track else { break };
-                    if seen.insert((track, event.id.0.clone())) {
+                    if seen.insert((track, &event.id)) {
                         out.push(mark(track));
                     }
                     at_track = project.tracks.get(track).and_then(|track| track.parent);
@@ -117,5 +124,31 @@ mod tests {
         assert_eq!(on(kick), [("Kick", 1.0)], "a kick on the kick's row");
         assert_eq!(on(snare), [("Snare", 1.5)]);
         assert_eq!(on(drums), [("Kick", 1.0), ("Snare", 1.5)], "and both on the kit's folder");
+    }
+
+    #[test]
+    fn a_bass_and_a_kit_can_share_an_event_name_on_their_parent() {
+        let mut project = ProjectState::default();
+        let parent = TrackId(3);
+        let child = |id| track::Track {
+            parent: Some(parent),
+            ..track::Track::new(TrackId(id), "source")
+        };
+        project.tracks = track::Tracks::from_tracks(vec![track::Track::new(parent, "Tracks"), child(1), child(2)]);
+        let group = |id, name: &str, event| {
+            let mut group = EditGroup::new(EditGroupId(id), name, Preset::plain());
+            group.tracks = vec![GroupTrack::new(TrackId(id), [ClassLabel::new(name)])];
+            group.events = vec![event];
+            group
+        };
+        let mut bass = event("one", "Bass", 1.0);
+        bass.flags.insert(Flag::Bleed);
+        let mut kick = event("one", "Kick", 2.0);
+        kick.placed = Some(2.0);
+        project.editing = editing::Editing::from_groups([group(1, "Bass", bass), group(2, "Kick", kick)]);
+        let marks: Vec<_> = hit_marks(&project).into_iter().filter(|m| m.track == parent).collect();
+        assert_eq!(marks.len(), 2);
+        assert!(marks[0].unsure && marks[0].auto);
+        assert!(marks[1].hand && !marks[1].auto);
     }
 }

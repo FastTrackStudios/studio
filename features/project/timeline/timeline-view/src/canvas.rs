@@ -217,6 +217,8 @@ pub(crate) fn lanes(
                     ink,
                     auto: mark.auto,
                     hand: mark.hand,
+                    quantized: mark.quantized,
+                    unsure: mark.unsure,
                     ghost: mark.ghost,
                 })
             })
