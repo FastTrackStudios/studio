@@ -4897,9 +4897,13 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
         (None, Some(WindowSize(w, _))) => f64::from(w),
         (None, None) => f64::from(WindowSize::default().0),
     };
-    let mut measured=use_signal(||None::<f64>);
-    let reserved=if screen.in_title_bar.get(){0.}else{2.*window_buttons_width(&screen)};
-    let groups=crate::title_bar::groups(measured().unwrap_or(width)-reserved);
+    let mut measured = use_signal(|| None::<f64>);
+    let reserved = if screen.in_title_bar.get() {
+        0.
+    } else {
+        2. * window_buttons_width(&screen)
+    };
+    let groups = crate::title_bar::groups(measured().unwrap_or(width) - reserved);
     let performing = screen.clone();
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     // Ignition says where its sound goes, beside the link.

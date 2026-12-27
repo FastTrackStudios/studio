@@ -803,12 +803,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         splash::begin(&engine, name, options.path.as_deref());
     }
 
-    let splash = splash.map(|splash| {
-        splash.follow(
-            engine.loading.clone(),
-            *STARTED.get_or_init(Instant::now),
-        )
-    });
+    let splash = splash.map(|splash| splash.follow(engine.loading.clone(), *STARTED.get_or_init(Instant::now)));
     if let Some(output) = universe_one(options.dmx_to, options.dmx_usb.clone()) {
         send_dmx(&engine, output)?;
     }
@@ -940,7 +935,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // Prepare the remaining media and cached waveforms while the
     // window joins the already verified project.
     let native_song = direct_session && !options.headless && !options.drive && joining.is_none();
-    if native_song { engine.load_remaining(); }
+    if native_song {
+        engine.load_remaining();
+    }
     let status = engine
         .run(Request {
             by: Author::LOCAL,
@@ -1207,10 +1204,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     };
     let host_gone = local.as_ref().map(studio_assembly::LocalNetwork::host_gone);
     if !options.drive {
-        if !native_song { engine.load_remaining(); }
+        if !native_song {
+            engine.load_remaining();
+        }
         #[cfg(feature = "window")]
-        if native_song && let Some(first)=platforms.first() {
-            viewport::keep(&engine,first);
+        if native_song && let Some(first) = platforms.first() {
+            viewport::keep(&engine, first);
         }
     }
     let ran = if options.drive {
@@ -1246,9 +1245,16 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             .enumerate()
             .map(|(n, platform)| {
                 stage.as_ref().map_or_else(
-                    || if native_song && n==0 && let Some(name)=options.path.as_deref().and_then(Path::file_stem) {
-                        name.to_string_lossy().into_owned()
-                    }else{format!("{} — {}", product().name(), platform.studio.borrow().who().name)},
+                    || {
+                        if native_song
+                            && n == 0
+                            && let Some(name) = options.path.as_deref().and_then(Path::file_stem)
+                        {
+                            name.to_string_lossy().into_owned()
+                        } else {
+                            format!("{} — {}", product().name(), platform.studio.borrow().who().name)
+                        }
+                    },
                     |desk| desk[n].title.clone(),
                 )
             })
@@ -2175,5 +2181,5 @@ mod tests {
 
 mod recovery;
 
-#[cfg(feature="window")]
+#[cfg(feature = "window")]
 pub(crate) mod viewport;

@@ -1,23 +1,37 @@
 //! Remember only the viewport. The opening window uses the verified
 //! project read and the arrangement's own waveform cache.
 use crate::keys::zoom::Framed;
-use std::{cell::RefCell,fs,io::{Read,Write},sync::{Arc,Mutex,PoisonError},time::Duration};
+use std::{
+    cell::RefCell,
+    fs,
+    io::{Read, Write},
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 use studio_engine::Engine;
 use transport::Transport as _;
 
-fn read(mut source:impl Read,expected:&str)->Option<Framed>{
-    let mut bytes=Vec::new();
+fn read(mut source: impl Read, expected: &str) -> Option<Framed> {
+    let mut bytes = Vec::new();
     source.by_ref().take(1025).read_to_end(&mut bytes).ok()?;
-    if bytes.len()>1024{return None;}
-    let (stamp,view):(String,Framed)=serde_json::from_slice(&bytes).ok()?;
-    (stamp==expected && (timeline::MIN_ZOOM..=timeline::MAX_ZOOM).contains(&view.zoom)
-      && (timeline::MIN_ROWS..=timeline::MAX_ROWS).contains(&view.rows) && view.scroll>=0. && view.top>=0.).then_some(view)
+    if bytes.len() > 1024 {
+        return None;
+    }
+    let (stamp, view): (String, Framed) = serde_json::from_slice(&bytes).ok()?;
+    (stamp == expected
+        && (timeline::MIN_ZOOM..=timeline::MAX_ZOOM).contains(&view.zoom)
+        && (timeline::MIN_ROWS..=timeline::MAX_ROWS).contains(&view.rows)
+        && view.scroll >= 0.
+        && view.top >= 0.)
+        .then_some(view)
 }
-thread_local!{
+thread_local! {
     // layout:allow(static) initial camera of the main window only
     static POSITION:RefCell<Option<Framed>>=const{RefCell::new(None)};
 }
-pub(crate) fn take_view()->Option<Framed>{POSITION.with(|p|p.take())}
+pub(crate) fn take_view() -> Option<Framed> {
+    POSITION.with(|p| p.take())
+}
 struct Recent {
     latest: Mutex<Option<Framed>>,
     changed: std::sync::mpsc::SyncSender<()>,
@@ -34,15 +48,17 @@ pub(crate) fn drawn(view: &timeline::View) {
         }
     });
 }
-pub(crate) fn keep(engine: &Arc<Engine>,platform:&crate::screen::Platform) {
-    if let Some((path,stamp))=engine.picture_cache() && let Ok(file)=fs::File::open(path) {
-        if let Some(view)=read(file,&stamp){
-            let mut studio=platform.studio.borrow_mut();
-            let by=studio.who().author;
+pub(crate) fn keep(engine: &Arc<Engine>, platform: &crate::screen::Platform) {
+    if let Some((path, stamp)) = engine.picture_cache()
+        && let Ok(file) = fs::File::open(path)
+    {
+        if let Some(view) = read(file, &stamp) {
+            let mut studio = platform.studio.borrow_mut();
+            let by = studio.who().author;
             for action in view.actions(&Framed::of(&studio.timeline().view)) {
-                let _=studio.execute(actions::Request{by,action:action.into()},(platform.now_ms)());
+                let _ = studio.execute(actions::Request { by, action: action.into() }, (platform.now_ms)());
             }
-            POSITION.with(|p|*p.borrow_mut()=Some(view));
+            POSITION.with(|p| *p.borrow_mut() = Some(view));
         }
     }
     let (changed, changes) = std::sync::mpsc::sync_channel(1);
@@ -73,7 +89,7 @@ fn save(engine: &Engine, layout: Framed) {
         return;
     }
 
-    let Ok(bytes) = serde_json::to_vec(&(stamp,layout)) else { return };
+    let Ok(bytes) = serde_json::to_vec(&(stamp, layout)) else { return };
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -91,12 +107,17 @@ fn save(engine: &Engine, layout: Framed) {
 }
 
 #[test]
-fn viewport_requires_the_same_document_and_valid_scale(){
-    let view=Framed{zoom:100.,scroll:15.,top:40.,rows:1.};
-    let bytes=serde_json::to_vec(&("v1",view)).unwrap();
-    assert_eq!(read(bytes.as_slice(),"v1"),Some(view));
-    assert_eq!(read(bytes.as_slice(),"v2"),None);
-    assert_eq!(read(&bytes[..4],"v1"),None);
-    let invalid=serde_json::to_vec(&("v1",Framed{zoom:0.,..view})).unwrap();
-    assert_eq!(read(invalid.as_slice(),"v1"),None);
+fn viewport_requires_the_same_document_and_valid_scale() {
+    let view = Framed {
+        zoom: 100.,
+        scroll: 15.,
+        top: 40.,
+        rows: 1.,
+    };
+    let bytes = serde_json::to_vec(&("v1", view)).unwrap();
+    assert_eq!(read(bytes.as_slice(), "v1"), Some(view));
+    assert_eq!(read(bytes.as_slice(), "v2"), None);
+    assert_eq!(read(&bytes[..4], "v1"), None);
+    let invalid = serde_json::to_vec(&("v1", Framed { zoom: 0., ..view })).unwrap();
+    assert_eq!(read(invalid.as_slice(), "v1"), None);
 }
