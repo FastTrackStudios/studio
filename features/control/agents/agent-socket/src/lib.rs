@@ -910,12 +910,14 @@ impl Client {
             request["song"] = json!(song);
         }
         // Full albums can take longer than an interactive request.
-        let timeout = if request.get("deliver_album").is_some() {
-            Duration::from_secs(1800)
+        let timeout = if request.pointer("/run/action").and_then(Value::as_str) == Some("project_file.save_session") {
+            None
+        } else if request.get("deliver_album").is_some() {
+            Some(Duration::from_secs(1800))
         } else {
-            ANSWER_WITHIN
+            Some(ANSWER_WITHIN)
         };
-        lines.0.get_ref().set_read_timeout(Some(timeout))?;
+        lines.0.get_ref().set_read_timeout(timeout)?;
         writeln!(lines.1, "{request}")?;
         loop {
             let mut line = String::new();

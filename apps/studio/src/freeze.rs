@@ -24,12 +24,7 @@ pub(crate) fn edit(engine: &studio_engine::Engine, before: &ProjectState, track:
 #[component]
 pub(crate) fn Dialog(track: TrackId, mut open: Signal<Option<TrackId>>) -> Element {
     let screen: crate::screen::Screen = use_context();
-    let keys = try_use_context::<components::WindowKeys>();
-    use_drop(move || {
-        if let Some(keys) = keys {
-            keys.0.call(());
-        }
-    });
+    crate::screen::use_dialog_keys();
     let mut tail = use_signal(|| "0".to_string());
     let mut error = use_signal(String::new);
     let working = use_signal(|| false);

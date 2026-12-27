@@ -18,12 +18,7 @@ pub(crate) fn ActionListHere() -> Element {
     let screen: Screen = use_context();
     // Closing the floating list removes the focused button. Give the
     // next keystroke to the arrangement, even after previewing a file.
-    let home = try_use_context::<components::WindowKeys>();
-    use_drop(move || {
-        if let Some(home) = home {
-            home.0.call(());
-        }
-    });
+    crate::screen::use_dialog_keys();
     // Drawn again when the keymap or the mouse map is made again.
     let _ = (screen.keys_version)();
     let yours = screen.your_changes();
