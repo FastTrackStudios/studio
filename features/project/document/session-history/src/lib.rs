@@ -2104,6 +2104,10 @@ impl project::Project for SessionHistory {
         SessionHistory::state(self)
     }
 
+    fn step_view(&self) -> Option<project::StepView> {
+        None
+    }
+
     fn latest(&self) -> project::Latest {
         project::Latest::now(self.state())
     }

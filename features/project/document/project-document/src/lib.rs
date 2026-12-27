@@ -43,6 +43,8 @@ pub struct ProjectDocument {
     /// A worker already encoded this step. Hand the bytes to the window
     /// once, and only for this exact version interval.
     publication: Mutex<Option<Publication>>,
+    /// One reversible presentation, keyed by the last completed write.
+    view: Mutex<Option<(Vec<u8>, project::StepView)>>,
     inner: Arc<Mutex<LoroProject>>,
     followers: Mutex<Vec<Follower>>,
     /// Another copy, read on a thread of its own ([`ProjectDocument::read_apart`]).
@@ -209,6 +211,7 @@ impl ProjectDocument {
             reader: OnceLock::new(),
             waiting: Arc::default(),
             publication: Mutex::default(),
+            view: Mutex::default(),
             answered: Mutex::default(),
             taken: Mutex::default(),
         }
@@ -379,11 +382,51 @@ impl ProjectDocument {
         self.edit(actions, false)
     }
 
+    fn write(&self, copy: &mut LoroProject, from: &[u8], actions: &[ProjectAction], window: bool) -> Result<Vec<u8>, ProjectError> {
+        let view = || self.view.lock().unwrap_or_else(PoisonError::into_inner);
+        {
+            let mut slot = view();
+            if window
+                && let [ProjectAction::History(direction)] = actions
+                && let Some((version, pair)) = slot.as_mut()
+                && copy.is_at(version)
+                && pair.undone == (*direction == project::HistoryAction::Redo)
+            {
+                pair.undone = !pair.undone;
+                pair.writing = true;
+            } else {
+                *slot = None;
+            }
+        }
+        let result = copy.execute_showing(actions, |before, after, count| {
+            if window && count >= 1000 && before.snapshots.comparing.is_none() && after.snapshots.comparing.is_none() {
+                let pair = project::StepView {
+                    before: Arc::new(before.clone()),
+                    after: Arc::new(after.clone()),
+                    undone: false,
+                    writing: true,
+                };
+                *view() = Some((from.to_vec(), pair));
+            }
+        });
+        let mut slot = view();
+        if let Some((version, pair)) = slot.as_mut() {
+            let to = copy.version();
+            if result.is_ok() && !copy.is_at(from) {
+                *version = to;
+                pair.writing = false;
+            } else {
+                *slot = None;
+            }
+        }
+        result
+    }
+
     fn edit(&self, actions: &[ProjectAction], publish: bool) -> Result<Vec<u8>, ProjectError> {
         let change = {
             let mut copy = self.read_copy();
             let from = copy.version();
-            let mut change = copy.execute_all(actions)?;
+            let mut change = self.write(&mut copy, &from, actions, publish && self.reader.get().is_some())?;
             if let Some(reader) = self.reader.get() {
                 reader.feed(&copy, Some((&from, &change)));
             }
@@ -527,8 +570,23 @@ impl project::Project for ProjectDocument {
         ProjectDocument::latest(self)
     }
 
+    fn step_view(&self) -> Option<project::StepView> {
+        // Never wait for a writer. Only its own active presentation is
+        // safe while locked. Any intervening remote version disqualifies it.
+        let copy = self.inner.try_lock().ok();
+        let slot = self.view.try_lock().ok()?;
+        let (version, pair) = slot.as_ref()?;
+        if pair.writing || copy.as_ref().is_some_and(|copy| copy.is_at(version)) {
+            Some(pair.clone())
+        } else {
+            None
+        }
+    }
+
     fn begin_group(&self) {
-        self.read_copy().begin_group();
+        let mut copy = self.read_copy();
+        *self.view.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        copy.begin_group();
     }
 
     fn end_group(&self) {

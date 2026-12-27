@@ -503,3 +503,59 @@ fn two_people_editing_two_cues_and_two_fixtures_both_keep_their_change() {
         ("SL", "R02")
     );
 }
+
+#[test]
+fn large_step_views_reverse_only_at_their_exact_version() {
+    use project::Project;
+    use std::sync::Arc;
+
+    let window = ProjectDocument::new(1);
+    let peer = ProjectDocument::new(2);
+    let original = ProjectState::from_parts(
+        [Track::new(TrackId(1), "Kit")],
+        (1..=1000).map(|id| Item::new(ItemId(id), TrackId(1), "audio", id as f64, 1.0)),
+    );
+    window.execute_all(&original.building_actions()).unwrap();
+    window.read_apart(1);
+    let moves = || {
+        (1..=1000)
+            .map(|id| {
+                ItemAction::MoveItem {
+                    id: ItemId(id),
+                    track: TrackId(1),
+                    position: id as f64 + 0.25,
+                }
+                .into()
+            })
+            .collect()
+    };
+    Project::execute_all(&window, moves()).unwrap();
+    let pair = window.step_view().unwrap();
+    assert_eq!(*pair.before, original);
+    assert_eq!(*pair.after, window.state());
+    assert!(!pair.undone && !pair.writing);
+    for direction in [HistoryAction::Undo, HistoryAction::Redo] {
+        Project::execute(&window, ProjectAction::History(direction)).unwrap();
+        let reversed = window.step_view().unwrap();
+        assert_eq!(reversed.undone, direction == HistoryAction::Undo);
+        assert!(Arc::ptr_eq(&reversed.before, &pair.before));
+        assert!(Arc::ptr_eq(&reversed.after, &pair.after));
+        assert_eq!(window.state(), **if reversed.undone { &pair.before } else { &pair.after });
+    }
+    sync(&window, &peer);
+    let mut data = peer.state().items.get(ItemId(1)).unwrap().data.clone();
+    data.insert("gain".into(), KindValue::Number(0.75));
+    peer.execute_all(&[ItemAction::SetItemData { id: ItemId(1), data }.into()]).unwrap();
+    sync(&peer, &window);
+    assert!(window.step_view().is_none());
+    Project::execute(&window, ProjectAction::History(HistoryAction::Undo)).unwrap();
+    let read = window.state();
+    let first = read.items.get(ItemId(1)).unwrap();
+    assert_eq!(first.position, 1.0);
+    assert_eq!(first.data["gain"], KindValue::Number(0.75));
+    assert!(window.step_view().is_none());
+    window.begin_group();
+    Project::execute_all(&window, moves()).unwrap();
+    window.end_group();
+    assert!(window.step_view().is_none());
+}
