@@ -1,10 +1,9 @@
 //! Media from files: a WAV file (8 to 32-bit integer, or 32-bit float,
-//! a `bext` chunk or none) decoded with `hound`; FLAC, Ogg Vorbis, MP3,
+//! a `bext` chunk or none) decoded by `audio_files::wave`; FLAC, Ogg Vorbis, MP3,
 //! AAC (in MP4/M4A) and AIFF decoded with symphonia at their own rate,
 //! its encoder delay and padding trimmed where the file says them; then resampled to the engine's rate with `rubato` when
 //! that differs, and held once, shared by everything that plays it. A WAV
-//! hound refuses (WAVE_FORMAT_EXTENSIBLE with an odd mask, say) goes to
-//! symphonia too. RF64/BW64 isn't read: old Studio didn't either.
+//! the block reader refuses goes to symphonia too.
 //!
 //! Resampling: `rubato`'s FFT resampler (0.16.2, today's Studio's version),
 //! because `dsp-core` has no general resampler (it oversamples by 2 and 4
@@ -190,14 +189,14 @@ impl FileStore {
         if !path.exists() {
             return None;
         }
-        let source = open_file(&path);
+        let (source, wave) = open_source(&path);
         let at_rate = |source: &dyn Frames| source.frames() * u64::from(self.rate) / u64::from(source.rate().max(1));
         // The memory it takes held whole.
         let bytes = source
             .as_deref()
             .map_or(0, |source| at_rate(source) * source.channels() as u64 * size_of::<f32>() as u64);
         let long = source.filter(|source| at_rate(source.as_ref()) >= streaming.longer_than);
-        let source = long.filter(|_| is_riff_wave(&path) || self.reads_as_it_plays(&path, streaming.most_whole));
+        let source = long.filter(|_| wave || self.reads_as_it_plays(&path, streaming.most_whole));
         let own_rate = source.as_ref().map(|source| source.rate());
         let resampled = source.map(|source| at_rate_of(source, self.rate));
         match (resampled, own_rate) {
@@ -492,9 +491,7 @@ impl media::MediaStore for FileStore {
         if !path.is_file() {
             return Err(MediaError::NotFound { id });
         }
-        if is_riff_wave(&path)
-            && let Ok(frames) = stream::WavFrames::open(&path)
-        {
+        if let Ok(frames) = stream::WavFrames::open(&path) {
             return Ok(Box::new(frames));
         }
         let (rate, channels) = read(&path).map_err(|why| MediaError::Unreadable { id, why })?;
@@ -502,18 +499,9 @@ impl media::MediaStore for FileStore {
     }
 }
 
-/// A media file's rate and its channels as `f32` from −1 to 1, at that
-/// rate: a RIFF/WAVE file through hound (as it always was, so a WAV
-/// project plays the same samples), anything else, or a WAV hound refuses,
-/// through symphonia.
+/// The WAV reader checks the container on the same handle it decodes.
 fn read(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
-    let wav = is_riff_wave(path);
-    let hound = if wav { Some(read_wav(path)) } else { None };
-    match hound {
-        Some(Ok(read)) => Ok(read),
-        Some(Err(why)) => read_other(path).map_err(|other| format!("{why}; {other}")),
-        None => read_other(path),
-    }
+    read_wav(path).or_else(|why| read_other(path).map_err(|other| if is_riff_wave(path) { format!("{why}; {other}") } else { other }))
 }
 
 /// Whether the file starts as a WAV file does: `RIFF`, a length, `WAVE`.
@@ -526,10 +514,24 @@ fn is_riff_wave(path: &Path) -> bool {
 
 /// The file at `path`, read where it's asked, at its own rate.
 fn open_file(path: &Path) -> Option<Box<dyn Frames>> {
-    if is_riff_wave(path) {
-        return Some(Box::new(stream::WavFrames::open(path).ok()?));
+    open_source(path).0
+}
+
+/// Keep the format decision made while opening the reader. Reopening
+/// every WAV to identify it twice more is expensive on a large session.
+fn open_source(path: &Path) -> (Option<Box<dyn Frames>>, bool) {
+    if let Ok(wave) = stream::WavFrames::open(path) {
+        return (Some(Box::new(wave)), true);
     }
-    Some(Box::new(coded::CodedFrames::open(path).ok()?))
+    if is_riff_wave(path) {
+        return (None, true);
+    }
+    (
+        coded::CodedFrames::open(path)
+            .ok()
+            .map(|source| Box::new(source) as Box<dyn Frames>),
+        false,
+    )
 }
 
 /// `source`'s frames at `rate`.
@@ -660,20 +662,28 @@ fn kept(decoded: usize, declared: Option<u64>, exact: bool, longest: usize) -> u
 fn read_wav(path: &Path) -> Result<(u32, Vec<Vec<f32>>), hound::Error> {
     let mut reader = audio_files::wave::Reader::open(path)?;
     let spec = reader.spec();
-    let interleaved: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>()?,
-        hound::SampleFormat::Int => {
-            let full_scale = (1_i64 << (spec.bits_per_sample - 1)) as f32;
-            reader
-                .samples::<i32>()
-                .map(|sample| sample.map(|sample| sample as f32 / full_scale))
-                .collect::<Result<_, _>>()?
+    let count = usize::from(spec.channels);
+    let mut left = reader.duration();
+    // Never allocate an extra copy of the whole take. Bound initial
+    // reservations too: a damaged header can claim a very long recording.
+    let reserve = left.min((4_194_304 / count) as u64) as usize;
+    let mut channels: Vec<Vec<f32>> = (0..count).map(|_| Vec::with_capacity(reserve)).collect();
+    let chunk = (16_384 / count).max(1);
+    let mut interleaved = vec![0.; chunk * count];
+    while left != 0 {
+        let frames = left.min(chunk as u64) as usize;
+        let block = &mut interleaved[..frames * count];
+        if reader.read_f32(block) != block.len() {
+            return Err(hound::Error::FormatError("incomplete WAV samples"));
         }
-    };
-    let count = usize::from(spec.channels.max(1));
-    let channels = (0..count)
-        .map(|channel| interleaved.iter().skip(channel).step_by(count).copied().collect())
-        .collect();
+        for (index, channel) in channels.iter_mut().enumerate() {
+            channel.extend(block.iter().skip(index).step_by(count).copied());
+        }
+        left -= frames as u64;
+    }
+    for channel in &mut channels {
+        channel.shrink_to_fit();
+    }
     Ok((spec.sample_rate, channels))
 }
 

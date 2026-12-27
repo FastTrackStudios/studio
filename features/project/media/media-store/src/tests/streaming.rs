@@ -426,3 +426,50 @@ fn a_jump_in_a_wav_at_another_rate_lands_on_what_plays_there() {
         assert_eq!(reading.sample(f, 1).to_bits(), whole.channel(1)[f as usize].to_bits(), "frame {f}");
     }
 }
+
+#[test]
+fn short_takes_match_the_source_across_blocks_and_a_partial_last_block() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("short.wav");
+    write(&path, HZ, 30_001, 24);
+    let (rate, channels) = crate::read_wav(&path).unwrap();
+    assert_eq!(rate, HZ);
+    assert_eq!(channels.len(), 2);
+    let reference = hound::WavReader::open(&path).unwrap();
+    let mut samples = reference.into_samples::<i32>();
+    for frame in 0..30_001 {
+        for channel in &channels {
+            assert_eq!(channel.len(), 30_001);
+            let want = samples.next().unwrap().unwrap() as f32 / 8_388_608.;
+            assert_eq!(channel[frame].to_bits(), want.to_bits());
+        }
+    }
+    assert!(samples.next().is_none());
+}
+
+#[test]
+#[ignore = "set TAKE_FOLDER to a folder containing WAV recordings"]
+fn resident_take_loads() {
+    let folder = std::env::var_os("TAKE_FOLDER").unwrap();
+    let mut paths = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case("wav")))
+        .filter(|p| {
+            let reader = audio_files::wave::Reader::open(p).unwrap();
+            reader.duration() < 30 * u64::from(reader.spec().sample_rate)
+        })
+        .collect::<Vec<_>>();
+    paths.sort();
+    assert!(!paths.is_empty());
+    let start = Instant::now();
+    let mut bytes = 0;
+    let mut sum = 0.;
+    for path in &paths {
+        for channel in crate::read_wav(path).unwrap().1 {
+            bytes += std::mem::size_of_val(channel.as_slice());
+            sum += channel.iter().map(|&s| f64::from(s)).sum::<f64>();
+        }
+    }
+    eprintln!("{} files, {bytes} bytes, sum {sum}, {:?}", paths.len(), start.elapsed());
+}
