@@ -158,6 +158,11 @@ impl Apart {
             Action::Edit(_) | Action::Arrange(_) | Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. }) => {
                 self.work_out(std::slice::from_ref(&action))
             }
+            Action::Read(ReadAction::GetProject) => {
+                let _span = tracing::info_span!("project.encode").entered();
+                let project = self.project.state();
+                Ok((Some(serde_json::to_value(project).expect("our own values serialize")), None))
+            }
             Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), None)),
             action => match action.project() {
                 Some(step) => {
