@@ -170,6 +170,26 @@ pub enum SpectralShape {
     HighShelf,
 }
 
+// A window can start in silence or catch only the edge of an attack.
+// Bootstrap on a large upward step before applying the slow average.
+// Otherwise even a shallow Auto band can pin to its full range for
+// seconds while the reference catches up with the first audible bin.
+fn update_level(db: f64, level: &mut f64, learned: &mut f64, fast: f64, slow: f64) {
+    if *level <= -119. {
+        *level = db;
+    } else {
+        *level += (db - *level) * fast;
+    }
+    if *learned <= -119. {
+        *learned = *level;
+    } else {
+        *learned += (*level - *learned) * slow;
+        if *level - *learned > 4. && db > *level {
+            *learned += (db - *learned) * fast;
+        }
+    }
+}
+
 /// How far under the region's learned level its Auto threshold sits, as a
 /// deduction from the band's range, in dB.
 ///
@@ -1022,16 +1042,7 @@ impl SpectralEngine {
                         }
                         let db = 20.0 * magnitude.max(1.0e-10).log10();
                         bin.mag_db[p] = db;
-                        if bin.level_db[p] <= -119.0 {
-                            bin.level_db[p] = db;
-                        } else {
-                            bin.level_db[p] += (db - bin.level_db[p]) * level_coeff;
-                        }
-                        if bin.learned_db[p] <= -119.0 {
-                            bin.learned_db[p] = bin.level_db[p];
-                        } else {
-                            bin.learned_db[p] += (bin.level_db[p] - bin.learned_db[p]) * learned_coeff;
-                        }
+                        update_level(db, &mut bin.level_db[p], &mut bin.learned_db[p], level_coeff, learned_coeff);
                     }
                 }
             }
@@ -1064,16 +1075,7 @@ impl SpectralEngine {
                         }
                         let db = 20.0 * magnitude.max(1.0e-10).log10();
                         bin.key_mag_db[p] = db;
-                        if bin.key_level_db[p] <= -119.0 {
-                            bin.key_level_db[p] = db;
-                        } else {
-                            bin.key_level_db[p] += (db - bin.key_level_db[p]) * level_coeff;
-                        }
-                        if bin.key_learned_db[p] <= -119.0 {
-                            bin.key_learned_db[p] = bin.key_level_db[p];
-                        } else {
-                            bin.key_learned_db[p] += (bin.key_level_db[p] - bin.key_learned_db[p]) * learned_coeff;
-                        }
+                        update_level(db, &mut bin.key_level_db[p], &mut bin.key_learned_db[p], level_coeff, learned_coeff);
                     }
                 }
             }
@@ -1349,6 +1351,21 @@ mod tests {
     use super::*;
 
     const SR: f64 = 48000.0;
+
+    #[test]
+    fn auto_reference_recovers_from_a_quiet_first_window() {
+        let (mut level, mut learned) = (-120., -120.);
+        update_level(-110., &mut level, &mut learned, 0.1, 0.003);
+        for _ in 0..50 {
+            update_level(-35., &mut level, &mut learned, 0.1, 0.003);
+        }
+        assert!(level > -36.);
+        assert!(level - learned < SPECTRAL_HEADROOM_DB - 3.6);
+        // Small excursions still use the long-term reference.
+        let before = learned;
+        update_level(-38., &mut level, &mut learned, 0.1, 0.003);
+        assert!((learned - before).abs() < 0.02);
+    }
 
     #[test]
     fn overlapping_keyed_regions_cut_left_and_expand_right_independently() {
