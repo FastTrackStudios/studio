@@ -32,6 +32,7 @@
 
 mod disk;
 mod kept;
+mod read_cache;
 mod recovery;
 mod store;
 #[cfg(test)]
@@ -829,9 +830,13 @@ impl SessionHistory {
             let cache = stored.snapshot.is_none()
                 && stored.updates.iter().map(Vec::len).sum::<usize>() >= 1 << 20
                 && store.saved_by().is_ok_and(|by| !by.is_some_and(|v| newer(&v, VERSION)));
+            let warm = stored.snapshot.is_some() && store.saved_by().is_ok_and(|by| !by.is_some_and(|v| newer(&v, VERSION)));
             let all = stored.all();
             match LoroProject::restore(fresh_peer(), &all) {
                 Ok(doc) => {
+                    if warm {
+                        read_cache::warm(folder, &doc, &all);
+                    }
                     if cache
                         && let Some(snapshot) = doc.replay_snapshot()
                         && let Err(error) = store.cache_initial(all.len() as i64, snapshot)
