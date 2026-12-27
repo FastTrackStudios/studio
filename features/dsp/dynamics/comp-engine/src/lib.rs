@@ -871,6 +871,37 @@ impl Processor for CompProcessor {
 
     /// Process one audio block. Real-time safe (zero allocations, zero locks).
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let out = outputs.get_mut::<Audio>(0);
+        if let Some(span) = self.prepare_span(block, inputs, out.as_ref().map(|a| a.frames()))
+            && let Some(out) = out
+        {
+            self.render_span(span);
+            self.finish_span(span, out);
+        }
+    }
+
+    fn batch(&self) -> Option<processor::Batch> {
+        Some(processor::Batch::new::<Self>(Self::process_group))
+    }
+
+    fn batch_state(&mut self) -> Option<&mut dyn core::any::Any> {
+        // Exclude other models before grouping. The block can still
+        // switch models when prepare_span applies a pending edit.
+        self.stage.clean_lane(&mut self.left, &mut self.right, None)?;
+        Some(self)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Span {
+    frames: usize,
+    has_key: bool,
+    watched: bool,
+    begun: usize,
+}
+
+impl CompProcessor {
+    fn prepare_span(&mut self, block: &Block, inputs: &Inputs<'_>, out_frames: Option<usize>) -> Option<Span> {
         if self.values.updated() | self.automated.moved() {
             let set = *self.values.read();
             let mut values = set;
@@ -883,12 +914,10 @@ impl Processor for CompProcessor {
             self.levels.aim(&values);
         }
 
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
-            return;
-        };
-        let frames = (block.frames as usize).min(out.frames()).min(input.frames()).min(self.left.len());
+        let input = inputs.get::<Audio>(0)?;
+        let frames = (block.frames as usize).min(out_frames?).min(input.frames()).min(self.left.len());
         if frames == 0 {
-            return;
+            return None;
         }
 
         let in_last = input.channels().saturating_sub(1);
@@ -944,6 +973,16 @@ impl Processor for CompProcessor {
             });
         }
 
+        Some(Span {
+            frames,
+            has_key,
+            watched,
+            begun,
+        })
+    }
+
+    fn render_span(&mut self, span: Span) {
+        let Span { frames, has_key, .. } = span;
         let mut at = 0;
         for k in 0..self.runs.len() {
             let run = self.runs[k];
@@ -975,7 +1014,12 @@ impl Processor for CompProcessor {
             self.stage
                 .process_block(&mut self.left[at..frames], &mut self.right[at..frames], key_slice);
         }
+    }
 
+    fn finish_span(&mut self, span: Span, out: &mut audio::AudioBuffer) {
+        let Span {
+            frames, begun, watched, ..
+        } = span;
         let peaks = self.levels.leave(&mut self.left[..frames], &mut self.right[..frames]);
 
         for (ch, buf) in [(0, &self.left), (1, &self.right)] {
@@ -1013,6 +1057,8 @@ impl Processor for CompProcessor {
         self.meters.meter_watch.played(frames as u32);
     }
 }
+
+mod group;
 
 #[cfg(test)]
 mod tests;

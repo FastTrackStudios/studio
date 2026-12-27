@@ -377,6 +377,32 @@ impl Band {
         self.process_channel(sample, ch)
     }
 
+    pub(crate) fn can_group(&self) -> bool {
+        self.enabled && self.placement == Placement::Stereo && !self.use_df1 && self.transition.is_none() && self.ramp_coeff > 0.0
+    }
+
+    pub(super) fn rests_at_zero(&self) -> bool {
+        self.is_idle()
+            || (self.can_group()
+                && self.processed
+                && self.output_gain.is_finite()
+                && self.bypass_ramp + (1.0 - self.bypass_ramp) * self.ramp_coeff == self.bypass_ramp
+                && self.sections[..self.num_sections].iter().all(Tdf2Section::rests_at_zero))
+    }
+
+    pub(crate) fn group_sections(&mut self) -> &mut [Tdf2Section] {
+        self.processed = true;
+        &mut self.sections[..self.num_sections]
+    }
+
+    pub(crate) fn mix_group(&mut self, left: &mut [f64], right: &mut [f64], dry_l: &[f64], dry_r: &[f64]) {
+        for (((l, r), a), b) in left.iter_mut().zip(right).zip(dry_l).zip(dry_r) {
+            self.advance_frame();
+            *l = self.bypass_ramp.mul_add(*l * self.output_gain - *a, *a);
+            *r = self.bypass_ramp.mul_add(*r * self.output_gain - *b, *b);
+        }
+    }
+
     pub(crate) fn advance_frame(&mut self) {
         if let Some(transition) = &mut self.transition {
             transition.remaining = transition.remaining.saturating_sub(1);

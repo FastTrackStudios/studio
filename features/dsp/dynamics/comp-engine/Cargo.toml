@@ -10,6 +10,7 @@ description = "The compressor on the engine: one stage of dynamics-dsp's compres
 kind = "impl"
 
 [dependencies]
+arrayvec = "0.7"
 comp.workspace = true
 dynamics-dsp.workspace = true
 multiband-dsp.workspace = true
