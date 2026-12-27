@@ -272,6 +272,7 @@ pub struct EnvelopePreview {
 /// `EnvelopeLaneView`.
 #[derive(Clone, PartialEq, Debug)]
 pub struct EnvelopeLaneView {
+    pub over_media: bool,
     /// Indices into the preview, derived from live point ids after drafting.
     pub selected: std::collections::BTreeSet<usize>,
     pub gain: bool,
@@ -705,6 +706,7 @@ fn drafted_lane(project: &ProjectState, draft: &envelope::Draft) -> EnvelopeLane
 fn lane_view(project: &ProjectState, envelope: &Envelope, readout: &str) -> EnvelopeLaneView {
     EnvelopeLaneView {
         selected: Default::default(),
+        over_media: envelope.placement == automation::Placement::OverMedia,
         gain: automation::edits::is_gain(&envelope.target),
         id: envelope.id,
         envelope: envelope_preview(project, envelope),
@@ -876,6 +878,9 @@ mod tests;
 
 /// A lane's name for a parameter no `Target` names: its holder and parameter.
 fn alloc_name(address: &Address) -> String {
+    if address.parameter == parameters::ParameterId::Name(parameters::strip::TRIM_VOLUME.into()) {
+        return "Trim volume".into();
+    }
     format!("{:?} {:?}", address.holder, address.parameter)
 }
 

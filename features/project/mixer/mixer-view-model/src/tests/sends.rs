@@ -304,3 +304,23 @@ fn hardware_destinations_keep_their_number_on_a_smaller_interface() {
         moved.mixer.master_outputs
     );
 }
+
+#[test]
+fn the_envelope_menu_addresses_the_send_even_from_the_receive() {
+    let song = project();
+    for (name, parameter) in [
+        ("Envelope · Level", parameters::strip::VOLUME),
+        ("Envelope · Pan", parameters::strip::PAN),
+        ("Envelope · Mute", parameters::strip::MUTE),
+    ] {
+        let address = parameters::Address::new(parameters::Holder::Send(9), parameter);
+        let rows = sends::menu(&song, BASS);
+        let shown = after(&song, &pick(inside(inside(&rows, "Drums"), name), "Show envelope"));
+        assert!(shown.automation.on(&address).unwrap().visible);
+        let rows = sends::menu(&shown, DRUMS);
+        let controls = inside(inside(inside(&rows, "Receives: 1"), "Bass"), name);
+        let bypassed = after(&shown, &pick(controls, "Bypass"));
+        assert!(bypassed.automation.on(&address).unwrap().bypassed);
+        assert!(after(&shown, &pick(controls, "Remove envelope")).automation.on(&address).is_none());
+    }
+}

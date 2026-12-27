@@ -1555,7 +1555,7 @@ impl Tool for Zoom {
 
 /// The envelope lane under `at`: its id, the box it's drawn in, and where
 /// the point is on it (0 at the foot, 1 at the top, inside its 2 px pads).
-fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, tool::Rect, f64)> {
+pub fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, tool::Rect, f64)> {
     let lane = geometry.at(at).into_iter().find(|anchor| anchor.kind == "envelope-lane")?;
     let value = 1.0 - ((at.y - lane.rect.y - 2.0) / (lane.rect.h - 4.0).max(1.0)).clamp(0.0, 1.0);
     Some((automation::EnvelopeId(lane.num("envelope") as u64), lane.rect, value))
@@ -2296,7 +2296,17 @@ impl Tool for Panel {
                     return Out::Nothing;
                 };
                 Out::Commit(vec![Act::Menu {
-                    target: Target::Track(TrackId(row.num("track") as u64)),
+                    target: {
+                        let id = TrackId(row.num("track") as u64);
+                        use mixer_view_model::hit::Control;
+                        match geometry.at(*at).iter().find_map(|a| a.kind.strip_prefix("tcp-row@")) {
+                            Some("volume") => Target::Control(id, Control::Fader),
+                            Some("pan") => Target::Control(id, Control::Pan),
+                            Some("mute") => Target::Control(id, Control::Mute),
+                            Some("envelopes") => Target::Automation(id.into()),
+                            _ => Target::Track(id),
+                        }
+                    },
                     at: *at,
                     rename: false,
                 }])

@@ -62,6 +62,29 @@ pub(crate) fn lanes(
             }
         };
         let track = &tracks[i];
+        if let Some(envelopes) = below.envelopes.get(&track.guid) {
+            for lane in envelopes.iter().filter(|lane| lane.over_media) {
+                let tint = envelope_colour(&lane.envelope, look);
+                lanes.curves.push(arrangement_canvas::MediaCurve {
+                    row: lanes.rows.len(),
+                    ink: ::theme::pages::paint_of(tint),
+                    points: lane.envelope.curve.clone(),
+                });
+                let values = Values::new().color("lane.tint", tint).flag("point.selected", false);
+                let key = key_of(values.key());
+                for &(at, value) in &lane.envelope.points {
+                    lanes.dots.push(Dot {
+                        row: lanes.rows.len(),
+                        at: f64::from(at),
+                        down: (2. + f64::from((1. - value) * (*height - 3.))) / f64::from(*height + 1.),
+                        size: (6., 6.),
+                        page: "envelope.point",
+                        values: values.clone(),
+                        key,
+                    });
+                }
+            }
+        }
         let own = track.color.map(rgb);
         let takes = below
             .takes

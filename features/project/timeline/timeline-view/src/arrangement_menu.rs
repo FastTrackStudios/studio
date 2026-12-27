@@ -14,6 +14,7 @@ pub struct Menu {
 
 pub fn show(
     mut open: Signal<Option<Menu>>,
+    curve: Signal<CurveMenu>,
     song: &ProjectState,
     presence: &timeline::Presence,
     origin: (f32, f32),
@@ -43,32 +44,32 @@ pub fn show(
     let button = "background:transparent;border:0;color:inherit;text-align:left;padding:6px 10px;cursor:pointer;";
     let contents = match target {
         Target::Curve(envelope, seconds) => {
-            use timeline::ItemCurve;
-            use timeline_view_model::automation_items as items;
-            let selected = presence
-                .envelope_points
-                .as_ref()
-                .is_some_and(|s| s.envelope == envelope && s.ids.len() > 1);
-            let range = presence.time_selection.is_some();
-            let item = items::at(song, envelope, seconds).copied();
-            let choices = item.map(|i| items::choices(song, i.id, seconds)).unwrap_or_default();
-            let bounds = item.and_then(|i| {
-                let env = song.automation.get(i.envelope)?;
-                Some((
-                    timeline_view_model::envelope::seconds_of(song, env, i.at),
-                    timeline_view_model::envelope::seconds_of(song, env, i.at + i.length),
-                ))
-            });
+            let buttons = curve.read().buttons(song, presence, envelope, seconds);
+            let pool = timeline_view_model::automation_items::at(song, envelope, seconds).map(|i| i.pool.0);
+            let empty = buttons.is_empty();
             rsx! {
-                div {style:"display:flex;gap:4px;align-items:center;",
-                    button {autofocus:item.is_none() && range,style:button,disabled:!range,onclick:move |_|finish(items::action(ItemCurve::Capture{envelope,points:false})),"From time selection"}
-                    button {autofocus:item.is_none() && !range,style:button,disabled:!selected,onclick:move |_|finish(items::action(ItemCurve::Capture{envelope,points:true})),"From points"}
-                }
-                if let Some(item)=item {
-                    ItemControls {item,bounds:bounds.unwrap_or_default(),onedit:move |edit|finish(edit)}
-                    div {style:"display:grid;grid-template-columns:1fr 1fr;",
-                        for (label,edit) in choices {
-                            button {style:button,onclick:move |_|finish(edit.clone()),"{label}"}
+                if empty {div {style:"padding:6px;", "Select a time range or two points"}}
+                if let Some(pool)=pool { div {style:"padding:4px 8px;color:#8daec1;","Pool {pool}"} }
+                div {style:"display:grid;grid-template-columns:1fr 1fr;",
+                    for (index,choice) in buttons.into_iter().enumerate() {
+                        {
+                            let mut state=curve;
+                            let selected=curve.read().index==index;
+                            let style=format!("{button}padding:4px 7px;background:{};color:{};",if selected{"#334754"}else{"transparent"},if choice.1==Choice::Rate(curve.read().rate){"#70cef7"}else{"#d1d9df"});
+                            let reset=choice.1.clone();
+                            rsx! {
+                                button {style,
+                                    onclick:move |_|{
+                                        if let Some(edit)=state.write().choose(index,&choice.1,false){finish(edit)}
+                                    },
+                                    ondoubleclick:move |e|{
+                                        if !e.modifiers().alt() && let Choice::Level(item,base)=reset {
+                                            finish(level(item,base,if base{0.}else{1.}));
+                                        }
+                                    },
+                                    "{choice.0}"
+                                }
+                            }
                         }
                     }
                 }
@@ -130,6 +131,25 @@ pub fn show(
                 }
             }
         }
+        Target::Control(track, control) => {
+            use mixer_view_model::{list::Row, passes};
+            let rows = passes::control_rows(song, track.into(), control, None);
+            rsx! {
+                for row in rows {
+                    match row {
+                        Row::Pick{label,checked,edit}=>rsx!{
+                            button {style:button,onclick:move |_|{
+                                if passes::reveal(&edit)==Some(true){run(Some(Edit::Timeline(timeline::TimelineAction::ShowAllAutomation{on:true})));}
+                                finish(edit.clone().into())
+                            },if checked {"✓ "}"{label}"}
+                        },
+                        Row::Heading(label)|Row::Dim(label)=>rsx!{span {style:"padding:5px 10px;color:#9ab5c9;","{label}"}},
+                        _=>rsx!{},
+                    }
+                }
+                button {style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(track.into()),..menu})),"Track mode…"}
+            }
+        }
         Target::Automation(strip) => {
             use automation::{AutomationAction as A, Target as Control};
             use timeline_view_model::envelope;
@@ -152,6 +172,12 @@ pub fn show(
                 }
                 run(Some(Edit::Project(action.into())));
             };
+            let last = try_consume_context::<crate::LastTouchedMenu>();
+            let picks = if menu.rename {
+                last.map(|last| last.0.call(())).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let rows = song
                 .automation
                 .envelopes()
@@ -164,6 +190,7 @@ pub fn show(
                         env.visible,
                         env.armed,
                         env.bypassed,
+                        env.placement == automation::Placement::OverMedia,
                     )
                 })
                 .collect::<Vec<_>>();
@@ -186,10 +213,11 @@ pub fn show(
                         button {style:format!("{button}padding:6px;color:{}",if mode==current {"#78d6ef"}else{"#adb1b6"}),onclick:move |_|apply(A::SetTrackMode{owner,mode}),"{mode:?}"}
                     }
                 }
-                for (label,id,visible,armed,bypassed) in rows {
+                for (label,id,visible,armed,bypassed,over) in rows {
                     div {style:"display:flex;align-items:center;border-top:1px solid #42454a;",
                         span {style:"padding-left:8px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;",title:label.clone(),"{label}"}
                         for (text,on,action) in [
+                            ("Over",over,A::SetEnvelopePlacement{id,placement:if over {automation::Placement::Lane}else{automation::Placement::OverMedia}}),
                             ("Show",visible,A::ShowEnvelope{id,visible:!visible}),
                             ("Arm",armed,A::SetEnvelopeArmed{id,armed:!armed}),
                             ("Bypass",bypassed,A::SetEnvelopeBypassed{id,bypassed:!bypassed}),
@@ -198,7 +226,25 @@ pub fn show(
                         }
                     }
                 }
-                button {style:button,onclick:move |_|finish(Edit::Timeline(timeline::TimelineAction::ShowLastTouched)),"Show last touched    Ctrl+Alt+L"}
+                button {style:button,
+                    oncontextmenu:move |e|{
+                        e.prevent_default();
+                        if let Some(last)=last {
+                            let rows=last.0.call(());
+                            if !rows.is_empty(){open.set(Some(Menu{rename:true,..menu}));}
+                        }
+                    },
+                    onclick:move |_|finish(Edit::Timeline(timeline::TimelineAction::ShowLastTouched)),"Show last touched    Ctrl+Alt+L"}
+                if menu.rename {
+                    for row in picks {
+                        if let mixer_view_model::list::Row::Pick{label,checked,edit}=row {
+                            button {style:button,onclick:move |_|{
+                                if mixer_view_model::passes::reveal(&edit)==Some(true){run(Some(Edit::Timeline(timeline::TimelineAction::ShowAllAutomation{on:true})));}
+                                finish(edit.clone().into())
+                            },if checked {"✓ "}"{label}"}
+                        }
+                    }
+                }
             }
         }
         Target::Track(id) => {
@@ -254,7 +300,7 @@ pub fn show(
     rsx! {
         div {style:"position:absolute;left:0;top:0;width:100%;height:100%;z-index:200;",
             onmousedown:move |_|open.set(None),
-            onkeydown:move |e|{e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}},
+            onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
             div {style:"position:absolute;left:{left}px;top:{top}px;width:{width}px;max-height:380px;overflow-y:auto;display:flex;flex-direction:column;padding:3px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",
                 onmousedown:move |e|e.stop_propagation(),
                 {contents}
@@ -278,50 +324,197 @@ fn Name(initial: String, onfinish: EventHandler<Option<String>>) -> Element {
     }
 }
 
-#[component]
-fn ItemControls(item: automation::AutomationItem, bounds: (f64, f64), onedit: EventHandler<Edit>) -> Element {
-    use automation::AutomationItemAction as A;
-    use timeline::{ItemCurve, ItemWave};
-    use timeline_view_model::automation_items::{action, single};
-    let id = item.id;
-    let mut denominator = use_signal(|| 4u16);
-    let button = "background:transparent;color:#d1d9df;border:0;padding:5px;cursor:pointer;";
-    let row = "display:flex;align-items:center;justify-content:space-between;padding:2px 6px;";
-    rsx! {
-        div {style:row,
-            span {"Pool {item.pool.0}"}
-            button {style:button,autofocus:true,onclick:move |_|onedit.call(single(A::MoveAutomationItem{id,at:(item.at-item.length).max(0.)})),"← Move"}
-            button {style:button,onclick:move |_|onedit.call(single(A::MoveAutomationItem{id,at:item.at+item.length})),"Move →"}
-            for (label,scale) in [("½",0.5),("2×",2.)]{
-                button {style:button,onclick:move |_|onedit.call(action(ItemCurve::Stretch{id,end:bounds.0+(bounds.1-bounds.0)*scale})),"Stretch {label}"}
+use automation::{AutomationItem as Item, AutomationItemAction as A};
+use timeline_view_model::automation_items::{self as items, action, single};
+
+#[derive(Clone, PartialEq)]
+enum Choice {
+    Commit(Edit),
+    Level(Item, bool),
+    Rate(u16),
+}
+
+pub struct CurveMenu {
+    index: usize,
+    rate: u16,
+    typed: String,
+}
+
+impl Default for CurveMenu {
+    fn default() -> Self {
+        Self {
+            index: 0,
+            rate: 4,
+            typed: String::new(),
+        }
+    }
+}
+
+fn level(item: Item, base: bool, value: f64) -> Edit {
+    let (baseline, amplitude) = if base { (value, item.amplitude) } else { (item.baseline, value) };
+    single(A::SetAutomationItemLevel {
+        id: item.id,
+        baseline,
+        amplitude,
+    })
+}
+
+impl CurveMenu {
+    fn buttons(
+        &self,
+        song: &ProjectState,
+        presence: &timeline::Presence,
+        envelope: automation::EnvelopeId,
+        seconds: f64,
+    ) -> Vec<(String, Choice)> {
+        use timeline::{ItemCurve, ItemWave};
+        let mut buttons = Vec::new();
+        let selected = presence
+            .envelope_points
+            .as_ref()
+            .is_some_and(|s| s.envelope == envelope && s.ids.len() > 1);
+        for (allowed, label, points) in [
+            (presence.time_selection.is_some(), "From time selection", false),
+            (selected, "From points", true),
+        ] {
+            if allowed {
+                buttons.push((label.into(), Choice::Commit(action(ItemCurve::Capture { envelope, points }))));
             }
         }
-        div {style:row,
-            for (label,level,base) in [("Baseline",item.baseline,true),("Amplitude",item.amplitude,false)]{
-                label { "{label} "
-                    input {style:"width:46px;background:#181b1e;color:#a9d8ef;padding:2px;",r#type:"number",min:if base {"0"}else{"-100"},max:"100",step:"any",value:format!("{:.2}",level*100.),
-                        onchange:move |event| {
-                            if let Ok(number)=event.value().parse::<f64>() {
-                                let value=number/100.;
-                                let (baseline,amplitude)=if base {(value,item.amplitude)}else{(item.baseline,value)};
-                                if (0.0..=1.).contains(&baseline) && (-1.0..=1.).contains(&amplitude){
-                                    onedit.call(single(A::SetAutomationItemLevel{id,baseline,amplitude}));
-                                }
-                            }
-                        }
-                    } "%"
+        let Some(i) = items::at(song, envelope, seconds).copied() else {
+            return buttons;
+        };
+        let id = i.id;
+        for (label, at) in [("← Move", (i.at - i.length).max(0.)), ("Move →", i.at + i.length)] {
+            buttons.push((label.into(), Choice::Commit(single(A::MoveAutomationItem { id, at }))));
+        }
+        if let Some(env) = song.automation.get(envelope) {
+            for (label, scale) in [("Stretch ½", 0.5), ("Stretch 2×", 2.)] {
+                let end = timeline_view_model::envelope::seconds_of(song, env, i.at + i.length * scale);
+                buttons.push((label.into(), Choice::Commit(action(ItemCurve::Stretch { id, end }))));
+            }
+        }
+        for (label, value, base) in [("Baseline", i.baseline, true), ("Amplitude", i.amplitude, false)] {
+            let shown = if self.index == buttons.len() && !self.typed.is_empty() {
+                self.typed.clone()
+            } else {
+                format!("{:.2}", value * 100.)
+            };
+            buttons.push((format!("{label} {shown}%"), Choice::Level(i, base)));
+        }
+        for d in [1, 2, 4, 8, 16, 32, 64] {
+            buttons.push((format!("1/{d}"), Choice::Rate(d)));
+        }
+        for (label, wave) in [
+            ("Sine", ItemWave::Sine),
+            ("Triangle", ItemWave::Triangle),
+            ("Saw", ItemWave::Saw),
+            ("Square", ItemWave::Square),
+            ("Ramp", ItemWave::Ramp),
+        ] {
+            buttons.push((
+                label.into(),
+                Choice::Commit(action(ItemCurve::Shape {
+                    id,
+                    wave,
+                    denominator: self.rate,
+                })),
+            ));
+        }
+        buttons.extend(
+            items::choices(song, id, seconds)
+                .into_iter()
+                .map(|(label, edit)| (label.into(), Choice::Commit(edit))),
+        );
+        buttons
+    }
+
+    fn choose(&mut self, index: usize, choice: &Choice, enter: bool) -> Option<Edit> {
+        self.index = index;
+        match choice {
+            Choice::Commit(edit) => return Some(edit.clone()),
+            Choice::Rate(rate) => self.rate = *rate,
+            Choice::Level(i, base) if enter => {
+                let value = self.typed.parse::<f64>().ok()? / 100.;
+                return ((if *base { 0. } else { -1. }..=1.).contains(&value)).then(|| level(*i, *base, value));
+            }
+            Choice::Level(..) => {}
+        }
+        self.typed.clear();
+        None
+    }
+
+    pub fn key(
+        &mut self,
+        song: &ProjectState,
+        presence: &timeline::Presence,
+        envelope: automation::EnvelopeId,
+        seconds: f64,
+        key: &str,
+        shift: bool,
+    ) -> Option<Edit> {
+        let buttons = self.buttons(song, presence, envelope, seconds);
+        if buttons.is_empty() {
+            return None;
+        }
+        let n = buttons.len();
+        self.index %= n;
+        let choice = &buttons[self.index].1;
+        let step = match key {
+            "Tab" if shift => -1,
+            "Tab" | "ArrowRight" => 1,
+            "ArrowLeft" => -1,
+            "ArrowDown" => 2,
+            "ArrowUp" => -2,
+            "Enter" | " " => return self.choose(self.index, choice, true),
+            _ => {
+                if matches!(choice, Choice::Level(..)) {
+                    if key == "Backspace" {
+                        self.typed.pop();
+                    } else if key.len() == 1 && "0123456789.-".contains(key) && self.typed.len() < 9 {
+                        self.typed.push_str(key);
+                    }
                 }
+                return None;
             }
-        }
-        div {style:row,
-            for d in [1u16,2,4,8,16,32,64]{
-                button {style:format!("{button}color:{}",if denominator()==d {"#70cef7"}else{"#adb2b9"}),onclick:move |_|denominator.set(d),"1/{d}"}
-            }
-        }
-        div {style:row,
-            for (label,wave) in [("Sine",ItemWave::Sine),("Triangle",ItemWave::Triangle),("Saw",ItemWave::Saw),("Square",ItemWave::Square),("Ramp",ItemWave::Ramp)] {
-                button {style:button,onclick:move |_|onedit.call(action(ItemCurve::Shape{id,wave,denominator:denominator()})),"{label}"}
-            }
-        }
+        };
+        self.index = (self.index as isize + step).rem_euclid(n as isize) as usize;
+        self.typed.clear();
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn typed_percentages_leave_the_other_control_alone() {
+        let i = Item::new(
+            automation::AutomationItemId(3),
+            automation::EnvelopeId(1),
+            automation::PoolId(4),
+            0.,
+            1.,
+        );
+        let mut menu = CurveMenu::default();
+        menu.typed = "-25".into();
+        assert_eq!(
+            menu.choose(2, &Choice::Level(i, false), true),
+            Some(single(A::SetAutomationItemLevel {
+                id: i.id,
+                baseline: 0.,
+                amplitude: -0.25
+            }))
+        );
+        assert!(menu.choose(3, &Choice::Level(i, true), true).is_none());
+        menu.typed = "75".into();
+        assert_eq!(
+            menu.choose(3, &Choice::Level(i, true), true),
+            Some(single(A::SetAutomationItemLevel {
+                id: i.id,
+                baseline: 0.75,
+                amplitude: 1.
+            }))
+        );
     }
 }

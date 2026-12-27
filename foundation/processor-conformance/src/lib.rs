@@ -108,6 +108,27 @@ pub fn its_envelopes_are_heard<C, P: Processor>(
     };
     let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).fold(0.0_f32, |most, (a, b)| most.max((a - b).abs()));
     let plain = play(&|_, _, _| ());
+    // Exercise the entire published list, including controls that need
+    // another mode or a different input to have an audible effect.
+    for (index, parameter) in parameters.iter().enumerate().filter(|(_, p)| p.automatable) {
+        let name = &parameter.name;
+        let index = index as u32;
+        let default = parameter.normalize(parameter.default);
+        let position = if default.get() < 0.5 { 0.95 } else { 0.05 };
+        // At every block boundary, move from the resting position to the
+        // requested value and back. Render the same ride through the live
+        // controller and the processor's clocked automation input. A held
+        // constant alone wouldn't catch a dropped or late intermediate value.
+        let ride = |n: usize| {
+            let phase = n as f64 / (BLOCKS - 1) as f64;
+            default.get() + (position - default.get()) * (1. - (2. * phase - 1.).abs())
+        };
+        let hand = play(&|n, controller, _| set(controller, index, Normalized::new(ride(n))));
+        let automated = play(&|n, _, processor| processor.automate(n as u64 * u64::from(FORMAT.max_frames), index, ride(n)));
+        assert!(automated.iter().chain(&hand).all(|x| x.is_finite()), "{name}: non-finite ride");
+        let error = apart(&automated, &hand);
+        assert!(error < 1e-4, "{name}: largest difference between a ride and playback {error}");
+    }
     for (name, position) in at {
         let index = parameters
             .iter()

@@ -1078,6 +1078,30 @@ impl Painter {
             }
             painted.sections[2] += mark.elapsed().as_secs_f32() * 1e3;
             mark = Instant::now();
+            for curve in &lanes.curves {
+                if !rows.contains(&curve.row) {
+                    continue;
+                }
+                let (top, height) = plan.span(curve.row);
+                let first = curve.points.partition_point(|p| f64::from(p.0) < camera.scroll).saturating_sub(1);
+                let last = (curve.points.partition_point(|p| camera.x_of(f64::from(p.0)) <= camera.width) + 1).min(curve.points.len());
+                let mut path = kurbo::BezPath::new();
+                for (n, &(at, value)) in curve.points[first..last].iter().enumerate() {
+                    let xy = (
+                        camera.x_of(f64::from(at)),
+                        y0 + top + 2. + (height - 4.).max(0.) * (1. - f64::from(value.clamp(0., 1.))),
+                    );
+                    if n == 0 { path.move_to(xy) } else { path.line_to(xy) }
+                }
+                scene.stroke(
+                    &kurbo::Stroke::new(3.0),
+                    device,
+                    peniko::Color::BLACK.multiply_alpha(0.65),
+                    None,
+                    &path,
+                );
+                scene.stroke(&kurbo::Stroke::new(1.5), device, curve.ink, None, &path);
+            }
             // Pages at a time on a row (envelope points), over the items.
             for dot in &lanes.dots {
                 if !rows.contains(&dot.row) {

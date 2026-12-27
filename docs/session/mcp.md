@@ -475,7 +475,19 @@ An ∞ marks a shared pool. **Duplicate** makes an independent copy. **Pooled
 copy** shares edits to the curve until **Unpool**. Right-click at the cut
 for **Split here**. **Glue to next** prints the played curve through the
 following item. Choose a note length before choosing a shape. The period
-uses the tempo at the start of the item.
+uses the tempo at the start of the item. Copies share the generated
+period and keep their own loop switches.
+
+Tab and Shift+Tab step through the menu. The arrow keys move between rows
+and columns. Enter applies the highlighted action and Escape closes the
+menu. Select Baseline or Amplitude and type a percentage, then press Enter.
+Double-click resets the level. Alt+double-click selects it for typing.
+
+Right-click a track or strip control, a send or an effect knob to reach
+its envelope. For a hosted plug-in, move a control in its editor, open the
+manager with Ctrl+Alt+A and right-click **Show last touched**. Ctrl+Alt+L
+shows that envelope directly. **Over** in the manager draws a lane over
+its track. Turn **Over** off to edit the lane at full height.
 
 Read `automation_items.items` and `automation_items.pools` in
 `read.get_project`. Use the returned ids in subsequent Session MCP calls.

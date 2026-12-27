@@ -159,7 +159,7 @@ pub fn plan_rows(
         out.push((ArrangeRowKind::Track(i), top, row_h));
         top += row_h + 1.0;
         if let Some(track_lanes) = lanes.get(&track.guid) {
-            for (l, lane) in track_lanes.iter().enumerate() {
+            for (l, lane) in track_lanes.iter().enumerate().filter(|(_, lane)| !lane.over_media) {
                 let h = lane.height.max(ENVELOPE_LANE_MIN_H);
                 out.push((ArrangeRowKind::EnvelopeLane { track: i, lane: l }, top, h));
                 top += h + 1.0;
@@ -457,6 +457,7 @@ pub fn ArrangementView(
     let row_w = track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w));
     // A track's name being typed: this window's only, never sent.
     let menu = use_signal(|| None::<crate::arrangement_menu::Menu>);
+    let mut curve_menu = use_signal(crate::arrangement_menu::CurveMenu::default);
     let mark_draft = use_signal(|| None::<marker::MarkerAction>);
     let drafting = use_signal(|| None::<timeline_view_model::envelope::Draft>);
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
@@ -745,6 +746,8 @@ pub fn ArrangementView(
                 }
                 timeline_view_model::tools::Act::Menu { target, at, rename } => {
                     let mut menu = menu;
+                    let mut curve_menu = curve_menu;
+                    curve_menu.set(Default::default());
                     menu.set(Some(crate::arrangement_menu::Menu { target, at, rename }));
                 }
                 timeline_view_model::tools::Act::MarkDraft(_) | timeline_view_model::tools::Act::Draft(_) => {}
@@ -868,6 +871,7 @@ pub fn ArrangementView(
     let hit_quantize = try_consume_context::<Signal<hits::Quantize>>();
     let local_selection = use_signal(Selection::default);
     let selection = try_consume_context::<Signal<Selection>>().unwrap_or(local_selection);
+    let mut lane_tip = use_signal(|| None::<(f64, f64, String)>);
     let hit_guide = use_signal(|| None::<f64>);
     let hit_drag = use_hook(|| Rc::new(std::cell::RefCell::new(None::<hits::Drag>)));
     let hit_snap = timeline_view_model::snapping::Snapping::of(&view, timeline_view_model::ruler(&project), false);
@@ -2125,6 +2129,7 @@ pub fn ArrangementView(
         };
         // A move, `pressed` while a button is held.
         let motion: MoveFn = {
+            let showing_lanes = view.automation;
             let hit_drag = hit_drag.clone();
             let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
             let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
@@ -2144,6 +2149,24 @@ pub fn ArrangementView(
                     false => lanes_at(client_x, client_y),
                 };
                 let Some(geometry) = drawn_geometry() else { return Vec::new() };
+                if showing_lanes || lane_tip.peek().is_some() {
+                    let tip = at.and_then(|at| {
+                        let (id, _, value) = timeline_view_model::tools::on_lane(&geometry, at)?;
+                        let scene = scene.borrow();
+                        let env = scene.project.automation.get(id)?;
+                        let text = timeline_view_model::envelope::said(&env.target, timeline_view_model::value_at_lane(&env.target, value));
+                        let (left, top) = origin.get();
+                        Some((
+                            (client_x - left + 14.).min(f64::from(w) - 86.),
+                            (client_y - top - 26.).max(0.),
+                            text,
+                        ))
+                    });
+                    if *lane_tip.peek() != tip {
+                        let mut signal = lane_tip;
+                        signal.set(tip);
+                    }
+                }
                 if hit_drag.borrow().is_some() {
                     let mut guide = hit_guide;
                     if !pressed {
@@ -2475,6 +2498,17 @@ pub fn ArrangementView(
                     let held = evt.modifiers();
                     let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
                     let key = evt.key().to_string();
+                    if let Some(timeline_view_model::tools::Target::Curve(id,seconds))=menu().map(|m|m.target) {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        let mut menu=menu;
+                        if key=="Escape"{menu.set(None);}
+                        else {
+                            let edit=curve_menu.write().key(&project,&presence,id,seconds,&key,keys.shift);
+                            if edit.is_some(){menu.set(None);run(edit);}
+                        }
+                        return;
+                    }
                     if (keys.ctrl || keys.meta) && keys.alt && matches!(key.as_str(),"a"|"l"|"p") {
                         evt.prevent_default();
                         evt.stop_propagation();
@@ -2496,6 +2530,7 @@ pub fn ArrangementView(
                         if let Some(id)=lane {
                             evt.prevent_default();evt.stop_propagation();
                             let mut menu=menu;
+                            curve_menu.set(Default::default());
                             menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Curve(id,presence.edit_cursor),at:tool::Point{x:0.,y:0.},rename:false}));
                             return;
                         }
@@ -2722,11 +2757,11 @@ pub fn ArrangementView(
                 PlayFeed { position: play_position, playing, play: play.clone(), jumps: play_jumps }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
-                {crate::arrangement_menu::show(menu,&project,&timeline.presence,
+                {crate::arrangement_menu::show(menu,curve_menu,&project,&timeline.presence,
                     if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Point(..)|timeline_view_model::tools::Target::Curve(..))){
                         (row_w-scrolled.get().0 as f32,RULER_H+band_count*MARKER_BAND_H-scrolled.get().1 as f32)
                     }else
-                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Track(_) | timeline_view_model::tools::Target::Automation(_))){
+                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Track(_) | timeline_view_model::tools::Target::Control(..) | timeline_view_model::tools::Target::Automation(_))){
                         (row_w,RULER_H+band_count*MARKER_BAND_H-scrolled.get().1 as f32)
                     }else{(row_w-scrolled.get().0 as f32,RULER_H+band_count*MARKER_BAND_H)},(w,h-header_h),run)}
                 if let Some((open, field)) = choosing_input() {
@@ -2882,6 +2917,7 @@ pub fn ArrangementView(
                         }
                     },
                     onmouseleave: move |_| {
+                        lane_tip.set(None);
                         if let Some(handler) = on_pointer {
                             handler.call(None);
                         }
@@ -2937,6 +2973,7 @@ pub fn ArrangementView(
                         }
                     }
                     HitGuide { x:hit_guide, left:row_w }
+                    LaneTip { tip:lane_tip }
                     if let Some(mut settings)=hit_quantize && settings.read().open && !selection.read().ids.is_empty() {
                         div { style:"position:absolute; top:32px; left:{row_w}px; display:flex; gap:6px; padding:6px; background:#191d25; color:white;",
                             "Quantize"
@@ -2994,6 +3031,15 @@ fn cursor_of(tool: timeline::Tool, holding: bool) -> &'static str {
         Tool::Time => "text",
         Tool::Swipe => "cell",
         Tool::Pointer | Tool::Marquee => "default",
+    }
+}
+
+#[component]
+fn LaneTip(tip: ReadSignal<Option<(f64, f64, String)>>) -> Element {
+    rsx! {
+        if let Some((x,y,text))=tip(){
+            div {style:"position:absolute;left:{x}px;top:{y}px;pointer-events:none;background:#14171b;color:#c3e8ff;padding:3px 6px;font-size:11px;border-radius:3px;","{text}"}
+        }
     }
 }
 

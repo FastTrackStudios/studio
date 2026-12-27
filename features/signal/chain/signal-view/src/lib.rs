@@ -703,7 +703,7 @@ fn BlockFace(
         let on_change = move |changes: Vec<effect_panel::Change>| send_panel_changes(execute, whose, &layer, &id, changes);
         return rsx! {
             div { style: "width:900px; max-width:100%; height:620px;",
-                effect_panel::window::EffectPanel { effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change, on_hold }
+                effect_panel::window::EffectPanel { slot:block.id.clone(),effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change, on_hold }
             }
         };
     }

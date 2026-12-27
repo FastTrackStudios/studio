@@ -7,6 +7,7 @@ use track::TrackId;
 pub enum Target {
     Track(TrackId),
     Automation(mixer::StripId),
+    Control(TrackId, mixer_view_model::hit::Control),
     Curve(automation::EnvelopeId, f64),
     Point(automation::EnvelopeId, automation::PointId),
     Marker(MarkId),

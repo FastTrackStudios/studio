@@ -257,6 +257,10 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .text("row.input", &input_text(track))
         .flag("row.renaming", at.renaming.is_some())
         .flag("ui.recording", true)
+        .text(
+            "track.automation",
+            mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or("Trim"),
+        )
         .flag("ui.automation", at.automation)
         .text("ui.hover", at.hover.unwrap_or(""))
         .text("ui.pressed", "")
