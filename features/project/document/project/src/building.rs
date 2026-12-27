@@ -190,6 +190,9 @@ impl ProjectState {
             }
             .into()
         }));
+        if self.automation.leave_points {
+            actions.push(AutomationAction::SetAutomationFollowsItems { on: false }.into());
+        }
         actions.extend(self.automation.modes().iter().map(|owned| {
             AutomationAction::SetTrackMode {
                 owner: owned.owner,
@@ -633,6 +636,9 @@ impl ProjectState {
                 .iter()
                 .map(|envelope| AutomationAction::RemoveEnvelope { id: envelope.id }.into()),
         );
+        if self.automation.leave_points {
+            actions.push(AutomationAction::SetAutomationFollowsItems { on: true }.into());
+        }
         actions.extend(self.automation.modes().iter().map(|owned| {
             AutomationAction::SetTrackMode {
                 owner: owned.owner,

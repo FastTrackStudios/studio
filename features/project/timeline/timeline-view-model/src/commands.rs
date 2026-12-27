@@ -470,6 +470,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ZoomBack
         | Command::ZoomForward => Vec::new(),
         Command::CycleRipple => edit(TimelineAction::CycleRipple.into()),
+        Command::ToggleAutomationFollowsItems => edit(ProjectAction::from(automation::AutomationAction::SetAutomationFollowsItems { on: now.project.automation.leave_points }).into()),
         Command::ToggleSnap => edit(TimelineAction::SetSnap { on: !now.timeline.view.snap }.into()),
         Command::RecallScreenset { slot } => vec![Asked::Screenset(slot)],
         // The window's layout is the window's: it shows or hides the panel
@@ -1149,6 +1150,19 @@ mod tests {
 
     fn edit(edit: impl Into<Edit>) -> Vec<Asked> {
         vec![Asked::Edit(edit.into())]
+    }
+
+    #[test]
+    fn automation_follows_items_toggles_the_song_default() {
+        let mut song = project();
+        for on in [false, true] {
+            let action = ProjectAction::from(automation::AutomationAction::SetAutomationFollowsItems { on });
+            assert_eq!(
+                asked(Command::ToggleAutomationFollowsItems, &song, &Timeline::default()),
+                edit(action.clone())
+            );
+            song = song.apply(&action).unwrap();
+        }
     }
 
     #[test]

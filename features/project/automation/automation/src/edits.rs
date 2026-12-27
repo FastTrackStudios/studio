@@ -531,7 +531,7 @@ pub fn plan_paste(envelope: &Envelope, points: &[Point], at: f64, replace: bool)
             next.insert(id, placed);
         }
     }
-    next
+    seamed(next)
 }
 
 // `core` has no log10 or 10^x for f64; the same series `parameters` uses

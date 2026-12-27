@@ -220,3 +220,23 @@ fn item_of(address: &Address) -> Option<ItemId> {
         _ => None,
     }
 }
+
+impl ProjectState {
+    /// Track rides under moving items. Item-local envelopes already
+    /// count from the item's start, including effects in an item's chain.
+    #[must_use]
+    pub fn track_rides(&self, moves: &[automation::follow::ItemMove]) -> Vec<automation::AutomationAction> {
+        automation::follow::follow_all(&self.automation, moves, &self.tempo, |address| {
+            if let Holder::Slot(block) = address.holder
+                && matches!(self.effects.block(block), Some((effect_chains::Owner::Item(_), ..)))
+            {
+                return None;
+            }
+            match self.mode_owner(address) {
+                Some(automation::ModeOwner::Track(track)) => Some(track.0),
+                _ => None,
+            }
+        })
+        .actions
+    }
+}
