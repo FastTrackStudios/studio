@@ -284,6 +284,8 @@ pub struct EffectSlot {
     /// Which input is the sound in, and which output the sound out.
     sound_in: Option<usize>,
     sound_out: Option<usize>,
+    /// Additional stereo returns of an instrument.
+    returns_out: Vec<usize>,
     /// Where it says its share, over a wide chain ([`over_a_wide_chain`](Self::over_a_wide_chain)).
     share_out: Option<usize>,
     /// The dry sound, one ring per channel, as long as the most latency
@@ -380,6 +382,12 @@ impl EffectSlot {
         let slot = EffectSlot {
             sound_in: sound_port(ports, Direction::Input, "in"),
             sound_out: sound_port(ports, Direction::Output, "out"),
+            returns_out: ports
+                .iter()
+                .filter(|port| port.direction == Direction::Output)
+                .enumerate()
+                .filter_map(|(i, port)| (port.kind.is::<Audio>() && wide::main_pair(port.name).is_some()).then_some(i))
+                .collect(),
             share_out: None,
             now: f32::from_bits(controller.share.load(Ordering::Relaxed)),
             step: (1.0 / (FADE_SECONDS * f64::from(rate.hz()))).min(1.0) as f32,
@@ -477,6 +485,22 @@ impl Processor for EffectSlot {
                 }
             }
             return;
+        }
+        // Instruments have no dry signal. Every additional return follows
+        // exactly the same bypass ramp as out, advancing it only once.
+        if self.sound_in.is_none() && (self.now != 1.0 || target != 1.0) {
+            let start = self.now;
+            for i in 0..self.returns_out.len() {
+                if let Some(out) = outputs.get_mut::<Audio>(self.returns_out[i]) {
+                    for channel in out.channels_mut() {
+                        self.now = start;
+                        for sample in channel.iter_mut().take(block.frames as usize) {
+                            *sample *= self.moved(target);
+                        }
+                    }
+                }
+            }
+            self.now = start;
         }
         let dry = self.sound_in.and_then(|n| inputs.get::<Audio>(n));
         let Some(out) = self.sound_out.and_then(|n| outputs.get_mut::<Audio>(n)) else {
@@ -706,7 +730,27 @@ pub struct Unavailable {
 // Each with a `timeline` input, as every slot has (heard by nothing here).
 const TIMELINE: Port = Port::input::<Timeline>("timeline");
 const THROUGH: &[Port] = &[Port::input::<Audio>("in"), TIMELINE, Port::output::<Audio>("out")];
-const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), TIMELINE, Port::output::<Audio>("out")];
+// Keep instrument return sends connected when its library is missing.
+const INSTRUMENT: &[Port] = &[
+    Port::input::<Midi>("midi"),
+    TIMELINE,
+    Port::output::<Audio>("out"),
+    Port::output::<Audio>("main2"),
+    Port::output::<Audio>("main3"),
+    Port::output::<Audio>("main4"),
+    Port::output::<Audio>("main5"),
+    Port::output::<Audio>("main6"),
+    Port::output::<Audio>("main7"),
+    Port::output::<Audio>("main8"),
+    Port::output::<Audio>("main9"),
+    Port::output::<Audio>("main10"),
+    Port::output::<Audio>("main11"),
+    Port::output::<Audio>("main12"),
+    Port::output::<Audio>("main13"),
+    Port::output::<Audio>("main14"),
+    Port::output::<Audio>("main15"),
+    Port::output::<Audio>("main16"),
+];
 const BOTH: &[Port] = &[
     Port::input::<Audio>("in"),
     Port::input::<Midi>("midi"),

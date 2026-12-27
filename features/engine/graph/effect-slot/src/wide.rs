@@ -65,7 +65,7 @@ impl PinMap {
 }
 
 /// The pair `k` of a main wider than a pair (`main2`: 1, channels 3 and 4).
-fn main_pair(name: &str) -> Option<usize> {
+pub(super) fn main_pair(name: &str) -> Option<usize> {
     name.strip_prefix("main")?.parse::<usize>().ok()?.checked_sub(1).filter(|k| *k >= 1)
 }
 
