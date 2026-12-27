@@ -257,6 +257,7 @@ impl Engine {
             // say on); its block and window are the engine's from its start.
             self.set_buffer_guard(self.device_settings().render_ahead.on);
             // The output this device chose last time, opened again.
+            self.monitor_pair.set(self.device_settings().output.monitor);
             self.take_up_saved_output();
             // The reference monitor as this device left it.
             self.monitor_reference(self.device_settings().output.reference_monitor);

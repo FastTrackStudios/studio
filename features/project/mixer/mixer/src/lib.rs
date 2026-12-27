@@ -312,6 +312,10 @@ pub enum SoloMode {
     /// Straight to the master, ignoring where it's routed (REAPER's plain
     /// solo): only what's soloed is heard, each as a listen.
     IgnoreRouting,
+    /// Listen before the fader on the monitor pair only.
+    Pfl,
+    /// Listen after the fader and pan on the monitor pair only.
+    Afl,
 }
 
 impl Default for Strip {
@@ -783,6 +787,7 @@ impl Mixer {
         let soloed: Vec<bool> = strips.iter().map(|strip| strip.soloed).collect();
         let safe: Vec<bool> = strips.iter().map(|strip| strip.solo_safe).collect();
         match self.solo_mode {
+            SoloMode::Pfl | SoloMode::Afl => None,
             SoloMode::InPlace => solo::passes(tracks, routing, &soloed, &safe),
             // Each straight to the master: the folders on the way are off.
             SoloMode::IgnoreRouting => soloed.contains(&true).then(|| {

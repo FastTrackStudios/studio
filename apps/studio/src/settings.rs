@@ -699,6 +699,11 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
                 }
             }
         }
+        Group { title: "Monitoring",
+            Field { label: "Dim amount",
+                Segments { values: vec![6,12,18,20,24,30,40], on: Some(u32::from(saved.monitor.dim_db.unsigned_abs())), mark: "monitor-dim", words: |db|format!("−{db} dB"), onpick: move |db| on_change.call(AudioChange::MonitorDim(-(db as i16))) }
+            }
+        }
         Group { title: "Buffer Guard",
             Field { label: "Buffer Guard",
                 Toggle { on: guard.on, mark: "guard", ontoggle: move |on| on_change.call(AudioChange::Guard(on)) }

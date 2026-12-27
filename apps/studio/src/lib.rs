@@ -99,6 +99,7 @@ pub mod meter;
 pub mod missing_media;
 mod mix_overview;
 mod mix_transfer;
+mod monitor;
 pub mod opening;
 #[cfg(feature = "phone")]
 pub mod phone;

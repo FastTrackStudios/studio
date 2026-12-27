@@ -2562,6 +2562,8 @@ actions! {
         ChooseOutput "choose_output" Changes,
         ChooseInput "choose_input" Changes,
         SetReferenceMonitor "set_reference_monitor" Changes,
+        ToggleMonitor "toggle_monitor" Changes,
+        SetMonitor "set_monitor" Changes,
     }
     DmxOutput("dmx_output", dmx_out::OutputAction, dmx_out::OutputAction) {
         AddOutput "add_output" Changes,
