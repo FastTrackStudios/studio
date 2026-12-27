@@ -122,11 +122,22 @@ pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<V
             }
         }
         if processors_changed {
-            for i in a.items.all().iter().filter(|i| !printed(i)) {
-                let inserts = effect_chains::Owner::Item(i.id);
-                let takes = crate::lanes::Owner::Item(i.id);
-                if a.effects.chain(inserts) != b.effects.chain(inserts) || a.compings.get(takes) != b.compings.get(takes) {
-                    changed.insert(i.track);
+            // Look at owners that actually have inserts or takes. The
+            // reverse pass below also covers owners that lost their last one.
+            for owned in a.effects.chains() {
+                if let effect_chains::Owner::Item(id) = owned.owner
+                    && b.effects.chain(owned.owner) != Some(&owned.chain)
+                    && let Some(item) = a.items.get(id).filter(|i| !printed(i))
+                {
+                    changed.insert(item.track);
+                }
+            }
+            for owned in a.compings.all() {
+                if let crate::lanes::Owner::Item(id) = owned.owner
+                    && b.compings.get(owned.owner) != Some(&owned.comping)
+                    && let Some(item) = a.items.get(id).filter(|i| !printed(i))
+                {
+                    changed.insert(item.track);
                 }
             }
         }
