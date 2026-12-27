@@ -274,15 +274,8 @@ impl Moving {
     }
 }
 
-impl blitz_dom::Widget for Moving {
-    fn paint(
-        &mut self,
-        _ctx: &mut dyn anyrender::RenderContext,
-        _styles: &blitz_dom::node::ComputedStyles,
-        width: u32,
-        height: u32,
-        scale: f64,
-    ) -> anyrender::Scene {
+impl Moving {
+    fn scene(&mut self, width: u32, height: u32, scale: f64) -> anyrender::Scene {
         let logical = (f64::from(width) / scale, f64::from(height) / scale);
         let Some((lanes, camera)) = self.wanted(logical) else {
             return anyrender::Scene::new();
@@ -298,15 +291,8 @@ impl blitz_dom::Widget for Moving {
             self.edits.as_ref().map_or(0, crate::cursor::Edits::changes),
             self.painter.borrow().motion_frame(),
         );
-        // Someone's pointer on its way: drawn again however alike.
-        let gliding = self.overlay.as_ref().is_some_and(|overlay| overlay.on_the_way(camera.zoom));
-        if let Some((from, size, scene)) = &self.kept
-            && *from == drawn
-            && *size == (width, height)
-            && !gliding
-        {
-            return scene.clone();
-        }
+        // A first stopped report can arrive after we already drew that
+        // position. A reused scene satisfies that report too.
         // The play cursor put somewhere new, first painted: how long since.
         if let Some(play) = &self.play {
             let (jumps, at) = play.jumps();
@@ -316,6 +302,15 @@ impl blitz_dom::Widget for Moving {
                     tracing::info!(shown_ms = at.elapsed().as_secs_f64() * 1e3, jumps, "arrangement.play_shown");
                 }
             }
+        }
+        // Someone's pointer on its way: drawn again however alike.
+        let gliding = self.overlay.as_ref().is_some_and(|overlay| overlay.on_the_way(camera.zoom));
+        if let Some((from, size, scene)) = &self.kept
+            && *from == drawn
+            && *size == (width, height)
+            && !gliding
+        {
+            return scene.clone();
         }
         // A new edit cursor or time selection, first painted: how long since it was set.
         if let Some(edits) = &self.edits
@@ -335,6 +330,19 @@ impl blitz_dom::Widget for Moving {
         span.record("placed", painted.placed);
         self.kept = Some((drawn, (width, height), scene.clone()));
         scene
+    }
+}
+
+impl blitz_dom::Widget for Moving {
+    fn paint(
+        &mut self,
+        _ctx: &mut dyn anyrender::RenderContext,
+        _styles: &blitz_dom::node::ComputedStyles,
+        width: u32,
+        height: u32,
+        scale: f64,
+    ) -> anyrender::Scene {
+        self.scene(width, height, scale)
     }
 
     fn needs_redraw(&self) -> bool {
@@ -685,6 +693,38 @@ mod tests {
             moved: None,
             selected: None,
         }
+    }
+
+    #[test]
+    fn first_stopped_report_on_the_drawn_position_does_not_loop() {
+        let play = crate::cursor::Play::new();
+        let aim = Aim::new();
+        aim.set(Camera {
+            scroll: 0.,
+            zoom: 100.,
+            top: 0.,
+            width: 800.,
+            height: 400.,
+            rows: 1.,
+        });
+        let mut layer = Moving {
+            lanes: Rc::new(RefCell::new(Some(Rc::new(Lanes::empty(theme::pages::Pages::fts()))))),
+            aim,
+            painter: Rc::new(RefCell::new(Painter::new())),
+            kept: None,
+            play: Some(play.clone()),
+            levels: None,
+            overlay: None,
+            edits: None,
+            painted_jumps: 0,
+        };
+        let _ = layer.scene(800, 400, 1.);
+        assert!(play.report_playing(0., false, web_time::Instant::now()));
+        assert!(layer.needs_redraw());
+        let _ = layer.scene(800, 400, 1.);
+        assert!(!layer.needs_redraw(), "a cached frame has already shown this position");
+        assert!(play.report_playing(2., false, web_time::Instant::now()));
+        assert!(layer.needs_redraw(), "a real seek still draws");
     }
 
     /// A song opened after the window: the first, empty lanes painted and
