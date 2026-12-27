@@ -7,6 +7,7 @@
 //!
 //! ```text
 //! {"cmd": "status"}                     what's playing and where, the device, what's shown, the lights lit
+//! {"cmd": "device"}                     just the output counters, without fingerprinting waveforms
 //! {"cmd": "do", "action": {…}}          the window runs an action, as a press would
 //! {"cmd": "until", "shows": {…}, "within_ms": n}
 //!                                       tick until the window shows it, or n ms pass
@@ -63,6 +64,7 @@ pub fn run(platforms: &[Platform], engine: &Arc<Engine>, host_gone: Option<&stud
     let lines = read_lines();
     let mut out = std::io::stdout().lock();
     say(&mut out, &json!({ "event": "ready" }))?;
+    engine.load_remaining();
     loop {
         if host_gone.is_some_and(studio_assembly::HostGone::is_raised) {
             say(&mut out, &json!({ "event": "host_gone" }))?;
@@ -81,6 +83,10 @@ pub fn run(platforms: &[Platform], engine: &Arc<Engine>, host_gone: Option<&stud
             }
         };
         let answer = match command["cmd"].as_str() {
+            Some("device") => {
+                let heard = engine.device_heard();
+                json!({"device_frames": heard.as_ref().map(|h| h.frames()), "device_loudest": heard.as_ref().map(|h| h.loudest())})
+            }
             Some("status") => status(&window, platform, engine),
             Some("do") => act(&mut window, command["action"].clone()),
             Some("until") => until(
