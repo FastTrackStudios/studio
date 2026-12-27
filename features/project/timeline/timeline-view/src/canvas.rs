@@ -765,7 +765,11 @@ pub(crate) struct TrackLanes {
 }
 
 /// Each track with take lanes, by its guid.
-pub(crate) fn track_lanes(project: &project::ProjectState, shut: &[track::TrackId], open: &[track::TrackId]) -> HashMap<String, TrackLanes> {
+pub(crate) fn track_lanes(
+    project: &project::ProjectState,
+    shut: &[track::TrackId],
+    open: &[track::TrackId],
+) -> HashMap<String, TrackLanes> {
     project
         .tracks
         .all()
