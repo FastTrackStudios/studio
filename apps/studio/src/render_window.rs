@@ -290,7 +290,9 @@ pub fn RenderHere() -> Element {
     // What a master render would have alone.
     let soloed: Vec<String> = {
         let project = screen.project.read();
-        let its = project.tracks.all().iter().filter(|track| project.mixer.strip(track.id).soloed);
+        let its = project.tracks.all().iter().filter(|track| {
+            !matches!(project.mixer.solo_mode, mixer::SoloMode::Pfl | mixer::SoloMode::Afl) && project.mixer.strip(track.id).soloed
+        });
         its.map(|track| track.name.clone()).collect()
     };
     let shown = report();

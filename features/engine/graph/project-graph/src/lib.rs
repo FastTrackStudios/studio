@@ -743,6 +743,40 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool) -> Description
             description.connect_ordered(outlet, "out", Role::MidiOutput(track.id), "in");
         }
     }
+    // Keep the master and all its metering intact. Only the device's
+    // listening outlet switches to the sum of the selected strip taps.
+    if device && project.mixer.soloing() && matches!(project.mixer.solo_mode, mixer::SoloMode::Pfl | mixer::SoloMode::Afl) {
+        let disconnect = description
+            .connections()
+            .iter()
+            .filter(|c| matches!(c.to, Role::Outlet | Role::Hardware { start: 0..=1, .. }))
+            .cloned()
+            .collect();
+        description = description.with(&graph::Changes {
+            disconnect,
+            connect: Vec::new(),
+            add: Vec::new(),
+            remove: Vec::new(),
+        });
+        for (id, _) in project.mixer.strips().filter(|(_, strip)| strip.soloed) {
+            let fader = Role::Fader(id);
+            if !description.has_node(&fader) {
+                continue;
+            }
+            if project.mixer.solo_mode == mixer::SoloMode::Afl {
+                description.connect_ordered(fader, "out", Role::Outlet, "in");
+            } else {
+                let sources: Vec<_> = description
+                    .into_node(&fader)
+                    .filter(|c| c.input == "in")
+                    .map(|c| (c.from, c.output))
+                    .collect();
+                for (from, output) in sources {
+                    description.connect_ordered(from, output, Role::Outlet, "in");
+                }
+            }
+        }
+    }
     description
 }
 

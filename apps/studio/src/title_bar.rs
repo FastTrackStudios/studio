@@ -150,6 +150,7 @@ pub fn TitleMiddle(screen: ScreenHandle) -> Element {
     rsx! {
         div { style: "position:absolute; top:0; bottom:0; left:50%; transform:translateX(-50%); z-index:5; display:flex; align-items:center; gap:6px;",
             Transport { screen: screen.clone() }
+            crate::monitor::Button { screen: screen.clone() }
             Position { screen: screen.clone() }
             TempoAndMeter { screen }
         }

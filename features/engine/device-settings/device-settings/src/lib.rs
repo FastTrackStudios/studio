@@ -123,7 +123,9 @@ impl DeviceAction {
     pub fn reopens(&self) -> bool {
         matches!(
             self,
-            DeviceAction::RenderAhead(_) | DeviceAction::Output(_) | DeviceAction::Import(_)
+            DeviceAction::RenderAhead(_)
+                | DeviceAction::Output(OutputAction::ChooseOutput { .. } | OutputAction::ChooseInput { .. })
+                | DeviceAction::Import(_)
         )
     }
 }

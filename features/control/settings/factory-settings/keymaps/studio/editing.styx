@@ -1,4 +1,7 @@
 bindings (
+    {keys "<C-A-m>", action "audio_output.toggle_monitor control=mono", desc "Monitor mono"}
+    {keys "<C-A-d>", action "audio_output.toggle_monitor control=dim", desc "Dim monitors"}
+    {keys "<C-A-x>", action "audio_output.toggle_monitor control=cut", desc "Cut monitors"}
     {keys "t", action "command.next_take", desc "Next take"}
     {keys "T", action "command.previous_take", desc "Previous take"}
     {keys "<C-S-t>", action "command.keep_folder_take", desc "Keep the folder take over the selection"}

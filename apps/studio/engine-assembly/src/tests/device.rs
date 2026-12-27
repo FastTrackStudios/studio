@@ -67,6 +67,8 @@ fn sample(name: &str) -> Option<Value> {
         "render_ahead.set_render_ahead" => json!({"depth_ms": 400}),
         "audio_output.choose_output" => json!({"output_device": "Scarlett", "sample_rate": 48000}),
         "audio_output.choose_input" => json!({"input_device": "Studio Inputs"}),
+        "audio_output.set_monitor" => json!({"level_db":-17}),
+        "audio_output.toggle_monitor" => json!({"control":"dim"}),
         "audio_output.set_reference_monitor" => json!({"on": false, "outputs": 3}),
         _ => return None,
     })
@@ -86,7 +88,7 @@ fn every_device_setting_name_is_served() {
         .filter(|e| e.effect != actions::Effect::Reads)
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 17, "{names:?}");
+    assert_eq!(names.len(), 19, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();
@@ -301,4 +303,20 @@ fn the_input_chosen_is_kept_for_the_next_engine() {
     assert_eq!(answered["input_device"], json!("Studio Inputs"), "{answered}");
     let next = engine(dir.path());
     assert_eq!(next.device_settings().output.input_device, "Studio Inputs");
+}
+
+#[test]
+fn monitor_preferences_survive_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = engine(dir.path());
+    run(
+        &first,
+        "audio_output.set_monitor",
+        json!({"mode":"mono","level_db":-12,"reference_db":-17,"dim_db":-25}),
+    )
+    .unwrap();
+    run(&first, "audio_output.toggle_monitor", json!({"control":"dim"})).unwrap();
+    let saved = first.device_settings().output.monitor;
+    drop(first);
+    assert_eq!(engine(dir.path()).device_settings().output.monitor, saved);
 }

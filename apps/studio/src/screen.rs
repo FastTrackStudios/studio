@@ -315,6 +315,8 @@ pub struct Screen {
     /// What the inspector's selection asks the browser to show (Logic's
     /// Browser Focus): a rig's module or slot.
     pub browse_focus: Signal<Option<browser::Focus>>,
+    pub monitor_open: Signal<bool>,
+    pub monitor: Signal<audio_device::Monitor>,
     pub title_prefs: Signal<crate::title_bar::Prefs>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
     pub insert_media: Signal<bool>,
@@ -636,11 +638,12 @@ fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
 
 impl Screen {
     fn new(platform: Platform) -> Screen {
-        let display = platform
+        let settings = platform
             .hub
             .as_ref()
-            .map(|hub| hub.borrow().engine().device_settings().display)
+            .map(|hub| hub.borrow().engine().device_settings())
             .unwrap_or_default();
+        let display = settings.display;
         let now = (platform.now_ms)();
         let seen = Rc::new(RefCell::new(people::Seen::default()));
         let (project, timeline, others, everyone, me) = {
@@ -699,6 +702,8 @@ impl Screen {
             played_from: Rc::new(Cell::new(0.0)),
             played_in: Rc::new(Cell::new(None)),
             browse_focus: Signal::new(None),
+            monitor_open: Signal::new(false),
+            monitor: Signal::new(settings.output.monitor),
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             held_files: Default::default(),
             insert_media: Signal::new(false),
@@ -1154,7 +1159,15 @@ impl Screen {
         // theme that couldn't be found, drawn as it was) stays, though it's
         // word for word the same.
         self.unrefuse();
+        let output = matches!(&action, Action::AudioOutput(_));
         let done = self.run_request(action);
+        if output
+            && done.is_ok()
+            && let Some(hub) = &self.platform.hub
+        {
+            let mut monitor = self.monitor;
+            monitor.set(hub.borrow().engine().device_settings().output.monitor);
+        }
         let mut refused = self.refused;
         match done {
             Err(actions::Refusal::Recording(recording::RecordingError::LowSpace { seconds })) => {
@@ -3663,7 +3676,12 @@ impl Screen {
             self.kept_looked.set(now);
             self.follow_kept(now);
             if let Some(hub) = &self.platform.hub {
-                let display = hub.borrow().engine().device_settings().display;
+                let settings = hub.borrow().engine().device_settings();
+                let display = settings.display;
+                if *self.monitor.peek() != settings.output.monitor {
+                    let mut monitor = self.monitor;
+                    monitor.set(settings.output.monitor);
+                }
                 self.zooming.0.set(crate::settings::zoom(display));
                 self.pointer_line.set(display.pointer_line);
                 self.meter_hz.set(mixer_view_model::meters::rate(display.meter_hz));
@@ -4391,6 +4409,7 @@ pub fn App() -> Element {
             crate::lights_link::Menu { chip: screen.lights_chip, open: screen.lights_menu }
             // The status icons' panel (Audio's settings, MIDI, Sync).
             StatusPanelHere {}
+            crate::monitor::Window {}
             // The Render window, over everything while it's open.
             crate::render_window::RenderHere {}
             crate::settings::ExportWarning {}
