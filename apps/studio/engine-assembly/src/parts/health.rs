@@ -119,7 +119,12 @@ impl Engine {
             .collect();
         let song = self.song_title();
         let cores = std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
-        engine_readings::meter(version, &song, &tracks, &readings, self.reading_device(), cores)
+        let mut meter = engine_readings::meter(version, &song, &tracks, &readings, self.reading_device(), cores);
+        // Reading the meter must not drain the device's health interval.
+        let guard = self.with_guard(Default::default());
+        meter.ahead_cpu_pct = 100.0 * guard.ahead_load;
+        meter.ahead_short = guard.ahead_underruns;
+        meter
     }
 
     /// The workers as the health reads them: how many, the priority they
@@ -192,12 +197,15 @@ impl Engine {
         let Some(guard) = &self.guard else { return health };
         let c = &guard.counters;
         let ms = |frames: u64| frames as f64 * 1_000.0 / f64::from(self.config.rate.hz().max(1));
-        health.ahead_ms = ms(c.fill_frames.load(Relaxed));
-        health.ahead_aim_ms = ms(c.depth_frames.load(Relaxed));
         health.ahead_underruns = c.underruns.load(Relaxed);
         health.ahead_restarts = c.restarts.load(Relaxed);
         health.ahead_rewinds = c.rewinds.load(Relaxed);
         health.ahead_stale_ms = ms(c.stale_frames.load(Relaxed));
+        if !guard.shared.on.load(Relaxed) {
+            return health;
+        }
+        health.ahead_ms = ms(c.fill_frames.load(Relaxed));
+        health.ahead_aim_ms = ms(c.depth_frames.load(Relaxed));
         let rendered = ms(c.frames.load(Relaxed)) * 1e6;
         health.ahead_load = if rendered > 0.0 {
             c.render_ns.load(Relaxed) as f64 / rendered
@@ -333,6 +341,18 @@ impl Engine {
         if let Some(heard) = self.device_heard() {
             let (missed_callbacks, deadline_incidents) = heard.times().deadline_counts();
             tracing::info!(missed_callbacks, deadline_incidents, "null device deadlines");
+        }
+        if self.guard.is_some() {
+            let guard = self.with_guard(Default::default());
+            tracing::info!(
+                ahead_ms = guard.ahead_ms,
+                ahead_aim_ms = guard.ahead_aim_ms,
+                ahead_load = guard.ahead_load,
+                ahead_underruns = guard.ahead_underruns,
+                ahead_rewinds = guard.ahead_rewinds,
+                ahead_restarts = guard.ahead_restarts,
+                "buffer guard"
+            );
         }
         let status = self.device_status();
         tracing::info!(

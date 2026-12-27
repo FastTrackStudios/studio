@@ -409,7 +409,41 @@ fn densest(project: &project::ProjectState) -> f64 {
     starts.into_iter().max_by_key(|(_, n)| *n).map_or(0.0, |(second, _)| second as f64)
 }
 
-/// The golden session's size, as the bench reports it.
+/// Set up the same monitored inputs on scratch songs as on generated ones.
+fn monitor_session(engine: &Engine, count: usize, from: f64, until: f64) {
+    if count == 0 {
+        return;
+    }
+    let state = engine.project.state();
+    let mut monitored = Vec::new();
+    let mut actions = Vec::new();
+    for track in state.tracks.all() {
+        let strip = state.mixer.strip(track.id);
+        let sounding = !strip.muted
+            && state
+                .items
+                .on(track.id)
+                .any(|item| item.kind == audio_item::KIND && !item.muted && item.position < until && item.position + item.length > from);
+        if monitored.len() < count && sounding {
+            monitored.push(track.id);
+            actions.extend(benchmark_scenarios::live_audio(track.id));
+        } else if strip.armed {
+            actions.push(
+                mixer::MixerAction::SetRecordArm {
+                    id: track.id,
+                    armed: false,
+                }
+                .into(),
+            );
+        }
+    }
+    assert_eq!(monitored.len(), count, "not enough audio tracks in the measured section");
+    engine.project.execute_all(actions).expect("set the scratch mix's live inputs");
+    let live = engine.live_tracks();
+    assert!(monitored.iter().all(|id| live.contains(id)));
+    println!("monitoring {monitored:?}, {} tracks live including routing", live.len());
+}
+
 fn golden_layout(engine: &Engine) -> benchmark_scenarios::Layout {
     use project::Project as _;
     let state = engine.project.state();
@@ -463,6 +497,7 @@ fn main() {
     let opened = Instant::now();
     let (layout, loop_range) = if let Some(file) = &golden_file {
         engine.open(file).expect("the session opens");
+        monitor_session(&engine, scenario.live, a.from, a.from + a.warm_seconds + a.play_seconds);
         if let Some(fault) = engine.graph_fault() {
             panic!("the session graph: {fault}");
         }
@@ -498,7 +533,7 @@ fn main() {
     }
     let first_sound_ms = (a.session.is_some() && heard.loudest() > 0.0).then(|| opened.elapsed().as_secs_f64() * 1e3);
     std::thread::sleep(warm.saturating_sub(warming.elapsed()));
-    let _ = engine.audio_health();
+    let warm_health = engine.audio_health().unwrap_or_default();
 
     let stop = Arc::new(AtomicBool::new(false));
     #[cfg(unix)]
@@ -628,8 +663,8 @@ fn main() {
         load_average,
         guard_block: if a.ahead { a.guard_block } else { 0 },
         window_ms: if a.ahead { a.window_ms } else { 0 },
-        ahead_underruns: health.ahead_underruns,
-        ahead_restarts: health.ahead_restarts,
+        ahead_underruns: health.ahead_underruns.saturating_sub(warm_health.ahead_underruns),
+        ahead_restarts: health.ahead_restarts.saturating_sub(warm_health.ahead_restarts),
         ahead_load: health.ahead_load,
         media_short: engine.media_underruns(),
         playback_short,

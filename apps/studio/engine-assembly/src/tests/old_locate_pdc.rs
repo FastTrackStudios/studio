@@ -440,6 +440,9 @@ fn a_locate_is_declicked_where_it_is_heard(name: &str, ahead: bool) {
     let tone = sine(220.0, 0.5, 2.0);
     let mut edit = |s: &Song, b: usize| {
         if b == AT {
+            let health = s.engine.audio_health().unwrap();
+            assert_eq!(health.ahead_restarts > 0, ahead, "check the path before jumping");
+            assert_eq!(health.ahead_underruns, 0);
             s.transport(TransportAction::Seek {
                 seconds: TARGET as f64 / f64::from(SR),
             });
@@ -475,14 +478,6 @@ fn a_locate_is_declicked_where_it_is_heard_rendered_whole() {
     a_locate_is_declicked_where_it_is_heard("heard-whole", false);
 }
 
-/// Ignored in old Studio too: "render ahead + delay compensation: each
-/// renderer's delay lines are stale after a locate". Still so with Buffer
-/// Guard: the compensating delay lines on the tracks ahead have been fed
-/// up to the render ahead's frontier (as far as the window, a different
-/// amount each run), so after a locate the block played whole reads their
-/// future for the latency's length before the master's declick begins: a
-/// click of 0.1 to 1.0 at the jump. The fix is #941's: paths ahead
-/// compensated by rendering them earlier, not by delay lines.
 #[test]
 fn a_locate_is_declicked_where_it_is_heard_rendered_ahead() {
     a_locate_is_declicked_where_it_is_heard("heard-ahead", true);

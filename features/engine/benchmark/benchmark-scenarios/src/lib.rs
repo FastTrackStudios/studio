@@ -228,8 +228,9 @@ impl Scenario {
     }
 }
 
-/// Track `track` armed, monitoring the sound card's first input.
-fn live_audio(track: TrackId) -> [ProjectAction; 3] {
+/// Arm a real or generated track on the first input and monitor it.
+#[must_use]
+pub fn live_audio(track: TrackId) -> [ProjectAction; 3] {
     [
         MixerAction::SetInput {
             id: track,
