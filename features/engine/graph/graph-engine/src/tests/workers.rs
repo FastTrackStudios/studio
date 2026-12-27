@@ -242,3 +242,20 @@ fn the_real_time_thread_s_waits_on_workers_are_counted() {
     let again = on.graph.workers().reading();
     assert_eq!((again.waits, again.longest_wait_ns), (first.waits, 0), "the longest starts again");
 }
+
+#[test]
+fn export_runs_each_processor_once_and_sums_in_connection_order() {
+    let expected = render(&mut song(0), 200);
+    for workers in [0, 1, 3, 7, 12] {
+        let mut print = song(workers);
+        print.graph.for_export();
+        print.graph.commit().unwrap();
+        let out = render(&mut print, 200);
+        assert!(
+            out.iter().zip(&expected).all(|(a, b)| a.to_bits() == b.to_bits()),
+            "{workers} workers"
+        );
+        assert_eq!(print.runs.load(Ordering::Relaxed), 200 * (SOURCES + BUSES) as u64);
+        assert_eq!(print.entered.load(Ordering::Relaxed), 0);
+    }
+}

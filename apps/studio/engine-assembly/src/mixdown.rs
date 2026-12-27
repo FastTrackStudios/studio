@@ -660,6 +660,7 @@ impl SongAsItWas {
         let copy = crate::start_shared(
             Config {
                 output: Output::Offline,
+                realtime_workers: Some(false),
                 channels: 2,
                 // Rendered in the offline block, at least: fewer crossings
                 // into sandboxed plug-ins for the same sound.
@@ -684,6 +685,9 @@ impl SongAsItWas {
             lined_up: false,
             slept: Arc::clone(&self.slept),
         };
+        // The offline copy alone can let independent tracks run at
+        // different depths. Keep the device graph on its live schedule.
+        copy.engine.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.for_export();
         // No video part: only the copy's sound is kept, and a render would
         // wait for every picture of the song.
         copy.engine.media_in(Path::new(&self.media));
