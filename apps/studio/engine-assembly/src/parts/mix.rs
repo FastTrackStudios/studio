@@ -213,6 +213,7 @@ pub(crate) struct Mix {
     /// Buffer Guard's shared state, when the engine has it: whether it's
     /// on, and the print of the tracks ahead.
     pub(crate) guard: Option<Arc<crate::guard::Shared>>,
+    pub(crate) editions: crate::guard::Editions,
     /// The nodes asked to be rendered ahead, as last committed.
     pub(crate) ahead: std::collections::BTreeSet<Role>,
     /// Why the graph couldn't be built whole, the last time it couldn't.
@@ -1938,18 +1939,20 @@ impl Mix {
     pub(crate) fn follow_sides(&mut self, project: &ProjectState) {
         let Some(guard) = &self.guard else { return };
         let on = guard.on.load(std::sync::atomic::Ordering::Relaxed);
-        let live = self.live_tracks(project);
-        let ahead: std::collections::BTreeSet<Role> = if on {
-            self.nodes
+        let (ahead, print) = if on {
+            let live = self.live_tracks(project);
+            let ahead: std::collections::BTreeSet<Role> = self
+                .nodes
                 .keys()
                 .filter(|role| crate::guard::asked_ahead(role, project, &live))
                 .copied()
-                .collect()
+                .collect();
+            (ahead, self.editions.observe(project, &live))
         } else {
-            std::collections::BTreeSet::new()
+            self.editions.clear();
+            (std::collections::BTreeSet::new(), 0)
         };
         use std::sync::atomic::Ordering::{AcqRel, Acquire, Release};
-        let print = crate::guard::print_of(project, &live);
         // A new live set's print waits for its run (`guard::Shared::pending`).
         if ahead != self.ahead || guard.pending_set.load(Acquire) {
             guard.pending.store(print, Release);

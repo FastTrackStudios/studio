@@ -16,7 +16,7 @@
 //!   input from their chunks (a lane). Meters are live nodes reading their
 //!   track's lane, so they show what is heard.
 //! - **An edit to a track ahead** (fader, pan, mute, a parameter, an item)
-//!   changes the print ([`print_of`]): the render ahead starts a new
+//!   changes the print ([`Editions`]): the render ahead starts a new
 //!   edition just past the playhead and the block crossfades to it (the
 //!   player's editions): heard a guard and a block late, not a window late.
 //! - **The switch** (a track armed or monitored, the setting turned, any
@@ -144,16 +144,19 @@ fn effect_track(project: &ProjectState, effect: &Effect) -> Option<TrackId> {
 pub(crate) fn live_tracks(project: &ProjectState, tapped: &BTreeSet<TrackId>) -> BTreeSet<TrackId> {
     let order: Vec<TrackId> = project.tracks.all().iter().map(|track| track.id).collect();
     let place = |id: TrackId| order.iter().position(|t| *t == id);
+    let timed: BTreeSet<_> = project
+        .items
+        .all()
+        .iter()
+        .filter(|item| item.kind == lighting_item::KIND || item.kind == video_item::KIND)
+        .map(|item| item.track)
+        .collect();
     let routed: Vec<render_ahead_player::Routed> = project
         .tracks
         .all()
         .iter()
         .map(|track| {
             let strip = project.mixer.strip(track.id);
-            let kinds_live = project
-                .items
-                .on(track.id)
-                .any(|item| item.kind == lighting_item::KIND || item.kind == video_item::KIND);
             render_ahead_player::Routed {
                 parent: track.parent.and_then(place),
                 parent_send: project.routing.parent_send(track.id),
@@ -169,7 +172,7 @@ pub(crate) fn live_tracks(project: &ProjectState, tapped: &BTreeSet<TrackId>) ->
                 // nothing.
                 plays_live: (strip.armed && strip.input.is_some())
                     || strip.midi_output.is_some()
-                    || kinds_live
+                    || timed.contains(&track.id)
                     || tapped.contains(&track.id)
                     || project.live_tracks.is_live(track.id),
             }
@@ -205,27 +208,70 @@ pub(crate) fn asked_ahead(role: &Role, project: &ProjectState, live: &BTreeSet<T
     }
 }
 
-/// One number for what the tracks ahead are: their strips, items, chains,
-/// sends and automation. An edit to any of them changes it (a new edition
-/// from just past the playhead); a rename, or an edit to a live track,
-/// doesn't.
-pub(crate) fn print_of(project: &ProjectState, live: &BTreeSet<TrackId>) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    let mut eat = |value: serde_json::Value| {
-        for byte in value.to_string().bytes() {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    };
-    for track in project.tracks.all().iter().filter(|track| !live.contains(&track.id)) {
-        let id = track.id;
-        eat(serde_json::to_value(project.mixer.strip(id)).unwrap_or_default());
-        eat(serde_json::to_value(project.items.on(id).collect::<Vec<_>>()).unwrap_or_default());
-        eat(serde_json::to_value(project.effects.chain(effect_chains::Owner::Track(id))).unwrap_or_default());
-        eat(serde_json::to_value(project.routing.sends_from(id).collect::<Vec<_>>()).unwrap_or_default());
+/// What is heard ahead, retained on the controller. The large lists of
+/// items, effects and envelopes are shared across ordinary mixer edits.
+#[derive(Default)]
+pub(crate) struct Editions {
+    number: u64,
+    last: Option<Snapshot>,
+}
+
+struct Snapshot {
+    tracks: BTreeSet<TrackId>,
+    mixer: mixer::Mixer,
+    effects: effect_chains::EffectChains,
+    routing: routing::Routing,
+    items: item::Items,
+    automation: automation::Automation,
+    tempo: tempo_map::TempoMap,
+}
+
+impl Snapshot {
+    fn unchanged(&self, project: &ProjectState, tracks: &BTreeSet<TrackId>) -> bool {
+        self.tracks == *tracks
+            && self.automation == project.automation
+            && self.tempo == project.tempo
+            && tracks.iter().all(|&id| {
+                let owner = effect_chains::Owner::Track(id);
+                self.mixer.strip(id) == project.mixer.strip(id)
+                    && self.effects.chain(owner) == project.effects.chain(owner)
+                    && self.routing.sends_from(id).eq(project.routing.sends_from(id))
+            })
+            && (self.items == project.items || {
+                // Only an edit to an item heard ahead invalidates the window.
+                let ahead = |item: &&item::Item| tracks.contains(&item.track);
+                self.items.all().iter().filter(ahead).eq(project.items.all().iter().filter(ahead))
+            })
     }
-    eat(serde_json::to_value(&project.automation).unwrap_or_default());
-    eat(serde_json::to_value(&project.tempo).unwrap_or_default());
-    hash
+}
+
+impl Editions {
+    pub(crate) fn observe(&mut self, project: &ProjectState, live: &BTreeSet<TrackId>) -> u64 {
+        let tracks = project
+            .tracks
+            .all()
+            .iter()
+            .map(|track| track.id)
+            .filter(|id| !live.contains(id))
+            .collect();
+        if !self.last.as_ref().is_some_and(|last| last.unchanged(project, &tracks)) {
+            self.number = self.number.wrapping_add(1);
+            self.last = Some(Snapshot {
+                tracks,
+                mixer: project.mixer.clone(),
+                effects: project.effects.clone(),
+                routing: project.routing.clone(),
+                items: project.items.clone(),
+                automation: project.automation.clone(),
+                tempo: project.tempo.clone(),
+            });
+        }
+        self.number
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.last = None;
+    }
 }
 
 /// What renders the tracks ahead: the graph's ahead pass, in guard blocks,

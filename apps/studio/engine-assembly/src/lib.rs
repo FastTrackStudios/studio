@@ -970,6 +970,7 @@ fn start_shared(
         rendering,
         uncommitted: false,
         guard: guard.as_ref().map(|guard| guard.shared.clone()),
+        editions: Default::default(),
         ahead: std::collections::BTreeSet::new(),
         fault: None,
         rig_unmade: None,

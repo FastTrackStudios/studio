@@ -581,3 +581,39 @@ fn the_performance_meter_reports_guard_work_only_while_enabled() {
     assert_eq!((health.ahead_ms, health.ahead_aim_ms), (0.0, 0.0));
     assert_eq!(engine.performance().ahead_cpu_pct, 0.0);
 }
+
+#[test]
+fn an_edition_follows_only_items_heard_ahead_and_survives_undo() {
+    let kick = TrackId(KICK);
+    let lead = TrackId(LEAD);
+    let mut project = project::ProjectState::default();
+    for id in [kick, lead] {
+        project
+            .apply_mut(
+                &TrackAction::AddTrack {
+                    track: track::Track::new(id, "Track"),
+                }
+                .into(),
+            )
+            .unwrap();
+    }
+    let live = [lead].into_iter().collect();
+    let mut editions = crate::guard::Editions::default();
+    let first = editions.observe(&project, &live);
+    let add = |id, track| {
+        ProjectAction::from(item::ItemAction::AddItem {
+            item: audio_item::AudioItem::new("tone.wav".to_string()).item(item::ItemId(id), track, 0., 1.),
+        })
+    };
+    project.apply_mut(&add(1, lead)).unwrap();
+    assert_eq!(editions.observe(&project, &live), first);
+    let edited = project.apply(&add(2, kick)).unwrap();
+    let next = editions.observe(&edited, &live);
+    assert_ne!(next, first);
+    assert_eq!(editions.observe(&edited, &live), next);
+    let undone = editions.observe(&project, &live);
+    assert_ne!(undone, next);
+    assert_ne!(undone, first);
+    editions.clear();
+    assert_ne!(editions.observe(&project, &live), undone);
+}
