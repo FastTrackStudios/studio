@@ -3748,7 +3748,7 @@ impl SampleEngine {
                 let v = f32::from(velocity) / 127.0;
                 1.0 - s + s * v * v
             });
-            let gain = 10.0f32.powf(z.gain_db / 20.0) * vel_gain;
+            let gain = 10.0f32.powf(z.trigger_gain_db(velocity) / 20.0) * vel_gain;
             let mic_index = self.mic_index_for(&self.mic_rank_names[rank as usize]);
 
             // Percussion plays one-shot: the sample rings to its natural end

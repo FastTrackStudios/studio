@@ -2315,6 +2315,7 @@ fn zone_from_sfz(group: &HashMap<String, String>, region: &HashMap<String, Strin
         start_mod: None,
         tm2_block: 0,
         fixed_pitch: false,
+        velocity_trim_db: Vec::new(),
         variant_starts: Vec::new(),
         disabled: false,
         borrowed: false,
@@ -4279,6 +4280,10 @@ pub struct ZoneSpec {
     /// Per-zone gain in dB. Default 0.
     #[facet(default)]
     pub gain_db: f32,
+    /// Optional direct-trigger gain offsets starting at this zone's lowest
+    /// velocity. Missing entries leave the recorded dynamics alone.
+    #[facet(default)]
+    pub velocity_trim_db: Vec<f32>,
     /// Equal-power stereo pan. -1 = left, 0 = center, +1 = right.
     #[facet(default)]
     pub pan: f32,
@@ -4597,6 +4602,16 @@ pub struct WavetableSpec {
 }
 
 impl ZoneSpec {
+    /// Gain for a direct MIDI trigger, including the trim inside this layer.
+    pub(crate) fn trigger_gain_db(&self, velocity: u8) -> f32 {
+        self.gain_db
+            + velocity
+                .checked_sub(self.vel_min)
+                .and_then(|index| self.velocity_trim_db.get(usize::from(index)))
+                .copied()
+                .unwrap_or_default()
+    }
+
     /// The heard-arrival marker of a legato TRANSITION zone (ms of sample
     /// time): the MEASURED `arrival_ms` (destination-pitch settle from the
     /// audio itself) when present, else the metadata `lead_in_ms`. `0.0` =
