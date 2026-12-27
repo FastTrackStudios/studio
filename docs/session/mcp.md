@@ -482,3 +482,16 @@ Use `mixer_view.show_only` with `{"track":7,"vca":true}` to spill the
 followers of VCA 7, or `{"track":7}` for folder children and bus inputs.
 Pass `{}` to show all. Ctrl+Alt+V toggles the selected strip and Show all.
 This view belongs to the window and leaves arrangement folds alone.
+
+### Compare inserts
+
+Open the inserts menu → Compare and performance, or press Ctrl+Alt+B
+on a selected track. Store A, change settings, then use A ↔ B to exchange
+the two settings. The alternate lives in this song window. The exchange
+is one undoable edit. Changing the insert list requires a fresh Store A.
+
+Use `mixer_view.compare_inserts` with `{"track":7,"operation":"store"}`
+and then `{"track":7,"operation":"swap"}`. Omit the track for the master.
+Operations `show` and `close` control the window. The performance query
+includes `inserts`, keyed by slot, with [latency in samples, CPU percent].
+A chain processed as a unit has no separate meter per block.
