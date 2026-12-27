@@ -31,6 +31,10 @@ impl Project for InAFolder {
         self.session.state()
     }
 
+    fn step_view(&self) -> Option<project::StepView> {
+        None
+    }
+
     fn latest(&self) -> project::Latest {
         project::Latest::now(self.state())
     }

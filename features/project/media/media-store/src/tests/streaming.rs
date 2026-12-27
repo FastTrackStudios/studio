@@ -33,7 +33,6 @@ fn write(path: &Path, rate: u32, frames: u32, bits: u16) {
 fn store(folder: &Path) -> FileStore {
     let store = FileStore::new(SampleRate::constant(HZ)).streaming(Streaming {
         longer_than: 2 * u64::from(HZ),
-        native_wave: 2 * u64::from(HZ),
         shape: Shape {
             head: 4_800,
             ring: 24_000,
@@ -51,7 +50,6 @@ fn store(folder: &Path) -> FileStore {
 fn offline_store(folder: &Path) -> FileStore {
     let store = FileStore::new(SampleRate::constant(HZ)).streaming(Streaming {
         longer_than: 2 * u64::from(HZ),
-        native_wave: 2 * u64::from(HZ),
         shape: Shape {
             head: 4_800,
             ring: 24_000,
@@ -474,24 +472,4 @@ fn resident_take_loads() {
         }
     }
     eprintln!("{} files, {bytes} bytes, sum {sum}, {:?}", paths.len(), start.elapsed());
-}
-
-#[test]
-fn medium_wavs_stream_live_only_at_the_device_rate() {
-    let dir = tempfile::tempdir().unwrap();
-    let rate = SampleRate::constant(HZ);
-    let live = FileStore::new(rate).streaming(Streaming::at(rate));
-    let offline = FileStore::new(rate).streaming(Streaming::offline(rate));
-    for store in [&live, &offline] {
-        store.set_folder(dir.path().display().to_string());
-    }
-    for (name, hz, frames, expected) in [
-        ("short.wav", HZ, 12 * HZ - 1, false),
-        ("medium.wav", HZ, 12 * HZ, true),
-        ("other.wav", 24000, 12 * 24000, false),
-    ] {
-        write(&dir.path().join(name), hz, frames, 16);
-        assert_eq!(live.stream(name.into(), 0, media::Way::FORWARD).is_some(), expected);
-        assert!(offline.stream(name.into(), 0, media::Way::FORWARD).is_none());
-    }
 }

@@ -59,6 +59,10 @@ impl Project for Recorder {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner).now.clone()
     }
 
+    fn step_view(&self) -> Option<project::StepView> {
+        None
+    }
+
     fn latest(&self) -> project::Latest {
         project::Latest::now(self.state())
     }

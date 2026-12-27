@@ -119,7 +119,7 @@ fn changed_audio(before: Option<&item::Items>, now: &item::Items, mut visit: imp
     if before.shares(now) {
         return;
     }
-    for id in before.all().changed_ids(now.all()) {
+    for &id in now.changed_since(before).iter() {
         let Some(item) = now.get(id).filter(|item| audio(item)) else {
             continue;
         };

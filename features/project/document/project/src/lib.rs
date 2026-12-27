@@ -742,6 +742,11 @@ pub trait Project {
     #[traced(skip)]
     fn latest(&self) -> Latest;
 
+    /// The last large local step for display only. Never a read for
+    /// another edit, a save, a sync version or a history operation.
+    #[traced(skip)]
+    fn step_view(&self) -> Option<StepView>;
+
     /// From now until [`end_group`](Project::end_group), this copy's steps
     /// undo and redo as one: a script's run, an agent's batch of calls. A
     /// group begun while one is open joins it. Undo is per copy (each
@@ -750,6 +755,16 @@ pub trait Project {
 
     /// The steps since [`begin_group`](Project::begin_group) are one undo.
     fn end_group(&self);
+}
+
+/// A window may display either side while the document writer catches up.
+/// Shared handles also identify the step across successive reversals.
+#[derive(Clone, Debug)]
+pub struct StepView {
+    pub before: alloc::sync::Arc<ProjectState>,
+    pub after: alloc::sync::Arc<ProjectState>,
+    pub undone: bool,
+    pub writing: bool,
 }
 
 /// The project as last read ([`Project::latest`]), and whether that is the
