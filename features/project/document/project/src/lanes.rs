@@ -387,6 +387,10 @@ impl ProjectState {
 
     /// The project after a lane action.
     pub(crate) fn apply_lanes(&self, action: &LaneAction) -> Result<ProjectState, ProjectError> {
+        self.apply_lane_in(action, &[])
+    }
+
+    pub(crate) fn apply_lane_in(&self, action: &LaneAction, batch: &[crate::ProjectAction]) -> Result<ProjectState, ProjectError> {
         let owner = action.owner;
         if !self.has_owner(owner) {
             return Err(ProjectRefusal::NoSuchOwner { owner }.into());
@@ -415,7 +419,31 @@ impl ProjectState {
             Owner::Track(track) => Some(track),
             Owner::Item(id) => next.items.get(id).map(|i| i.track),
         };
-        if let Some(track) = track {
+        // Setup chooses EDIT before it places its audio and records the lane
+        // pair. This is the same performance, never a switch to a silent take.
+        let setting_up = matches!((owner, &action.action),
+            (Owner::Track(track), CompingAction::PlayLane { lane }) if batch.iter().any(|step|
+                matches!(step, crate::ProjectAction::Editing(editing::EditingAction::SetTrackLanes {
+                    track: other, lanes: Some(pair), ..
+                }) if track == *other && pair.edit == *lane)));
+        // COMP includes crossfade handles. Auditioning it must not import
+        // strokes that lie in a handle just outside the chosen passage.
+        let comparing = match (owner, self.compings.get(owner).and_then(|c| c.active()), &action.action) {
+            (Owner::Track(track), Some(comping::Choice::Lane(from)), CompingAction::PlayLane { lane }) => self
+                .editing
+                .group_of(track)
+                .and_then(|group| group.tracks.iter().find(|t| t.track == track))
+                .and_then(|t| t.lanes)
+                .is_some_and(|pair| {
+                    let both = [pair.edit, pair.source];
+                    both.contains(&from) && both.contains(lane)
+                }),
+            _ => false,
+        };
+        if let Some(track) = track
+            && !setting_up
+            && !comparing
+        {
             next.editing
                 .select_pass(track, &next.items, next.compings.get(Owner::Track(track)), |id| {
                     next.compings.get(Owner::Item(id))

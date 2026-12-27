@@ -1,5 +1,5 @@
-//! The legacy kit envelope affects only the drawn peaks. One index per
-//! folded row into the arrangement's existing, time-ordered hit marks.
+//! The legacy kit envelope affects only the drawn peaks. Keep the attacks
+//! of different recordings separate, even where their times overlap.
 use arrangement_canvas::Wave;
 use midi_editor_view_model::drum_families::{LaneRole, folder_role};
 use std::sync::Arc;
@@ -8,8 +8,7 @@ use timeline_view_model::hits::HitMark;
 struct Gated {
     wave: Arc<dyn Wave>,
     start: f64,
-    hits: Arc<Vec<HitMark>>,
-    indices: Arc<Vec<usize>>,
+    attacks: Arc<Vec<f64>>,
     hold: f64,
     fade: f64,
     key: u64,
@@ -17,17 +16,17 @@ struct Gated {
 
 #[derive(Default)]
 pub(super) struct Gates {
-    by_folder: std::collections::HashMap<track::TrackId, [Arc<Vec<usize>>; 3]>,
+    by_folder: std::collections::HashMap<(track::TrackId, Option<comping::LaneId>), [Arc<Vec<f64>>; 3]>,
 }
 
 impl Gates {
     pub(super) fn layer(
         &mut self,
         wave: Arc<dyn Wave>,
-        start: f64,
-        folder: track::TrackId,
+        span: &timeline_view_model::folds::Span,
         role: LaneRole,
-        hits: &Arc<Vec<HitMark>>,
+        hits: &[HitMark],
+        stack: Option<&super::TrackLanes>,
     ) -> Arc<dyn Wave> {
         let (index, hold, fade): (usize, f64, f64) = match role {
             LaneRole::Kick => (0, 0.10, 0.10),
@@ -35,35 +34,49 @@ impl Gates {
             LaneRole::Toms => (2, 0.25, 0.20),
             LaneRole::Other => return wave,
         };
-        let indices = self.by_folder.entry(folder).or_insert_with(|| {
-            let mut groups: [Vec<usize>; 3] = Default::default();
-            let first = hits.partition_point(|hit| hit.track < folder);
-            let end = hits.partition_point(|hit| hit.track <= folder);
-            for i in first..end {
-                match folder_role(&hits[i].class) {
-                    Some(LaneRole::Kick) => groups[0].push(i),
-                    Some(LaneRole::Snare) => groups[1].push(i),
-                    Some(LaneRole::Toms) => groups[2].push(i),
-                    Some(LaneRole::Other) | None => {}
+        let start = span.start;
+        let folder = span.folder;
+        let lane = span.lane.filter(|_| stack.is_some_and(|s| !s.hits.is_empty()));
+        let attacks = self.by_folder.entry((folder, lane)).or_insert_with(|| {
+            let mut groups: [Vec<f64>; 3] = Default::default();
+            let mut add = |class: &str, at| match folder_role(class) {
+                Some(LaneRole::Kick) => groups[0].push(at),
+                Some(LaneRole::Snare) => groups[1].push(at),
+                Some(LaneRole::Toms) => groups[2].push(at),
+                _ => {}
+            };
+            if let (Some(lane), Some(stack)) = (lane, stack) {
+                for hit in &stack.hits {
+                    if stack.order.get(hit.lane) == Some(&lane) {
+                        add(hit.class.as_str(), hit.at);
+                    }
+                }
+                for group in &mut groups {
+                    group.sort_unstable_by(f64::total_cmp);
+                }
+            } else {
+                let first = hits.partition_point(|hit| hit.track < folder);
+                let end = hits.partition_point(|hit| hit.track <= folder);
+                for hit in &hits[first..end] {
+                    add(&hit.class, hit.at);
                 }
             }
             groups.map(Arc::new)
         })[index]
             .clone();
-        if indices.is_empty() {
+        if attacks.is_empty() {
             return wave;
         }
         let mut key = super::key_of((wave.key(), start.to_bits(), hold.to_bits()));
-        let first = indices.partition_point(|&i| hits[i].at < start - hold - fade);
-        let end = indices.partition_point(|&i| hits[i].at <= start + wave.length() + 0.004);
-        for &i in &indices[first..end] {
-            key = super::key_of((key, hits[i].at.to_bits()));
+        let first = attacks.partition_point(|&at| at < start - hold - fade);
+        let end = attacks.partition_point(|&at| at <= start + wave.length() + 0.004);
+        for at in &attacks[first..end] {
+            key = super::key_of((key, at.to_bits()));
         }
         Arc::new(Gated {
             wave,
             start,
-            hits: hits.clone(),
-            indices,
+            attacks,
             hold,
             fade,
             key,
@@ -86,17 +99,13 @@ impl Wave for Gated {
             return false;
         }
         let mut t = self.start + from;
-        let mut next = self.indices.partition_point(|&i| self.hits[i].at <= t + 0.004);
+        let mut next = self.attacks.partition_point(|&at| at <= t + 0.004);
         for peak in out {
             // Keep an attack anywhere inside a wide column at song zoom.
-            while next < self.indices.len() && self.hits[self.indices[next]].at <= t + step + 0.004 {
+            while next < self.attacks.len() && self.attacks[next] <= t + step + 0.004 {
                 next += 1;
             }
-            let elapsed = if next == 0 {
-                f64::INFINITY
-            } else {
-                t - self.hits[self.indices[next - 1]].at
-            };
+            let elapsed = if next == 0 { f64::INFINITY } else { t - self.attacks[next - 1] };
             *peak *= amount(elapsed, self.hold, self.fade);
             t += step;
         }

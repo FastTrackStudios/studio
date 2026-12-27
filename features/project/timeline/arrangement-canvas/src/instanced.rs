@@ -1265,6 +1265,10 @@ impl Instanced {
         draw(&mut Instancing::new(self, clip, 1.0), at, rect, camera);
     }
 
+    pub(crate) fn lane_label(&mut self, device: Affine, clip: Rect, y: f64, ink: peniko::Color, label: &str) {
+        theme::pages::text(&mut Instancing::new(self, clip, 1.), device, (5., y + 1.), 10., ink, label);
+    }
+
     /// `detail`'s start kept at `left` (under `at`) over the items placed
     /// so far ([`crate::Detail::start`]).
     pub(crate) fn detail_start(&mut self, detail: &Arc<dyn crate::Detail>, (at, left): (Affine, f64), whole: Rect, zoom: f64, clip: Rect) {

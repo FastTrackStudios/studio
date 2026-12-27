@@ -1945,6 +1945,54 @@ mod edit_groups {
     }
 
     #[test]
+    fn setting_up_edit_keeps_the_comp_hits_until_the_slices_arrive() {
+        use editing::{
+            ClassLabel, Event, EventId,
+            passes::{Pass, Recording},
+        };
+        let mut project = grouped();
+        let track = TrackId(1);
+        let mut group = project.editing.group(G).unwrap().clone();
+        let mut event = Event::new(EventId::new("kick"), ClassLabel::new("Kick"), 1.);
+        event.take.0 = "recording.wav".into();
+        group.events.push(event);
+        group.passes.push(Pass {
+            ranges: vec![Recording {
+                track,
+                source: "recording.wav".into(),
+                start: 0.,
+                end: 2.,
+                offset: 0.,
+                rate: 1.,
+            }],
+            complete: true,
+            settings: Default::default(),
+            waiting: Default::default(),
+        });
+        project.editing = editing::Editing::from_groups([group]);
+        let play = ProjectAction::Lanes(LaneAction {
+            owner: Owner::Track(track),
+            action: C::PlayLane { lane: lanes().edit },
+        });
+        let pair = E::SetTrackLanes {
+            id: G,
+            track,
+            lanes: Some(lanes()),
+        }
+        .into();
+        let edited = project.apply_all(&[play.clone(), pair]).unwrap();
+        assert_eq!(edited.editing.group(G).unwrap().events.len(), 1);
+        let source = ProjectAction::Lanes(LaneAction {
+            owner: Owner::Track(track),
+            action: C::PlayLane { lane: lanes().source },
+        });
+        let heard = edited.apply(&source).unwrap();
+        assert_eq!(heard.editing, edited.editing);
+        assert_eq!(heard.apply(&play).unwrap().editing, edited.editing);
+        assert!(project.apply(&play).unwrap().editing.group(G).unwrap().events.is_empty());
+    }
+
+    #[test]
     fn a_groups_tracks_must_be_tracks_and_its_lanes_their_lanes() {
         let mut group = EditGroup::new(EditGroupId(2), "Bass", Preset::plain());
         group.tracks = vec![GroupTrack::new(TrackId(9), [])];

@@ -105,6 +105,8 @@ pub struct Row {
 /// height, the page that draws it and its fields.
 #[derive(Clone)]
 pub struct Layer {
+    /// At the left edge of the viewport, independent of horizontal scroll.
+    pub label: String,
     pub top: f64,
     pub height: f64,
     pub page: &'static str,
