@@ -534,6 +534,12 @@ fn large_step_views_reverse_only_at_their_exact_version() {
     assert_eq!(*pair.before, original);
     assert_eq!(*pair.after, window.state());
     assert!(!pair.undone && !pair.writing);
+    {
+        // The writer between two jobs or a read on the other thread
+        // must not appear to be a replacement of the project.
+        let _reading = window.copy();
+        assert!(Arc::ptr_eq(&window.step_view().unwrap().before, &pair.before));
+    }
     for direction in [HistoryAction::Undo, HistoryAction::Redo] {
         Project::execute(&window, ProjectAction::History(direction)).unwrap();
         let reversed = window.step_view().unwrap();
