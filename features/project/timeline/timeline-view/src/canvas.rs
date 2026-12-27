@@ -890,10 +890,16 @@ pub(crate) fn roles(project: &project::ProjectState) -> HashMap<String, FolderRo
 /// curve across it (drawn for where the view is), and a point page at each
 /// point, as the view drew them.
 fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour: Option<u32>, (top, height): (f64, f64)) {
-    let tint = envelope_colour(&view.envelope, look);
     let own = colour.map(rgb);
+    let tint = own
+        .map(|color| {
+            look.track(Some(color))
+                .mix(::theme::look::Color::hex("#ffffff").unwrap_or(look.items.score_ink), 0.35)
+        })
+        .unwrap_or_else(|| envelope_colour(&view.envelope, look));
     let values = Values::new()
         .text("lane.name", &view.envelope.name)
+        .flag("lane.gain", view.gain)
         .color("lane.tint", tint)
         .color("track.color", look.track(own))
         .flag("track.has_color", own.is_some());
@@ -921,13 +927,17 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
     let row = lanes.rows.len();
     let point = Values::new().color("lane.tint", tint).flag("point.selected", false);
     let point_key = key_of(point.key());
-    for (time, value) in &view.envelope.points {
+    let picked = Values::new().color("lane.tint", tint).flag("point.selected", true);
+    let picked_key = key_of(picked.key());
+    for (index, (time, value)) in view.envelope.points.iter().enumerate() {
+        let selected = view.selected.contains(&index);
+        let (point, point_key) = if selected { (&picked, picked_key) } else { (&point, point_key) };
         let down = (2.0 + (1.0 - f64::from(value.clamp(0.0, 1.0))) * (height - 4.0)) / (height + 1.0);
         lanes.dots.push(Dot {
             row,
             at: f64::from(*time),
             down,
-            size: (7.0, 7.0),
+            size: if selected { (10.0, 10.0) } else { (7.0, 7.0) },
             page: "envelope.point",
             values: point.clone(),
             key: point_key,
@@ -939,7 +949,13 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         .flag("envelope.armed", view.armed)
         .flag("envelope.bypassed", view.bypassed)
         .flag("envelope.fx_param", view.envelope.name.contains('/'))
-        .num("envelope.value", 0.7)
+        .num(
+            "envelope.value",
+            view.selected
+                .last()
+                .and_then(|i| view.envelope.points.get(*i))
+                .map_or(0., |p| f64::from(p.1)),
+        )
         .text("envelope.readout", &view.readout)
         .color("lane.tint", tint);
     let head = Some(arrangement_canvas::Head {

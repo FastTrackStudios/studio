@@ -1693,6 +1693,7 @@ actions! {
         SetTimeSelection "set_time_selection" Changes,
         MarkLoopRange "mark_loop_range" Changes,
         SelectTracks "select_tracks" Changes,
+        SelectEnvelopePoints "select_envelope_points" Changes,
         SelectItems "select_items" Changes,
         SetRazor "set_razor" Changes,
         ClearRazor "clear_razor" Changes,
@@ -1713,6 +1714,9 @@ actions! {
         SetFollow "set_follow" Changes,
         SetConcertPitch "set_concert_pitch" Changes,
         ShowAllAutomation "show_all_automation" Changes,
+        ShowLastTouched "show_last_touched" Changes,
+        CopyEnvelopePoints "copy_envelope_points" Changes,
+        PasteEnvelopePoints "paste_envelope_points" Changes,
     }
     Chart("chart", chart::ChartAction, chart::ChartAction) {
         SetChord "set_chord" Changes,

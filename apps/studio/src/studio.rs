@@ -224,6 +224,9 @@ fn refused(why: &str) -> Refusal {
 }
 
 pub struct Studio {
+    /// Local to this song and window. Playback never changes it.
+    copied_points: Option<timeline_view_model::envelope::Copied>,
+    pub(crate) touched_control: Option<parameters::Address>,
     /// Where the action running now came from (`Screen::from` sets it).
     pub source: std::cell::Cell<Source>,
     who: Who,
@@ -598,6 +601,8 @@ impl Studio {
         let host = studio_engine::window_host(parts.shared, me, now_ms, studio_assembly::window_network());
         host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
         let mut studio = Studio {
+            touched_control: None,
+            copied_points: None,
             project: parts.project,
             shared,
             host,
@@ -649,6 +654,8 @@ impl Studio {
         self.end_step();
         (self.named, self.dragging) = (history::History::default(), false);
         // What's still worked out for the old song is for nobody now.
+        self.touched_control = None;
+        self.copied_points = None;
         self.song.fetch_add(1, Ordering::AcqRel);
         // The old host, its link and its carrier go here, before the new one connects.
         self.host = studio_engine::window_host(parts.shared.clone(), me, now_ms, studio_assembly::window_network());
@@ -1030,6 +1037,49 @@ impl Studio {
                 self.stepped(before);
                 Ok(None)
             }
+            Action::Timeline(timeline::TimelineAction::CopyEnvelopePoints) => {
+                let set = self
+                    .timeline
+                    .presence
+                    .envelope_points
+                    .as_ref()
+                    .ok_or(timeline::TimelineError::NoEnvelopePoints)?;
+                self.copied_points = Some(
+                    timeline_view_model::envelope::Copied::of(&self.project.state(), set)
+                        .ok_or(timeline::TimelineError::NoEnvelopePoints)?,
+                );
+                Ok(None)
+            }
+            Action::Timeline(timeline::TimelineAction::PasteEnvelopePoints) => {
+                let copy = self.copied_points.as_ref().ok_or(timeline::TimelineError::NoEnvelopePoints)?;
+                let action = copy
+                    .paste(&self.project.state(), self.timeline.presence.edit_cursor)
+                    .ok_or(timeline::TimelineError::NoEnvelopePoints)?;
+                self.execute_here(
+                    Request {
+                        by,
+                        action: Action::Automation(action),
+                    },
+                    now_ms,
+                )
+            }
+            Action::Timeline(timeline::TimelineAction::ShowLastTouched) => {
+                let address = self.touched_control.clone().ok_or(timeline::TimelineError::NoTouchedControl)?;
+                let state = self.project.state();
+                let action = timeline_view_model::envelope::reveal(&state, address);
+                if let Some(action) = action {
+                    self.execute_here(
+                        Request {
+                            by,
+                            action: Action::Automation(action),
+                        },
+                        now_ms,
+                    )?;
+                }
+                self.timeline.view.automation = true;
+                self.presence_changed = true;
+                Ok(None)
+            }
             Action::Timeline(action) => {
                 self.timeline = self.timeline.apply(&action)?;
                 self.presence_changed = true;
@@ -1305,11 +1355,23 @@ impl Studio {
         if current {
             self.shut_on_open(&project);
         }
-        let pruned = self.timeline.prune(
+        let mut pruned = self.timeline.prune(
             |track| project.tracks.get(track).is_some(),
             |item| project.items.get(item).is_some(),
             |mark| project.marks.markers().iter().any(|m| m.id == mark) || project.marks.regions().iter().any(|r| r.id == mark),
         );
+        if current && let Some(set) = &mut pruned.presence.envelope_points {
+            let env = project.automation.get(set.envelope);
+            let known: std::collections::BTreeSet<_> = env
+                .filter(|env| env.visible)
+                .into_iter()
+                .flat_map(|env| env.point_ids.iter())
+                .collect();
+            set.ids.retain(|id| known.contains(id));
+            if set.ids.is_empty() {
+                pruned.presence.envelope_points = None;
+            }
+        }
         if pruned != self.timeline {
             self.timeline = pruned;
             self.presence_changed = true;

@@ -6557,8 +6557,8 @@ fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit:
         static CATALOG: signal_view_model::Catalog = signal_view::builtin::catalog(Vec::new());
     }
     let edits = match edit {
-        signal_view_model::SignalEdit::Effects(action) if screen.transport.peek().playing => vec![action],
-        signal_view_model::SignalEdit::Together(actions) if screen.transport.peek().playing => actions,
+        signal_view_model::SignalEdit::Effects(action) => vec![action],
+        signal_view_model::SignalEdit::Together(actions) => actions,
         edit => return run_signal(screen, edit),
     };
     let project = screen.project.peek().clone();
@@ -6571,7 +6571,10 @@ fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit:
             .and_then(|id| CATALOG.with(|catalog| Some(catalog.get(&id)?.parameters.clone())))
             .unwrap_or_default()
     };
-    let mut ride = |address, value| touches.borrow_mut().ride(screen, address, value);
+    let mut ride = |address: parameters::Address, value| {
+        screen.platform.studio.borrow_mut().touched_control = Some(address.clone());
+        screen.transport.peek().playing && touches.borrow_mut().ride(screen, address, value)
+    };
     let mut left = mixer_view_model::effect_rides::ridden(&project, edits, &parameters, &mut ride);
     match left.len() {
         0 => Ok(()),
@@ -7374,6 +7377,12 @@ impl FaderTouches {
     ///
     /// `sends_to`: the faders are the sends to that track.
     fn run(&mut self, screen: &Screen, sends_to: Option<track::TrackId>, what: mixer_view::Touching) -> Vec<mixer::StripId> {
+        if let mixer_view::Touching::Held(held) = &what
+            && let Some(&(id, drag, _)) = held.first()
+            && let Some(address) = mixer_view_model::faders::address(&screen.project.peek(), sends_to, id, drag)
+        {
+            screen.platform.studio.borrow_mut().touched_control = Some(address);
+        }
         let held = match what {
             mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
             mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {

@@ -21,7 +21,7 @@ pub(crate) fn seconds_of(project: &ProjectState, envelope: &Envelope, at: f64) -
 }
 
 /// The lanes' `seconds`, as `envelope` counts its time.
-fn time_of(project: &ProjectState, envelope: &Envelope, seconds: f64) -> f64 {
+pub(crate) fn time_of(project: &ProjectState, envelope: &Envelope, seconds: f64) -> f64 {
     match envelope.time {
         EnvelopeTime::Seconds => seconds,
         EnvelopeTime::Beats => project.tempo.beats_at(time::Seconds(seconds)).0,
@@ -29,9 +29,9 @@ fn time_of(project: &ProjectState, envelope: &Envelope, seconds: f64) -> f64 {
 }
 
 /// The track `envelope`'s lane is under: its own, a send's source, an
-/// effect's on its chain. None for the master's, which has no row, and for
+/// effect's on its chain. The master has its own row. None for
 /// an item's, which counts its time from the item.
-pub(crate) fn lane_track(project: &ProjectState, envelope: &Envelope) -> Option<track::TrackId> {
+pub fn lane_track(project: &ProjectState, envelope: &Envelope) -> Option<mixer::StripId> {
     use parameters::Holder;
     let on_an_item = match envelope.target.holder {
         Holder::Item(_) | Holder::Take { .. } => true,
@@ -39,8 +39,8 @@ pub(crate) fn lane_track(project: &ProjectState, envelope: &Envelope) -> Option<
         _ => false,
     };
     match project.mode_owner(&envelope.target).filter(|_| !on_an_item)? {
-        automation::ModeOwner::Track(track) => Some(track),
-        automation::ModeOwner::Master => None,
+        automation::ModeOwner::Track(track) => Some(track.into()),
+        automation::ModeOwner::Master => Some(mixer::StripId::MASTER),
     }
 }
 
@@ -99,6 +99,143 @@ pub fn reset_point(project: &ProjectState, id: EnvelopeId, index: usize) -> Opti
     (to != *old).then(|| Edit::Project(AutomationAction::MovePoint { id, point, to }.into()))
 }
 
+/// The point's musical position, including tempo and meter changes.
+pub fn position(project: &ProjectState, env: &Envelope, point: &Point) -> String {
+    project.tempo.bar_at(time::Seconds(seconds_of(project, env, point.at))).to_string()
+}
+
+/// A window's copy. Points are relative to the first, in the lane's timebase.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Copied {
+    pub id: EnvelopeId,
+    pub points: Vec<Point>,
+}
+
+impl Copied {
+    pub fn of(project: &ProjectState, set: &automation::PointSet) -> Option<Self> {
+        let env = project.automation.get(set.envelope)?;
+        let ids: std::collections::BTreeSet<_> = set.ids.iter().collect();
+        let mut points: Vec<_> = env.identified().filter_map(|(id, p)| ids.contains(&id).then_some(*p)).collect();
+        let first = points.first()?.at;
+        for p in &mut points {
+            p.at -= first;
+        }
+        Some(Self { id: env.id, points })
+    }
+
+    pub fn paste(&self, project: &ProjectState, cursor: f64) -> Option<AutomationAction> {
+        let env = project.automation.get(self.id)?;
+        let at = time_of(project, env, cursor);
+        Some(AutomationAction::PasteSpan {
+            id: self.id,
+            points: self.points.clone(),
+            at,
+            replace: false,
+        })
+    }
+}
+
+/// Cycle the strip's visible lanes, selecting the point nearest the edit cursor.
+pub fn next_lane(project: &ProjectState, presence: &timeline::Presence, strip: mixer::StripId) -> Option<Edit> {
+    let mut lanes = project
+        .automation
+        .envelopes()
+        .iter()
+        .filter(|env| env.visible && !env.points.is_empty() && lane_track(project, env) == Some(strip));
+    let first = lanes.clone().next()?;
+    let selected = presence.envelope_points.as_ref().map(|set| set.envelope);
+    let env = lanes
+        .find(|env| Some(env.id) == selected)
+        .and_then(|_| lanes.next())
+        .unwrap_or(first);
+    let distance = |p: &Point| (seconds_of(project, env, p.at) - presence.edit_cursor).abs();
+    let (point, _) = env.identified().min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))?;
+    Some(Edit::Timeline(timeline::TimelineAction::SelectEnvelopePoints {
+        set: automation::PointSet {
+            envelope: env.id,
+            ids: vec![point],
+        },
+        how: timeline::Pick::Only,
+    }))
+}
+
+/// Keys local to a point selection. Deltas use the same units as the point plans.
+pub fn key(project: &ProjectState, set: &automation::PointSet, key: &str, held: tool::Held) -> Option<Edit> {
+    use automation::{AutomationAction as A, Pivot};
+    use timeline::{Pick, TimelineAction};
+    let id = set.envelope;
+    let env = project.automation.get(id)?;
+    let select = |ids| {
+        Edit::Timeline(TimelineAction::SelectEnvelopePoints {
+            set: automation::PointSet { envelope: id, ids },
+            how: Pick::Only,
+        })
+    };
+    if held.ctrl || held.meta {
+        return match key {
+            "a" => Some(select(env.point_ids.clone())),
+            "c" => Some(Edit::Timeline(TimelineAction::CopyEnvelopePoints)),
+            "v" => Some(Edit::Timeline(TimelineAction::PasteEnvelopePoints)),
+            _ => None,
+        };
+    }
+    if held.alt {
+        return None;
+    }
+    let mut set = set.clone();
+    let known: std::collections::BTreeSet<_> = env.point_ids.iter().collect();
+    set.ids.retain(|p| known.contains(p));
+    let first = *set.ids.first()?;
+    let step = if automation::edits::is_gain(&env.target) { 0.5 } else { 0.01 };
+    let action = match key {
+        "Escape" => return Some(select(Vec::new())),
+        "[" | "]" | "{" | "}" => {
+            let last = env.index_of(*set.ids.last()?)?;
+            let index = if key == "[" || key == "{" {
+                last.saturating_sub(1)
+            } else {
+                (last + 1).min(env.point_ids.len() - 1)
+            };
+            let point = env.point_ids[index];
+            if !held.shift {
+                return Some(select(vec![point]));
+            }
+            if !set.ids.contains(&point) {
+                set.ids.push(point);
+            }
+            return Some(select(set.ids));
+        }
+        "Delete" | "Backspace" => {
+            return Some(Edit::Together(
+                set.ids.iter().map(|&point| A::DeletePoint { id, point }.into()).collect(),
+            ));
+        }
+        "ArrowUp" | "ArrowDown" if held.shift => A::ScalePoints {
+            set,
+            factor: if key == "ArrowUp" { 1.25 } else { 0.8 },
+            pivot: Pivot::Centre,
+        },
+        "ArrowUp" | "ArrowDown" => A::MovePoints {
+            set,
+            by_time: 0.,
+            by_value: if key == "ArrowUp" { step } else { -step },
+        },
+        "ArrowLeft" | "ArrowRight" => A::MovePoints {
+            set,
+            by_time: if key == "ArrowRight" { 0.01 } else { -0.01 },
+            by_value: 0.,
+        },
+        "1" | "2" | "3" | "4" | "5" | "6" => A::SetShapes {
+            set,
+            shape: Shape::from_reaper(i32::from(key.as_bytes()[0] - b'1')),
+            tension: (key == "6").then_some(if held.shift { -0.5 } else { 0.5 }),
+        },
+        "Home" => return reset_point(project, id, env.index_of(first)?),
+        _ => return None,
+    };
+    Some(Edit::Project(action.into()))
+}
+
 /// Point `index` of envelope `id` deleted.
 pub fn delete_point(project: &ProjectState, id: EnvelopeId, index: usize) -> Option<Edit> {
     let point = *project.automation.get(id)?.point_ids.get(index)?;
@@ -108,6 +245,8 @@ pub fn delete_point(project: &ProjectState, id: EnvelopeId, index: usize) -> Opt
 /// A lane as the drag under way would leave it: drawn, not written.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Draft {
+    /// The point ids inside a marquee before release.
+    pub selection: Option<automation::PointSet>,
     pub envelope: Envelope,
     /// The value under the hand, as the lane says it (`-6.0 dB`).
     pub readout: String,
@@ -129,18 +268,22 @@ pub fn draft(project: &ProjectState, id: EnvelopeId, edit: &Edit, lane: f64) -> 
     }
     let envelope = automation.get(id)?.clone();
     let readout = said(&envelope.target, value_at_lane(&envelope.target, lane));
-    Some(Draft { envelope, readout })
+    Some(Draft {
+        envelope,
+        readout,
+        selection: None,
+    })
 }
 
 /// `value` of the parameter at `address`, as its lane says it: a volume in
 /// dB, a pan by its side, a mute's state, anything else by its share.
-fn said(address: &parameters::Address, value: f64) -> String {
+pub fn said(address: &parameters::Address, value: f64) -> String {
     use automation::Target;
     if automation::edits::is_gain(address) {
         return format!("{} dB", mixer_view_model::db_label(value));
     }
     match Target::from_address(address) {
-        Some(Target::Pan(_)) => match (value * 100.0).round() {
+        Some(Target::Pan(_) | Target::MasterPan | Target::SendPan(_) | Target::PanPreFx(_)) => match (value * 100.0).round() {
             0.0 => "C".to_owned(),
             side if side < 0.0 => format!("{:.0} L", -side),
             side => format!("{side:.0} R"),
@@ -215,6 +358,18 @@ pub fn toggle(project: &ProjectState, tracks: &[track::TrackId], pan: bool, show
         .collect()
 }
 
+/// Reveal a control without changing the arm state of an existing lane.
+pub fn reveal(project: &ProjectState, address: parameters::Address) -> Option<AutomationAction> {
+    if let Some(env) = project.automation.on(&address) {
+        return (!env.visible).then_some(AutomationAction::ShowEnvelope { id: env.id, visible: true });
+    }
+    let mut fresh = crate::commands::fresh_ids(project.automation.envelopes().iter().map(|env| env.id.0));
+    Some(AutomationAction::Automate {
+        address,
+        new_id: EnvelopeId(fresh()),
+    })
+}
+
 /// The envelope button on `track`'s panel: its volume and pan lanes
 /// shown (each made where it has none, armed, so a ride is written), one step; both showing, every lane
 /// of the track's put away.
@@ -249,7 +404,7 @@ pub fn show_envelopes(project: &ProjectState, track: track::TrackId) -> Option<E
             .automation
             .envelopes()
             .iter()
-            .filter(|envelope| envelope.visible && lane_track(project, envelope) == Some(track));
+            .filter(|envelope| envelope.visible && lane_track(project, envelope) == Some(track.into()));
         actions.extend(shown.map(|envelope| {
             project::ProjectAction::Automation(AutomationAction::ShowEnvelope {
                 id: envelope.id,
