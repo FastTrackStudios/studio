@@ -212,20 +212,23 @@ pub(crate) fn lanes(
                 })
             })
             .collect();
+        let ink_of = |class: &str| match midi_editor_view_model::drum_families::folder_role(class) {
+            Some(LaneRole::Kick) => kit[0],
+            Some(LaneRole::Snare) => kit[1],
+            Some(LaneRole::Toms) => kit[2],
+            Some(LaneRole::Other) | None => other,
+        };
         lanes.hits = below
             .hits
             .iter()
             .filter_map(|mark| {
                 let row = *row_by_guid.get(mixer_view_model::guid_of(mixer::StripId::Track(mark.track)).as_str())?;
-                let ink = match midi_editor_view_model::drum_families::folder_role(&mark.class) {
-                    Some(LaneRole::Kick) => kit[0],
-                    Some(LaneRole::Snare) => kit[1],
-                    Some(LaneRole::Toms) => kit[2],
-                    Some(LaneRole::Other) | None => other,
-                };
+                let ink = ink_of(&mark.class);
                 Some(arrangement_canvas::Hit {
                     row,
                     at: mark.at,
+                    band: lane_height.get(&row).map(|(head, _)| (0., *head)),
+                    quiet: false,
                     ink,
                     auto: mark.auto,
                     hand: mark.hand,
@@ -239,6 +242,30 @@ pub(crate) fn lanes(
                 })
             })
             .collect();
+        for (guid, _, _) in below.takes {
+            let Some(&row) = row_by_guid.get(guid.as_str()) else {
+                continue;
+            };
+            let Some(&(head, each)) = lane_height.get(&row) else {
+                continue;
+            };
+            let Some(track) = below.lanes.get(guid) else {
+                continue;
+            };
+            lanes.hits.extend(track.hits.iter().map(|hit| arrangement_canvas::Hit {
+                row,
+                at: hit.at,
+                band: Some((head + each * hit.lane as f64, each)),
+                quiet: !hit.active,
+                ink: ink_of(hit.class.as_str()),
+                auto: true,
+                hand: false,
+                quantized: false,
+                unsure: false,
+                selected: None,
+                ghost: hit.ghost,
+            }));
+        }
         lanes.hits.sort_by(|a, b| a.row.cmp(&b.row).then(a.at.total_cmp(&b.at)));
     }
     // The items and their runs, as they were when nothing they're drawn
@@ -382,7 +409,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         // (In its lane, in its take's colour, faint where it doesn't play;
         // and what plays again in the head over the lanes.)
         let (mut band, mut sounds, mut in_lane) = (None, true, None);
-        if let (Some(lane), Some(TrackLanes { order, plays })) = (item.lane, below.lanes.get(&*item.track_guid)) {
+        if let (Some(lane), Some(TrackLanes { order, plays, .. })) = (item.lane, below.lanes.get(&*item.track_guid)) {
             sounds = plays.contains(&lane);
             match lane_height.get(&row) {
                 Some((head, each)) => {
@@ -672,12 +699,13 @@ pub(crate) type KeptItems = (u64, Arc<Vec<Shown>>, Arc<Vec<arrangement_canvas::R
 /// nothing is chosen).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TrackLanes {
+    pub hits: Vec<timeline_view_model::hits::TakeHit>,
     pub order: Vec<comping::LaneId>,
     pub plays: Vec<comping::LaneId>,
 }
 
 /// Each track with take lanes, by its guid.
-pub(crate) fn track_lanes(project: &project::ProjectState) -> HashMap<String, TrackLanes> {
+pub(crate) fn track_lanes(project: &project::ProjectState, open: &[track::TrackId]) -> HashMap<String, TrackLanes> {
     project
         .tracks
         .all()
@@ -698,7 +726,15 @@ pub(crate) fn track_lanes(project: &project::ProjectState) -> HashMap<String, Tr
             };
             Some((
                 mixer_view_model::guid_of(mixer::StripId::Track(track.id)),
-                TrackLanes { order, plays },
+                TrackLanes {
+                    order,
+                    plays,
+                    hits: if open.contains(&track.id) {
+                        timeline_view_model::hits::take_hits(project, track.id, &comping)
+                    } else {
+                        Vec::new()
+                    },
+                },
             ))
         })
         .collect()

@@ -75,7 +75,7 @@ Several selected items, and whole groups, go together. Items and edges snap to t
 
 ## Hits on the waveform
 
-Click **Hits** on the closed Drums folder. If the button is hidden, make the row taller. Leave the panel closed. The folder shows all the pieces together. Open it to see the kick and snare separately. The search reads the playing take. To inspect another take, choose it and run the search again.
+Click **Hits** on the closed Drums folder. If the button is hidden, make the row taller. Leave the panel closed. The folder shows all the pieces together. Open it to see the kick and snare separately. A click searches the playing take. **Shift-click Hits** to search all takes. The bottom bar shows progress and lets you cancel. Open **Lanes** to see the other takes’ hits in dimmer ink. Swipe a take into the comp to edit its hits on the playing row. Switching back recalls the corrections you made on that recording. The corresponding action is `edit.detect` with `all_takes: true`.
 
 Hollow flags are unchecked detections. Solid flags are checked or placed by hand. Amber lines warn of possible bleed or an uncertain detection. A brighter line with a white flag marks quantized timing. A heavier line with an amber flag marks a hand placement. Ghost notes have half-height lines. Zoom in to separate strokes less than six pixels apart.
 

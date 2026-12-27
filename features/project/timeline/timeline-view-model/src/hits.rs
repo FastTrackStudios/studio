@@ -98,6 +98,61 @@ mod tests {
     }
 
     #[test]
+    fn swiping_a_take_exchanges_the_dim_and_editable_strokes() {
+        use comping::{CompingAction, Lane, LaneId};
+        use editing::passes::{Pass, Recording};
+        use project::lanes::{LaneAction, Owner};
+        let id = TrackId(2);
+        let mut project = ProjectState::default();
+        project.tracks = track::Tracks::from_tracks([track::Track::new(id, "Kick")]);
+        let change = |action| {
+            project::ProjectAction::Lanes(LaneAction {
+                owner: Owner::Track(id),
+                action,
+            })
+        };
+        let choose = |lane| change(CompingAction::PlayLane { lane: LaneId(lane) });
+        for n in 1..=2 {
+            project = project
+                .apply_all(&[change(CompingAction::AddLane {
+                    lane: Lane::new(LaneId(n), n.to_string()),
+                    at: None,
+                })])
+                .unwrap();
+        }
+        project = project.apply_all(&[choose(1)]).unwrap();
+        let mut group = EditGroup::new(EditGroupId(1), "Drums", Preset::plain());
+        group.tracks = vec![GroupTrack::new(id, [ClassLabel::new("Kick")])];
+        let mut items = Vec::new();
+        for n in 1..=2 {
+            let source = format!("kick-{n}.wav");
+            let mut hit = event(&source, "Kick", 1.);
+            hit.take.0 = source.clone();
+            let mut item = item::Item::new(item::ItemId(n), id, "audio", 0., 2.);
+            item.lane = Some(LaneId(n));
+            item.data = item::KindData::from([("source".into(), item::KindValue::Text(source))]);
+            group.passes.push(Pass {
+                ranges: vec![Recording::of(&item).unwrap()],
+                settings: String::new(),
+                complete: true,
+                waiting: vec![hit].into(),
+            });
+            items.push(item);
+        }
+        project.items = item::Items::from_items(items);
+        project.editing = editing::Editing::from_groups([group]);
+        for n in [2, 1, 2] {
+            project = project.apply_all(&[choose(n)]).unwrap();
+            let marks = take_hits(&project, id, &project.comping(Owner::Track(id)));
+            assert_eq!(marks.len(), 2);
+            assert_eq!(marks.iter().find(|m| m.active).unwrap().lane, n as usize - 1);
+            let playing = hit_marks(&project);
+            assert_eq!(playing.len(), 1);
+            assert_eq!(playing[0].id.0, format!("kick-{n}.wav"));
+        }
+    }
+
+    #[test]
     fn a_hit_shows_on_its_source_and_every_folder_over_it() {
         let mut project = ProjectState::default();
         let (drums, kick, snare) = (TrackId(1), TrackId(2), TrackId(3));
@@ -260,7 +315,15 @@ pub fn press(
     let lane = geometry.at(at).into_iter().find(|a| a.kind == "lane")?;
     let track = TrackId(lane.num("track") as u64);
     let y = at.y - lane.rect.y;
-    let foot = lane.rect.h > 30.0 && y >= lane.rect.h - 8.0;
+    let head = geometry
+        .anchors
+        .iter()
+        .find(|a| a.kind == "take-lane" && a.parent.as_ref() == Some(&lane.id))
+        .map_or(lane.rect.h, |a| a.rect.y - lane.rect.y);
+    if y >= head {
+        return None;
+    }
+    let foot = head > 30. && y >= head - 8.;
     if !foot && y > 10.0 {
         return None;
     }
@@ -652,6 +715,61 @@ pub fn strips(project: &ProjectState) -> Vec<Strip> {
                     .filter(|i| i.lane == Some(lanes.edit) && (i.rate - 1.).abs() > 1e-6)
                 {
                     add(item.position, item.end(), Some(item.rate), false);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The original attacks on open takes. These are references for swiping,
+/// separate from the selectable strokes of the playing row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TakeHit {
+    pub lane: usize,
+    pub at: f64,
+    pub class: editing::ClassLabel,
+    pub active: bool,
+    pub ghost: bool,
+}
+
+#[must_use]
+pub fn take_hits(project: &ProjectState, track: TrackId, display: &comping::Comping) -> Vec<TakeHit> {
+    use project::lanes::Owner;
+    let mut out = Vec::new();
+    for group in project.editing.groups() {
+        for pass in &group.passes {
+            for range in &pass.ranges {
+                if range.track != track && !project.tracks.is_within(range.track, track) {
+                    continue;
+                }
+                let Some(stack) = project.compings.get(Owner::Track(range.track)) else {
+                    continue;
+                };
+                let segments = stack.segments();
+                for item in project.items.on(range.track).filter(|i| range.matches(i)) {
+                    let Some(index) = stack.lanes().iter().position(|l| Some(l.id) == item.lane) else {
+                        continue;
+                    };
+                    let Some(lane) = comping::matching_pass(stack, index, display) else {
+                        continue;
+                    };
+                    for e in pass
+                        .waiting
+                        .iter()
+                        .chain(&group.events)
+                        .filter(|e| range.holds(e) && item.position <= e.at && e.at < item.end())
+                    {
+                        out.push(TakeHit {
+                            lane,
+                            at: e.at,
+                            class: e.class.clone(),
+                            ghost: e.flags.contains(&Flag::Ghost),
+                            active: segments
+                                .iter()
+                                .any(|s| Some(s.lane) == item.lane && s.start <= e.at && e.at < s.end),
+                        });
+                    }
                 }
             }
         }

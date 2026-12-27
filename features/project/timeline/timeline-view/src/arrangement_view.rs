@@ -803,6 +803,7 @@ pub fn ArrangementView(
         }
     }
     let derived_from = DerivedFrom {
+        open_takes: timeline.view.lanes_shown.clone(),
         project: ProjectState {
             items: project.items.clone(),
             tracks: project.tracks.clone(),
@@ -3393,6 +3394,7 @@ impl Driver {
 /// its items by whether they're the same list).
 #[derive(Clone)]
 struct DerivedFrom {
+    open_takes: Vec<track::TrackId>,
     /// The project's parts it's made from, the rest as a new project's (a
     /// solo, a fader, a send: none of them).
     project: ProjectState,
@@ -3404,7 +3406,11 @@ struct DerivedFrom {
 
 impl PartialEq for DerivedFrom {
     fn eq(&self, other: &DerivedFrom) -> bool {
-        self.project.same_as(&other.project) && self.colours == other.colours && self.shut == other.shut && self.look == other.look
+        self.open_takes == other.open_takes
+            && self.project.same_as(&other.project)
+            && self.colours == other.colours
+            && self.shut == other.shut
+            && self.look == other.look
     }
 }
 
@@ -3496,7 +3502,7 @@ impl Derived {
             .iter()
             .map(|it| it.position.as_seconds() + it.length.as_seconds())
             .fold(0.0, f64::max);
-        let lanes = std::sync::Arc::new(crate::canvas::track_lanes(project));
+        let lanes = std::sync::Arc::new(crate::canvas::track_lanes(project, &timeline.view.lanes_shown));
         let roles = std::sync::Arc::new(crate::canvas::roles(project));
         let hits = std::sync::Arc::new(timeline_view_model::hits::hit_marks(project));
         let (fields, tempo) = (memo.serials(), key_of_parts(format!("{:?}", project.tempo)));
