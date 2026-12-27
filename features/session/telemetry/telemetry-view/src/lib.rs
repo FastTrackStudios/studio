@@ -190,7 +190,7 @@ pub fn TelemetrySettings(telemetry: Telemetry) -> Element {
     let Shown { on, decided_by, note } = shown(in_force());
     let locked = decided_by.is_some();
     let place = place();
-    let (track, knob) = if on { (LIT, "18px") } else { ("#26282d", "2px") };
+    let (track, align) = if on { (LIT, "flex-end") } else { ("#26282d", "flex-start") };
     let (opacity, cursor) = if locked { ("0.45", "default") } else { ("1", "pointer") };
     let decides = decided_by.unwrap_or("choice");
     rsx! {
@@ -207,7 +207,7 @@ pub fn TelemetrySettings(telemetry: Telemetry) -> Element {
                         aria_label: "Send usage and crash reports",
                         aria_checked: "{on}",
                         aria_disabled: "{locked}",
-                        style: "position:relative; flex:none; width:38px; height:22px; border-radius:11px; background:{track}; border:1px solid {RIM}; opacity:{opacity}; cursor:{cursor};",
+                        style: "display:flex;align-items:center;justify-content:{align};box-sizing:border-box;padding:2px;flex:none;width:38px;height:22px; border-radius:11px; background:{track}; border:1px solid {RIM}; opacity:{opacity}; cursor:{cursor};",
                         onclick: move |_| {
                             if locked {
                                 return;
@@ -216,7 +216,7 @@ pub fn TelemetrySettings(telemetry: Telemetry) -> Element {
                             // As it is now, whether or not it was kept.
                             in_force.set(telemetry.read.call(()));
                         },
-                        div { style: "position:absolute; top:2px; left:{knob}; width:16px; height:16px; border-radius:8px; background:#ffffff;" }
+                        div { style: "flex:none;width:16px; height:16px; border-radius:8px; background:#ffffff;" }
                     }
                 }
                 if let Some(why) = failed() {

@@ -162,7 +162,7 @@ const RULE: &str = "#2a2c31";
 const TEXT: &str = "#e8e9ec";
 const DIM: &str = "#8b9099";
 const FAINT: &str = "#969eab";
-const BUTTON: &str = "background:#292e37;color:#e9edf3;border:1px solid #404650;border-radius:6px;padding:6px 10px;margin:3px 6px;cursor:pointer;font-size:13px;";
+const BUTTON: &str = "background:#292e37;color:#e9edf3;border:1px solid #404650;border-radius:6px;padding:6px 10px;margin:3px 6px 3px 0;cursor:pointer;font-size:13px;";
 const INPUT: &str =
     "background:#101216;color:#f3f5f8;border:1px solid #363c46;border-radius:6px;padding:7px 9px;min-width:0;flex:1;font-size:13px;";
 const RAISED: &str = "#26282d";
@@ -231,6 +231,8 @@ fn TitleStrip() -> Element {
 #[component]
 pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>, section: Section, view: View) -> Element {
     let mut narrow = use_signal(|| cfg!(feature = "phone"));
+    let mut stacked = use_signal(|| false);
+    use_context_provider(|| Stacked(stacked));
     let mut browsing = use_signal(|| false);
     let menu = narrow() && browsing();
     let stack = if narrow() { "column" } else { "row" };
@@ -296,11 +298,11 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
     rsx! {
         div {
             "data-settings": "",
-            onresize:move |e|if let Ok(size)=e.get_content_box_size(){narrow.set(size.width<710.);},
+            onresize:move |e|if let Ok(size)=e.get_content_box_size(){narrow.set(size.width<710.);stacked.set(size.width<475.);},
             style: "position:relative; flex:1 1 0; min-height:0; min-width:0; display:flex;flex-direction:{stack}; color:{TEXT}; font-family:{FONT}; font-size:13px;",
             onmounted: move |event| async move {
                 if let Ok(rect) = event.data().get_client_rect().await {
-                    origin.set((rect.origin.x, rect.origin.y));narrow.set(rect.size.width<710.);
+                    origin.set((rect.origin.x, rect.origin.y));narrow.set(rect.size.width<710.);stacked.set(rect.size.width<475.);
                 }
             },
             if let Some(open) = popup() {
@@ -477,8 +479,7 @@ fn EditingPage(view: View, display: device_settings::Display) -> Element {
         .find(|(_, center, _)| *center == now.rows)
         .map(|(code, ..)| *code);
     rsx! {
-        div { style: "font-size:11px; font-weight:600; letter-spacing:0.06em; color:{FAINT}; padding:4px 14px 0;", "ZOOM" }
-        div { style: "border-radius:10px; background:{CARD}; border:1px solid {RULE}; padding:6px 0;",
+        Group { title: "Zoom",
             Field { label: "Time zooms about",
                 Segments {
                     values: TIME_CENTERS.iter().map(|(code, ..)| *code).collect::<Vec<_>>(),
@@ -492,7 +493,6 @@ fn EditingPage(view: View, display: device_settings::Display) -> Element {
                     },
                 }
             }
-            Note { "A pinch or ⌘ with the wheel zooms the time about this." }
             Field { label: "Rows zoom about",
                 Segments {
                     values: ROWS_CENTERS.iter().map(|(code, ..)| *code).collect::<Vec<_>>(),
@@ -506,7 +506,6 @@ fn EditingPage(view: View, display: device_settings::Display) -> Element {
                     },
                 }
             }
-            Note { "⌥ with the wheel sets the tracks' height: from a line each to one taking most of the view." }
             Field { label: "Drag zooms horizontally",
                 Toggle {
                     on: now.drag.time,
@@ -536,8 +535,7 @@ fn EditingPage(view: View, display: device_settings::Display) -> Element {
 fn AppearancePage(view: View, display: device_settings::Display) -> Element {
     let apply = use_context::<Apply>().0;
     rsx! {
-        div { style: "font-size:11px; font-weight:600; letter-spacing:0.06em; color:{FAINT}; padding:4px 14px 0;", "POINTER" }
-        div { style: "border-radius:10px; background:{CARD}; border:1px solid {RULE}; padding:6px 0;",
+        Group { title: "Pointer",
             Field { label: "Line at pointer",
                 Toggle {
                     on: display.pointer_line,
@@ -547,10 +545,8 @@ fn AppearancePage(view: View, display: device_settings::Display) -> Element {
                     },
                 }
             }
-            Note { "A faint line down the lanes where the pointer is." }
         }
-        div { style: "font-size:11px; font-weight:600; letter-spacing:0.06em; color:{FAINT}; padding:4px 14px 0;", "METERS" }
-        div { style: "border-radius:10px; background:{CARD}; border:1px solid {RULE}; padding:6px 0;",
+        Group { title: "Meters",
             Field { label: "Meter update rate",
                 Segments {
                     values: mixer_view_model::meters::HZ_CHOICES.to_vec(),
@@ -563,7 +559,7 @@ fn AppearancePage(view: View, display: device_settings::Display) -> Element {
                     },
                 }
             }
-            Note { "How many times a second the meters in the track headers and the mixer move; never faster than the window draws." }
+            Note { "Meters cannot update faster than the window draws." }
         }
     }
 }
@@ -666,14 +662,13 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
     let guard = reading.guard;
     let preroll = reading.seek_preroll;
     rsx! {
-        div { style: "display:flex; align-items:center; gap:12px;",
-            span {style:"flex:1;color:{DIM};", "Changing devices or buffer size restarts audio."}
-            div { "data-audio-status": "{state}", style: "flex:none; display:flex; align-items:center; gap:8px; color:{DIM}; font-size:12px;",
-                div { style: "width:8px; height:8px; border-radius:4px; background:{dot};" }
-                "{state}"
-            }
-        }
         Group { title: "Devices",
+            Field { label:"Audio engine",
+                div { "data-audio-status": "{state}", style:"display:flex;align-items:center;gap:8px;color:{DIM};",
+                    div { style:"width:8px;height:8px;border-radius:4px;background:{dot};" }
+                    "{state}"
+                }
+            }
             Field { label: "Output",
                 Select { value: output_shown, open: open_mark == Some("output"), mark: "output", ontoggle: {
                     let (names, on) = (reading.outputs.clone(), output.clone());
@@ -686,6 +681,7 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
                     move |at| list(Listing::Input, input_names.clone(), on.clone(), at)
                 } }
             }
+            Note {"Changing devices or buffer size restarts audio."}
         }
         Group { title: "Format",
             Field { label: "Sample rate",
@@ -784,10 +780,14 @@ fn Figure(label: &'static str, value: String) -> Element {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Stacked(Signal<bool>);
+
 /// A line under a field saying what it does.
 #[component]
 fn Note(children: Element) -> Element {
-    rsx! { div { style: "padding:0 14px 8px 148px; color:{DIM}; font-size:12px; line-height:16px;", {children} } }
+    let indent = if use_context::<Stacked>().0() { 14 } else { 202 };
+    rsx! { div { style: "padding:0 14px 8px {indent}px; color:{DIM}; font-size:12px; line-height:16px;", {children} } }
 }
 
 // Native windows do not synthesize a button click for Enter and Space.
@@ -826,16 +826,16 @@ fn Press(
 /// A switch: on is lit.
 #[component]
 fn Toggle(on: bool, mark: &'static str, ontoggle: EventHandler<bool>) -> Element {
-    let (track, knob) = if on { (ACCENT, "18px") } else { (RAISED, "2px") };
+    let (track, align) = if on { (ACCENT, "flex-end") } else { (RAISED, "flex-start") };
     rsx! {
         Press {
             role:"switch",aria_label:mark,aria_checked:"{on}",
             "data-settings-toggle": "{mark}",
             "data-settings-on": "{on}",
-            style: "position:relative; flex:none; width:38px; height:22px; border-radius:11px; background:{track}; border:1px solid {RULE}; cursor:pointer;",
+            style: "display:flex;align-items:center;justify-content:{align};box-sizing:border-box;padding:2px;flex:none;width:38px;height:22px; border-radius:11px; background:{track}; border:1px solid {RULE}; cursor:pointer;",
             onclick: move |_| ontoggle.call(!on),
             reset_on_double:move |_|ontoggle.call(matches!(mark,"following"|"seek-preroll")),
-            div { style: "position:absolute; top:2px; left:{knob}; width:16px; height:16px; border-radius:8px; background:#ffffff;" }
+            div { style: "flex:none;width:16px; height:16px; border-radius:8px; background:#ffffff;" }
         }
     }
 }
@@ -844,6 +844,11 @@ fn Toggle(on: bool, mark: &'static str, ontoggle: EventHandler<bool>) -> Element
 #[component]
 fn Field(label: &'static str, #[props(default)] dim: bool, children: Element) -> Element {
     let query = use_context::<Search>().0();
+    let label_style = if use_context::<Stacked>().0() {
+        "width:100%;text-align:left"
+    } else {
+        "width:174px;text-align:right"
+    };
     let hit = field_matches(label, &query);
     let highlight = if hit { "#1d3759" } else { "transparent" };
     let opacity = if dim { "0.45" } else { "1" };
@@ -852,7 +857,7 @@ fn Field(label: &'static str, #[props(default)] dim: bool, children: Element) ->
             onmounted:move|event|async move{
                 if hit {drop(event.data().scroll_to(ScrollBehavior::Smooth).await);}
             },
-            span { style: "flex:none; width:148px;text-align:right;line-height:17px; color:{DIM};", "{label}" }
+            span { style: "flex:none; {label_style};line-height:17px; color:{DIM};", "{label}" }
             div { style: "flex:1 1 210px; min-width:0; display:flex;flex-wrap:wrap;align-items:center;opacity:{opacity};", {children} }
         }
     }
@@ -930,7 +935,7 @@ fn Segments(values: Vec<u32>, on: Option<u32>, mark: &'static str, words: Callba
                             title:if value==default_pick(mark) {"Default"}else{""},
                             "data-settings-pick": "{mark}-{value}",
                             "data-settings-on": "{lit}",
-                            style: "border:0;font-size:12px;min-width:36px; height:24px; display:flex; align-items:center; justify-content:center; padding:0 8px; \
+                            style: "border:0;font-size:12px;min-width:36px; height:24px; display:flex; align-items:center; justify-content:center; padding:0 5px; \
                                     border-radius:6px; background:{bg}; color:{ink}; font-weight:{weight}; cursor:pointer;",
                             onclick: move |_| onpick.call(value),
                             reset_on_double:move |_|onpick.call(default_pick(mark)),

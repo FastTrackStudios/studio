@@ -29,6 +29,9 @@ pub struct BassEnhancer {
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
+    #[control]
+    spectra: std::sync::Arc<reverb_dsp::Spectra>,
+    tap: reverb_dsp::spectra::SpectraTap,
     dsp: Enhancer,
     automated: Automated,
 }
@@ -43,8 +46,11 @@ impl BassEnhancer {
     #[must_use]
     #[expect(clippy::new_ret_no_self, reason = "architect returns a controller and processor")]
     pub fn new(rate: SampleRate) -> (BassEnhancerController, BassEnhancerProcessor) {
+        let (spectra, tap) = reverb_dsp::spectra::spectra(f64::from(rate.hz()));
         BassEnhancer::pair(
             (Values::default(), bass_enhancer::parameters()),
+            spectra,
+            tap,
             Enhancer::new(f64::from(rate.hz())),
             Automated::new(bass_enhancer::parameters()),
         )
@@ -52,6 +58,28 @@ impl BassEnhancer {
 }
 
 impl BassEnhancerController {
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        if self.values().0[7] >= 0.5 { 3 } else { 0 }
+    }
+    #[must_use]
+    pub const fn most_latency(&self) -> u32 {
+        3
+    }
+
+    /// Analyse on the panel thread. Frame crops the full 20 Hz–20 kHz log stream to the visible axis.
+    pub fn reader(&self) -> impl Fn() -> Vec<(String, Vec<f64>)> + Send + Sync + 'static {
+        let spectra = std::sync::Arc::clone(&self.spectra.lock());
+        move || {
+            let frame = spectra.read(1. / 30.);
+            let levels = |bins: &[f32]| bins.iter().copied().map(f64::from).collect();
+            vec![
+                ("spectrum_input".into(), levels(&frame.input)),
+                ("spectrum_wet".into(), levels(&frame.wet)),
+            ]
+        }
+    }
+
     /// Set parameter `id` to `value` (normalized), heard from the next block.
     ///
     /// # Errors
@@ -116,6 +144,10 @@ impl Processor for BassEnhancerProcessor {
         "bass-enhancer"
     }
 
+    fn latency(&self) -> u32 {
+        self.dsp.latency()
+    }
+
     fn ports(&self) -> &[Port] {
         PORTS
     }
@@ -141,13 +173,20 @@ impl Processor for BassEnhancerProcessor {
         let mut events = inputs.get::<midi::Midi>(1).map_or(&[][..], |m| m.as_slice()).iter().peekable();
         let frames = (block.frames as usize).min(out.frames()).min(input.frames());
         let last = input.channels().saturating_sub(1);
+        self.dsp.begin_block(frames);
+        let watched = self.tap.begin(frames);
         for k in 0..frames {
             while let Some(event) = events.next_if(|e| e.offset as usize <= k) {
                 if let Some((key, _)) = event.started_note() {
                     self.dsp.note_on(key);
                 }
             }
-            let ([left, right], _) = self.dsp.tick([input.channel(0)[k], input.channel(1.min(last))[k]]);
+            let dry = [input.channel(0)[k], input.channel(1.min(last))[k]];
+            let ([left, right], wet) = self.dsp.tick(dry);
+            if watched {
+                let pair = |[l, r]: [f32; 2]| (f64::from(l), f64::from(r));
+                self.tap.push(pair(dry), pair(wet), pair([left, right]));
+            }
             out.channel_mut(0)[k] = left;
             if out.channels() > 1 {
                 out.channel_mut(1)[k] = right;

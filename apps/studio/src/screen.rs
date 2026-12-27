@@ -318,6 +318,7 @@ pub struct Screen {
     pub title_prefs: Signal<crate::title_bar::Prefs>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
     pub insert_media: Signal<bool>,
+    pub align: Signal<bool>,
     /// The ruler's global tracks open, or folded into it (the default).
     pub ruler_open: Signal<bool>,
     /// The workspace's mode (Organize, Record, Edit, Mix…), as drawn: which
@@ -701,6 +702,7 @@ impl Screen {
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             held_files: Default::default(),
             insert_media: Signal::new(false),
+            align: Signal::new(false),
             ruler_open: Signal::new(false),
             mode: Signal::new(mode),
             zooming: timeline_view_model::tools::ZoomingCell(Rc::new(Cell::new(crate::settings::zoom(display)))),
@@ -2529,6 +2531,7 @@ impl Screen {
                 }
             }
             Command::InsertMedia => self.insert_media.clone().set(true),
+            Command::AlignTracks => self.align.clone().set(true),
             Command::OpenRender => {
                 let mut sheet = self.render_sheet;
                 let opened = sheet.peek().opened();
@@ -6937,6 +6940,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         // A key on its way to the window: the arrangement's bindings first.
         onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
         crate::insert_media::Picker {}
+        crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
         // none in a mode that shows none there.
         crate::toolbars::LeftToolbar {}

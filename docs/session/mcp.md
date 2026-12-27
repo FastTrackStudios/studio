@@ -172,6 +172,27 @@ first give it the lane there: `comping_add_comp_area` with the lane that plays.
 Reach for `batch` when there are many: it is one undo step, and the engine
 takes it in once.
 
+### Align a kit
+
+Select tracks or their folder and choose Edit → Align microphones (Ctrl+Alt+J).
+The eight seconds begin at the time selection or edit cursor. Select a row,
+then Use focused mic to change the reference. Up and Down move focus, Left and
+Right nudge one sample, F flips polarity and U includes or excludes a row.
+A and B audition the dry mono sum at matched integrated loudness. Pair A and
+Pair B isolate the selected mic with its reference. Stop ends the audition.
+Apply selected writes track effects together. Undo takes the whole change back.
+
+The open song's `mix.align_tracks` accepts `{"tracks":[42],"from":48}` for
+a folder or a list of tracks. Add `"reference":62` to override the overhead.
+The result gives the current and proposed signed delay in 48 kHz samples
+(positive means later), polarity, correlation and whether each mic is included.
+Review the proposed changes first. Add `"apply":true` to commit, optionally
+with `"fixes":{"44":{"samples":15,"flip":false},"45":null}` to set one
+correction and exclude another. A linked trigger follows its mic's timing.
+Rooms and overheads retain their distance by default. Check match means
+the score was weak, a different cycle matched just as well or the search
+reached the edge of its 8 ms range.
+
 ### The drum-mixing skill's old tool names
 
 The skill was written against old Studio's MCP; each name is a Session tool now

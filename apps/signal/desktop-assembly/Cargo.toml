@@ -65,6 +65,7 @@ pitch-engine.workspace = true
 unison-engine.workspace = true
 pitch-correction-engine.workspace = true
 transient-engine.workspace = true
+bass-enhancer-engine.workspace = true
 drum-trigger-engine.workspace = true
 nam-engine.workspace = true
 amp-sim-engine.workspace = true

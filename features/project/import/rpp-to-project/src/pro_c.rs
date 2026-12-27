@@ -115,18 +115,77 @@ pub fn studio_compressor_settings(processor: &str, component: &[u8]) -> (Setting
     decode(processor, component).unwrap_or_else(|| (vec![], "Default Clean compressor · unrecognized or incomplete saved state".into()))
 }
 
+// The 46-word bank predates Auto Threshold, Character and the newer styles.
+// Its first eight styles follow Studio's order. Only reuse a conversion for
+// fields with the same units. Keep all other words visible in the preview.
+fn older_settings(label: &str, bank: &[f32; 46]) -> (Settings, String) {
+    let mut values = vec![];
+    let mut manual = vec![];
+    for (i, &raw) in bank.iter().enumerate() {
+        let x = f64::from(raw);
+        let setting = match i {
+            0 if x.fract() == 0. && (0.0..8.).contains(&x) => Some((id::STYLE, x)),
+            1 => translate(1, x),
+            2..=7 => translate(i + 2, x),
+            8 if (0.0..=comp::MAX_LOOKAHEAD_MS).contains(&x) => Some((id::LOOKAHEAD, x)),
+            9 => translate(11, x),
+            10..=14 => translate(i + 5, x),
+            17 => translate(22, x),
+            18 => translate(26, x),
+            _ => None,
+        };
+        if let Some((key, value)) = setting {
+            values.push((key.to_owned(), value));
+        } else {
+            manual.push(format!("#{i}={raw}"));
+        }
+    }
+    let mut estimate = String::new();
+    if bank[0] == 3.
+        && bank[14] == 1.
+        && let Some(trim) = vocal_trim(&values)
+    {
+        values.push((id::OUTPUT_LEVEL.into(), trim));
+        estimate = format!(" · estimated Vocal auto gain adjustment {trim:+.2} dB on output");
+    }
+    (
+        values,
+        format!(
+            "Pro-C 2 preset {label:?} · saved fields with estimated timing and ratio{estimate} · original only (zero-based) {}",
+            manual.join(", ")
+        ),
+    )
+}
+
+// On vocal material, the quiet gain is closer to the reduction at the
+// loudest of Studio's three operating points than to their weighted mean.
+// Keep Auto Gain active and expose the difference as an editable trim.
+// Mirror the Vocal soft knee in dynamics-dsp (styles and DynamicsCurve).
+fn vocal_trim(settings: &Settings) -> Option<f64> {
+    let get = |key: &str| settings.iter().find(|(k, _)| k == key).map(|(_, v)| *v);
+    let threshold = get(id::THRESHOLD)?;
+    let slope = 1. - get(id::RATIO)?.recip();
+    let knee = (get(id::KNEE)? + 44.).min(72.);
+    let range = get(id::RANGE)?;
+    let reduction = |db: f64| {
+        let over = db - threshold;
+        let excursion = if over >= knee / 2. {
+            over
+        } else {
+            (over + knee / 2.).max(0.).powi(2) / (2. * knee)
+        };
+        (excursion * slope).min(range)
+    };
+    let peak = reduction(-6.);
+    let average = 0.5 * reduction(-18.) + 0.35 * reduction(-12.) + 0.15 * peak;
+    Some(peak.min(24.) - average.min(24.))
+}
+
 fn decode(processor: &str, bytes: &[u8]) -> Option<(Settings, String)> {
     if processor == "79F415E3C8E74807AD5DA3CF7024F618" {
         let (label, rest) = preset(bytes.strip_prefix(b"FabF\x02\0\0\0")?)?;
         let bank = bank::<46>(rest.strip_prefix(b"\0\0\0\0.\0\0\0")?)?;
-        let fields = bank.iter().enumerate().map(|(i, v)| format!("#{i}={v}")).collect::<Vec<_>>();
-        return Some((
-            vec![],
-            format!(
-                "Pro-C 2 preset {label:?} · Default Clean compressor · saved fields (names and units unknown, zero-based): {}",
-                fields.join(", ")
-            ),
-        ));
+        return Some(older_settings(label, &bank));
     }
     if !matches!(processor, "com.FabFilter.Pro-C.3" | "B0A765D64EFE42FA8C7EFA87BF5DA0A9") {
         return None;
@@ -283,12 +342,35 @@ mod tests {
         assert_eq!(translate(1, -61.), None);
     }
     #[test]
-    fn older_bank_retains_preset_and_unlabelled_values() {
+    fn older_bank_carries_vocal_controls_and_reports_untranslated_words() {
         let mut b = b"FabF\x02\0\0\0\x03\0\0\0Vox\0\0\0\0.\0\0\0".to_vec();
-        b.extend([3f32, -12.].into_iter().flat_map(f32::to_le_bytes));
-        b.extend([0; 44 * 4]);
+        let mut p = [0f32; 46];
+        p[..19].copy_from_slice(&[
+            3., -12., 0.6, 18., 60., 0., 0.2, 0., 2., 0., 0.075, 0., -1., 0., 1., 0., 0., -2., 0.5,
+        ]);
+        b.extend(p.into_iter().flat_map(f32::to_le_bytes));
         let (params, line) = studio_compressor_settings(V2, &b);
-        assert!(params.is_empty() && line.contains("Vox") && line.contains("#1=-12") && line.contains("#45=0"));
+        let get = |id: &str| params.iter().find(|v| v.0 == id).unwrap().1;
+        assert_eq!(get(id::STYLE), 3.);
+        assert_eq!(get(id::THRESHOLD), -12.);
+        assert!((get(id::RATIO) - 4.).abs() < 0.001);
+        assert_eq!(get(id::KNEE), 18.);
+        assert_eq!(get(id::RANGE), 60.);
+        assert_eq!(get(id::LOOKAHEAD), 2.);
+        assert_eq!(get(id::AUTO_MAKEUP), 1.);
+        assert_eq!(get(id::DRY_GAIN), comp::DRY_OFF_DB);
+        assert_eq!(get(id::SC_LEVEL), -2.);
+        assert!((get(id::MAKEUP) - 2.7).abs() < 0.001);
+        assert!((get(id::OUTPUT_LEVEL) - 3.114).abs() < 0.01);
+        assert!(line.contains("Vox") && line.contains("estimated Vocal") && line.contains("#45=0"));
+        p[14] = 0.;
+        assert!(!older_settings("", &p).0.iter().any(|(k, _)| k == id::OUTPUT_LEVEL));
+        p[14] = 1.;
+        p[4] = 0.;
+        assert_eq!(vocal_trim(&older_settings("", &p).0), Some(0.));
+        p[2] = 2.;
+        assert!(vocal_trim(&older_settings("", &p).0).is_none());
+        assert!(decode(V2, &b[..b.len() - 1]).is_none());
         assert!(decode(V3, &b).is_none());
     }
     #[test]

@@ -52,7 +52,7 @@ use processor::Processor;
 use project_graph::Takes;
 
 /// The signal blocks a slot can hold on their own, as `fts:<name>`.
-pub const BLOCKS: &[&str] = &["gain", "drive"];
+pub const BLOCKS: &[&str] = &["gain", "drive", "align"];
 
 /// [`make`], a panic in it caught: an effect whose making panics is
 /// [`Unmade::Panicked`], so the graph is changed whole or not at all and
