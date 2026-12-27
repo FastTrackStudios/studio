@@ -229,7 +229,7 @@ pub struct LoroProject {
     items_changed: std::sync::Arc<std::sync::Mutex<ItemsChanged>>,
     _items_watch: loro::Subscription,
     /// The top-level parts changed since the project was last read.
-    roots_changed: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>,
+    roots_changed: std::sync::Arc<std::sync::Mutex<ChangedRoots>>,
     _roots_watch: loro::Subscription,
     /// What this copy made, to put back when somebody else's takes its
     /// place ([`receive`](Self::receive)).
@@ -265,21 +265,70 @@ impl ItemsChanged {
     }
 }
 
+#[derive(Default)]
+struct ChangedRoots {
+    parts: BTreeSet<String>,
+    gains: BTreeSet<String>,
+}
+
+impl ChangedRoots {
+    // A new track, a removal or any other field goes through read_parts.
+    // A fader alone cannot change membership, routing or item validity.
+    fn refresh_mixer(&self, doc: &LoroDoc, project: &mut ProjectState) -> bool {
+        if self.parts.iter().any(|root| root != MASTER) || self.parts.is_empty() && self.gains.is_empty() {
+            return false;
+        }
+        let mut mixer = project.mixer.clone();
+        if self.parts.contains(MASTER) {
+            mixer.master = mixer::Mixer::from_parts(read_master(doc), [], &project.tracks).master;
+        }
+        for key in &self.gains {
+            let Ok(id) = key.parse::<u64>() else { return false };
+            if id.to_string() != *key {
+                return false;
+            }
+            let Some(value) = doc.get_map(TRACKS).get(key) else { return false };
+            let Some(track) = read_record::<TrackRecord>(&value.get_deep_value()) else {
+                return false;
+            };
+            let action = mixer::MixerAction::SetVolume {
+                id: TrackId(id).into(),
+                gain: track.strip.gain,
+            };
+            let Ok(next) = mixer.apply(&project.tracks, &action) else {
+                return false;
+            };
+            mixer = next;
+        }
+        project.mixer = mixer;
+        true
+    }
+}
+
 /// A subscription that notes each top-level part that changes.
-fn watch_roots(doc: &LoroDoc, roots: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>) -> loro::Subscription {
+fn watch_roots(doc: &LoroDoc, roots: std::sync::Arc<std::sync::Mutex<ChangedRoots>>) -> loro::Subscription {
     doc.subscribe_root(std::sync::Arc::new(move |event: loro::event::DiffEvent<'_>| {
         let mut roots = roots.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for diff in &event.events {
             let root = diff.path.first().map_or(diff.target, |(id, _)| id);
             match root {
                 loro::ContainerID::Root { name, .. } => {
-                    roots.insert(name.to_string());
+                    if name.as_str() == TRACKS
+                        && let [_, (_, loro::Index::Key(key))] = diff.path
+                        && let loro::event::Diff::Map(delta) = &diff.diff
+                        && delta.updated.len() == 1
+                        && delta.updated.contains_key("gain")
+                    {
+                        roots.gains.insert(key.to_string());
+                    } else {
+                        roots.parts.insert(name.to_string());
+                    }
                 }
                 // A container that isn't under a root: say the items did,
                 // so the next read is a whole one.
                 loro::ContainerID::Normal { .. } => {
-                    roots.insert(ITEMS.to_owned());
-                    roots.insert(COMPINGS.to_owned());
+                    roots.parts.insert(ITEMS.to_owned());
+                    roots.parts.insert(COMPINGS.to_owned());
                 }
             }
         }
@@ -325,7 +374,7 @@ impl LoroProject {
         undo.add_exclude_origin_prefix(UNSTEPPED);
         let items_changed = std::sync::Arc::new(std::sync::Mutex::new(ItemsChanged::All));
         let _items_watch = watch_items(&doc, items_changed.clone());
-        let roots_changed: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>> = std::sync::Arc::default();
+        let roots_changed: std::sync::Arc<std::sync::Mutex<ChangedRoots>> = std::sync::Arc::default();
         let _roots_watch = watch_roots(&doc, roots_changed.clone());
         let made: std::sync::Arc<std::sync::Mutex<rescue::Made>> = std::sync::Arc::default();
         let _made_watch = rescue::watch_made(&doc, made.clone());
@@ -373,6 +422,13 @@ impl LoroProject {
             return project.clone();
         }
         let roots = std::mem::take(&mut *self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        if let Some((at, project)) = seen.as_mut()
+            && roots.refresh_mixer(&self.doc, project)
+        {
+            *at = now;
+            return project.clone();
+        }
+        let roots = roots.parts;
         // Only some items changed (or none), and nothing they're made valid
         // against: the last read's items, those that changed read again,
         // the rest of the project read and made valid around them.
@@ -472,7 +528,7 @@ impl LoroProject {
     fn start_from_read(&self) {
         // What changed up to here is in the read taken: the next read starts
         // from it (its items; the raw items kept for a whole read are behind).
-        self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        *self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ChangedRoots::default();
         *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ItemsChanged::none();
         *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
@@ -1204,8 +1260,19 @@ fn view_with(doc: &LoroDoc, items: Vec<Item>) -> ProjectState {
     parts.into()
 }
 
+fn read_master(doc: &LoroDoc) -> Strip {
+    read_record(&doc.get_map(MASTER).get_deep_value()).unwrap_or_default()
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static PART_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The document's parts as they're stored, items already read.
 fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
+    #[cfg(test)]
+    PART_READS.set(PART_READS.get() + 1);
     let _span = tracing::info_span!("project.parts").entered();
     let tracks: Vec<(TrackId, TrackRecord, TrackPorts)> = in_order(
         &read_list(doc, ORDER),
@@ -1254,7 +1321,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         .get(TIMEBASE)
         .and_then(|value| read_record(&value.into_value().ok()?))
         .unwrap_or_default();
-    let master = read_record(&doc.get_map(MASTER).get_deep_value()).unwrap_or_default();
+    let master = read_master(doc);
     let value = |name: &str| song.get(name).and_then(|value| value.into_value().ok());
     let mixing = value(MIXING).and_then(|value| read_record(&value)).unwrap_or_default();
     let ganging = value(GANGING).is_none_or(|value| value != LoroValue::Bool(false));
@@ -4290,6 +4357,46 @@ mod items_read_again {
         doc.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
         doc.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
         assert_eq!(doc.undo_count(), 0);
+    }
+
+    #[test]
+    fn faders_and_their_undo_do_not_read_unrelated_parts_on_either_copy() {
+        let mut host = imported_song();
+        let mut peer = LoroProject::new(2);
+        peer.import_all(&[host.snapshot()]).unwrap();
+        let before = host.state();
+        assert_eq!(peer.state(), before);
+        for id in [mixer::StripId::MASTER, TrackId(1).into()] {
+            let volume = mixer::MixerAction::SetVolume { id, gain: 0.7834 };
+            for action in [volume.into(), ProjectAction::History(HistoryAction::Undo)] {
+                let reads = PART_READS.get();
+                let bytes = host.execute_all(&[action]).unwrap();
+                peer.receive(&[bytes]).unwrap();
+                let local = host.state();
+                assert_eq!(peer.state(), local);
+                assert_eq!(PART_READS.get(), reads);
+                assert_eq!(local, view(&host.doc));
+                assert_eq!(local, view(&peer.doc));
+            }
+            assert_eq!(host.state(), before);
+        }
+    }
+
+    #[test]
+    fn a_master_move_does_not_hide_an_unread_track_change() {
+        let mut host = imported_song();
+        let mut peer = LoroProject::new(2);
+        peer.import_all(&[host.snapshot()]).unwrap();
+        assert_eq!(peer.state(), host.state());
+        let volume = mixer::MixerAction::SetVolume {
+            id: mixer::StripId::MASTER,
+            gain: 0.5,
+        };
+        for action in [rename(), volume.into()] {
+            peer.receive(&[host.execute_all(&[action]).unwrap()]).unwrap();
+        }
+        assert_eq!(peer.state(), view(&peer.doc));
+        assert_eq!(peer.state(), host.state());
     }
 
     #[test]
