@@ -671,8 +671,14 @@ impl SandboxHost {
         };
         let selected = lock(&hosted.main).clone().map(|(_, ports)| ports);
         let ports = selected.as_ref().unwrap_or(&child.plugin.ports);
+        let vst3 = child.plugin.id.format == plugin_host::Format::Vst3;
+        let outputs = if vst3 {
+            (2 * plugin_audio::output_pairs(ports).len()) as u16
+        } else {
+            main(&ports.audio_out)
+        };
         let shape = Shape {
-            channels: main(&ports.audio_in).max(main(&ports.audio_out)).max(2),
+            channels: main(&ports.audio_in).max(outputs).max(2),
             max_frames,
         };
         let made = self.0.regions.fetch_add(1, Ordering::Relaxed);
@@ -715,14 +721,18 @@ impl SandboxHost {
         let mut processor = SandboxedProcessor::new(
             region,
             // A CLAP tells live notes from the track's: its live port too.
-            plugin_audio::with_main_pairs(
-                if child.plugin.id.format == plugin_host::Format::Clap {
-                    plugin_audio::ports_with_live(ports)
-                } else {
-                    plugin_audio::ports_for(ports)
-                },
-                ports,
-            ),
+            if vst3 {
+                plugin_audio::vst3_ports(ports)
+            } else {
+                plugin_audio::with_main_pairs(
+                    if child.plugin.id.format == plugin_host::Format::Clap {
+                        plugin_audio::ports_with_live(ports)
+                    } else {
+                        plugin_audio::ports_for(ports)
+                    },
+                    ports,
+                )
+            },
             latency,
             deadline,
             Arc::clone(&hosted.watch),

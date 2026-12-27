@@ -99,6 +99,35 @@ pub fn with_main_pairs(ports: &[Port], of: &Ports) -> alloc::vec::Vec<Port> {
     all
 }
 
+/// VST3 outputs in graph order. Keep the main bus first and place
+/// each remaining bus on fresh stereo pairs. The engine has 32 lanes.
+#[must_use]
+pub fn output_pairs(of: &Ports) -> alloc::vec::Vec<(usize, usize)> {
+    let main = of.audio_out.iter().position(|bus| bus.main).unwrap_or(0);
+    core::iter::once(main)
+        .chain((0..of.audio_out.len()).filter(|&bus| bus != main))
+        .filter_map(|bus| of.audio_out.get(bus).map(|port| (bus, port)))
+        .flat_map(|(bus, port)| (0..usize::from(port.channels)).step_by(2).map(move |channel| (bus, channel)))
+        .take(MAIN_PAIRS.len() + 1)
+        .collect()
+}
+
+/// The graph needs the same output ports on both sides of the sandbox.
+#[must_use]
+pub fn vst3_ports(of: &Ports) -> alloc::vec::Vec<Port> {
+    let mut all = with_main_pairs(ports_for(of), of);
+    let count = main_pair_ports(&all, Direction::Output).len();
+    let total = output_pairs(of).len();
+    all.extend(
+        MAIN_PAIRS
+            .iter()
+            .take(total.saturating_sub(1))
+            .skip(count.saturating_sub(1))
+            .map(|name| Port::output::<Audio>(name)),
+    );
+    all
+}
+
 /// Where a processor's main pairs are among its `direction` ports, in
 /// order: its sound (`in` or `out`), then `main2`, `main3`, … as far as it
 /// has them. Channel `c` of its main is side `c % 2` of the pair `c / 2`.
@@ -271,6 +300,26 @@ mod tests {
             channels: 2,
             main,
         }
+    }
+
+    #[test]
+    fn instrument_returns_have_separate_pairs_in_bus_order() {
+        let mut kit = Ports {
+            midi_in: true,
+            audio_out: vec![port(false); 16],
+            ..Ports::default()
+        };
+        kit.audio_out[0].main = true;
+        let pairs = output_pairs(&kit);
+        assert_eq!(pairs, (0..16).map(|n| (n, 0)).collect::<alloc::vec::Vec<_>>());
+        assert_eq!(main_pair_ports(&vst3_ports(&kit), Direction::Output).len(), 16);
+        kit.audio_out[0].main = false;
+        kit.audio_out[0].channels = 1;
+        kit.audio_out[1].main = true;
+        kit.audio_out[1].channels = 4;
+        let pairs = output_pairs(&kit);
+        assert_eq!(&pairs[..4], &[(1, 0), (1, 2), (0, 0), (2, 0)]);
+        assert_eq!(pairs.len(), 16);
     }
 
     #[test]
