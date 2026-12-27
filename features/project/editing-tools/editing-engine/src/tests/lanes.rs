@@ -340,3 +340,54 @@ fn a_mic_that_joins_a_kit_not_cut_yet_is_whole_though_it_rings_on() {
     let mic = &after.group(GROUP).unwrap().tracks[1];
     assert_eq!(shape(&after.edit_items(mic)), [(1.0, 15.0, 4.0, "room.wav")]);
 }
+
+#[test]
+fn every_take_keeps_corrections_through_a_comp_and_reopen() {
+    let struck = |at: f64| {
+        let mut samples = silence(20., 7);
+        strike(&mut samples, at, 60., 0.7, 0.2, 2);
+        samples
+    };
+    // Different recordings, identical attack time on the timeline.
+    let media = Memory::with([("a.wav", struck(2.)), ("b.wav", struck(6.))]);
+    let mut song = song(item(), None);
+    song.takes = takes(Choice::Lane(OWN), vec![]);
+    let mut group = song.group(GROUP).unwrap().clone();
+    group.preset = edit_classes_dsp::presets::drums();
+    group.tracks[0].classes = vec![ClassLabel::new("Kick")];
+    song.editing = Editing::from_groups([group]);
+    let detect = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: vec![],
+        settings: DetectPatch::default(),
+        all_takes: true,
+    };
+    let engine = EditingEngine::new(media);
+    let mut song = song.after(&engine.edit(song.clone(), detect.clone()).unwrap()).unwrap();
+    let first = &song.group(GROUP).unwrap().events[0];
+    assert_eq!(first.take.0, "a.wav");
+    let id = first.id.clone();
+    song.editing = song
+        .editing
+        .apply(&EditingAction::MoveEvent {
+            id: GROUP,
+            event: id.clone(),
+            to: editing::Shift::To { seconds: 3.03 },
+        })
+        .unwrap();
+    let select = |song: &mut Song, stack| {
+        song.takes = stack;
+        song.editing.select_pass(TRACK, &song.items, None, |id| song.takes.get(&id));
+    };
+    select(&mut song, takes(Choice::Lane(OTHER), vec![]));
+    let other = &song.group(GROUP).unwrap().events;
+    assert_eq!(other.len(), 1);
+    assert_ne!(other[0].id, id);
+    assert_eq!(other[0].take.0, "b.wav");
+    song = song.after(&engine.edit(song.clone(), detect).unwrap()).unwrap();
+    song.editing = serde_json::from_slice(&serde_json::to_vec(&song.editing).unwrap()).unwrap();
+    select(&mut song, comped());
+    assert_eq!(song.group(GROUP).unwrap().events.len(), 1);
+    assert_eq!(song.group(GROUP).unwrap().event(&id).unwrap().at, 3.03);
+}

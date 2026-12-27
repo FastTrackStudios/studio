@@ -219,7 +219,7 @@ pub enum EditRequest {
         span: Option<Span>,
         #[serde(default)]
         classes: Vec<ClassLabel>,
-        /// Not yet: hits are found on the take that plays.
+        /// Analyse every recording and keep its hits through comp changes.
         #[serde(default)]
         all_takes: bool,
         #[serde(default)]

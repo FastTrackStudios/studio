@@ -106,8 +106,20 @@ pub fn detect(
     asked: &[ClassLabel],
     patch: &DetectPatch,
 ) -> Result<(EditingAction, Vec<String>), RequestError> {
+    analyse(song, group, span, asked, patch, |items, range| audio::hear(media, items, range))
+}
+
+pub(super) fn analyse(
+    song: &Song,
+    group: &EditGroup,
+    span: Option<Span>,
+    asked: &[ClassLabel],
+    patch: &DetectPatch,
+    read: impl Fn(&[item::Item], (f64, f64)) -> Result<audio::Heard, RequestError>,
+) -> Result<(EditingAction, Vec<String>), RequestError> {
     let Some(whole) = extent(song, group) else {
         let nothing = EditingAction::ReplaceFound {
+            passes: None,
             id: group.id,
             span,
             classes: asked.to_vec(),
@@ -130,7 +142,7 @@ pub fn detect(
     }
     // Each mic that can't be heard, once, with why.
     let mut unheard: BTreeMap<track::TrackId, RequestError> = BTreeMap::new();
-    let mut hear = |t: &GroupTrack| match audio::hear(media, &song.source_items(t), (from, to)) {
+    let mut hear = |t: &GroupTrack| match read(&song.source_items(t), (from, to)) {
         Ok(heard) => Some(heard),
         Err(why) => {
             unheard.entry(t.track).or_insert(why);
@@ -277,6 +289,7 @@ pub fn detect(
         }
     }
     let found = EditingAction::ReplaceFound {
+        passes: None,
         id: group.id,
         span,
         classes: found_of,
@@ -368,7 +381,7 @@ fn one_a_stroke(mut events: Vec<(Event, track::TrackId)>) -> Vec<Event> {
 
 /// The first track that is a source for `class` and has something recorded
 /// at `at`, else its first; a mic before a trigger.
-fn source_at<'a>(song: &Song, group: &'a EditGroup, class: &'a ClassLabel, at: f64) -> Option<&'a GroupTrack> {
+pub(super) fn source_at<'a>(song: &Song, group: &'a EditGroup, class: &'a ClassLabel, at: f64) -> Option<&'a GroupTrack> {
     let mics = || {
         group
             .sources(class)

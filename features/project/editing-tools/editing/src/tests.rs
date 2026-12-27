@@ -583,6 +583,7 @@ fn a_hit_of_a_hands_is_the_hands_again_when_its_unlocked() {
         assert_eq!(origins, [Origin::Manual, Origin::Manual, Origin::Auto]);
         let heard = unlocked
             .apply(&EditingAction::ReplaceFound {
+                passes: None,
                 id: G,
                 span: None,
                 classes: Vec::new(),
@@ -654,6 +655,7 @@ fn what_is_found_where_a_moved_hit_was_has_an_id_of_its_own() {
         ..ev("r", "A", 1.02)
     };
     let found = EditingAction::ReplaceFound {
+        passes: None,
         id: G,
         span: None,
         classes: vec![],
@@ -710,6 +712,7 @@ fn a_detection_replaces_only_found_events_of_its_classes_inside_its_span() {
     let found = vec![ev("n1", "A", 1.1), ev("n2", "A", 1.5004), ev("n3", "A", 5.0)];
     let e2 = e
         .apply(&EditingAction::ReplaceFound {
+            passes: None,
             id: G,
             span: Some(Span { from: 0.0, to: 4.0 }),
             classes: vec![ClassLabel::new("A")],
@@ -722,6 +725,7 @@ fn a_detection_replaces_only_found_events_of_its_classes_inside_its_span() {
     assert_eq!(ids, ["n1", "b1", "m", "a9"]);
     assert!(matches!(
         e.apply(&EditingAction::ReplaceFound {
+            passes: None,
             id: G,
             span: Some(Span { from: 2.0, to: 1.0 }),
             classes: vec![],
@@ -731,6 +735,7 @@ fn a_detection_replaces_only_found_events_of_its_classes_inside_its_span() {
     ));
     assert_eq!(
         e.apply(&EditingAction::ReplaceFound {
+            passes: None,
             id: G,
             span: None,
             classes: vec![],
@@ -781,6 +786,7 @@ fn a_stroke_moved_or_taken_out_by_hand_is_not_found_again() {
         .expect("moved and taken out");
     // The detector hears both where it did, the second 2 ms off.
     let again = EditingAction::ReplaceFound {
+        passes: None,
         id: G,
         span: None,
         classes: vec![],
@@ -808,6 +814,7 @@ fn a_stroke_placed_by_hand_is_not_replaced_by_finding_it_again() {
     };
     let e = e.apply(&place(Some(1.25))).expect("placed");
     let again = EditingAction::ReplaceFound {
+        passes: None,
         id: G,
         span: None,
         classes: vec![],
@@ -819,6 +826,7 @@ fn a_stroke_placed_by_hand_is_not_replaced_by_finding_it_again() {
     assert_eq!(g(&found).events[0].placed, Some(1.25));
     // Its place forgotten, it is any found stroke.
     let gone = EditingAction::ReplaceFound {
+        passes: None,
         id: G,
         span: None,
         classes: vec![],
@@ -1852,6 +1860,7 @@ fn a_click_on_two_plain_tracks_is_edited_like_any_material() {
     let found: Vec<Event> = (0..4).map(|n| ev(&format!("c{n}"), "Click", 0.5 * f64::from(n))).collect();
     let e = e
         .apply(&EditingAction::ReplaceFound {
+            passes: None,
             id: EditGroupId(7),
             span: None,
             classes: vec![],
@@ -2016,6 +2025,7 @@ fn a_stretch_recorded_again_forgets_what_was_marked_there() {
         kind: RideKind::Pair,
     });
     let refused = |at| Refused {
+        take: Default::default(),
         class: ClassLabel::new("A"),
         at,
     };
@@ -2066,6 +2076,7 @@ fn what_a_group_keeps_goes_with_the_songs_time() {
     };
     kept.zones = vec![zone(1, 1.5, 3.0), zone(2, 2.5, 3.5), zone(3, 3.0, 7.0)];
     let refused = |at| Refused {
+        take: Default::default(),
         class: ClassLabel::new("A"),
         at,
     };
@@ -2128,6 +2139,7 @@ fn what_a_hand_did_to_a_found_event_or_zone_outlives_the_next_search() {
     }];
     let found = e
         .apply(&EditingAction::ReplaceFound {
+            passes: None,
             id: G,
             span: None,
             classes: Vec::new(),
@@ -2174,6 +2186,7 @@ fn a_hand_s_own_event_moved_is_found_there_once() {
         .expect("moved");
     let found = e
         .apply(&EditingAction::ReplaceFound {
+            passes: None,
             id: G,
             span: None,
             classes: Vec::new(),

@@ -237,6 +237,27 @@ impl From<Description> for Comping {
     }
 }
 
+/// Imported stacks share slots, even when their comp labels differ.
+/// If a mic lacks a slot, match by an unambiguous take name instead.
+#[must_use]
+pub fn matching_pass(from: &Comping, index: usize, to: &Comping) -> Option<usize> {
+    // Fixed backing parts play alongside every pass of a sibling.
+    if from.lanes().len() == 1 && to.lanes().len() > 1 {
+        return None;
+    }
+    let lane = from.lanes().get(index)?;
+    let same = to.lanes().get(index);
+    if from.lanes().len() == to.lanes().len() || same.is_some_and(|other| other.name == lane.name) {
+        return same.map(|_| index);
+    }
+    if lane.name.is_empty() {
+        return None;
+    }
+    let mut matches = to.lanes().iter().enumerate().filter(|(_, other)| other.name == lane.name);
+    let (found, _) = matches.next()?;
+    matches.next().is_none().then_some(found)
+}
+
 impl Comping {
     /// The comping to show and play from whatever a merged document or an
     /// importer holds: a repeated lane or comp id keeps its first; areas
