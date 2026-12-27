@@ -559,3 +559,27 @@ fn one_large_answer_while_a_peer_is_joining_then_repair() {
         source.host.receive(now);
     }
 }
+
+#[test]
+fn a_network_window_leaves_a_large_join_to_the_host_but_repairs_a_persistent_gap() {
+    let network = FakeNetwork::new();
+    let window = on(&network, 1);
+    let receiver = on(&network, 2);
+    window.host.set_network(Arc::new(network.clone()));
+    window.host.receive(0.);
+    receiver.host.receive(0.);
+    for n in 0..12_000 {
+        window.document.edit(n);
+    }
+    let before = window.host.sent();
+    for at in [100., 2100., 4100.] {
+        receiver.host.inner().say_version();
+        window.host.receive(at);
+        assert_eq!(window.host.sent(), before);
+    }
+    receiver.host.inner().say_version();
+    window.host.receive(6100.);
+    assert_eq!(window.host.sent(), before + 1);
+    receiver.host.receive(6101.);
+    assert_eq!(window.document.version(), receiver.document.version());
+}
