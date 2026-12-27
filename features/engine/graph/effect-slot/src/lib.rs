@@ -12,14 +12,9 @@
 //!   it back on moves it back the same way. Wet changes move the same way,
 //!   so nothing steps. Effects keep running through bypass unless they
 //!   explicitly permit a restart. Reverb tails and instrument voices run on.
-//! - **A bypassed slot keeps its effect's latency**, as REAPER keeps a
-//!   bypassed FX's: its sound is the dry sound delayed by it, so bypassing
-//!   or turning it back on moves nothing in time (and a REAPER project with
-//!   a bypassed latent plug-in plays as REAPER plays it). The old engine
-//!   took a disabled FX's latency off (`render/offline.rs`, `prime`). When
-//!   the latency itself changes, the graph moves every path around it on
-//!   the block that happens, each faded ([`FADE_FRAMES`]), never cut; the
-//!   slot's own dry line moves with it, crossfaded over as long.
+//! - **Bypassing during playback keeps the delay.** The dry signal stays
+//!   aligned with its neighbours. At a stopped boundary the engine can
+//!   withdraw the delay of a bypassed slot with no scheduled enable.
 //! - **A latency that changes**: the slot is the processor the graph
 //!   compensates, so it hears [`Processor::compensate`] and passes it to
 //!   the effect; its dry line, made as long as the most latency the effect
@@ -552,7 +547,12 @@ impl Processor for EffectSlot {
     fn compensate(&mut self, frames: u32) {
         self.effect.compensate(frames);
         let delay = (frames as usize).min(self.lines.first().map_or(0, Vec::len));
-        if delay != self.delay {
+        // No old dry path to fade from when a bypassed slot starts
+        // with its delay retired. Keep the first sample intact.
+        if delay == 0 && self.share.load(Ordering::Relaxed) == 0 && self.now == 0.0 {
+            self.delay = 0;
+            self.fading = 0;
+        } else if delay != self.delay {
             self.was = self.delay;
             self.delay = delay;
             self.fading = FADE_FRAMES;

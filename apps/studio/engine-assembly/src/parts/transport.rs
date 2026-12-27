@@ -1014,6 +1014,9 @@ impl Engine {
         };
         if let Some(seconds) = landing {
             let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            if !playing {
+                mix.settle_bypass();
+            }
             mix.prioritize(seconds, &self.streamed.0);
             mix.land(seconds);
         }
