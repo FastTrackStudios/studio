@@ -583,3 +583,28 @@ fn a_network_window_leaves_a_large_join_to_the_host_but_repairs_a_persistent_gap
     receiver.host.receive(6101.);
     assert_eq!(window.document.version(), receiver.document.version());
 }
+
+#[test]
+fn sharing_an_open_song_answers_joiners_without_broadcasting_the_initial_read() {
+    let network = Arc::new(FakeNetwork::new());
+    let original = Arc::new(FakeDocument::new(1));
+    let copy = Arc::new(FakeDocument::new(2));
+    let source = host(&original, 1, None).with_network(network.clone());
+    let receiver = host(&copy, 2, None).with_network(network);
+    original.edit(10);
+    source.connect(ConnectionAction::Share).unwrap();
+    let before = source.sent();
+    source.announce();
+    assert_eq!(source.sent(), before);
+    receiver
+        .connect(ConnectionAction::Connect {
+            invite: Invite::loopback(4100),
+        })
+        .unwrap();
+    run(&[&source, &receiver]);
+    assert_eq!(copy.state(), original.state());
+    original.edit(11);
+    source.announce();
+    receiver.receive(10.);
+    assert_eq!(copy.state(), original.state());
+}
