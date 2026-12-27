@@ -766,6 +766,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         (None, None) => (None, None),
     };
+    // Compile the first window's shaders while the engine opens the song.
+    // The renderer still checks the adapter against the actual surface.
+    #[cfg(all(feature = "window", target_os = "linux"))]
+    if product() == Product::Session && !options.headless && !options.drive && env("FTS_NO_GPU_PREPARE").is_none() {
+        anyrender_vello::VelloWindowRenderer::prepare();
+    }
     // A session to load: the splash started now (it shows only if the load
     // takes a while), and the windows wait for the project (`splash.rs`).
     let loading = splash::wanted(options.path.as_deref(), &options.setlists, options.headless, joining.is_some(), env);
