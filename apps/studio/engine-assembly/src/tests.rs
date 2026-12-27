@@ -149,3 +149,33 @@ fn already_playing(config: &crate::Config) -> Option<transport::TransportState> 
         .expect("a stopped transport plays");
     Some(state)
 }
+
+/// The same input from the same song position must yield the same stream
+/// however the device or Guard divides it. Include a size that doesn't
+/// divide an FFT hop, MIDI beat or video frame.
+fn across_blocks<T: Eq>(name: &str, render: impl Fn(u32) -> Vec<T>) {
+    let reference = render(128);
+    assert!(!reference.is_empty(), "{name}: no output");
+    for block in [32, 137, 1024] {
+        let other = render(block);
+        assert_eq!(other.len(), reference.len(), "{name} at {block} frames");
+        if let Some(first) = reference.iter().zip(other).position(|(a, b)| *a != b) {
+            panic!("{name} first differs at output {first}, 128 versus {block} frames");
+        }
+    }
+}
+
+/// Compare both channels, including signed zeros. A missing processor
+/// passing dry audio through mustn't count as an effect passing the test.
+fn audio_across_blocks(name: &str, make: impl Fn(u32) -> crate::Engine) {
+    across_blocks(name, |block| {
+        let engine = make(block);
+        instruments::play(&engine);
+        let mut samples = Vec::new();
+        engine.render_into(72_000, &mut samples).unwrap();
+        assert_eq!(samples.len(), 144_000);
+        assert!(samples.iter().all(|s| s.is_finite()), "{name}: non-finite output");
+        assert!(samples.iter().any(|s| *s != 0.0), "{name}: silent");
+        samples.into_iter().map(f32::to_bits).collect()
+    });
+}

@@ -221,3 +221,25 @@ fn a_videos_sound_is_read_from_its_own_file() {
     assert_eq!(info.channels, 1);
     assert!(info.frames.abs_diff(48_000) < 2_100, "about a second: {} frames", info.frames);
 }
+
+#[test]
+fn pictures_match_across_blocks() {
+    super::across_blocks("video", |block| {
+        let folder = tempfile::tempdir().unwrap();
+        let engine = crate::start(Config {
+            block_frames: block,
+            ..config()
+        })
+        .unwrap();
+        engine.register_video(FakeVideo::slow(Duration::ZERO)).unwrap();
+        let engine = with_card(engine, folder.path());
+        engine.transport.execute(TransportAction::Seek { seconds: 0.25 }).unwrap();
+        engine.transport.execute(TransportAction::Play).unwrap();
+        (0..12)
+            .map(|_| {
+                engine.render_into(1920, &mut Vec::new()).unwrap();
+                showing(&engine).expect("a numbered frame")
+            })
+            .collect()
+    });
+}

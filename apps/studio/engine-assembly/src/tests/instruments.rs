@@ -52,9 +52,13 @@ fn by_frame(moved: bool) -> Vec<(u64, MidiEvent)> {
 }
 
 pub(super) fn engine_with(effect: &str, state: Option<String>) -> Engine {
+    with_block(effect, state, BLOCK)
+}
+
+fn with_block(effect: &str, state: Option<String>, block: u32) -> Engine {
     let engine = studio_parts::start(Config {
         output: Output::Offline,
-        block_frames: BLOCK,
+        block_frames: block,
         ..Config::default()
     })
     .unwrap();
@@ -66,7 +70,15 @@ pub(super) fn engine_with(effect: &str, state: Option<String>) -> Engine {
             }
             .into(),
             ItemAction::AddItem {
-                item: notes().item(ItemId(1), TrackId(1), 0.0, 2.0),
+                item: if effect == "fts:guide" {
+                    let mut notes = MidiItem::new();
+                    notes
+                        .notes
+                        .insert(NoteId(1), Note::new(Q, Q / 2, midi_conventions::click::BEAT, 127));
+                    notes.item(ItemId(1), TrackId(1), 0.0, 2.0)
+                } else {
+                    notes().item(ItemId(1), TrackId(1), 0.0, 2.0)
+                },
             }
             .into(),
             add_block(
@@ -474,4 +486,18 @@ fn moving_a_hit_moves_the_sampler_attack_without_a_midi_item() {
         .unwrap();
     engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
     assert_eq!(attack(), before + 23456 - 12003);
+}
+
+#[test]
+fn midi_items_and_instruments_sound_the_same_across_blocks() {
+    let sine = Sine::new();
+    for &name in studio_parts::built_in_effects::INSTRUMENTS {
+        let effect = format!("fts:{name}");
+        let state = (name == "sampler").then(|| sine.spec.display().to_string());
+        super::audio_across_blocks(name, |block| {
+            let engine = with_block(&effect, state.clone(), block);
+            assert!(matches!(engine.effects()[0].status, EffectStatus::Ready { .. }), "{effect}");
+            engine
+        });
+    }
 }

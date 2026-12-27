@@ -1526,46 +1526,82 @@ fn a_description_with_slots_only_opens_and_plays_as_its_chains() {
     }
 }
 
-/// The click through `effect` (and nothing else) for 1.5 s, the engine's
-/// block `block` frames long; the left channel.
-fn through_at(effect: &str, block: u32) -> Vec<f32> {
-    let engine = studio_parts::start(Config {
-        output: Output::Offline,
-        block_frames: block,
-        ..Config::default()
-    })
-    .expect("the offline output always opens");
-    click_track(&engine, 1, 0.0);
-    add(&engine, 1, slot(10, effect));
-    from_the_start(&engine, 72_000)
-}
-
-/// Buffer Guard renders the tracks ahead in blocks of its own (1,024, say)
-/// while the device plays 128: an effect must sound the same at either
-/// block size, or a track sounds different ahead than live. Every built-in
-/// effect is rendered at both and compared bit for bit; the ones that
-/// differ are a finding, named here with how far apart they are, never
-/// hidden by a tolerance. (The effects that need a file to load, the mic
-/// models, a NAM capture and an amp rig, aren't made here.)
 #[test]
 fn every_built_in_effect_sounds_the_same_at_the_devices_block_and_the_guards() {
-    let needs_a_file = ["mic-modeling", "nam", "amp-sim"];
-    let mut differ = Vec::new();
-    for name in studio_parts::built_in_effects::ENGINES
-        .iter()
-        .chain(crate::registry::BLOCKS)
-        .filter(|name| !needs_a_file.contains(name))
-    {
+    let folder = tempfile::tempdir().unwrap();
+    let capture = capture_in(folder.path()).display().to_string();
+    let rig = serde_json::to_string(&amp_sim::Rig {
+        amp: capture.clone(),
+        cab: None,
+    })
+    .unwrap();
+    for &name in studio_parts::built_in_effects::ENGINES.iter().chain(crate::registry::BLOCKS) {
         let effect = format!("fts:{name}");
-        let (small, large) = (through_at(&effect, 128), through_at(&effect, 1_024));
-        assert!(small.iter().any(|s| *s != 0.0), "{effect} is heard");
-        let worst = small.iter().zip(&large).map(|(a, b)| (a - b).abs()).fold(0.0_f32, f32::max);
-        if small.iter().zip(&large).any(|(a, b)| a.to_bits() != b.to_bits()) {
-            let first = small.iter().zip(&large).position(|(a, b)| a.to_bits() != b.to_bits()).unwrap_or(0);
-            differ.push(format!("{effect}: from frame {first}, by up to {worst:.3e}"));
+        let slot = match name {
+            "nam" => slot_with(10, &effect, capture.clone()),
+            "amp-sim" => slot_with(10, &effect, rig.clone()),
+            _ => slot(10, &effect),
+        };
+        let make = |block| {
+            let engine = studio_parts::start(Config {
+                output: Output::Offline,
+                block_frames: block,
+                ..Config::default()
+            })
+            .unwrap();
+            click_track(&engine, 1, 0.0);
+            add(&engine, 1, slot.clone());
+            engine
+        };
+        if name == "mic-modeling"
+            && matches!(statuses(&make(128)).as_slice(),
+            [EffectStatus::Unavailable { why: Unmade::Failed {why, ..} }] if why.contains("no model"))
+        {
+            eprintln!("mic-modeling unavailable: private model files missing");
+            continue;
         }
+        super::audio_across_blocks(name, |block| {
+            let engine = make(block);
+            assert!(
+                matches!(statuses(&engine).as_slice(), [EffectStatus::Ready { .. }]),
+                "{effect}: {:?}",
+                statuses(&engine)
+            );
+            engine
+        });
     }
-    assert_eq!(differ, Vec::<String>::new(), "effects that sound different at 128 and 1,024 frames");
+}
+
+#[test]
+fn audio_items_sound_the_same_across_blocks() {
+    let sine = super::instruments::Sine::new();
+    let path = sine.spec.with_file_name("sine.wav");
+    super::audio_across_blocks("stretched audio", |block| {
+        let engine = studio_parts::start(Config {
+            output: Output::Offline,
+            block_frames: block,
+            ..Config::default()
+        })
+        .unwrap();
+        let id = TrackId(1);
+        let mut item = audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), id, 0.0125, 0.8);
+        item.preserve_pitch = true;
+        item.stretch_markers = [(0., 0.), (0.0419375, 0.0419375), (0.06964583333333333, 0.064125)]
+            .into_iter()
+            .map(|(at, source)| item::StretchMarker::new(at, source))
+            .collect();
+        engine
+            .project
+            .execute_all(vec![
+                TrackAction::AddTrack {
+                    track: Track::new(id, "Stretch"),
+                }
+                .into(),
+                ItemAction::AddItem { item }.into(),
+            ])
+            .unwrap();
+        engine
+    });
 }
 
 /// `plugin_query.<name>` run with `fields`, as a person's request.
