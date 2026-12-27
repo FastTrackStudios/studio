@@ -1,10 +1,8 @@
 //! `.signalmodule` file format — reusable bus / processing nodes.
 //!
 //! A Module is a named processing block with declared input + output
-//! ports and an optional FX chain. For v1 the runtime is the simplest
-//! possible thing: every input sums into one internal mix, output
-//! buffers each receive a copy of that mix. The FX chain is **parse-only**
-//! — fields round-trip but no audio processing happens.
+//! ports and an optional FX chain. Each output carries the processed sum.
+//! Unknown and bypassed slots pass through.
 //!
 //! # File shape
 //!
@@ -38,7 +36,7 @@ pub struct ModuleSpec {
     #[facet(default)]
     pub outputs: Vec<ModulePort>,
 
-    /// FX chain applied between input mix and output. Parse-only for v1.
+    /// FX chain applied between input mix and output.
     #[facet(default)]
     pub fx_chain: Vec<FxChainSlot>,
 }

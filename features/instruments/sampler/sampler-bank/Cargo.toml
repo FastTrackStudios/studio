@@ -20,6 +20,7 @@ keyflow-orchestra = []
 live-device = []
 
 [dependencies]
+dsp-core = { workspace = true, features = ["audio"] }
 amp-sim-dsp = { workspace = true }
 eyre = "0.6"
 facet = { version = "0.50.0-rc.7", features = ["reflect"] }

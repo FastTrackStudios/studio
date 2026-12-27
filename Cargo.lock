@@ -19926,6 +19926,7 @@ name = "sampler-bank"
 version = "26.12.3"
 dependencies = [
  "amp-sim-dsp",
+ "dsp-core",
  "eyre",
  "facet",
  "facet-styx",
