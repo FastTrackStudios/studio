@@ -54,6 +54,7 @@ pub(crate) fn Confirm() -> Element {
 
 #[component]
 fn Question(seconds: u64, answer: EventHandler<bool>) -> Element {
+    crate::screen::use_dialog_keys();
     rsx! {
         div {
             style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center",

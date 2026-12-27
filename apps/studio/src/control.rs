@@ -87,6 +87,7 @@ enum Ask {
 }
 
 enum Answer {
+    Saving(mpsc::Receiver<Result<Option<Value>, Refusal>>),
     Version(sync::Version),
     Ran(Result<Option<Value>, Refusal>),
     InsertSong(Box<project::ProjectState>),
@@ -122,6 +123,7 @@ pub struct Picture {
 }
 
 struct Job {
+    ticket: Option<Arc<()>>,
     window: usize,
     ask: Ask,
     reply: mpsc::Sender<(Answer, Option<sync::Version>)>,
@@ -132,13 +134,28 @@ struct Job {
 pub struct Inbox(Arc<Mutex<VecDeque<Job>>>);
 
 impl Inbox {
-    fn put(&self, window: usize, ask: Ask) -> mpsc::Receiver<(Answer, Option<sync::Version>)> {
+    fn put(&self, window: usize, ask: Ask, ticket: Option<Arc<()>>) -> mpsc::Receiver<(Answer, Option<sync::Version>)> {
         let (reply, answer) = mpsc::channel();
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push_back(Job { window, ask, reply });
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).push_back(Job {
+            window,
+            ask,
+            reply,
+            ticket,
+        });
         answer
+    }
+
+    /// Only a request the window hasn't taken can still be cancelled.
+    fn cancel(&self, ticket: &Arc<()>) -> bool {
+        let mut jobs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(index) = jobs
+            .iter()
+            .position(|job| job.ticket.as_ref().is_some_and(|t| Arc::ptr_eq(t, ticket)))
+        else {
+            return false;
+        };
+        jobs.remove(index);
+        true
     }
 
     fn take(&self, window: usize) -> Vec<Job> {
@@ -175,6 +192,18 @@ impl Slot {
                         let result = platform.studio.borrow_mut().execute_all(by, actions, (platform.now_ms)());
                         screen.redraw();
                         Answer::Ran(result.map(|_| None))
+                    }
+                }
+                Ask::Run(request)
+                    if matches!(
+                        request.action,
+                        actions::Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. })
+                    ) =>
+                {
+                    let (reply, saved) = mpsc::channel();
+                    match screen.from(crate::studio::Source::Socket, || screen.socket_save(request.action, reply)) {
+                        Ok(()) => Answer::Saving(saved),
+                        Err(why) => Answer::Ran(Err(why)),
                     }
                 }
                 Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
@@ -287,7 +316,26 @@ pub struct Host {
 
 impl Host {
     fn ask(&self, window: usize, ask: Ask) -> Option<Answer> {
-        let (answer, published) = self.inbox.put(window, ask).recv_timeout(WINDOW_ANSWERS_WITHIN).ok()?;
+        // A queued save must never time out and later overwrite a retry.
+        let save = matches!(
+            &ask,
+            Ask::Run(request)
+                if matches!(request.action, actions::Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. }))
+        );
+        let ticket = save.then(|| Arc::new(()));
+        let waiting = self.inbox.put(window, ask, ticket.clone());
+        let (answer, published) = match waiting.recv_timeout(WINDOW_ANSWERS_WITHIN) {
+            Ok(reply) => reply,
+            Err(mpsc::RecvTimeoutError::Timeout) if ticket.as_ref().is_some_and(|t| !self.inbox.cancel(t)) => waiting.recv().ok()?,
+            Err(_) => return None,
+        };
+        if let Answer::Saving(saved) = answer {
+            return Some(Answer::Ran(saved.recv().unwrap_or_else(|_| {
+                Err(Refusal::ProjectFile(project_file::ProjectFileError::NotYet {
+                    why: "Save worker closed before confirmation".into(),
+                }))
+            })));
+        }
         // The window has sent the edit. Only the socket thread waits for
         // the engine to take it in and the writer to put it on disk.
         if let Some(version) = published
@@ -1578,4 +1626,18 @@ mod tests {
         let back = decode(&png).unwrap();
         assert_eq!((back.width, back.height, back.rgba), (2, 1, half.rgba));
     }
+}
+
+#[test]
+fn only_an_unserved_save_can_be_cancelled() {
+    let inbox = Inbox::default();
+    let a = Arc::new(());
+    let b = Arc::new(());
+    let waiting = inbox.put(1, Ask::Version, Some(a.clone()));
+    let _other = inbox.put(1, Ask::Version, Some(b.clone()));
+    assert!(inbox.cancel(&a));
+    assert!(waiting.recv().is_err());
+    let jobs = inbox.take(1);
+    assert_eq!(jobs.len(), 1);
+    assert!(!inbox.cancel(&b));
 }

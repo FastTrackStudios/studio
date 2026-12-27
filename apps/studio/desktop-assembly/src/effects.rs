@@ -822,7 +822,7 @@ fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&
                 .state
                 .as_deref()
                 .ok_or_else(|| failed("its state names no instrument".into()))?;
-            let spec = Path::new(spec).to_owned();
+            let spec = sampler_source(Path::new(spec)).map_err(failed)?;
             let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
             let controller = std::sync::Arc::new(controller);
             let rate = making.rate.hz();
@@ -870,6 +870,19 @@ fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&
 
 /// The instrument at `spec`, decoded, for every channel: a `.signalpack`, or
 /// a library's own description beside its samples.
+fn sampler_source(path: &Path) -> Result<std::path::PathBuf, String> {
+    if path.extension().is_none_or(|ext| ext != "signalengine") {
+        return Ok(path.to_owned());
+    }
+    let engine = sampler_bank::EngineSpec::from_file(path).map_err(|why| why.to_string())?;
+    if !matches!(engine.layers.as_slice(),[l] if l.mic=="default" && !l.bypass && l.gain_db==0. && l.pan==0. && l.fx_chain.is_empty())
+        || !engine.block.overrides.is_empty()
+    {
+        return Err("This sampler needs a single unprocessed engine layer".into());
+    }
+    Ok(path.parent().unwrap_or(Path::new("")).join(engine.block.pack))
+}
+
 fn instrument(spec: &Path, rate: u32) -> Result<sampler_bank::SamplerBank, String> {
     const SLOT: &str = "slot";
     let mut bank = sampler_bank::SamplerBank::new(rate);
@@ -923,4 +936,20 @@ mod tests {
         );
         assert_eq!(scan_cache_in(false, None, None), None);
     }
+}
+
+#[test]
+fn a_single_engine_resolves_its_pack() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Kick.signalengine");
+    let engine = r#"name "Kick"
+description ""
+engine_type "kick"
+block {pack "Kick.signalpack", overrides ()}
+layers ({id "main", mic "default", gain_db 0.0, pan 0.0, bypass false, fx_chain ()})
+"#;
+    std::fs::write(&file, engine).unwrap();
+    assert_eq!(sampler_source(&file).unwrap(), dir.path().join("Kick.signalpack"));
+    std::fs::write(&file, engine.replace("false", "true")).unwrap();
+    assert!(sampler_source(&file).is_err());
 }

@@ -445,12 +445,7 @@ pub fn restore(screen: &crate::screen::Screen, choice: Choice) {
 #[component]
 pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
     let screen: crate::screen::Screen = use_context();
-    let keys_home = try_use_context::<components::WindowKeys>();
-    use_drop(move || {
-        if let Some(home) = keys_home {
-            home.0.call(());
-        }
-    });
+    crate::screen::use_dialog_keys();
     let mut browsing = use_signal(|| false);
     let mut file = use_signal(String::new);
     let mut error = use_signal(String::new);

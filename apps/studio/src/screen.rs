@@ -1229,6 +1229,8 @@ impl Screen {
         }
         let mut failure = self.status.save_error;
         failure.set(None);
+        let mut saving = self.status.saving;
+        saving.set(false);
         let mut staging = self.staging;
         staging.write().clear();
         let mut pins = self.pinned_effects;
@@ -1315,6 +1317,20 @@ impl Screen {
         Ok(())
     }
 
+    /// Accept a save on this frame. Only its requester waits for the durable write.
+    pub(crate) fn socket_save(&self, action: Action, reply: SaveReply) -> Result<(), actions::Refusal> {
+        self.waits(&action)?;
+        self.hear(|| serde_json::to_value(&action).unwrap_or_default());
+        if let Some(apart) = self.platform.studio.borrow().apart() {
+            self.send_asks(&apart, vec![(action, AskedFor::Save(Some(reply)))]);
+        } else {
+            return Err(actions::Refusal::Action(actions::ActionError::NotServed {
+                name: action.name().to_string(),
+            }));
+        }
+        Ok(())
+    }
+
     /// Run one named action as this window's person and say what it
     /// answered: what a press does ([`Screen::run_action`]), and what a
     /// request from outside the process runs (`crate::control`).
@@ -1345,17 +1361,20 @@ impl Screen {
         }
         self.waits(&action)?;
         // Saving a named song includes encoding the whole arrangement and
-        // syncing it to disk. Keep first-save prompts and socket replies inline.
-        if matches!(
-            action,
-            Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: None })
-        ) && matches!(
-            self.platform.studio.borrow().source.get(),
-            crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
-        ) && self.song_file().0.is_some()
+        // syncing it to disk. Explicit destinations also run on the writer.
+        if matches!(action, Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. }))
+            && matches!(
+                self.platform.studio.borrow().source.get(),
+                crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
+            )
+            && (self.song_file().0.is_some()
+                || matches!(
+                    &action,
+                    Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: Some(_) })
+                ))
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
-            self.send_asks(&apart, vec![(action, AskedFor::Save)]);
+            self.send_asks(&apart, vec![(action, AskedFor::Save(None))]);
             return Ok(None);
         }
         // A kit can add tens of thousands of slices in one step. Undo and
@@ -2927,6 +2946,10 @@ impl Screen {
         let steps = asks.iter().filter(|(_, asked)| asked.changes_the_song()).count();
         self.working.set(self.working.get() + steps);
         for (actions, asked) in asks {
+            if matches!(asked, AskedFor::Save(_)) {
+                let mut saving = self.status.saving;
+                saving.set(true);
+            }
             let queue = if matches!(asked, AskedFor::Staging(..)) {
                 &self.measurements
             } else {
@@ -3094,7 +3117,9 @@ impl Screen {
             let left = hearing.peek().saturating_sub(1);
             hearing.set(left);
         }
-        if matches!(asked, AskedFor::Save) {
+        if matches!(asked, AskedFor::Save(_)) {
+            let mut saving = self.status.saving;
+            saving.set(false);
             let mut failure = self.status.save_error;
             failure.set(ran.answer.err().map(|why| why.to_string()));
             return;
@@ -5668,12 +5693,14 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
     sets
 }
 
+pub(crate) type SaveReply = std::sync::mpsc::Sender<Result<Option<serde_json::Value>, actions::Refusal>>;
+
 /// What the window does with an engine's answer.
 #[derive(Debug, Clone)]
 enum AskedFor {
     /// Nothing: the engine did it.
     Done,
-    Save,
+    Save(Option<SaveReply>),
     /// The engine did it to these items: what it made is selected with them.
     Pieces(Vec<item::ItemId>),
     /// The best comp proposed is made, of this editing group.
@@ -5728,7 +5755,7 @@ impl AskedFor {
     /// Whether a step of the song's comes of it.
     fn changes_the_song(&self) -> bool {
         match self {
-            AskedFor::Save | AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging(..) => true,
+            AskedFor::Save(_) | AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging(..) => true,
             AskedFor::CleanUp(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
@@ -5875,6 +5902,9 @@ impl EngineAsks {
                         apart.run_together(&actions)
                     }
                 };
+                if let AskedFor::Save(Some(reply)) = &wanted {
+                    let _ = reply.send(ran.answer.clone());
+                }
                 // The window may have closed: nobody to tell is fine.
                 let _ = answer.send((ran, wanted, source));
             }
@@ -8120,4 +8150,15 @@ mod right_group_tests {
         show_or_hide_stacked(&mut space, NOTES);
         assert_eq!(space.edges.get_mut(Side::Right).shown, Shown::Hidden);
     }
+}
+
+/// Blitz routes keys only to the focused node. Return them when the
+/// dialog subtree disappears, including Escape, Apply and external close.
+pub(crate) fn use_dialog_keys() {
+    let home = try_use_context::<components::WindowKeys>();
+    use_drop(move || {
+        if let Some(home) = home {
+            home.0.call(());
+        }
+    });
 }

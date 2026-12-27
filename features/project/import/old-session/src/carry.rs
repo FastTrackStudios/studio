@@ -98,6 +98,7 @@ pub(crate) fn open(found: &Found, source: &ModelSource, media: &Path) -> Opened 
     }
     let (sends, send_ids) = sends(model, &tracks, &mut notes);
     parts.sends = sends;
+    connect_ports(&mut parts, &mut numbers);
     let envelope_ids = Ids {
         slots: &slots,
         sends: &send_ids,
@@ -661,8 +662,41 @@ fn chain(
     notes: &mut Notes,
 ) -> effect_chains::OwnedChain {
     let mut slots = Vec::new();
+    let mut rig = None;
     for fx in effects {
-        if plugin_host::PluginId::parse(&fx.plugin).is_err() {
+        if (matches!(fx.plugin.as_str(), "Signal Dev" | "Signal")
+            || Path::new(&fx.plugin)
+                .file_name()
+                .is_some_and(|n| n == "Signal Dev.clap" || n == "Signal.clap"))
+            && rig.is_none()
+            && let Some(mut preset) = fx
+                .state
+                .as_ref()
+                .and_then(|key| source.blobs.get(key))
+                .and_then(|b| crate::legacy_signal::decode(b))
+            && !preset.lanes.is_empty()
+        {
+            for lane in &mut preset.lanes {
+                for block in &mut lane.blocks {
+                    block.id = numbers.slot().text();
+                    block.bypass |= !fx.enabled || preset.bypass;
+                    block.unloaded |= fx.offline;
+                }
+            }
+            preset.bypass = false;
+            rig = Some((slots.len(), preset));
+            continue;
+        }
+        let plugin = match fx.plugin.as_str() {
+            "FTS Guide" | "fts.guide:click" | "fts.guide:count" | "fts.guide:guide" => "fts:guide",
+            "FTS EQ" => "fts:eq",
+            "FTS Comp" => "fts:comp",
+            "FTS Saturate" => "fts:saturation",
+            "FTS Gate" => "fts:gate",
+            "FTS Reverb" => "fts:reverb",
+            other => other,
+        };
+        if plugin_host::PluginId::parse(plugin).is_err() {
             notes.add(
                 place,
                 What::NoHostFormat {
@@ -702,12 +736,116 @@ fn chain(
                 })
                 .collect(),
             state,
-            ..Slot::new(id, EffectId::new(fx.plugin.clone()), fx.name.clone())
+            ..Slot::new(id, EffectId::new(plugin.to_owned()), fx.name.clone())
         });
     }
-    effect_chains::OwnedChain {
-        owner,
-        chain: effect_chains::slots::chain_of(&effect_chains::owner_name(owner), &slots).expect("every effect id was parsed above"),
+    let mut chain = effect_chains::slots::chain_of(&effect_chains::owner_name(owner), &slots).expect("checked effect IDs");
+    if let Some((at, mut preset)) = rig {
+        let mut before = std::mem::take(&mut chain.lanes[0].blocks);
+        let after = before.split_off(at);
+        let output = preset.lanes.iter().position(|l| l.to.is_none()).unwrap_or(0);
+        preset.lanes[0].blocks.splice(0..0, before);
+        preset.lanes[output].blocks.extend(after);
+        chain = preset;
+    }
+    effect_chains::OwnedChain { owner, chain }
+}
+
+/// Port-mode instances shared hit detection in the old host. Reuse each
+/// audio sidechain and send the matching trigger's MIDI to the sample strip.
+fn connect_ports(parts: &mut Parts, numbers: &mut Numbers) {
+    let mut ports = BTreeMap::new();
+    for (index, fx) in parts.effects.iter().enumerate() {
+        if let Chain::Track(id) = fx.owner
+            && let [layer] = fx.chain.lanes.as_slice()
+            && let Some(trigger) = &layer.trigger
+        {
+            ports.insert(layer.name.clone(), (id, index, trigger.threshold_db));
+        }
+    }
+    let mut next = parts.sends.iter().map(|s| s.id.0).max().unwrap_or_default();
+    let mut triggers = BTreeMap::new();
+    let mut destinations = std::collections::BTreeSet::new();
+    for fx in &mut parts.effects {
+        let Chain::Track(id) = fx.owner else { continue };
+        for block in fx.chain.lanes.iter_mut().flat_map(|l| &mut l.blocks) {
+            let Some(&(from, index, threshold)) = block.key.as_ref().and_then(|k| ports.get(k)) else {
+                continue;
+            };
+            match block.kind.processor().id.as_str() {
+                "gate"
+                    if parts.sends.iter().any(|s| {
+                        s.from == from && matches!(s.to, Destination::Track { track, channels } if track == id && channels.start == 2)
+                    }) =>
+                {
+                    block.key = Some("sidechain".into());
+                    block.phase = None;
+                }
+                "drum"
+                    if let Some(asset) = &block.asset
+                        && Path::new(&asset.path).extension().is_some_and(|ext| ext == "signalengine") =>
+                {
+                    let mut sampler = signal::Block::signal(&block.id, "sampler")
+                        .param("gain", block.params.get("level").copied().unwrap_or_default() as f32);
+                    sampler.state = Some(asset.path.clone());
+                    sampler.name = block.name.clone();
+                    sampler.bypass = block.bypass;
+                    sampler.unloaded = block.unloaded;
+                    let mut trigger = signal::Block::signal(numbers.slot().text(), "drum-trigger").param("threshold", threshold);
+                    for (key, to) in [("note", "note"), ("dynamics", "dynamics"), ("velocity", "vel_max")] {
+                        if let Some(value) = block.params.get(key) {
+                            trigger.params.insert(to.into(), *value);
+                        }
+                    }
+                    triggers.insert(index, trigger);
+                    *block = sampler;
+                    destinations.insert((from, id));
+                }
+                _ => {}
+            }
+        }
+    }
+    // A remote hit in a port preset becomes a local MIDI-only layer.
+    // Match the trigger note emitted for the corresponding sample.
+    for fx in &mut parts.effects {
+        let Chain::Track(id) = fx.owner else { continue };
+        let keys = fx.chain.outside_keys().into_iter().map(str::to_owned).collect::<Vec<_>>();
+        for name in keys {
+            let Some(&(from, index, threshold_db)) = ports.get(&name) else {
+                continue;
+            };
+            let Some(trigger) = triggers.get(&index) else { continue };
+            let note = trigger.params.get("note").map_or(36, |n| *n as u8);
+            fx.chain.lanes.push(signal::Layer {
+                name,
+                trigger: Some(signal::Trigger {
+                    threshold_db,
+                    note: Some(note),
+                }),
+                ..Default::default()
+            });
+            destinations.insert((from, id));
+        }
+        if fx.chain.lanes.len() > 1 {
+            for block in fx.chain.lanes.iter_mut().flat_map(|l| &mut l.blocks) {
+                // Signal calls the legacy saturator drive inside a layered preset.
+                if block.name == "FTS Saturate" && block.kind.processor().id == "saturation" {
+                    block.kind = signal::BlockKind::Signal("drive".into());
+                }
+            }
+        }
+    }
+    for (from, to) in destinations {
+        next += 1;
+        let mut send = Send::to_track(SendId(next), from, to);
+        send.audio = None;
+        send.midi = Some(MidiRoute::default());
+        parts.sends.push(send);
+    }
+    for (index, trigger) in triggers {
+        let layer = &mut parts.effects[index].chain.lanes[0];
+        layer.trigger = None;
+        layer.blocks.push(trigger);
     }
 }
 
@@ -1062,6 +1200,12 @@ fn carried_item(
             video_item::VideoItem::new(media.path(source)).item(id, track, from.position, from.length)
         }
         Kind::Audio(source) => audio(from, take, source, media, place, notes).item(id, track, from.position, from.length),
+        Kind::Nothing(_) if take.source_type == "unknown" && take.source.is_none() && !take.name.is_empty() => {
+            notes.add(place, What::MissingSource);
+            let mut empty = midi(take, place, notes).item(id, track, from.position, from.length);
+            empty.data.insert("missing_source".into(), KindValue::Text(take.name.clone()));
+            empty
+        }
         Kind::Nothing(what) => {
             notes.add(place, What::NoAudio { source: what });
             return None;
@@ -1337,4 +1481,47 @@ fn fade(seconds: f64, shape: &str) -> Fade {
         },
         curve: 0.0,
     }
+}
+
+#[test]
+fn a_sample_port_gets_midi_from_its_own_trigger() {
+    let mut parts = Parts::default();
+    let mut chain = signal::Chain::serial("Trigger", vec![]);
+    chain.lanes[0].name = "Trigger".into();
+    chain.lanes[0].trigger = Some(signal::Trigger {
+        threshold_db: -27.,
+        note: None,
+    });
+    parts.effects.push(effect_chains::OwnedChain {
+        owner: Chain::Track(TrackId(1)),
+        chain,
+    });
+    let mut drum = signal::Block::signal("10", "drum").param("note", 41.);
+    drum.key = Some("Trigger".into());
+    drum.asset = Some(signal::AssetRef {
+        path: "Kick.signalengine".into(),
+        blake3: None,
+    });
+    parts.effects.push(effect_chains::OwnedChain {
+        owner: Chain::Track(TrackId(2)),
+        chain: signal::Chain::serial("Sample", vec![drum]),
+    });
+    let mut duck = signal::Block::signal("11", "dyn_eq");
+    duck.key = Some("Trigger".into());
+    parts.effects.push(effect_chains::OwnedChain {
+        owner: Chain::Track(TrackId(3)),
+        chain: signal::Chain::serial("Rooms", vec![duck]),
+    });
+    connect_ports(&mut parts, &mut Numbers::default());
+    assert_eq!(parts.sends.len(), 2);
+    assert_eq!(parts.effects[2].chain.lanes[1].trigger.as_ref().unwrap().note, Some(41));
+    let send = &parts.sends[0];
+    assert_eq!(send.from, TrackId(1));
+    assert!(send.audio.is_none() && send.midi.is_some());
+    assert!(parts.effects[0].chain.lanes[0].trigger.is_none());
+    assert_eq!(parts.effects[0].chain.lanes[0].blocks[0].params["threshold"], -27.);
+    assert_eq!(
+        parts.effects[1].chain.lanes[0].blocks[0].state.as_deref(),
+        Some("Kick.signalengine")
+    );
 }

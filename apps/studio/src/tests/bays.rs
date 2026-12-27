@@ -215,7 +215,15 @@ impl crate::studio::Recording for Slow {
     fn recording(&self) -> bool {
         false
     }
-    fn serve(&self, _: actions::Request) -> Result<Option<serde_json::Value>, Refusal> {
+    fn serve(&self, request: actions::Request) -> Result<Option<serde_json::Value>, Refusal> {
+        if matches!(
+            request.action,
+            Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. })
+        ) {
+            self.began.send(()).unwrap();
+            self.go.lock().unwrap().recv_timeout(LONG).unwrap();
+            return Ok(Some(serde_json::json!({"done":"saved"})));
+        }
         Ok(None)
     }
     fn input_names(&self) -> Vec<String> {
@@ -484,4 +492,28 @@ fn a_mic_edited_alone_and_a_groove_are_the_last_songs_only() {
     let shown = window.does(|screen| screen.audio_shown.peek().clone());
     assert!(shown.alone.is_empty() && shown.folder.is_none() && shown.quantise.groove.is_none());
     assert_eq!(shown.quantise.grid, Some(8), "what isn't about a track stays");
+}
+
+#[test]
+fn a_socket_save_can_wait_for_disk_without_holding_the_window() {
+    let (_room, studio) = person();
+    let (engine, hold) = slow();
+    studio.borrow_mut().set_recorder(engine);
+    let mut window = Window::open_on(studio, None, "Session");
+    let (reply, done) = mpsc::channel();
+    window
+        .does(move |screen| {
+            screen.socket_save(
+                project_file::ProjectFileAction::SaveSession { to: Some("Copy".into()) }.into(),
+                reply,
+            )
+        })
+        .unwrap();
+    hold.begun();
+    window.tick();
+    assert!(window.does(|screen| *screen.status.saving.peek()));
+    assert!(matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    hold.go_on();
+    assert_eq!(done.recv_timeout(LONG).unwrap().unwrap(), Some(serde_json::json!({"done":"saved"})));
+    until(&mut window, "save complete", |w| !w.does(|screen| *screen.status.saving.peek()));
 }
