@@ -892,6 +892,14 @@ pub const FILES: &[(&str, &[u8])] = &[
     ("saturation/pro/face.styx", include_bytes!("../factory/saturation/pro/face.styx")),
     ("transient/pro/face.frame", include_bytes!("../factory/transient/pro/face.frame")),
     ("transient/pro/face.styx", include_bytes!("../factory/transient/pro/face.styx")),
+    (
+        "bass-enhancer/pro/face.frame",
+        include_bytes!("../factory/bass-enhancer/pro/face.frame"),
+    ),
+    (
+        "bass-enhancer/pro/face.styx",
+        include_bytes!("../factory/bass-enhancer/pro/face.styx"),
+    ),
     ("unison/doubler/face.frame", include_bytes!("../factory/unison/doubler/face.frame")),
     ("unison/doubler/face.styx", include_bytes!("../factory/unison/doubler/face.styx")),
     ("unison/pro/face.frame", include_bytes!("../factory/unison/pro/face.frame")),

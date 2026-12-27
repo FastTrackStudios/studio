@@ -163,6 +163,14 @@ impl AudioChange {
                 depth_ms: None,
                 block_frames: None,
             }),
+            AudioChange::MonitorDim(db) => actions::Action::AudioOutput(audio_device::OutputAction::SetMonitor {
+                dim_db: Some(db),
+                mode: None,
+                dim: None,
+                cut: None,
+                level_db: None,
+                reference_db: None,
+            }),
             AudioChange::GuardDepth(ms) => actions::Action::RenderAhead(SetRenderAhead {
                 on: None,
                 depth_ms: Some(ms),
@@ -232,6 +240,7 @@ pub enum AudioChange {
     Input(String),
     /// Buffer Guard on or off, how far ahead (ms), its block (frames).
     Guard(bool),
+    MonitorDim(i16),
     GuardDepth(u32),
     GuardBlock(u32),
     /// A MIDI port's settings.

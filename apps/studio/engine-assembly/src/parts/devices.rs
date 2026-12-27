@@ -292,6 +292,7 @@ impl Engine {
         use device_settings::DeviceSettingsStore as _;
         let store = self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let settings = store.change(action).map_err(actions::Refusal::KeyBindings)?;
+        self.monitor_pair.set(settings.output.monitor);
         *self.mixdown.alerts.policy.lock().unwrap_or_else(PoisonError::into_inner) = settings.plugin_failure;
         if let Some(trouble) = store.trouble() {
             tracing::warn!(%trouble, "device settings not kept in their file");

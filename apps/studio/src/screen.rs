@@ -315,9 +315,12 @@ pub struct Screen {
     /// What the inspector's selection asks the browser to show (Logic's
     /// Browser Focus): a rig's module or slot.
     pub browse_focus: Signal<Option<browser::Focus>>,
+    pub monitor_open: Signal<bool>,
+    pub monitor: Signal<audio_device::Monitor>,
     pub title_prefs: Signal<crate::title_bar::Prefs>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
     pub insert_media: Signal<bool>,
+    pub align: Signal<bool>,
     /// The ruler's global tracks open, or folded into it (the default).
     pub ruler_open: Signal<bool>,
     /// The workspace's mode (Organize, Record, Edit, Mix…), as drawn: which
@@ -636,13 +639,13 @@ fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
 
 impl Screen {
     fn new(platform: Platform) -> Screen {
-        let prefs = platform
+        let settings = platform
             .hub
             .as_ref()
             .map(|hub| hub.borrow().engine().device_settings())
             .unwrap_or_default();
-        let display = prefs.display;
-        let edit_defaults = prefs.editing;
+        let display = settings.display;
+        let edit_defaults = settings.editing;
         platform.studio.borrow_mut().edit_defaults(&edit_defaults, None);
         let now = (platform.now_ms)();
         let seen = Rc::new(RefCell::new(people::Seen::default()));
@@ -702,9 +705,12 @@ impl Screen {
             played_from: Rc::new(Cell::new(0.0)),
             played_in: Rc::new(Cell::new(None)),
             browse_focus: Signal::new(None),
+            monitor_open: Signal::new(false),
+            monitor: Signal::new(settings.output.monitor),
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             held_files: Default::default(),
             insert_media: Signal::new(false),
+            align: Signal::new(false),
             ruler_open: Signal::new(false),
             mode: Signal::new(mode),
             zooming: timeline_view_model::tools::ZoomingCell(Rc::new(Cell::new(crate::settings::zoom(display)))),
@@ -1157,7 +1163,15 @@ impl Screen {
         // theme that couldn't be found, drawn as it was) stays, though it's
         // word for word the same.
         self.unrefuse();
+        let output = matches!(&action, Action::AudioOutput(_));
         let done = self.run_request(action);
+        if output
+            && done.is_ok()
+            && let Some(hub) = &self.platform.hub
+        {
+            let mut monitor = self.monitor;
+            monitor.set(hub.borrow().engine().device_settings().output.monitor);
+        }
         let mut refused = self.refused;
         match done {
             Err(actions::Refusal::Recording(recording::RecordingError::LowSpace { seconds })) => {
@@ -2540,6 +2554,7 @@ impl Screen {
                 }
             }
             Command::InsertMedia => self.insert_media.clone().set(true),
+            Command::AlignTracks => self.align.clone().set(true),
             Command::OpenRender => {
                 let mut sheet = self.render_sheet;
                 let opened = sheet.peek().opened();
@@ -3687,15 +3702,19 @@ impl Screen {
             self.kept_looked.set(now);
             self.follow_kept(now);
             if let Some(hub) = &self.platform.hub {
-                let prefs = hub.borrow().engine().device_settings();
-                let display = prefs.display;
-                if *self.edit_defaults.borrow() != prefs.editing {
+                let settings = hub.borrow().engine().device_settings();
+                let display = settings.display;
+                if *self.edit_defaults.borrow() != settings.editing {
                     self.platform
                         .studio
                         .borrow_mut()
-                        .edit_defaults(&prefs.editing, Some(&self.edit_defaults.borrow()));
-                    self.edit_defaults.replace(prefs.editing);
+                        .edit_defaults(&settings.editing, Some(&self.edit_defaults.borrow()));
+                    self.edit_defaults.replace(settings.editing);
                     self.redraw();
+                }
+                if *self.monitor.peek() != settings.output.monitor {
+                    let mut monitor = self.monitor;
+                    monitor.set(settings.output.monitor);
                 }
                 self.zooming.0.set(crate::settings::zoom(display));
                 self.pointer_line.set(display.pointer_line);
@@ -4424,6 +4443,7 @@ pub fn App() -> Element {
             crate::lights_link::Menu { chip: screen.lights_chip, open: screen.lights_menu }
             // The status icons' panel (Audio's settings, MIDI, Sync).
             StatusPanelHere {}
+            crate::monitor::Window {}
             // The Render window, over everything while it's open.
             crate::render_window::RenderHere {}
             crate::settings::ExportWarning {}
@@ -6973,6 +6993,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         // A key on its way to the window: the arrangement's bindings first.
         onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
         crate::insert_media::Picker {}
+        crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
         // none in a mode that shows none there.
         crate::toolbars::LeftToolbar {}

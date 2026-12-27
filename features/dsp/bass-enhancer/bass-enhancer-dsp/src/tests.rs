@@ -41,6 +41,7 @@ fn bass_enhancer_note_and_midi_agree_and_only_the_return_is_delayed() {
         s[6] = 10.;
         midi.set(s);
         midi.note_on(36);
+        midi.lag = midi.target;
         let mut early = vec![[0.; 2]; (rate / 100.) as usize];
         for i in 0..5000 {
             let frame = [if i == 0 { 1. } else { 0. }, 0.];
@@ -50,5 +51,37 @@ fn bass_enhancer_note_and_midi_agree_and_only_the_return_is_delayed() {
             assert_eq!(late[0], late[1]);
         }
         assert!(early.iter().any(|x| x[0] != 0.));
+    }
+}
+
+#[test]
+fn bass_enhancer_pre_delay_glides_after_the_first_block() {
+    let mut dsp = Enhancer::new(48000.);
+    let mut s = DEFAULTS;
+    s[6] = 11.;
+    s[7] = 1.;
+    dsp.set(s);
+    dsp.begin_block(256);
+    assert_eq!(dsp.latency(), 3);
+    for _ in 0..256 {
+        dsp.tick([0.; 2]);
+    }
+    assert_eq!(dsp.lag, 0.);
+    for _ in 0..48000 {
+        dsp.tick([0.; 2]);
+    }
+    assert!((dsp.lag - 528. * (1. - (-4.00957372f64).exp())).abs() < 1e-6);
+}
+
+#[test]
+fn bass_enhancer_narrows_the_source_before_generating_partials() {
+    let mut dsp = Enhancer::new(48000.);
+    let mut s = DEFAULTS;
+    s[8] = 1.;
+    s[7] = 1.;
+    dsp.set(s);
+    for i in 0..4096 {
+        let x = (TAU * i as f64 / 800.).sin() as f32;
+        assert_eq!(dsp.tick([x, -x]).0, [0., 0.]);
     }
 }

@@ -275,3 +275,18 @@ mod on_ports {
         assert_eq!(heard.iter().filter(|m| m[0] == 0xf8).count(), 25);
     }
 }
+
+#[test]
+fn monitor_dim_can_be_mapped_to_a_desk_button() {
+    let engine = three_tracks();
+    run(
+        &engine,
+        "control_surface.unmap_control",
+        json!({"surface":"desk","control":"mute1"}),
+    )
+    .unwrap();
+    run(&engine,"control_surface.map_control",json!({"surface":"desk","mapping":{"control":"mute1","target":{"does":"run","call":{"action":"audio_output.toggle_monitor","control":"dim"}}}})).unwrap();
+    assert!(engine.surface_bytes("desk", &[0x90, 0x10, 0x7f]).is_empty());
+    assert!(engine.device_settings().output.monitor.dim);
+    assert!(!engine.project.state().mixer.strip(TrackId(1)).muted);
+}

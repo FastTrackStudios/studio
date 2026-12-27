@@ -37,6 +37,7 @@ extern crate alloc;
 
 pub mod events;
 pub mod judge;
+pub mod passes;
 pub mod placement;
 pub mod plan;
 pub mod playing;
@@ -328,6 +329,8 @@ impl Moment {
 /// A stroke the detector found that a hand took out.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Refused {
+    #[serde(default)]
+    pub take: TakeKey,
     pub class: ClassLabel,
     /// Where it was heard, recorded time, project seconds.
     pub at: f64,
@@ -362,6 +365,9 @@ pub struct EditGroup {
     /// In time order (as recorded), ids unique.
     #[serde(default)]
     pub events: Vec<Event>,
+    /// Source ranges analysed together and their currently unheard hits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passes: Vec<passes::Pass>,
     /// In time order, ids unique.
     #[serde(default)]
     pub zones: Vec<Zone>,
@@ -389,6 +395,7 @@ impl EditGroup {
             detect: DetectSettings::default().with(&preset.detect),
             class_detect: BTreeMap::new(),
             refused: Vec::new(),
+            passes: Vec::new(),
             preset,
             events: Vec::new(),
             zones: Vec::new(),
@@ -731,6 +738,9 @@ pub enum EditingAction {
     /// found event landing on one of those (same class, within 1 ms)
     /// dropped.
     ReplaceFound {
+        /// A complete partition of cached and currently playing events.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        passes: Option<Vec<passes::Pass>>,
         id: EditGroupId,
         #[serde(default)]
         span: Option<Span>,
@@ -1130,7 +1140,9 @@ impl Editing {
                         .event(&ride.leader)
                         .ok_or_else(|| EditingError::NoSuchEvent { id: ride.leader.clone() })?;
                 }
-                group.refused.retain(|r| !event.is_heard_at(&r.class, r.at));
+                group
+                    .refused
+                    .retain(|r| (!r.take.0.is_empty() && r.take != event.take) || !event.is_heard_at(&r.class, r.at));
                 group.events.push(event.clone());
                 group.sort();
             }
@@ -1147,6 +1159,7 @@ impl Editing {
                     };
                     let refused = heard.map(|at| Refused {
                         class: gone.class.clone(),
+                        take: gone.take.clone(),
                         at,
                     });
                     group.refused.extend(refused);
@@ -1237,7 +1250,13 @@ impl Editing {
                 }
                 group.sort();
             }
-            EditingAction::ReplaceFound { id, span, classes, events } => {
+            EditingAction::ReplaceFound {
+                id,
+                span,
+                classes,
+                events,
+                passes,
+            } => {
                 if let Some(span) = span {
                     check_span(span.from, span.to)?;
                 }
@@ -1249,6 +1268,18 @@ impl Editing {
                     }
                 }
                 let group = next.group_mut(*id)?;
+                if let Some(passes) = passes {
+                    for event in passes.iter().flat_map(|pass| pass.waiting.iter()) {
+                        check_event(event)?;
+                        if !ids.insert(&event.id) {
+                            return Err(EditingError::EventExists { id: event.id.clone() });
+                        }
+                    }
+                    group.events.clone_from(events);
+                    group.passes.clone_from(passes);
+                    group.sort();
+                    return Ok(next);
+                }
                 let covered = |e: &Event| span.is_none_or(|s| s.contains(e.at)) && (classes.is_empty() || classes.contains(&e.class));
                 let (gone, stay) = group.events.drain(..).partition(|e| e.replaceable() && covered(e));
                 let gone: Vec<Event> = gone;
@@ -1263,10 +1294,11 @@ impl Editing {
                         .events
                         .iter()
                         .any(|k| !k.replaceable() && k.is_heard_at(&event.class, event.at));
-                    let refused = group
-                        .refused
-                        .iter()
-                        .any(|r| r.class == event.class && (r.at - event.at).abs() < events::SAME_STROKE);
+                    let refused = group.refused.iter().any(|r| {
+                        (r.take.0.is_empty() || r.take == event.take)
+                            && r.class == event.class
+                            && (r.at - event.at).abs() < events::SAME_STROKE
+                    });
                     if kept || refused {
                         continue;
                     }

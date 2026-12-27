@@ -546,8 +546,11 @@ impl LoroProject {
                     return Err(nothing_to(*history));
                 }
                 // From what's shown, over what's there: a chart laid again is written with it.
-                let after = self.state().apply_all(actions)?;
+                let mut after = self.state().apply_all(actions)?;
                 let before = self.raw();
+                if mending {
+                    mend_recordings(&before, &mut after);
+                }
                 // The cached read includes earlier local writes, even a whole
                 // import. Only changes since that read can matter on undo.
                 self.start_from_read();
@@ -2182,6 +2185,53 @@ fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) ->
     Ok(())
 }
 
+/// On first save outside the import folder, media paths change without
+/// changing the recordings. Follow the same item and take identities.
+fn mend_recordings(before: &ProjectState, after: &mut ProjectState) {
+    if after.editing.groups().is_empty() {
+        return;
+    }
+    let mut moved = BTreeMap::new();
+    for item in before.items.all() {
+        let Some(now) = after.items.get(item.id) else { continue };
+        let takes = item.takes.iter().filter_map(|t| Some((&t.data, &now.take(t.lane)?.data)));
+        for (was, is) in std::iter::once((&item.data, &now.data)).chain(takes) {
+            if let (Some(KindValue::Text(from)), Some(KindValue::Text(to))) =
+                (was.get(editing::service::SOURCE), is.get(editing::service::SOURCE))
+                && from != to
+                && !from.is_empty()
+            {
+                moved.insert(from.clone(), to.clone());
+            }
+        }
+    }
+    if moved.is_empty() {
+        return;
+    }
+    let rename = |path: &mut String| {
+        if let Some(to) = moved.get(path) {
+            path.clone_from(to);
+        }
+    };
+    after.editing = editing::Editing::from_groups(after.editing.groups().iter().cloned().map(|mut group| {
+        for event in &mut group.events {
+            rename(&mut event.take.0);
+        }
+        for refused in &mut group.refused {
+            rename(&mut refused.take.0);
+        }
+        for pass in &mut group.passes {
+            for range in &mut pass.ranges {
+                rename(&mut range.source);
+            }
+            for event in std::sync::Arc::make_mut(&mut pass.waiting) {
+                rename(&mut event.take.0);
+            }
+        }
+        group
+    }));
+}
+
 /// The edit groups: each group's own fields by its id, in their order;
 /// its events and zones each a record of their own, keyed `group/id`, and
 /// so is each stroke refused, place accepted and class's own detection
@@ -2294,10 +2344,14 @@ fn edit_judged_records(project: &ProjectState) -> BTreeMap<String, Fields> {
         .iter()
         .flat_map(|group| {
             let id = group.id.0;
-            let refused = group
-                .refused
-                .iter()
-                .map(move |stroke| (format!("{id}/refused/{}@{}", stroke.class.0, stroke.at), fields_of(stroke)));
+            let refused = group.refused.iter().map(move |stroke| {
+                let mut key = format!("{id}/refused/{}@{}", stroke.class.0, stroke.at);
+                if !stroke.take.0.is_empty() {
+                    key.push('~');
+                    key.push_str(&stroke.take.0);
+                }
+                (key, fields_of(stroke))
+            });
             let accepted = group
                 .accepted
                 .iter()

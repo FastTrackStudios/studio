@@ -43,6 +43,7 @@ pub const ENGINES: &[&str] = &[
     "unison",
     "pitch-correction",
     "transient",
+    "bass-enhancer",
     "drum-trigger",
     "nam",
     "amp-sim",
@@ -314,6 +315,7 @@ fn built_in(name: &str, block: &Block, assets: &Assets, making: Making) -> Resul
         "unison" => made!(unison_engine::Unison::new(rate, max_frames)),
         "pitch-correction" => made!(pitch_correction_engine::PitchCorrection::new(rate)),
         "transient" => made!(transient_engine::Transient::new(rate)),
+        "bass-enhancer" => made!(bass_enhancer_engine::BassEnhancer::new(rate)),
         "drum-trigger" => made!(drum_trigger_engine::Trigger::new(rate, max_frames), collect),
         "nam" => {
             let capture = block.state.as_deref().ok_or("its state names no capture")?;

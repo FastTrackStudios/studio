@@ -1616,7 +1616,9 @@ impl Painter {
             {
                 let x = camera.x_of(hit.at);
                 let i = first + offset;
-                let close = |other: &crate::Hit| other.row == index && (camera.x_of(other.at) - x).abs() < CLEAR;
+                let (dy, height) = hit.band.unwrap_or((0., height));
+                let top = top + dy;
+                let close = |other: &crate::Hit| other.band == hit.band && other.row == index && (camera.x_of(other.at) - x).abs() < CLEAR;
                 let crowded = (i > 0 && close(&lanes.hits[i - 1])) || lanes.hits.get(i + 1).is_some_and(close);
                 let (row_top, row_bottom) = (y0 + top, y0 + top + height - 1.0);
                 let bottom = if hit.ghost {
@@ -1643,16 +1645,23 @@ impl Painter {
                 };
                 let ink = hit.selected.unwrap_or(ink);
                 let flag_ink = hit.selected.unwrap_or(flag_ink);
-                let alpha = if crowded { 0.45 } else { 0.7 };
+                let alpha = if hit.quiet {
+                    0.28
+                } else if crowded {
+                    0.45
+                } else {
+                    0.7
+                };
                 let line = ink.multiply_alpha(alpha);
                 let width = if hit.hand || hit.selected.is_some() { 1.75 } else { 1.0 };
-                let flag = !crowded && height > 10.0;
+                let flag = dy == 0. && !crowded && height > 10.0;
                 let flag_at = [
                     kurbo::Point::new(x, row_top),
                     kurbo::Point::new(x + 7.0, row_top + 2.5),
                     kurbo::Point::new(x, row_top + 5.0),
                 ];
-                let foot = (!crowded && !hit.ghost && height > 30.0).then(|| Rect::new(x - 2.5, row_bottom - 5.0, x + 2.5, row_bottom));
+                let foot = (dy == 0. && !crowded && !hit.ghost && height > 30.0)
+                    .then(|| Rect::new(x - 2.5, row_bottom - 5.0, x + 2.5, row_bottom));
                 match &instanced {
                     Some(instanced) => {
                         let mut instanced = instanced.borrow_mut();

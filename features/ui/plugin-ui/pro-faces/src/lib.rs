@@ -11,6 +11,7 @@
 mod comp;
 mod deesser;
 mod delay;
+mod enhancer;
 mod eq;
 mod gate;
 pub mod hardware;
@@ -50,6 +51,7 @@ pub fn all() -> Vec<Pro> {
         comp(),
         gate(),
         deesser(),
+        enhancer::enhancer(),
         eq(),
         limiter(),
         transient(),

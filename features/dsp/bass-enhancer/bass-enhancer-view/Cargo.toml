@@ -1,0 +1,17 @@
+[package]
+name = "bass-enhancer-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The Bass Enhancer strip and its starting settings"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+face.workspace = true
+face-form.workspace = true
+bass-enhancer.workspace = true
+parameters.workspace = true

@@ -746,7 +746,7 @@ impl Mixdown for EngineMixdown {
 
     fn soloed(&self) -> bool {
         let state = self.project.state();
-        state.tracks.all().iter().any(|track| state.mixer.strip(track.id).soloed)
+        !matches!(state.mixer.solo_mode, mixer::SoloMode::Pfl | mixer::SoloMode::Afl) && state.mixer.soloing()
     }
 
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {

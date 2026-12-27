@@ -82,6 +82,12 @@ pub fn window_ops() -> Vec<Op> {
         let object = |properties: Value| json!({ "type": "object", "properties": properties, "additionalProperties": false });
         let ops = vec![
             Op::new(
+                "mix.align_tracks",
+                Effect::Changes,
+                "Measure eight seconds of selected tracks or folders against reference (default overhead). Returns signed sample corrections. Set apply to commit, override individual fixes by track id with samples and flip. Omit a track with null.",
+                json!({"type":"object","required":["tracks"],"additionalProperties":false,"properties":{"tracks":{"type":"array","items":{"type":"integer"}},"reference":{"type":"integer"},"from":{"type":"number","minimum":0},"apply":{"type":"boolean"},"fixes":{"type":"object"}}}),
+            ),
+            Op::new(
                 "studio.insert_media",
                 Effect::Changes,
                 "Copy local audio or MIDI files into the open song at seconds (default zero). Omit track for a new track. Use separate for one track per file or recorded for BWF timestamps.",
@@ -222,6 +228,16 @@ impl Surface for Windows {
                     .get("ok")
                     .cloned()
                     .ok_or_else(|| Fault::new(Class::Failed, response["error"].as_str().unwrap_or("Settings unavailable")))
+            }
+            "mix.align_tracks" => {
+                let answer = self
+                    .client
+                    .ask(json!({"align_tracks":args}))
+                    .map_err(|e| Fault::new(Class::Failed, e.to_string()))?;
+                answer
+                    .get("ok")
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Alignment failed")))
             }
             "studio.insert_media" => {
                 let answer = self

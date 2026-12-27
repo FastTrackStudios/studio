@@ -172,6 +172,52 @@ first give it the lane there: `comping_add_comp_area` with the lane that plays.
 Reach for `batch` when there are many: it is one undo step, and the engine
 takes it in once.
 
+### Align a kit
+
+Select tracks or their folder and choose Edit → Align microphones (Ctrl+Alt+J).
+The eight seconds begin at the time selection or edit cursor. Select a row,
+then Use focused mic to change the reference. Up and Down move focus, Left and
+Right nudge one sample, F flips polarity and U includes or excludes a row.
+A and B audition the dry mono sum at matched integrated loudness. Pair A and
+Pair B isolate the selected mic with its reference. Stop ends the audition.
+Apply selected writes track effects together. Undo takes the whole change back.
+
+The open song's `mix.align_tracks` accepts `{"tracks":[42],"from":48}` for
+a folder or a list of tracks. Add `"reference":62` to override the overhead.
+The result gives the current and proposed signed delay in 48 kHz samples
+(positive means later), polarity, correlation and whether each mic is included.
+Review the proposed changes first. Add `"apply":true` to commit, optionally
+with `"fixes":{"44":{"samples":15,"flip":false},"45":null}` to set one
+correction and exclude another. A linked trigger follows its mic's timing.
+Rooms and overheads retain their distance by default. Check match means
+the score was weak, a different cycle matched just as well or the search
+reached the edge of its 8 ms range.
+
+### Check a mix on the monitor pair
+
+Click MON in the transport. Ctrl+Alt+M checks mono, Ctrl+Alt+D dims
+and Ctrl+Alt+X cuts outputs 1–2. Set the dim amount in Audio settings.
+Mono sums L+R and Difference sums L−R at −3.01 dB per channel.
+Left and Right play one side in both speakers. The monitor level follows
+the master and auditions, with a 5 ms ramp. Set reference stores the
+current level for these speakers. Ref recalls it. Calibrate against an
+external meter for your room. Double-click the level for unity. Alt+double-click to type dB.
+
+In the MCP `devices` set, `audio_output_set_monitor` accepts any subset of
+`{"mode":"stereo","cut":false,"dim":false,"dim_db":-20,"level_db":0,"reference_db":-18}`.
+For keys and surface buttons use `audio_output.toggle_monitor control=mono`.
+Other controls are `difference`, `left`, `right`, `cut`, `dim`, `reference`,
+`quieter` and `louder`. For a button already assigned, first send `control_surface_unmap_control`
+`{"surface":"desk","control":"mute1"}`. Then send `control_surface_map_control`
+`{"surface":"desk","mapping":{"control":"mute1","target":{"does":"run","call":{"action":"audio_output.toggle_monitor","control":"dim"}}}}`
+to reassign a desk button. The device keeps these preferences.
+
+In the `mix` set, call `mixer_set_solo_mode` with `{"mode":"pfl"}` or
+`{"mode":"afl"}`, then solo tracks normally. PFL listens after inserts,
+before the fader. AFL includes fader and pan. Both leave the master and
+exports alone. The song keeps its solo mode. Use `in_place` to restore
+ordinary solo.
+
 ### The drum-mixing skill's old tool names
 
 The skill was written against old Studio's MCP; each name is a Session tool now

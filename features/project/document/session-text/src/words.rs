@@ -178,12 +178,14 @@ impl Word for PanMode {
 }
 
 impl Word for SoloMode {
-    const ALL: &'static [Self] = &[SoloMode::InPlace, SoloMode::IgnoreRouting];
-    const WHAT: &'static str = "a solo mode (in-place or ignore-routing)";
+    const ALL: &'static [Self] = &[SoloMode::InPlace, SoloMode::IgnoreRouting, SoloMode::Pfl, SoloMode::Afl];
+    const WHAT: &'static str = "a solo mode (in-place, ignore-routing, pfl or afl)";
     fn word(self) -> &'static str {
         match self {
             SoloMode::InPlace => "in-place",
             SoloMode::IgnoreRouting => "ignore-routing",
+            SoloMode::Pfl => "pfl",
+            SoloMode::Afl => "afl",
         }
     }
 }

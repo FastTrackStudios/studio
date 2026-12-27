@@ -546,3 +546,21 @@ fn z_held_arms_the_zoom_tool_until_its_let_go_and_starts_the_zoom_group() {
     });
     assert!(refused.is_err(), "no such tool: {refused:?}");
 }
+
+#[test]
+fn monitor_keys_change_only_the_device() {
+    let (room, mut window) = opened();
+    let current = || room.hub.borrow().engine().device_settings().output.monitor;
+    let before = current();
+    for key in ["m", "d", "x"] {
+        assert!(press(&mut window, key, true, true, false));
+        let after = current();
+        match key {
+            "m" => assert_eq!(after.mode, audio_device::ListenMode::Mono),
+            "d" => assert!(after.dim),
+            _ => assert!(after.cut),
+        }
+        assert!(press(&mut window, key, true, true, false));
+        assert_eq!(current(), before);
+    }
+}
