@@ -10,13 +10,14 @@ const LIMIT: usize = 16;
 
 pub(super) struct Group {
     batch: Option<Batch>,
-    steps: Vec<usize>,
+    first: usize,
+    rest: Vec<usize>,
 }
 
 /// # Safety
 /// Called with the ahead side held, before any steps are running.
 pub(super) unsafe fn plan(core: &Core, schedule: &Schedule, workers: usize) -> Vec<Vec<Group>> {
-    schedule
+    let groups: Vec<Vec<Group>> = schedule
         .ahead_depths
         .iter()
         .map(|indices| {
@@ -36,16 +37,25 @@ pub(super) unsafe fn plan(core: &Core, schedule: &Schedule, workers: usize) -> V
                 if let Some(batch) = batch
                     && let Some(group) = jobs
                         .iter_mut()
-                        .find(|g| g.steps.len() < limit && g.batch.is_some_and(|b| b.family == batch.family))
+                        .find(|g| g.rest.len() + 1 < limit && g.batch.is_some_and(|b| b.family == batch.family))
                 {
-                    group.steps.push(i);
+                    group.rest.push(i);
                 } else {
-                    jobs.push(Group { batch, steps: vec![i] });
+                    jobs.push(Group {
+                        batch,
+                        first: i,
+                        rest: Vec::new(),
+                    });
                 }
             }
             jobs
         })
-        .collect()
+        .collect();
+    if groups.iter().flatten().any(|g| !g.rest.is_empty()) {
+        groups
+    } else {
+        Vec::new()
+    }
 }
 
 pub(super) struct Round<'a> {
@@ -64,14 +74,14 @@ impl pool::Steps for Round<'_> {
     fn run(&self, index: usize) {
         let group = &self.jobs[index];
         let budget = self.block.budget_nanos();
-        if let [s] = group.steps.as_slice() {
+        if group.rest.is_empty() {
             // SAFETY: an ordinary job owns one distinct step of this depth.
-            unsafe { super::run(self.core, self.schedule, *s, self.fill, self.block, budget) };
+            unsafe { super::run(self.core, self.schedule, group.first, self.fill, self.block, budget) };
             return;
         }
         let mut nodes = [const { MaybeUninit::uninit() }; LIMIT];
         let mut count = 0;
-        for &s in &group.steps {
+        for s in std::iter::once(group.first).chain(group.rest.iter().copied()) {
             // SAFETY: each job runs once. Every node is unique in this depth.
             unsafe {
                 prepare(self.core, self.schedule, s, self.fill, self.block, |node| {
@@ -82,42 +92,36 @@ impl pool::Steps for Round<'_> {
         }
         // SAFETY: exactly this prefix was filled above.
         let nodes = unsafe { nodes[..count].assume_init_mut() };
-        let mut accepted = [false; LIMIT];
         let start = Instant::now();
-        let grouped = group.batch.map_or(0, |batch| together(batch, self.block, nodes, &mut accepted));
-        // Share one measured time across the members. Count each node once.
-        let share = start.elapsed().as_nanos() as u64 / grouped.max(1) as u64;
-        for (node, in_batch) in nodes.iter_mut().zip(accepted) {
-            if grouped > 0 && in_batch {
+        if count > 1 && group.batch.is_some_and(|batch| together(batch, self.block, nodes)) {
+            // Share one measured time across the members. Count each node once.
+            let share = start.elapsed().as_nanos() as u64 / count as u64;
+            for node in nodes {
                 let finish = Instant::now();
                 node.processor.batch_finished(self.block, &Inputs::new(&node.inputs));
                 node.recorder.record(share + finish.elapsed().as_nanos() as u64, budget);
-            } else {
+            }
+        } else {
+            for node in nodes {
                 super::process_node(node, self.block, budget);
             }
         }
     }
 }
 
-/// Only currently ready lanes enter the group. The runner accepts all of
-/// those or none. No controls, input sums or delay lines are replayed.
-fn together(batch: Batch, block: &Block, nodes: &mut [&mut Node], accepted: &mut [bool; LIMIT]) -> usize {
+/// Every processor must still be ready. On refusal no controls, input
+/// sums or delay lines are replayed.
+fn together(batch: Batch, block: &Block, nodes: &mut [&mut Node]) -> bool {
     let mut lanes = [const { MaybeUninit::uninit() }; LIMIT];
-    let mut count = 0;
-    for (node, member) in nodes.iter_mut().zip(accepted) {
-        let Some(state) = node.processor.batch_state() else { continue };
-        lanes[count].write(BatchLane {
+    let count = nodes.len();
+    for (lane, node) in lanes.iter_mut().zip(nodes) {
+        let Some(state) = node.processor.batch_state() else { return false };
+        lane.write(BatchLane {
             state,
             inputs: Inputs::new(&node.inputs),
             outputs: Outputs::new(&mut node.outputs),
         });
-        *member = true;
-        count += 1;
     }
-    // SAFETY: exactly the first count entries have lent their state.
-    if count > 1 && (batch.run)(block, unsafe { lanes[..count].assume_init_mut() }) {
-        count
-    } else {
-        0
-    }
+    // SAFETY: every member of this bounded group lent its state.
+    (batch.run)(block, unsafe { lanes[..count].assume_init_mut() })
 }

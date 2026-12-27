@@ -108,7 +108,7 @@ fn render(workers: usize, grouped: bool, decline: bool) -> Vec<f32> {
                 match (grouped, workers, decline) {
                     (false, _, _) => 0,
                     (true, 0, false) => 10,
-                    (true, 0, true) => 8,
+                    (true, 0, true) => 0,
                     (true, _, false) => 8,
                     (true, _, true) => 4,
                 },

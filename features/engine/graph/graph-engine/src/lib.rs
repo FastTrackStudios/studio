@@ -1454,7 +1454,7 @@ impl AheadPass {
             lane.clear(frames);
         }
         let fill = Fill::Ahead(&self.subs);
-        if let Some(groups) = &self.groups {
+        if let Some(groups) = self.groups.as_ref().filter(|groups| !groups.is_empty()) {
             let pool = self.pool.get_or_insert_with(|| pool::Pool::new(self.workers));
             for jobs in groups {
                 let round = batch::Round {
