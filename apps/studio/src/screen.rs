@@ -6921,7 +6921,13 @@ fn EffectTools(id: u64) -> Element {
         (gain != 1. && matches!(&block.kind,signal::BlockKind::Signal(kind) if kind=="master-limiter"))
             .then(|| mixer_view_model::db_label(gain))
     });
-    let choices = use_memo(move || mixer_view_model::inserts::key_choices(&project.read(), id));
+    let choices = use_memo(move || {
+        if open() {
+            mixer_view_model::inserts::key_choices(&project.read(), id)
+        } else {
+            mixer_view_model::key_title(&project.read(), id).map(|title| (title, Vec::new()))
+        }
+    });
     let visible = use_memo(move || {
         let word = filter().to_lowercase();
         choices().map(|(title, rows)| {

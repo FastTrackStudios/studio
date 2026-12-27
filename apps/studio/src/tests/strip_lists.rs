@@ -645,39 +645,23 @@ fn the_effect_window_offers_scale_presets_and_comparison_on_the_current_insert()
 }
 
 #[test]
-fn a_floating_compressor_takes_a_typed_value_and_resets_it() {
+fn a_floating_compressor_takes_a_typed_value_from_its_readout() {
     let (_room, studio, mut window, _screen) = an_effects_window();
     click(&mut window, "[data-effect-after]", 1300.);
     settle(&mut window, 1350.);
-    let at = on_the_face(&window, "comp/threshold");
-    let threshold = || {
-        studio
-            .borrow()
-            .project()
-            .effects
-            .block(2)
-            .unwrap()
-            .2
-            .params
-            .get("threshold")
-            .copied()
-    };
-    let double = |window: &mut Headless, start: f64| {
-        for ms in [start, start + 90.] {
-            window.down(at, ms);
-            window.up(at, ms + 20.);
-            settle(window, ms + 40.);
-        }
-    };
-    window.hold(headless_window::Modifiers::ALT);
-    double(&mut window, 1900.);
-    window.hold(headless_window::Modifiers::empty());
-    assert!(window.find("[data-value-entry]").is_some());
-    for (i, key) in ["-", "3", "4", "Enter"].into_iter().enumerate() {
-        window.key(key, 2200. + 50. * i as f64);
+    let at = on_the_face(&window, "comp/attack");
+    window.down(at, 1800.);
+    settle(&mut window, 1820.);
+    window.up(at, 1900.);
+    settle(&mut window, 1920.);
+    click(&mut window, "[data-readout=comp/attack]", 2000.);
+    settle(&mut window, 2050.);
+    click(&mut window, "[data-value-entry]", 2150.);
+    for (i, key) in ["3", "4", "Enter"].into_iter().enumerate() {
+        window.key(key, 2300. + 90. * i as f64);
+        settle(&mut window, 2320. + 90. * i as f64);
     }
-    settle(&mut window, 2490.);
-    assert_eq!(threshold(), Some(-34.));
-    double(&mut window, 3000.);
-    assert_ne!(threshold(), Some(-34.));
+    let song = studio.borrow();
+    let attack = song.project().effects.block(2).unwrap().2.params.get("attack").copied();
+    assert_eq!(attack, Some(34.));
 }

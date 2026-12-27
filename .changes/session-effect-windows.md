@@ -5,6 +5,7 @@
 "face" = "patch"
 "deesser-engine" = "patch"
 "timeline-view" = "patch"
+"mixer-view-model" = "patch"
 ---
 
 Session fits floating effects to the window and keeps the full-size controls
