@@ -617,3 +617,66 @@ fn an_edition_follows_only_items_heard_ahead_and_survives_undo() {
     editions.clear();
     assert_ne!(editions.observe(&project, &live), undone);
 }
+
+#[test]
+fn enabling_a_retired_lookahead_moves_both_tracks_together_under_guard() {
+    let song = Song::configured(
+        "retired-lookahead",
+        None,
+        Config {
+            output: Output::Offline,
+            block_frames: BLOCK,
+            buffer_guard: Some(BufferGuard {
+                block: 512,
+                window_ms: 200,
+            }),
+            ..Config::default()
+        },
+    );
+    // A quiet tone above zero exposes both a discontinuity and an empty
+    // delay line. The isolated pulse afterwards must arrive on one sample.
+    let mut audio = vec![0.; 48000];
+    for (i, x) in audio[..30000].iter_mut().enumerate() {
+        *x = 0.02 + 0.01 * (i as f32 * 0.04).sin();
+    }
+    audio[36000] = 0.01;
+    for id in [KICK, SNARE] {
+        song.track(id, "Tone", None);
+        song.audio(id, id, 0., &audio);
+    }
+    let owner = Owner::Track(TrackId(KICK));
+    let at = comp::position(comp::id::LOOKAHEAD).unwrap();
+    song.effect(owner, 10, "fts:comp", &[(at as u32, comp::parameters()[at].normalize(2.).get())]);
+    let bypass = |bypass| {
+        song.act(ProjectAction::Effects(effect_chains::EffectsAction {
+            owner,
+            action: signal::ChainAction::BypassBlock {
+                layer: signal::MAIN.into(),
+                block: "10".into(),
+                bypass,
+            },
+        }))
+    };
+    bypass(true);
+    set_render_ahead(&song, true);
+    song.play_from(0.);
+    assert_eq!(song.engine().latency().unwrap(), 0);
+    let mut out = song.render(12800);
+    bypass(false);
+    assert_eq!(song.engine().latency().unwrap(), 96);
+    out.extend(song.render(12800));
+    let health = song.engine().audio_health().unwrap();
+    assert!(health.ahead_aim_ms > 0.);
+    assert_eq!(health.ahead_underruns, 0);
+    let (frame, step) = largest_step(&out, 12000);
+    assert!(step < 0.002, "step {step} at {frame}");
+    assert!(out[24000..].iter().all(|x| *x > 0.001), "gap during enable");
+    let rest = song.render_left(16000);
+    let pulse: Vec<_> = rest
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| x.abs() > 1e-5)
+        .map(|(i, _)| i + 25600)
+        .collect();
+    assert_eq!(pulse, [36096]);
+}
