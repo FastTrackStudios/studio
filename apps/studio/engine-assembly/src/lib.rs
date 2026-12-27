@@ -379,6 +379,7 @@ pub struct Engine {
     /// The bounces made (`parts::bounce`).
     bounces: render_engine::bounce::Bounces,
     album: render_engine::album::Album,
+    pub audition: render_engine::audition::Audition,
     /// Renders and listens of songs that aren't open, by folder: each over
     /// that song's document, made when first asked (`parts::songs`).
     song_listening: Mutex<BTreeMap<PathBuf, (SessionHistory, render::ListeningRef)>>,
@@ -744,6 +745,7 @@ fn start_shared(
         None => (None, None),
     };
     let (album, mut album_monitor) = render_engine::album::album(config.rate.hz());
+    let (audition, mut browser_monitor) = render_engine::audition::pair(config.rate.hz());
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
         if promotes_itself && !PROMOTED.replace(true) {
             // Once a thread, on its first block: its own call. A card opened
@@ -777,6 +779,7 @@ fn start_shared(
         }
         player.mix_device_outputs(out, block.frames);
         album_monitor.process(out, block.frames as usize);
+        browser_monitor.process(out, block.frames as usize);
         // What nodes sent to the MIDI ports this block, stamped to it.
         midi_in.after(block.frames, block.rate.hz());
     };
@@ -1119,6 +1122,7 @@ fn start_shared(
         history,
         files,
         album,
+        audition,
         bounces: render_engine::bounce::Bounces::new(jobs.clone()),
         jobs,
         readings: Mutex::new((0, engine_readings::Health::default())),

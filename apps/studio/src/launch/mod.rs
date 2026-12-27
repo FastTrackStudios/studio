@@ -7,6 +7,7 @@
 //! studio signal [<session folder>] [--profile <name>] [--device <name>] [--input <n>] [--block <frames>] [--null]
 //! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
 //! studio do <action> [field=value…] [--json '{…}'] [--window <n>]
+//! studio render-plugin --plugin format:id [--state file] [--set parameter=text] input.wav output.wav
 //! studio look [--out picture.png] [--window <n>]
 //! studio point [--held ctrl] --drag "t=1,track=3" "t=4,track=5" [--ms 300]   the arrangement's pointer, as the mouse
 //! studio light-set <setlist> [--start]        each song: its session, sections, lighting, length
@@ -77,6 +78,8 @@ pub mod last_set;
 mod native;
 mod open_files;
 mod splash;
+
+mod render_plugin;
 
 use std::{
     cell::RefCell,
@@ -549,6 +552,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(("do", rest)) => std::process::exit(crate::agent::act(rest)),
         // A song, songs or a set made into files, each one measured.
         Some(("bounce", rest)) => std::process::exit(crate::bounce_command::bounce(rest)),
+        Some(("render-plugin", rest)) => return render_plugin::run(rest, env).map_err(|error| error.to_string()),
         // A vocal's notes: an audio item's in the song, or a WAV file's.
         Some(("tune", rest)) => std::process::exit(crate::tune::tune(rest)),
         // `studio connect-ableton <host> [port] [--socket …]`: Studio Ableton

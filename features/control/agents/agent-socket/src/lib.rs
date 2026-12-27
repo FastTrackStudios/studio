@@ -149,7 +149,10 @@ pub trait Host: Send + Sync {
     fn deliver_album(&self, _args: &Value) -> Result<Value, String> {
         Err("No prepared album".into())
     }
-    /// Print the open track on an aligned engine tap, or reconnect its original.
+    /// Copy files into the open song as one edit.
+    fn insert_media(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
+        Err("This host cannot insert media".into())
+    }
     fn replace_inserts(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
         Err("Insert replacement unavailable".into())
     }
@@ -655,6 +658,11 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                     Err(why) => json!({ "id": id, "error": why }),
                 },
                 Err(why) => json!({ "id": id, "error": format!("a look: {why}") }),
+            }
+        } else if let Some(args) = request.get("insert_media") {
+            match host.insert_media(window, args) {
+                Ok(answer) => json!({"id":id,"ok":answer}),
+                Err(why) => json!({"id":id,"error":why}),
             }
         } else if let Some(args) = request.get("replace_inserts") {
             if request.get("song").is_some() {
