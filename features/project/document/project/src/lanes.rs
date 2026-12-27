@@ -387,6 +387,10 @@ impl ProjectState {
 
     /// The project after a lane action.
     pub(crate) fn apply_lanes(&self, action: &LaneAction) -> Result<ProjectState, ProjectError> {
+        self.apply_lane_in(action, &[])
+    }
+
+    pub(crate) fn apply_lane_in(&self, action: &LaneAction, batch: &[crate::ProjectAction]) -> Result<ProjectState, ProjectError> {
         let owner = action.owner;
         if !self.has_owner(owner) {
             return Err(ProjectRefusal::NoSuchOwner { owner }.into());
@@ -415,7 +419,16 @@ impl ProjectState {
             Owner::Track(track) => Some(track),
             Owner::Item(id) => next.items.get(id).map(|i| i.track),
         };
-        if let Some(track) = track {
+        // Setup chooses EDIT before it places its audio and records the lane
+        // pair. This is the same performance, never a switch to a silent take.
+        let setting_up = matches!((owner, &action.action),
+            (Owner::Track(track), CompingAction::PlayLane { lane }) if batch.iter().any(|step|
+                matches!(step, crate::ProjectAction::Editing(editing::EditingAction::SetTrackLanes {
+                    track: other, lanes: Some(pair), ..
+                }) if track == *other && pair.edit == *lane)));
+        if let Some(track) = track
+            && !setting_up
+        {
             next.editing
                 .select_pass(track, &next.items, next.compings.get(Owner::Track(track)), |id| {
                     next.compings.get(Owner::Item(id))
