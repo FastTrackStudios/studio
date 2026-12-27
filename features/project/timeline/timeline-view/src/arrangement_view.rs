@@ -818,6 +818,7 @@ pub fn ArrangementView(
     }
     let derived_from = DerivedFrom {
         open_takes: timeline.view.lanes_shown.clone(),
+        muted_folders: shut.iter().copied().filter(|id| project.mixer.strip(*id).muted).collect(),
         project: ProjectState {
             items: project.items.clone(),
             tracks: project.tracks.clone(),
@@ -3432,6 +3433,7 @@ impl Driver {
 #[derive(Clone)]
 struct DerivedFrom {
     open_takes: Vec<track::TrackId>,
+    muted_folders: Vec<track::TrackId>,
     /// The project's parts it's made from, the rest as a new project's (a
     /// solo, a fader, a send: none of them).
     project: ProjectState,
@@ -3444,6 +3446,7 @@ struct DerivedFrom {
 impl PartialEq for DerivedFrom {
     fn eq(&self, other: &DerivedFrom) -> bool {
         self.open_takes == other.open_takes
+            && self.muted_folders == other.muted_folders
             && self.project.same_as(&other.project)
             && self.colours == other.colours
             && self.shut == other.shut
