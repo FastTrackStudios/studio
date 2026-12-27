@@ -23160,6 +23160,8 @@ dependencies = [
  "automation-writer",
  "automation-writing",
  "base64 0.22.1",
+ "bass-channel",
+ "bass-channel-engine",
  "bass-enhancer",
  "bass-enhancer-engine",
  "benchmark-scenarios",
