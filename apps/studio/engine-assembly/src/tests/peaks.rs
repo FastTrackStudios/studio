@@ -55,7 +55,7 @@ fn an_audio_items_media_has_its_peaks_built_and_cached() {
         std::thread::sleep(Duration::from_millis(5));
     };
     assert_eq!((peaks.rate, peaks.levels.len()), (48_000, 3));
-    let loudest = peaks.levels[0].pairs.iter().map(|(max, _)| *max).fold(0.0, f32::max);
+    let loudest = peaks.levels[0].pairs.iter().map(|(max, _)| max).fold(0.0, f32::max);
     assert!((loudest - 16_000.0 / 32_768.0).abs() < 0.01, "{loudest}");
     assert!(
         folder.path().join("Media/Peaks/Tone.wav.sessionpeaks").is_file(),

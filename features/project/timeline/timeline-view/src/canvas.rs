@@ -1361,7 +1361,7 @@ fn folder_scale_ignores_spectral_blocks_after_the_peak_ladder() {
     let level = |samples_per_peak| media::PeakLevel {
         samples_per_peak,
         channels: 1,
-        pairs: Vec::new(),
+        pairs: Vec::new().into(),
     };
     let peaks = media::MediaPeaks {
         rate: 48000,

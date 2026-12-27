@@ -254,7 +254,7 @@ fn waveforms(engine: &Engine, project: &project::ProjectState) -> Value {
         mix(u64::from(peaks.rate));
         for level in &peaks.levels {
             mix(u64::from(level.samples_per_peak));
-            for (low, high) in &level.pairs {
+            for (low, high) in level.pairs.iter() {
                 mix(u64::from(low.to_bits()));
                 mix(u64::from(high.to_bits()));
             }

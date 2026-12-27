@@ -60,7 +60,7 @@ fn close_to(built: &MediaPeaks, expected: &MediaPeaks) {
             (level.samples_per_peak, level.channels, level.count()),
             (want.samples_per_peak, want.channels, want.count())
         );
-        for (k, (got, want)) in level.pairs.iter().zip(&want.pairs).enumerate() {
+        for (k, (got, want)) in level.pairs.iter().zip(want.pairs.iter()).enumerate() {
             let off = (got.0 - want.0).abs().max((got.1 - want.1).abs());
             assert!(
                 off <= 1.0 / 32_767.0 + 1e-6,
@@ -406,7 +406,7 @@ fn held_waveforms_reserve_only_their_pairs() {
     store.build(id.clone()).unwrap();
     let held = store.peaks(id).unwrap();
     for level in &held.levels {
-        assert_eq!(level.pairs.capacity(), level.pairs.len());
+        assert_eq!(level.pairs.reserved_bytes(), level.pairs.len() * size_of::<(i16, i16)>());
     }
 }
 
@@ -423,8 +423,8 @@ fn waveform_bytes_per_song() {
                 let peaks = crate::ReaPeaks::read(&path).unwrap();
                 *files += 1;
                 for level in crate::peaks_of(&peaks).levels {
-                    *bytes += level.pairs.capacity() * size_of::<(f32, f32)>();
-                    *used += std::mem::size_of_val(level.pairs.as_slice());
+                    *bytes += level.pairs.reserved_bytes();
+                    *used += level.pairs.len() * size_of::<(i16, i16)>();
                 }
             }
         }

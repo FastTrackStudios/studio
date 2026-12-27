@@ -48,8 +48,8 @@ fn wave(peaks: &media::MediaPeaks, offset: f64, length: f64, reversed: bool) -> 
                 .saturating_mul(channels)
                 .min(level.pairs.len())
         };
-        let peak = level.pairs[index(x)..index(x + 1)]
-            .iter()
+        let peak = (index(x)..index(x + 1))
+            .filter_map(|i| level.pairs.get(i))
             .fold(0f32, |v, (a, b)| v.max(a.abs()).max(b.abs()));
         out.push((peak * 255.) as u8);
     }
@@ -470,7 +470,7 @@ mod tests {
         let level = media::PeakLevel {
             samples_per_peak: 2,
             channels: 2,
-            pairs: vec![(0., 0.), (0., 0.), (0.5, 0.), (0., -1.), (0.25, 0.), (0., 0.)],
+            pairs: vec![(0., 0.), (0., 0.), (0.5, 0.), (0., -1.), (0.25, 0.), (0., 0.)].into(),
         };
         let peaks = media::MediaPeaks {
             rate: 2,
