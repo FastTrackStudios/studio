@@ -235,7 +235,7 @@ impl Frames for WavFrames {
         }
         let into = &mut into[..count * channels];
         if let Some(reader) = &mut self.reader
-            && read_at(reader, self.spec, at, into) == into.len()
+            && read_at(reader, at, into) == into.len()
         {
             self.failing = None;
             return count;
@@ -248,7 +248,7 @@ impl Frames for WavFrames {
             self.look_at = Instant::now() + AWAY;
             return 0;
         };
-        let read = read_at(&mut reader, self.spec, at, into);
+        let read = read_at(&mut reader, at, into);
         if read == into.len() {
             self.failing = None;
             self.reader = Some(reader);
@@ -271,33 +271,11 @@ impl Frames for WavFrames {
 }
 
 /// `into` from `reader`'s frame `at`; how many samples it read.
-fn read_at(reader: &mut audio_files::wave::Reader, spec: hound::WavSpec, at: u64, into: &mut [f32]) -> usize {
+fn read_at(reader: &mut audio_files::wave::Reader, at: u64, into: &mut [f32]) -> usize {
     if reader.seek(at).is_err() {
         return 0;
     }
-    match spec.sample_format {
-        hound::SampleFormat::Float => fill(reader.samples::<f32>().map(|sample| sample.ok()), into),
-        hound::SampleFormat::Int => {
-            let full_scale = (1_i64 << (spec.bits_per_sample - 1)) as f32;
-            fill(
-                reader
-                    .samples::<i32>()
-                    .map(|sample| sample.ok().map(|sample| sample as f32 / full_scale)),
-                into,
-            )
-        }
-    }
-}
-
-/// `into` from `samples` until either ends or one fails; how many.
-fn fill(samples: impl Iterator<Item = Option<f32>>, into: &mut [f32]) -> usize {
-    let mut count = 0;
-    for (into, sample) in into.iter_mut().zip(samples) {
-        let Some(sample) = sample else { break };
-        *into = sample;
-        count += 1;
-    }
-    count
+    reader.read_f32(into)
 }
 
 #[cfg(test)]
