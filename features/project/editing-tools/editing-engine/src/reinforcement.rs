@@ -96,6 +96,34 @@ pub fn strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<GeneratedN
     result
 }
 
+/// Feed the existing MIDI player without adding any items to the song.
+/// Each private note starts at tick zero at the strike's exact position,
+/// so a tempo change cannot round the attack onto a beat subdivision.
+#[must_use]
+pub fn for_player(items: &item::Items, group: &EditGroup, track: TrackId, params: &BTreeMap<String, f64>) -> Vec<item::Item> {
+    let song = Song {
+        items: items.clone(),
+        ..Song::default()
+    };
+    strikes(&song, group, track)
+        .into_iter()
+        .enumerate()
+        .map(|(index, hit)| {
+            let mut part = midi_item::MidiItem::new();
+            part.notes
+                .insert(midi_item::NoteId(1), midi_item::Note::new(0, 8, hit.pitch, hit.velocity));
+            // Align a piece to its close mic without moving the source marker.
+            let delay = params
+                .get(&format!("align_ms_{}", hit.pitch))
+                .copied()
+                .filter(|ms| ms.is_finite())
+                .unwrap_or_default();
+            let at = (hit.at + delay / 1000.0).max(0.0);
+            part.item(item::ItemId(index as u64 + 1), track, at, hit.length)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

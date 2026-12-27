@@ -288,12 +288,15 @@ pub(crate) fn place(contract: &[parameters::Parameter], key: &str, value: f64) -
 /// values it takes (numbered; or named in a built-in's contract). Else
 /// [`make`] runs it in a chain of it alone.
 pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
+    // The MIDI player consumes the group and its timing offsets. The
+    // sampler still needs its own MIDI input and separate mic outputs.
+    let hits = project_graph::hit_group(block).is_some();
     let plain = block.algorithm.is_none()
         // A hosted plug-in's key is its sidechain, and so is a built-in's that
         // says so (`sidechain`, `sidechain:5-6`): what sends into its track's
         // channels 3 and up feed. Any other is a layer to listen to.
         && block.key.as_deref().is_none_or(|key| {
-            block.kind.processor().format != Format::BuiltIn || key == "sidechain" || key.starts_with("sidechain:")
+            hits || block.kind.processor().format != Format::BuiltIn || key == "sidechain" || key.starts_with("sidechain:")
         })
         && block.asset.is_none()
         && block.requires.is_none()
@@ -303,7 +306,10 @@ pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
         && block.analysis.is_none();
     let contract = listed(block, built_ins);
     let contract: &[parameters::Parameter] = contract.as_deref().map_or(&[], Vec::as_slice);
-    plain && block.params.keys().all(|key| place(contract, key, 0.0).is_some())
+    plain
+        && block.params.keys().all(|key| {
+            place(contract, key, 0.0).is_some() || (hits && key.strip_prefix("align_ms_").is_some_and(|n| n.parse::<u8>().is_ok()))
+        })
 }
 
 /// A chain of `block` alone, as it's run when its processor can't take it
