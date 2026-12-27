@@ -1358,6 +1358,18 @@ impl Screen {
     /// answered: what a press does ([`Screen::run_action`]), and what a
     /// request from outside the process runs (`crate::control`).
     pub fn run_request(&self, action: Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        let edit = crate::meter::EditTime::begin(&action);
+        self.timed_request(action, edit)
+    }
+
+    pub(crate) fn timed_request(
+        &self,
+        action: Action,
+        edit: Option<crate::meter::EditTime>,
+    ) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        if let Some(edit) = edit {
+            edit.mark("command");
+        }
         // A command of the keymap's: run as its key runs it.
         if let Action::Command(command) = action {
             self.run_command(command);
@@ -1590,13 +1602,20 @@ impl Screen {
         let workspace = matches!(action, Action::Workspace(_));
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
-        let here = self.platform.studio.borrow_mut().execute(
+        if let Some(edit) = edit {
+            edit.mark("execute");
+        }
+        let here = self.platform.studio.borrow_mut().execute_timed(
+            edit,
             Request {
                 by,
                 action: action.clone(),
             },
             now,
         );
+        if let Some(edit) = edit {
+            edit.mark("executed");
+        }
         let done = match here {
             // Not this window's copy's to do (saving the session, a render, a
             // device's setting): the engine's, as a request from outside goes.
@@ -1616,7 +1635,16 @@ impl Screen {
             self.follow_workspace();
             self.follow_theme();
         }
+        if let Some(edit) = edit {
+            edit.mark("view model");
+        }
         self.redraw();
+        if let Some(edit) = edit {
+            edit.mark("refreshed");
+            if done.is_ok() && self.platform.presents {
+                self.meter.borrow_mut().edited(edit);
+            }
+        }
         done
     }
 
@@ -3876,10 +3904,16 @@ impl Screen {
             let _span = tracing::info_span!("ui.deferred").entered();
             self.run_action(action);
         }
+        let receiving = (!cfg!(target_arch = "wasm32") && tracing::enabled!(target: "studio::edits", tracing::Level::DEBUG))
+            .then(std::time::Instant::now);
         let arrived = {
             let _span = tracing::info_span!("session.receive").entered();
             self.platform.studio.borrow_mut().receive(now)
         };
+        let remote = receiving.filter(|_| arrived.changed).map(crate::meter::EditTime::started);
+        if let Some(batch) = remote {
+            batch.mark("received batch");
+        }
         self.meter.borrow_mut().took_in(arrived.frames);
         if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
             let _span = tracing::info_span!("ui.presence").entered();
@@ -3908,6 +3942,12 @@ impl Screen {
             }
         }
         self.redraw();
+        if let Some(batch) = remote {
+            batch.mark("refreshed batch");
+            if self.platform.presents {
+                self.meter.borrow_mut().edited(batch);
+            }
+        }
         self.follow_transport();
         self.follow_link();
         self.follow_levels(now);
@@ -3934,6 +3974,7 @@ impl Screen {
         // gesture can otherwise disappear as a pause between frames.
         tracing::trace!(target: "studio::frames", frame_ms = presented, "redraw");
         self.freezes.borrow_mut().presented(presented);
+        self.meter.borrow_mut().redraw_requested(cost, !self.project_behind.get());
         // A scripted run moves the view a step for each frame presented.
         let play = self.bench.borrow_mut().as_mut().is_some_and(crate::benchrun::Run::starts_playing);
         if play {

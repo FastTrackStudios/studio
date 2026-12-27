@@ -123,6 +123,7 @@ pub struct Picture {
 }
 
 struct Job {
+    edit: Option<crate::meter::EditTime>,
     ticket: Option<Arc<()>>,
     window: usize,
     ask: Ask,
@@ -134,9 +135,16 @@ struct Job {
 pub struct Inbox(Arc<Mutex<VecDeque<Job>>>);
 
 impl Inbox {
-    fn put(&self, window: usize, ask: Ask, ticket: Option<Arc<()>>) -> mpsc::Receiver<(Answer, Option<sync::Version>)> {
+    fn put(
+        &self,
+        window: usize,
+        ask: Ask,
+        ticket: Option<Arc<()>>,
+        edit: Option<crate::meter::EditTime>,
+    ) -> mpsc::Receiver<(Answer, Option<sync::Version>)> {
         let (reply, answer) = mpsc::channel();
         self.0.lock().unwrap_or_else(PoisonError::into_inner).push_back(Job {
+            edit,
             window,
             ask,
             reply,
@@ -206,7 +214,9 @@ impl Slot {
                         Err(why) => Answer::Ran(Err(why)),
                     }
                 }
-                Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
+                Ask::Run(request) => {
+                    Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.timed_request(request.action, job.edit)))
+                }
                 Ask::Freeze(before, edit) => {
                     // Check and commit on the same window turn. The song could
                     // have changed while the offline mix rendered.
@@ -323,7 +333,11 @@ impl Host {
                 if matches!(request.action, actions::Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. }))
         );
         let ticket = save.then(|| Arc::new(()));
-        let waiting = self.inbox.put(window, ask, ticket.clone());
+        let edit = match &ask {
+            Ask::Run(request) => crate::meter::EditTime::begin(&request.action),
+            _ => None,
+        };
+        let waiting = self.inbox.put(window, ask, ticket.clone(), edit);
         let (answer, published) = match waiting.recv_timeout(WINDOW_ANSWERS_WITHIN) {
             Ok(reply) => reply,
             Err(mpsc::RecvTimeoutError::Timeout) if ticket.as_ref().is_some_and(|t| !self.inbox.cancel(t)) => waiting.recv().ok()?,
@@ -338,6 +352,9 @@ impl Host {
         }
         // The window has sent the edit. Only the socket thread waits for
         // the engine to take it in and the writer to put it on disk.
+        if let Some(edit) = edit {
+            edit.mark("window reply");
+        }
         if let Some(version) = published
             && let Err(why) = self.engine.wait_for_history(&version, Duration::from_secs(30))
         {
@@ -345,6 +362,9 @@ impl Host {
                 Answer::Pointed(_) => Answer::Pointed(Err(why.to_string())),
                 _ => Answer::Ran(Err(Refusal::ProjectFile(why))),
             });
+        }
+        if let Some(edit) = edit {
+            edit.mark("socket reply");
         }
         Some(answer)
     }
@@ -1649,8 +1669,8 @@ fn only_an_unserved_save_can_be_cancelled() {
     let inbox = Inbox::default();
     let a = Arc::new(());
     let b = Arc::new(());
-    let waiting = inbox.put(1, Ask::Version, Some(a.clone()));
-    let _other = inbox.put(1, Ask::Version, Some(b.clone()));
+    let waiting = inbox.put(1, Ask::Version, Some(a.clone()), None);
+    let _other = inbox.put(1, Ask::Version, Some(b.clone()), None);
     assert!(inbox.cancel(&a));
     assert!(waiting.recv().is_err());
     let jobs = inbox.take(1);

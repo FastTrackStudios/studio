@@ -21,6 +21,39 @@ const REPORT_EVERY: f64 = 1.0;
 /// Longer than this between frames is a pause, not a frame.
 const PAUSE_MS: f64 = 250.0;
 
+/// A local sequence number, never a song, track or author. Only the
+/// opt-in edit trace needs a clock or a pending presentation.
+#[derive(Clone, Copy)]
+pub(crate) struct EditTime {
+    id: u64,
+    start: std::time::Instant,
+}
+
+impl EditTime {
+    pub(crate) fn begin(action: &actions::Action) -> Option<Self> {
+        if cfg!(target_arch = "wasm32") || !tracing::enabled!(target: "studio::edits", tracing::Level::DEBUG) {
+            return None;
+        }
+        if !matches!(action, actions::Action::History(_)) && !action.is_document_edit() {
+            return None;
+        }
+        Some(Self::started(std::time::Instant::now()))
+    }
+
+    pub(crate) fn started(start: std::time::Instant) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            start,
+        }
+    }
+
+    pub(crate) fn mark(self, phase: &'static str) {
+        tracing::debug!(target: "studio::edits", edit = self.id, phase, elapsed_ms = self.start.elapsed().as_secs_f64()*1000., "edit");
+    }
+}
+
 /// One window's last second or so.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Perf {
@@ -32,6 +65,7 @@ pub struct Perf {
     pub frames: u32,
     /// The usual time between frames, in milliseconds (the median).
     pub frame_ms: f64,
+    pub frame_p95_ms: f64,
     pub frame_p99_ms: f64,
     pub frame_max_ms: f64,
     /// Frames that took more than half again as long as usual.
@@ -68,11 +102,11 @@ pub struct Cost {
 
 impl Perf {
     pub fn fps(&self) -> f64 {
-        if self.seconds > 0.0 {
-            f64::from(self.frames) / self.seconds
-        } else {
-            0.0
-        }
+        self.rate(self.frames)
+    }
+
+    fn rate(&self, count: u32) -> f64 {
+        if self.seconds > 0.0 { f64::from(count) / self.seconds } else { 0.0 }
     }
 
     /// As metrics: one event, every number a histogram, split by platform.
@@ -81,6 +115,10 @@ impl Perf {
             platform = self.platform,
             { metric::UI_FRAMES } = u64::from(self.frames),
             { metric::UI_FRAME_MS } = self.frame_ms,
+            { metric::UI_FRAME_P95_MS } = self.frame_p95_ms,
+            { metric::UI_FPS } = self.fps(),
+            { metric::UI_RENDERS_PER_SECOND } = self.rate(self.renders),
+            { metric::UI_MESSAGES_PER_SECOND } = self.rate(self.messages_in),
             { metric::UI_FRAME_P99_MS } = self.frame_p99_ms,
             { metric::UI_FRAME_MAX_MS } = self.frame_max_ms,
             { metric::UI_LONG_FRAMES } = u64::from(self.long_frames),
@@ -202,6 +240,8 @@ pub struct FrameMeter {
     messages_in: u32,
     /// Each frame's cost this report, where the host told it.
     costs: Vec<Cost>,
+    edits: Vec<EditTime>,
+    drawing: Vec<EditTime>,
 }
 
 impl FrameMeter {
@@ -215,6 +255,32 @@ impl FrameMeter {
             renders: 0,
             messages_in: 0,
             costs: Vec::with_capacity(256),
+            edits: Vec::new(),
+            drawing: Vec::new(),
+        }
+    }
+
+    pub(crate) fn edited(&mut self, edit: EditTime) {
+        if self.edits.len() < 256 {
+            self.edits.push(edit);
+        } else {
+            edit.mark("presentation queue full");
+        }
+    }
+
+    pub(crate) fn redraw_requested(&mut self, cost: Option<Cost>, current: bool) {
+        // The shell reports the previous draw at the following request.
+        // The gap to that request is not the cost of drawing this edit.
+        for edit in self.drawing.drain(..) {
+            tracing::debug!(target: "studio::edits", edit = edit.id, phase = "previous draw",
+                resolve_ms = cost.map(|v| v.resolve), encode_ms = cost.map(|v| v.encode),
+                present_ms = cost.map(|v| v.present), "edit");
+        }
+        if current {
+            for edit in &self.edits {
+                edit.mark("redraw requested");
+            }
+            std::mem::swap(&mut self.edits, &mut self.drawing);
         }
     }
 
@@ -302,6 +368,7 @@ pub fn summarise(platform: &'static str, seconds: f64, intervals_ms: &mut [f64],
         seconds,
         frames: intervals_ms.len() as u32,
         frame_ms: usual,
+        frame_p95_ms: at(0.95),
         frame_p99_ms: at(0.99),
         frame_max_ms: intervals_ms.last().copied().unwrap_or(0.0),
         long_frames: intervals_ms.iter().filter(|interval| **interval > usual * 1.5).count() as u32,
@@ -318,6 +385,38 @@ pub fn summarise(platform: &'static str, seconds: f64, intervals_ms: &mut [f64],
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_current_redraw_can_take_the_pending_edits_and_costs_follow_one_draw_later() {
+        let mut meter = FrameMeter::new("desktop", 0.);
+        for id in 1..=300 {
+            meter.edited(EditTime {
+                id,
+                start: std::time::Instant::now(),
+            });
+        }
+        meter.redraw_requested(None, false);
+        assert_eq!(meter.edits.len(), 256);
+        assert!(meter.drawing.is_empty());
+        meter.redraw_requested(None, true);
+        assert_eq!(meter.drawing.len(), 256);
+        assert!(meter.edits.is_empty());
+        meter.redraw_requested(Some(Cost::default()), true);
+        assert!(meter.drawing.is_empty());
+    }
+
+    #[test]
+    fn the_report_uses_elapsed_seconds_and_separates_the_slow_tail() {
+        let mut samples = [10.; 100];
+        samples[..6].fill(20.);
+        samples[0] = 42.;
+        let report = summarise("headless", 2., &mut samples, 4, 14);
+        assert_eq!(
+            (report.fps(), report.rate(report.renders), report.rate(report.messages_in)),
+            (50., 2., 7.)
+        );
+        assert_eq!((report.frame_ms, report.frame_p95_ms, report.frame_p99_ms), (10., 20., 42.));
+    }
 
     #[test]
     fn a_steady_window_reports_its_rate_and_no_long_frames() {
