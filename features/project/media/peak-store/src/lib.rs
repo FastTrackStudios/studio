@@ -93,7 +93,55 @@ impl Found {
     }
 }
 
+fn cancelled(id: &MediaId) -> MediaError {
+    MediaError::Unreadable {
+        id: id.clone(),
+        why: "its peaks were cancelled".into(),
+    }
+}
+
 impl PeakFiles {
+    /// Load existing caches immediately. For uncached media let the worker
+    /// yield before opening, between chunks and before publishing to disk.
+    /// Returning false abandons this build without writing a partial cache.
+    pub fn build_when(&self, id: MediaId, mut resume: impl FnMut() -> bool) -> Result<Built, MediaError> {
+        let found = self.find(&id);
+        if self.held(&found.path).is_some() {
+            return Ok(Built::Held);
+        }
+        if !found.path.is_file() {
+            // The file isn't here: the session's own peaks of it, if it has them.
+            let read = found
+                .carried
+                .as_ref()
+                .and_then(|at| ReaPeaks::read(at).ok().map(|peaks| (at, peaks)));
+            let Some((at, peaks)) = read else {
+                return Err(MediaError::NotFound { id });
+            };
+            let at = at.display().to_string();
+            self.hold(found.path, peaks_of(&peaks));
+            return Ok(Built::Cache { path: at });
+        }
+        if let Some((cache, peaks)) = current_cache(&found.path, found.carried.as_deref()) {
+            self.hold(found.path, peaks_of(&peaks));
+            return Ok(Built::Cache {
+                path: cache.display().to_string(),
+            });
+        }
+        if !resume() {
+            return Err(cancelled(&id));
+        }
+        let peaks = self.compute(&id, &found.path, &mut resume)?;
+        if !resume() {
+            return Err(cancelled(&id));
+        }
+        let written = found.cache(&peaks);
+        self.hold(found.path, peaks_of(&peaks));
+        Ok(Built::File {
+            path: written.map(|path| path.display().to_string()),
+        })
+    }
+
     /// Peaks of what `media` reads, relative ids found from the current
     /// folder until told otherwise.
     pub fn new(media: MediaStoreRef) -> PeakFiles {
@@ -130,7 +178,7 @@ impl PeakFiles {
     }
 
     /// The peaks of `id` (at `path`) read from its file.
-    fn compute(&self, id: &MediaId, path: &Path) -> Result<ReaPeaks, MediaError> {
+    fn compute(&self, id: &MediaId, path: &Path, resume: &mut dyn FnMut() -> bool) -> Result<ReaPeaks, MediaError> {
         // By where it is: the media store may have another folder by now.
         let mut frames = self.media.read(if path.is_absolute() {
             MediaId(path.to_string_lossy().into_owned())
@@ -150,11 +198,8 @@ impl PeakFiles {
         let mut buffer = vec![0.0; PIECE * channels];
         let mut at = 0;
         let outcome = loop {
-            if job.is_some_and(|(jobs, job)| jobs.is_cancelled(job)) {
-                break Err(MediaError::Unreadable {
-                    id: id.clone(),
-                    why: "its peaks were cancelled".into(),
-                });
+            if !resume() || job.is_some_and(|(jobs, job)| jobs.is_cancelled(job)) {
+                break Err(cancelled(id));
             }
             let read = frames.read(at, &mut buffer);
             if read == 0 {
@@ -183,35 +228,7 @@ impl media::PeakStore for PeakFiles {
     }
 
     fn build(&self, id: MediaId) -> Result<Built, MediaError> {
-        let found = self.find(&id);
-        if self.held(&found.path).is_some() {
-            return Ok(Built::Held);
-        }
-        if !found.path.is_file() {
-            // The file isn't here: the session's own peaks of it, if it has them.
-            let read = found
-                .carried
-                .as_ref()
-                .and_then(|at| ReaPeaks::read(at).ok().map(|peaks| (at, peaks)));
-            let Some((at, peaks)) = read else {
-                return Err(MediaError::NotFound { id });
-            };
-            let at = at.display().to_string();
-            self.hold(found.path, peaks_of(&peaks));
-            return Ok(Built::Cache { path: at });
-        }
-        if let Some((cache, peaks)) = current_cache(&found.path, found.carried.as_deref()) {
-            self.hold(found.path, peaks_of(&peaks));
-            return Ok(Built::Cache {
-                path: cache.display().to_string(),
-            });
-        }
-        let peaks = self.compute(&id, &found.path)?;
-        let written = found.cache(&peaks);
-        self.hold(found.path, peaks_of(&peaks));
-        Ok(Built::File {
-            path: written.map(|path| path.display().to_string()),
-        })
+        self.build_when(id, || true)
     }
 
     fn build_beside(&self, id: MediaId) -> Result<Built, MediaError> {
@@ -231,7 +248,7 @@ impl media::PeakStore for PeakFiles {
                 },
             ),
             other => {
-                let peaks = other.map_or_else(|| self.compute(&id, &path), |(_, peaks)| Ok(peaks))?;
+                let peaks = other.map_or_else(|| self.compute(&id, &path, &mut || true), |(_, peaks)| Ok(peaks))?;
                 let written = sessionpeaks::write(&path, &peaks).ok();
                 (
                     peaks,
