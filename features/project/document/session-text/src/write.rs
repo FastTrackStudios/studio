@@ -191,6 +191,7 @@ fn strip(line: &mut Line, strip: &Strip, ports: &TrackPorts) {
         armed,
         monitoring,
         input,
+        volume_locked,
         trim,
         width,
         pan_mode,
@@ -223,6 +224,7 @@ fn strip(line: &mut Line, strip: &Strip, ports: &TrackPorts) {
             }
             None => unreachable!("only written when it isn't the default"),
         })
+        .unless("volume-locked", volume_locked, false, flag)
         .unless("trim", trim, 0.0, number)
         .unless("width", width, 1.0, number)
         .unless("pan-mode", pan_mode, None, |mode| {
@@ -384,11 +386,13 @@ fn strip_mix(mix: &StripMix) -> String {
         muted,
         soloed,
         inverted,
+        volume_locked,
         trim,
         panning,
     } = *mix;
     let mut line = Line::new();
     line.field("gain", gain(level))
+        .unless("volume-locked", volume_locked, false, flag)
         .field("pan", number(pan))
         .field("width", number(width))
         .field("mute", flag(muted))

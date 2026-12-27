@@ -376,8 +376,25 @@ impl ProjectState {
     /// The mode the envelope on `address` plays by (trim-read where no
     /// track owns it).
     pub fn mode_for(&self, address: &parameters::Address) -> automation::Mode {
-        self.mode_owner(address)
-            .map_or(automation::Mode::TrimRead, |owner| self.automation.mode_of(owner))
+        use automation::Mode;
+        let mode = self
+            .mode_owner(address)
+            .map_or(Mode::TrimRead, |owner| self.automation.mode_of(owner));
+        match mode {
+            Mode::Touch | Mode::Latch | Mode::LatchPreview | Mode::Write if self.volume_locked(address) => Mode::Read,
+            _ => mode,
+        }
+    }
+
+    fn volume_locked(&self, address: &parameters::Address) -> bool {
+        match address.holder {
+            parameters::Holder::Track(id) => {
+                let id = TrackId(id);
+                self.mixer.strip(id).volume_locked && *address == automation::Target::Volume(id).into()
+            }
+            parameters::Holder::Master => self.mixer.master.volume_locked && *address == automation::Target::MasterVolume.into(),
+            _ => false,
+        }
     }
 
     /// Whether both lanes an edit works between are `track`'s.

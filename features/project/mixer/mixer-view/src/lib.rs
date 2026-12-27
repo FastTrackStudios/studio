@@ -91,6 +91,7 @@ const FIELDS: &[&str] = &[
     "track.pan_left",
     "track.pan_right",
     "track.solo_safe",
+    "track.volume_locked",
     "track.icon",
     "track.trim",
     "track.trim_label",

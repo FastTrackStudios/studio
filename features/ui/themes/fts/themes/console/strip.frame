@@ -127,6 +127,12 @@
           <Rectangle x=9.97 y=32 w=5.0600000000000005 h=1 fill="#707074" />
           <Rectangle x=9.97 y=34 w=5.0600000000000005 h=1 fill="#737376" />
           <Rectangle x=9.97 y=36 w=5.0600000000000005 h=1 fill="#757579" />
+          <Frame name="Volume lock" x=7 y=10 w=11 h=13 bind:visible="track.volume_locked">
+            <Rectangle x=2 y=0 w=7 h=8 radius=3 fill="#eff6ff" />
+            <Rectangle x=4 y=2 w=3 h=6 radius=1 fill="#18181b" />
+            <Rectangle x=0 y=5 w=11 h=8 radius=2 fill="#60a5fa" />
+            <Rectangle x=5 y=7 w=1 h=4 fill="#09090b" />
+          </Frame>
         </Frame>
         <Rectangle name="Readout" x=33 w=40 h=13 fill="#0a0a0c" bind:y="max(clamp(ph * (1 - track.fader), min(21.2, ph * 0.25), max(ph - 21.2, ph * 0.75)) - 6.5, 0)" bind:w="track.volume_label_w" bind:visible="ui.pressed == \"fader\"" />
         <Text name="Readout value" x=35 w=400 h=13 size=9 fill="#e4e4e7" bind:y="max(clamp(ph * (1 - track.fader), min(21.2, ph * 0.25), max(ph - 21.2, ph * 0.75)) - 6.5, 0) + 9 - 7.2 - 1" bind:text="track.volume_label" bind:visible="ui.pressed == \"fader\"">0.0</Text>

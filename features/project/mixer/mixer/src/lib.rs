@@ -168,6 +168,9 @@ pub struct Strip {
     /// Volume as a gain: 1 is unchanged, 0 is silent, up to [`MAX_GAIN`].
     #[serde(default = "unity")]
     pub gain: f64,
+    /// Protect the manual fader and its automation from writes.
+    #[serde(default)]
+    pub volume_locked: bool,
     /// −1 is hard left, 0 the middle, 1 hard right.
     #[serde(default)]
     pub pan: f64,
@@ -318,11 +321,28 @@ pub enum SoloMode {
     Afl,
 }
 
+/// Editing a fader is guarded. A deliberate recall restores both fields,
+/// in order, even if the fader was locked on either side.
+pub fn restore_volume(id: StripId, from: (f64, bool), to: (f64, bool)) -> Vec<MixerAction> {
+    let mut actions = Vec::new();
+    if from.1 && (!to.1 || from.0 != to.0) {
+        actions.push(MixerAction::SetVolumeLocked { id, locked: false });
+    }
+    if from.0 != to.0 {
+        actions.push(MixerAction::SetVolume { id, gain: to.0 });
+    }
+    if to.1 && (!from.1 || from.0 != to.0) {
+        actions.push(MixerAction::SetVolumeLocked { id, locked: true });
+    }
+    actions
+}
+
 impl Default for Strip {
     /// Unity, centred, nothing pressed.
     fn default() -> Strip {
         Strip {
             gain: 1.0,
+            volume_locked: false,
             pan: 0.0,
             muted: false,
             soloed: false,
@@ -816,15 +836,22 @@ impl Mixer {
             StripId::Track(track) => next.set(track, strip),
         };
         match action {
-            MixerAction::SetVolume { id, gain } => {
-                check_gain(*gain)?;
+            MixerAction::SetVolumeLocked { id, locked } => {
                 put(
                     *id,
                     Strip {
-                        gain: *gain,
+                        volume_locked: *locked,
                         ..strip(*id)?
                     },
                 );
+            }
+            MixerAction::SetVolume { id, gain } => {
+                let current = strip(*id)?;
+                if current.volume_locked {
+                    return Err(MixerError::Locked);
+                }
+                check_gain(*gain)?;
+                put(*id, Strip { gain: *gain, ..current });
             }
             MixerAction::SetPan { id, pan } => {
                 check_pan(*pan)?;
@@ -1164,6 +1191,8 @@ fn check_midi_output(output: MidiOutput) -> Result<(), MixerError> {
 pub enum MixerAction {
     /// Set a strip's volume as a gain: 1 unchanged, 0 silent, at most 4.
     SetVolume { id: StripId, gain: f64 },
+    /// Lock or unlock a fader. Existing automation still plays.
+    SetVolumeLocked { id: StripId, locked: bool },
     /// Set a strip's pan: −1 hard left, 0 middle, 1 hard right.
     SetPan { id: StripId, pan: f64 },
     /// Mute or unmute a strip.
@@ -1275,6 +1304,8 @@ pub enum MixerAction {
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum MixerError {
+    #[error("Locked")]
+    Locked,
     #[error("there's no track {}", id.0)]
     NoSuchTrack { id: TrackId },
     #[error("a gain of {gain} is outside 0 to {MAX_GAIN}")]

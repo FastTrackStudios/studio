@@ -150,6 +150,7 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
         .num("track.pan_left", track.dual.left)
         .num("track.pan_right", track.dual.right)
         .flag("track.solo_safe", track.solo_safe)
+        .flag("track.volume_locked", track.volume_locked)
         .num("track.trim", track.trim)
         .text(
             "track.trim_label",

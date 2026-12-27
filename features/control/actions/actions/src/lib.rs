@@ -1367,6 +1367,7 @@ actions! {
     }
     Mixer("mixer", mixer::MixerAction, mixer::MixerAction) {
         SetVolume "set_volume" Changes,
+        SetVolumeLocked "set_volume_locked" Changes,
         SetPan "set_pan" Changes,
         SetMute "set_mute" Changes,
         SetPolarity "set_polarity" Changes,

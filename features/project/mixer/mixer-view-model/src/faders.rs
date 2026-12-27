@@ -53,6 +53,7 @@ fn sending(to: TrackId, id: StripId) -> Option<TrackId> {
 pub fn strip(project: &ProjectState, to: TrackId, strip: &mut Strip) {
     let Some(from) = sending(to, strip.id) else { return };
     let send = send(project, to, from);
+    strip.volume_locked = false;
     strip.volume = send.map_or(0.0, |send| send.gain);
     strip.pan = send.map_or(0.0, |send| send.pan);
     strip.muted = send.is_some_and(|send| send.muted);
@@ -69,6 +70,7 @@ pub fn song(project: &ProjectState, to: TrackId) -> ProjectState {
         }
         let send = send(project, to, track.id);
         let sent = mixer::Strip {
+            volume_locked: false,
             gain: send.map_or(0.0, |send| send.gain),
             pan: send.map_or(0.0, |send| send.pan),
             muted: send.is_some_and(|send| send.muted),

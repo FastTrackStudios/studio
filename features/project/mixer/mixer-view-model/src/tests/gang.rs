@@ -245,3 +245,31 @@ fn mixer_selection_moves_once_and_leaves_other_tracks_alone() {
         )
     );
 }
+
+#[test]
+fn volume_lock_refuses_drag_reset_and_typing_and_skips_linked_followers() {
+    let id = KICK.into();
+    let Edit::Project(lock) = gesture::toggle_volume_lock(id, false) else {
+        panic!("lock action")
+    };
+    let song = grouped().apply(&lock).unwrap();
+    let strip = crate::strips(&song, None).into_iter().find(|s| s.id == id).unwrap();
+    assert!(strip.volume_locked);
+    let preview = gang::held_riding(&song, &[], id, Drag::Volume, 0.1, false);
+    assert_eq!(preview.len(), 1);
+    assert_eq!(preview[0].seen, 0.5);
+    assert_eq!(preview[0].told, None);
+    for edit in [
+        gesture::drag_volume(id, 0.5, 80., 40., false, gesture::Feel::DEFAULT),
+        gesture::reset(Drag::Volume, &strip).unwrap(),
+        crate::entry::typed(crate::hit::Entry::Volume, &strip, "-9").unwrap(),
+        gang::let_go(&song, &preview, Drag::Volume, &[], false).unwrap(),
+    ] {
+        let Edit::Project(action) = edit else { panic!("project action") };
+        assert_eq!(song.apply(&action).unwrap_err().to_string(), "Locked");
+    }
+    let Edit::Project(linked) = gang::edit(&song, gesture::set_volume(BASS.into(), 0.5), false) else {
+        panic!("group")
+    };
+    assert_eq!(gains(&song.apply(&linked).unwrap()), [0.5, 0.125, 0.5]);
+}

@@ -1453,3 +1453,17 @@ fn the_pan_matrix_is_reapers() {
         );
     }
 }
+
+#[test]
+fn volume_lock_only_guards_the_fader() {
+    let tracks = tracks();
+    for id in [t(1).into(), StripId::MASTER] {
+        let mixer = Mixer::default().apply(&tracks, &SetVolumeLocked { id, locked: true }).unwrap();
+        let volume = SetVolume { id, gain: 0.5 };
+        assert_eq!(mixer.apply(&tracks, &volume), Err(MixerError::Locked));
+        let mixer = mixer.apply(&tracks, &SetPan { id, pan: 0.2 }).unwrap();
+        let mixer = mixer.apply(&tracks, &SetMute { id, muted: true }).unwrap();
+        let mixer = mixer.apply(&tracks, &SetVolumeLocked { id, locked: false }).unwrap();
+        mixer.apply(&tracks, &volume).unwrap();
+    }
+}

@@ -216,6 +216,8 @@ impl ProjectState {
         );
         actions.extend(self.lighting_building_actions());
         actions.extend(self.extras_building_actions());
+        // Restore rides before protecting their faders.
+        actions.sort_by_key(|a| matches!(a, ProjectAction::Mixer(MixerAction::SetVolumeLocked { locked: true, .. })));
         // The venue it's paired with, last: a text an older Studio wrote
         // holding a copy of the venue as well builds whole, then pairs, and
         // opening drops the copy (features/lighting/WIRING.md).
@@ -742,9 +744,11 @@ impl ProjectState {
 /// beside.
 pub fn strip_actions(id: StripId, (from, from_ports): (&Strip, &TrackPorts), (to, to_ports): (&Strip, &TrackPorts)) -> Vec<ProjectAction> {
     let mut actions: Vec<MixerAction> = Vec::new();
-    if from.gain != to.gain {
-        actions.push(MixerAction::SetVolume { id, gain: to.gain });
-    }
+    actions.extend(mixer::restore_volume(
+        id,
+        (from.gain, from.volume_locked),
+        (to.gain, to.volume_locked),
+    ));
     if from.pan != to.pan {
         actions.push(MixerAction::SetPan { id, pan: to.pan });
     }

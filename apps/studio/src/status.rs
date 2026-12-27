@@ -163,7 +163,9 @@ fn notices(screen: &Screen) -> Notices {
         list.other.push(format!("{skipped} not imported"));
     }
     if let Some(why) = screen.refused.read().as_deref() {
-        if why.starts_with("Save failed:") {
+        if why == "Locked" {
+            list.other.insert(0, why.into());
+        } else if why.starts_with("Save failed:") {
             list.save_refused = true;
             list.urgent.push("Save failed".into());
         } else {
@@ -243,6 +245,17 @@ pub(crate) fn Bar() -> Element {
     let chrome = look.chrome;
     let watch = screen.clone();
     let list = use_memo(move || notices(&watch));
+    let mut refused = screen.refused;
+    use_effect(move || {
+        if refused.read().as_deref() == Some("Locked") {
+            spawn(async move {
+                futures_timer::Delay::new(std::time::Duration::from_millis(1500)).await;
+                if refused.peek().as_deref() == Some("Locked") {
+                    refused.set(None);
+                }
+            });
+        }
+    });
     let watch = screen.clone();
     let stage = use_memo(move || {
         *watch.mode.read() == workspace::WindowMode::Live

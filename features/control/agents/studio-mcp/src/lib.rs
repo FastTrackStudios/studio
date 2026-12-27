@@ -107,6 +107,7 @@ pub const SETS: &[Set] = &[
             "project_history.begin_history_step",
             "project_history.end_history_step",
             "mixer.set_volume",
+            "mixer.set_volume_locked",
             "mixer.set_pan",
             "mixer.set_mute",
             "mixer.set_solo",
