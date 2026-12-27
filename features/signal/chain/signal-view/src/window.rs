@@ -41,10 +41,13 @@ pub fn EffectWindow(
     /// Another block of the chain asked for in this window.
     onshow: EventHandler<u64>,
     tools: Element,
+    matched: Option<Callback<(Block, bool), Element>>,
+    library: Option<ReadSignal<signal::Presets>>,
 ) -> Element {
     let focus = use_signal(Focus::default);
     use_context_provider(|| crate::Holding(hold));
     let mut compare = use_signal(Compare::default);
+    let mut show_presets = use_signal(|| false);
     let Some((owner, layer, now)) = chains.block(block) else {
         return rsx! { div { "data-effect-gone": "", style: "height:100%; background:#141417;" } };
     };
@@ -62,6 +65,7 @@ pub fn EffectWindow(
         .lanes
         .iter()
         .flat_map(|layer| &layer.blocks)
+        .filter(|block| !block.unloaded && matches!(block.kind, signal::BlockKind::Signal(_)))
         .filter_map(|block| block.id.parse().ok())
         .collect();
     let at = order.iter().position(|each| *each == block).unwrap_or(0);
@@ -108,7 +112,7 @@ pub fn EffectWindow(
     let shade = if bypassed { 0.55 } else { 1.0 };
 
     rsx! {
-        div { "data-effect-window": "{block}", style: "height:100%; display:flex; flex-direction:column; background:#141417; color:#e4e4e7;",
+        div { "data-effect-window": "{block}", style: "width:100%; height:100%; min-width:0; display:flex; flex-direction:column; background:#141417; color:#e4e4e7;",
             div { style: "flex:0 0 40px; display:flex; align-items:center; gap:6px; padding:0 8px;",
                 button { "data-effect-before": "", title: "The effect before", style: "{button} {lit(false)} {step(before)}", onclick: move |_| if let Some(before) = before { onshow.call(before) }, "‹" }
                 button { "data-effect-after": "", title: "The effect after", style: "{button} {lit(false)} {step(after)}", onclick: move |_| if let Some(after) = after { onshow.call(after) }, "›" }
@@ -117,6 +121,10 @@ pub fn EffectWindow(
                     div { style: "flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; color:#a1a1aa;", "{track}" }
                 }
                 {tools}
+                if let (Some(draw),Some(saved))=(matched,compare.read().other.clone()){ {draw.call((saved,on_b))} }
+                if library.is_some(){
+                    button{"data-effect-presets":"",style:"{button} {lit(show_presets())}",onclick:move |_|show_presets.toggle(),"Presets"}
+                }
                 button { "data-effect-compare": "{on_b}", title: "Compare two settings", style: "{button} {lit(false)}", onclick: flip,
                     span { style: "color:{a};", "A" }
                     span { style: "margin:0 4px; color:#52525b;", "/" }
@@ -124,7 +132,10 @@ pub fn EffectWindow(
                 }
                 button { "data-effect-bypass": "{bypassed}", style: "{button} {lit(!bypassed)}", onclick: bypass, if bypassed { "Off" } else { "On" } }
             }
-            div { style: "flex:1 1 0; min-height:0; overflow:auto; padding:0 8px 8px; opacity:{shade};",
+            if show_presets() && let Some(library)=library{
+                Presets{whose:owner,layer:layer.clone(),block:now.id.clone(),processor:shown.processor.clone(),library,execute,open:show_presets}
+            }
+            div { style: "flex:1 1 0; min-height:0; min-width:0; overflow:auto; padding:0 8px 8px; opacity:{shade};",
                 // Listed, for its key to be heeded: another effect's face is made anew.
                 for processor in [shown.processor.clone()] {
                     MovingFace { key: "{processor}", whose: owner, layer: layer.clone(), block: shown.clone(), registry: registry.clone(), played, focus, execute: turn }
@@ -149,6 +160,71 @@ fn MovingFace(
     let mut block = block;
     mixer_view_model::effect_rides::show(&block.parameters, &mut block.values, &played.read());
     rsx! {
-        BlockFace { tapped: false, whose, layer, block, registry, form: FormFactor::Panel, focus, execute }
+        BlockFace { floating:true, tapped: false, whose, layer, block, registry, form: FormFactor::Panel, focus, execute }
+    }
+}
+
+/// Save and recall the same block presets as the chain editor. Read the
+/// library only while open, and never load a different type over this slot.
+#[component]
+fn Presets(
+    whose: effect_chains::Owner,
+    layer: String,
+    block: String,
+    processor: String,
+    library: ReadSignal<signal::Presets>,
+    mut open: Signal<bool>,
+    execute: Callback<SignalEdit, Result<(), String>>,
+) -> Element {
+    let _claim = use_hook(|| std::rc::Rc::new(keyboard_focus::claim()));
+    let mut name = use_signal(String::new);
+    let mut error = use_signal(String::new);
+    let apply = use_callback(move |id: Option<String>| {
+        let level = edit::PresetLevel::Block {
+            layer: layer.clone(),
+            block: block.clone(),
+        };
+        let action = if let Some(id) = id {
+            edit::load_preset(whose, level, &id)
+        } else {
+            let label = name();
+            if label.trim().is_empty() {
+                return;
+            }
+            let id = loop {
+                let id = format!("block-{}", crate::fresh());
+                if library.peek().level(&signal::PresetId(id.clone())).is_none() {
+                    break id;
+                }
+            };
+            edit::save_preset(whose, level, &id, label.trim())
+        };
+        match execute.call(action) {
+            Ok(()) => open.set(false),
+            Err(why) => error.set(why),
+        }
+    });
+    let style = "height:28px; border:0; border-radius:5px; padding:0 9px; background:#27272a; color:#eee; font-size:12px;";
+    rsx! {
+        // A row in the layout. Popovers over a native Frame surface can
+        // look correct while sending the press to the canvas underneath.
+        div{style:"flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:0 8px 6px;",
+                    onkeydown:move |e|{e.stop_propagation();if e.key().to_string()=="Escape"{open.set(false)}},
+                    div{style:"display:flex; gap:4px;",
+                        input{"data-preset-name":"",style:"{style} width:170px;",placeholder:"New preset name",value:"{name}",
+                            onmounted:move |e|async move{let _=e.set_focus(true).await;},
+                            oninput:move |e|name.set(e.value()),
+                            onkeydown:move |e|if e.key().to_string()=="Enter"{apply.call(None)}
+                        }
+                        button{"data-preset-save":"",style,disabled:name.read().trim().is_empty(),onclick:move |_|apply.call(None),"Save"}
+                    }
+                    if !error.read().is_empty(){div{style:"color:#ffbc71; font-size:12px;","{error}"}}
+                    div{style:"display:flex;gap:4px;min-width:0;max-height:100px;flex-wrap:wrap;overflow:auto;",
+                        for preset in library.read().blocks.iter().filter(|p|p.block.kind.processor().to_string()==processor){
+                            button{key:"{preset.id.0}", "data-effect-recall":"{preset.name}",style:"{style} flex:none;max-width:220px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;",
+                                onclick:{let id=preset.id.0.clone();move |_|apply.call(Some(id.clone()))},"{preset.name}"}
+                        }
+                    }
+        }
     }
 }

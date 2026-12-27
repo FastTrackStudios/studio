@@ -1241,6 +1241,7 @@ actions! {
         OpenAudioSettings "open_audio_settings" Changes,
         OpenRender "open_render" Changes,
         InsertMedia "insert_media" Changes,
+        PrintPath "print_path" Changes,
         MixVersions "mix_versions" Changes,
         CompareInserts "compare_inserts" Changes,
         SpillMixer "spill_mixer" Changes,
@@ -1721,6 +1722,7 @@ actions! {
         SetConcertPitch "set_concert_pitch" Changes,
         ShowAllAutomation "show_all_automation" Changes,
         ShowLastTouched "show_last_touched" Changes,
+        EditAutomationItem "edit_automation_item" Changes,
         CopyEnvelopePoints "copy_envelope_points" Changes,
         PasteEnvelopePoints "paste_envelope_points" Changes,
     }
@@ -1754,6 +1756,7 @@ actions! {
     MixerView("mixer_view", mixer::MixerViewAction, mixer::MixerViewAction) {
         ScrollMixer "scroll_mixer" Changes,
         ScrollMixerTo "scroll_mixer_to" Changes,
+        PrintPath "print_path" Changes,
         MixVersions "mix_versions" Changes,
         CompareInserts "compare_inserts" Changes,
         ShowOnly "show_only" Changes,

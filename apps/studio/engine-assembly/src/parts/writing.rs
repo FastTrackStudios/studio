@@ -69,6 +69,9 @@ pub(crate) struct Writing {
     /// The effect parameters a plug-in's own window moves: held at what it
     /// says itself.
     own_windows: Mutex<std::collections::BTreeSet<Address>>,
+    /// The window consumes a gesture once. Keeping it here until the next
+    /// UI tick also covers a press and release in a single audio block.
+    editor_touch: Mutex<Option<Address>>,
     /// Where a hand holds an effect's parameters, for whoever shows them.
     held: Mutex<BTreeMap<Address, f64>>,
     /// The effect parameters let go of, held till what was written of them
@@ -132,6 +135,7 @@ impl Default for Writing {
             delivering: Mutex::default(),
             modes_seen: Mutex::default(),
             own_windows: Mutex::default(),
+            editor_touch: Mutex::default(),
             held: Mutex::default(),
             letting_go: Mutex::default(),
         }
@@ -637,6 +641,14 @@ impl Writing {
                 })
             }));
         for (block, changes) in changed {
+            if let Some(parameter) = changes.iter().rev().find_map(|change| match change {
+                plugin_host::ParameterChange::Begin { parameter } | plugin_host::ParameterChange::Value { parameter, .. } => {
+                    Some(parameter.clone())
+                }
+                _ => None,
+            }) {
+                *self.editor_touch.lock().unwrap_or_else(PoisonError::into_inner) = Some(Address::new(Holder::Slot(block), parameter));
+            }
             if editor_changes(writer, &mut editing, block, changes, at, clock) {
                 ended.push(block);
             }
@@ -707,6 +719,7 @@ impl Writing {
         self.held.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.letting_go.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.own_windows.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.editor_touch.lock().unwrap_or_else(PoisonError::into_inner).take();
         self.openers.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.handed.lock().unwrap_or_else(PoisonError::into_inner).clear();
         let holds = std::mem::take(&mut *self.holds.lock().unwrap_or_else(PoisonError::into_inner));
@@ -921,6 +934,12 @@ fn neutral(address: &Address) -> Option<project::ProjectAction> {
 }
 
 impl Engine {
+    /// The latest parameter reported by an open plug-in editor since the
+    /// last UI tick. Reading it leaves the writer and its undo passes alone.
+    pub fn take_editor_touch(&self) -> Option<Address> {
+        self.writing.editor_touch.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
     /// [`run`](Self::run)'s automation-writing actions.
     pub(crate) fn run_writing(&self, action: &actions::Action, asked: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
         let actions::Action::AutomationWriting(action) = action else {

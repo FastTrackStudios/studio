@@ -476,6 +476,77 @@ For a live ride, bracket `automation_writing.touch_value` calls with
 using the touch id returned by the first call. Play before beginning the
 touch and stop to finish the pass.
 
+### Automation items
+
+Right-click an envelope lane, or press Ctrl+Alt+I on the selected lane at
+the edit cursor. Choose **From time selection** or **From points**. The
+source envelope stays in place. Bypassing or removing an item reveals it.
+
+Drag the item to move it. Drag an edge to trim, Alt-drag the right edge to
+stretch, or hold Shift to ignore the grid. Double-click inside to insert a
+pool point, drag a dot to change it, and Alt+Shift-click to delete it.
+An ∞ marks a shared pool. **Duplicate** makes an independent copy. **Pooled
+copy** shares edits to the curve until **Unpool**. Right-click at the cut
+for **Split here**. **Glue to next** prints the played curve through the
+following item. Choose a note length before choosing a shape. The period
+uses the tempo at the start of the item. Copies share the generated
+period and keep their own loop switches.
+
+Tab and Shift+Tab step through the menu. The arrow keys move between rows
+and columns. Enter applies the highlighted action and Escape closes the
+menu. Select Baseline or Amplitude and type a percentage, then press Enter.
+Double-click resets the level. Alt+double-click selects it for typing.
+
+Click the track mode label to open its manager. Shift-click toggles the
+track envelopes directly. Right-click a track or strip control, a send or an effect knob to reach
+its envelope. For a hosted plug-in, move a control in its editor, open the
+manager with Ctrl+Alt+A and right-click **Show last touched**. Ctrl+Alt+L
+shows that envelope directly. **Over** in the manager draws a lane over
+its track. Turn **Over** off to edit the lane at full height.
+
+Read `automation_items.items` and `automation_items.pools` in
+`read.get_project`. Use the returned ids in subsequent Session MCP calls.
+For example, for envelope 7 with a time selection and the resulting item 1,
+
+```json
+{"name":"timeline.edit_automation_item","args":{"edit":{"kind":"capture","envelope":7,"points":false}}}
+{"name":"timeline.edit_automation_item","args":{"edit":{"kind":"shape","id":1,"wave":"sine","denominator":8}}}
+{"name":"timeline.edit_automation_item","args":{"edit":{"kind":"stretch","id":1,"end":12.5}}}
+{"name":"automation_items.split_automation_item","args":{"id":1,"at":10,"new_id":2}}
+{"name":"timeline.edit_automation_item","args":{"edit":{"kind":"glue","id":1}}}
+```
+
+The `timeline` actions take song seconds. The `automation_items` actions
+use the envelope’s timebase. A pool’s points are relative to its start.
+
+### Effect rides
+
+For a repeatable ride, automate a control on the running effect. Prepare
+the circuit and latency before playback. An envelope cannot load a model
+or make the graph change its delay in the middle of a block. A switch
+can work between compatible settings and stay put at other settings.
+
+| Built-in effect | Settings that can require a new graph or loaded model |
+|---|---|
+| Bass Channel | Transpose |
+| Bass Enhancer | Oversampling |
+| Compressor | Lookahead, oversampling |
+| De-esser | Lookahead |
+| Delay, reverb | Profile, including changes to the convolution source |
+| EQ | Model, character, phase mode |
+| Gate | Style |
+| Mic modeling | Source, models, dual and stereo routing |
+| Modulation | Circuit |
+| Pitch correction | Voice and latency |
+| Pitch | Algorithm |
+| Saturation | Profile, multiband mode and band layout |
+
+Amp Sim, Limiter, Neural Amp, Transient and Unison also
+accept rides. A control on an inactive band or unloaded model can have
+no audible effect. For a hosted plug-in use its published parameter id.
+A whole Signal chain and its macro controls do not expose individual
+internal parameters in this menu.
+
 ### Focus the mixer
 
 Use `mixer_view.show_only` with `{"track":7,"vca":true}` to spill the
@@ -516,3 +587,29 @@ excerpt down to match the quieter one. Both buttons restart at the cursor.
 Use `mixer_view.mix_versions` with `{"operation":"prepare","id":1}`,
 then `{"operation":"status"}` for the original integrated LUFS readings.
 Use operations `a`, `b`, `stop`, `show` and `close` for the monitor and window.
+
+### Printed returns
+
+Choose Mix live from here on a track or mixer strip, or Ctrl+Alt+U on
+the selected track. Review which returns and inserts are involved.
+Live with replacements uses available substitutes and keeps the originals
+offline. Back to print returns to the printed audio. It leaves any shared
+bus live while another live path still needs it. A source change marks
+affected prints out of date. A supplied print remains available to compare.
+
+Use `mixer_view.print_path` with `{"track":9}` for a preview. Review
+`path`, `plugins` and `replacement` before sending the same track and
+`operation` set to `live`, `replace` or `restore`. The switch is one undo step.
+
+### Drum sample polarity
+
+Align microphones (Ctrl+Alt+J) opens Samples against close mics for a
+selected drum folder with paired sample returns. It reads whole individual
+48 kHz WAV returns and compares mono attack sums at the track faders.
+The median 24 ms attack shows the correlation and level change relative
+to the mics alone. A silent return is flagged. No change is preselected.
+
+Use `mix.align_tracks` with `{"tracks":[4],"samples":true}`. To flip only
+the suggested returns you choose, include `"apply":true` and
+`"flip_samples":[11,20]`. The strip polarity works while a sample print
+is active. Switch its parent buses to live to hear it through the mix.

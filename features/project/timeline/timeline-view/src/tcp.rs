@@ -149,12 +149,20 @@ pub struct IconPlace {
 /// second line, it's large and centred there.
 #[must_use]
 pub fn icon_place(height: f32, indent: f32, panel_w: f32) -> Option<IconPlace> {
+    placed_icon(height, indent, panel_w, BIG_ICON_MOST)
+}
+
+// Showing every take can make a folder taller than the window. Keep its
+// symbol centred in the same space without magnifying it with each lane.
+const FOLDER_ICON_MOST: f32 = 64.0;
+
+fn placed_icon(height: f32, indent: f32, panel_w: f32, limit: f32) -> Option<IconPlace> {
     // The big icon's room: across the panel (past the rail, short of the
     // meter), under the second line's controls.
     let (left, right) = (indent + 22.0, panel_w - 56.0);
     let (top, bottom) = (BIG_ICON_TOP, height - 6.0);
     if bottom - top >= BIG_ICON_LEAST && right - left >= BIG_ICON_LEAST {
-        let size = ((bottom - top).min(right - left) * 0.8).clamp(BIG_ICON_LEAST, BIG_ICON_MOST);
+        let size = ((bottom - top).min(right - left) * 0.8).clamp(BIG_ICON_LEAST, limit);
         return Some(IconPlace {
             x: left + (right - left - size) / 2.0,
             y: top + (bottom - top - size) / 2.0,
@@ -207,7 +215,8 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         Some(typed) => format!("{typed}|"),
         None => track.name.clone(),
     };
-    let icon = icon_place(at.height, indent, panel_width(look));
+    let limit = if track.is_folder { FOLDER_ICON_MOST } else { BIG_ICON_MOST };
+    let icon = placed_icon(at.height, indent, panel_width(look), limit);
     let (icon_x, icon_y, icon_size) = icon.map_or((0.0, 0.0, 0.0), |icon| (icon.x, icon.y, icon.size));
     Values::new()
         .text("track.name", &track.name)
@@ -257,6 +266,10 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .text("row.input", &input_text(track))
         .flag("row.renaming", at.renaming.is_some())
         .flag("ui.recording", true)
+        .text(
+            "track.automation",
+            mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or("Trim"),
+        )
         .flag("ui.automation", at.automation)
         .text("ui.hover", at.hover.unwrap_or(""))
         .text("ui.pressed", "")
@@ -701,6 +714,17 @@ mod tests {
             "its own icon's name"
         );
         assert_eq!(icon_said(false, "", "Room", false), IconKind::Audio);
+    }
+
+    #[test]
+    fn a_tall_folder_keeps_a_small_centred_icon() {
+        let folder = placed_icon(900., 18., 343., FOLDER_ICON_MOST).unwrap();
+        let ordinary = icon_place(900., 18., 343.).unwrap();
+        assert_eq!(folder.size, 64.);
+        assert_eq!(ordinary.size, 160.);
+        assert_eq!(folder.x + folder.size / 2., ordinary.x + ordinary.size / 2.);
+        assert_eq!(folder.y + folder.size / 2., ordinary.y + ordinary.size / 2.);
+        assert_eq!(placed_icon(42., 18., 343., FOLDER_ICON_MOST), icon_place(42., 18., 343.));
     }
 
     #[test]

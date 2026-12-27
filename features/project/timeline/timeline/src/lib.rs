@@ -515,7 +515,7 @@ impl Timeline {
             TimelineAction::SetSnapRelative { on } => view.snap_relative = *on,
             TimelineAction::SetFollow { on } => view.follow = *on,
             TimelineAction::SetConcertPitch { on } => view.concert = *on,
-            TimelineAction::CopyEnvelopePoints | TimelineAction::PasteEnvelopePoints => {}
+            TimelineAction::EditAutomationItem { .. } | TimelineAction::CopyEnvelopePoints | TimelineAction::PasteEnvelopePoints => {}
             TimelineAction::ShowLastTouched => view.automation = true,
             TimelineAction::ShowAllAutomation { on } => view.automation = *on,
         }
@@ -531,6 +531,39 @@ fn check_zoom(zoom: f64) -> Result<(), TimelineError> {
     }
 }
 
+/// Operations which need the song tempo, the current selection or several
+/// pool and item edits in a single history step. Times are song seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ItemCurve {
+    Capture {
+        envelope: automation::EnvelopeId,
+        points: bool,
+    },
+    Glue {
+        id: automation::AutomationItemId,
+    },
+    Stretch {
+        id: automation::AutomationItemId,
+        end: f64,
+    },
+    Shape {
+        id: automation::AutomationItemId,
+        wave: ItemWave,
+        denominator: u16,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemWave {
+    Sine,
+    Triangle,
+    Saw,
+    Square,
+    Ramp,
+}
+
 /// Everything anyone can do to their presence and their window's view.
 /// As JSON an action is `{"action": "set_edit_cursor", "at": 12.5}`.
 ///
@@ -542,7 +575,9 @@ fn check_zoom(zoom: f64) -> Result<(), TimelineError> {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum TimelineAction {
     /// Put the edit cursor at `at` seconds.
-    SetEditCursor { at: f64 },
+    SetEditCursor {
+        at: f64,
+    },
     /// Select a stretch of time, the edit cursor at its start; none clears it.
     SetTimeSelection {
         #[serde(default)]
@@ -589,17 +624,31 @@ pub enum TimelineAction {
     /// Select nothing: no tracks, items or marks.
     ClearSelection,
     /// Set the zoom, in pixels a second.
-    SetZoom { zoom: f64 },
+    SetZoom {
+        zoom: f64,
+    },
     /// Zoom by `factor`, keeping `at` seconds under the same pixel.
-    ZoomAround { factor: f64, at: f64 },
+    ZoomAround {
+        factor: f64,
+        at: f64,
+    },
     /// Put `at` seconds at the window's left edge.
-    ScrollTo { at: f64 },
+    ScrollTo {
+        at: f64,
+    },
     /// Scroll the tracks down to `top` pixels.
-    ScrollTracks { top: f64 },
+    ScrollTracks {
+        top: f64,
+    },
     /// Draw the tracks `rows` times the look's track height.
-    SetRows { rows: f64 },
+    SetRows {
+        rows: f64,
+    },
     /// Shut a folder, or open it.
-    FoldTrack { track: TrackId, folded: bool },
+    FoldTrack {
+        track: TrackId,
+        folded: bool,
+    },
     /// Draw a track at a height of its own, or the default.
     SetTrackHeight {
         track: TrackId,
@@ -607,25 +656,43 @@ pub enum TimelineAction {
         height: Option<u32>,
     },
     /// Show a track's lanes, or only what sounds.
-    ShowLanes { track: TrackId, shown: bool },
+    ShowLanes {
+        track: TrackId,
+        shown: bool,
+    },
     /// Snapping on or off.
-    SetSnap { on: bool },
+    SetSnap {
+        on: bool,
+    },
     /// Cycle off, per track, all tracks.
     CycleRipple,
     /// What snapping snaps to.
-    SetGrid { grid: Grid },
+    SetGrid {
+        grid: Grid,
+    },
     /// Items dragged snap relative to where they were (in grid steps) or
     /// absolutely (their start on a line).
-    SetSnapRelative { on: bool },
+    SetSnapRelative {
+        on: bool,
+    },
     /// The arrangement following the playhead, or not.
-    SetFollow { on: bool },
+    SetFollow {
+        on: bool,
+    },
     /// Show transposing parts at concert pitch, or as their players read them.
-    SetConcertPitch { on: bool },
+    SetConcertPitch {
+        on: bool,
+    },
     /// Show every track's automation (its envelope lanes and its button for
     /// them), or hide it all.
-    ShowAllAutomation { on: bool },
+    ShowAllAutomation {
+        on: bool,
+    },
     /// The host shows the lane for the control this window last moved.
     ShowLastTouched,
+    EditAutomationItem {
+        edit: ItemCurve,
+    },
     /// Copy the selected points into this window's clipboard.
     CopyEnvelopePoints,
     /// Paste the window's copied points at the edit cursor.
@@ -666,6 +733,7 @@ impl TimelineAction {
             | TimelineAction::SetConcertPitch { .. }
             | TimelineAction::CopyEnvelopePoints
             | TimelineAction::PasteEnvelopePoints
+            | TimelineAction::EditAutomationItem { .. }
             | TimelineAction::ShowLastTouched
             | TimelineAction::ShowAllAutomation { .. } => false,
         }
@@ -680,6 +748,8 @@ pub enum TimelineError {
     NoTouchedControl,
     #[error("Select and copy envelope points first")]
     NoEnvelopePoints,
+    #[error("Select an envelope range or a pair of points, or choose an automation item with valid bounds")]
+    NoItemCurve,
     #[error("{at} isn't a time")]
     NotATime { at: f64 },
     #[error("from {start} s to {end} s is no stretch of time")]

@@ -104,7 +104,7 @@ pub fn QuantiseBar(
                 onmounted: move |event| held.set(Some(event.data())),
                 Press {
                     name: "Play like a track",
-                    word: groove.map_or_else(|| "Groove".to_owned(), |name| format!("Like {name}")),
+                    word: groove.map_or_else(|| "Groove".to_owned(), |name| if quantise.follow_reference { format!("Follow {name}") } else { format!("Like {name}") }),
                     on: quantise.groove.is_some(),
                     onpress: move |()| {
                         let Some(button) = held.peek().clone() else { return };

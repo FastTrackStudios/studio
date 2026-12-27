@@ -146,8 +146,21 @@ fn use_faces_of(library: Arc<RwLock<Library>>, reads: Arc<AtomicU64>) -> Faces {
     faces
 }
 
+/// A slot control under a context press, in window coordinates. Only a
+/// host with an automation editor provides this context.
+#[derive(Clone, PartialEq)]
+pub struct EnvelopeRequest {
+    pub slot: u64,
+    pub key: String,
+    pub x: f32,
+    pub y: f32,
+}
+#[derive(Clone, Copy)]
+pub struct EnvelopeHost(pub Signal<Option<EnvelopeRequest>>);
+
 /// A panel being played: its surface, the hand on it and its clock.
 struct Played {
+    context: Option<EnvelopeRequest>,
     panel: PanelSurface,
     hand: Hand,
     started: Instant,
@@ -163,6 +176,7 @@ struct Played {
 impl Played {
     fn new(package: Arc<face_library::Package>, update: Arc<dyn Fn() + Send + Sync>) -> Played {
         Played {
+            context: None,
             panel: PanelSurface::new(package),
             hand: Hand::default(),
             started: Instant::now(),
@@ -349,6 +363,7 @@ fn face_key(key: &Key) -> Option<FaceKey> {
 /// gesture or the header asks for, together (send them as one undo step).
 #[component]
 pub fn EffectPanel(
+    slot: Option<String>,
     effect: String,
     held: Held,
     face: Option<String>,
@@ -372,6 +387,7 @@ pub fn EffectPanel(
     // Over the whole window, for a place too small for the view (an iPad's
     // FX row): the header's expand button.
     let mut expanded = use_signal(|| false);
+    let mut actual_size = use_signal(|| false);
     let mut touched: Signal<Option<String>> = use_signal(|| None);
     // The file picker open, by its key, and what's typed to narrow it.
     let mut picking: Signal<Option<String>> = use_signal(|| None);
@@ -475,15 +491,32 @@ pub fn EffectPanel(
         Some((key, spec.label.clone(), spec.accepts.clone()))
     });
     let sources = try_use_context::<FileSources>();
-    let bar = "display:flex; align-items:flex-start; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
+    let (face_width, face_height) = package.face.size();
+    // The native canvas takes the wheel for its knobs. Give each
+    // direction a reachable button even on a screen without scroll bars.
+    let mut viewport = use_signal(|| (0_f64, 0_f64));
+    let mut offset = use_signal(|| (0_f64, 0_f64));
+    let (vw, vh) = viewport();
+    let (across, down) = ((face_width - vw).max(0.), (face_height - vh).max(0.));
+    let (x, y) = (offset().0.min(across), offset().1.min(down));
+    let canvas_size = if actual_size() {
+        format!(
+            "position:absolute;left:-{x}px;top:-{y}px;width:{}px;height:{}px;",
+            face_width.max(vw),
+            face_height.max(vh)
+        )
+    } else {
+        "width:100%;height:100%;".to_owned()
+    };
+    let bar = "display:flex; flex-shrink:0; align-items:flex-start; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
     let accent = accent();
     let chip = |on: bool| {
         if on {
             format!(
-                "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid {accent}; background:{accent}30; color:#d9dde5;"
+                "flex:0 0 auto; white-space:nowrap; min-height:24px; padding:2px 8px; border-radius:4px; border:1px solid {accent}; background:{accent}30; color:#d9dde5;"
             )
         } else {
-            "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;".to_owned()
+            "flex:0 0 auto; white-space:nowrap; min-height:24px; padding:2px 8px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;".to_owned()
         }
     };
     rsx! {
@@ -593,17 +626,30 @@ pub fn EffectPanel(
                         }
                     }
                 }
+                if actual_size() {
+                    for (label,title,dx,dy) in [("←","Left",-1.,0.),("→","Right",1.,0.),("↑","Up",0.,-1.),("↓","Down",0.,1.)]{
+                        if (dx!=0. && across>0.) || (dy!=0. && down>0.){
+                            button{style:"{chip(false)}",title,onclick:move |_|offset.set(((x+dx*vw*0.75).clamp(0.,across),(y+dy*vh*0.75).clamp(0.,down))),"{label}"}
+                        }
+                    }
+                }
+                button { "data-panel-size":"{actual_size}", style:"{chip(actual_size())}", title:"Switch between fit and actual size", onclick: move |_| {offset.set((0.,0.));actual_size.toggle()},
+                    if actual_size() {"Fit"} else {"100%"}
+                }
                 button { "data-panel-expand": "{expanded}", title: if expanded() { "Back to its place" } else { "Over the whole window" }, style: "{chip(expanded())}",
                     onclick: move |_| expanded.toggle(),
                     if expanded() { "Close" } else { "Expand" }
                 }
             }
-            div { style: "flex:1; min-height:0;",
+            div { style: "position:relative;flex:1 1 0; min-height:0; min-width:0; overflow:hidden;",
+                onresize:move |e|if let Ok(size)=e.get_content_box_size(){viewport.set((size.width,size.height))},
+                div {style:"{canvas_size}",
                 // Keyed by the package and the library's read: another one is a
                 // new surface, not the last one kept (a key counts in a list).
                 for key in [key.clone()] {
-                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), files: files.clone(), playing: playing.clone(), on_heard }
+                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), slot:slot.clone(), files: files.clone(), playing: playing.clone(), on_heard }
                 }
+            }
             }
             if let Some((key, label, accepts)) = picker {
                 FilePicker {
@@ -728,6 +774,7 @@ impl PartialEq for Shared {
 
 #[component]
 fn Drawn(
+    slot: Option<String>,
     package: Shared,
     held: Held,
     feeds: Vec<(String, Vec<f64>)>,
@@ -735,6 +782,8 @@ fn Drawn(
     playing: Playing,
     on_heard: EventHandler<Heard>,
 ) -> Element {
+    let menu = try_use_context::<EnvelopeHost>();
+    let slot = menu.and_then(|_| slot.as_deref()?.parse::<u64>().ok());
     let Shared(package) = package;
     // Another view, or a package read again, is another drawing: the last
     // one's button is let go and its changes said first.
@@ -772,6 +821,7 @@ fn Drawn(
     }
     let attr = use_hook(|| {
         let widget = Painted {
+            slot,
             played: Rc::clone(&played),
             view: Affine::IDENTITY,
         };
@@ -781,6 +831,13 @@ fn Drawn(
         let widget = fts_audio_ui::widget::Rasterized::new(widget);
         dioxus_native_dom::CustomWidgetAttr::new(widget)
     });
+    if let Some(EnvelopeHost(mut request)) = menu
+        && let Some(value) = played.borrow_mut().context.take()
+    {
+        spawn(async move {
+            request.set(Some(value));
+        });
+    }
     let taken = std::mem::take(&mut played.borrow_mut().heard);
     if !taken.is_empty() {
         spawn(async move { on_heard.call(taken) });
@@ -791,6 +848,7 @@ fn Drawn(
 }
 
 struct Painted {
+    slot: Option<u64>,
     played: Rc<RefCell<Played>>,
     /// The package's placement in the element: its scale and offset.
     view: Affine,
@@ -860,6 +918,19 @@ impl Widget for Painted {
                     button,
                     mods: mods(e.mods),
                 };
+                if let (Button::Right, Some(slot)) = (button, self.slot) {
+                    let mut played = self.played.borrow_mut();
+                    if let Some(key) = played.panel.parameter_at(press.at.0, press.at.1) {
+                        played.context = Some(EnvelopeRequest {
+                            slot,
+                            key,
+                            x: e.coords.client_x,
+                            y: e.coords.client_y,
+                        });
+                        (played.update)();
+                        return;
+                    }
+                }
                 self.hand(|hand, panel, t| hand.press(panel, press, t));
             }
             UiEvent::PointerMove(e) => {
@@ -914,6 +985,7 @@ impl Widget for Painted {
 /// strip's slot, a rack row. Its gestures are the panel's.
 #[component]
 pub fn EffectView(
+    slot: Option<String>,
     effect: String,
     held: Held,
     face: Option<String>,
@@ -969,7 +1041,7 @@ pub fn EffectView(
                 move |_| on_heard(playing.unfocus())
             },
             for key in [key.clone()] {
-                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), playing: playing.clone(), on_heard }
+                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), slot:slot.clone(), feeds: feeds.clone(), playing: playing.clone(), on_heard }
             }
         }
     }

@@ -638,7 +638,7 @@ mod tests {
 /// Use the face's preset calibration and parameter IDs for offline replacements too.
 pub fn saved_program(bytes: &[u8]) -> Result<(Vec<(String, f64)>, String), &'static str> {
     let params = saturation::parameters();
-    let program = ffp::decode(bytes, &params)?;
+    let (program, muted) = ffp::replacement(bytes, &params)?;
     let mut values = Vec::with_capacity(program.edits.len());
     for (i, value) in program.edits {
         let ParameterId::Name(name) = &params[BASE + i].id else {
@@ -646,12 +646,15 @@ pub fn saved_program(bytes: &[u8]) -> Result<(Vec<(String, f64)>, String), &'sta
         };
         values.push((name.clone(), value));
     }
-    let report = format!(
+    let mut report = format!(
         "{} settings · {} modulation routes · {} skipped · {} limited · nearest quality and drive styles",
         values.len(),
         program.routes,
         program.skipped,
         program.limited
     );
+    if muted > 0 {
+        report.push_str(&format!(" · {muted} envelope routes muted because Punch Tape follows the input"));
+    }
     Ok((values, report))
 }

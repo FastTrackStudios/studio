@@ -164,6 +164,7 @@ pub fn settled(
     mut edit: Edit,
     base: Base,
     staying: &BTreeSet<String>,
+    fallback: &BTreeMap<String, f64>,
 ) -> (Edit, Vec<String>) {
     let strokes = strokes(song, group, base);
     let of = |id: &str| strokes.iter().find(|s| s.id == id);
@@ -179,6 +180,19 @@ pub fn settled(
         let pulled = pulled.iter().filter_map(|(a, b)| Some((of(a)?, of(b)?)));
         for (a, b) in refused.chain(pulled) {
             if (a.now - b.now).abs() > LOOSE {
+                for stroke in [a, b] {
+                    let head = led_by(&strokes, &edit, &stroke.id);
+                    if let Some(&planned) = fallback.get(&head)
+                        && let Some(line) = edit.targets.get_mut(&head)
+                        && *line != planned
+                    {
+                        *line = planned;
+                        notes.push(format!(
+                            "{head} kept its planned line: following the reference would reverse strokes"
+                        ));
+                        changed = true;
+                    }
+                }
                 continue;
             }
             // Whole groups are joined, first stroke to first, so a chain

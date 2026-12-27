@@ -13,7 +13,7 @@ use crate::{Edit, lane_value, value_at_lane};
 pub const POINT_PX: f64 = 6.0;
 
 /// `at`, counted as `envelope` counts its time, in the lanes' seconds.
-pub(crate) fn seconds_of(project: &ProjectState, envelope: &Envelope, at: f64) -> f64 {
+pub fn seconds_of(project: &ProjectState, envelope: &Envelope, at: f64) -> f64 {
     match envelope.time {
         EnvelopeTime::Seconds => at,
         EnvelopeTime::Beats => project.tempo.seconds_at(time::Beats(at)).0,
@@ -21,7 +21,7 @@ pub(crate) fn seconds_of(project: &ProjectState, envelope: &Envelope, at: f64) -
 }
 
 /// The lanes' `seconds`, as `envelope` counts its time.
-pub(crate) fn time_of(project: &ProjectState, envelope: &Envelope, seconds: f64) -> f64 {
+pub fn time_of(project: &ProjectState, envelope: &Envelope, seconds: f64) -> f64 {
     match envelope.time {
         EnvelopeTime::Seconds => seconds,
         EnvelopeTime::Beats => project.tempo.beats_at(time::Seconds(seconds)).0,
@@ -245,6 +245,7 @@ pub fn delete_point(project: &ProjectState, id: EnvelopeId, index: usize) -> Opt
 /// A lane as the drag under way would leave it: drawn, not written.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Draft {
+    pub items: Option<automation::AutomationItems>,
     /// The point ids inside a marquee before release.
     pub selection: Option<automation::PointSet>,
     pub envelope: Envelope,
@@ -260,7 +261,18 @@ pub fn draft(project: &ProjectState, id: EnvelopeId, edit: &Edit, lane: f64) -> 
         _ => return None,
     };
     let mut automation = project.automation.clone();
+    let mut items = None;
     for action in actions {
+        if let project::ProjectAction::AutomationItems(change) = action {
+            items = Some(
+                items
+                    .as_ref()
+                    .unwrap_or(&project.automation_items)
+                    .apply(&automation, change)
+                    .ok()?,
+            );
+            continue;
+        }
         let project::ProjectAction::Automation(action) = action else {
             return None;
         };
@@ -269,6 +281,7 @@ pub fn draft(project: &ProjectState, id: EnvelopeId, edit: &Edit, lane: f64) -> 
     let envelope = automation.get(id)?.clone();
     let readout = said(&envelope.target, value_at_lane(&envelope.target, lane));
     Some(Draft {
+        items,
         envelope,
         readout,
         selection: None,

@@ -90,11 +90,42 @@ fn the_trace_keeps_time_at_any_block_size_and_allocates_nothing() {
 
 #[test]
 fn its_envelopes_are_heard() {
-    processor_conformance::its_envelopes_are_heard(
+    processor_conformance::check_rides(
         || crate::Deesser::new(time::SampleRate::constant(48_000)),
         |controller, index, value| controller.set_all([(index, value)]),
         &deesser::parameters(),
         // The tone has no sibilance: its level alone is heard.
         &[("output", 0.2)],
+        &["lookahead"],
     );
+}
+
+#[test]
+fn meters_show_the_stereo_signal_not_just_the_detection_band() {
+    let rate = SampleRate::constant(48000);
+    let (control, mut p) = Deesser::new(rate);
+    let mut rig = Rig::new(
+        &p,
+        &Format {
+            max_frames: 256,
+            channels: 2,
+            events: 8,
+        },
+    );
+    for n in 0..16 {
+        rig.clear_inputs(256);
+        for (c, amp) in [0.5, 0.125].into_iter().enumerate() {
+            for (i, sample) in rig.input::<Audio>(0).unwrap().channel_mut(c).iter_mut().enumerate() {
+                *sample = amp * (std::f32::consts::TAU * i as f32 / 64.).sin();
+            }
+        }
+        architect::rt::assert_no_alloc(|| rig.run(&mut p, &Block::new(n * 256, 256, rate)));
+    }
+    let seen = control.meters().readings();
+    for (c, db) in [-6.0206, -18.0618].into_iter().enumerate() {
+        assert!((seen.input_peak_db[c] - db).abs() < 0.01);
+        let peak = rig.output::<Audio>(0).unwrap().channel(c).iter().fold(0f32, |a, v| a.max(v.abs()));
+        assert!((seen.output_peak_db[c] - 20. * peak.log10()).abs() < 0.01);
+    }
+    assert!(seen.spectrum_db.iter().any(|db| *db > -20.));
 }

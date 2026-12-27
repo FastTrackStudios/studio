@@ -59,6 +59,8 @@ impl Asked<'_> {
 /// What a quantize comes to: event id → where it should play, and what a
 /// person should know.
 pub struct Targets {
+    /// The ordered fit to restore if a reference would reverse two hits.
+    pub fallback: BTreeMap<String, f64>,
     pub targets: BTreeMap<String, f64>,
     /// What isn't to move for anything ([`Asked::leaves`]).
     pub staying: BTreeSet<String>,
@@ -155,6 +157,7 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
     // The lock class's lines, each the line after the last.
     let lock_lines = locked(song, group, strokes, asked, &steps, &base);
     let mut out = Targets {
+        fallback: BTreeMap::new(),
         targets: BTreeMap::new(),
         // One that stays keeps what it rides where it is, or it would go along.
         staying: group
@@ -244,7 +247,7 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
             };
             let near = (line - at).abs() * 1000.0 <= settings.sure_ms;
             let sure = match settings.target {
-                Target::Grid | Target::Reference | Target::Planned => true,
+                Target::Grid | Target::Reference | Target::Planned | Target::Follow(_) => true,
                 Target::Guided => near,
                 Target::Pattern => near || in_slot(lead),
             };
@@ -269,6 +272,15 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
         }
         let by = goes - lead.now;
         for s in &moment {
+            if matches!(settings.target, Target::Follow(_))
+                && !lock_lines.contains_key(&lead.id)
+                && let Some(original) = asked.lines.planned.as_ref().and_then(|p| p.targets.get(&lead.id))
+            {
+                let planned = at + settings.strength.clamp(0., 1.) * (original - at);
+                if (planned - goes).abs() > 0.00001 {
+                    out.fallback.insert(s.id.clone(), s.now + planned - lead.now);
+                }
+            }
             out.targets.insert(s.id.clone(), s.now + by);
         }
     }

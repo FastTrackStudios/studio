@@ -82,7 +82,7 @@ fn a_press_names_its_strip_and_hit_area_by_the_anchors_under_it() {
 }
 
 #[test]
-fn a_right_press_anywhere_on_a_strip_opens_all_it_has() {
+fn a_right_press_on_a_fader_opens_its_envelope_else_the_whole_strip() {
     let mut tool = MixerTool::new(scene());
     for on in [
         vec!["strip:1@fader".to_owned(), "strip:1".to_owned()],
@@ -102,7 +102,11 @@ fn a_right_press_anywhere_on_a_strip_opens_all_it_has() {
             out,
             Out::Commit(vec![Act::Open {
                 guid: "1".into(),
-                menu: Menu::Strip
+                menu: if on[0].ends_with("@fader") {
+                    Menu::Envelope(crate::hit::Control::Fader)
+                } else {
+                    Menu::Strip
+                }
             }]),
             "{on:?}"
         );

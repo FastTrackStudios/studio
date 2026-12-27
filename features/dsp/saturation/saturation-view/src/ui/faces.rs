@@ -289,7 +289,7 @@ pub fn character_legends(profile_id: &str) -> (&'static str, &'static str) {
         "fuzz" => ("Fuzz", "Starve"),
         "clip" => ("Ceiling", "Knee"),
         "crush" => ("Bits", "Rate"),
-        "deluxe" => ("Crunch", "Darkness"),
+        "deluxe" | "deluxe_parallel" => ("Crunch", "Darkness"),
         "bluebox" | "bluebox_low" | "bluebox_high" | "bluebox_alt" | "bluebox_alt_low" | "bluebox_alt_high" => ("Triode", "Saturation"),
         _ => ("Character", "Colour"),
     }
@@ -491,7 +491,7 @@ fn CurveView(
         let x = -1.0 + 2.0 * f64::from(i) / f64::from(samples);
         let y = match profile.engine {
             // the measured models draw their own stages
-            saturation::profiles::Engine::Deluxe => {
+            saturation::profiles::Engine::Deluxe | saturation::profiles::Engine::DeluxeParallel => {
                 saturation_dsp::deluxe::static_curve(&saturation_dsp::profiles::deluxe_params(&controls), x).clamp(-1.0, 1.0)
             }
             saturation::profiles::Engine::Bluebox { sat_freq, alt_tube } => {

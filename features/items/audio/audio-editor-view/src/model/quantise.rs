@@ -22,15 +22,16 @@ const MOVES: f64 = 0.0005;
 /// from the playing and the written part.
 #[must_use]
 pub fn patch(quantise: &Quantise) -> Patch {
+    let reference = quantise.groove.filter(|_| quantise.follow_reference);
     Patch {
         grid: quantise.grid,
-        target: quantise.grid.map(|_| Target::Grid),
+        target: reference.map(Target::Follow).or_else(|| quantise.grid.map(|_| Target::Grid)),
         // The engine counts where the second line falls between its
         // neighbours; the bar, how late it is of a whole step.
         swing: Some(STRAIGHT + if quantise.grid.is_some() { quantise.swing / 2.0 } else { 0.0 }),
         strength: Some(quantise.strength / 100.0),
         tolerance_ms: Some(quantise.leave_ms),
-        groove: Some(quantise.groove.unwrap_or(TrackId(0))),
+        groove: Some(quantise.groove.filter(|_| reference.is_none()).unwrap_or(TrackId(0))),
         method: Some(match quantise.method {
             Method::Slice => editing::Method::Slice,
             Method::Stretch => editing::Method::Stretch,
@@ -136,7 +137,7 @@ struct Under {
 /// The list of them: the tracks at the top by themselves, a folder's
 /// inside it; and what each row, counted as the menu counts, is.
 #[must_use]
-pub fn groove_rows(project: &ProjectState, shown: &Shown, now: Option<TrackId>) -> (Vec<MenuRow>, Vec<Option<TrackId>>) {
+pub fn groove_rows(project: &ProjectState, shown: &Shown, now: Quantise) -> (Vec<MenuRow>, Vec<(Option<TrackId>, bool)>) {
     let mut out: Vec<Under> = Vec::new();
     for (track, name) in grooves(project, shown) {
         let mut top = None;
@@ -162,16 +163,25 @@ pub fn groove_rows(project: &ProjectState, shown: &Shown, now: Option<TrackId>) 
             }),
         }
     }
-    let row = |(track, name): &(TrackId, String)| MenuRow::item(name.clone(), now == Some(*track));
-    let (mut rows, mut picks) = (vec![MenuRow::item("The grid", now.is_none())], vec![None]);
+    let row = |(track, name): &(TrackId, String)| MenuRow::item(name.clone(), !now.follow_reference && now.groove == Some(*track));
+    let (mut rows, mut picks) = (vec![MenuRow::item("The grid", now.groove.is_none())], vec![(None, false)]);
+    let mut references = Vec::new();
+    for (id, name) in grooves(project, shown) {
+        references.push(MenuRow::item(name, now.follow_reference && now.groove == Some(id)));
+        picks.push((Some(id), true));
+    }
+    if !references.is_empty() {
+        rows.push(MenuRow::submenu("Follow a reference track", references));
+        picks.insert(1, (None, false));
+    }
     for Under { folder, called, held } in out {
         if folder.is_some() {
-            picks.push(None);
+            picks.push((None, false));
             rows.push(MenuRow::submenu(called, held.iter().map(row).collect()));
         } else {
             rows.extend(held.iter().map(row));
         }
-        picks.extend(held.iter().map(|(track, _)| Some(*track)));
+        picks.extend(held.iter().map(|(track, _)| (Some(*track), false)));
     }
     (rows, picks)
 }
@@ -214,6 +224,7 @@ mod tests {
             strength: 50.0,
             leave_ms: 8.0,
             groove: Some(TrackId(4)),
+            follow_reference: false,
             method: Method::Stretch,
         });
         assert_eq!((chosen.grid, chosen.target), (Some(12), Some(Target::Grid)));
@@ -324,4 +335,16 @@ mod tests {
             assert_eq!(joined(straight, triplet), grid);
         }
     }
+}
+
+#[test]
+fn follow_reference_is_distinct_from_copying_a_groove() {
+    let q = Quantise {
+        groove: Some(TrackId(7)),
+        follow_reference: true,
+        ..Quantise::default()
+    };
+    assert_eq!(patch(&q).target, Some(Target::Follow(TrackId(7))));
+    assert_eq!(patch(&q).groove, Some(TrackId(0)));
+    assert_eq!(patch(&Quantise { groove: None, ..q }).target, None);
 }

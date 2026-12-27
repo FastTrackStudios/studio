@@ -113,7 +113,7 @@ fn StripFace(fx: EmbeddedFx) -> Element {
                 effect_panel::window::ViewLabel { effect: effect.clone(), held: held.clone(), face: block.view.clone() }
                 div { style: "flex:1; min-height:0; overflow:auto;",
                     if wide {
-                        effect_panel::window::EffectView { effect, held, face: block.view.clone(), on_change: on_panel, on_hold }
+                        effect_panel::window::EffectView { slot:block.id.clone(),effect, held, face: block.view.clone(), on_change: on_panel, on_hold }
                     } else {
                         ProcessorFace {
                             registry: faces.registry.clone(),

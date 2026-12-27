@@ -128,6 +128,13 @@ pub struct Dot {
     pub key: u64,
 }
 
+#[derive(Clone)]
+pub struct MediaCurve {
+    pub row: usize,
+    pub ink: peniko::Color,
+    pub points: Vec<(f32, f32)>,
+}
+
 /// A row's head in the track panel.
 #[derive(Clone)]
 pub struct Head {
@@ -241,6 +248,8 @@ pub struct Lanes {
     pub under: Vec<Shown>,
     /// Pages placed at a time on a row, over the items (envelope points).
     pub dots: Vec<Dot>,
+    /// Envelopes folded onto media, painted over waveforms, below the dots.
+    pub curves: Vec<MediaCurve>,
     /// Where each bar starts, seconds, from the song's first, and its
     /// beats: the grid down the lanes and the ruler's ticks, as dense as
     /// the zoom leaves room for (old Studio's rules, [`crate::ruler`]).
@@ -289,6 +298,7 @@ impl Lanes {
             runs: Arc::new(Vec::new()),
             under: Vec::new(),
             dots: Vec::new(),
+            curves: Vec::new(),
             bars: Vec::new(),
             bar_beats: vec![4],
             ruler: 0.0,

@@ -352,7 +352,7 @@ reasons! {
         Failed: Unreadable;
     }
     timeline::TimelineError {
-        Refused: NoEnvelopePoints NoTouchedControl NotATime EmptyRange ZoomOutOfRange BadScroll RowsOutOfRange BadHeight NoSuchNote;
+        Refused: NoItemCurve NoEnvelopePoints NoTouchedControl NotATime EmptyRange ZoomOutOfRange BadScroll RowsOutOfRange BadHeight NoSuchNote;
     }
     audio_item::AudioItemError {
         NotFound: NoSuchItem;

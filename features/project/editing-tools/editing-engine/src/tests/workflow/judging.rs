@@ -312,7 +312,15 @@ fn sent_without(
     }
     edit.remove.extend(out.iter().map(|id| id.0.clone()));
     let base = crate::cut::Base::Now;
-    let (settled, said) = crate::cut::settled(song, &group, &group.settings, edit, base, &std::collections::BTreeSet::new());
+    let (settled, said) = crate::cut::settled(
+        song,
+        &group,
+        &group.settings,
+        edit,
+        base,
+        &std::collections::BTreeSet::new(),
+        &Default::default(),
+    );
     let cut = crate::cut::cut(song, &group, &group.settings, &settled, base, &mut crate::cut::Ids::of(song));
     (said, cut)
 }
@@ -426,4 +434,25 @@ fn a_stroke_sent_past_one_played_well_after_it_is_refused() {
     let (said, cut) = sent(&song, &[(&kick.id, kick.at + 0.75)]);
     assert!(said.is_empty(), "{said:?}");
     assert!(matches!(cut, Err(editing::RequestError::Conflicts { .. })), "{cut:?}");
+}
+
+#[test]
+fn conflicting_reference_does_not_send_one_stroke_past_another() {
+    let (song, ..) = prepared();
+    let kick = first_kick(&song);
+    let group = group(&song);
+    let mut edit = slip_dsp::solve::Edit::default();
+    edit.targets.insert(kick.id.0.clone(), kick.at + 0.75);
+    let fallback = [(kick.id.0.clone(), kick.at)].into();
+    let (result, notes) = crate::cut::settled(
+        &song,
+        &group,
+        &group.settings,
+        edit,
+        crate::cut::Base::Now,
+        &Default::default(),
+        &fallback,
+    );
+    assert_eq!(result.targets[&kick.id.0], kick.at);
+    assert!(notes.iter().any(|s| s.contains("planned line")));
 }

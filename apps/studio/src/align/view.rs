@@ -6,8 +6,21 @@ pub(crate) fn Window() -> Element {
     if !(screen.align)() {
         return rsx! {};
     }
+    rsx! {Choose{}}
+}
+
+#[component]
+fn Choose() -> Element {
+    let screen: Screen = use_context();
+    let mode = use_signal(|| {
+        !samples::groups(
+            &screen.project.peek(),
+            &screen.timeline.peek().presence.tracks.iter().copied().collect::<Vec<_>>(),
+        )
+        .is_empty()
+    });
     rsx! {div{style:"position:absolute;inset:0;z-index:800;background:#080a0ec9;display:flex;align-items:center;justify-content:center;",
-        Load{}
+        if mode(){samples::Panel{mode}}else{Load{}}
     }}
 }
 

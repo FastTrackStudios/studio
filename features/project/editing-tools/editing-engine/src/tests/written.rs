@@ -619,3 +619,32 @@ fn a_grid_counts_from_each_bar_after_an_odd_one() {
         );
     }
 }
+
+#[test]
+fn follow_a_midi_track_uses_its_onset_and_only_when_selected() {
+    let song = song();
+    let group = song.editing.group(GROUP).unwrap();
+    let settings = editing::Settings {
+        target: editing::Target::Follow(MIDI),
+        ..group.settings.clone()
+    };
+    let mut lines = crate::lines::Lines::read(&engine().media, &song, group, &settings, &[]).unwrap();
+    let mut event = group.events[0].clone();
+    event.at = 2.045;
+    // A different choice from the surrounding pattern.
+    lines.planned.as_mut().unwrap().targets.insert(event.id.0.clone(), 2.125);
+    assert_eq!(lines.of(&song, &settings, 16, &event), Some(2.0));
+    let original = editing::Settings {
+        target: editing::Target::Planned,
+        ..settings
+    };
+    assert_eq!(lines.of(&song, &original, 16, &event), Some(2.125));
+    let missing = track::TrackId(909);
+    let invalid = editing::Settings {
+        target: editing::Target::Follow(missing),
+        ..original
+    };
+    assert!(
+        matches!(crate::lines::Lines::read(&engine().media, &song, group, &invalid, &[]), Err(RequestError::NoSuchTrack { track }) if track == missing)
+    );
+}

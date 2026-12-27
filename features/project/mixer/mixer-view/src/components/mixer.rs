@@ -997,8 +997,12 @@ fn rows_of(
     use mixer_view_model::{groups, inserts, modes, output, sends};
     let edits = |rows: Vec<Row>| rows.into_iter().map(|row| row.map(&Ask::Edit)).collect();
     match (which, strip) {
+        (hit::Menu::Envelope(control), _) => {
+            let rows = |song: &ProjectState| mixer_view_model::passes::control_rows(song, strip, control, sends_to);
+            edits(host.map_or_else(|| rows(project), |host| rows(&host.song.read())))
+        }
         (hit::Menu::Sends, StripId::Track(track)) => {
-            let mut rows: Vec<_> = edits(sends::menu(project, track));
+            let mut rows: Vec<_> = edits(host.map_or_else(|| sends::menu(project, track), |host| sends::menu(&host.song.read(), track)));
             rows.extend(mixer_view_model::faders::menu(project, track, sends_to));
             rows
         }
@@ -1082,6 +1086,18 @@ fn rows_of(
                         edit: Ask::ShowOnly(id, vca),
                     })
                 }))
+                .chain(match strip {
+                    StripId::Track(id) if host.and_then(|h| h.print_path).is_some() => {
+                        let path = project::prints::returns(project, id);
+                        let back = path.iter().any(|i| project::prints::owners(i).contains(&id.0));
+                        (back || path.iter().any(|i| !i.muted || !project::prints::owners(i).is_empty())).then(|| Row::Pick {
+                            label: if back { "Back to print…" } else { "Mix live from here…" }.into(),
+                            checked: false,
+                            edit: Ask::PrintPath(id),
+                        })
+                    }
+                    _ => None,
+                })
                 .chain(reference)
                 .chain(match strip {
                     StripId::Track(id) => Some(Row::Pick {
