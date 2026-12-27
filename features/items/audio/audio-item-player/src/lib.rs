@@ -1099,7 +1099,7 @@ impl Follower {
 
     /// `read` for each streamed window, with how its file is opened and the
     /// frame a player at `seconds` reads of it first.
-    fn land_each(&self, seconds: f64, read: impl Fn(&Window, &dyn Fn() -> Option<Box<dyn media::Frames>>, u64)) {
+    fn land_each(&self, seconds: f64, horizon: u64, mut read: impl FnMut(&Window, &dyn Fn() -> Option<Box<dyn media::Frames>>, u64)) {
         let at = (seconds * f64::from(self.rate.hz())).round() as i64;
         let landings = self.landings.lock().unwrap_or_else(PoisonError::into_inner);
         let mut nearest: HashMap<usize, (i64, u64, &Landing)> = HashMap::new();
@@ -1108,6 +1108,9 @@ impl Follower {
                 continue;
             }
             let distance = (landing.start - at).max(0);
+            if distance as u64 >= horizon {
+                continue;
+            }
             let Some(frame) = landing.frame((at - landing.start).max(0)) else {
                 continue;
             };
@@ -1150,7 +1153,9 @@ impl ItemPlayer for Follower {
     /// lands: of its clips, the one under that point, else the next to
     /// start; read from the file, on this (the control) side.
     fn land(&self, seconds: f64) {
-        self.land_each(seconds, |window, file, frame| {
+        // Only the first stretch needs synchronous reads. Clips further
+        // away have time for their ordinary streaming requests.
+        self.land_each(seconds, media::LANDING, |window, file, frame| {
             if !window.ready_to_land(frame)
                 && let Some(mut file) = file()
             {
@@ -1162,7 +1167,7 @@ impl ItemPlayer for Follower {
     /// The loop's start is come back to every pass, further back than a
     /// window keeps: read once, for as long as it's looped.
     fn land_loop(&self, seconds: f64) {
-        self.land_each(seconds, |window, file, frame| {
+        self.land_each(seconds, u64::MAX, |window, file, frame| {
             let sounds = window.way().looped || frame < window.info().frames;
             if sounds
                 && !window.waits()
