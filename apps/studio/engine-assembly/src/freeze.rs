@@ -99,7 +99,7 @@ pub(crate) fn playback(song: &ProjectState, folder: Option<&Path>) -> Option<Pro
 #[derive(Default)]
 pub(crate) struct Files {
     dependent: bool,
-    supplied: Vec<(std::path::PathBuf, bool)>,
+    supplied: std::collections::BTreeMap<std::path::PathBuf, bool>,
 }
 
 impl Files {
@@ -108,10 +108,48 @@ impl Files {
     }
 }
 
+#[test]
+fn a_thousand_print_slices_check_one_path_and_notice_a_missing_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("print.wav");
+    let track = TrackId(1);
+    let song = ProjectState::from_parts(
+        [track::Track::new(track, "Kit")],
+        (1..=1000).map(|id| {
+            let ItemAction::AddItem { item } = supplied_print("print.wav".into(), ItemId(id), track, 1.) else {
+                unreachable!()
+            };
+            item
+        }),
+    );
+    let check = || {
+        let mut files = Files::default();
+        let playback = playback_for_mix(&song, Some(folder.path()), &mut files).unwrap();
+        assert_eq!(files.supplied.len(), 1);
+        assert!(files.unchanged());
+        (playback, files)
+    };
+    let (missing, files) = check();
+    assert!(missing.items.all().is_empty());
+    std::fs::write(&path, []).unwrap();
+    assert!(!files.unchanged());
+    let (present, files) = check();
+    assert_eq!(present.items.all().len(), 1000);
+    std::fs::remove_file(path).unwrap();
+    assert!(!files.unchanged());
+}
+
 pub(crate) fn playback_for_mix(song: &ProjectState, folder: Option<&Path>, files: &mut Files) -> Option<ProjectState> {
     // An absent file or a muted freeze item reconnects the original.
     if !song.items.all().iter().any(cache) {
         return None;
+    }
+    // The last available choice still wins. A supplied recording may
+    // have been cut into many items, each with its own fades and offset.
+    // A generated freeze is valid only for its checked descriptor.
+    enum Choice {
+        Supplied(media::MediaId),
+        Freeze(ItemId),
     }
     let cached: std::collections::BTreeMap<_, _> = song
         .items
@@ -120,18 +158,21 @@ pub(crate) fn playback_for_mix(song: &ProjectState, folder: Option<&Path>, files
         .filter(|i| cache(i) && !i.muted)
         .filter_map(|i| {
             let source = AudioItem::from_data(&i.data)?.source;
-            let path = folder.unwrap_or(Path::new(".")).join(source.0);
+            let path = folder.unwrap_or(Path::new(".")).join(&source.0);
             let supplied = i.data.get(PRINT) == Some(&item::KindValue::Flag(true));
-            let present = path.is_file();
-            if supplied {
-                files.supplied.push((path, present));
+            // A cut can leave thousands of slices referring to one
+            // print. Check each path once for this projection and once
+            // per later validation, even for missing media.
+            let present = if supplied {
+                *files.supplied.entry(path).or_insert_with_key(|path| path.is_file())
             } else {
                 files.dependent = true;
-            }
+                path.is_file()
+            };
             if !present || (!supplied && i.data.get(INPUTS)? != &inputs(song, i)?) {
                 return None;
             }
-            Some((i.track, i.id))
+            Some((i.track, if supplied { Choice::Supplied(source) } else { Choice::Freeze(i.id) }))
         })
         .collect();
 
@@ -140,11 +181,14 @@ pub(crate) fn playback_for_mix(song: &ProjectState, folder: Option<&Path>, files
         song.items
             .all()
             .iter()
-            .filter(|i| {
-                if cache(i) {
-                    cached.get(&i.track) == Some(&i.id)
-                } else {
-                    !cached.contains_key(&i.track)
+            .filter(|i| match cached.get(&i.track) {
+                None => !cache(i),
+                Some(Choice::Freeze(id)) => *id == i.id,
+                Some(Choice::Supplied(source)) => {
+                    !i.muted
+                        && cache(i)
+                        && i.data.get(PRINT) == Some(&item::KindValue::Flag(true))
+                        && AudioItem::from_data(&i.data).is_some_and(|audio| audio.source == *source)
                 }
             })
             .cloned(),
@@ -274,4 +318,32 @@ impl crate::Engine {
         item.data.insert(INPUTS.into(), source);
         Ok(ItemAction::AddItem { item })
     }
+}
+
+#[test]
+fn choose_the_last_available_print_then_all_its_unmuted_pieces_on_that_track() {
+    let dir = tempfile::tempdir().unwrap();
+    for file in ["one.wav", "two.wav"] {
+        std::fs::write(dir.path().join(file), []).unwrap();
+    }
+    let track = TrackId(1);
+    let items = [
+        (1, "one.wav"),
+        (2, "two.wav"),
+        (3, "one.wav"),
+        (4, "one.wav"),
+        (5, "gone.wav"),
+        (6, "two.wav"),
+    ]
+    .map(|(id, file)| {
+        let ItemAction::AddItem { mut item } = supplied_print(file.into(), ItemId(id), track, 1.) else {
+            unreachable!()
+        };
+        item.muted = id == 4 || id == 6;
+        item.position = id as f64;
+        item
+    });
+    let project = ProjectState::from_parts([track::Track::new(track, "Drums")], items);
+    let playing = playback(&project, Some(dir.path())).unwrap();
+    assert_eq!(playing.items.on(track).map(|i| i.id).collect::<Vec<_>>(), [ItemId(1), ItemId(3)]);
 }
