@@ -1,6 +1,8 @@
 //! A preview and the single document step it describes. Offline originals
 //! retain their slot IDs, opaque state, automation and sidechain routing.
+mod delay;
 mod gate;
+mod xml;
 use base64::Engine as _;
 use dioxus::prelude::*;
 use effect_chains::{BlockId, EffectsAction, Owner};
@@ -55,6 +57,8 @@ fn substitute(id: &str) -> Option<&'static str> {
     Some(match id {
         "ABCDEF019182FAEB544C61624D694D6D" => "mic-modeling",
         "ABCDEF019182FAEB424C5341536C6E63" => "gate",
+        "ABCDEF019182FAEB5346504456787475" => "pitch-correction",
+        "5653545275756D76616C68616C6C6172" | "5653547665653376616C68616C6C6176" => "reverb",
         "com.FabFilter.preset-discovery.Saturn.2" => "saturation",
         "com.FabFilter.Pro-Q.4" | "ED57BD725C60467EA64DD2F400758B6F" => "eq",
         "com.FabFilter.Pro-C.3" | "79F415E3C8E74807AD5DA3CF7024F618" | "B0A765D64EFE42FA8C7EFA87BF5DA0A9" => "comp",
@@ -65,7 +69,7 @@ fn substitute(id: &str) -> Option<&'static str> {
     })
 }
 
-fn settings(old: &Block, new: &mut Block) -> String {
+fn state(old: &Block) -> Vec<u8> {
     let bytes = old
         .state
         .as_ref()
@@ -79,6 +83,11 @@ fn settings(old: &Block, new: &mut Block) -> String {
     } else {
         &bytes
     };
+    component.to_vec()
+}
+fn settings(old: &Block, new: &mut Block) -> String {
+    let data = state(old);
+    let component = data.as_slice();
     match new.kind.processor().id.as_str() {
         "eq" => match rpp_to_project::studio_eq_settings(component) {
             Ok(values) => {
@@ -89,6 +98,8 @@ fn settings(old: &Block, new: &mut Block) -> String {
         },
         "mic-modeling" => mic(component, new),
         "gate" => gate::carry(component, new),
+        "delay" => delay::carry(component, new),
+        "reverb" | "pitch-correction" if old.kind.processor().format == plugin_host::Format::Vst3 => xml::carry(component, new),
         "saturation" => match saturation_view::registered::saved_program(component) {
             Ok((values, report)) => {
                 new.params.extend(values);
@@ -264,7 +275,19 @@ fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Res
                         continue;
                     }
                     let Some(native) = substitute(&processor.id) else {
-                        lines.push(format!("{label} · no equivalent, keep original or use a track print"));
+                        let why = match processor.id.as_str() {
+                            "ABCDEF019182FAEB5374536C54524732" => {
+                                xml::trigger(&state(old)).unwrap_or_else(|| "Unknown sampler settings".into())
+                            }
+                            "565354444C4420646576696C6C6F6364" => {
+                                "Packed preset · Crush, Crunch, Darkness, Release and Mix unavailable".into()
+                            }
+                            "56535453744C616C6974746C65616C74" => {
+                                "Packed preset · Pitch, Formant, Link, Drive, Mix and Mode unavailable".into()
+                            }
+                            _ => "no equivalent".into(),
+                        };
+                        lines.push(format!("{label} · {why}, keep original or use a track print"));
                         continue;
                     };
                     let mut block = Block::signal(number.to_string(), native);

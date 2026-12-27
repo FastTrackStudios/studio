@@ -202,6 +202,11 @@ thread_local! {
     static TARGET: RefCell<Option<Target>> = const { RefCell::new(None) };
 }
 
+/// A compositor disconnect can skip the window close event.
+pub(crate) fn clear_target() {
+    drop(TARGET.take());
+}
+
 /// What the menu bar tells of each pick: the main window runs it.
 pub fn picked(id: &str) {
     let target = TARGET.with(|slot| slot.borrow().clone());
