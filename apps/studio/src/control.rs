@@ -795,6 +795,28 @@ fn waits_on_the_song(action: &actions::Action) -> bool {
     )
 }
 
+/// These need the window's document, but can do their work on the
+/// socket thread. In particular a full project can be megabytes of JSON.
+fn runs_apart(action: &actions::Action) -> bool {
+    use actions::{Action, read::ReadAction};
+    matches!(
+        action,
+        Action::Read(ReadAction::GetProject)
+            | Action::Edit(_)
+            | Action::EditRead(_)
+            | Action::Arrange(_)
+            | Action::ArrangeRead(_)
+            | Action::Listen(_)
+    )
+}
+
+#[test]
+fn a_full_project_request_is_never_encoded_in_a_window_frame() {
+    let read = actions::Action::Read(actions::read::ReadAction::GetProject);
+    assert!(runs_apart(&read));
+    assert!(!waits_on_the_song(&read));
+}
+
 impl agent_socket::Host for Host {
     fn settings(&self, args: &Value) -> Result<Value, String> {
         crate::settings::serve(&self.engine, args)
@@ -1065,12 +1087,7 @@ impl agent_socket::Host for Host {
         // read is of the same copy, so it sees the edit before it. What
         // listens to the song takes as long as the song may: the window
         // goes on drawing, and answering, meanwhile.
-        if let actions::Action::Edit(_)
-        | actions::Action::EditRead(_)
-        | actions::Action::Arrange(_)
-        | actions::Action::ArrangeRead(_)
-        | actions::Action::Listen(_) = &request.action
-        {
+        if runs_apart(&request.action) {
             let edits = matches!(request.action, actions::Action::Edit(_) | actions::Action::Arrange(_));
             // Held until its step is in the window's hands: undo waits for it.
             let Some(Answer::Apart(apart, _at_work)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs(), edits))

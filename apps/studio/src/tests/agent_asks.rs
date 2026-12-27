@@ -369,3 +369,40 @@ fn run_in_room(room: &mut Room, window: &mut Window, slot: &Slot, host: &Host, a
         reply.join().unwrap().unwrap();
     });
 }
+
+#[test]
+fn the_socket_reads_the_windows_unpublished_edit_without_an_engine_round_trip() {
+    let engine = engine();
+    let mut room = Room::new(engine.clone(), 0);
+    let studio = room.join(1, "Window");
+    room.pump();
+    let mut window = Window::open_on(studio.clone(), Some(room.hub.clone()), "Session");
+    let inbox = Inbox::default();
+    let host = Host {
+        inbox: inbox.clone(),
+        windows: 1,
+        engine,
+        shots: None,
+    };
+    let slot = Slot { inbox, window: 0 };
+    run(
+        &studio,
+        TrackAction::AddTrack {
+            track: Track::new(SNARE, "Snare"),
+        },
+    )
+    .unwrap();
+    let read = Action::Read(actions::read::ReadAction::GetProject);
+    let expected = run(&studio, read.clone()).unwrap();
+    let received = served(&mut window, &slot, || {
+        host.run(
+            None,
+            Request {
+                by: author(1),
+                action: read,
+            },
+        )
+    })
+    .unwrap();
+    assert_eq!(received, expected);
+}
