@@ -565,3 +565,41 @@ fn large_step_views_reverse_only_at_their_exact_version() {
     window.end_group();
     assert!(window.step_view().is_none());
 }
+
+#[test]
+fn one_item_and_a_track_rename_each_keep_their_own_reversible_view() {
+    use project::Project;
+    let window = ProjectDocument::new(1);
+    let peer = ProjectDocument::new(2);
+    window.execute_all(&song().building_actions()).unwrap();
+    window.read_apart(1);
+    for action in [
+        ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(1),
+            position: 2.0,
+        }
+        .into(),
+        TrackAction::RenameTrack {
+            id: TrackId(1),
+            name: "Room".into(),
+        }
+        .into(),
+    ] {
+        let before = window.state();
+        let after = before.apply(&action).unwrap();
+        Project::execute(&window, action).unwrap();
+        let pair = window.step_view().unwrap();
+        assert_eq!(*pair.before, before);
+        assert_eq!(*pair.after, after);
+        for (direction, expected) in [(HistoryAction::Undo, &before), (HistoryAction::Redo, &after)] {
+            Project::execute(&window, ProjectAction::History(direction)).unwrap();
+            let view = window.step_view().unwrap();
+            assert!(std::sync::Arc::ptr_eq(&view.after, &pair.after));
+            assert_eq!(view.undone, direction == HistoryAction::Undo);
+            assert_eq!(&window.state(), expected);
+            sync(&window, &peer);
+            assert_eq!(&peer.state(), expected);
+        }
+    }
+}

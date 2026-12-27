@@ -803,15 +803,39 @@ impl ProjectState {
             ProjectAction::Item(ItemAction::RemoveItem { id }) => Some(*id),
             _ => None,
         };
+        fn addition(action: &ProjectAction) -> Option<&automation::Envelope> {
+            match action {
+                ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }) => Some(envelope),
+                _ => None,
+            }
+        }
         // Items taken out one after another go together: a run of them is
         // what replacing a whole kit's pieces is.
         actions
-            .chunk_by(|a, b| removes(a).is_some() && removes(b).is_some())
+            .chunk_by(|a, b| removes(a).is_some() && removes(b).is_some() || addition(a).is_some() && addition(b).is_some())
             .try_fold(self.clone(), |project, run| match run {
                 [action @ ProjectAction::Lanes(_)] => project.apply_in_batch(action, actions),
                 [action] => {
                     let mut project = project;
                     project.apply_mut(action)?;
+                    Ok(project)
+                }
+                _ if addition(&run[0]).is_some() => {
+                    let mut project = project;
+                    let additions = run.iter().filter_map(addition);
+                    // A missing owner or a locked fader must be refused in
+                    // action order, even beside another invalid envelope.
+                    if run.len() >= 16
+                        && additions
+                            .clone()
+                            .all(|e| project.has_target(&e.target) && !project.volume_locked(&e.target))
+                    {
+                        project.automation = project.automation.adding(additions)?;
+                    } else {
+                        for action in run {
+                            project.apply_mut(action)?;
+                        }
+                    }
                     Ok(project)
                 }
                 _ => project.remove_items(run.iter().filter_map(removes)),

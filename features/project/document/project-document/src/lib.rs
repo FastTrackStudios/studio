@@ -415,8 +415,8 @@ impl ProjectDocument {
             }
         };
         drop(discarded);
-        let result = copy.execute_showing(actions, |before, after, count| {
-            if window && count >= 1000 && before.snapshots.comparing.is_none() && after.snapshots.comparing.is_none() {
+        let result = copy.execute_showing(actions, |before, after| {
+            if window && before.snapshots.comparing.is_none() && after.snapshots.comparing.is_none() {
                 let pair = project::StepView {
                     before: Arc::new(before.clone()),
                     after: Arc::new(after.clone()),

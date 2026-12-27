@@ -835,6 +835,10 @@ impl Inner {
                 let network = self.network.clone().ok_or_else(no_network)?;
                 let shared = network.share(self.peer)?;
                 self.set_link(shared.carrier);
+                // This carrier is new. Peers joining it ask for what they
+                // lack by version. Only changes made after sharing need
+                // announcing to everyone, not the whole song just opened.
+                self.announced = self.shared.version();
                 self.sharing = Some(shared.keep);
                 self.shown = None;
                 self.status = ConnectionStatus {

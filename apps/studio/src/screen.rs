@@ -1096,7 +1096,6 @@ impl Screen {
             let version = studio.version();
             let changed = self.project_version.borrow().as_ref() != Some(&version) || self.project_behind.get();
             let busy = self.working.get() != 0 || std::sync::Arc::strong_count(&self.agents_at_work.borrow()) > 1;
-            let was_showing = self.presentation.borrow().shown.strong_count() != 0;
             let showing = self.presentation.borrow_mut().show(busy.then(|| studio.step_view()).flatten());
             let latest = if let Some((view, fresh)) = showing {
                 self.project_behind.set(true);
@@ -1116,7 +1115,7 @@ impl Screen {
                 if latest.current {
                     tracing::debug!(target: "studio::edits", phase = "project current", "edit");
                 }
-                (latest.current || !was_showing).then_some(latest.project)
+                self.presentation.borrow_mut().accept_read(latest.current).then_some(latest.project)
             } else {
                 None
             };
@@ -8718,6 +8717,7 @@ pub(crate) fn use_dialog_keys() {
 struct Presentation {
     requested: std::sync::Weak<project::ProjectState>,
     shown: std::sync::Weak<project::ProjectState>,
+    awaiting_read: bool,
 }
 
 impl Presentation {
@@ -8737,10 +8737,24 @@ impl Presentation {
         true
     }
 
+    // A reader can lag by several frames after a burst. A completed
+    // intermediate write must not replace the last key on frame two.
+    fn accept_read(&mut self, current: bool) -> bool {
+        if current {
+            self.awaiting_read = false;
+        }
+        !self.awaiting_read
+    }
+
+    fn stop_showing(&mut self) {
+        self.requested = std::sync::Weak::new();
+        self.shown = std::sync::Weak::new();
+    }
+
     fn show(&mut self, view: Option<project::StepView>) -> Option<(std::sync::Arc<project::ProjectState>, bool)> {
         use std::sync::Arc;
         let Some(view) = view else {
-            *self = Self::default();
+            self.stop_showing();
             return None;
         };
         let state = match self.requested.upgrade() {
@@ -8753,11 +8767,12 @@ impl Presentation {
                 }
             }
             _ => {
-                *self = Self::default();
+                self.stop_showing();
                 return None;
             }
         };
         let fresh = !self.shown.ptr_eq(&Arc::downgrade(&state));
+        self.awaiting_read = true;
         self.shown = Arc::downgrade(&state);
         Some((state, fresh))
     }
@@ -8789,7 +8804,12 @@ fn presentation_keeps_the_last_key_ahead_of_the_writer() {
     view.undone = true;
     assert!(Arc::ptr_eq(&display.show(Some(view.clone())).unwrap().0, &view.after));
     view.writing = false;
-    assert!(display.show(None).is_none());
+    for _ in 0..3 {
+        assert!(display.show(None).is_none());
+        assert!(!display.accept_read(false));
+    }
+    assert!(display.accept_read(true));
+    assert!(display.accept_read(false));
     assert!(display.show(Some(view.clone())).is_none());
     assert!(!display.reverse(&view, Redo, 1));
     assert!(display.reverse(&view, Redo, 0));
