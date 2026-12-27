@@ -22791,6 +22791,7 @@ dependencies = [
  "automation-writing",
  "base64 0.22.1",
  "bass-channel",
+ "bass-channel-dsp",
  "blitz-dom",
  "blitz-shell",
  "blitz-traits",

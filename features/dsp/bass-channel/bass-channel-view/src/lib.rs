@@ -1,6 +1,8 @@
 //! Bass Channel. A live Frame spectrum behind three movable handles.
+mod browser;
 use audio_editor_canvas::{Held, Layered, Painter};
 use bass_channel::{DEFAULTS, Values};
+pub use browser::{BassPreset, Library, Save};
 use dioxus::prelude::*;
 use face::{FaceProps, ProcessorFaces, hardware};
 use face_form::FormFactor;
@@ -364,6 +366,7 @@ fn Control(
         rsx! {
             div {
                 style: "display:flex;align-items:center;justify-content:center;gap:6px;height:34px;cursor:pointer;",
+                title: (parameter.id == ParameterId::from("splice")).then_some("Lower delay when transposing. Sustained notes may sound less smooth."),
                 onclick: move |e| {
                     if !e.modifiers().alt() {
                         change.call((id.clone(), next))
@@ -511,6 +514,7 @@ fn Panel(face: FaceProps) -> Element {
             style: "box-sizing:border-box;max-width:910px;min-width:864px;width:100%;padding:16px;background:#171c23;color:#eef4ff;font:13px system-ui;font-variant-numeric:tabular-nums;",
             div { style: "display:flex;gap:8px;align-items:center;margin-bottom:12px;",
                 strong { style: "flex:1;font-size:18px;", "Bass Channel" }
+                browser::Browser { face:face.clone() }
                 for (label, show) in [("Channel", false), ("Cabinet", true)] {
                     button {
                         "data-cabinet": "{show}",
@@ -533,7 +537,7 @@ fn Panel(face: FaceProps) -> Element {
                     }
                 }
             }
-            {row(&[0, 2, 3, 4, 39, 1])}
+            {row(&[0, 2, 3, 4, 40, 39, 1])}
             div { style: "display:flex;align-items:center;gap:12px;height:30px;color:#a9b8ca;font-size:11px;border-top:1px solid #303640;",
                 "GATE   {gate}"
                 div { style: "flex:1;" }

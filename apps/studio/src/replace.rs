@@ -54,7 +54,7 @@ impl Plan {
         json!({"preview":self.lines,"print_tracks":self.prints,"confirm":(!self.actions.is_empty()).then_some(&self.token),"applied":false})
     }
 }
-mod bass_channel_state;
+pub(crate) mod bass_channel_state;
 
 fn substitute(id: &str) -> Option<&'static str> {
     Some(match id {

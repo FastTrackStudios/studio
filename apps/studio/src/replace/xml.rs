@@ -33,6 +33,7 @@ fn read(root: Node<'_, '_>, new: &mut Block) -> Option<&'static str> {
             };
             let high = |x| skew(x, 100., 6000., 20000.);
             let mult = skew(v("BassMult")?, 0.25, 1., 4.);
+            let diffusion = (v("EarlyDiffusion")? + v("LateDiffusion")?) / 2.;
             let shelf = 24. * (v("HighShelf")? - 1.);
             let corner = high(v("HighFreq")?);
             let cut = high(v("HighCut")?);
@@ -41,7 +42,13 @@ fn read(root: Node<'_, '_>, new: &mut Block) -> Option<&'static str> {
             // and plate, split the shelf and compensate the wet path.
             let (level, post, decay, cutoff) = match mode {
                 8 => (-7.5 - 0.21 * shelf, 0., shelf / 2., (1.4 * cut).min(20000.)),
-                12 => (-12. - 0.135 * shelf, shelf / 4., shelf / 2., cut),
+                12 => {
+                    // On sparse plates the tail filter alone accounts for
+                    // the measured treble loss. Fade in the post shelf as
+                    // reflections become dense and offset its level change.
+                    let dense = ((diffusion - 0.7) / 0.3).clamp(0., 1.);
+                    (-11.2 - 0.135 * shelf - 1.15 * dense, 0.4 * dense * shelf, shelf / 2., cut)
+                }
                 _ => (0., shelf, 0., cut),
             };
             let mut params = vec![
@@ -52,7 +59,7 @@ fn read(root: Node<'_, '_>, new: &mut Block) -> Option<&'static str> {
                 ("predelay", skew(v("PreDelay")?, 0., 100., 500.)),
                 ("decay_mode", 1.),
                 ("decay_time", skew(v("Decay")?, 0.2, 7., 70.)),
-                ("diffusion", (v("EarlyDiffusion")? + v("LateDiffusion")?) / 2.),
+                ("diffusion", diffusion),
                 ("modulation", v("ModDepth")?),
                 ("pshape_1", 3.),
                 ("pfreq_1", (10. + 1490. * v("LowCut")?).max(20.)),
@@ -146,16 +153,21 @@ mod tests {
     }
     #[test]
     fn damping_reaches_the_tail_and_leaves_the_direct_signal_alone() {
-        for (mode, post, rate, gain) in [(0.333333, 0., -12., -2.46), (0.5, -6., -12., -8.76), (0.541667, -24., 0., 0.)] {
+        for (mode, diffusion, post, rate, gain) in [
+            (0.333333, 1., 0., -12., -2.46),
+            (0.5, 1., -9.6, -12., -9.11),
+            (0.5, 0.7, 0., -12., -7.96),
+            (0.541667, 1., -24., 0., 0.),
+        ] {
             let mut block = Block::signal("1", "reverb");
             let xml = format!(
-                r#"<ValhallaVintageVerb ReverbMode="{mode}" Mix=".7" Size=".4" PreDelay="0" Decay=".5" BassMult=".5" BassXover=".5" EarlyDiffusion="1" LateDiffusion="1" ModDepth=".5" LowCut="0" HighCut="1" HighFreq=".5" HighShelf="0"/>"#
+                r#"<ValhallaVintageVerb ReverbMode="{mode}" Mix=".7" Size=".4" PreDelay="0" Decay=".5" BassMult=".5" BassXover=".5" EarlyDiffusion="{diffusion}" LateDiffusion="{diffusion}" ModDepth=".5" LowCut="0" HighCut="1" HighFreq=".5" HighShelf="0"/>"#
             );
             let doc = roxmltree::Document::parse(&xml).unwrap();
             read(doc.root_element(), &mut block).unwrap();
             let p = &block.params;
             assert_eq!(p["mix"], 0.7);
-            assert_eq!(p["pgain_3"], post);
+            assert!((p["pgain_3"] - post).abs() < 0.001);
             assert_eq!(p.get("drate_2").copied().unwrap_or_default(), rate);
             assert!((p["wet_gain"] - gain).abs() < 0.001);
             assert!(p["pfreq_2"] <= 20000.);

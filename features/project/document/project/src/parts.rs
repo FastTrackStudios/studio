@@ -37,6 +37,8 @@ pub struct Parts {
     /// Each track's automation mode that isn't trim-read (and the master's).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub automation_modes: Vec<automation::OwnedMode>,
+    #[serde(default)]
+    pub leave_points: bool,
     /// Each owner's lanes and comps: a track's, an item's takes.
     #[serde(default)]
     pub compings: Vec<OwnedComping>,
@@ -248,6 +250,7 @@ impl ProjectState {
         project.editing = project.editing.retain_lanes(|track, lanes| project.has_edit_lanes(track, lanes));
         project.automation =
             Automation::from_parts(parts.envelopes, parts.automation_modes.into()).retain_targets(|target| project.has_target(target));
+        project.automation.leave_points = parts.leave_points;
         project.let_go();
         // A beats item's beats are the truth: its seconds follow from them
         // and the tempo map, so a tempo edit and a move merged from two
@@ -298,6 +301,7 @@ impl From<ProjectState> for Parts {
             effects: project.effects.chains().to_vec(),
             fx: Vec::new(),
             envelopes: project.automation.envelopes().to_vec(),
+            leave_points: project.automation.leave_points,
             automation_modes: project.automation.modes().iter().collect(),
             compings: project.compings.all().to_vec(),
             recording: project.recording,

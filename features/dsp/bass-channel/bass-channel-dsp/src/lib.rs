@@ -5,6 +5,7 @@ mod cab;
 mod drive;
 mod gate;
 mod low;
+mod splice;
 mod weights;
 
 use amp_sim_dsp::Convolver;
@@ -19,6 +20,7 @@ struct Side {
     cursor: usize,
     dry: [f64; 6],
     pitch: SpectralShifter,
+    splice: splice::Splicer,
     mid: drive::Drive,
     high: drive::Drive,
 }
@@ -30,6 +32,7 @@ impl Side {
         pitch.update(rate);
         Self {
             pitch,
+            splice: splice::Splicer::new(rate),
             gate: Gate::new(rate),
             lookahead: vec![0.; (Gate::window(rate) - 1).max(1)].into_boxed_slice(),
             cursor: 0,
@@ -45,7 +48,13 @@ impl Side {
         let delayed = std::mem::replace(&mut self.lookahead[self.cursor], input);
         self.cursor = (self.cursor + 1) % self.lookahead.len();
         let sample = if v[2] >= 0.5 { delayed * self.gate.gain } else { delayed };
-        if v[4].round() != 0. { self.pitch.tick(sample) } else { sample }
+        if v[4].round() == 0. {
+            sample
+        } else if v[40] >= 0.5 {
+            self.splice.tick(sample)
+        } else {
+            self.pitch.tick(sample)
+        }
     }
     fn driven(&mut self, x: f64, v: &Values, levels: &[f64; 5]) -> f64 {
         let mid = if v[10] >= 0.5 { self.mid.process(x) * levels[3] } else { 0. };
@@ -69,7 +78,7 @@ impl Channel {
     pub fn new(rate: f64, custom: [[Option<Convolver>; 2]; 2]) -> Result<Self, eq_dsp::Error> {
         let mut channel = Self {
             rate,
-            values: [f64::NAN; 40],
+            values: [f64::NAN; bass_channel::PARAMETER_COUNT],
             levels: [0.; 5],
             history: [[0.; 2]; 4],
             sides: std::array::from_fn(|_| Side::new(rate)),
@@ -95,8 +104,11 @@ impl Channel {
         // Six frames for drive filtering, four more to align the low path at 44.1 kHz.
         self.sides[0].lookahead.len() as u32 + 6 + if self.rate as u32 == 44100 { 4 } else { 0 }
     }
-    pub fn pitch_latency(&self) -> u32 {
+    pub fn spectral_latency(&self) -> u32 {
         self.sides[0].pitch.latency() as u32
+    }
+    pub fn pitch_latency(&self) -> u32 {
+        if self.values[40] >= 0.5 { 0 } else { self.spectral_latency() }
     }
     pub fn configure(&mut self, v: Values) {
         if v == self.values {
@@ -108,10 +120,11 @@ impl Channel {
             self.low.update(self.rate, v[8], v[7]);
         }
         for side in &mut self.sides {
-            if self.values[4].round() == 0. && v[4].round() != 0. {
+            if (self.values[4].round() == 0. || self.values[40] >= 0.5) && v[4].round() != 0. && v[40] < 0.5 {
                 side.pitch.reset();
             }
             side.pitch.speed = 2_f64.powf(v[4].round() / 12.);
+            side.splice.tune(if v[40] >= 0.5 { side.pitch.speed } else { 1. });
             side.mid.update(v[11], 400., v[0]);
             side.high.update(v[14], v[15], v[0]);
         }

@@ -34,7 +34,7 @@ pub struct BassChannel {
     #[control]
     reader: Meters,
     meters: Meters,
-    playing: f64,
+    playing: (f64, f64),
     granted: Option<u32>,
     channel: Box<Channel>,
     automated: Automated,
@@ -62,7 +62,7 @@ impl BassChannel {
             ),
             meters.clone(),
             meters,
-            0.,
+            (0., 0.),
             None,
             Box::new(channel),
             Automated::new(bass_channel::parameters()),
@@ -82,7 +82,7 @@ impl BassChannelController {
                 next[index as usize] = p.plain(value);
             }
         }
-        held.1 = if next[4].round() == 0. { held.3 } else { held.2 };
+        held.1 = if !spectral(&next) { held.3 } else { held.2 };
         drop(held);
         self.set_values(next);
     }
@@ -92,6 +92,10 @@ impl BassChannelController {
     pub fn most_latency(&self) -> u32 {
         self.held.lock().2
     }
+}
+
+fn spectral(v: &Values) -> bool {
+    v[4].round() != 0. && v[40] < 0.5
 }
 
 impl Processor for BassChannelProcessor {
@@ -104,7 +108,7 @@ impl Processor for BassChannelProcessor {
     }
     fn latency(&self) -> u32 {
         self.channel.base_latency()
-            + if self.playing.round() == 0. {
+            + if self.playing.0.round() == 0. || self.playing.1 >= 0.5 {
                 0
             } else {
                 self.channel.pitch_latency()
@@ -127,13 +131,13 @@ impl Processor for BassChannelProcessor {
         let mut v = *self.values.read();
         // A transition into or out of the pitch shifter needs the graph's
         // compensation. Automation can move within the granted latency.
-        let shifting = v[4].round() != 0.;
-        self.automated.over(&mut v, |next| (next[4].round() != 0.) == shifting);
-        let requested = self.channel.base_latency() + if shifting { self.channel.pitch_latency() } else { 0 };
+        let shifting = spectral(&v);
+        self.automated.over(&mut v, |next| spectral(next) == shifting);
+        let requested = self.channel.base_latency() + if shifting { self.channel.spectral_latency() } else { 0 };
         if self.granted.is_some_and(|frames| frames != requested) {
-            v[4] = self.playing;
+            (v[4], v[40]) = self.playing;
         }
-        self.playing = v[4];
+        self.playing = (v[4], v[40]);
         self.channel.configure(v);
         if input.channels() == 0 {
             return;
@@ -180,6 +184,15 @@ mod tests {
         processor.compensate(control.latency());
         architect::rt::assert_no_alloc(|| rig.run(&mut processor, &Block::new(64, 64, RATE)));
         assert_eq!(processor.latency(), control.latency());
+        control.set_all([(4, Normalized::new(1.)), (40, Normalized::new(1.))]);
+        assert_eq!(control.latency(), base);
+        rig.run(&mut processor, &Block::new(128, 64, RATE));
+        assert_eq!(processor.latency(), control.most_latency());
+        processor.compensate(base);
+        for i in 3..80 {
+            architect::rt::assert_no_alloc(|| rig.run(&mut processor, &Block::new(i * 64, 64, RATE)));
+        }
+        assert_eq!(processor.latency(), base);
         control.set_all([]);
         assert_eq!(control.latency(), base);
     }

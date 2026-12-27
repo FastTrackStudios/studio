@@ -1,4 +1,4 @@
-# Every action, version 1.21
+# Every action, version 1.22
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -37,6 +37,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `copy_items` | Hold a copy of the selected items, or of what the razor areas cover (40698). | changes |  | 1.0 |
 | `cut_items` | The same, taken out (40699). | changes |  | 1.0 |
 | `paste_items` | What was copied or cut, at the edit cursor (42398). | changes |  | 1.0 |
+| `duplicate_tracks` | Duplicate selected tracks with their descendants (40062). | changes |  | 1.0 |
+| `wrap_tracks` | Put the selected tracks under a new folder. | changes |  | 1.0 |
+| `dissolve_folders` | Lift the children of selected folders one level. | changes |  | 1.0 |
 | `duplicate_items` | The selected items again, right after themselves (41295). | changes |  | 1.0 |
 | `nudge_items` | The selected items `by` steps later (earlier below zero; 40118, 40119). | changes | `by`, `step` | 1.0 |
 | `slip_items` | The sound in the selected items `by` steps on under their edges (40123, 40124). | changes | `by`, `step` | 1.0 |
@@ -48,10 +51,13 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `glue_items` | Render selected audio items into a float WAV per track, before track effects. | changes |  | 1.19 |
 | `insert_time` | Open a gap the length of the time selection. | changes |  | 1.19 |
 | `cycle_ripple` | Cycle ripple editing through off, per track and all tracks. | changes |  | 1.19 |
+| `toggle_automation_follows_items` | Carry track automation with arrangement edits. | changes |  | 1.22 |
 | `toggle_piano_roll` | Show or hide the MIDI editor. | changes |  | 1.20 |
 | `insert_track` | Add an empty track. | changes |  | 1.20 |
 | `insert_region` | Make a region from the time selection. | changes |  | 1.20 |
 | `next_take` | Play the next take of the selected items. | changes |  | 1.20 |
+| `keep_folder_take` | command.keep_folder_take | changes |  | 1.0 |
+| `rank_folder_take` | command.rank_folder_take | changes | `up` | 1.0 |
 | `previous_take` | Play the previous take of the selected items. | changes |  | 1.20 |
 | `split_selection` | Split items at both ends of the time selection. | changes |  | 1.20 |
 | `group_items` | Group selected items for editing. | changes |  | 1.20 |
@@ -133,6 +139,12 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
 | `open_render` | The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015). | changes |  | 1.0 |
+| `insert_media` | command.insert_media | changes |  | 1.0 |
+| `mix_versions` | command.mix_versions | changes |  | 1.0 |
+| `compare_inserts` | command.compare_inserts | changes |  | 1.0 |
+| `spill_mixer` | command.spill_mixer | changes |  | 1.0 |
+| `master_history` | command.master_history | changes |  | 1.0 |
+| `align_tracks` | command.align_tracks | changes |  | 1.0 |
 | `new_project` | A new empty project, in a window with Home (⌘N; 40023). | changes |  | 1.0 |
 | `open_project` | The list of projects to open (⌘O; 40025). | changes |  | 1.0 |
 | `toggle_lights_manual` | Ignition: the lights to manual, or back in sync with the show (⌘⇧L). | changes |  | 1.0 |
@@ -312,6 +324,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `remove_envelope` | Remove an envelope and its points. | changes | `id` | 1.0 |
 | `set_envelope_mode` | The old per-envelope mode, kept for one release: `off` bypasses the envelope; any other mode un-bypasses it and sets its track's mode (refused for an envelope no track's mode reads by itself: use `set_track_mode`). | changes | `id`, `mode` | 1.0 |
 | `set_track_mode` | Set how every envelope a track (or the master) owns plays and writes. | changes | `mode`, `owner` | 1.0 |
+| `set_automation_follows_items` | Carry track automation with moves, copies, ripple and section edits. | changes | `on` | 1.22 |
 | `set_envelope_bypassed` | Keep an envelope but don't play it, or play it again. | changes | `bypassed`, `id` | 1.0 |
 | `set_envelope_placement` | Draw an envelope in its own lane or over the media. | changes | `id`, `placement` | 1.0 |
 | `set_default_shape` | The shape new points on an envelope take. | changes | `id`, `shape` | 1.0 |
@@ -428,7 +441,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `take_snapshot` | Keep the mix as it stands: `scope`'s tracks (each with what's inside it) or everything, `only` these categories (none: all). | changes | `id`, `name`, `only`?, `parent`?, `scope`? | 1.0 |
-| `recall_snapshot` | Put a snapshot back: its scope, its categories narrowed by `only`. | changes | `id`, `only`? | 1.0 |
+| `recall_snapshot` | Put a snapshot back: its scope, its categories narrowed by `only`. | changes | `id`, `only`?, `scope`? | 1.0 |
 | `update_snapshot` | Keep the mix as it stands in a snapshot, same scope and categories. | changes | `id` | 1.0 |
 | `rename_snapshot` | Rename a snapshot. | changes | `id`, `name` | 1.0 |
 | `delete_snapshot` | Take a snapshot away; the mix stays as it is. | destroys | `id` | 1.0 |
@@ -459,7 +472,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `move_event` | Move an event's recorded time; it becomes hand-placed. | changes | `event`, `id`, `to` | 1.0 |
 | `mark_events` | Set what is known about some events. | changes | `id`, `ids`, `mark` | 1.0 |
 | `rename_events` | Give events new ids, keeping everything else (old `HITS_RENEW_IDS`). | changes | `id`, `renames` | 1.0 |
-| `replace_found` | A detection's result: the found ([`Origin::Auto`]) events of `classes` (all when empty) inside `span` (everywhere when none) replaced by `events`; hand-placed and approved ones kept, and any found event landing on one of those (same class, within 1 ms) dropped. | changes | `classes`?, `events`, `id`, `span`? | 1.0 |
+| `replace_found` | A detection's result: the found ([`Origin::Auto`]) events of `classes` (all when empty) inside `span` (everywhere when none) replaced by `events`; hand-placed and approved ones kept, and any found event landing on one of those (same class, within 1 ms) dropped. | changes | `classes`?, `events`, `id`, `passes`?, `span`? | 1.0 |
 | `set_placed` | Remember (or forget, `None`) where a hand placed events to play. | changes | `id`, `placed` | 1.0 |
 | `add_zone` | Add a zone to an edit group. | changes | `id`, `zone` | 1.0 |
 | `edit_zone` | Change one thing of a zone. | changes | `change`, `id`, `zone` | 1.0 |
@@ -550,6 +563,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `start_recording` | Record the armed tracks from where the transport is. | changes |  | 1.0 |
+| `record_anyway` | Start after confirming less than a minute remains on the drive. | changes |  | 1.0 |
 | `stop_recording` | Stop: each armed track's recording becomes a take. | changes |  | 1.0 |
 | `toggle_recording` | Start when idle, stop when recording: the record button (old `TRANSPORT_RECORD` with `on` left out). | changes |  | 1.0 |
 
@@ -662,6 +676,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_time_selection` | Select a stretch of time, the edit cursor at its start; none clears it. | changes | `range`? | 1.0 |
 | `mark_loop_range` | Mark a stretch to loop, or none. | changes | `range`? | 1.0 |
 | `select_tracks` | Select tracks, or add or remove them (`how`). | changes | `how`?, `tracks` | 1.0 |
+| `select_envelope_points` | Select points on one lane. | changes | `how`?, `set` | 1.0 |
 | `select_items` | Select items, or add or remove them (`how`). | changes | `how`?, `items` | 1.0 |
 | `set_razor` | Razor areas: these only (`Only`, the default), added to the others (`Add`: overlapping areas on a track become one), toggled or removed. | changes | `areas`, `how`? | 1.0 |
 | `clear_razor` | No razor areas. | changes |  | 1.0 |
@@ -682,6 +697,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_follow` | The arrangement following the playhead, or not. | changes | `on` | 1.0 |
 | `set_concert_pitch` | Show transposing parts at concert pitch, or as their players read them. | changes | `on` | 1.0 |
 | `show_all_automation` | Show every track's automation (its envelope lanes and its button for them), or hide it all. | changes | `on` | 1.0 |
+| `show_last_touched` | The host shows the lane for the control this window last moved. | changes |  | 1.0 |
+| `copy_envelope_points` | Copy the selected points into this window's clipboard. | changes |  | 1.0 |
+| `paste_envelope_points` | Paste the window's copied points at the edit cursor. | changes |  | 1.0 |
 
 ## chart
 
@@ -717,6 +735,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `scroll_mixer` | The strips scrolled `by` pixels (left below zero): the wheel. | changes | `by` | 1.0 |
 | `scroll_mixer_to` | The strips scrolled so `x` is at the left edge. | changes | `x` | 1.0 |
+| `mix_versions` | The named mix versions window and its level-matched previews. | changes | `id`?, `operation`? | 1.0 |
+| `compare_inserts` | Inspect, store or compare a strip. | changes | `operation`?, `track`? | 1.0 |
+| `show_only` | Show the VCA followers or folder/bus inputs. | changes | `track`?, `vca`? | 1.0 |
 | `reset_loudness` | The master's loudness (integrated, true peak, its history) measured afresh from now on. | changes |  | 1.0 |
 
 ## stage_camera
@@ -1724,6 +1745,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `choose_output` | The device (part of its name, or `system default`: the computer's own output), rate and block size; any left out stays. | changes | `buffer_size`?, `output_device`?, `sample_rate`? | 1.0 |
 | `choose_input` | The input device tracks record from (part of its name, or `system default`: the computer's own input). | changes | `input_device` | 1.0 |
 | `set_reference_monitor` | The reference monitor: on or off, the output pair by its first output (from 1; 3: outputs 3-4), or back on the master's own (`master`); any left out stays. | changes | `master`?, `on`?, `outputs`? | 1.0 |
+| `toggle_monitor` | audio_output.toggle_monitor | changes | `control` | 1.0 |
+| `set_monitor` | audio_output.set_monitor | changes | `cut`?, `dim`?, `dim_db`?, `level_db`?, `mode`?, `reference_db`? | 1.0 |
 
 ## dmx_output
 

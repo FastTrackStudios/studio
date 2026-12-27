@@ -267,6 +267,7 @@ impl ProjectAction {
             ProjectAction::Automation(action) => match action {
                 A::AddEnvelope { .. } => "Add envelope",
                 A::RemoveEnvelope { .. } => "Remove envelope",
+                A::SetAutomationFollowsItems { .. } => "Automation follows items",
                 A::SetEnvelopeMode { .. } | A::SetTrackMode { .. } => "Automation mode",
                 A::SetEnvelopeBypassed { .. } => "Bypass envelope",
                 A::RemapEnvelope { .. } => "Envelope target",

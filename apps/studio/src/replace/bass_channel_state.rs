@@ -1,5 +1,6 @@
 //! Read a saved channel without loading a plug-in. The project wrapper
 //! carries XML, the preset format a binary tree with the same properties.
+pub(crate) mod disk;
 use signal::Block;
 use std::collections::BTreeMap;
 type Fields<'a> = BTreeMap<(&'a str, &'a str), &'a str>;

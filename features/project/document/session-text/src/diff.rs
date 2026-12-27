@@ -1262,6 +1262,11 @@ impl Plan {
     }
 
     fn automation_modes(&mut self, to: &ProjectState) {
+        if self.state.automation.leave_points != to.automation.leave_points {
+            self.push(AutomationAction::SetAutomationFollowsItems {
+                on: !to.automation.leave_points,
+            });
+        }
         let owners: Vec<_> = self
             .state
             .automation

@@ -18,8 +18,11 @@ use alloc::vec::Vec;
 
 use parameters::{Address, Holder};
 
-use crate::edits::{Convert, Span};
-use crate::{Automation, AutomationAction, Envelope, EnvelopeId};
+use crate::EnvelopeTime;
+use crate::edits::{Span, take_span};
+use crate::{Automation, AutomationAction, EnvelopeId};
+use tempo_map::TempoMap;
+use time::{Beats, Seconds};
 
 /// An item edit, as the points under it see it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,87 +51,83 @@ pub struct Followed {
 /// every envelope of the source track's strip with points in the span.
 #[must_use]
 pub fn follow(automation: &Automation, moved: &ItemMove) -> Followed {
-    let mut out = Followed::default();
-    let Ok(span) = moved.span.check() else { return out };
-    let on_track = |envelope: &&Envelope| envelope.target.holder == Holder::Track(moved.from_track);
-    for envelope in automation.envelopes().iter().filter(on_track) {
-        if !envelope.points.iter().any(|point| point.at >= span.from && point.at <= span.to) {
-            continue;
-        }
-        let to = Address::new(Holder::Track(moved.to_track), envelope.target.parameter.clone());
-        let Some(destination) = automation.on(&to) else {
-            out.left_behind.push(envelope.id);
-            continue;
-        };
-        if !moved.copy {
-            out.actions.push(AutomationAction::CutSpan {
-                id: envelope.id,
-                span,
-                close: false,
-            });
-        }
-        out.actions.push(AutomationAction::CopySpan {
-            from: envelope.id,
-            span,
-            to: destination.target.clone(),
-            at: span.from + moved.by,
-            convert: Convert::Plain,
-            new_id: destination.id,
-        });
-    }
-    // A copy reads its source as it was: the cuts go after every copy.
-    let (cuts, copies): (Vec<_>, Vec<_>) = out
-        .actions
-        .drain(..)
-        .partition(|action| matches!(action, AutomationAction::CutSpan { .. }));
-    out.actions = copies.into_iter().chain(cuts).collect();
-    // A move along its own track: the cut must not take what the paste laid.
-    if !moved.copy && moved.from_track == moved.to_track {
-        out.actions = reorder_same_track(out.actions);
-    }
-    out
+    follow_all(automation, core::slice::from_ref(moved), &TempoMap::default(), |_| None)
 }
 
-/// A move along its own track: the copy reads the source span first, then
-/// only the part of the source span the destination doesn't cover is cut,
-/// so a short move (the two spans overlapping) never cuts what it laid.
-fn reorder_same_track(actions: Vec<AutomationAction>) -> Vec<AutomationAction> {
-    let mut out = Vec::new();
-    let mut cuts = Vec::new();
-    for action in actions {
-        match action {
-            AutomationAction::CopySpan { from, span, at, .. } => {
-                let dest = Span {
-                    from: at,
-                    to: at + (span.to - span.from),
+/// Plan from the original envelopes, even when one destination lies over
+/// another source. Track sends and effects follow only along their own track.
+pub fn follow_all(automation: &Automation, moves: &[ItemMove], tempo: &TempoMap, owner: impl Fn(&Address) -> Option<u64>) -> Followed {
+    let mut out = Followed::default();
+    if automation.leave_points || moves.is_empty() {
+        return out;
+    }
+    let count = |time: EnvelopeTime, at: f64| match time {
+        EnvelopeTime::Seconds => at,
+        EnvelopeTime::Beats => tempo.beats_at(Seconds(at)).0,
+    };
+    let mut pastes = Vec::new();
+    for envelope in automation.envelopes() {
+        let strip = matches!(envelope.target.holder, Holder::Track(_));
+        let track = match envelope.target.holder {
+            Holder::Track(track) => track,
+            Holder::Send(_) | Holder::Slot(_) => {
+                let Some(track) = owner(&envelope.target) else { continue };
+                track
+            }
+            _ => continue,
+        };
+        for moved in moves.iter().filter(|m| m.from_track == track) {
+            let same = track == moved.to_track;
+            if (same && moved.by.abs() < 1e-10) || (!same && !strip) {
+                continue;
+            }
+            let span = Span {
+                from: count(envelope.time, moved.span.from),
+                to: count(envelope.time, moved.span.to),
+            };
+            if span.check().is_err() || !envelope.points.iter().any(|p| p.at >= span.from && p.at <= span.to) {
+                continue;
+            }
+            let destination = if same {
+                envelope
+            } else {
+                let to = Address::new(Holder::Track(moved.to_track), envelope.target.parameter.clone());
+                let Some(destination) = automation.on(&to) else {
+                    out.left_behind.push(envelope.id);
+                    continue;
                 };
-                out.push(action);
-                if dest.from > span.from {
-                    cuts.push(AutomationAction::CutSpan {
-                        id: from,
-                        span: Span {
-                            from: span.from,
-                            to: dest.from.min(span.to),
-                        },
-                        close: false,
-                    });
-                }
-                if dest.to < span.to {
-                    cuts.push(AutomationAction::CutSpan {
-                        id: from,
-                        span: Span {
-                            from: dest.to.max(span.from),
-                            to: span.to,
-                        },
-                        close: false,
-                    });
+                destination
+            };
+            let at = count(destination.time, moved.span.from + moved.by);
+            let mut points = take_span(envelope, span);
+            // A beat envelope may cross a tempo change, or land on a
+            // seconds envelope. Carry each point with the audio.
+            if envelope.time == EnvelopeTime::Beats || destination.time == EnvelopeTime::Beats {
+                for point in &mut points {
+                    let original = span.from + point.at;
+                    let seconds = match envelope.time {
+                        EnvelopeTime::Beats => tempo.seconds_at(Beats(original)).0,
+                        EnvelopeTime::Seconds => original,
+                    };
+                    point.at = (count(destination.time, seconds + moved.by) - at).max(0.0);
                 }
             }
-            AutomationAction::CutSpan { .. } => {}
-            other => out.push(other),
+            if !moved.copy {
+                out.actions.push(AutomationAction::CutSpan {
+                    id: envelope.id,
+                    span,
+                    close: false,
+                });
+            }
+            pastes.push(AutomationAction::PasteSpan {
+                id: destination.id,
+                points,
+                at,
+                replace: true,
+            });
         }
     }
-    out.extend(cuts);
+    out.actions.extend(pastes);
     out
 }
 
@@ -147,7 +146,10 @@ pub enum Ripple {
 /// shifts what follows (#858's ripple calls this).
 #[must_use]
 pub fn ripple(automation: &Automation, tracks: Option<&[u64]>, ripple: Ripple) -> Vec<AutomationAction> {
-    let on = |envelope: &&Envelope| match (tracks, envelope.target.holder) {
+    if automation.leave_points {
+        return Vec::new();
+    }
+    let on = |envelope: &&crate::Envelope| match (tracks, envelope.target.holder) {
         (None, _) => true,
         (Some(tracks), Holder::Track(track)) => tracks.contains(&track),
         (Some(_), _) => false,

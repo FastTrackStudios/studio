@@ -375,7 +375,9 @@ fn laid_out(project: &ProjectState, layout: &Layout, added: Option<Region>) -> P
         actions.push(ProjectAction::Marker(MarkerAction::AddRegion { region }));
         id
     });
-    actions.extend(automation(project, layout, &tempo));
+    if !project.automation.leave_points {
+        actions.extend(automation(project, layout, &tempo));
+    }
     Planned {
         actions,
         needs_a_look: items.needs_a_look,
@@ -448,7 +450,7 @@ impl Items {
                 planned.repinned.extend(item.locked.then(|| lock(true)));
             }
         }
-        planned.along = item_editing::go_along(project, &landed);
+        planned.along = item_editing::comps_along(project, &landed);
         planned.along.extend(item_editing::groups_replaced(project, &kits.groups));
         planned
     }

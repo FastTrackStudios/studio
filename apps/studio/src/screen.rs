@@ -3523,7 +3523,7 @@ impl Screen {
                 };
                 crate::launcher::press_open(self, &path.display().to_string());
             }
-            crate::folder_pick::For::Masters(chosen) => chosen.call(folder.to_owned()),
+            crate::folder_pick::For::BassPresets(chosen) | crate::folder_pick::For::Masters(chosen) => chosen.call(folder.to_owned()),
             crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
             crate::folder_pick::For::FirstSave { .. } => {
                 // Use the same folder lock and recent-project registration as
@@ -4417,6 +4417,18 @@ pub fn App() -> Element {
     let mut prints = screen.print_path;
     let show = use_callback(move |id| prints.set(Some(id)));
     use_context_provider(|| timeline_view::PrintPath(show));
+    let mut picking = screen.picking;
+    let open = use_callback(move |chosen| {
+        picking.set(Some(crate::folder_pick::Pick {
+            what: crate::folder_pick::For::BassPresets(chosen),
+            at: std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/")),
+        }))
+    });
+    use_context_provider(|| signal_view::BassLibrary {
+        open,
+        scan: crate::replace::bass_channel_state::disk::scan,
+        balance: crate::replace::bass_channel_state::disk::balance,
+    });
     // The desktop's main window: its live document, for an agent's pointer.
     #[cfg(feature = "window")]
     use_hook(|| {

@@ -2341,3 +2341,39 @@ fn healing_preserves_continuous_alternate_takes_and_rejects_a_slipped_one() {
     let apart = with([cut.items.get(ItemId(1)).unwrap().clone(), later]);
     assert!(plan(&apart, &heal).is_err());
 }
+
+#[test]
+fn automation_follows_items_through_a_group_move_copy_and_ripple() {
+    use automation::{Automation, Envelope, EnvelopeId, Target};
+    use curve::Point;
+    let mut song = with([piece(1, AMP, 2., 2., 0.), piece(2, AMP, 4., 2., 0.)]);
+    let mut ride = Envelope::new(EnvelopeId(1), Target::Volume(AMP));
+    ride.points = vec![
+        Point::new(2., 1.),
+        Point::new(3., 0.25),
+        Point::new(4., 1.),
+        Point::new(5., 0.5),
+        Point::new(6., 1.),
+    ];
+    song.automation = Automation::from_envelopes([ride]);
+    let at = |song: &ProjectState, t| song.automation.get(EnvelopeId(1)).unwrap().value_at(t).unwrap();
+    let nudge = R::NudgeItems { on: on(&[1, 2]), by: 2. };
+    let copied = R::CopyItems {
+        on: on(&[1]),
+        to: 8.,
+        track: None,
+    };
+    let (moved, _) = after(&song, &nudge);
+    assert_eq!((at(&moved, 3.), at(&moved, 5.), at(&moved, 7.)), (1., 0.25, 0.5));
+    let (again, _) = after(&song, &copied);
+    assert_eq!((at(&again, 3.), at(&again, 9.)), (0.25, 0.25));
+    let ripple = |s: &ProjectState| {
+        s.apply_all(&crate::ripple_move(s, &on(&[1]), 2., &[AMP], false).unwrap().carried)
+            .unwrap()
+    };
+    assert_eq!(at(&ripple(&song), 7.), 0.5);
+    song.automation.leave_points = true;
+    for out in [after(&song, &nudge).0, after(&song, &copied).0, ripple(&song)] {
+        assert_eq!(out.automation, song.automation);
+    }
+}

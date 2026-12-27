@@ -1089,6 +1089,7 @@ pub fn to_text(project: &ProjectState) -> String {
         fx: _,
         envelopes,
         automation_modes,
+        leave_points,
         compings,
         recording,
         mixing,
@@ -1261,6 +1262,9 @@ pub fn to_text(project: &ProjectState) -> String {
         let _ = writeln!(out, "lighting-declared {}", mirror::json(&mirror::exact_form(&declared)));
     }
     // The seek pre-roll, when it isn't the default.
+    if leave_points {
+        let _ = writeln!(out, "leave-points true");
+    }
     if seek_preroll != project::SeekPreroll::default() {
         let _ = writeln!(out, "seek-preroll {}", mirror::json(&mirror::exact_form(&seek_preroll)));
     }

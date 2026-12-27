@@ -37,15 +37,20 @@ fn counted(project: &ProjectState, time: EnvelopeTime, at: f64) -> f64 {
 /// The envelopes that go with `tracks`: theirs, their effects' and sends', and with the whole song the
 /// master's too.
 fn envelopes<'a>(project: &'a ProjectState, tracks: &'a [TrackId], every: bool) -> impl Iterator<Item = &'a automation::Envelope> + 'a {
-    project.automation.envelopes().iter().filter(
-        move |envelope| match (&envelope.target.holder, project.mode_owner(&envelope.target)) {
-            // Its times count from its item, which carries it.
-            (Holder::Item(_) | Holder::Take { .. }, _) => false,
-            (Holder::Slot(block), _) if on_item(project, *block) => false,
-            (_, Some(ModeOwner::Track(track))) => tracks.contains(&track),
-            _ => every,
-        },
-    )
+    project
+        .automation
+        .envelopes()
+        .iter()
+        .filter(|_| !project.automation.leave_points)
+        .filter(
+            move |envelope| match (&envelope.target.holder, project.mode_owner(&envelope.target)) {
+                // Its times count from its item, which carries it.
+                (Holder::Item(_) | Holder::Take { .. }, _) => false,
+                (Holder::Slot(block), _) if on_item(project, *block) => false,
+                (_, Some(ModeOwner::Track(track))) => tracks.contains(&track),
+                _ => every,
+            },
+        )
 }
 
 /// Whether effect `block` is in an item's own chain.
