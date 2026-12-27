@@ -140,6 +140,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
 | `open_render` | The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015). | changes |  | 1.0 |
 | `insert_media` | command.insert_media | changes |  | 1.0 |
+| `mix_versions` | command.mix_versions | changes |  | 1.0 |
 | `compare_inserts` | command.compare_inserts | changes |  | 1.0 |
 | `spill_mixer` | command.spill_mixer | changes |  | 1.0 |
 | `master_history` | command.master_history | changes |  | 1.0 |
@@ -440,7 +441,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `take_snapshot` | Keep the mix as it stands: `scope`'s tracks (each with what's inside it) or everything, `only` these categories (none: all). | changes | `id`, `name`, `only`?, `parent`?, `scope`? | 1.0 |
-| `recall_snapshot` | Put a snapshot back: its scope, its categories narrowed by `only`. | changes | `id`, `only`? | 1.0 |
+| `recall_snapshot` | Put a snapshot back: its scope, its categories narrowed by `only`. | changes | `id`, `only`?, `scope`? | 1.0 |
 | `update_snapshot` | Keep the mix as it stands in a snapshot, same scope and categories. | changes | `id` | 1.0 |
 | `rename_snapshot` | Rename a snapshot. | changes | `id`, `name` | 1.0 |
 | `delete_snapshot` | Take a snapshot away; the mix stays as it is. | destroys | `id` | 1.0 |
@@ -734,6 +735,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `scroll_mixer` | The strips scrolled `by` pixels (left below zero): the wheel. | changes | `by` | 1.0 |
 | `scroll_mixer_to` | The strips scrolled so `x` is at the left edge. | changes | `x` | 1.0 |
+| `mix_versions` | The named mix versions window and its level-matched previews. | changes | `id`?, `operation`? | 1.0 |
 | `compare_inserts` | Inspect, store or compare a strip. | changes | `operation`?, `track`? | 1.0 |
 | `show_only` | Show the VCA followers or folder/bus inputs. | changes | `track`?, `vca`? | 1.0 |
 | `reset_loudness` | The master's loudness (integrated, true peak, its history) measured afresh from now on. | changes |  | 1.0 |
