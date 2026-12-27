@@ -928,6 +928,7 @@ fn start_shared(
         heard: None,
         chart_piano: None,
         checked: std::collections::HashMap::new(),
+        previous: None,
         ready: BTreeMap::new(),
         parked_lights: BTreeMap::new(),
         coming: None,
@@ -1007,7 +1008,7 @@ fn start_shared(
     session.on_change(move |project| {
         // Waiting for the mix's lock (another thread making it): timed apart.
         let mut mix = tracing::info_span!("mix.lock").in_scope(|| following.lock().unwrap_or_else(PoisonError::into_inner));
-        mix.follow(project);
+        mix.follow_document(project);
         // Effects newly unheard: parked once they've stayed so a while
         // (the fader's fade and their tails done).
         if parks && mix.unheard.iter().any(|effect| !mix.quiet.contains(effect)) {
