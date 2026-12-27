@@ -23,6 +23,8 @@ pub struct InsertsHost {
     pub song: ReadSignal<ProjectState>,
     pub timeline: ReadSignal<timeline::Timeline>,
     pub replace: Callback<Option<BlockId>>,
+    pub scope: Option<ReadSignal<Option<(TrackId, bool)>>>,
+    pub show_only: Option<Callback<(TrackId, bool)>>,
     pub transfer: Callback<()>,
     pub freeze: Callback<TrackId>,
     pub presets: ReadSignal<signal::Presets>,
@@ -66,6 +68,11 @@ pub(super) fn done(
         Ask::Freeze(track) => {
             if let Some(host) = host {
                 host.freeze.call(track);
+            }
+        }
+        Ask::ShowOnly(track, vca) => {
+            if let Some(show) = host.and_then(|h| h.show_only) {
+                show.call((track, vca))
             }
         }
         Ask::TransferMix => {

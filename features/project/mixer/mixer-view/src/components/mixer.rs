@@ -105,19 +105,30 @@ pub fn MixerPanel(
     let folded = timeline
         .as_ref()
         .map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
+    let scope = try_use_context::<super::rack::InsertsHost>()
+        .and_then(|h| h.scope)
+        .and_then(|scope| scope())
+        .filter(|(id, _)| project.tracks.get(*id).is_some());
+    let visible = || {
+        if let Some((id, vca)) = scope {
+            let ids = mixer_view_model::spill::members(&project, id, vca);
+            return strips
+                .iter()
+                .filter(|s| matches!(s.id,StripId::Track(t) if ids.contains(&t)))
+                .map(|s| (s.clone(), s.depth))
+                .unzip::<_, _, Vec<_>, Vec<_>>();
+        }
+        mixer_view_model::visible_in_mixer(&strips, &folded)
+    };
     let (track_list, depths) = if master {
         (vec![mixer_view_model::master(&project)], vec![0])
     } else {
-        mixer_view_model::visible_in_mixer(&strips, &folded)
+        visible()
     };
     // The inserts of the strips on the other side of the master's edge: the
     // two racks are as tall as each other, so every fader lines up.
     let beside: Vec<effect_chains::Owner> = if master {
-        mixer_view_model::visible_in_mixer(&strips, &folded)
-            .0
-            .iter()
-            .map(|strip| owner_of(strip.id))
-            .collect()
+        visible().0.iter().map(|strip| owner_of(strip.id)).collect()
     } else {
         vec![effect_chains::Owner::Master]
     };
@@ -1049,6 +1060,18 @@ fn rows_of(
                 .chain([("Gain stage", staging), ("Mixes", mixes), ("Colour", colours)])
                 .filter(|(_, rows)| !rows.is_empty())
                 .map(|(label, rows)| Row::Sub(label.into(), rows))
+                .chain([false, true].into_iter().filter_map(|vca| {
+                    let StripId::Track(id) = strip else { return None };
+                    host?.show_only?;
+                    if mixer_view_model::spill::members(project, id, vca).len() <= 1 {
+                        return None;
+                    }
+                    Some(Row::Pick {
+                        label: if vca { "Spill VCA" } else { "Show only folder / bus" }.into(),
+                        checked: false,
+                        edit: Ask::ShowOnly(id, vca),
+                    })
+                }))
                 .chain(reference)
                 .chain(match strip {
                     StripId::Track(id) => Some(Row::Pick {

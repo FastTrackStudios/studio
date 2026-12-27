@@ -475,3 +475,10 @@ For a live ride, bracket `automation_writing.touch_value` calls with
 `automation_writing.begin_touch` and `automation_writing.end_touch`,
 using the touch id returned by the first call. Play before beginning the
 touch and stop to finish the pass.
+
+### Focus the mixer
+
+Use `mixer_view.show_only` with `{"track":7,"vca":true}` to spill the
+followers of VCA 7, or `{"track":7}` for folder children and bus inputs.
+Pass `{}` to show all. Ctrl+Alt+V toggles the selected strip and Show all.
+This view belongs to the window and leaves arrangement folds alone.

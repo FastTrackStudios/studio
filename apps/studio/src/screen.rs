@@ -320,6 +320,7 @@ pub struct Screen {
     pub title_prefs: Signal<crate::title_bar::Prefs>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
     pub insert_media: Signal<bool>,
+    pub mixer_scope: Signal<Option<(track::TrackId, bool)>>,
     pub master_history: Signal<bool>,
     pub align: Signal<bool>,
     /// The ruler's global tracks open, or folded into it (the default).
@@ -711,6 +712,7 @@ impl Screen {
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             held_files: Default::default(),
             insert_media: Signal::new(false),
+            mixer_scope: Signal::new(None),
             master_history: Signal::new(false),
             align: Signal::new(false),
             ruler_open: Signal::new(false),
@@ -1434,6 +1436,19 @@ impl Screen {
         if let Action::MixerView(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            if let mixer::MixerViewAction::ShowOnly { track, vca } = *asked {
+                if let Some(id) = track
+                    && self.project.peek().tracks.get(id).is_none()
+                {
+                    return Err(actions::Refusal::Action(actions::ActionError::BadArguments {
+                        name: action.name().to_string(),
+                        why: "No such track".into(),
+                    }));
+                }
+                self.mixer_scope.clone().set(track.map(|id| (id, vca)));
+                let _ = self.mixer_remote.scroll(mixer::MixerViewAction::ScrollMixerTo { x: 0. });
+                return Ok(None);
+            }
             if *asked == mixer::MixerViewAction::ResetLoudness {
                 if let Some(meters) = &self.meters {
                     meters.measure_master_afresh();
@@ -2556,6 +2571,12 @@ impl Screen {
                 }
             }
             Command::InsertMedia => self.insert_media.clone().set(true),
+            Command::SpillMixer => {
+                let chosen = self.timeline.peek().presence.tracks.first().copied();
+                let track = if self.mixer_scope.peek().is_some() { None } else { chosen };
+                let vca = track.is_some_and(|id| mixer_view_model::spill::members(&self.project.peek(), id, true).len() > 1);
+                self.run_action(mixer::MixerViewAction::ShowOnly { track, vca }.into())
+            }
             Command::MasterHistory => self.master_history.clone().set(true),
             Command::AlignTracks => self.align.clone().set(true),
             Command::OpenRender => {
@@ -7180,7 +7201,12 @@ pub fn MixerPanelHere() -> Element {
     let freeze = use_callback(move |id| freezing.set(Some(id)));
     let mut transfer_open = use_signal(|| false);
     let transfer = use_callback(move |()| transfer_open.set(true));
+    let filter = screen.clone();
+    let show_only = use_callback(move |(id, vca)| filter.run_action(mixer::MixerViewAction::ShowOnly { track: Some(id), vca }.into()));
+    let all = screen.clone();
     use_context_provider(|| mixer_view::InsertsHost {
+        scope: Some(screen.mixer_scope.into()),
+        show_only: Some(show_only),
         refused: screen.refused,
         unavailable: unavailable.into(),
         song: project_now.into(),
@@ -7237,6 +7263,12 @@ pub fn MixerPanelHere() -> Element {
         crate::reference::LoudnessHere { length }
         if measuring {
             button { style:"position:absolute; top:2px; right:8px; z-index:6; padding:4px 8px; border:0; background:#202024; color:#d4d4d8; font-size:12px;", title:"Undo cancels the measurement", onclick:move |_|cancelling.run_action(project::HistoryAction::Undo.into()),"Measuring gain…  Cancel" }
+        }
+        if let Some((id,vca))=(screen.mixer_scope)() && let Some(track)=project_now.read().tracks.get(id){
+            button{"data-show-all":"mixer",style:"position:absolute;top:3px;right:228px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
+                onclick:move |_|all.run_action(mixer::MixerViewAction::ShowOnly{track:None,vca:false}.into()),
+                {format!("{} {}   ×   Show all",if vca{"VCA"}else{"Only"},track.name)}
+            }
         }
         if transfer_open() {crate::mix_transfer::Dialog {open:transfer_open}}
         if let Some(choice)=replacing(){crate::replace::Dialog {choice,open:replacing}}

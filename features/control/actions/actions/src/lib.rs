@@ -1240,6 +1240,7 @@ actions! {
         OpenAudioSettings "open_audio_settings" Changes,
         OpenRender "open_render" Changes,
         InsertMedia "insert_media" Changes,
+        SpillMixer "spill_mixer" Changes,
         MasterHistory "master_history" Changes,
         AlignTracks "align_tracks" Changes,
         NewProject "new_project" Changes,
@@ -1749,6 +1750,7 @@ actions! {
     MixerView("mixer_view", mixer::MixerViewAction, mixer::MixerViewAction) {
         ScrollMixer "scroll_mixer" Changes,
         ScrollMixerTo "scroll_mixer_to" Changes,
+        ShowOnly "show_only" Changes,
         ResetLoudness "reset_loudness" Changes,
     }
     // The 3D stage's camera (`lights::StageCameraAction`): what a key bound
