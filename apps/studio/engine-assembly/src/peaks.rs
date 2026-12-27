@@ -82,23 +82,14 @@ impl Builder {
         let mut batch = Vec::new();
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         let (asked, seen) = &mut *asked;
-        // A fader edit, a plugin arrival and an undo outside the arrangement
-        // all keep the same item list. Don't decode its source IDs again.
-        if seen.as_ref().is_some_and(|items| items.shares(&project.items)) {
-            return;
-        }
-        *seen = Some(project.items.clone());
-        for item in project.items.all() {
-            if item.kind != audio_item::KIND {
-                continue;
-            }
-            let Some(audio) = audio_item::AudioItem::from_data(&item.data) else {
-                continue;
-            };
-            if asked.insert(audio.source.clone()) {
+        changed_audio(seen.as_ref(), &project.items, |item| {
+            if let Some(audio) = audio_item::AudioItem::from_data(&item.data)
+                && asked.insert(audio.source.clone())
+            {
                 batch.push(audio.source);
             }
-        }
+        });
+        *seen = Some(project.items.clone());
         if !batch.is_empty() {
             // A stopped worker leaves items without a waveform.
             let _ = self.asking.send((self.song.load(Ordering::Acquire), batch));
@@ -111,5 +102,70 @@ impl Builder {
         self.song.fetch_add(1, Ordering::Release);
         asked.0.clear();
         asked.1 = None;
+    }
+}
+
+/// Moving or trimming an item leaves its source map alone. Compare only
+/// changed pages, and decode only new or replaced audio maps. Forgetting
+/// the media folder clears the previous read along with the source ids.
+fn changed_audio(before: Option<&item::Items>, now: &item::Items, mut visit: impl FnMut(&item::Item)) {
+    let audio = |item: &item::Item| item.kind == audio_item::KIND;
+    let Some(before) = before else {
+        for item in now.all().iter().filter(|item| audio(item)) {
+            visit(item);
+        }
+        return;
+    };
+    if before.shares(now) {
+        return;
+    }
+    for id in before.all().changed_ids(now.all()) {
+        let Some(item) = now.get(id).filter(|item| audio(item)) else {
+            continue;
+        };
+        if !before.get(id).is_some_and(|old| audio(old) && old.data.shares(&item.data)) {
+            visit(item);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::changed_audio;
+    use item::{Item, ItemId, Items};
+    use track::TrackId;
+
+    #[test]
+    fn moving_a_clip_decodes_no_sources_and_replacing_one_decodes_one() {
+        let make = |n, name| audio_item::AudioItem::new(name).item(ItemId(n), TrackId(1), n as f64, 1.);
+        let clip = make(1, "one.wav");
+        let original = Items::from_items((1..=25736).map(|n| Item {
+            id: ItemId(n),
+            ..clip.clone()
+        }));
+        let count = |old: Option<&Items>, now: &Items| {
+            let mut visited = 0;
+            changed_audio(old, now, |_| visited += 1);
+            visited
+        };
+        assert_eq!(count(None, &original), 25736);
+        assert_eq!(count(Some(&original), &original), 0);
+        let mut moved = original.clone();
+        moved.update_one(ItemId(1), |old| {
+            Some(Item {
+                position: 3.,
+                ..old.clone()
+            })
+        });
+        assert_eq!(count(Some(&original), &moved), 0);
+        assert_eq!(count(Some(&moved), &original), 0);
+        let mut replaced = moved.clone();
+        replaced.restore(ItemId(1), Some(make(1, "two.wav")));
+        assert_eq!(count(Some(&moved), &replaced), 1);
+        let mut deleted = replaced.clone();
+        deleted.restore(ItemId(1), None);
+        assert_eq!(count(Some(&replaced), &deleted), 0);
+        assert_eq!(count(Some(&deleted), &replaced), 1);
+        assert_eq!(count(None, &deleted), 25735);
     }
 }

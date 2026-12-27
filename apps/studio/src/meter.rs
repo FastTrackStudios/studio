@@ -34,7 +34,9 @@ impl EditTime {
         if cfg!(target_arch = "wasm32") || !tracing::enabled!(target: "studio::edits", tracing::Level::DEBUG) {
             return None;
         }
-        if !matches!(action, actions::Action::History(_)) && !action.is_document_edit() {
+        if !matches!(action, actions::Action::History(_) | actions::Action::Edit(_) | actions::Action::Arrange(_))
+            && !action.is_document_edit()
+        {
             return None;
         }
         Some(Self::started(std::time::Instant::now()))

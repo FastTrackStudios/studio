@@ -246,6 +246,10 @@ fn waveforms(engine: &Engine, project: &project::ProjectState) -> Value {
         let Some(audio) = audio_item::AudioItem::from_data(&item.data) else {
             continue;
         };
+        // Split clips often share an entire recording. Fingerprint it once.
+        if shown.contains_key(&audio.source.0) {
+            continue;
+        }
         let Some(peaks) = media::PeakStore::peaks(&*engine.peaks, audio.source.clone()) else {
             continue;
         };
