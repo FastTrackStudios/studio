@@ -34,6 +34,7 @@ pub(crate) struct Laid<'a> {
     /// Each track's id and colour (its items' colour when they have none).
     pub colours: &'a [(TrackId, Option<u32>)],
     pub items: &'a [ItemRow],
+    pub spans: &'a [timeline_view_model::folds::Span],
     /// Each track whose take lanes show, its lanes top first (they share
     /// its row's height equally), and its comp's areas (lane index, start
     /// and end in seconds).
@@ -312,7 +313,9 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         .filter_map(|(t, _, _)| *t)
         .map(|t| (mixer_view_model::guid_of(t.into()), t))
         .collect();
+    let mut folded = laid.spans.iter();
     for item in laid.items {
+        let span = (&*item.kind == "folder").then(|| folded.next()).flatten();
         // Only near what's on screen: within half a view's width and height
         // of it (what a scroll reaches before the next publish). What's far
         // off isn't drawn; across is checked first, as it's the cheapest.
@@ -351,7 +354,9 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             continue;
         }
         let media = (laid.media)(item);
-        let selected = item.selected || picked.contains(&item.id);
+        let selected = item.selected
+            || picked.contains(&item.id)
+            || span.is_some_and(|span| !picked.is_empty() && span.items.iter().all(|id| picked.contains(id)));
         let offline = media.offline.is_some() && !media.waveform;
         // What its hit areas are laid out from: its page, its size.
         let targets_key = Key::default()
@@ -528,7 +533,7 @@ fn level_anchors(item: &ItemRow, (x, y, w, h): (f64, f64, f64, f64), selected: b
     let id = Name::from(format!("item:{}", item.guid));
     let area = |name: &str, at: Rect| Anchor::new(format!("{id}@{name}"), format!("item@{name}"), at).inside(&id);
     let (into, out) = (item.fade_in * pps, item.fade_out * pps);
-    let line = selected && item.media.is_some() && w >= gain::LEAST_PX.0 && h >= gain::LEAST_PX.1;
+    let line = selected && (item.media.is_some() || &*item.kind == "folder") && w >= gain::LEAST_PX.0 && h >= gain::LEAST_PX.1;
     let db = gain::to_db(item.level.gain);
     [
         (into >= 2.0).then(|| area("fade-in-area", rect(x, y, into, h))),

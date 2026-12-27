@@ -176,7 +176,7 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
             if at.across == from && line == gain::line(was) {
                 Vec::new()
             } else {
-                gained(project, &along_alone(project, timeline, item), |db| gain::moved(db, by))
+                gained(project, &gain_members(project, timeline, item), |db| gain::moved(db, by))
             }
         }
         Grab::Roll { join, from } => rolled(project, &joins::pairs(project, timeline, &join), &join, at.seconds - from),
@@ -191,6 +191,21 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
 
 /// How far a fade bends for an item's whole height dragged.
 const CURVE_PER_HEIGHT: f64 = 2.0;
+
+// A folder gain gesture explicitly takes the other mics with it.
+fn gain_members<'a>(project: &'a ProjectState, timeline: &Timeline, item: ItemId) -> Vec<&'a Item> {
+    let mut at = project.items.get(item).map(|item| item.track);
+    for _ in 0..64 {
+        let Some(parent) = at.and_then(|track| project.tracks.get(track)?.parent) else {
+            break;
+        };
+        if timeline.view.folded.contains(&parent) {
+            return along(project, timeline, item);
+        }
+        at = Some(parent);
+    }
+    along_alone(project, timeline, item)
+}
 
 /// Where the gain line is for a pointer `across` an item, held `from` there
 /// when the line was at `line`: with Shift, it follows a tenth as far.
@@ -543,7 +558,7 @@ fn gained(project: &ProjectState, items: &[&Item], to: impl Fn(f64) -> f64) -> V
 /// gain line asks for.
 #[must_use]
 pub fn unity(project: &ProjectState, timeline: &Timeline, item: ItemId) -> Vec<Edit> {
-    edit(gained(project, &along_alone(project, timeline, item), |_| 0.0))
+    edit(gained(project, &gain_members(project, timeline, item), |_| 0.0))
 }
 
 /// `pairs` of items with their join dragged `by`: its middle moves both

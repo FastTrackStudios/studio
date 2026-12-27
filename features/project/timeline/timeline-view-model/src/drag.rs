@@ -1100,24 +1100,7 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             )
         }
         Grab::Swipe { track, comp, lane, from } => {
-            let actions = match stretch(from, at.seconds) {
-                Some(Range { start, end }) => {
-                    let swiped = CompingAction::AddCompArea {
-                        comp,
-                        area: seamed(start, end, lane),
-                    };
-                    let comping = project.comping(Owner::Track(track));
-                    if comping.comp(comp).is_some() {
-                        vec![swiped]
-                    } else {
-                        first_comp(project, track, comp, swiped)
-                    }
-                }
-                // Not dragged: a click chooses the take there.
-                None => choose(project, track, comp, lane, from),
-            };
-            let actions = heard(project, track, comp, actions);
-            let comped = (!actions.is_empty()).then(|| comped_across_group(project, track, &actions));
+            let comped = swipe_edit(project, timeline, track, comp, lane, from, at.seconds);
             // A click puts the cursor there too: the take chosen is the one
             // the rating keys rate.
             let clicked = stretch(from, at.seconds).is_none();
@@ -1425,6 +1408,62 @@ fn copy_inside(project: &ProjectState, to: &mut Edited, items: &[Item], range: R
         to.make(ItemAction::AddItem { item: copy })?;
     }
     Ok(())
+}
+
+pub(crate) fn swipe_edit(
+    project: &ProjectState,
+    timeline: &Timeline,
+    track: TrackId,
+    comp: CompId,
+    lane: LaneId,
+    from: f64,
+    to: f64,
+) -> Option<Edit> {
+    let swipe = |track, comp, lane| {
+        let actions = match stretch(from, to) {
+            Some(Range { start, end }) => {
+                let swiped = CompingAction::AddCompArea {
+                    comp,
+                    area: seamed(start, end, lane),
+                };
+                let comping = project.comping(Owner::Track(track));
+                if comping.comp(comp).is_some() {
+                    vec![swiped]
+                } else {
+                    first_comp(project, track, comp, swiped)
+                }
+            }
+            // Not dragged: a click chooses the take there.
+            None => choose(project, track, comp, lane, from),
+        };
+        heard(project, track, comp, actions)
+    };
+    if timeline.view.folded.contains(&track) {
+        let stack = crate::folds::stack(project, &timeline.view.folded, track);
+        let Some(index) = stack.lane_index(lane) else { return None };
+        let mut changes = Vec::new();
+        for child in crate::folds::children(project, track) {
+            let takes = project.comping(Owner::Track(child));
+            if takes.lanes().len() < 2 {
+                continue;
+            }
+            let Some(take) = takes.lanes().get(index) else { return None };
+            let actions = swipe(child, swipe_comp(project, child), take.id);
+            if actions.is_empty() {
+                return None;
+            }
+            changes.extend(actions.into_iter().map(|action| {
+                ProjectAction::from(LaneAction {
+                    owner: Owner::Track(child),
+                    action,
+                })
+            }));
+        }
+        (!changes.is_empty()).then_some(Edit::Together(changes))
+    } else {
+        let actions = swipe(track, comp, lane);
+        (!actions.is_empty()).then(|| comped_across_group(project, track, &actions))
+    }
 }
 
 /// The tracks from `a` to `b` in the project's order, both included.
@@ -1925,6 +1964,101 @@ mod tests {
             None,
             "a click selects no time"
         );
+    }
+
+    #[test]
+    fn shut_folder_swipes_by_pass_across_distinct_lane_ids() {
+        let folder = TrackId(9);
+        let mut actions = vec![ProjectAction::from(TrackAction::AddTrack {
+            track: Track::new(folder, "Drums"),
+        })];
+        // Imported submixes have lane metadata even without a recording.
+        let bus = TrackId(8);
+        actions.push(
+            TrackAction::AddTrack {
+                track: Track {
+                    parent: Some(folder),
+                    ..Track::new(bus, "Kick")
+                },
+            }
+            .into(),
+        );
+        for id in [31, 32, 33] {
+            actions.push(
+                LaneAction {
+                    owner: Owner::Track(bus),
+                    action: CompingAction::AddLane {
+                        lane: Lane::new(LaneId(id), "Unused"),
+                        at: None,
+                    },
+                }
+                .into(),
+            );
+        }
+        for track in [GUITAR, BASS] {
+            actions.push(
+                TrackAction::AddTrack {
+                    track: Track {
+                        parent: Some(folder),
+                        ..Track::new(track, "Mic")
+                    },
+                }
+                .into(),
+            );
+            for pass in [1, 2] {
+                let id = track.0 * 10 + pass;
+                actions.push(
+                    LaneAction {
+                        owner: Owner::Track(track),
+                        action: CompingAction::AddLane {
+                            lane: Lane::new(LaneId(id), format!("Take {pass}")),
+                            at: None,
+                        },
+                    }
+                    .into(),
+                );
+                actions.push(
+                    ItemAction::AddItem {
+                        item: Item {
+                            lane: Some(LaneId(id)),
+                            ..Item::new(ItemId(id), track, "audio", 0.0, 8.0)
+                        },
+                    }
+                    .into(),
+                );
+            }
+        }
+        let project = ProjectState::default().apply_all(&actions).unwrap();
+        let mut timeline = Timeline::default();
+        timeline.view.folded = vec![folder];
+        timeline.view.lanes_shown = vec![folder];
+        assert_eq!(crate::lanes_shown(&project, &timeline.view), [folder]);
+        let spans = crate::folds::spans(&project, &[folder]);
+        let rows = crate::folds::rows(&project, &spans, &[]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(&*rows[1].name, "Take 2");
+        assert_eq!(spans[1].items, [ItemId(12), ItemId(22)]);
+        let grab = Grab::Swipe {
+            track: folder,
+            comp: COMP,
+            lane: rows[1].lane.unwrap(),
+            from: 2.0,
+        };
+        let edits = release(&project, &timeline, grab, at(4.0, folder), Held::NONE, &Bindings::default());
+        let Edit::Together(batch) = &edits[0] else { panic!("{edits:?}") };
+        let after = project.apply_all(batch).unwrap();
+        assert!(after.comping(Owner::Track(bus)).comps().is_empty());
+        for track in [GUITAR, BASS] {
+            let comping = after.comping(Owner::Track(track));
+            assert!(
+                comping
+                    .active_comp()
+                    .unwrap()
+                    .areas
+                    .iter()
+                    .any(|area| area.start == 2.0 && area.end == 4.0 && area.lane == LaneId(track.0 * 10 + 2))
+            );
+        }
     }
 
     #[test]

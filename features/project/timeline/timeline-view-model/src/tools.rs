@@ -538,6 +538,9 @@ fn down_box(geometry: &Geometry, item: item::ItemId, at: Point) -> Option<f64> {
 /// Resolve a synthetic row once on press. Use the ordinary drag planner with
 /// a private selection, so a cancelled gesture never changes presence.
 fn folded_grab(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<(Grab, Timeline)> {
+    if pointer_at(geometry, at).1.is_some() {
+        return None;
+    }
     let under = geometry.at(at);
     let id = under.iter().find_map(|anchor| {
         let id = anchor
@@ -708,7 +711,12 @@ impl Drag {
     /// A double-click on a gain line: 0 dB.
     fn doubled(&self, geometry: &Geometry, at: Point) -> Out<Act> {
         let scene = self.scene.borrow();
-        let Some(Grab::Gain { item, .. }) = taken(&scene, geometry, at, Held::NONE) else {
+        let folded = folded_grab(&scene, geometry, at, Held::NONE);
+        let grab = folded
+            .as_ref()
+            .map(|(grab, _)| *grab)
+            .or_else(|| taken(&scene, geometry, at, Held::NONE));
+        let Some(Grab::Gain { item, .. }) = grab else {
             return Out::Nothing;
         };
         let edits = drag::land::unity(&scene.project, self.folded.as_ref().unwrap_or(&scene.timeline), item);

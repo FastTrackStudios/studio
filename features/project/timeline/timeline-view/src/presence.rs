@@ -380,6 +380,25 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
         .filter(|span| !span.items.is_empty() && span.items.iter().all(|id| selected.contains(id)))
     {
         if let Some((top, height)) = lanes.row(span.folder) {
+            if someone.is_me
+                && !lanes.banded.contains(&span.folder)
+                && (span.end - span.start) * f64::from(lanes.pixels_per_second) >= gain::LEAST_PX.0
+                && let Some(db) = span.items.first().and_then(|id| lanes.item(*id)).and_then(|item| item.gain)
+            {
+                put_in(
+                    &mut out,
+                    "gain",
+                    "marquee",
+                    Place::Span {
+                        start: span.start,
+                        end: span.end,
+                        min: 2.0,
+                    },
+                    gain_line(db, (top, height)),
+                    me.clone(),
+                    8,
+                );
+            }
             let values = me.clone().text("item.name", lanes.name_of(span.folder));
             put_in(
                 &mut out,
@@ -797,6 +816,7 @@ mod tests {
         let mut lanes = lanes();
         lanes.rows = vec![(Some(DRUMS), 0.0, 60.0), (Some(BASS), 60.0, 60.0)];
         lanes.spans = Shared::new(vec![timeline_view_model::folds::Span {
+            lane: None,
             folder: DRUMS,
             start: 0.0,
             end: 6.0,
@@ -828,6 +848,7 @@ mod tests {
     fn the_canvas_is_told_each_item_selected_and_each_span_all_of_whose_items_are() {
         let mut lanes = lanes();
         let span = |start, items: Vec<u64>| timeline_view_model::folds::Span {
+            lane: None,
             folder: DRUMS,
             start,
             end: start + 1.0,

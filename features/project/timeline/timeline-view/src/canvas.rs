@@ -11,6 +11,8 @@ use std::sync::Arc;
 use ::theme::look::Look;
 use ::theme::pages::Values;
 use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
+#[path = "kit_gate.rs"]
+mod kit_gate;
 use midi_editor_view_model::drum_families::{LaneRole, is_kit_folder, kit_role};
 use mixer_view_model::Strip as Track;
 use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item};
@@ -533,7 +535,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 None => (None, 0),
             },
             (None, None) if &*item.kind == "folder" => {
-                wave = folded_wave(item, spans, &project_items, waves, &mut peaks_for, (below.roles, kit));
+                wave = folded_wave(item, spans, &project_items, waves, &mut peaks_for, below.hits, (below.roles, kit));
                 (None, wave.as_ref().map_or(0, |wave| wave.key()) ^ version)
             }
             (None, None) => (None, 0),
@@ -657,13 +659,13 @@ pub(crate) struct TrackLanes {
 }
 
 /// Each track with take lanes, by its guid.
-pub(crate) fn track_lanes(project: &project::ProjectState) -> HashMap<String, TrackLanes> {
+pub(crate) fn track_lanes(project: &project::ProjectState, shut: &[track::TrackId]) -> HashMap<String, TrackLanes> {
     project
         .tracks
         .all()
         .iter()
         .filter_map(|track| {
-            let comping = project.comping(project::lanes::Owner::Track(track.id));
+            let comping = timeline_view_model::folds::stack(project, shut, track.id);
             let order: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
             if order.is_empty() {
                 return None;
@@ -704,7 +706,7 @@ pub(crate) struct Below<'a> {
     /// Each track's drum, by its guid ([`roles`]).
     pub roles: &'a HashMap<String, LaneRole>,
     /// The hits, on their tracks (and the folders over them).
-    pub hits: &'a [timeline_view_model::hits::HitMark],
+    pub hits: &'a Arc<Vec<timeline_view_model::hits::HitMark>>,
     /// Each item's fields' serial, by its guid
     /// ([`timeline_view_model::ItemsMemo::serials`]), and the tempo map's
     /// key: what an item drew from that its row doesn't say.
@@ -847,13 +849,16 @@ fn folded_wave(
     items: &HashMap<item::ItemId, &Item>,
     waves: Option<Stores<'_>>,
     peaks_for: &mut impl FnMut(Stores<'_>, &media::MediaId) -> Option<Arc<media::MediaPeaks>>,
+    hits: &Arc<Vec<timeline_view_model::hits::HitMark>>,
     (roles, kit): (&HashMap<String, LaneRole>, [peniko::Color; 3]),
 ) -> Option<Arc<dyn arrangement_canvas::Wave>> {
     let waves = waves?;
     let start = span_row.position.as_seconds();
-    let span = spans
-        .iter()
-        .find(|span| (span.start - start).abs() < 1e-9 && *span_row.track_guid == *mixer_view_model::guid_of(span.folder.into()))?;
+    let span = spans.iter().find(|span| {
+        span.lane == span_row.lane
+            && (span.start - start).abs() < 1e-9
+            && *span_row.track_guid == *mixer_view_model::guid_of(span.folder.into())
+    })?;
     // Each child where it starts in the span, by its drum.
     type Members = Vec<(f64, Arc<dyn arrangement_canvas::Wave>)>;
     let in_kit = roles.contains_key(&*span_row.track_guid);
@@ -901,8 +906,14 @@ fn folded_wave(
         if let Some((_, members)) = by_role.iter_mut().find(|(own, _)| *own == role) {
             members.sort_by(|a, b| a.0.total_cmp(&b.0));
             layers.push((
-                Arc::new(arrangement_canvas::Joined::new(std::mem::take(members), length)),
-                ink(role),
+                kit_gate::layer(
+                    Arc::new(arrangement_canvas::Joined::new(std::mem::take(members), length)),
+                    span.start,
+                    span.folder,
+                    role,
+                    hits,
+                ),
+                ink(role).map(|color| if span_row.muted { color.with_alpha(0.33) } else { color }),
             ));
         }
     }

@@ -24,6 +24,12 @@ An edit works on the selected items. With none selected it takes what plays on t
 | Tab, Shift Tab | to the next / previous note or word |
 | E | Clean Up |
 
+### Editing a closed folder
+
+Click a folder item to select the recordings it represents. Drag it left or right to move them together while each recording stays on its own track. To cut them together, click the ruler at the cut and press **S**. **Ctrl+Z** undoes the move or cut in one step.
+
+Keep the folder closed and click **Lanes** to see its takes. Each row combines the same pass across the recorded tracks. Drag across a take to use that passage in the comp. Routes without recordings do not supply takes. If the recorded tracks have different numbers of passes, a missing pass can prevent the swipe.
+
 ### REAPER keys
 
 Press **?** to open the Action List. The table above describes the Session set, which stays selected until you choose **REAPER**. Your own Session bindings take priority in either set.

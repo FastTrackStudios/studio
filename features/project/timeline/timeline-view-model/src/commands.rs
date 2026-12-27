@@ -301,6 +301,11 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
             ))
         }
         Command::NextTake | Command::PreviousTake => {
+            if let Some(range) = presence.time_selection
+                && let Some(&folder) = presence.tracks.iter().find(|id|now.timeline.view.folded.contains(id))
+                && let Some(step) = cycle_folder(now,folder,range,command == Command::PreviousTake) {
+                return edit(step);
+            }
             let mut tracks = presence.tracks.clone();
             tracks.extend(presence.items.iter().filter_map(|id| now.project.items.get(*id).map(|i| i.track)));
             tracks.sort_unstable();
@@ -578,6 +583,42 @@ pub fn marks_end(marks: &marker::Marks) -> f64 {
     let regions = marks.regions().iter().map(|region| region.end);
     let markers = marks.markers().iter().map(|marker| marker.at);
     regions.chain(markers).fold(1.0, f64::max)
+}
+
+/// Cycle just the selected phrase, using the same swipe as the pointer.
+fn cycle_folder(now: &Now<'_>, folder: TrackId, range: timeline::Range, back: bool) -> Option<Edit> {
+    let source = crate::folds::stack_track(now.project, folder);
+    let stack = now.project.comping(Owner::Track(source));
+    let lanes = stack.lanes();
+    let active = match stack.active() {
+        Some(comping::Choice::Lane(lane)) => Some(lane),
+        Some(comping::Choice::Comp(id)) => stack
+            .comp(id)
+            .and_then(|comp| comp.area_at(range.start).map(|n| comp.areas[n].lane)),
+        None => None,
+    };
+    let start = active.and_then(|id| stack.lane_index(id)).unwrap_or_default();
+    let count = lanes.len();
+    for step in 1..count {
+        let lane = lanes[(start + if back { count - step } else { step }) % count].id;
+        if now.project.items.on(source).any(|item| {
+            item.lane == Some(lane)
+                && item.position < range.end
+                && item.end() > range.start
+                && crate::rating_of(item) != Some(item::Rating::Down)
+        }) {
+            return drag::swipe_edit(
+                now.project,
+                now.timeline,
+                folder,
+                drag::swipe_comp(now.project, source),
+                lane,
+                range.start,
+                range.end,
+            );
+        }
+    }
+    None
 }
 
 /// Quick-swap on `tracks`: each one's active comp's area under `at` taken

@@ -5,6 +5,7 @@
 
 use item::ItemId;
 use project::ProjectState;
+use project::lanes::Owner;
 use track::TrackId;
 
 use crate::ItemRow;
@@ -17,10 +18,41 @@ const SAME_EDGE: f64 = 0.001;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Span {
     pub folder: TrackId,
+    pub lane: Option<comping::LaneId>,
     pub start: f64,
     pub end: f64,
     /// The children's items it was made from, in time order.
     pub items: Vec<ItemId>,
+}
+
+pub(crate) fn children(project: &ProjectState, folder: TrackId) -> impl Iterator<Item = TrackId> + '_ {
+    project
+        .tracks
+        .all()
+        .iter()
+        .map(|t| t.id)
+        .filter(move |&id| id != folder && project.tracks.is_within(id, folder) && project.items.on(id).any(|item| item.lane.is_some()))
+}
+
+/// The child with the fullest take stack supplies the displayed lane ids.
+/// Each mic has its own ids, so match by pass number as in Studio.
+pub fn stack_track(project: &ProjectState, folder: TrackId) -> TrackId {
+    children(project, folder)
+        .filter_map(|track| {
+            let count = project.comping(Owner::Track(track)).lanes().len();
+            (count > 1).then_some((count, track))
+        })
+        .max_by_key(|(count, _)| *count)
+        .map_or(folder, |(_, id)| id)
+}
+
+pub fn stack(project: &ProjectState, shut: &[TrackId], track: TrackId) -> comping::Comping {
+    let source = if shut.contains(&track) {
+        stack_track(project, track)
+    } else {
+        track
+    };
+    project.comping(Owner::Track(source))
 }
 
 /// The spans of each folder in `shut`: its children's items (at any depth)
@@ -56,12 +88,29 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
             (!found.is_empty()).then_some((track.id, found))
         })
         .collect();
-    let mut each: std::collections::HashMap<TrackId, Vec<(f64, f64, ItemId)>> = std::collections::HashMap::new();
+    let passes: std::collections::HashMap<_, _> = folders_of
+        .keys()
+        .flat_map(|track| {
+            let lanes = project.comping(Owner::Track(*track));
+            lanes
+                .lanes()
+                .iter()
+                .enumerate()
+                .map(|(index, lane)| ((*track, lane.id), index))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut each: std::collections::HashMap<TrackId, Vec<(usize, f64, f64, ItemId)>> = std::collections::HashMap::new();
     for item in project.items.all() {
         for folder in folders_of.get(&item.track).into_iter().flatten() {
-            each.entry(*folder)
-                .or_default()
-                .push((item.position, item.position + item.length, item.id));
+            each.entry(*folder).or_default().push((
+                item.lane
+                    .and_then(|lane| passes.get(&(item.track, lane)).copied())
+                    .unwrap_or_default(),
+                item.position,
+                item.position + item.length,
+                item.id,
+            ));
         }
     }
     let mut out = Vec::new();
@@ -75,11 +124,13 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
     };
     for folder in shut.iter().copied().filter(|folder| !holds_chart(*folder)) {
         let mut items = each.remove(&folder).unwrap_or_default();
-        items.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let stack = stack(project, shut, folder);
+        items.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.total_cmp(&b.2)));
         let mut current: Option<Span> = None;
-        for (start, end, id) in items {
+        for (index, start, end, id) in items {
+            let lane = stack.lanes().get(index).map(|lane| lane.id);
             match current.as_mut() {
-                Some(span) if start <= span.end + SAME_EDGE && !split_at(project, span, id, start) => {
+                Some(span) if span.lane == lane && start <= span.end + SAME_EDGE && !split_at(project, span, id, start) => {
                     span.end = span.end.max(end);
                     span.items.push(id);
                 }
@@ -87,6 +138,7 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
                     out.extend(current.take());
                     current = Some(Span {
                         folder,
+                        lane,
                         start,
                         end,
                         items: vec![id],
@@ -140,6 +192,7 @@ pub fn items_of(project: &ProjectState, shut: &[TrackId], guid: &str) -> Option<
 /// numbered (`Drums 1`), drawn as audio, picked when all their items are.
 #[must_use]
 pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<ItemRow> {
+    let mut stacks = std::collections::HashMap::new();
     let mut numbered: Vec<(TrackId, usize)> = Vec::new();
     spans
         .iter()
@@ -158,7 +211,26 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 .tracks
                 .get(span.folder)
                 .map_or_else(|| "Folder".to_owned(), |track| track.name.clone());
-            let label: std::sync::Arc<str> = format!("{name} {n}").into();
+            let take = span.lane.and_then(|id| {
+                stacks
+                    .entry(span.folder)
+                    .or_insert_with(|| stack(project, &[span.folder], span.folder))
+                    .lane(id)
+            });
+            let label: std::sync::Arc<str> = match take {
+                Some(take) if !take.name.is_empty() => take.name.as_str().into(),
+                _ => format!("{name} {n}").into(),
+            };
+            let first = span.items.first().and_then(|id| project.items.get(*id));
+            let label = match first {
+                Some(item) if crate::rating_of(item).is_some() => crate::starred(item, label.to_string()).into(),
+                _ => label,
+            };
+            let last = span
+                .items
+                .iter()
+                .filter_map(|id| project.items.get(*id))
+                .max_by(|a, b| a.end().total_cmp(&b.end()));
             ItemRow {
                 id: ItemId(0),
                 guid: span_guid(span, n).into(),
@@ -177,10 +249,12 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 rate: 1.0,
                 warp: None,
                 take_marks: Vec::new(),
-                fade_in: 0.0,
-                fade_out: 0.0,
-                level: crate::level::Level::default(),
-                lane: None,
+                fade_in: first.map_or(0.0, |item| item.fade_in.seconds),
+                fade_out: last.map_or(0.0, |item| item.fade_out.seconds),
+                level: first.map_or_else(crate::level::Level::default, |item| {
+                    crate::level::Level::of(item, crate::drag::gain::of(item).map(crate::drag::gain::from_db))
+                }),
+                lane: span.lane,
             }
         })
         .collect()
