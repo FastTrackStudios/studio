@@ -137,6 +137,39 @@ impl ModulatedAllpass {
     /// runs sample by sample.
     #[inline]
     pub fn process(&mut self, buf: &mut [f64]) {
+        #[cfg(target_arch = "x86_64")]
+        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+            // SAFETY: both target features were checked above.
+            return unsafe { self.process_avx2(buf) };
+        }
+        self.process_runs(buf);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2,fma")]
+    unsafe fn process_avx2(&mut self, buf: &mut [f64]) {
+        self.process_runs(buf);
+    }
+
+    // Inline the arithmetic into the selected target so mul_add stays
+    // fused and independent samples can use the whole register.
+    #[inline(always)]
+    fn process_runs(&mut self, buf: &mut [f64]) {
+        if !self.modulation_enabled {
+            let delay = self.sample_delay.min(self.buffer.len().saturating_sub(2)).max(1);
+            let mut values = [0.; BLOCK];
+            for chunk in buf.chunks_mut(delay.min(BLOCK)) {
+                let run = &mut values[..chunk.len()];
+                self.buffer.read_run(delay, run);
+                for (x, d) in chunk.iter_mut().zip(run.iter_mut()) {
+                    let written = d.mul_add(self.feedback, *x);
+                    *x = written.mul_add(-self.feedback, *d);
+                    *d = written;
+                }
+                self.buffer.write_block(run);
+            }
+            return;
+        }
         for chunk in buf.chunks_mut(BLOCK) {
             if !(self.modulation_enabled && self.interpolation_enabled && self.process_wide(chunk)) {
                 for x in chunk.iter_mut() {
@@ -148,7 +181,7 @@ impl ModulatedAllpass {
 
     /// The block path of [`process`](Self::process); `false`, with nothing
     /// changed, when the block is not one it takes.
-    #[inline]
+    #[inline(always)]
     fn process_wide(&mut self, buf: &mut [f64]) -> bool {
         let n = buf.len().min(BLOCK);
         let Some(buf) = buf.get_mut(..n) else {
@@ -304,6 +337,26 @@ impl Default for ModulatedAllpass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unmodulated_runs_match_ticks_even_for_short_delays() {
+        for delay in [1, 7, 32, 79] {
+            let make = || {
+                let mut ap = ModulatedAllpass::new();
+                ap.modulation_enabled = false;
+                ap.set_feedback(-0.65);
+                ap.set_delay_samples(delay);
+                ap
+            };
+            let (mut scalar, mut runs) = (make(), make());
+            for _ in 0..100 {
+                let mut block = [0.125; 59];
+                let expected = block.map(|v| scalar.tick(v));
+                runs.process(&mut block);
+                assert_eq!(block.map(f64::to_bits), expected.map(f64::to_bits));
+            }
+        }
+    }
 
     #[test]
     fn allpass_is_stable_and_finite() {
