@@ -153,6 +153,9 @@ pub trait Host: Send + Sync {
     fn insert_media(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
         Err("This host cannot insert media".into())
     }
+    fn master_history(&self) -> Result<Value, String> {
+        Err("No master history".into())
+    }
     fn align_tracks(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
         Err("Track alignment unavailable".into())
     }
@@ -664,6 +667,11 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                     Err(why) => json!({ "id": id, "error": why }),
                 },
                 Err(why) => json!({ "id": id, "error": format!("a look: {why}") }),
+            }
+        } else if request.get("master_history").is_some() {
+            match host.master_history() {
+                Ok(value) => json!({"id":id,"ok":value}),
+                Err(why) => json!({"id":id,"error":why}),
             }
         } else if let Some(args) = request.get("align_tracks") {
             if request.get("song").is_some() {

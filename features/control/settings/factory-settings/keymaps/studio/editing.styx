@@ -1,4 +1,5 @@
 bindings (
+    {keys "<C-A-h>", action "command.master_history", desc "Measure master loudness history"}
     {keys "<C-A-m>", action "audio_output.toggle_monitor control=mono", desc "Monitor mono"}
     {keys "<C-A-d>", action "audio_output.toggle_monitor control=dim", desc "Dim monitors"}
     {keys "<C-A-x>", action "audio_output.toggle_monitor control=cut", desc "Cut monitors"}

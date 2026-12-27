@@ -744,6 +744,11 @@ impl agent_socket::Host for Host {
         Ok(json!(result))
     }
 
+    fn master_history(&self) -> Result<Value, String> {
+        use project::Project;
+        let song = self.engine.project.state();
+        Ok(json!(crate::master_history::measure(&self.engine, &song.tempo)?))
+    }
     fn align_tracks(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
         use project::Project;
         let window = window.unwrap_or(0);
