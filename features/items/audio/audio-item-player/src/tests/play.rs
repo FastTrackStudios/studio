@@ -975,3 +975,46 @@ fn glued_stereo_nulls_against_playback_with_gain_pitch_and_overlapping_fades() {
     glued.controller.play(clips(&[audio(3, 0.0, 0.4)], &print));
     assert_eq!(expected, glued.run(19_200));
 }
+
+/// The same cymbal edit can cross a marker in a device block, a guard
+/// block, or the last short block before a loop. All must play the same.
+#[test]
+fn a_stretched_voice_is_independent_of_callback_boundaries() {
+    use crate::{
+        voice::{Frames, Voice},
+        warp::Warp,
+    };
+    struct Tone;
+    impl Frames for Tone {
+        fn frame(&mut self, at: i64) -> (f32, f32) {
+            let value = (at as f32 * 0.13).sin();
+            (value, -value)
+        }
+    }
+
+    let mut item = audio(1, 0.0, 3343.0 / 48_000.0);
+    item.stretch_markers = [(0., 4800.), (2013., 6813.), (3343., 7877.)]
+        .into_iter()
+        .map(|(at, source)| item::StretchMarker::new(at / 48_000., source / 48_000.))
+        .collect();
+    let play = |block: i64| {
+        let voice = Voice::new(Warp::of(&item, 48_000.), 0., false, 48_000.);
+        let mut out = Vec::new();
+        for start in [0, 117] {
+            let mut from = start;
+            while from < 3343 {
+                let until = (from + block).min(3343);
+                voice.play((from, until), &mut Tone, |_, l, r| out.push((l, r)));
+                from = until;
+            }
+        }
+        out
+    };
+    let whole = play(1024);
+    assert!(whole.iter().any(|(l, _)| l.abs() > 0.1));
+    for block in [32, 64, 128, 137, 256] {
+        let split = play(block);
+        assert_eq!(split.len(), whole.len());
+        assert_eq!(split.iter().zip(&whole).position(|(x, y)| x != y), None, "block {block}");
+    }
+}
