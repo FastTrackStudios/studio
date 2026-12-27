@@ -16,6 +16,7 @@ time.workspace = true
 processor.workspace = true
 # Sound connections' delays, faded where they change.
 audio.workspace = true
+transport.workspace = true
 graph.workspace = true
 # Metric names, and nothing else: without its `setup` feature it's a list.
 telemetry.workspace = true

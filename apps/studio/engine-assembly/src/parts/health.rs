@@ -33,13 +33,25 @@ impl Engine {
                 let mut result = serde_json::to_value(meter).expect("performance meter");
                 // Cumulative processor counters let a profiler subtract its
                 // own interval without resetting the dropout monitor.
+                result["timeline_drops"] = self.timeline_drops().into();
                 result["inserts"] = serde_json::to_value(self.insert_costs()).expect("insert meters");
                 result["processors"] = serde_json::to_value(self.meters()).expect("processor meters");
                 Ok(Some(result))
             }
-            Action::Read(ReadAction::GetAudioHealth) => Ok(answer(serde_json::to_value(self.audio_health()))),
+            Action::Read(ReadAction::GetAudioHealth) => {
+                let mut result = answer(serde_json::to_value(self.audio_health()));
+                if let Some(serde_json::Value::Object(fields)) = &mut result {
+                    fields.insert("timeline_drops".into(), self.timeline_drops().into());
+                }
+                Ok(result)
+            }
             _ => unreachable!("routed here by `run`"),
         }
+    }
+
+    /// Cumulative timeline events lost in graph compensation.
+    pub fn timeline_drops(&self) -> u64 {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.timeline_drops()
     }
 
     /// What each meter measures, and its numbers: the graph's, the wake-up

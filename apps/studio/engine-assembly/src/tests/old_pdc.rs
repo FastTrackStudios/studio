@@ -696,5 +696,6 @@ fn a_long_compensation_line_keeps_a_loop_wrap_at_small_device_blocks() {
     song.transport(transport::TransportAction::SetLooping { on: true });
     song.play_from(0.);
     song.render(7680);
+    assert_eq!(song.engine().timeline_drops(), 0);
     assert_eq!(host.probes(CLOCK_DRUMS), vec![7680 - 32 - DELAY as i64 - 3000]);
 }

@@ -27,6 +27,7 @@
 
 mod audio_line;
 mod batch;
+mod event_line;
 mod export;
 mod pool;
 mod pump;
@@ -49,8 +50,9 @@ use std::{
 
 use architect::rt::{self, BlockRecorder, BlockStats, Meter};
 use audio::Audio;
+use event_line::EventLine;
 use graph::{Description, GraphError, NodeId, TooLong};
-use processor::{DelayLine, Direction, Format, Inputs, Kind, Media, Outputs, Port, PortBuffer, Processor};
+use processor::{Direction, Format, Inputs, Kind, Media, Outputs, Port, PortBuffer, Processor};
 use telemetry::metric;
 use time::Block;
 
@@ -114,6 +116,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
     let (late_meter, late) = rt::block_meter("wake-up lateness");
     let controller = GraphController {
         event_block_frames: format.max_frames.max(1),
+        timeline_drops: Arc::new(AtomicU64::new(0)),
         format,
         nodes: BTreeMap::new(),
         edges: Vec::new(),
@@ -265,7 +268,7 @@ struct Link {
 }
 
 struct Delayed {
-    line: DelayLine,
+    line: EventLine,
     /// The source, copied so it can be delayed without changing it for its
     /// other listeners.
     scratch: PortBuffer,
@@ -335,6 +338,7 @@ struct Edge {
 pub struct GraphController {
     format: Format,
     event_block_frames: u32,
+    timeline_drops: Arc<AtomicU64>,
     nodes: BTreeMap<NodeId, NodeInfo>,
     edges: Vec<Edge>,
     /// Added since the last commit.
@@ -368,6 +372,11 @@ pub struct GraphController {
 }
 
 impl GraphController {
+    /// Timeline events lost in compensation since the graph was made.
+    pub fn timeline_drops(&self) -> u64 {
+        self.timeline_drops.load(Ordering::Relaxed)
+    }
+
     /// Size new event delay lines for the device cadence even when the
     /// ahead pass uses a longer block. Set before the first commit.
     pub fn set_event_block_frames(&mut self, frames: u32) {
@@ -916,16 +925,9 @@ impl GraphController {
         let (delayed, carry) = match (delay, kind) {
             (1.., Some(kind)) => {
                 running.insert((*edge, delay), at);
-                // The transport emits a position every device block. Those
-                // positions stay in flight across the entire compensated
-                // path, in addition to a block of events such as loop wraps.
-                let format = Format {
-                    events: self.format.events.saturating_add(delay.div_ceil(self.event_block_frames)),
-                    ..self.format
-                };
                 let delayed = Delayed {
-                    line: DelayLine::new(kind, delay, &format),
-                    scratch: PortBuffer::new(kind, &format),
+                    line: EventLine::new(kind, delay, &self.format, self.event_block_frames, &self.timeline_drops),
+                    scratch: PortBuffer::new(kind, &self.format),
                 };
                 (Some(delayed), self.running.get(&(*edge, delay)).copied())
             }
@@ -1704,7 +1706,7 @@ fn pass(link: &mut Link, source: &PortBuffer, input: &mut PortBuffer, frames: u3
             scratch.clear(frames);
             scratch.merge_from(source, frames);
             line.apply(scratch, frames);
-            input.merge_from(scratch, frames);
+            line.deliver(input, scratch, frames);
         }
     }
 }
