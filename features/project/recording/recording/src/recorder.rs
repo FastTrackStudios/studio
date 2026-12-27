@@ -53,18 +53,27 @@ impl Recorder {
         matches!(self, Recorder::Recording { .. })
     }
 
+    /// A confirmation authorizes only a start. Stops never consult the drive.
+    pub fn check_space(seconds: Option<u64>, confirmed: bool) -> Result<(), RecordingError> {
+        match seconds {
+            Some(seconds @ 0..60) if !confirmed => Err(RecordingError::LowSpace { seconds }),
+            _ => Ok(()),
+        }
+    }
+
     /// What `action` does, or why it's refused: start is refused while
     /// recording, with no track armed, or past a punch's end; stop is
     /// refused when not recording. Toggle is start when idle, stop when
     /// recording (the record button).
     pub fn apply(&self, action: &RecorderAction, context: RecorderContext<'_>) -> Result<RecorderStep, RecordingError> {
         let action = match (action, self) {
+            (RecorderAction::RecordAnyway, _) => &RecorderAction::StartRecording,
             (RecorderAction::ToggleRecording, Recorder::Idle) => &RecorderAction::StartRecording,
             (RecorderAction::ToggleRecording, Recorder::Recording { .. }) => &RecorderAction::StopRecording,
             (action, _) => action,
         };
         match (action, self) {
-            (RecorderAction::ToggleRecording, _) => unreachable!("a toggle is a start or a stop by now"),
+            (RecorderAction::RecordAnyway | RecorderAction::ToggleRecording, _) => unreachable!("a toggle is a start or a stop by now"),
             (RecorderAction::StartRecording, Recorder::Recording { .. }) => Err(RecordingError::AlreadyRecording),
             (RecorderAction::StartRecording, Recorder::Idle) => {
                 InProgress::start(context.settings, context.armed, context.at, context.measure_seconds).map(RecorderStep::Started)
@@ -84,6 +93,8 @@ impl Recorder {
 pub enum RecorderAction {
     /// Record the armed tracks from where the transport is.
     StartRecording,
+    /// Start after confirming less than a minute remains on the drive.
+    RecordAnyway,
     /// Stop: each armed track's recording becomes a take.
     StopRecording,
     /// Start when idle, stop when recording: the record button (old

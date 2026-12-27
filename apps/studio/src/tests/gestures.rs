@@ -223,7 +223,7 @@ impl crate::studio::Recording for Ports {
     fn read_edit(&self, _: project::ProjectState, _: &actions::Action) -> Result<serde_json::Value, actions::Refusal> {
         unreachable!("nothing is read here")
     }
-    fn start(&self, _: recording::RecordMode, _: session::Author) -> Result<f64, recording::RecordingError> {
+    fn start(&self, _: recording::RecordMode, _: session::Author, _: bool) -> Result<f64, recording::RecordingError> {
         unreachable!("nothing records here")
     }
     fn over(&self, _: session::Author) -> bool {

@@ -40,6 +40,8 @@
 
 pub mod dialog;
 pub mod probe;
+#[cfg(any(feature = "write", feature = "load"))]
+pub mod wave;
 
 #[cfg(feature = "load")]
 mod load;

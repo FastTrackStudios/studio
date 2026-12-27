@@ -198,7 +198,7 @@ impl crate::studio::Recording for Slow {
         self.previews.fetch_add(1, Ordering::SeqCst);
         Ok(serde_json::to_value(item_editing::Report::default()).expect("a report serializes"))
     }
-    fn start(&self, _: recording::RecordMode, _: session::Author) -> Result<f64, recording::RecordingError> {
+    fn start(&self, _: recording::RecordMode, _: session::Author, _: bool) -> Result<f64, recording::RecordingError> {
         unreachable!("nothing records here")
     }
     fn over(&self, _: session::Author) -> bool {

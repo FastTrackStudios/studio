@@ -302,7 +302,7 @@ pub struct Studio {
 pub trait Recording {
     /// Start a recording in `mode`, whatever the project is set to: where
     /// playback goes. The window ends it with [`finish`](Self::finish).
-    fn start(&self, mode: recording::RecordMode, by: Author) -> Result<f64, recording::RecordingError>;
+    fn start(&self, mode: recording::RecordMode, by: Author, confirmed: bool) -> Result<f64, recording::RecordingError>;
     /// Whether a recording is under way.
     fn recording(&self) -> bool;
     /// Whether the recording `by`'s window started is over (its post-roll
@@ -340,8 +340,8 @@ pub trait Recording {
 }
 
 impl Recording for studio_engine::Engine {
-    fn start(&self, mode: recording::RecordMode, by: Author) -> Result<f64, recording::RecordingError> {
-        self.start_recording(mode, by)
+    fn start(&self, mode: recording::RecordMode, by: Author, confirmed: bool) -> Result<f64, recording::RecordingError> {
+        self.start_recording(mode, by, confirmed)
     }
 
     fn over(&self, by: Author) -> bool {
@@ -1111,7 +1111,7 @@ impl Studio {
             .into());
         };
         let starts = match step {
-            recording::RecorderAction::StartRecording => true,
+            recording::RecorderAction::StartRecording | recording::RecorderAction::RecordAnyway => true,
             recording::RecorderAction::StopRecording => false,
             recording::RecorderAction::ToggleRecording => !recorder.recording(),
         };
@@ -1123,7 +1123,9 @@ impl Studio {
             self.transport.state().looping,
             self.timeline.presence.time_selection,
         );
-        let from = recorder.start(mode, by).map_err(Refusal::Recording)?;
+        let from = recorder
+            .start(mode, by, step == recording::RecorderAction::RecordAnyway)
+            .map_err(Refusal::Recording)?;
         Ok(Some(from.into()))
     }
 

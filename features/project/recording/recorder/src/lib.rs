@@ -437,7 +437,7 @@ impl Recorder {
                     bits_per_sample: 32,
                     sample_format: hound::SampleFormat::Float,
                 };
-                hound::WavWriter::new(sink, spec).map_err(|why| RecorderError::Create {
+                audio_files::wave::Writer::new(sink, spec).map_err(|why| RecorderError::Create {
                     path: path.display().to_string(),
                     why: why.to_string(),
                 })

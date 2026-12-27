@@ -1,19 +1,18 @@
-//! A line under the window's bars that says something about the open song,
+//! A notice about the open song in the status list,
 //! its list under it when it's clicked.
 
 use dioxus::prelude::*;
 
-/// `says` (nothing: no line), and `rows`. Closed, it's gone until its rows
-/// are others.
+/// Closing the list leaves the notice available while its rows remain.
 #[component]
 pub fn ListedLine(name: &'static str, says: Option<String>, rows: Vec<String>, onreview: Option<EventHandler<()>>) -> Element {
     let home = try_use_context::<components::WindowKeys>();
-    let mut closed = use_signal(Vec::new);
+    let status = try_use_context::<crate::screen::Screen>().map(|s| s.status.open);
     let mut listing = use_signal(|| false);
-    let Some(says) = says.filter(|_| *closed.read() != rows) else {
+    let Some(says) = says else {
         return rsx! {};
     };
-    let shown = rows.clone();
+    let shown = rows;
     rsx! {
         div {
             "data-testid": name,
@@ -27,13 +26,13 @@ pub fn ListedLine(name: &'static str, says: Option<String>, rows: Vec<String>, o
                     "{says}"
                 }
                 if let Some(review)=onreview {
-                    button { style:"color:#90bfff;background:#212d40;padding:6px 12px;border-radius:4px;",onclick:move |_|review.call(()),"Replace with ours…"}
+                    button { "data-testid":"review-effects",style:"color:#90bfff;background:#212d40;padding:6px 12px;border-radius:4px;",onclick:move |_|review.call(()),"Replace with ours…"}
                 }
                 div {
                     "data-testid": "{name}-close",
                     title: "Close",
                     style: "flex:0 0 auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-size:16px; color:#a1a1aa; cursor:pointer;",
-                    onclick: move |_| { closed.set(rows.clone()); if let Some(home) = home { home.0.call(()); } },
+                    onclick: move |_| { if let Some(mut open)=status{open.set(false);}else{listing.set(false);} if let Some(home) = home { home.0.call(()); } },
                     "×"
                 }
             }

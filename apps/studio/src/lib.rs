@@ -101,6 +101,7 @@ pub mod opening;
 #[cfg(feature = "phone")]
 pub mod phone;
 pub mod presses;
+pub mod record_space;
 pub mod reference;
 pub mod rehearse;
 pub mod render_window;
@@ -118,6 +119,7 @@ pub mod signal_live;
 pub mod song_views;
 pub mod stage;
 pub mod stage_pane;
+mod status;
 pub mod status_icons;
 pub mod studio;
 pub mod surface_pane;
