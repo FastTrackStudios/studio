@@ -255,10 +255,11 @@ impl Worker {
             if place.produced >= hidden_until {
                 place.catch_up(played, wrap);
             }
-            // A jump reached (or passed: back to it): a new edition heard
-            // from its heard frame, the course at its new place.
+            // The new course fills the compensation lines in private. The
+            // old course must cover every frame until those lines play the
+            // new place, even when the reserve is shorter than the delay.
             if let Some((frame, to, heard)) = jump
-                && place.produced >= frame
+                && place.produced >= heard
             {
                 place.jump(frame, to);
                 edition += 1;
@@ -325,9 +326,8 @@ impl Worker {
             // Small chunks while little is ready (the frames nearest the
             // playhead first), big ones once there is slack.
             let mut want = chunk_size(ahead_by, place.course.block, self.prefs.chunk, depth);
-            // A chunk ends on a jump's frame, and on where the new place is
-            // first heard.
-            for edge in [jump.map(|(frame, ..)| frame), Some(hidden_until)].into_iter().flatten() {
+            // End both courses on the frame the new place is heard.
+            for edge in [jump.map(|(_, _, heard)| heard), Some(hidden_until)].into_iter().flatten() {
                 if edge > place.produced {
                     want = want.min((edge - place.produced) as usize);
                 }

@@ -774,3 +774,22 @@ fn a_calm_window_keeps_its_reserve_through_a_batched_refill() {
     }
     assert_eq!(shallow.target, prefs.depth);
 }
+
+#[test]
+fn a_seek_with_little_in_reserve_keeps_the_old_course_until_the_new_one_is_heard() {
+    let free = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let may = Arc::clone(&free);
+    let (mut player, _thread, counters, _) = asking(move || may.load(Ordering::SeqCst));
+    player.restart(0.0, 128, 0);
+    let from = player.ahead_rounds().unwrap();
+    wait_until(|| player.ahead_rounds().is_some_and(|now| now > from + 2));
+    assert!(player.jump(256, 48000., 768));
+    free.store(true, Ordering::SeqCst);
+    for frame in (0..=768).step_by(128) {
+        let at = if frame < 768 { frame } else { 48512 };
+        wait_until(|| player.ready(128));
+        assert_eq!(player.window(at as f64, 128, None), Heard::Took(Some(1)));
+        assert_eq!(player.heard().master[0], at as f32);
+    }
+    assert_eq!(count(&counters.underruns), 0);
+}
