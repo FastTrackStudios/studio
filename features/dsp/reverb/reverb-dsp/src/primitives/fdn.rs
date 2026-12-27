@@ -746,10 +746,28 @@ impl Fdn {
     /// (the networks' lines are hundreds of samples and more) and its reads
     /// are the plain ones (no vintage sweep, no jitter), nothing the block
     /// reads is written by it: each line's reads are one contiguous run,
-    /// the mix runs sample by sample on them, then each line recirculates
+    /// the mix runs across those runs, then each line recirculates
     /// the whole block and writes it at once. Otherwise the block runs
     /// sample by sample.
     pub fn process(&mut self, buf: &mut [f64]) {
+        #[cfg(target_arch = "x86_64")]
+        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+            // SAFETY: both target features were checked above.
+            return unsafe { self.process_avx2(buf) };
+        }
+        self.process_runs(buf);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2,fma")]
+    unsafe fn process_avx2(&mut self, buf: &mut [f64]) {
+        self.process_runs(buf);
+    }
+
+    // Inline the arithmetic into the selected target so mul_add stays
+    // fused and independent samples can use the whole register.
+    #[inline(always)]
+    fn process_runs(&mut self, buf: &mut [f64]) {
         for chunk in buf.chunks_mut(BLOCK) {
             if !self.process_block(chunk) {
                 for x in chunk.iter_mut() {
@@ -761,6 +779,7 @@ impl Fdn {
 
     /// The block path of [`process`](Self::process); `false`, with nothing
     /// changed, when the block is not one it takes.
+    #[inline(always)]
     fn process_block(&mut self, buf: &mut [f64]) -> bool {
         let n = buf.len();
         let lines = self.num_lines;
@@ -795,31 +814,23 @@ impl Fdn {
             }
         }
 
-        // Sample by sample: the output sum, the mix and the rotation, then
-        // the tonal correction — `tick` between `read_lines` and
-        // `recirculate`.
-        let output_scale = 1.0 / num::count_to_f64(lines).sqrt();
-        for (k, out) in buf.iter_mut().enumerate() {
-            for (fb, row) in self.feedback.iter_mut().zip(bus.iter()).take(lines) {
-                *fb = row.get(k).copied().unwrap_or(0.0);
+        // Keep the order of the line sum, vectorising across independent
+        // samples instead of gathering one column of the bus at a time.
+        let scale = 1.0 / num::count_to_f64(lines).sqrt();
+        buf.fill(0.0);
+        let Some(rows) = bus.get_mut(..lines) else { return false };
+        for row in rows.iter() {
+            for (out, x) in buf.iter_mut().zip(row) {
+                *out += x * scale;
             }
-            let mut output = 0.0;
-            for fb in self.feedback.iter().take(lines) {
-                output += *fb * output_scale;
+        }
+        self.mix_rows(rows, n, scale);
+        if self.t60_mode && self.tc_b.abs() > 1e-9 {
+            for out in buf {
+                let raw = *out;
+                *out = self.tc_b.mul_add(-self.tc_prev, raw) / (1.0 - self.tc_b);
+                self.tc_prev = raw;
             }
-            self.mix(lines);
-            for (fb, row) in self.feedback.iter().zip(bus.iter_mut()).take(lines) {
-                if let Some(v) = row.get_mut(k) {
-                    *v = *fb;
-                }
-            }
-            *out = if self.t60_mode && self.tc_b.abs() > 1e-9 {
-                let corrected = self.tc_b.mul_add(-self.tc_prev, output) / (1.0 - self.tc_b);
-                self.tc_prev = output;
-                corrected
-            } else {
-                output
-            };
         }
 
         // Each line over the block: `recirculate`.
@@ -1007,14 +1018,7 @@ impl Fdn {
 
         // Slow orthogonal rotation between line pairs (tail animation).
         if self.rot_depth > 1e-9 && n >= 2 {
-            if self.rot_countdown == 0 {
-                self.rot_countdown = 16;
-                self.rot_phase = self.rot_inc.mul_add(16.0, self.rot_phase).fract();
-                for (k, cs) in self.rot_cs.iter_mut().enumerate() {
-                    let theta = self.rot_depth * (core::f64::consts::TAU * num::count_to_f64(k).mul_add(0.31, self.rot_phase)).sin();
-                    *cs = (theta.cos(), theta.sin());
-                }
-            }
+            self.prepare_rotation();
             self.rot_countdown = self.rot_countdown.saturating_sub(1);
             // Chunks of two are the (2k, 2k + 1) pairs the rotation used
             // to address by hand.
@@ -1025,6 +1029,66 @@ impl Fdn {
                 let (a, b) = (*first, *second);
                 *first = c.mul_add(a, -(sn * b));
                 *second = sn.mul_add(a, c * b);
+            }
+        }
+    }
+
+    fn prepare_rotation(&mut self) {
+        if self.rot_countdown == 0 {
+            self.rot_countdown = 16;
+            self.rot_phase = self.rot_inc.mul_add(16.0, self.rot_phase).fract();
+            for (k, cs) in self.rot_cs.iter_mut().enumerate() {
+                let theta = self.rot_depth * (core::f64::consts::TAU * num::count_to_f64(k).mul_add(0.31, self.rot_phase)).sin();
+                *cs = (theta.cos(), theta.sin());
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn mix_rows(&mut self, rows: &mut [[f64; BLOCK]], frames: usize, scale: f64) {
+        let lines = rows.len();
+        if matches!(self.mix_matrix, MixMatrix::Hadamard) && lines.is_power_of_two() {
+            let mut width = lines;
+            while width > 1 {
+                for group in rows.chunks_exact_mut(width) {
+                    let (upper, lower) = group.split_at_mut(width / 2);
+                    for (a, b) in upper.iter_mut().zip(lower) {
+                        for (x, y) in a.iter_mut().zip(b) {
+                            (*x, *y) = (*x + *y, *x - *y);
+                        }
+                    }
+                }
+                width /= 2;
+            }
+            for x in rows.iter_mut().flatten() {
+                *x *= scale;
+            }
+        } else {
+            let mut sum = [0.; BLOCK];
+            for row in rows.iter() {
+                for (s, x) in sum.iter_mut().zip(row) {
+                    *s += x;
+                }
+            }
+            let gain = 2.0 / num::count_to_f64(lines);
+            for row in rows.iter_mut() {
+                for (x, s) in row.iter_mut().zip(&sum) {
+                    *x = s.mul_add(gain, -*x);
+                }
+            }
+        }
+        if self.rot_depth > 1e-9 && lines >= 2 {
+            let mut at = 0;
+            while at < frames {
+                self.prepare_rotation();
+                let count = (self.rot_countdown as usize).min(frames - at);
+                for ([a, b], &(c, s)) in rows.as_chunks_mut::<2>().0.iter_mut().zip(&self.rot_cs) {
+                    for (x, y) in a.iter_mut().zip(b).skip(at).take(count) {
+                        (*x, *y) = (c.mul_add(*x, -(s * *y)), s.mul_add(*x, c * *y));
+                    }
+                }
+                self.rot_countdown -= u32::try_from(count).unwrap_or_default();
+                at += count;
             }
         }
     }
@@ -1099,6 +1163,29 @@ impl Fdn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runs_match_ticks_across_partial_rotations_and_delay_wraps() {
+        for (lines, matrix) in [(8, MixMatrix::Hadamard), (16, MixMatrix::Householder), (7, MixMatrix::Hadamard)] {
+            let make = || {
+                let mut f = Fdn::new(&[331; 16][..lines], matrix);
+                f.set_rotation(0.87, 0.12, 48000.);
+                f.set_decay(0.8);
+                f.set_loop_allpass(0.6);
+                f
+            };
+            let (mut scalar, mut runs) = (make(), make());
+            for i in 0..128 {
+                let mut x = [0.; 67];
+                x[0] = if i % 3 == 0 { 0.25 } else { -0.125 };
+                let expected = x.map(|v| scalar.tick(v));
+                runs.process(&mut x);
+                for (out, want) in x.into_iter().zip(expected) {
+                    assert_eq!(out.to_bits(), want.to_bits());
+                }
+            }
+        }
+    }
 
     const LENGTHS: [usize; 4] = [1049, 1327, 1559, 1801];
 
