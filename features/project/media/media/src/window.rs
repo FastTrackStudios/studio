@@ -518,6 +518,12 @@ impl Window {
         self.underruns.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Can playback start here without opening a file on the control side?
+    pub fn ready_to_land(&self, frame: u64) -> bool {
+        let (from, count) = self.lands(frame);
+        self.read(from, from.saturating_add(count)).is_some()
+    }
+
     /// Read [`LANDING`] frames from `frame` of `source` (this window's file)
     /// where a locate is about to land, on the control side, before the
     /// locate is made (down to it, for a reversed one, which reads on down):

@@ -1003,11 +1003,14 @@ impl Engine {
         }
         let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
         let next = transport::play_started(*started, &action, here, playing);
-        // A locate while playing: what is streamed from disk where it lands
-        // is read first, here, so the first blocks there find it.
-        if let transport::TransportAction::Seek { seconds } = action
-            && before.playing
-        {
+        // Read the landing before the first block can ask for it. While
+        // stopped the cursor can move freely. Only Play needs the samples.
+        let landing = match action {
+            transport::TransportAction::Seek { seconds } if before.playing => Some(seconds),
+            transport::TransportAction::Play if !playing && !coming => Some(here),
+            _ => None,
+        };
+        if let Some(seconds) = landing {
             self.mix.lock().unwrap_or_else(PoisonError::into_inner).land(seconds);
         }
         if let transport::TransportAction::Seek { seconds } | transport::TransportAction::SeekNow { seconds } = action
