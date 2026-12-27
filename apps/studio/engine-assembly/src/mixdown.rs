@@ -697,6 +697,14 @@ impl SongAsItWas {
         actions.extend(heard);
         copy.engine.project.execute_all(actions).map_err(|why| why.to_string())?;
         copy.engine.load_plugin_states(self.plugins.clone());
+        if matches!(hears, Hears::Master) && tapped.is_empty() {
+            // A fresh master print has no tails from before the mute,
+            // and no live edits can reopen a route. Keep the graph's
+            // latency and all audible sends, including pre-fader keys.
+            let mut mix = copy.engine.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let unheard = mix.unheard.clone();
+            mix.quiet_after(&unheard);
+        }
         Ok(copy)
     }
 }
