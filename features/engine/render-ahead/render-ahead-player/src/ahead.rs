@@ -57,6 +57,18 @@ pub struct Prefs {
 }
 
 impl Prefs {
+    /// Once the window is comfortably filled, wait until a whole guard
+    /// block fits. Topping it up at each wake would run the graph at the
+    /// device's block size. A shallow window still takes what fits now.
+    pub(crate) fn full(&self, buffered: usize, depth: usize, block: usize) -> bool {
+        if buffered >= depth {
+            return true;
+        }
+        let block = block.max(1);
+        let batch = self.chunk / block * block;
+        batch <= depth / 2 && depth - buffered < batch
+    }
+
     /// Old Studio's defaults at `rate`: 200 ms deep (REAPER's), 60 ms
     /// floor, chunks of 1,024, a guard of 3 ms, 25 ms deep while editing,
     /// back after 300 ms quiet.
@@ -287,7 +299,7 @@ impl Worker {
                 aim.saw(ahead_by);
             }
             self.counters.fill_frames.store(ahead_by as u64, Ordering::Relaxed);
-            if ahead_by >= depth || self.rings.filled.is_full() {
+            if self.prefs.full(ahead_by, depth, place.course.block) || self.rings.filled.is_full() {
                 std::thread::park_timeout(REST);
                 continue;
             }
