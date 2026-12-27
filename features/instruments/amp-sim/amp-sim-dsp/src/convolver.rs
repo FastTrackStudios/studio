@@ -175,7 +175,7 @@ fn mac(x: f32, y: f32, acc: f32) -> f32 {
 
 /// `a · b`, summed in 8 independent lanes so it vectorises.
 #[inline]
-fn dot(a: &[f32], b: &[f32]) -> f32 {
+pub(crate) fn dot(a: &[f32], b: &[f32]) -> f32 {
     let n = a.len().min(b.len());
     let (a, b) = (&a[..n], &b[..n]);
     let mut lanes = [0.0f32; 8];
