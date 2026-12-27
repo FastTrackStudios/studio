@@ -476,6 +476,11 @@ impl Engine {
         })
     }
 
+    /// Location and version of the read-only opening display.
+    pub fn picture_cache(&self) -> Option<(std::path::PathBuf, String)> {
+        self.session.picture_cache()
+    }
+
     /// The session folder open, if one is.
     pub fn session_folder(&self) -> Option<std::path::PathBuf> {
         self.session.folder()

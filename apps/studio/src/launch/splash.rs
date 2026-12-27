@@ -29,16 +29,27 @@ use loading::{Opening, Progress};
 use serde::{Deserialize, Serialize};
 use studio_engine::{Engine, load_feed::Feed};
 
+#[cfg(feature = "window")]
+pub(crate) mod picture;
+
 /// One line the splash reads.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "say", rename_all = "snake_case")]
 pub enum Line {
     /// Open the window now, showing `progress`.
-    Show { progress: Progress },
+    Show {
+        progress: Progress,
+    },
     /// The load moved on.
-    Progress { progress: Progress },
+    Progress {
+        progress: Progress,
+    },
     /// The project's windows are up: go.
     Close,
+    Picture {
+        path: std::path::PathBuf,
+        stamp: String,
+    },
 }
 
 /// What to tell the splash about `progress`, `since_start_ms` into the
@@ -105,11 +116,13 @@ impl Splash {
             .arg("splash")
             .arg(name)
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .spawn();
         match spawned {
             Ok(mut child) => {
                 let stdin = child.stdin.take()?;
+                #[cfg(feature = "window")]
+                picture::listen(&mut child);
                 Some(Splash { child, stdin })
             }
             Err(why) => {
@@ -126,13 +139,24 @@ impl Splash {
 
     /// Told every change of `feed`'s load on a thread of its own, from
     /// `started` (the program's start), until closed.
-    pub fn follow(self, feed: Feed, started: Instant) -> Following {
+    pub fn follow(self, feed: Feed, mut picture: Option<std::sync::Weak<Engine>>, started: Instant) -> Following {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let _ = std::thread::Builder::new().name("splash".into()).spawn(move || {
             let mut splash = self;
             let (mut showing, mut told) = (false, u64::MAX);
             while !stopping.load(Ordering::Acquire) {
+                if let Some(owner) = picture.as_ref() {
+                    if let Some((path, stamp)) = owner.upgrade().and_then(|engine| engine.picture_cache()) {
+                        if path.is_file() {
+                            let _ = splash.say(&Line::Picture { path, stamp });
+                        }
+                    } else if started.elapsed() < Duration::from_secs(2) {
+                        std::thread::sleep(Duration::from_millis(15));
+                        continue;
+                    }
+                    picture = None;
+                }
                 let version = feed.version();
                 if (version != told || !showing)
                     && let Some(line) = feed
@@ -191,6 +215,7 @@ pub fn begin(engine: &Engine, name: &str, path: Option<&Path>) {
 #[cfg(feature = "window")]
 #[derive(Default)]
 struct Told {
+    picture: Option<Arc<picture::Picture>>,
     progress: Option<Progress>,
     show: bool,
     version: u64,
@@ -225,6 +250,7 @@ pub fn run(name: &str) -> Result<(), String> {
                         told.progress = Some(progress);
                     }
                     Line::Progress { progress } => told.progress = Some(progress),
+                    Line::Picture { path, stamp } => told.picture = picture::Picture::read(&path, &stamp).map(Arc::new),
                     Line::Close => break,
                 }
                 told.version += 1;
@@ -250,10 +276,15 @@ pub fn run(name: &str) -> Result<(), String> {
             shown = wake.wait(shown).unwrap_or_else(PoisonError::into_inner);
         }
     }
+    let has_picture = told.0.lock().unwrap_or_else(PoisonError::into_inner).picture.is_some();
     TOLD.with(|slot| *slot.borrow_mut() = Some(told));
     let config = app_shell_native::Config {
         title: format!("Opening {name}"),
-        size: loading_view::WINDOW,
+        size: if has_picture {
+            super::native::window_size()
+        } else {
+            loading_view::WINDOW
+        },
         // Its own id: a desktop's rules for Studio's windows (full screen)
         // aren't the splash's.
         app_id: Some("studio-splash".into()),
@@ -276,6 +307,10 @@ fn splash_window() -> dioxus::prelude::Element {
     let Some(told) = TOLD.with(|slot| slot.borrow().clone()) else {
         return rsx! {};
     };
+    let picture = told.0.lock().unwrap_or_else(PoisonError::into_inner).picture.clone();
+    if let Some(picture) = picture {
+        return picture::window(picture);
+    }
     let mut progress = use_signal(|| told.0.lock().unwrap_or_else(PoisonError::into_inner).progress.clone());
     use_future(move || {
         let told = told.clone();

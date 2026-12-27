@@ -10,7 +10,7 @@ use std::{
 
 const LIMIT: u64 = 96 << 20;
 
-fn location(folder: &Path) -> Option<PathBuf> {
+pub(super) fn location(folder: &Path) -> Option<PathBuf> {
     let home = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())

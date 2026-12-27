@@ -918,6 +918,21 @@ impl SessionHistory {
         self.inner().doc.limit_undo(steps);
     }
 
+    /// A disposable display alongside the local read. Only the open
+    /// document can authorize a picture, including edits from outside.
+    pub fn picture_cache(&self) -> Option<(PathBuf, String)> {
+        use sha2::{Digest, Sha256};
+        if self.opens() == 0 {
+            return None;
+        }
+        let current = self.inner();
+        let path = read_cache::location(&self.folder()?)?.with_extension("picture");
+        let mut stamp = Sha256::new();
+        stamp.update(current.doc.version());
+        stamp.update(current.doc.at());
+        Some((path, format!("view2-{:x}", stamp.finalize())))
+    }
+
     /// The folder open, if one is.
     pub fn folder(&self) -> Option<PathBuf> {
         self.shared.folder_now.lock().unwrap_or_else(PoisonError::into_inner).clone()

@@ -7427,7 +7427,13 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             },
             on_geometry: {
                 let geometry = screen.geometry.clone();
-                move |published| *geometry.borrow_mut() = Some(published)
+                #[cfg(feature="window")]
+                let drawn=screen.timeline;
+                move |published| {
+                    #[cfg(feature="window")]
+                    crate::launch::splash::picture::drawn(&drawn.peek().view,f64::from(row_w),&published);
+                    *geometry.borrow_mut() = Some(published)
+                }
             },
             on_scroll: move |at: (f64, f64)| {
                 let mut scroll = scrolling;

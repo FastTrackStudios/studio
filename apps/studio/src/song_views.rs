@@ -100,6 +100,13 @@ impl SongViews {
     /// to put the window at, if it isn't there.
     pub fn follow(&mut self, key: Key, span: Option<(f64, f64)>, now: Framed, lanes: Option<&Lanes>) -> Option<Framed> {
         if self.shown != Some(key) {
+            #[cfg(feature = "window")]
+            if self.shown.is_none()
+                && key.is_none()
+                && let Some(position) = crate::launch::splash::picture::take_view()
+            {
+                self.kept.insert(key, Kept::Hand(position));
+            }
             self.shown = Some(key);
             self.put = None;
             self.settling = Some(0);

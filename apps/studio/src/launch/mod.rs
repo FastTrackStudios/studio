@@ -77,7 +77,7 @@ pub mod last_set;
 #[cfg(feature = "window")]
 mod native;
 mod open_files;
-mod splash;
+pub(crate) mod splash;
 
 mod render_plugin;
 
@@ -794,7 +794,20 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     if let Some(name) = &loading {
         splash::begin(&engine, name, options.path.as_deref());
     }
-    let splash = splash.map(|splash| splash.follow(engine.loading.clone(), *STARTED.get_or_init(Instant::now)));
+    let picture = product() == Product::Session
+        && options.setlists.is_empty()
+        && options
+            .path
+            .as_ref()
+            .is_some_and(|p| p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("session")))
+        && splash.is_some();
+    let splash = splash.map(|splash| {
+        splash.follow(
+            engine.loading.clone(),
+            picture.then(|| Arc::downgrade(&engine)),
+            *STARTED.get_or_init(Instant::now),
+        )
+    });
     if let Some(output) = universe_one(options.dmx_to, options.dmx_usb.clone()) {
         send_dmx(&engine, output)?;
     }
@@ -1190,6 +1203,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let host_gone = local.as_ref().map(studio_assembly::LocalNetwork::host_gone);
     if !options.drive {
         engine.load_remaining();
+        #[cfg(feature = "window")]
+        if picture {
+            splash::picture::keep(&engine);
+        }
     }
     let ran = if options.drive {
         drive::run(&platforms, &engine, host_gone.as_ref().filter(|_| joining.is_some()))
