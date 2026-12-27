@@ -78,12 +78,31 @@ pub fn its_envelopes_are_heard<C, P: Processor>(
     parameters: &[Parameter],
     at: &[(&str, f64)],
 ) {
+    check_rides(new, set, parameters, at, &[]);
+}
+
+/// A change of circuit, latency or loaded model can require a new graph.
+/// The controller can install one. The audio callback must keep the one
+/// it has until the replacement is ready. Check these parameters for
+/// finite output and stable latency, and compare the remaining rides
+/// sample by sample with the controller.
+pub fn check_rides<C, P: Processor>(
+    new: impl Fn() -> (C, P),
+    set: impl Fn(&C, u32, Normalized),
+    parameters: &[Parameter],
+    at: &[(&str, f64)],
+    rebuilds: &[&str],
+) {
+    for &id in rebuilds {
+        assert!(parameters.iter().any(|p| p.id == ParameterId::name(id)), "unknown switch {id}");
+    }
     const BLOCKS: usize = 24;
     // `before` acts on the pair before each block.
-    let play = |before: &dyn Fn(usize, &C, &mut P)| {
+    let play = |riding: bool, before: &dyn Fn(usize, &C, &mut P)| {
         let (controller, mut processor) = new();
         let mut rig = Rig::new(&processor, &FORMAT);
         let mut block = Block::new(0, FORMAT.max_frames, SampleRate::constant(48_000));
+        let declared = processor.latency();
         let mut heard = Vec::new();
         for n in 0..BLOCKS {
             rig.clear_inputs(block.frames);
@@ -98,6 +117,9 @@ pub fn its_envelopes_are_heard<C, P: Processor>(
             }
             before(n, &controller, &mut processor);
             rig.run(&mut processor, &block);
+            if riding {
+                assert_eq!(processor.latency(), declared, "a ride changed the processor delay");
+            }
             let out = rig.output::<Audio>(0).expect("a sound out");
             for channel in 0..out.channels() {
                 heard.extend_from_slice(out.channel(channel));
@@ -107,7 +129,35 @@ pub fn its_envelopes_are_heard<C, P: Processor>(
         heard
     };
     let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).fold(0.0_f32, |most, (a, b)| most.max((a - b).abs()));
-    let plain = play(&|_, _, _| ());
+    let plain = play(false, &|_, _, _| ());
+    // Exercise the entire published list, including controls that need
+    // another mode or a different input to have an audible effect.
+    for (index, parameter) in parameters.iter().enumerate().filter(|(_, p)| p.automatable) {
+        let name = &parameter.name;
+        let index = index as u32;
+        let default = parameter.normalize(parameter.default);
+        let position = if default.get() < 0.5 { 0.95 } else { 0.05 };
+        // At every block boundary, move from the resting position to the
+        // requested value and back. Render the same ride through the live
+        // controller and the processor's clocked automation input. A held
+        // constant alone wouldn't catch a dropped or late intermediate value.
+        let ride = |n: usize| {
+            let phase = n as f64 / (BLOCKS - 1) as f64;
+            default.get() + (position - default.get()) * (1. - (2. * phase - 1.).abs())
+        };
+        let structural = rebuilds.iter().any(|id| parameter.id == ParameterId::name(*id));
+        let automated = play(true, &|n, _, processor| {
+            processor.automate(n as u64 * u64::from(FORMAT.max_frames), index, ride(n));
+        });
+        assert!(automated.iter().all(|x| x.is_finite()), "{name}: non-finite ride");
+        if structural {
+            continue;
+        }
+        let hand = play(false, &|n, controller, _| set(controller, index, Normalized::new(ride(n))));
+        assert!(hand.iter().all(|x| x.is_finite()), "{name}: non-finite control");
+        let error = apart(&automated, &hand);
+        assert!(error < 1e-4, "{name}: largest difference between a ride and playback {error}");
+    }
     for (name, position) in at {
         let index = parameters
             .iter()
@@ -119,8 +169,8 @@ pub fn its_envelopes_are_heard<C, P: Processor>(
                 processor.automate(0, index, *position);
             }
         };
-        let held = play(&|n, _, processor| hold(n, processor));
-        let by_hand = play(&|n, controller, _| {
+        let held = play(false, &|n, _, processor| hold(n, processor));
+        let by_hand = play(false, &|n, controller, _| {
             if n == 0 {
                 set(controller, index, value);
             }
@@ -129,20 +179,20 @@ pub fn its_envelopes_are_heard<C, P: Processor>(
         assert!(apart(&held, &by_hand) < 1e-4, "{name}: not as it sounds set by hand");
         // By hand at the middle while it's held, to where it is by default.
         let default = parameters[index as usize].normalize(parameters[index as usize].default);
-        let pushed = play(&|n, controller, processor| {
+        let pushed = play(false, &|n, controller, processor| {
             hold(n, processor);
             if n == BLOCKS / 2 {
                 set(controller, index, default);
             }
         });
         assert!(apart(&pushed, &held) < 1e-4, "{name}: a hand moved what its envelope holds");
-        let let_go = play(&|n, _, processor| {
+        let let_go = play(false, &|n, _, processor| {
             hold(n, processor);
             if n == BLOCKS / 2 {
                 processor.release_automation();
             }
         });
-        let set_back = play(&|n, controller, _| {
+        let set_back = play(false, &|n, controller, _| {
             if n == 0 {
                 set(controller, index, value);
             } else if n == BLOCKS / 2 {

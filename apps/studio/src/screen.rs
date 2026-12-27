@@ -3107,11 +3107,28 @@ impl Screen {
         }
     }
 
+    fn touch_control(&self, address: parameters::Address) {
+        let project = self.project.peek();
+        if self.transport.peek().playing
+            && project.mode_for(&address) == automation::Mode::Read
+            && project.automation.on(&address).is_some_and(|lane| project.plays(lane))
+        {
+            let mut until = self.status.read_until;
+            if until.peek().is_none_or(|end| end < self.now() + 1800.) {
+                until.set(Some(self.now() + 2400.));
+            }
+        }
+        self.platform.studio.borrow_mut().touched_control = Some(address);
+    }
+
     /// The rides this window's hand finished, each written as its own step
     /// here: this person's undo takes it back.
     fn write_passes(&self) {
         let Some(hub) = &self.platform.hub else { return };
         let by = self.platform.studio.borrow().who().author;
+        if let Some(address) = hub.borrow().engine().take_editor_touch() {
+            self.touch_control(address);
+        }
         let passes = hub.borrow().engine().take_passes(by);
         for step in passes {
             self.run_actions(step.into_iter().filter_map(named).collect());
@@ -3809,6 +3826,10 @@ impl Screen {
         if slow || now - self.status_checked.get() >= 150. {
             self.status_checked.set(now);
             self.status.sample(self, slow);
+            let mut until = self.status.read_until;
+            if until.peek().is_some_and(|end| end <= now) {
+                until.set(None);
+            }
         }
         if slow {
             self.kept_looked.set(now);
@@ -4440,6 +4461,16 @@ pub fn App() -> Element {
     use_context_provider(|| theme::current::CurrentLook(screen.look));
     // Every effect panel draws from the faces library.
     effect_panel::window::use_faces_provider(crate::faces::library);
+    let envelope_request = use_signal(|| None::<effect_panel::window::EnvelopeRequest>);
+    use_context_provider(|| effect_panel::window::EnvelopeHost(envelope_request));
+    let window = screen.clone();
+    let last = use_callback(move |()| {
+        let address = window.platform.studio.borrow().touched_control.clone();
+        address
+            .map(|address| mixer_view_model::passes::envelope_rows(&window.project.peek(), address))
+            .unwrap_or_default()
+    });
+    use_context_provider(|| timeline_view::LastTouchedMenu(last));
     // And the song's tempo: their pictures' beat grids, synced times and a
     // note value typed on a time follow it (read in an effect, not here).
     let transport = screen.transport;
@@ -4557,7 +4588,7 @@ pub fn App() -> Element {
                     crate::launcher::PlaceRailHere {}
                 }
                 NavigatorHere {}
-                div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
+                div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} ParameterEnvelopeMenu {} }
             }
             crate::record_space::Confirm {}
             KeyLine {}
@@ -6708,7 +6739,7 @@ fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit:
             .unwrap_or_default()
     };
     let mut ride = |address: parameters::Address, value| {
-        screen.platform.studio.borrow_mut().touched_control = Some(address.clone());
+        screen.touch_control(address.clone());
         screen.transport.peek().playing && touches.borrow_mut().ride(screen, address, value)
     };
     let mut left = mixer_view_model::effect_rides::ridden(&project, edits, &parameters, &mut ride);
@@ -7536,7 +7567,7 @@ impl FaderTouches {
             && let Some(&(id, drag, _)) = held.first()
             && let Some(address) = mixer_view_model::faders::address(&screen.project.peek(), sends_to, id, drag)
         {
-            screen.platform.studio.borrow_mut().touched_control = Some(address);
+            screen.touch_control(address);
         }
         let held = match what {
             mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
@@ -7692,6 +7723,52 @@ fn OwnPointer(row_w: f32) -> Element {
         div {
             style: "display:{display}; position:absolute; top:0; bottom:0; left:{left}px; width:1px; z-index:30; \
                     background:rgba(228,228,231,0.35); pointer-events:none;",
+        }
+    }
+}
+
+#[component]
+fn ParameterEnvelopeMenu() -> Element {
+    let screen: Screen = use_context();
+    let effect_panel::window::EnvelopeHost(mut menu) = use_context();
+    let Some(request) = menu() else { return rsx! {} };
+    let song = screen.project.read();
+    let Some((_, _, block)) = song.effects.block(request.slot) else {
+        return rsx! {};
+    };
+    let processor = signal_view_model::processor_of(block);
+    let catalog = signal_view::builtin::catalog(Vec::new());
+    let Some(descriptor) = catalog.get(&processor) else {
+        return rsx! {};
+    };
+    let Some((address, _)) = mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
+    else {
+        return rsx! {};
+    };
+    let rows = mixer_view_model::passes::envelope_rows(&song, address);
+    let (x, y) = (request.x, request.y);
+    use mixer_view_model::list::Row;
+    rsx! {
+        div {style:"position:fixed;inset:0;z-index:1000;",onmousedown:move |_|menu.set(None),
+            div {style:"position:fixed;left:clamp(0px,{x}px,100vw - 206px);top:clamp(0px,{y}px,100vh - 190px);width:200px;display:flex;flex-direction:column;padding:5px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",onmousedown:move |e|e.stop_propagation(),
+                span {style:"padding:5px;color:#9ab5c9;","{request.key}"}
+                for row in rows {
+                    match row {
+                        Row::Pick{label,checked,edit}=>rsx!{
+                            button {style:"padding:5px;color:inherit;background:transparent;text-align:left;",onclick:{
+                                let screen=screen.clone();
+                                move |_|{
+                                    menu.set(None);
+                                    if mixer_view_model::passes::reveal(&edit)==Some(true){screen.run(timeline::TimelineAction::ShowAllAutomation{on:true}.into());}
+                                    screen.run(edit.clone().into());
+                                }
+                            },if checked {"✓ "}"{label}"}
+                        },
+                        Row::Dim(label)=>rsx!{span {"{label}"}},
+                        _=>rsx!{},
+                    }
+                }
+            }
         }
     }
 }

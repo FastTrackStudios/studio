@@ -61,6 +61,20 @@ pub fn show(parameters: &[Parameter], values: &mut [f64], played: &Played) {
     }
 }
 
+/// A face and a ride must name the same parameter, including an older
+/// session saved with positional ids.
+pub fn panel_parameter<'a>(project: &ProjectState, block: u64, key: &str, known: &'a [Parameter]) -> Option<(Address, &'a Parameter)> {
+    let place = known.iter().position(|each| signal::parameter_key(&each.id) == key)?;
+    let parameter = &known[place];
+    // One whose envelope is under its place, as an older song has it.
+    let placed = u32::try_from(place).map(|place| Address::new(Holder::Slot(block), ParameterId::Number(place)));
+    let address = placed
+        .ok()
+        .filter(|placed| project.automation.on(placed).is_some())
+        .unwrap_or_else(|| Address::new(Holder::Slot(block), parameter.id.clone()));
+    Some((address, parameter))
+}
+
 /// `edits`, made while the song plays, less each value `ride` takes: told
 /// the parameter it's of and the value, normalized, it answers whether that
 /// was written on its envelope. `parameters` are those of a block, by its
@@ -75,16 +89,9 @@ pub fn ridden(
     let mut taken = |block: &str, key: &str, value: f64| {
         let Ok(block) = block.parse::<u64>() else { return false };
         let known = parameters(block);
-        let Some(place) = known.iter().position(|each| signal::parameter_key(&each.id) == key) else {
+        let Some((address, parameter)) = panel_parameter(project, block, key, &known) else {
             return false;
         };
-        let parameter = &known[place];
-        // One whose envelope is under its place, as an older song has it.
-        let placed = u32::try_from(place).map(|place| Address::new(Holder::Slot(block), ParameterId::Number(place)));
-        let address = placed
-            .ok()
-            .filter(|placed| project.automation.on(placed).is_some())
-            .unwrap_or_else(|| Address::new(Holder::Slot(block), parameter.id.clone()));
         ride(address, parameter.normalize(value).get())
     };
     let mut left = Vec::new();

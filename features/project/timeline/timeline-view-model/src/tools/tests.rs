@@ -1152,7 +1152,16 @@ fn a_press_on_a_panel_toggle_or_button_is_its_edit_at_once() {
             .collect::<Vec<_>>(),
     );
     assert!(muted.expect("applies").mixer.strip(GUITAR).muted, "the guitar muted: {acts:?}");
-    let shown = panel.input(&panel_geometry(), &press(Point { x: -250.0, y: 50.0 }, none));
+    let at = Point { x: -250.0, y: 50.0 };
+    assert_eq!(
+        panel.input(&panel_geometry(), &press(at, none)),
+        Out::Commit(vec![Act::Menu {
+            target: super::Target::Automation(GUITAR.into()),
+            at,
+            rename: false
+        }])
+    );
+    let shown = panel.input(&panel_geometry(), &press(at, tool::Held { shift: true, ..none }));
     assert_eq!(
         shown,
         Out::Commit(vec![Act::Edit(

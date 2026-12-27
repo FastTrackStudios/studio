@@ -90,11 +90,12 @@ fn the_trace_keeps_time_at_any_block_size_and_allocates_nothing() {
 
 #[test]
 fn its_envelopes_are_heard() {
-    processor_conformance::its_envelopes_are_heard(
+    processor_conformance::check_rides(
         || crate::Deesser::new(time::SampleRate::constant(48_000)),
         |controller, index, value| controller.set_all([(index, value)]),
         &deesser::parameters(),
         // The tone has no sibilance: its level alone is heard.
         &[("output", 0.2)],
+        &["lookahead"],
     );
 }

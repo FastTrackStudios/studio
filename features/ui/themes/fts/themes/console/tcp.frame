@@ -45,7 +45,7 @@
              input field ends short of it (#1672). -->
         <Frame name="Envelopes" x=264 y=34 w=22 h=20 bind:visible="h >= 58 && ui.automation">
           <Rectangle name="Face" w=22 h=20 radius=2 fill="#0a0a0c" />
-          <Vector name="Curve" x=4 y=5 w=14 h=10 geometry="M0,9 L4,2 L9,6 L14,1" stroke-weight=1.4 stroke-join="round" bind:stroke="$text.dim" />
+          <Text name="Mode" x=-4 y=5 w=30 h=12 size=8 text-align="center" bind:text="track.automation" bind:fill="track.automation == \"Trim\" || track.automation == \"Read\" || track.automation == \"Off\" ? #d4d4d8 : #ff9696">Trim</Text>
         </Frame>
         <Frame name="@envelopes" x=264 y=34 w=22 h=20 bind:visible="h >= 58 && ui.automation" />
         <Frame name="Folder tools" bind:x="clamp(row.lead - 2, 56, 164)" y=34 w=34 h=16 bind:visible="h >= 58 && track.folder">

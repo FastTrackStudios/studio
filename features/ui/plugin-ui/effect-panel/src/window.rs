@@ -146,8 +146,21 @@ fn use_faces_of(library: Arc<RwLock<Library>>, reads: Arc<AtomicU64>) -> Faces {
     faces
 }
 
+/// A slot control under a context press, in window coordinates. Only a
+/// host with an automation editor provides this context.
+#[derive(Clone, PartialEq)]
+pub struct EnvelopeRequest {
+    pub slot: u64,
+    pub key: String,
+    pub x: f32,
+    pub y: f32,
+}
+#[derive(Clone, Copy)]
+pub struct EnvelopeHost(pub Signal<Option<EnvelopeRequest>>);
+
 /// A panel being played: its surface, the hand on it and its clock.
 struct Played {
+    context: Option<EnvelopeRequest>,
     panel: PanelSurface,
     hand: Hand,
     started: Instant,
@@ -163,6 +176,7 @@ struct Played {
 impl Played {
     fn new(package: Arc<face_library::Package>, update: Arc<dyn Fn() + Send + Sync>) -> Played {
         Played {
+            context: None,
             panel: PanelSurface::new(package),
             hand: Hand::default(),
             started: Instant::now(),
@@ -349,6 +363,7 @@ fn face_key(key: &Key) -> Option<FaceKey> {
 /// gesture or the header asks for, together (send them as one undo step).
 #[component]
 pub fn EffectPanel(
+    slot: Option<String>,
     effect: String,
     held: Held,
     face: Option<String>,
@@ -602,7 +617,7 @@ pub fn EffectPanel(
                 // Keyed by the package and the library's read: another one is a
                 // new surface, not the last one kept (a key counts in a list).
                 for key in [key.clone()] {
-                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), files: files.clone(), playing: playing.clone(), on_heard }
+                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), slot:slot.clone(), files: files.clone(), playing: playing.clone(), on_heard }
                 }
             }
             if let Some((key, label, accepts)) = picker {
@@ -728,6 +743,7 @@ impl PartialEq for Shared {
 
 #[component]
 fn Drawn(
+    slot: Option<String>,
     package: Shared,
     held: Held,
     feeds: Vec<(String, Vec<f64>)>,
@@ -735,6 +751,8 @@ fn Drawn(
     playing: Playing,
     on_heard: EventHandler<Heard>,
 ) -> Element {
+    let menu = try_use_context::<EnvelopeHost>();
+    let slot = menu.and_then(|_| slot.as_deref()?.parse::<u64>().ok());
     let Shared(package) = package;
     // Another view, or a package read again, is another drawing: the last
     // one's button is let go and its changes said first.
@@ -772,6 +790,7 @@ fn Drawn(
     }
     let attr = use_hook(|| {
         let widget = Painted {
+            slot,
             played: Rc::clone(&played),
             view: Affine::IDENTITY,
         };
@@ -781,6 +800,13 @@ fn Drawn(
         let widget = fts_audio_ui::widget::Rasterized::new(widget);
         dioxus_native_dom::CustomWidgetAttr::new(widget)
     });
+    if let Some(EnvelopeHost(mut request)) = menu
+        && let Some(value) = played.borrow_mut().context.take()
+    {
+        spawn(async move {
+            request.set(Some(value));
+        });
+    }
     let taken = std::mem::take(&mut played.borrow_mut().heard);
     if !taken.is_empty() {
         spawn(async move { on_heard.call(taken) });
@@ -791,6 +817,7 @@ fn Drawn(
 }
 
 struct Painted {
+    slot: Option<u64>,
     played: Rc<RefCell<Played>>,
     /// The package's placement in the element: its scale and offset.
     view: Affine,
@@ -860,6 +887,19 @@ impl Widget for Painted {
                     button,
                     mods: mods(e.mods),
                 };
+                if let (Button::Right, Some(slot)) = (button, self.slot) {
+                    let mut played = self.played.borrow_mut();
+                    if let Some(key) = played.panel.parameter_at(press.at.0, press.at.1) {
+                        played.context = Some(EnvelopeRequest {
+                            slot,
+                            key,
+                            x: e.coords.client_x,
+                            y: e.coords.client_y,
+                        });
+                        (played.update)();
+                        return;
+                    }
+                }
                 self.hand(|hand, panel, t| hand.press(panel, press, t));
             }
             UiEvent::PointerMove(e) => {
@@ -914,6 +954,7 @@ impl Widget for Painted {
 /// strip's slot, a rack row. Its gestures are the panel's.
 #[component]
 pub fn EffectView(
+    slot: Option<String>,
     effect: String,
     held: Held,
     face: Option<String>,
@@ -969,7 +1010,7 @@ pub fn EffectView(
                 move |_| on_heard(playing.unfocus())
             },
             for key in [key.clone()] {
-                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), playing: playing.clone(), on_heard }
+                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), slot:slot.clone(), feeds: feeds.clone(), playing: playing.clone(), on_heard }
             }
         }
     }

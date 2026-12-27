@@ -635,3 +635,46 @@ fn a_line_with_nothing_in_it_goes_cold() {
     assert_eq!(hits(&heard), (3..7).map(|f| (f, 0.5)).collect::<Vec<_>>());
     assert!(heard[7..].iter().all(|s| *s == 0.0), "nothing left in the line");
 }
+
+/// Run the playback graph block by block on the test clock. The export
+/// service builds its own offline graph and takes the reported delay off
+/// the file. The two slopes start between block boundaries.
+#[test]
+fn a_ride_after_a_long_delay_matches_the_print_on_every_sample() {
+    use automation::{AutomationAction as A, Envelope, EnvelopeId, Mode, ModeOwner, Target};
+    const DELAY: usize = 4097;
+    const FRAMES: usize = 24_000;
+    let host = InProcess::new(vec![late_by("ride.delay", DELAY)]);
+    let song = Song::playing("pdc-ride", BLOCK, Some(&host));
+    song.track(KICK, "Ride", None);
+    song.audio(KICK, 1, 0., &vec![0.5; FRAMES]);
+    plug_on(&song, KICK, 10, "ride.delay");
+    let seconds = |frame: usize| frame as f64 / f64::from(old_support::RATE);
+    let envelope = Envelope {
+        points: [(0, 1.), (5201, 1.), (6249, 0.25), (13541, 0.25), (14677, 1.)]
+            .into_iter()
+            .map(|(at, gain)| curve::Point::new(seconds(at), gain))
+            .collect(),
+        ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(KICK)))
+    };
+    song.act(ProjectAction::Automation(A::AddEnvelope {
+        envelope: envelope.clone(),
+    }));
+    song.act(ProjectAction::Automation(A::SetTrackMode {
+        owner: ModeOwner::Track(TrackId(KICK)),
+        mode: Mode::Read,
+    }));
+    let playback = render(&song, (FRAMES + DELAY).div_ceil(BLOCK as usize) as u64);
+    assert_eq!(song.engine().latency().unwrap(), DELAY as u32);
+    let print = render_service(&song, render::Source::Master).remove(0);
+    assert!(print.len() >= FRAMES);
+    for (frame, &sample) in print.iter().take(FRAMES - 512).enumerate().skip(512) {
+        let expected = 0.5 * envelope.value_at(seconds(frame)).unwrap() as f32;
+        let heard = playback[frame + DELAY];
+        assert!(
+            (heard - expected).abs() < 1e-6,
+            "playback at {frame}: {heard} instead of {expected}"
+        );
+        assert!((sample - expected).abs() < 1e-6, "print at {frame}: {sample} instead of {expected}");
+    }
+}

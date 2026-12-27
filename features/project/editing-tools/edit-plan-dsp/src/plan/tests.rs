@@ -629,3 +629,16 @@ fn beats_of_a_bar_the_tempo_changes_in_are_where_they_are() {
         assert!((to - at).abs() < 0.007, "beat {n} is at {at}, sent to {to}");
     }
 }
+
+#[test]
+fn repeated_kick_pattern_breaks_a_close_call_after_the_lean() {
+    let mut hits = Vec::new();
+    for bar in 1..=3 {
+        for slot in [0, 5, 8, 12] {
+            let sixteenths = if bar == 2 && slot == 5 { 4.49 } else { f64::from(slot) };
+            hits.push(hit(&format!("{bar}-{slot}"), "Kick", at(bar, 1.0 + sixteenths / 4.0)));
+        }
+    }
+    let result = plan(&request(hits, Vec::new()));
+    assert!(close(target(&result, "2-5"), at(2, 2.25)));
+}

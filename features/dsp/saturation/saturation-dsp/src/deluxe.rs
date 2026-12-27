@@ -48,6 +48,8 @@
 //! - Mix is equal-power with a unity dry path.
 
 use core::f64::consts::{FRAC_PI_2, PI};
+/// Host frames needed for the parallel blend.
+pub const PARALLEL_LATENCY: usize = 9;
 
 // ── The measured laws ────────────────────────────────────────────────────
 //
@@ -370,6 +372,8 @@ struct Channel {
     /// The curve runs at 4× (the reference oversamples it too: a clipped
     /// 7 kHz tone's aliases sit 47–80 dB down there).
     os: crate::oversample::Oversample4,
+    blend: [f64; PARALLEL_LATENCY],
+    blend_hp: f64,
     hp_x: f64,
     hp_y: f64,
 }
@@ -380,6 +384,8 @@ impl Channel {
             pre: colour_filter(sr),
             dark: [Biquad::default(); 2],
             os: crate::oversample::Oversample4::new(),
+            blend: [0.; PARALLEL_LATENCY],
+            blend_hp: 0.,
             hp_x: 0.0,
             hp_y: 0.0,
         }
@@ -389,8 +395,22 @@ impl Channel {
         self.pre.iter_mut().for_each(Biquad::reset);
         self.dark.iter_mut().for_each(Biquad::reset);
         self.os.reset();
+        self.blend.fill(0.);
+        self.blend_hp = 0.;
         self.hp_x = 0.0;
         self.hp_y = 0.0;
+    }
+
+    #[inline]
+    fn parallel(&mut self, dry: f64, wet: f64, k: f64) -> f64 {
+        // Match the drive path's passband delay at the host rate. A second
+        // all-pass cascade would cancel the top octave against Darkness.
+        let sum = self.blend[0] + wet;
+        self.blend.rotate_left(1);
+        self.blend[PARALLEL_LATENCY - 1] = dry;
+        let high = (sum - self.blend_hp) / (1. + k);
+        self.blend_hp += 2. * k * high;
+        high
     }
 
     #[inline]
@@ -545,6 +565,7 @@ struct DetCoefs {
 /// The stereo Deluxe engine.
 #[derive(Clone, Debug)]
 pub struct Deluxe {
+    aligned_pole: Option<f64>,
     sample_rate: f64,
     curve: Curve,
     ch: [Channel; 2],
@@ -576,6 +597,7 @@ impl Deluxe {
         let k = libm::tan(PI * POST_HP_HZ / sample_rate);
         let mut s = Self {
             sample_rate,
+            aligned_pole: None,
             curve: Curve::new(),
             ch: [Channel::new(sample_rate), Channel::new(sample_rate)],
             det: DetectorParams::default(),
@@ -686,6 +708,12 @@ impl Deluxe {
         self.slow = 0.0;
     }
 
+    /// Match the drive path's passband delay on the parallel return
+    /// and roll off subsonic energy. Off for the original profile.
+    pub fn align_parallel(&mut self, enabled: bool) {
+        self.aligned_pole = enabled.then(|| libm::tan(PI * 26. / self.sample_rate));
+    }
+
     /// One stereo frame.
     pub fn process(&mut self, left: f64, right: f64) -> (f64, f64) {
         let (det, coef) = (self.det, self.c);
@@ -736,13 +764,44 @@ impl Deluxe {
         let shaped_r = cr.shape(curve, k * dr, dm, dg);
         let yl = cl.post(shaped_l, hb, ha);
         let yr = cr.post(shaped_r, hb, ha);
-        (yl * wet + left * dry, yr * wet + right * dry)
+        match self.aligned_pole {
+            Some(k) => (cl.parallel(left * dry, yl * wet, k), cr.parallel(right * dry, yr * wet, k)),
+            None => (yl * wet + left * dry, yr * wet + right * dry),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Curve;
+
+    #[test]
+    fn parallel_drive_preserves_presence_and_resets() {
+        let mut fx = super::Deluxe::new(48000.);
+        fx.set(super::DeluxeParams {
+            mix: 25.,
+            crunch: 3.,
+            ..Default::default()
+        });
+        let power = |fx: &mut super::Deluxe| {
+            (0..4096)
+                .map(|i| {
+                    let x = 0.03 * (i as f64 * 0.5).sin();
+                    fx.process(x, x).0.powi(2)
+                })
+                .sum::<f64>()
+        };
+        let legacy = power(&mut fx);
+        fx.reset();
+        fx.align_parallel(true);
+        let aligned = power(&mut fx);
+        assert!(aligned > legacy);
+        fx.reset();
+        assert_eq!(power(&mut fx), aligned);
+        fx.reset();
+        fx.align_parallel(false);
+        assert_eq!(power(&mut fx), legacy);
+    }
 
     #[test]
     fn curve_is_smooth_through_zero_and_flat_past_the_rails() {

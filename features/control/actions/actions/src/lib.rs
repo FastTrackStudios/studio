@@ -1722,6 +1722,7 @@ actions! {
         SetConcertPitch "set_concert_pitch" Changes,
         ShowAllAutomation "show_all_automation" Changes,
         ShowLastTouched "show_last_touched" Changes,
+        EditAutomationItem "edit_automation_item" Changes,
         CopyEnvelopePoints "copy_envelope_points" Changes,
         PasteEnvelopePoints "paste_envelope_points" Changes,
     }

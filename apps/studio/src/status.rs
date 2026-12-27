@@ -10,6 +10,7 @@ pub(crate) struct Status {
     jobs: Signal<Vec<Job>>,
     device: Signal<Device>,
     pub overload: Signal<Option<(track::TrackId, u32)>>,
+    pub read_until: Signal<Option<f64>>,
     pub saving: Signal<bool>,
     pub save_error: Signal<Option<String>>,
 }
@@ -214,7 +215,11 @@ fn JobsList() -> Element {
 #[component]
 fn Activity() -> Element {
     let screen: Screen = use_context();
-    let text = newest(&screen.status.jobs.read());
+    let text = if screen.status.read_until.read().is_some() {
+        "Read · returns to the curve on release".into()
+    } else {
+        newest(&screen.status.jobs.read())
+    };
     rsx! {span{style:"flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;","{text}"}}
 }
 

@@ -483,6 +483,9 @@ fn eval_rectify(x: f64, rect_amount: f64, rect_full: f64, drive_eff: f64) -> f64
 /// `drive` in `0..=1`. Used by the UI curve display and transfer-curve tests.
 #[must_use]
 pub fn evaluate_style_transfer(profile: &StyleProfile, drive: f32, input: f32) -> f32 {
+    if profile.id == "punch_tape" {
+        return super::tape::transfer(f64::from(drive.clamp(0., 1.)), f64::from(input)) as f32;
+    }
     let d = f64::from(drive.clamp(0.0, 1.0));
     let gain_min = f64::from(profile.drive_gain_min);
     let gain_max = f64::from(profile.drive_gain_max);
@@ -568,6 +571,7 @@ pub struct BandShaper {
     // Filters (reusing eq-dsp FilterProcessor)
     pre_tilt: FastTilt,
     tone_filter: FilterProcessor,
+    tape: super::tape::Tape,
     color: super::color::Color,
     drive_pan: Smooth,
     pan: Smooth,
@@ -641,6 +645,7 @@ impl BandShaper {
             auto_gain_blend_s: Smooth::new(0.0, 15.0, sr),
             pre_tilt: FastTilt::new(),
             tone_filter,
+            tape: super::tape::Tape::new(sr * factor.factor() as f64),
             color: Default::default(),
             drive_pan: Smooth::new(0., 7., sr),
             pan: Smooth::new(0., 7., sr),
@@ -679,6 +684,9 @@ impl BandShaper {
 
     pub fn reconfigure_oversampling(&mut self, factor: OversamplingFactor, high_quality: bool) {
         let old_lat = self.oversampler.latency();
+        if factor.factor() != self.oversampler.factor().factor() {
+            self.tape.retune(self.sample_rate * factor.factor() as f64);
+        }
         self.oversampler.reconfigure(factor, high_quality);
         if self.oversampler.latency() != old_lat {
             self.dry_delay = [[0.0; MAX_OVERSAMPLER_LATENCY]; 2];
@@ -710,6 +718,7 @@ impl BandShaper {
         self.oversampler.reset();
         self.pre_tilt.reset();
         self.tone_filter.reset();
+        self.tape.reset();
         self.color.reset();
         self.fb_svf.reset();
         self.dc_block.reset();
@@ -935,6 +944,8 @@ impl BandShaper {
         let srr_counter = &mut self.srr_counter;
         let srr_hold = &mut self.srr_hold;
 
+        let tape = &mut self.tape;
+        let punch = style.id == "punch_tape";
         let shaped = self.oversampler.process_frame(pre, |frame| {
             // Optional sample-rate reduction (sample & hold).
             let mut x = if do_srr {
@@ -955,6 +966,12 @@ impl BandShaper {
                 let bp1 = fb_svf.process(1, fb_state[1]);
                 x[0] += libm::tanh(bp0 * fb_gain);
                 x[1] += libm::tanh(bp1 * fb_gain);
+            }
+
+            if punch {
+                let y = tape.process(x, drives);
+                *fb_state = y.map(|v| v.clamp(-4., 4.));
+                return y;
             }
 
             // Optional Smudge dispersive allpass smear before nonlinear core.
@@ -1060,10 +1077,14 @@ impl BandShaper {
         });
 
         // 5. DC block & nominal drive compensation.
-        let dc_clean = [
-            self.dc_block.process(0, shaped[0]) * compensation[0],
-            self.dc_block.process(1, shaped[1]) * compensation[1],
-        ];
+        let dc_clean = if punch {
+            shaped
+        } else {
+            [
+                self.dc_block.process(0, shaped[0]) * compensation[0],
+                self.dc_block.process(1, shaped[1]) * compensation[1],
+            ]
+        };
 
         // 6. Post-shaper Tone filter (eq-dsp Tilt).
         let mut wet = if self.last_tone_db.abs() > 0.02 {

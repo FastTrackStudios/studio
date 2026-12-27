@@ -1555,7 +1555,7 @@ impl Tool for Zoom {
 
 /// The envelope lane under `at`: its id, the box it's drawn in, and where
 /// the point is on it (0 at the foot, 1 at the top, inside its 2 px pads).
-fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, tool::Rect, f64)> {
+pub fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, tool::Rect, f64)> {
     let lane = geometry.at(at).into_iter().find(|anchor| anchor.kind == "envelope-lane")?;
     let value = 1.0 - ((at.y - lane.rect.y - 2.0) / (lane.rect.h - 4.0).max(1.0)).clamp(0.0, 1.0);
     Some((automation::EnvelopeId(lane.num("envelope") as u64), lane.rect, value))
@@ -1564,6 +1564,7 @@ fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, to
 /// What a press on an envelope lane took hold of.
 #[derive(Debug, Clone, Copy)]
 enum Holding {
+    Item(automation::AutomationItemId, crate::automation_items::Grip),
     /// A point there, by its id: another person's edit moves it in the list.
     Point(automation::PointId),
     Marquee,
@@ -1623,6 +1624,7 @@ impl Envelope {
         let up = -(at.y - held.at.y) / (held.height - 4.0).max(1.0);
         let mut lane = (held.from.1 + up).clamp(0.0, 1.0);
         let edit = match held.holds {
+            Holding::Item(id, grip) => crate::automation_items::drag(&scene.project, id, grip, held.from.0, seconds, lane, snapping),
             Holding::Point(id) => {
                 let point = scene.project.automation.get(held.id).and_then(|envelope| {
                     let index = envelope.index_of(id)?;
@@ -1755,6 +1757,40 @@ impl Tool for Envelope {
                 };
                 let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0);
                 let double = *clicks > 1;
+                use crate::automation_items as items;
+                let item = items::at(&scene.project, id, seconds);
+                if let Some(item) = item
+                    && *button != tool::Button::Right
+                {
+                    let grip = items::grip(&scene.project, item, seconds, value, scene.pixels_per_second, lane.h, keys.alt);
+                    if let items::Grip::Point(index) = grip
+                        && keys.alt
+                        && keys.shift
+                        && let Some(pool) = scene.project.automation_items.pool(item.pool)
+                    {
+                        let mut points = pool.points.clone();
+                        points.remove(index);
+                        return commit(Some(items::single(automation::AutomationItemAction::SetPoolPoints {
+                            pool: item.pool,
+                            points,
+                        })));
+                    }
+                    if double && at.y - lane.y > 12. {
+                        let snap = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), keys.alt);
+                        return commit(items::point(&scene.project, item.id, None, snap.time(seconds), value));
+                    }
+                    self.holding = Some(Pressed {
+                        id,
+                        holds: Holding::Item(item.id, grip),
+                        pick: timeline::Pick::Only,
+                        scale: false,
+                        at: *at,
+                        from: (seconds, value),
+                        height: lane.h,
+                        free: keys.shift,
+                    });
+                    return Out::Nothing;
+                }
                 let point = crate::envelope::point_at(
                     &scene.project,
                     id,
@@ -1763,6 +1799,13 @@ impl Tool for Envelope {
                     scene.pixels_per_second.max(f64::EPSILON),
                     lane.h,
                 );
+                if *button == tool::Button::Right && (point.is_none() || item.is_some()) {
+                    return Out::Commit(vec![Act::Menu {
+                        target: Target::Curve(id, seconds),
+                        at: *at,
+                        rename: false,
+                    }]);
+                }
                 let binding = scene.bindings.gesture("envelope_point", held(*keys));
                 let ctrl = keys.ctrl || keys.meta;
                 let scale = ctrl && keys.shift;
@@ -1835,6 +1878,7 @@ impl Tool for Envelope {
                             });
                         let readout = format!("{} points", selection.ids.len());
                         return Some(crate::envelope::Draft {
+                            items: None,
                             envelope: scene.project.automation.get(held.id)?.clone(),
                             selection: Some(selection),
                             readout,
@@ -1849,6 +1893,9 @@ impl Tool for Envelope {
             }
             Input::Release { at, .. } => {
                 let Some(held) = self.holding.take() else { return Out::Nothing };
+                if matches!(held.holds, Holding::Item(..)) && held.at == *at {
+                    return commit(Some(Edit::Timeline(timeline::TimelineAction::SetEditCursor { at: held.from.0 })));
+                }
                 if matches!(held.holds, Holding::New) {
                     self.made = Some(held.id);
                 }
@@ -2196,7 +2243,14 @@ impl Panel {
             (Some("phase"), Some(strip)) => Some(mixer_view_model::gesture::toggle_phase(strip).into()),
             (Some("routing"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_parent_send(strip)),
             (Some("folder"), Some(strip)) => mixer_view_model::fold(strip, &scene.timeline).map(Edit::from),
-            (Some("envelopes"), _) => crate::envelope::show_envelopes(&scene.project, track),
+            (Some("envelopes"), _) if keys.shift => crate::envelope::show_envelopes(&scene.project, track),
+            (Some("envelopes"), _) => {
+                return Out::Commit(vec![Act::Menu {
+                    target: Target::Automation(track.into()),
+                    at,
+                    rename: false,
+                }]);
+            }
             (Some("hits"), _) => Some(crate::editing_ui::find_hits(&scene.project, track, keys.shift)),
             (Some("best-comp"), _) => Some(crate::editing_ui::best_comp(track)),
             // Its take lanes shown under its head, or put away (old Studio's `show_lanes`).
@@ -2249,7 +2303,17 @@ impl Tool for Panel {
                     return Out::Nothing;
                 };
                 Out::Commit(vec![Act::Menu {
-                    target: Target::Track(TrackId(row.num("track") as u64)),
+                    target: {
+                        let id = TrackId(row.num("track") as u64);
+                        use mixer_view_model::hit::Control;
+                        match geometry.at(*at).iter().find_map(|a| a.kind.strip_prefix("tcp-row@")) {
+                            Some("volume") => Target::Control(id, Control::Fader),
+                            Some("pan") => Target::Control(id, Control::Pan),
+                            Some("mute") => Target::Control(id, Control::Mute),
+                            Some("envelopes") => Target::Automation(id.into()),
+                            _ => Target::Track(id),
+                        }
+                    },
                     at: *at,
                     rename: false,
                 }])

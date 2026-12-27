@@ -299,3 +299,15 @@ fn a_watched_library_has_a_saved_file_and_ends_with_its_owner() {
     drop(library);
     until(&|| Arc::strong_count(&reads) == 1);
 }
+
+#[test]
+fn saturation_offers_parallel_and_punch_tape_on_every_band() {
+    let library = Library::open(vec![(factory(), Origin::Factory)], effect_schemas::all());
+    let pro = library.pro("saturation").expect("the saturation Pro");
+    assert!(pro.face.uncovered().is_empty());
+    let choice = |addr: &str| pro.catalog.param(&frame::surface::proto::ParamAddr::new(addr)).unwrap().display(1.);
+    assert_eq!(choice("sat/profile"), "Deluxe Parallel");
+    for band in 1..=6 {
+        assert_eq!(choice(&format!("sat/mb_style_{band}")), "Punch Tape");
+    }
+}

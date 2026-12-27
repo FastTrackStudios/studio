@@ -30,7 +30,7 @@ const ROOM: f64 = 0.014;
 const APART_IN_STEPS: f64 = 0.55;
 /// Played nearer than this much of a sixteenth, two drums' strokes are a
 /// flam: not two lines', unless the part writes one.
-const FLAM_IN_STEPS: f64 = 0.45;
+pub(super) const FLAM_IN_STEPS: f64 = 0.45;
 /// Two strokes this close are one moment and move as one, s.
 pub(super) const MOMENT: f64 = 0.015;
 /// How often the strokes are gone through: a settled pair can meet its next.

@@ -1037,6 +1037,12 @@ impl Studio {
                 self.stepped(before);
                 Ok(None)
             }
+            Action::Timeline(timeline::TimelineAction::EditAutomationItem { edit }) => {
+                let edits = timeline_view_model::automation_items::plan(&self.project.state(), &self.timeline.presence, edit)
+                    .ok_or(timeline::TimelineError::NoItemCurve)?;
+                self.execute_all(by, edits.into_iter().map(Action::AutomationItems).collect(), now_ms)?;
+                Ok(None)
+            }
             Action::Timeline(timeline::TimelineAction::CopyEnvelopePoints) => {
                 let set = self
                     .timeline

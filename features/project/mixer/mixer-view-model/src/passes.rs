@@ -15,6 +15,78 @@ fn address(track: TrackId, name: &str) -> Address {
     Address::new(Holder::Track(track.0), name)
 }
 
+/// Parameter under a strip or track-panel control.
+pub fn parameter(control: crate::hit::Control) -> Option<&'static str> {
+    use crate::hit::Control;
+    Some(match control {
+        Control::Fader => strip::VOLUME,
+        Control::Pan => strip::PAN,
+        Control::Width => strip::WIDTH,
+        Control::Mute => strip::MUTE,
+        Control::Trim => strip::TRIM_VOLUME,
+        _ => return None,
+    })
+}
+
+/// Only the control under the pointer. A send on a fader has its own
+/// address even when the sending track also has a volume envelope.
+pub fn control_rows(song: &ProjectState, id: mixer::StripId, control: crate::hit::Control, to: Option<TrackId>) -> Vec<Row> {
+    let Some(name) = parameter(control) else { return Vec::new() };
+    let holder = match (id, to) {
+        (mixer::StripId::Track(track), Some(to)) if track != to => {
+            let Some(send) = crate::faders::send(song, to, track) else {
+                return vec![Row::Dim("No send".into())];
+            };
+            Holder::Send(send.id.0)
+        }
+        (mixer::StripId::Track(track), _) => Holder::Track(track.0),
+        _ => Holder::Master,
+    };
+    envelope_rows(song, Address::new(holder, name))
+}
+
+pub fn envelope_rows(song: &ProjectState, address: Address) -> Vec<Row> {
+    let Some(lane) = song.automation.on(&address) else {
+        return vec![Row::Pick {
+            label: "Show envelope".into(),
+            checked: false,
+            edit: toggle(song, address),
+        }];
+    };
+    let id = lane.id;
+    let mut rows = vec![Row::Heading("Automation".into())];
+    if song.mode_for(&address) == automation::Mode::Read && song.plays(lane) {
+        rows.push(Row::Dim("Read · returns to the curve".into()));
+    }
+    for (label, checked, action) in [
+        (
+            "Show envelope",
+            lane.visible,
+            Action::ShowEnvelope {
+                id,
+                visible: !lane.visible,
+            },
+        ),
+        ("Arm", lane.armed, Action::SetEnvelopeArmed { id, armed: !lane.armed }),
+        (
+            "Bypass",
+            lane.bypassed,
+            Action::SetEnvelopeBypassed {
+                id,
+                bypassed: !lane.bypassed,
+            },
+        ),
+        ("Remove envelope", false, Action::RemoveEnvelope { id }),
+    ] {
+        rows.push(Row::Pick {
+            label: label.into(),
+            checked,
+            edit: Edit::Project(action.into()),
+        });
+    }
+    rows
+}
+
 fn toggle(song: &ProjectState, target: Address) -> Edit {
     let action = if let Some(lane) = song.automation.on(&target) {
         Action::ShowEnvelope {
@@ -187,6 +259,25 @@ mod tests {
         }
         panic!("missing edit")
     }
+    #[test]
+    fn a_control_menu_only_changes_its_own_envelope() {
+        use crate::hit::Control;
+        let mut song = ProjectState::from_parts([track::Track::new(VOX, "Vox")], []);
+        let pan = address(VOX, strip::PAN);
+        for name in ["Show envelope", "Arm", "Bypass", "Remove envelope"] {
+            let edit = control_rows(&song, VOX.into(), Control::Pan, None)
+                .into_iter()
+                .find_map(|row| match row {
+                    Row::Pick { label, edit, .. } if label == name => Some(edit),
+                    _ => None,
+                })
+                .expect("offered on the pan knob");
+            song = apply(&song, edit);
+            assert_eq!(song.automation.on(&pan).is_some(), name != "Remove envelope");
+            assert!(song.automation.on(&address(VOX, strip::VOLUME)).is_none());
+        }
+    }
+
     #[test]
     fn lane_keys_show_and_hide_without_changing_the_mix() {
         let mut song = ProjectState::from_parts([track::Track::new(VOX, "Vox")], []);
