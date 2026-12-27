@@ -124,25 +124,95 @@ fn claim(path: &Path) -> Option<fs::File> {
 /// The settings as a file holds them.
 pub fn text(settings: &DeviceSettings) -> String {
     format!(
-        "version {VERSION}\nkey_bindings {}\ntransport {}\nrender_ahead {}\noutput {}\n",
+        "version {VERSION}\nkey_bindings {}\ntransport {}\nrender_ahead {}\noutput {}\nfollowing {}\nplugin_failure {}\ndisplay {}\nmidi {}\nopen_home {}\nplugin_folders {}\n",
         session_text::value_text(&settings.key_bindings),
         session_text::value_text(&settings.transport),
         session_text::value_text(&settings.render_ahead),
         session_text::value_text(&settings.output),
+        session_text::value_text(&settings.following),
+        session_text::value_text(&settings.plugin_failure),
+        session_text::value_text(&settings.display),
+        session_text::value_text(&settings.midi),
+        session_text::value_text(&settings.open_home),
+        session_text::value_text(&settings.plugin_folders),
     )
+}
+
+fn complete(text: &str) -> bool {
+    [
+        "key_bindings",
+        "transport",
+        "render_ahead",
+        "output",
+        "following",
+        "plugin_failure",
+        "display",
+        "midi",
+        "open_home",
+        "plugin_folders",
+    ]
+    .iter()
+    .all(|group| text.lines().any(|line| line.split_whitespace().next() == Some(group)))
+}
+
+/// An explicit import is all or nothing, unlike recovery at startup.
+pub fn import(text: &str) -> Result<DeviceSettings, String> {
+    let (settings, errors) = read_text(text, &DeviceSettings::default());
+    if !complete(text) {
+        return Err("Choose a complete device settings export".into());
+    }
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
+    let guard = &settings.render_ahead;
+    let output = &settings.output;
+    if !(1..=render_ahead::MOST_MS).contains(&guard.depth_ms)
+        || !(render_ahead::FEWEST_BLOCK..=render_ahead::MOST_BLOCK).contains(&guard.block_frames)
+        || !(15..=120).contains(&settings.display.meter_hz)
+        || settings.display.time_anchor > 2
+        || settings.display.row_anchor > 2
+        || (output.sample_rate != 0 && !(8000..=384000).contains(&output.sample_rate))
+        || output.buffer_size > 65536
+        || settings.plugin_folders.iter().any(|path| !Path::new(path).is_absolute())
+    {
+        return Err("Settings outside supported range".into());
+    }
+    Ok(settings)
+}
+
+fn backup(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".bak");
+    PathBuf::from(name)
 }
 
 /// The settings at `path`, and what didn't read: that is as `before` has it, all of it with no file.
 fn read(path: &Path, before: &DeviceSettings) -> (DeviceSettings, Option<String>) {
+    let recover = || {
+        fs::read_to_string(backup(path))
+            .ok()
+            .and_then(|text| import(&text).ok())
+            .unwrap_or_else(|| before.clone())
+    };
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => return (before.clone(), None),
-        Err(why) => return (before.clone(), Some(format!("{}: {why}", path.display()))),
+        Err(why) => return (recover(), Some(format!("{}: {why}", path.display()))),
     };
-    let (settings, unread) = read_text(&text, before);
+    let (settings, mut unread) = read_text(&text, before);
+    // An interrupted copy can end on a perfectly valid field boundary.
+    // Older versions have fewer groups and no recovery copy.
+    if unread.is_empty() && !complete(&text) && backup(path).exists() {
+        unread.push("incomplete settings file".into());
+    }
+    if unread.is_empty() {
+        return (settings, None);
+    }
+    // Repair only groups that did not read. Valid hand edits still win.
+    let (settings, _) = read_text(&text, &recover());
     let trouble = (!unread.is_empty()).then(|| {
         format!(
-            "{}: {}; those are their defaults now, and the file is kept as {} when next written",
+            "{}: {}; using saved values or defaults, and the file is kept as {} when next written",
             path.display(),
             unread.join("; "),
             aside(path).display()
@@ -180,6 +250,12 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
             "key_bindings" => group(value).map(|v| settings.key_bindings = v),
             "transport" => group(value).map(|v| settings.transport = v),
             "render_ahead" => group(value).map(|v| settings.render_ahead = v),
+            "following" => group(value).map(|v| settings.following = v),
+            "plugin_failure" => group(value).map(|v| settings.plugin_failure = v),
+            "open_home" => group(value).map(|v| settings.open_home = v),
+            "plugin_folders" => group(value).map(|v| settings.plugin_folders = v),
+            "midi" => group(value).map(|v| settings.midi = v),
+            "display" => group(value).map(|v| settings.display = v),
             "output" => group(value).map(|v| settings.output = v),
             other => Err(format!("no group is called `{other}`")),
         };
@@ -214,8 +290,12 @@ impl SettingsFile {
         let mut part = path.as_os_str().to_owned();
         part.push(".part");
         let part = PathBuf::from(part);
-        fs::write(&part, text(settings)).map_err(|why| format!("{}: {why}", part.display()))?;
-        fs::rename(&part, path).map_err(|why| format!("{}: {why}", path.display()))
+        let contents = text(settings);
+        for target in [path, &backup(path)] {
+            fs::write(&part, &contents).map_err(|why| format!("{}: {why}", part.display()))?;
+            fs::rename(&part, target).map_err(|why| format!("{}: {why}", target.display()))?;
+        }
+        Ok(())
     }
 }
 

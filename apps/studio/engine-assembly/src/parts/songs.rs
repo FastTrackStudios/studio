@@ -236,6 +236,7 @@ impl Engine {
     /// what its project holds.
     pub(crate) fn song_mixdown(&self, doc: &session_history::SessionHistory, folder: &Path) -> mixdown::EngineMixdown {
         mixdown::EngineMixdown {
+            alerts: self.mixdown.alerts.clone(),
             mix: Arc::clone(&self.mix),
             slept: Arc::default(),
             project: Arc::new(Traced(doc.clone())),

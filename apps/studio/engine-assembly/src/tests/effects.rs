@@ -34,6 +34,8 @@ fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
             feed: None,
             catalog: None,
             late_answers: None,
+            rescan: None,
+            offline_failure: None,
         }
     });
     let config = Config {
@@ -1827,6 +1829,8 @@ fn engine_with_muted_plug_ins(host: &Arc<FakeHost>) -> Engine {
         feed: None,
         catalog: None,
         late_answers: None,
+        rescan: None,
+        offline_failure: None,
     };
     let config = Config {
         output: Output::Offline,

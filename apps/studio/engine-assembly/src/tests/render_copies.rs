@@ -200,9 +200,13 @@ impl plugin_sandbox::launch::Process for Threaded {
 /// The fake host's plug-ins in a sandbox made for an engine playing live,
 /// its deadline one no child can meet: live, each block passes dry.
 fn sandboxed() -> effect_making::Hosting {
+    with_launcher(Arc::new(ThreadChild))
+}
+
+fn with_launcher(launch: Arc<dyn plugin_sandbox::launch::Launch>) -> effect_making::Hosting {
     use plugin_audio::PluginSound as _;
     let sandbox = plugin_sandbox::SandboxHost::new(plugin_sandbox::Setup {
-        launch: Arc::new(ThreadChild),
+        launch,
         catalog: Arc::new(plugin_host_fake::FakeHost::new()),
         wait: plugin_sandbox::Wait::Live {
             deadline: std::time::Duration::ZERO,
@@ -214,7 +218,7 @@ fn sandboxed() -> effect_making::Hosting {
     });
     let sound = sandbox.clone();
     effect_making::Hosting {
-        host: Arc::new(sandbox),
+        host: Arc::new(sandbox.clone()),
         sound: Box::new(move |instance, rate, rendering| match rendering {
             effect_making::Rendering::Live => sound.sound(instance, rate),
             effect_making::Rendering::Offline => sound.offline_sound(instance, rate),
@@ -223,6 +227,8 @@ fn sandboxed() -> effect_making::Hosting {
         feed: None,
         catalog: None,
         late_answers: None,
+        rescan: None,
+        offline_failure: Some(Arc::new(move |id| sandbox.offline_failure(id))),
     }
 }
 
@@ -373,6 +379,236 @@ fn physical_outputs_on_the_null_clock() {
                 _ => 0.,
             };
             assert!((sample - expected).abs() < 1e-6, "output {}", i + 1);
+        }
+    }
+}
+
+mod dying_plugin {
+    use super::*;
+    use device_settings::{DeviceAction, PluginFailure};
+    use plugin_sandbox::launch::{Launch, Launched, Process};
+    use render::Mixdown as _;
+    use std::io::{self, BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+
+    struct Child(std::process::Child);
+    impl Process for Child {
+        fn ended(&mut self) -> Option<String> {
+            self.0.try_wait().unwrap().map(|status| status.to_string())
+        }
+        fn kill(&mut self) {
+            // The sandbox also asks a child that exited on its own to stop.
+            drop(self.0.kill());
+        }
+    }
+    struct Launcher;
+    impl Launch for Launcher {
+        fn launch(&self, _: &plugin_host::Descriptor) -> io::Result<Launched> {
+            let mut child = Command::new(std::env::current_exe()?)
+                .args(["dying_plugin::serve_child", "--nocapture", "--test-threads=1"])
+                .env("STUDIO_TEST_DYING_CHILD", "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()?;
+            let mut from = BufReader::new(child.stdout.take().unwrap());
+            // libtest prints its heading before our child takes over stdout.
+            let mut line = String::new();
+            while !line.ends_with("ready for blocks\n") {
+                line.clear();
+                if from.read_line(&mut line)? == 0 {
+                    return Err(io::Error::other("test child did not start"));
+                }
+            }
+            Ok(Launched {
+                to: Box::new(child.stdin.take().unwrap()),
+                from: Box::new(from),
+                process: Box::new(Child(child)),
+            })
+        }
+    }
+
+    struct Dies;
+    impl plugin_audio::PluginSound for Dies {
+        fn sound(&self, _: plugin_host::InstanceId, _: f32) -> Result<Box<dyn Processor>, plugin_host::PluginError> {
+            Ok(Box::new(Dies))
+        }
+    }
+    impl Processor for Dies {
+        fn name(&self) -> &'static str {
+            "Test gain"
+        }
+        fn ports(&self) -> &[Port] {
+            THROUGH
+        }
+        fn process(&mut self, block: &Block, _: &Inputs<'_>, _: &mut Outputs<'_>) {
+            if block.start > 0 {
+                std::process::exit(42);
+            }
+        }
+    }
+    #[test]
+    fn serve_child() {
+        if std::env::var_os("STUDIO_TEST_DYING_CHILD").is_none() {
+            return;
+        }
+        println!("ready for blocks");
+        io::stdout().flush().unwrap();
+        plugin_sandbox::child::run(
+            &|_, _| {
+                Ok(plugin_sandbox::child::Opened {
+                    host: Arc::new(plugin_host_fake::FakeHost::new()),
+                    sound: Arc::new(Dies),
+                    feed: None,
+                })
+            },
+            Box::new(BufReader::new(io::stdin())),
+            Box::new(io::stdout()),
+        )
+        .unwrap();
+    }
+
+    fn vocal(name: &str) -> Song {
+        let song = Song::hosting(
+            name,
+            Some(with_launcher(Arc::new(Launcher))),
+            crate::Config {
+                output: crate::Output::Offline,
+                ..Default::default()
+            },
+        );
+        song.track(1, "Voice", None);
+        song.audio(1, 1, 0., &vec![0.5; 96000]);
+        song.effect(Owner::Track(TrackId(1)), 10, &plugin_host_fake::gain().to_string(), &[]);
+        song.engine()
+            .change_settings(DeviceAction::PluginFailure(PluginFailure::Report))
+            .unwrap();
+        song
+    }
+
+    #[test]
+    fn a_dying_plugin_is_reported_on_mixes_stems_and_frozen_files() {
+        use render::Listening as _;
+        let song = vocal("loss-mix");
+        let printed = song
+            .engine()
+            .listening
+            .render_mix(render::RenderMix {
+                request: render::RenderRequest {
+                    source: render::Source::Master,
+                    naming: render::Naming {
+                        folder: "Renders".into(),
+                        pattern: "$track".into(),
+                    },
+                    ..Default::default()
+                },
+                bypass_signal: false,
+                exact: true,
+                full: false,
+            })
+            .unwrap();
+        assert!(printed[0].losses[0].contains("Voice"));
+        let song = vocal("loss-freeze");
+        let action = song.engine().freeze_track(TrackId(1), 0.).unwrap();
+        let item::ItemAction::AddItem { item } = action else {
+            panic!("expected print")
+        };
+        assert!(matches!(item.data.get("freeze_losses"),Some(item::KindValue::Text(s)) if s.contains("Voice")));
+        let song = vocal("loss-bounce");
+        let engine = song.engine();
+        engine
+            .start_bounce(render::BounceRequest {
+                stems: true,
+                buses: vec!["Voice".into()],
+                ..Default::default()
+            })
+            .unwrap();
+        engine.bounces.wait();
+        let report = engine.bounces.read(None).unwrap();
+        let files = &report.songs[0].files;
+        assert_eq!(files.len(), 2, "{report:?}");
+        assert!(files.iter().all(|f| f.losses.len() == 1 && f.losses[0].contains("Voice")));
+    }
+
+    #[test]
+    fn a_dying_plugin_follows_the_prepared_album_into_its_delivery_reports() {
+        use render_engine::album::{MixChange, Source};
+        let song = vocal("loss-album");
+        let engine = song.engine();
+        let mut copy = engine.mixdown.as_it_is();
+        let source = Source {
+            settings: Default::default(),
+            key: "voice".into(),
+            inspect: Arc::new(|| MixChange::Current),
+            crossfade_ms: 0,
+            entry: 1,
+            title: "Voice".into(),
+            artist: String::new(),
+            isrc: String::new(),
+            gap_ms: 0,
+            fade_in_ms: 0,
+            fade_out_ms: 0,
+            span: Some(render::Span::new(0., 2.)),
+            load: Box::new(move || {
+                let (factory, why) = copy.split_album()?;
+                Ok((Arc::new(copy), factory, why))
+            }),
+        };
+        engine.album.prepare("loss".into(), vec![source], None).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while engine.album.read().preparing {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        let report = engine.album.read();
+        assert_eq!(report.error, None);
+        assert_eq!(report.measured[0].losses.len(), 1);
+        let audio = engine.album.prepared().unwrap();
+        let reports = crate::delivery::export_album(&audio, &song.folder, "Album", "Artist", -1.).unwrap();
+        assert_eq!(reports.len(), 4);
+        assert!(
+            reports
+                .iter()
+                .all(|file| file.losses.len() == 1 && file.losses[0].contains("Voice"))
+        );
+    }
+
+    #[test]
+    fn losing_a_real_process_obeys_all_three_export_settings() {
+        for (name, mode, cancel) in [
+            ("report", PluginFailure::Report, false),
+            ("stop", PluginFailure::Stop, false),
+            ("warn", PluginFailure::Warn, true),
+            ("continue", PluginFailure::Warn, false),
+        ] {
+            let song = vocal(name);
+            let engine = song.engine();
+            engine.change_settings(DeviceAction::PluginFailure(mode)).unwrap();
+            std::thread::scope(|scope| {
+                let print = scope.spawn(|| {
+                    let mut copy = engine.mixdown.start(&render::Hears::Master, 0., 2.).unwrap();
+                    let result = copy.render(48000, &mut Vec::new());
+                    (result, copy.losses().to_vec())
+                });
+                if mode == PluginFailure::Warn {
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                    loop {
+                        if let Some((id, warning)) = engine.export_warnings().first() {
+                            assert!(warning.contains("Voice"), "{warning}");
+                            if cancel {
+                                assert!(engine.cancel_export_warning(*id));
+                            }
+                            break;
+                        }
+                        assert!(!print.is_finished() && std::time::Instant::now() < deadline);
+                        std::thread::yield_now();
+                    }
+                }
+                let (result, losses) = print.join().unwrap();
+                assert_eq!(result.is_err(), cancel || mode == PluginFailure::Stop, "{name} {result:?}");
+                assert_eq!(losses.len(), 1, "{name} {losses:?}");
+                assert!(losses[0].contains("Voice") && losses[0].contains("stopped at"), "{losses:?}");
+                assert!(engine.export_warnings().is_empty());
+            });
         }
     }
 }

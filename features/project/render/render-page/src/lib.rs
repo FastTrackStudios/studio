@@ -139,8 +139,13 @@ pub fn page(report: &RenderReport, song: &str) -> String {
         .files
         .iter()
         .map(|file| {
+            let warnings: String = file
+                .losses
+                .iter()
+                .map(|warning| format!("<tr><td colspan=\"{}\">{}</td></tr>\n", HEADS.len(), escaped(warning)))
+                .collect();
             format!(
-                "<tr>{}</tr>\n",
+                "<tr>{}</tr>\n{warnings}",
                 row(file)
                     .cells()
                     .iter()

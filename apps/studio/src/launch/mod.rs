@@ -665,14 +665,20 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     if product() == Product::Session && options.handed_nothing() && signal.is_none() {
         let config = studio_config::load(env, &crate::library::platform(), &crate::library::read_file)
             .map_err(|why| format!("the configuration: {why}"))?;
-        let places = launcher_home::Places::of(&config, crate::library::platform().data_dir.as_deref(), env);
-        let latest = places.recents().list().first().map(|recent| PathBuf::from(&recent.path));
-        if let Err(why) = std::fs::create_dir_all(&config.songs) {
-            eprintln!("session: the songs' folder isn't there ({}: {why})", config.songs.display());
+        if !config
+            .device_settings
+            .as_deref()
+            .is_some_and(|p| studio_engine::at_startup(p).open_home)
+        {
+            let places = launcher_home::Places::of(&config, crate::library::platform().data_dir.as_deref(), env);
+            let latest = places.recents().list().first().map(|recent| PathBuf::from(&recent.path));
+            if let Err(why) = std::fs::create_dir_all(&config.songs) {
+                eprintln!("session: the songs' folder isn't there ({}: {why})", config.songs.display());
+            }
+            chosen_here = true;
+            instead_in = latest.is_some().then(|| config.songs.clone());
+            options.path = Some(session_to_open(latest, || launcher_home::new_project_folder(&config.songs, None)));
         }
-        chosen_here = true;
-        instead_in = latest.is_some().then(|| config.songs.clone());
-        options.path = Some(session_to_open(latest, || launcher_home::new_project_folder(&config.songs, None)));
     }
     // A split app opens Home on the set's Overview (docs/apps.md: no swipe
     // between sets; Open goes into the app's own view from there).
@@ -855,29 +861,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     };
     if hosts
         && joining.is_none()
-        && env("STUDIO_SHOW_LINK").as_deref() != Some("0")
         && let Some(file) = crate::show_follow::pass_file(crate::library::platform().data_dir)
     {
-        let hosted = crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env));
-        match hosted {
-            // The show never waits on it: another app may hold the port.
-            Err(why) => {
-                eprintln!("{}: no show link ({why}); carrying on", product().name().to_lowercase());
-                // Session's is its job: taken once it's free.
-                if product() == Product::Session {
-                    let (engine, port) = (engine.clone(), crate::show_follow::port(env));
-                    std::thread::Builder::new()
-                        .name("show host waits".into())
-                        .spawn(move || {
-                            while crate::show_follow::host(engine.clone(), &file, port).is_err() {
-                                std::thread::sleep(std::time::Duration::from_secs(2));
-                            }
-                        })
-                        .map_err(|why| format!("a thread for the show link: {why}"))?;
-                }
-            }
-            Ok(()) => {}
-        }
+        crate::show_follow::host(engine.clone(), file, crate::show_follow::port(env), env("STUDIO_SHOW_LINK"))?;
     }
     // This process's own numbers: nobody else's person, device or engine
     // is the same, in this session or one it joins.
@@ -1562,7 +1548,23 @@ fn start(
         }
         _ => config,
     };
-    let config = audio.configure(config);
+    let mut config = audio.configure(config);
+    if product() == Product::Session
+        && interface.is_none()
+        && let Some(path) = saved_output(output)
+    {
+        let saved = studio_engine::at_startup(&path);
+        if (8000..=384000).contains(&saved.output.sample_rate) {
+            config.rate = time::SampleRate::constant(saved.output.sample_rate);
+        }
+        config.buffer_guard = Some(studio_engine::BufferGuard {
+            block: saved
+                .render_ahead
+                .block_frames
+                .clamp(render_ahead::FEWEST_BLOCK, render_ahead::MOST_BLOCK),
+            window_ms: saved.render_ahead.depth_ms.clamp(1, render_ahead::MOST_MS),
+        });
+    }
     let started = crate::start_engine(config).or_else(|why| match saved_output(output) {
         // The system's default won't open; the interface chosen here may.
         Some(path) if interface.is_none() => match studio_engine::on_saved_output(config, &path) {

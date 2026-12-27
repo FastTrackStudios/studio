@@ -205,6 +205,8 @@ fn preset_as_a_set_moves_on(silent: bool) {
         feed: None,
         catalog: None,
         late_answers: None,
+        rescan: None,
+        offline_failure: None,
     }));
     for n in 1..=2 {
         make_song(&engine, &folders.songs, n);

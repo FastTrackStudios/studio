@@ -17,6 +17,8 @@
 //! date; what the one holding the pointer is in the middle of goes back
 //! there, for the view to draw and send as presence.
 
+mod marks;
+pub use marks::Target;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -37,6 +39,12 @@ use crate::gesture::PointerAt;
 /// the view moving.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
+    Menu {
+        target: Target,
+        at: Point,
+        rename: bool,
+    },
+    MarkDraft(marker::MarkerAction),
     Edit(Edit),
     Rows(f32),
     /// A change to this person's view (its zoom, its scroll), or what a
@@ -81,7 +89,10 @@ impl Act {
     /// Whether the view applies it from a preview, as it comes.
     #[must_use]
     pub fn is_live(&self) -> bool {
-        matches!(self, Act::View(_) | Act::RowsTo(_) | Act::Draft(_) | Act::Call { live: true, .. })
+        matches!(
+            self,
+            Act::View(_) | Act::RowsTo(_) | Act::Draft(_) | Act::MarkDraft(_) | Act::Call { live: true, .. }
+        )
     }
 }
 
@@ -398,6 +409,18 @@ pub fn profile(bindings: &Bindings) -> Profile {
                 held: None,
                 on: tool::Trigger::press(tool::Button::Left, 2),
                 tool: PANEL.to_owned(),
+            },
+            Pick {
+                over: "tcp-row".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Right, 1),
+                tool: PANEL.to_owned(),
+            },
+            Pick {
+                over: "band".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Right, 1),
+                tool: BANDS.to_owned(),
             },
             // The bands under the ruler, a click or a double-click.
             Pick {
@@ -1882,6 +1905,20 @@ impl Tool for Panel {
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         match input {
             Input::Press {
+                at,
+                button: tool::Button::Right,
+                ..
+            } => {
+                let Some(row) = geometry.at(*at).into_iter().find(|a| a.kind == "tcp-row") else {
+                    return Out::Nothing;
+                };
+                Out::Commit(vec![Act::Menu {
+                    target: Target::Track(TrackId(row.num("track") as u64)),
+                    at: *at,
+                    rename: false,
+                }])
+            }
+            Input::Press {
                 at, held: keys, clicks, ..
             } => {
                 (self.row, self.select_on_release) = (None, None);
@@ -2012,13 +2049,14 @@ pub const BANDS: &str = "fts.bands";
 /// again, elsewhere on the tempo band adds a tempo point on that bar, on
 /// the key band types a key there, on the chord band types the chord there.
 pub struct Bands {
+    drag: Option<marks::Drag>,
     scene: SceneRef,
 }
 
 impl Bands {
     #[must_use]
     pub fn new(scene: SceneRef) -> Bands {
-        Bands { scene }
+        Bands { scene, drag: None }
     }
 }
 
@@ -2034,13 +2072,34 @@ impl Tool for Bands {
     }
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
-        let Input::Press { at, clicks, .. } = input else {
-            return if matches!(input, Input::Cancel) {
-                Out::Cancel
-            } else {
-                Out::Nothing
+        let Input::Press { at, clicks, button, .. } = input else {
+            return match input {
+                Input::Cancel => {
+                    self.drag = None;
+                    Out::Cancel
+                }
+                Input::Move { at, held, .. } if self.drag.is_some() => {
+                    let change = self.drag.and_then(|d| d.moved(&self.scene.borrow(), at.x, held.shift));
+                    Out::Preview {
+                        actions: change.into_iter().map(Act::MarkDraft).collect(),
+                        readout: None,
+                    }
+                }
+                Input::Release { at, held } => {
+                    let Some(d) = self.drag.take() else { return Out::Nothing };
+                    let scene = self.scene.borrow();
+                    if (at.x - d.press.x).abs() < 3. {
+                        Out::Commit(acts(crate::gesture::seek(at.x, scene.pixels_per_second)))
+                    } else if let Some(change) = d.moved(&scene, at.x, held.shift) {
+                        Out::Commit(vec![Act::Edit(Edit::Project(change.into()))])
+                    } else {
+                        Out::Cancel
+                    }
+                }
+                _ => Out::Nothing,
             };
         };
+        self.drag = None;
         let under = geometry.at(*at);
         let Some(band) = under
             .iter()
@@ -2050,6 +2109,23 @@ impl Tool for Bands {
             return Out::Nothing;
         };
         let scene = self.scene.borrow();
+        // Condensed, the flags share the regions' band.
+        let compact = band == "regions" && !geometry.anchors.iter().any(|a| a.kind == "band" && a.text("band") == "markers");
+        let flag = compact.then(|| marks::Drag::hit(&scene, "markers", *at)).flatten();
+        if let Some(drag) = flag.or_else(|| marks::Drag::hit(&scene, &band, *at)) {
+            if *button == tool::Button::Right || *clicks == 2 {
+                return Out::Commit(vec![Act::Menu {
+                    target: drag.target(),
+                    at: *at,
+                    rename: *clicks == 2,
+                }]);
+            }
+            self.drag = Some(drag);
+            return Out::Nothing;
+        }
+        if *button == tool::Button::Right {
+            return Out::Nothing;
+        }
         let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0).max(0.0);
         let ruler = crate::ruler(&scene.project);
         let bar = crate::gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar);

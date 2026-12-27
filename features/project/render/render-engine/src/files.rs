@@ -105,6 +105,7 @@ pub fn rendered(
             }
         }
     }
+    work.losses = mixing.losses().to_vec();
     Ok(samples)
 }
 
@@ -278,6 +279,13 @@ pub fn tapped(
         for (writer, path) in writers.drain(..).zip(paths) {
             writer.finalize().map_err(|why| failed(path, why.to_string()))?;
         }
+        if !mixing.losses().is_empty() {
+            let report = mixing.losses().join("\n");
+            for path in paths {
+                let sidecar = path.with_extension("wav.losses.txt");
+                std::fs::write(&sidecar, &report).map_err(|why| failed(&sidecar, why.to_string()))?;
+            }
+        }
         for (part, path) in parts.iter().zip(paths) {
             std::fs::rename(part, path).map_err(|why| failed(path, why.to_string()))?;
         }
@@ -377,6 +385,7 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
         };
         work.file_written(index, &written, count, request.format.sample_rate);
         done.push(RenderedFile {
+            losses: std::mem::take(&mut work.losses),
             path: file.path.clone(),
             frames: frames as u64,
             loudness,

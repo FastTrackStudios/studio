@@ -1,0 +1,340 @@
+use super::*;
+use crate::show_follow;
+use device_settings::{DeviceAction, Display, Following};
+use serde_json::{Value, json};
+use studio_engine::Engine;
+
+pub(crate) fn serve(engine: &Engine, args: &Value) -> Result<Value, String> {
+    let fields = args.as_object().ok_or("Expected a settings object")?;
+    if fields.len() > 1 {
+        return Err("Change one setting at a time".into());
+    }
+    if let Some((name, value)) = fields.iter().next() {
+        let boolean = || value.as_bool().ok_or("Expected true or false");
+        match name.as_str() {
+            "cancel_warning" => {
+                if !engine.cancel_export_warning(value.as_u64().ok_or("Expected a warning number")?) {
+                    return Err("Warning expired".into());
+                }
+            }
+            "open_home" => {
+                engine
+                    .change_settings(DeviceAction::OpenHome(boolean()?))
+                    .map_err(|e| e.to_string())?;
+            }
+            "sample_rate" => {
+                let hz = value
+                    .as_u64()
+                    .filter(|hz| *hz == 0 || (8000..=384000).contains(hz))
+                    .ok_or("Expected a supported sample rate")?;
+                engine
+                    .change_settings(DeviceAction::Output(audio_device::OutputAction::ChooseOutput {
+                        output_device: None,
+                        sample_rate: Some(hz as u32),
+                        buffer_size: None,
+                    }))
+                    .map_err(|e| e.to_string())?;
+            }
+            "plugin_folders" => {
+                let folders: Vec<String> = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                if folders.iter().any(|f| !std::path::Path::new(f).is_absolute()) {
+                    return Err("Choose absolute plug-in folders".into());
+                }
+                engine
+                    .change_settings(DeviceAction::PluginFolders(folders))
+                    .map_err(|e| e.to_string())?;
+            }
+            "rescan" => {
+                if boolean()? {
+                    return engine
+                        .rescan_plugins()
+                        .map(|r| json!({"found":r.found.len(),"failed":r.failed,"blocked":r.blocked}));
+                }
+            }
+            "following" => show_follow::enable(engine, boolean()?)?,
+            "new_pass" => {
+                if boolean()? {
+                    show_follow::renew()?;
+                }
+            }
+            "export" => {
+                if boolean()? {
+                    return Ok(json!(engine.settings_text()));
+                }
+            }
+            "import" => {
+                let settings = engine.import_settings(value.as_str().ok_or("Expected Styx")?)?;
+                if show_follow::status().is_some_and(|s| !s.forced) {
+                    show_follow::enable(engine, settings.following == Following::Automatic)?;
+                }
+            }
+            "display" => {
+                let mut current = json!(engine.device_settings().display);
+                for (k, v) in value.as_object().ok_or("Expected display fields")? {
+                    current[k] = v.clone();
+                }
+                let display = serde_json::from_value(current).map_err(|e| e.to_string())?;
+                engine.change_settings(DeviceAction::Display(display)).map_err(|e| e.to_string())?;
+            }
+            "stop" => {
+                let behaviour = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                engine
+                    .change_settings(DeviceAction::Transport(transport::TransportPreferenceAction::SetStopBehaviour {
+                        behaviour,
+                    }))
+                    .map_err(|e| e.to_string())?;
+            }
+            "plugin_failure" => {
+                let action = DeviceAction::PluginFailure(serde_json::from_value(value.clone()).map_err(|e| e.to_string())?);
+                engine.change_settings(action).map_err(|e| e.to_string())?;
+            }
+            _ => return Err("Unknown setting".into()),
+        }
+    }
+    Ok(
+        json!({"export_warnings":engine.export_warnings(),"device":engine.device_settings(),"link":show_follow::status().map(|s|json!({"enabled":s.enabled,"forced":s.forced,"listening":s.listening,"peers":s.peers,"problem":s.problem}))}),
+    )
+}
+
+pub(crate) fn zoom(display: Display) -> timeline_view_model::tools::Zooming {
+    timeline_view_model::tools::Zooming {
+        time: TIME_CENTERS[usize::from(display.time_anchor.min(2))].1,
+        rows: ROWS_CENTERS[usize::from(display.row_anchor.min(2))].1,
+        drag: timeline_view_model::edge::DragZoom {
+            time: display.drag_time,
+            rows: display.drag_rows,
+        },
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Apply(pub Callback<Value>);
+
+#[component]
+pub(super) fn Sharing() -> Element {
+    let apply = use_context::<Apply>().0;
+    let mut status = use_signal(show_follow::status);
+    let mut pass = use_signal(|| None::<String>);
+    use_future(move || async move {
+        loop {
+            futures_timer::Delay::new(std::time::Duration::from_millis(250)).await;
+            let next = show_follow::status();
+            if *status.peek() != next {
+                status.set(next);
+            }
+        }
+    });
+    let Some(s) = status() else {
+        return rsx! {};
+    };
+    let shown = pass().unwrap_or_else(|| "••••-••••-••••".into());
+    let label = if !s.enabled {
+        "Off"
+    } else if s.listening {
+        "Listening"
+    } else {
+        "Starting…"
+    };
+    rsx! {
+        Group {title:"Show link",
+            Field {label:"Let other devices on this network follow",
+                if s.forced {
+                    span {"{label} · STUDIO_SHOW_LINK"}
+                } else {
+                    Toggle {mark:"following",on:s.enabled,ontoggle:move|on:bool|apply.call(json!({"following":on}))}
+                    span {style:"margin-left:10px;color:{DIM};","{label} · On by default"}
+                }
+            }
+            if let Some(problem)=s.problem { Note {"{problem}"} }
+            if s.listening {
+                Field {label:"Connected",
+                    if s.peers.is_empty() {"No followers"}
+                    for peer in s.peers { span {style:"margin-right:8px;","Peer {peer}"} }
+                }
+                Field {label:"Pass",
+                    span {style:"font-family:monospace;letter-spacing:1px;", "{shown}"}
+                    Press {style:BUTTON, onclick:move |_|{
+                        pass.set(if pass().is_some(){None}else{show_follow::reveal().ok()});
+                    }, if pass().is_some() {"Hide"} else {"Show"} }
+                    Press {style:BUTTON,onclick:move |_|{pass.set(None);apply.call(json!({"new_pass":true}));},"New pass"}
+                }
+                Note {"A new pass disconnects all followers."}
+            }
+        }
+    }
+}
+
+#[component]
+pub(super) fn General(stay: bool, home: bool) -> Element {
+    let apply = use_context::<Apply>().0;
+    let mut path = use_signal(String::new);
+    let mut result = use_signal(String::new);
+    let engine = use_context::<View>().engine;
+    let transfer = move |export: bool| -> Result<String, String> {
+        let engine = engine.as_ref().ok_or("No engine")?;
+        let file = std::path::PathBuf::from(path().trim());
+        if !file.is_absolute() {
+            return Err("Enter a full file path".into());
+        }
+        if export {
+            use std::io::Write;
+            let mut out = std::fs::File::create_new(&file).map_err(|e| e.to_string())?;
+            out.write_all(engine.settings_text().as_bytes()).map_err(|e| e.to_string())?;
+            Ok("Exported".into())
+        } else {
+            if !file.is_file() || file.metadata().map_err(|e| e.to_string())?.len() > 4_194_304 {
+                return Err("Choose a settings file up to 4 MB".into());
+            }
+            let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+            serve(engine, &json!({"import":text}))?;
+            Ok("Imported".into())
+        }
+    };
+    let run = use_callback(move |export| result.set(transfer(export).unwrap_or_else(|e| e)));
+    rsx! {
+        if crate::launch::product()==crate::launch::Product::Session {
+            Group {title:"Startup",
+                Field {label:"Open Session on",
+                    Segments {values:vec![0,1],on:Some(u32::from(home)),mark:"home",words:|n:u32|if n==0{"Last song".to_owned()}else{"Home".to_owned()},
+                        onpick:move |n|apply.call(json!({"open_home":n==1}))}
+                }
+            }
+        }
+        Group {title:"Transport",
+            Field {label:"When playback stops",
+                Segments {values:vec![0,1],on:Some(u32::from(stay)),mark:"stop",words:|n:u32|if n==0{"Return to start".to_owned()}else{"Stay in place".to_owned()},
+                    onpick:move|n|apply.call(json!({"stop":if n==0{"return"}else{"stay"}}))}
+            }
+        }
+        Group {title:"Device settings",
+            Field {label:"Settings file",
+                input {style:INPUT,placeholder:"Full path to a .styx file",value:"{path}",oninput:move|e|path.set(e.value()),onkeydown:move|e|e.stop_propagation()}
+            }
+            Field {label:"",
+                Press {style:BUTTON,onclick:move|_|run.call(true),"Export"}
+                Press {style:BUTTON,onclick:move|_|run.call(false),"Import"}
+                span {"{result}"}
+            }
+            Note {"Import replaces device settings and may restart audio. Passes stay on this device."}
+        }
+    }
+}
+
+/// Poll only while the host window is present. No pass or plug-in names
+/// cross the telemetry boundary.
+#[component]
+pub(crate) fn ExportWarning() -> Element {
+    let screen = use_context::<crate::screen::Screen>();
+    let engine = screen.platform.hub.as_ref().map(|hub| hub.borrow().engine().clone());
+    let watch = engine.clone();
+    let mut notices = use_signal(Vec::<(u64, String)>::new);
+    use_future(move || {
+        let watch = watch.clone();
+        async move {
+            let Some(engine) = watch else { return };
+            loop {
+                futures_timer::Delay::new(std::time::Duration::from_millis(80)).await;
+                let next = engine.export_warnings();
+                if *notices.peek() != next {
+                    notices.set(next);
+                }
+            }
+        }
+    });
+    let Some(engine) = engine else { return rsx! {} };
+    rsx! {
+        if !notices.read().is_empty(){
+            div {style:"position:fixed;top:44px;left:12%;right:12%;z-index:30000;display:flex;flex-direction:column;gap:6px;",
+                for (id,message) in notices() {
+                    {
+                        let engine=engine.clone();
+                        rsx!{
+                            div {key:"{id}", role:"alert",style:"display:flex;gap:14px;align-items:center;background:#292320;border:1px solid #cf9655;padding:14px 18px;border-radius:9px;color:#ffdbb4;",
+                                div {style:"flex:1;white-space:pre-line;","{message} Export will continue automatically."}
+                                Press {style:BUTTON,onclick:move|_|{engine.cancel_export_warning(id);},"Cancel"}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub(super) fn Plugins(folders: Vec<String>) -> Element {
+    let engine = use_context::<View>().engine;
+    let apply = use_context::<Apply>().0;
+    let mut path = use_signal(String::new);
+    let mut busy = use_signal(|| false);
+    let mut report = use_signal(String::new);
+    let standard = use_hook(|| {
+        let config = studio_config::load(&|k| std::env::var(k).ok(), &crate::library::platform(), &crate::library::read_file);
+        let mut all = config.map(|config| config.plugin_folders).unwrap_or_default();
+        all.extend(studio_assembly::effects::vst3_folders());
+        all.into_iter().map(|p| p.display().to_string()).collect::<Vec<_>>()
+    });
+    let add = folders.clone();
+    let scan = move |_| {
+        let Some(engine) = engine.clone() else { return };
+        if busy() {
+            return;
+        }
+        busy.set(true);
+        report.set(String::new());
+        let task = std::thread::spawn(move || engine.rescan_plugins());
+        spawn(async move {
+            while !task.is_finished() {
+                futures_timer::Delay::new(std::time::Duration::from_millis(150)).await;
+            }
+            busy.set(false);
+            report.set(match task.join() {
+                Ok(Ok(found)) => {
+                    let mut text = format!(
+                        "{} found · {} failed · {} blocked",
+                        found.found.len(),
+                        found.failed.len(),
+                        found.blocked.len()
+                    );
+                    for failure in found.failed {
+                        text.push_str(&format!("\n{} — {}", failure.path, failure.why));
+                    }
+                    for id in found.blocked {
+                        text.push_str(&format!("\n{id} — blocked"));
+                    }
+                    text
+                }
+                Ok(Err(why)) => why,
+                Err(_) => "Scan stopped unexpectedly".into(),
+            });
+        });
+    };
+    rsx! {
+        Group {title:"CLAP and VST3",
+            Field {label:"Standard folders",div {style:"line-height:20px;overflow-wrap:anywhere;",for folder in standard {div {"{folder}"}}}}
+            for (i,folder) in folders.iter().enumerate(){
+                {
+                    let mut next=folders.clone();
+                    next.remove(i);
+                    rsx!{ Field {label:"Additional folder",
+                        span {style:"flex:1;overflow-wrap:anywhere;","{folder}"}
+                        Press {style:BUTTON,onclick:move |_|apply.call(json!({"plugin_folders":next})),"Remove"}
+                    }}
+                }
+            }
+            Field {label:"Add folder",
+                input {style:INPUT,value:"{path}",placeholder:"Full path",oninput:move |e|path.set(e.value()),onkeydown:move|e|e.stop_propagation()}
+                Press {style:BUTTON,onclick:move |_|{
+                    let mut next=add.clone();
+                    let folder=path().trim().to_string();
+                    if !std::path::Path::new(&folder).is_dir(){report.set("Folder not found".into());return;}
+                    if !next.contains(&folder){next.push(folder);apply.call(json!({"plugin_folders":next}));}
+                    path.set(String::new());
+                },"Add"}
+            }
+            Field {label:"Catalog",Press {style:BUTTON,disabled:busy(),onclick:scan,if busy(){"Scanning…"}else{"Rescan plug-ins"}}}
+            Note {"Rescan to use changed folders now. Session also scans at startup."}
+            div {style:"padding:6px 14px;white-space:pre-wrap;overflow-wrap:anywhere;color:{DIM};","{report}"}
+        }
+    }
+}

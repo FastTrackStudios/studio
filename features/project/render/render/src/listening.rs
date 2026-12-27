@@ -1342,6 +1342,9 @@ pub enum AlbumCommand {
 /// Measurements of one prepared set entry, or of the reference.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AlbumMeasurement {
+    /// Offline effects that passed dry, including track and song position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub losses: Vec<String>,
     #[serde(default)]
     pub unavailable: Vec<(Option<u64>, String)>,
     #[serde(default)]

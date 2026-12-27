@@ -264,6 +264,8 @@ fn engine_with(scan: &Arc<Scan>, block: Block) -> Engine {
         feed: None,
         catalog: Some(Arc::clone(scan) as Arc<dyn PluginCatalog>),
         late_answers: None,
+        rescan: None,
+        offline_failure: None,
     };
     let engine = studio_parts::start_hosting(
         Config {
