@@ -545,7 +545,7 @@ fn gaps_are_filled_or_accepted() {
 }
 
 #[test]
-fn detecting_on_every_take_says_it_cant_yet() {
+fn detecting_on_every_take_reuses_the_source_ranges() {
     let (song, _, _, engine) = prepared();
     let every = EditRequest::Detect {
         group: GROUP,
@@ -554,7 +554,19 @@ fn detecting_on_every_take_says_it_cant_yet() {
         all_takes: true,
         settings: editing::DetectPatch::default(),
     };
-    assert!(matches!(engine.edit(song, every), Err(editing::RequestError::NotYet { .. })));
+    let first = song.after(&engine.edit(song.clone(), every.clone()).unwrap()).unwrap();
+    let group = first.group(GROUP).unwrap();
+    assert!(!group.events.is_empty());
+    assert!(!group.passes.is_empty());
+    let empty = EditingEngine::new(Memory::with([]));
+    let again = first.after(&empty.edit(first.clone(), every.clone()).unwrap()).unwrap();
+    let mut different = first.clone();
+    different.items = item::Items::from_items(first.items.all().iter().cloned().map(|mut i| {
+        i.offset += 0.1;
+        i
+    }));
+    assert!(empty.edit(different, every).is_err(), "a changed source range requires audio");
+    assert_eq!(again.group(GROUP).unwrap(), group);
 }
 
 // ── a plucked part, no drums anywhere ───────────────────────────────────

@@ -89,41 +89,39 @@ fn lane_name(comping: &Comping, lane: LaneId) -> String {
 /// with none named, the song's first edit group, else every track with two
 /// lanes or more.
 fn members(song: &Song, folder: Option<TrackId>) -> Vec<Member> {
-    if let Some(folder) = folder {
-        return song
-            .tracks
+    let tracks: Vec<_> = if let Some(folder) = folder {
+        song.tracks
             .all()
             .iter()
             .filter(|t| song.tracks.is_within(t.id, folder))
-            .filter_map(|t| {
-                let comping = song.lanes.get(&t.id).filter(|c| !c.lanes().is_empty())?;
-                Some(Member {
-                    track: t.id,
-                    class: t.name.clone(),
-                    lanes: comping.lanes().iter().map(|lane| (lane_name(comping, lane.id), lane.id)).collect(),
+            .filter(|t| song.lanes.get(&t.id).is_some_and(|c| !c.lanes().is_empty()))
+            .map(|t| (t.id, t.name.clone()))
+            .collect()
+    } else {
+        match song.editing.groups().first() {
+            Some(group) => group
+                .tracks
+                .iter()
+                .map(|t| {
+                    let class = t.classes.first().map_or_else(
+                        || song.tracks.get(t.track).map(|t| t.name.clone()).unwrap_or_default(),
+                        |c| c.0.clone(),
+                    );
+                    (t.track, class)
                 })
-            })
-            .collect();
-    }
-    let tracks: Vec<(TrackId, String)> = match song.editing.groups().first() {
-        Some(group) => group
-            .tracks
-            .iter()
-            .map(|t| {
-                let class = t.classes.first().map_or_else(
-                    || song.tracks.get(t.track).map(|t| t.name.clone()).unwrap_or_default(),
-                    |c| c.0.clone(),
-                );
-                (t.track, class)
-            })
-            .collect(),
-        None => song
-            .lanes
-            .iter()
-            .filter(|(_, comping)| comping.lanes().len() >= 2)
-            .map(|(track, _)| (*track, song.tracks.get(*track).map(|t| t.name.clone()).unwrap_or_default()))
-            .collect(),
+                .collect(),
+            None => song
+                .lanes
+                .iter()
+                .filter(|(_, comping)| comping.lanes().len() >= 2)
+                .map(|(track, _)| (*track, song.tracks.get(*track).map(|t| t.name.clone()).unwrap_or_default()))
+                .collect(),
+        }
     };
+    let display = tracks
+        .iter()
+        .filter_map(|(id, _)| song.lanes.get(id))
+        .max_by_key(|c| c.lanes().len());
     tracks
         .into_iter()
         .filter_map(|(track, class)| {
@@ -131,7 +129,16 @@ fn members(song: &Song, folder: Option<TrackId>) -> Vec<Member> {
             Some(Member {
                 track,
                 class,
-                lanes: comping.lanes().iter().map(|lane| (lane_name(comping, lane.id), lane.id)).collect(),
+                lanes: comping
+                    .lanes()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, lane)| {
+                        let display = display?;
+                        let slot = comping::matching_pass(comping, index, display)?;
+                        Some((lane_name(display, display.lanes()[slot].id), lane.id))
+                    })
+                    .collect(),
             })
         })
         .collect()
@@ -444,6 +451,32 @@ impl EditingEngine {
                 let Some(lane) = member.lanes.get(take) else { continue };
                 let items = audio::chosen(song, &song.on_lane(member.track, Some(*lane)));
                 sounds |= items.iter().any(|i| i.position < stretch.end && i.end() > stretch.start);
+                if let Some(group) = song
+                    .editing
+                    .group_of(member.track)
+                    .filter(|g| !g.passes.is_empty() && g.passes.iter().all(|p| p.complete))
+                {
+                    for item in items.iter().filter(|i| i.position < stretch.end && i.end() > stretch.start) {
+                        for pass in &group.passes {
+                            let Some(range) = pass.ranges.iter().find(|r| r.matches(item)) else {
+                                continue;
+                            };
+                            hits.extend(
+                                pass.waiting
+                                    .iter()
+                                    .chain(&group.events)
+                                    .filter(|e| {
+                                        range.holds(e) && e.at >= stretch.start.max(item.position) && e.at < stretch.end.min(item.end())
+                                    })
+                                    .map(|e| Strike {
+                                        class: e.class.0.clone(),
+                                        t: e.at,
+                                    }),
+                            );
+                        }
+                    }
+                    continue;
+                }
                 let heard = audio::hear(&self.media, &items, (stretch.start, stretch.end))?;
                 hits.extend(gate(&heard.samples, heard.rate, &GATE).into_iter().map(|at| Strike {
                     class: member.class.clone(),

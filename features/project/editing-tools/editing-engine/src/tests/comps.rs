@@ -377,3 +377,38 @@ fn best_comp_leaves_the_previous_take_between_punches() {
     let parts = crate::comps::recorded_parts(&song, TrackId(1), LaneId(2), Stretch { start: 2.0, end: 6.0 });
     assert_eq!(parts, [Stretch { start: 2.0, end: 3.5 }, Stretch { start: 4.0, end: 6.0 }]);
 }
+
+#[test]
+fn ranking_uses_the_cached_attacks_without_opening_the_media() {
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditRequest, Editing, Editor, GroupTrack};
+    let (mut song, media) = song();
+    let id = EditGroupId(5);
+    let mut group = EditGroup::new(id, "Drums", edit_classes_dsp::presets::drums());
+    group.tracks.push(GroupTrack::new(TrackId(1), [ClassLabel::new("Kick")]));
+    song.editing = Editing::from_groups([group]);
+    let detect = EditRequest::Detect {
+        group: id,
+        all_takes: true,
+        span: None,
+        classes: vec![],
+        settings: Default::default(),
+    };
+    let outcome = EditingEngine::new(media).edit(song.clone(), detect).unwrap();
+    let song = song.after(&outcome).unwrap();
+    let expected = song.group(id).unwrap().passes.iter().map(|p| p.waiting.len()).sum::<usize>() + song.group(id).unwrap().events.len();
+    assert!(expected > 0);
+    let ranked = EditingEngine::new(Memory::with([]))
+        .analyse_comps(
+            &song,
+            None,
+            None,
+            &CompAnalysisAction::RankTakes {
+                stretches: vec![Stretch { start: 0., end: 16. }],
+            },
+        )
+        .unwrap();
+    let CompAnalysisAnswer::Ranking { stretches } = ranked.answer else {
+        panic!("ranking")
+    };
+    assert_eq!(stretches[0].takes.iter().map(|t| t.played.len()).sum::<usize>(), expected);
+}

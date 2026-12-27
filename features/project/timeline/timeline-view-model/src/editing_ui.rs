@@ -231,9 +231,13 @@ fn by_part(project: &ProjectState, percussion: &EditGroup) -> Vec<EditGroup> {
 /// The hits button on `folder`: its tracks made an edit group if they
 /// aren't one, then every hit found.
 pub fn hits(project: &ProjectState, folder: TrackId) -> Edit {
+    find_hits(project, folder, false)
+}
+pub fn find_hits(project: &ProjectState, folder: TrackId, all_takes: bool) -> Edit {
     let (ids, made) = groups(project, folder);
     let detect = |id: EditGroupId| -> EditRequest {
-        serde_json::from_value(serde_json::json!({"action": "detect", "group": id.0})).expect("detect reads with its defaults")
+        serde_json::from_value(serde_json::json!({"action": "detect", "group": id.0,"all_takes":all_takes}))
+            .expect("detect reads with its defaults")
     };
     Edit::Engine(
         made.into_iter()
@@ -353,6 +357,9 @@ mod tests {
 
     #[test]
     fn the_hits_button_makes_the_folders_group_then_finds_the_hits() {
+        assert!(
+            matches!(find_hits(&kit(),TrackId(1),true),Edit::Engine(asks) if matches!(asks.last(), Some(EngineAsk::Edit(EditRequest::Detect{all_takes:true,..}))))
+        );
         let Edit::Engine(asks) = hits(&kit(), TrackId(1)) else {
             panic!("the engine's")
         };
