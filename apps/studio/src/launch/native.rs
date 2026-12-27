@@ -77,7 +77,7 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
 
 /// The window's size: `STUDIO_WINDOW_SIZE` (`402x874`, a phone's, for
 /// `studio gallery --windowed`), else 1440 by 900.
-fn window_size() -> (f64, f64) {
+pub(super) fn window_size() -> (f64, f64) {
     std::env::var("STUDIO_WINDOW_SIZE")
         .ok()
         .and_then(|size| {

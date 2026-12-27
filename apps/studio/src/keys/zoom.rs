@@ -20,7 +20,7 @@ const HEADER_H: f64 = 30.0;
 /// Where the arrangement's view is: the zoom across (pixels a second),
 /// the time at the left edge, how far down the tracks are scrolled
 /// (pixels), and the rows' zoom.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Framed {
     pub zoom: f64,
     pub scroll: f64,
