@@ -37,9 +37,14 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
 /// Track 1 holding four seconds of a full-scale 1 kHz sine (48 frames a
 /// cycle: its crest falls on a frame), its fader at -6 dB, playing.
 fn sine_track(dir: &Path) -> Engine {
+    sine_with_guard(dir, None)
+}
+
+fn sine_with_guard(dir: &Path, buffer_guard: Option<crate::BufferGuard>) -> Engine {
     let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
+        buffer_guard,
         ..Config::default()
     })
     .expect("the offline output always opens");
@@ -423,4 +428,36 @@ fn monitor_solo_hears_unattenuated_pfl_and_the_actual_fader_on_afl() {
         let peak = heard[RATE as usize..].iter().copied().fold(0_f32, f32::max);
         assert!((peak - expected).abs() < 1e-5, "{mode}: {peak}");
     }
+}
+
+#[test]
+fn opening_an_effect_face_keeps_its_track_live_until_the_last_tap_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let plain = sine_track(other.path());
+    let engine = sine_with_guard(dir.path(), Some(crate::BufferGuard::default()));
+    let compare = || {
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        plain.render_into(u64::from(BLOCK) * 32, &mut left).unwrap();
+        engine.render_into(u64::from(BLOCK) * 32, &mut right).unwrap();
+        assert_eq!(left.iter().zip(&right).position(|(a, b)| a != b), None);
+        assert_eq!(left.len(), right.len());
+    };
+    run(&engine, "render_ahead.set_render_ahead", json!({"on":true})).unwrap();
+    compare();
+    assert!(engine.audio_health().unwrap().ahead_restarts > 0);
+    let id = TrackId(1);
+    assert!(!engine.live_tracks().contains(&id));
+    let points = [post_fader(), json!({"track":1, "at":"pre_fx"})];
+    for point in &points {
+        run(&engine, "listen.open_live_tap", json!({"point":point, "keep_s":1.0})).unwrap();
+    }
+    for point in &points {
+        compare();
+        assert!(engine.live_tracks().contains(&id));
+        run(&engine, "listen.close_live_tap", json!({"point": point})).unwrap();
+    }
+    assert!(!engine.live_tracks().contains(&id));
+    compare();
 }

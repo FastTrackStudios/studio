@@ -182,7 +182,8 @@ impl Engine {
     /// video, kept live by the song, and everything they feed. Every other
     /// track can be rendered ahead. For the performance page.
     pub fn live_tracks(&self) -> std::collections::BTreeSet<TrackId> {
-        crate::guard::live_tracks(&self.project.state(), &std::collections::BTreeSet::new())
+        let project = self.project.state();
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).live_tracks(&project)
     }
 
     /// How many processors the graph has room for now (it grows as a
