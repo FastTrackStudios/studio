@@ -930,7 +930,7 @@ impl SessionHistory {
         let mut stamp = Sha256::new();
         stamp.update(current.doc.version());
         stamp.update(current.doc.at());
-        Some((path, format!("view1-{:x}", stamp.finalize())))
+        Some((path, format!("view2-{:x}", stamp.finalize())))
     }
 
     /// The folder open, if one is.

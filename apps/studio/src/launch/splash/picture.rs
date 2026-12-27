@@ -58,6 +58,49 @@ fn wave(peaks: &media::MediaPeaks, offset: f64, length: f64, reversed: bool) -> 
     out
 }
 
+impl Row {
+    /// A collapsed folder can contain tens of thousands of overlapping
+    /// pieces. Keep one peak per display column, with gaps between runs.
+    fn collapse(&mut self, end: f64) {
+        let columns = (end * 20.).ceil().clamp(1., 16384.) as usize;
+        let scale = columns as f64 / end;
+        let mut peaks = vec![None; columns];
+        for clip in self.clips.drain(..) {
+            let start = ((clip.start * scale) as usize).min(columns);
+            let stop = (((clip.start + clip.length) * scale).ceil() as usize).min(columns);
+            if stop <= start {
+                continue;
+            }
+            for (i, level) in peaks[start..stop].iter_mut().enumerate() {
+                let n = clip.wave.len();
+                let from = i * n / (stop - start);
+                let to = ((i + 1) * n).div_ceil(stop - start);
+                let peak = clip.wave[from..to].iter().copied().max().unwrap_or(0);
+                *level = Some(peak.max(level.unwrap_or(0)));
+            }
+        }
+        let mut x = 0;
+        while x < columns {
+            if peaks[x].is_none() {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            let mut wave = Vec::new();
+            while let Some(Some(value)) = peaks.get(x) {
+                wave.push(*value);
+                x += 1;
+            }
+            self.clips.push(Clip {
+                start: start as f64 / scale,
+                length: (x - start) as f64 / scale,
+                color: self.color,
+                wave,
+            });
+        }
+    }
+}
+
 impl Picture {
     fn of(engine: &Engine, stamp: String, layout: Layout) -> Self {
         let state = engine.project.state();
@@ -116,6 +159,12 @@ impl Picture {
                 wave,
             });
         }
+        let end = timeline_view_model::commands::song_end(&state).max(1.);
+        for id in folded {
+            if let Some(index) = state.tracks.index_of(id) {
+                rows[index].collapse(end);
+            }
+        }
         let rows = rows
             .into_iter()
             .enumerate()
@@ -132,7 +181,7 @@ impl Picture {
             label,
             view: frame,
             stamp,
-            end: timeline_view_model::commands::song_end(&state).max(1.),
+            end,
             rows,
             sections,
         }
@@ -371,6 +420,28 @@ pub(super) fn window(p: Arc<Picture>) -> dioxus::prelude::Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn opening_picture_folds_overlaps_and_keeps_silent_gaps() {
+        let mut row = Row {
+            name: String::new(),
+            height: 70.,
+            color: 42,
+            clips: vec![],
+        };
+        for (start, peak) in [(0., 9), (0., 22), (1., 14)] {
+            row.clips.push(Clip {
+                start,
+                length: 0.5,
+                color: 0,
+                wave: vec![peak; 100],
+            });
+        }
+        row.collapse(2.);
+        assert_eq!(row.clips.len(), 2);
+        assert_eq!(row.clips[0].wave, vec![22; 10]);
+        assert_eq!(row.clips[1].start, 1.);
+        assert_eq!(row.clips[1].color, 42);
+    }
     #[test]
     fn opening_picture_preserves_position_under_mouse_and_limits_pan() {
         let start = Framed {
