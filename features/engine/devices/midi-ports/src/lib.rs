@@ -155,6 +155,10 @@ struct Inner {
     present: (BTreeMap<String, PortId>, BTreeMap<String, PortId>),
     input_slots: BTreeMap<PortId, usize>,
     output_slots: BTreeMap<PortId, usize>,
+    /// A writer cannot address an output until its first slot exists.
+    /// Slots persist across disconnects, so once started we must keep
+    /// draining even if every physical port goes away.
+    start_sender: Option<std::sync::mpsc::Sender<()>>,
     settings: [Arc<AtomicU64>; INPUT_SLOTS],
     connections: BTreeMap<usize, OpenInput>,
     /// The handle each open port was opened by. A port plugged out and in
@@ -225,12 +229,19 @@ impl MidiPorts {
             outgoing,
             outputs: outputs.clone(),
         };
+        let mut start_sender = None;
         let sending = if threaded {
             let stop = Arc::new(AtomicBool::new(false));
             let (looking, clock) = (stop.clone(), clock.clone());
+            let (start, ready) = std::sync::mpsc::channel();
+            start_sender = Some(start);
             let thread = std::thread::Builder::new()
                 .name("midi out".into())
-                .spawn(move || send_when_due(sender, &looking, &clock))
+                .spawn(move || {
+                    if ready.recv().is_ok() {
+                        send_when_due(sender, &looking, &clock);
+                    }
+                })
                 .map_err(driver_error)?;
             Sending::Thread {
                 stop,
@@ -248,6 +259,7 @@ impl MidiPorts {
                 present: Default::default(),
                 input_slots: BTreeMap::from([(keys.id, KEYBOARD_SLOT)]),
                 output_slots: BTreeMap::new(),
+                start_sender,
                 settings,
                 connections: BTreeMap::new(),
                 opened_by: BTreeMap::new(),
@@ -519,6 +531,9 @@ impl MidiPorts {
                 None if enabled && inner.output_slots.len() < OUTPUT_SLOTS => {
                     let slot = inner.output_slots.len();
                     inner.output_slots.insert(info.id.clone(), slot);
+                    if let Some(start) = inner.start_sender.take() {
+                        let _ = start.send(());
+                    }
                     slot
                 }
                 None if enabled => {
@@ -672,6 +687,8 @@ impl Drop for MidiPorts {
     fn drop(&mut self) {
         if let Sending::Thread { stop, thread } = &mut self.sending {
             stop.store(true, Ordering::Release);
+            // Close the channel before joining an unused sender.
+            lock(&self.inner).start_sender.take();
             if let Some(thread) = thread.take() {
                 let _ = thread.join();
             }

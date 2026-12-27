@@ -396,3 +396,23 @@ fn an_input_knocked_out_and_back_between_two_listings_is_opened_again() {
     again.send(&[0x90, 60, 100]);
     assert_eq!(rig.ports.arrived(), 1);
 }
+
+#[test]
+fn no_sender_timer_wakeups_until_the_first_output_slot() {
+    let rig = Rig::new();
+    let waiting = || crate::lock(&rig.ports.inner).start_sender.is_some();
+    assert!(waiting());
+    let synth = rig.plug(PortInfo::output("", "Synth"));
+    for _ in 0..100 {
+        rig.ports.rescan().unwrap();
+    }
+    assert!(waiting(), "listing outputs cannot start the half-millisecond timer");
+    rig.execute(MidiDeviceAction::EnableOutput {
+        port: synth.clone(),
+        enabled: true,
+    })
+    .unwrap();
+    assert!(!waiting());
+    rig.unplug(&synth);
+    assert!(!waiting(), "a track can still write to the old slot");
+}
