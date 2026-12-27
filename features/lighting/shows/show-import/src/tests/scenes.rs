@@ -113,7 +113,7 @@ fn the_folder_plays_exactly_as_the_one_item_it_was_cut_from() {
         imported.tempo.seconds_at(time::Beats(imported.translation.end_beat)).0,
     );
     let mut one = lights(&imported, &[whole]);
-    let mut folder = lights(&imported, imported.project.items.all());
+    let mut folder = lights(&imported, &imported.project.items.all().to_vec());
     let mut differ = Vec::new();
     for g in (0..12_965).step_by(2) {
         let t = at(imported.audio_start, g);

@@ -222,9 +222,9 @@ impl Place {
 /// lane that plays a column, inside its item. A column a lane plays with
 /// no press in it is there, with none.
 #[must_use]
-pub fn press_starts(items: &[item::Item], tempo: &TempoMap) -> BTreeMap<ColumnId, Vec<f64>> {
+pub fn press_starts<'a>(items: impl IntoIterator<Item = &'a item::Item>, tempo: &TempoMap) -> BTreeMap<ColumnId, Vec<f64>> {
     let mut starts: BTreeMap<ColumnId, Vec<f64>> = BTreeMap::new();
-    for item in items.iter().filter(|item| item.kind == lighting_item::KIND && !item.muted) {
+    for item in items.into_iter().filter(|item| item.kind == lighting_item::KIND && !item.muted) {
         let Some(lighting) = LightingItem::from_data(&item.data) else {
             continue;
         };
