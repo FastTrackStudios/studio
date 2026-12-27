@@ -274,10 +274,36 @@ struct ChangedRoots {
 }
 
 impl ChangedRoots {
-    fn refresh_choices(&self, doc: &LoroDoc, project: &mut ProjectState) -> bool {
-        if self.choices.is_empty() || !self.parts.is_empty() || !self.gains.is_empty() || !self.names.is_empty() {
-            return false;
+    // All fields belong to one frontier. Apply to a private copy so a
+    // refusal in any group leaves the previous complete read untouched.
+    fn patch(&self, doc: &LoroDoc, was: &ProjectState, items: item::Items) -> Option<ProjectState> {
+        if self.parts.iter().any(|root| !matches!(root.as_str(), MASTER | ITEMS))
+            || self.parts.is_empty() && self.choices.is_empty() && self.gains.is_empty() && self.names.is_empty()
+        {
+            return None;
         }
+        let mut project = was.clone();
+        project.items = items;
+        if !self.choices.is_empty() && !self.refresh_choices(doc, &mut project) {
+            return None;
+        }
+        if (self.parts.contains(MASTER) || !self.gains.is_empty() || !self.names.is_empty()) && !self.refresh_strips(doc, &mut project) {
+            return None;
+        }
+        #[cfg(any(test, debug_assertions))]
+        {
+            #[cfg(test)]
+            let count = PART_READS.get();
+            let mut reference = view(doc);
+            keep_comparing(Some(was), &mut reference);
+            #[cfg(test)]
+            PART_READS.set(count);
+            assert!(reference == project, "incremental project differs from the full read");
+        }
+        Some(project)
+    }
+
+    fn refresh_choices(&self, doc: &LoroDoc, project: &mut ProjectState) -> bool {
         let mut compings = project.compings.clone();
         let records = doc.get_map(COMPINGS);
         for key in &self.choices {
@@ -297,9 +323,6 @@ impl ChangedRoots {
     // A new track, a removal or any other field goes through read_parts.
     // Neither a name nor a fader can change routing or item validity.
     fn refresh_strips(&self, doc: &LoroDoc, project: &mut ProjectState) -> bool {
-        if self.parts.iter().any(|root| root != MASTER) || self.parts.is_empty() && self.gains.is_empty() && self.names.is_empty() {
-            return false;
-        }
         let mut mixer = project.mixer.clone();
         if self.parts.contains(MASTER) {
             mixer.master = mixer::Mixer::from_parts(read_master(doc), [], &project.tracks).master;
@@ -477,12 +500,12 @@ impl LoroProject {
         laid.as_ref().and_then(|(_, laid)| laid.clone()).unwrap_or(read)
     }
 
-    /// A move on the same track leaves the item's owners, lanes, takes
-    /// and automation targets intact. Use the normal merge if its beats
-    /// require any correction against this copy's tempo.
-    fn only_moved(was: &ProjectState, item: &Item) -> bool {
+    /// Placement and kind-specific data leave owner and lane references
+    /// intact. A tempo correction still requires the validating read.
+    fn same_references(was: &ProjectState, item: &Item) -> bool {
         let Some(old) = was.items.get(item.id) else { return false };
         let mut moved = old.clone();
+        moved.data = item.data.clone();
         moved.position = item.position;
         moved.beats = item.beats;
         let place = item.placed(was.timebases.resolve(item.timebase, item.track));
@@ -499,60 +522,44 @@ impl LoroProject {
         {
             return project.clone();
         }
-        let mut roots = std::mem::take(&mut *self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-        if let Some((at, project)) = seen.as_mut()
-            && (if roots.choices.is_empty() {
-                roots.refresh_strips(&self.doc, project)
-            } else {
-                roots.refresh_choices(&self.doc, project)
-            })
-        {
-            *at = now;
-            return project.clone();
-        }
-        if !roots.choices.is_empty() {
-            roots.parts.insert(COMPINGS.to_owned());
-        }
-        let moves_only = roots.gains.is_empty() && roots.names.is_empty() && roots.parts.len() == 1 && roots.parts.contains(ITEMS);
-        let roots = roots.parts;
+        let roots = std::mem::take(&mut *self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         // Only some items changed (or none), and nothing they're made valid
         // against: the last read's items, those that changed read again,
         // the rest of the project read and made valid around them.
         if let Some((_, was)) = seen.as_ref()
-            && !roots.contains(COMPINGS)
-            && !roots.contains(SONG)
+            && !roots.parts.contains(COMPINGS)
+            && !roots.parts.contains(SONG)
         {
             let keys = std::mem::replace(
                 &mut *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
                 ItemsChanged::none(),
             );
             if let ItemsChanged::Keys(keys) = keys {
-                let _span = tracing::info_span!("project.read.partly", items = keys.len(), parts = roots.len()).entered();
-                let mut moved = moves_only && !keys.is_empty();
+                let _span = tracing::info_span!("project.read.partly", items = keys.len(), parts = roots.parts.len()).entered();
+                let mut independent = !roots.parts.contains(ITEMS) || !keys.is_empty();
                 let mut items = was.items.clone();
                 let map = self.doc.get_map(ITEMS);
                 for key in &keys {
                     let Ok(id) = key.parse::<u64>() else {
-                        moved = false;
+                        independent = false;
                         continue;
                     };
                     let read = map.get(key).and_then(|value| item_of(&self.doc, key, &value.get_deep_value()));
                     // As `Items::from_items` keeps an item: valid, its takes by lane.
                     let read = read.and_then(|item| item::Items::from_items([item]).all().first().cloned());
-                    moved = moved
+                    independent = independent
                         && read
                             .as_ref()
-                            .is_some_and(|item| item.id == ItemId(id) && Self::only_moved(was, item));
+                            .is_some_and(|item| item.id == ItemId(id) && Self::same_references(was, item));
                     items.restore(ItemId(id), read);
                 }
                 // The raw items kept for a whole read are now behind: read again then.
                 *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                if moved {
-                    let mut project = was.clone();
-                    project.items = items;
+                if independent && let Some(project) = roots.patch(&self.doc, was, items.clone()) {
                     *seen = Some((now, project.clone()));
                     return project;
                 }
+                tracing::debug!(target: "project::changes", full_parts = 1, "validate changed owners");
                 let mut project = ProjectState::from_parts_with_items(read_parts(&self.doc, Vec::new()), items);
                 keep_comparing(Some(was), &mut project);
                 *seen = Some((now, project.clone()));
@@ -560,6 +567,7 @@ impl LoroProject {
             }
             *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ItemsChanged::All;
         }
+        tracing::debug!(target: "project::changes", full_project = 1, "rebuild project");
         let mut project = view_with(&self.doc, self.items_now());
         // Items the same as last read keep being the same list (shared):
         // whoever compares this project with the last (every view does)
@@ -4551,6 +4559,22 @@ mod items_read_again {
             let remote = peer.state();
             assert_eq!(PART_READS.get(), reads);
             assert!(remote.items.shares(&there.items));
+            assert_eq!(remote, host.state());
+            assert_eq!(remote, view(&peer.doc));
+        }
+        // A switch can also invalidate printed media in this very step.
+        let mut data = there.items.get(ItemId(1)).unwrap().data.clone();
+        data.insert("print_stale".into(), item::KindValue::Flag(true));
+        let values = ItemAction::SetItemData { id: ItemId(1), data };
+        for batch in [
+            vec![change(CompingAction::PlayLane { lane: LaneId(2) }), values.into(), rename()],
+            vec![ProjectAction::History(HistoryAction::Undo)],
+        ] {
+            let delta = host.execute_all(&batch).unwrap();
+            let reads = PART_READS.get();
+            peer.receive(&[delta]).unwrap();
+            let remote = peer.state();
+            assert_eq!(PART_READS.get(), reads);
             assert_eq!(remote, host.state());
             assert_eq!(remote, view(&peer.doc));
         }
