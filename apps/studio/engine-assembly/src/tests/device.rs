@@ -54,6 +54,7 @@ fn engine(dir: &Path) -> Engine {
 fn sample(name: &str) -> Option<Value> {
     let keys = json!([{"key": "s", "ctrl": true}]);
     Some(match name {
+        "key_bindings.set_reaper_keys" => json!({"bindings":null}),
         "key_bindings.add_profile" | "key_bindings.remove_profile" => json!({"name": "Mine"}),
         "key_bindings.use_profile" => json!({"name": "Mine"}),
         "key_bindings.bind_keys" => json!({"profile": "Mine", "binding": {"keys": keys, "run": {"action": "transport.play"}}}),
@@ -88,7 +89,7 @@ fn every_device_setting_name_is_served() {
         .filter(|e| e.effect != actions::Effect::Reads)
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 19, "{names:?}");
+    assert_eq!(names.len(), 20, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();

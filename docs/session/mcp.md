@@ -207,7 +207,8 @@ In the MCP `devices` set, `audio_output_set_monitor` accepts any subset of
 `{"mode":"stereo","cut":false,"dim":false,"dim_db":-20,"level_db":0,"reference_db":-18}`.
 For keys and surface buttons use `audio_output.toggle_monitor control=mono`.
 Other controls are `difference`, `left`, `right`, `cut`, `dim`, `reference`,
-`quieter` and `louder`. For example, send `control_surface_map_control`
+`quieter` and `louder`. For a button already assigned, first send `control_surface_unmap_control`
+`{"surface":"desk","control":"mute1"}`. Then send `control_surface_map_control`
 `{"surface":"desk","mapping":{"control":"mute1","target":{"does":"run","call":{"action":"audio_output.toggle_monitor","control":"dim"}}}}`
 to reassign a desk button. The device keeps these preferences.
 
