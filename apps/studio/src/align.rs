@@ -7,6 +7,7 @@ use project::ProjectState;
 use std::sync::Arc;
 use studio_engine::Engine;
 use track::TrackId;
+mod pairs;
 mod view;
 pub(crate) use view::Window;
 
@@ -219,6 +220,12 @@ impl Kit {
         }
     }
     fn choose(&mut self, index: usize) -> Result<(), String> {
+        self.independent(index)?;
+        self.protect_pairs();
+        self.link();
+        Ok(())
+    }
+    fn independent(&mut self, index: usize) -> Result<(), String> {
         let a = self.mics[index].clone();
         if !a.audio.iter().any(|x| x.abs() > 1e-7) {
             return Err("Silent reference. Move the cursor to a playing passage".into());
@@ -311,8 +318,21 @@ impl Kit {
     }
     fn sum(&self, after: bool, only: Option<usize>) -> Vec<f32> {
         let mut out = vec![0.; self.mics[0].audio.len()];
+        let partner = only
+            .and_then(|n| {
+                self.partners().into_iter().find_map(|(_, a, b)| {
+                    if n == a {
+                        Some(b)
+                    } else if n == b {
+                        Some(a)
+                    } else {
+                        None
+                    }
+                })
+            })
+            .unwrap_or(self.reference);
         for (i, m) in self.mics.iter().enumerate() {
-            if only.is_some_and(|n| n != i && i != self.reference) {
+            if only.is_some_and(|n| n != i && i != partner) {
                 continue;
             }
             let fix = m.value(after);
@@ -377,11 +397,11 @@ pub(crate) fn requested(
     let a = &kit.mics[kit.reference];
     let rows=kit.mics.iter().enumerate().map(|(i,m)|{
         let at=kit.at(i);
-        serde_json::json!({"track":m.id,"name":m.name,"before":m.old,"proposed":m.proposed,"use":m.apply,"reason":m.reason,"r_before":correlation(a,m,m.old,at),"r_after":correlation(a,m,m.proposed,at)})
+        serde_json::json!({"track":m.id,"name":m.name,"before":m.old,"proposed":m.proposed,"use":m.apply,"reason":m.reason,"r_before":correlation(a,m,m.old,at),"r_after":correlation(a,m,m.value(true),at)})
     }).collect::<Vec<_>>();
     let actions = if ask.apply { kit.edits(song) } else { Vec::new() };
     Ok((
-        serde_json::json!({"rate":RATE,"reference":a.id,"mics":rows,"edits":actions.len()}),
+        serde_json::json!({"rate":RATE,"reference":a.id,"mics":rows,"pairs":kit.readings(),"edits":actions.len()}),
         actions,
     ))
 }

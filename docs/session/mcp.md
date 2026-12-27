@@ -179,14 +179,18 @@ The eight seconds begin at the time selection or edit cursor. Select a row,
 then Use focused mic to change the reference. Up and Down move focus, Left and
 Right nudge one sample, F flips polarity and U includes or excludes a row.
 A and B audition the dry mono sum at matched integrated loudness. Pair A and
-Pair B isolate the selected mic with its reference. Stop ends the audition.
+Pair B isolate Kick In/Out or Snare Top/Bottom when either is focused.
+Other microphones play with their reference. Stop ends the audition.
 Apply selected writes track effects together. Undo takes the whole change back.
 
 The open song's `mix.align_tracks` accepts `{"tracks":[42],"from":48}` for
 a folder or a list of tracks. Add `"reference":62` to override the overhead.
 The result gives the current and proposed signed delay in 48 kHz samples
 (positive means later), polarity, correlation and whether each mic is included.
-Review the proposed changes first. Add `"apply":true` to commit, optionally
+The `pairs` array gives each close pair’s correlation and summed
+20–120 Hz RMS in dBFS across the audition, before and after the checked
+changes. A weak match on either mic, a drop in pair correlation or a loss
+of low end leaves both out by default. Review the proposed changes first. Add `"apply":true` to commit, optionally
 with `"fixes":{"44":{"samples":15,"flip":false},"45":null}` to set one
 correction and exclude another. A linked trigger follows its mic's timing.
 Rooms and overheads retain their distance by default. Check match means
