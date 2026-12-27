@@ -13,6 +13,7 @@
 //! | `fts:delay` | `delay-engine` | sound |
 //! | `fts:eq` | `eq-engine` (one stage of the FTS EQ) | sound |
 //! | `fts:comp`, `fts:de-esser`, `fts:gate`, `fts:limiter` | `comp-engine`, `deesser-engine`, `gate-engine` (Classic or Drum, keyed by a send into its track's channels 3/4), `limiter-engine` | sound |
+//! | `fts:bass-channel` | `bass-channel-engine`, optional custom microphone files in slot state | sound |
 //! | `fts:saturation` | `saturation-engine` (the profiled saturator) | sound |
 //! | `fts:modulation` | `modulation-engine` (chorus, flanger, vibrato, tremolo, wah) | sound |
 //! | `fts:pitch` | `pitch-engine` (PSOLA, WSOLA, granular, spectral); latency the longest engine's | sound |
@@ -46,6 +47,7 @@ pub const ENGINES: &[&str] = &[
     "comp",
     "de-esser",
     "gate",
+    "bass-channel",
     "limiter",
     "master-limiter",
     "saturation",
@@ -126,6 +128,7 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
         "comp" => comp::parameters(),
         "de-esser" => deesser::parameters(),
         "gate" => gate::parameters(),
+        "bass-channel" => bass_channel::parameters(),
         "limiter" => limiter::parameters(),
         "master-limiter" => limiter::master_parameters(),
         "saturation" => saturation::parameters(),
@@ -745,6 +748,24 @@ fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&
             |_| None
         ),
         "gate" => made!(gate_engine::Gate::new(making.rate), latency),
+        "bass-channel" => {
+            let files = bass_channel_engine::paths(block.state.as_deref()).map_err(failed)?;
+            let load = |path: &Option<String>| {
+                path.as_ref()
+                    .map(|p| std::fs::read(p).map_err(|e| failed(format!("{p}: {e}"))))
+                    .transpose()
+            };
+            let (a, b) = (load(&files[0])?, load(&files[1])?);
+            made!(
+                bass_channel_engine::BassChannel::make(making.rate, [a.as_deref(), b.as_deref()]).map_err(failed)?,
+                latency,
+                |_| None,
+                |controller: &bass_channel_engine::BassChannelController| {
+                    let meters = controller.reader();
+                    Some(Arc::new(move || meters.feeds()) as effect_making::EffectFeeds)
+                }
+            )
+        }
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
         "master-limiter" => made!(limiter_engine::MasterLimiter::new(making.rate, making.max_frames)),
         "saturation" => made!(

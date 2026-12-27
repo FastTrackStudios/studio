@@ -19,12 +19,13 @@ const SAMPLER: &str = "sampler";
 /// The built-in effects made here: the desktop's, less those that read
 /// files (a capture, a microphone's model) or follow notes (pitch
 /// correction, the drum trigger).
-const EFFECTS: [&str; 13] = [
+const EFFECTS: [&str; 14] = [
     "saturation",
     "eq",
     "gate",
     "comp",
     "de-esser",
+    "bass-channel",
     "limiter",
     "transient",
     "bass-enhancer",
@@ -187,6 +188,10 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
         }
         "comp" => variable!(comp_engine::Comp::new(rate, MAX_FRAMES), comp::parameters()),
         "gate" => variable!(gate_engine::Gate::new(rate), gate::parameters()),
+        "bass-channel" => variable!(
+            bass_channel_engine::BassChannel::make(rate, [None, None]).expect("valid engine rate and built-in microphones"),
+            bass_channel::parameters()
+        ),
         "limiter" => fixed!(limiter_engine::Limiter::new(rate, MAX_FRAMES), limiter::parameters()),
         "delay" => fixed!(delay_engine::Delay::new(rate, MAX_FRAMES), delay::parameters(), collect),
         "reverb" => fixed!(reverb_engine::Reverb::new(rate, MAX_FRAMES), reverb::parameters(), collect),

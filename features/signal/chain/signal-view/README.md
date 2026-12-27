@@ -40,9 +40,11 @@ view says so instead of drawing meters.
 | `fts:comp` | own | · | own | own | own | · | · | own | · | · | · | own |
 | `fts:de-esser` | own | · | own | own | own | · | · | own | · | · | · | own |
 | `fts:gate` | · | · | own | own | · | · | · | own | · | · | · | own |
+| `fts:bass-channel` | own | · | own | own | own | · | · | own | · | · | · | own |
 | `fts:limiter` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:master-limiter` | · | · | own | own | · | · | · | own | · | · | · | own |
 | `fts:transient` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:bass-enhancer` | · | · | own | own | · | · | · | own | · | · | · | own |
 | `fts:saturation` | own | · | own | own | own | · | · | own | · | · | · | own |
 | `fts:modulation` | · | · | · | · | · | · | · | own | · | · | · | · |
 | `fts:delay` | own | · | own | own | own | · | · | own | · | · | · | own |

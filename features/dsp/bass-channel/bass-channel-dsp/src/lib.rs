@@ -1,0 +1,182 @@
+//! Bass Channel. The low path is mono, the upper paths share the cabinet.
+//! All three meet at the six-band equalizer.
+#![forbid(unsafe_code)]
+mod cab;
+mod drive;
+mod gate;
+mod low;
+mod weights;
+
+use amp_sim_dsp::Convolver;
+use bass_channel::{DEFAULTS, Values};
+use eq_dsp::FilterProcessor;
+use gate::Gate;
+use pitch_dsp::spectral::SpectralShifter;
+
+struct Side {
+    gate: Gate,
+    lookahead: Box<[f64]>,
+    cursor: usize,
+    dry: [f64; 6],
+    pitch: SpectralShifter,
+    mid: drive::Drive,
+    high: drive::Drive,
+}
+impl Side {
+    fn new(rate: f64) -> Self {
+        let mut pitch = SpectralShifter::with_max_frame(SpectralShifter::frame_for(2048, rate));
+        pitch.fft_size = 2048;
+        pitch.mix = 1.;
+        pitch.update(rate);
+        Self {
+            pitch,
+            gate: Gate::new(rate),
+            lookahead: vec![0.; (Gate::window(rate) - 1).max(1)].into_boxed_slice(),
+            cursor: 0,
+            dry: [0.; 6],
+            mid: drive::Drive::new(rate, false),
+            high: drive::Drive::new(rate, true),
+        }
+    }
+    fn prepare(&mut self, input: f64, v: &Values) -> f64 {
+        // The envelope follows the raw input even with the gate bypassed.
+        // Keep the delay constant across automation and input gain changes.
+        self.gate.tick(input, v[3]);
+        let delayed = std::mem::replace(&mut self.lookahead[self.cursor], input);
+        self.cursor = (self.cursor + 1) % self.lookahead.len();
+        let sample = if v[2] >= 0.5 { delayed * self.gate.gain } else { delayed };
+        if v[4].round() != 0. { self.pitch.tick(sample) } else { sample }
+    }
+    fn driven(&mut self, x: f64, v: &Values, levels: &[f64; 5]) -> f64 {
+        let mid = if v[10] >= 0.5 { self.mid.process(x) * levels[3] } else { 0. };
+        let high = if v[13] >= 0.5 { self.high.process(x) * levels[4] } else { 0. };
+        mid + high
+    }
+}
+
+pub struct Channel {
+    rate: f64,
+    values: Values,
+    levels: [f64; 5],
+    sides: [Side; 2],
+    history: [[f64; 2]; 4],
+    slots: [[cab::Slot; 2]; 2],
+    low: low::Low,
+    last_low: [f64; 6],
+    eq: FilterProcessor,
+}
+impl Channel {
+    pub fn new(rate: f64, custom: [[Option<Convolver>; 2]; 2]) -> Result<Self, eq_dsp::Error> {
+        let mut channel = Self {
+            rate,
+            values: [f64::NAN; 40],
+            levels: [0.; 5],
+            history: [[0.; 2]; 4],
+            sides: std::array::from_fn(|_| Side::new(rate)),
+            slots: custom.map(|pair| pair.map(cab::Slot::new)),
+            last_low: [0.; 6],
+            low: low::Low::new(rate, 200., 0.5)?,
+            eq: FilterProcessor::new(&low::equalizer(rate, [0.; 6])?),
+        };
+        channel.configure(DEFAULTS);
+        Ok(channel)
+    }
+    pub fn meters(&self) -> [f64; 2] {
+        [
+            if self.values[5] >= 0.5 && self.values[6] >= 0.5 {
+                self.low.gain_reduction()
+            } else {
+                0.
+            },
+            if self.values[2] >= 0.5 { self.sides[0].gate.gain } else { 1. },
+        ]
+    }
+    pub fn base_latency(&self) -> u32 {
+        // Six frames for drive filtering, four more to align the low path at 44.1 kHz.
+        self.sides[0].lookahead.len() as u32 + 6 + if self.rate as u32 == 44100 { 4 } else { 0 }
+    }
+    pub fn pitch_latency(&self) -> u32 {
+        self.sides[0].pitch.latency() as u32
+    }
+    pub fn configure(&mut self, v: Values) {
+        if v == self.values {
+            return;
+        }
+        // Driven paths were calibrated at their default −12 dB level.
+        self.levels = [v[0], v[1], v[9], v[12] + 12., v[16] + 12.].map(|value| 10_f64.powf(value / 20.));
+        if self.values[7..9] != v[7..9] {
+            self.low.update(self.rate, v[8], v[7]);
+        }
+        for side in &mut self.sides {
+            if self.values[4].round() == 0. && v[4].round() != 0. {
+                side.pitch.reset();
+            }
+            side.pitch.speed = 2_f64.powf(v[4].round() / 12.);
+            side.mid.update(v[11], 400., v[0]);
+            side.high.update(v[14], v[15], v[0]);
+        }
+        for pair in &mut self.slots {
+            pair[0].update(self.rate, &v[25..32]);
+            pair[1].update(self.rate, &v[32..39]);
+        }
+        if self.values[18..24] != v[18..24]
+            && let Ok(filter) = low::equalizer(self.rate, std::array::from_fn(|i| v[18 + i]))
+        {
+            self.eq.install(&filter);
+        }
+        self.values = v;
+    }
+    pub fn frame(&mut self, input: [f64; 2]) -> [f64; 2] {
+        let v = &self.values;
+        let stereo = v[39] >= 0.5;
+        let left = self.sides[0].prepare(input[0], v) * self.levels[0];
+        let right = if stereo {
+            self.sides[1].prepare(input[1], v) * self.levels[0]
+        } else {
+            left
+        };
+        let strip = v[5] >= 0.5 && (v[6] >= 0.5 || v[10] >= 0.5 || v[13] >= 0.5);
+        let bass = if strip && v[6] >= 0.5 {
+            self.low.process((left + right) * 0.5) * self.levels[2]
+        } else {
+            0.
+        };
+        self.last_low.rotate_left(1);
+        let bass = std::mem::replace(&mut self.last_low[5], bass);
+        let [left, right] = if self.rate as u32 == 44100 {
+            let delayed = self.history[3];
+            self.history.rotate_right(1);
+            self.history[0] = [left, right];
+            delayed
+        } else {
+            [left, right]
+        };
+        let mut mix = [bass; 2];
+        for (i, x) in [left, right].into_iter().take(if stereo { 2 } else { 1 }).enumerate() {
+            self.sides[i].dry.rotate_left(1);
+            let dry = std::mem::replace(&mut self.sides[i].dry[5], x);
+            let upper = if strip { self.sides[i].driven(x, v, &self.levels) } else { dry };
+            let pair = if v[24] >= 0.5 {
+                let send = if strip { upper * 7.943282347 } else { upper };
+                let a = self.slots[i][0].process(send);
+                let b = self.slots[i][1].process(send);
+                let trim = if v[25] >= 0.5 && v[32] >= 0.5 { 0.5011872336272722 } else { 1. };
+                [(a[0] + b[0]) * trim, (a[1] + b[1]) * trim]
+            } else {
+                [upper; 2]
+            };
+            if stereo {
+                mix[i] += pair[i]
+            } else {
+                mix[0] += pair[0];
+                mix[1] += pair[1]
+            }
+        }
+        if v[5] >= 0.5 && v[17] >= 0.5 {
+            mix = self.eq.process_frame(mix)
+        }
+        mix.map(|x| x * self.levels[1])
+    }
+}
+#[cfg(test)]
+mod tests;
