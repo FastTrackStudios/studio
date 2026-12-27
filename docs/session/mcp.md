@@ -519,7 +519,7 @@ Use operations `a`, `b`, `stop`, `show` and `close` for the monitor and window.
 
 ### Printed returns
 
-Choose Mix live from here on a track or mixer strip, or Ctrl+Alt+P on
+Choose Mix live from here on a track or mixer strip, or Ctrl+Alt+U on
 the selected track. Review which returns and inserts are involved.
 Live with replacements uses available substitutes and keeps the originals
 offline. Back to print returns to the printed audio. It leaves any shared
@@ -529,3 +529,16 @@ affected prints out of date. A supplied print remains available to compare.
 Use `mixer_view.print_path` with `{"track":9}` for a preview. Review
 `path`, `plugins` and `replacement` before sending the same track and
 `operation` set to `live`, `replace` or `restore`. The switch is one undo step.
+
+### Drum sample polarity
+
+Align microphones (Ctrl+Alt+J) opens Samples against close mics for a
+selected drum folder with paired sample returns. It reads whole individual
+48 kHz WAV returns and compares mono attack sums at the track faders.
+The median 24 ms attack shows the correlation and level change relative
+to the mics alone. A silent return is flagged. No change is preselected.
+
+Use `mix.align_tracks` with `{"tracks":[4],"samples":true}`. To flip only
+the suggested returns you choose, include `"apply":true` and
+`"flip_samples":[11,20]`. The strip polarity works while a sample print
+is active. Switch its parent buses to live to hear it through the mix.

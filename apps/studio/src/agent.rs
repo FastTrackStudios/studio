@@ -90,8 +90,8 @@ pub fn window_ops() -> Vec<Op> {
             Op::new(
                 "mix.align_tracks",
                 Effect::Changes,
-                "Measure eight seconds of selected tracks or folders against reference (default overhead). Returns signed sample corrections. Set apply to commit, override individual fixes by track id with samples and flip. Omit a track with null.",
-                json!({"type":"object","required":["tracks"],"additionalProperties":false,"properties":{"tracks":{"type":"array","items":{"type":"integer"}},"reference":{"type":"integer"},"from":{"type":"number","minimum":0},"apply":{"type":"boolean"},"fixes":{"type":"object"}}}),
+                "For whole printed sample returns against close mics use samples=true. To apply suggested polarity select explicit track ids in flip_samples and set apply=true. Otherwise measure eight seconds of selected tracks or folders against reference (default overhead). Returns signed sample corrections. Set apply to commit, override individual fixes by track id with samples and flip. Omit a track with null.",
+                json!({"type":"object","required":["tracks"],"additionalProperties":false,"properties":{"tracks":{"type":"array","items":{"type":"integer"}},"reference":{"type":"integer"},"from":{"type":"number","minimum":0},"apply":{"type":"boolean"},"fixes":{"type":"object"},"samples":{"type":"boolean"},"flip_samples":{"type":"array","items":{"type":"integer"}}}}),
             ),
             Op::new(
                 "studio.insert_media",

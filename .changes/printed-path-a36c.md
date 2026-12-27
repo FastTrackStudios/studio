@@ -14,3 +14,4 @@
 ---
 
 Switch a source and its downstream printed returns to live mixing together. Review missing inserts, choose available substitutes and see when a print is out of date.
+Compare drum samples with their close mics, flag silent returns and audition polarity changes by selection.

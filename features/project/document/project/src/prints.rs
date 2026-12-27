@@ -109,6 +109,15 @@ pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<(
                 }
             }
         }
+        if a.effects != b.effects || a.compings != b.compings {
+            for i in a.items.all().iter().filter(|i| !printed(i)) {
+                let inserts = effect_chains::Owner::Item(i.id);
+                let takes = crate::lanes::Owner::Item(i.id);
+                if a.effects.chain(inserts) != b.effects.chain(inserts) || a.compings.get(takes) != b.compings.get(takes) {
+                    changed.insert(i.track);
+                }
+            }
+        }
         for t in a.tracks.all() {
             let id = t.id;
             let owner = effect_chains::Owner::Track(id);

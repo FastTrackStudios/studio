@@ -4717,6 +4717,11 @@ fn print_path_shared_bus_stays_open_and_source_edits_warn_across_reopen() {
     switch(&mut doc, 4, true);
     switch(&mut doc, 3, false);
     assert_eq!(muted(&doc), [true, false, false, true]);
+    let mut saved = LoroProject::new(3);
+    saved.import_all(&[doc.snapshot()]).unwrap();
+    assert_eq!(muted(&saved), muted(&doc));
+    switch(&mut saved, 4, false);
+    assert_eq!(muted(&saved), [false; 4]);
     switch(&mut doc, 4, false);
     doc.execute_all(&[ItemAction::SetItemMute {
         id: ItemId(5),

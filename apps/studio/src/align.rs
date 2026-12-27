@@ -8,6 +8,7 @@ use std::sync::Arc;
 use studio_engine::Engine;
 use track::TrackId;
 mod pairs;
+mod samples;
 mod view;
 pub(crate) use view::Window;
 
@@ -370,6 +371,10 @@ pub(crate) fn requested(
     #[serde(deny_unknown_fields)]
     struct Ask {
         tracks: Vec<TrackId>,
+        #[serde(default)]
+        samples: bool,
+        #[serde(default)]
+        flip_samples: std::collections::BTreeSet<TrackId>,
         reference: Option<TrackId>,
         #[serde(default)]
         from: f64,
@@ -379,6 +384,15 @@ pub(crate) fn requested(
         fixes: std::collections::BTreeMap<u64, Option<Fix>>,
     }
     let ask: Ask = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+    if ask.samples {
+        let rows = samples::measure(song, &ask.tracks, &engine.session_folder().unwrap_or_default())?;
+        let edits = if ask.apply {
+            samples::edits(song, &rows, &ask.flip_samples)
+        } else {
+            Vec::new()
+        };
+        return Ok((serde_json::json!({"samples":rows,"edits":edits.len()}), edits));
+    }
     let mut kit = measure(engine, song, &ask.tracks, ask.reference, ask.from)?;
     for (id, fix) in ask.fixes {
         let m = kit.mics.iter_mut().find(|m| m.id.0 == id).ok_or("Unknown mic")?;

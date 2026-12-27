@@ -7238,6 +7238,7 @@ pub fn MixerPanelHere() -> Element {
         let project = project_now.read();
         project::ProjectState {
             tracks: project.tracks.clone(),
+            items: item::Items::from_items(project.items.all().iter().filter(|i| project::prints::printed(i)).cloned()),
             mixer: project.mixer.clone(),
             routing: project.routing.clone(),
             effects: project.effects.clone(),
