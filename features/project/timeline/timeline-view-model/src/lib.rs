@@ -1019,6 +1019,8 @@ pub fn lanes_shown(project: &ProjectState, view: &timeline::View) -> Vec<track::
 /// item of 25,000 reads that one item's fields again, not all of them.
 #[derive(Default)]
 pub struct ItemsMemo {
+    scores: HashMap<ItemId, Engraved>,
+    score_tempo: Option<tempo_map::TempoMap>,
     kept: rustc_hash::FxHashMap<ItemId, Memo>,
     /// The show's cue lists' key, as the kept lighting items were named by:
     /// named again when a cue is renamed.
@@ -1037,6 +1039,16 @@ pub struct ItemsMemo {
     /// The fixtures, the patch and the show last seen (the rest of the
     /// project left out), and their key.
     lighting: Option<(ProjectState, u64)>,
+}
+
+/// The staff depends on the content, placement, track name and tempo.
+/// Keep the expensive engraving only, never another copy of the song.
+struct Engraved {
+    serial: u64,
+    start: f64,
+    length: f64,
+    track: String,
+    score: std::sync::Arc<ScorePreview>,
 }
 
 /// What one item's fields made.
@@ -1166,6 +1178,13 @@ impl ItemsMemo {
         self.kept.get(&id).map(|memo| memo.name.clone())
     }
 
+    /// The gain shown to other editors, from the same decoded data as
+    /// the row. A move changes the position without changing the sound.
+    #[must_use]
+    pub fn gain_db(&self, id: ItemId) -> Option<f64> {
+        self.kept.get(&id)?.gain.map(drag::gain::to_db)
+    }
+
     /// [`items`], each item's fields read only when they changed.
     pub fn items(&mut self, project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow> {
         self.update(project);
@@ -1254,6 +1273,12 @@ impl ItemsMemo {
     /// [`note_previews`], each MIDI item's notes decoded only when they
     /// changed (call after [`ItemsMemo::items`], which reads them).
     pub fn note_previews(&mut self, project: &ProjectState) -> HashMap<std::sync::Arc<str>, ItemPreview> {
+        if self.score_tempo.as_ref() != Some(&project.tempo) {
+            self.scores.clear();
+            self.score_tempo = Some(project.tempo.clone());
+        }
+        self.scores
+            .retain(|id, old| self.kept.get(id).is_some_and(|memo| memo.serial == old.serial));
         project
             .items
             .all()
@@ -1261,6 +1286,14 @@ impl ItemsMemo {
             .filter_map(|item| {
                 let memo = self.kept.get(&item.id)?;
                 let notes = memo.notes.as_ref()?;
+                let track = project.tracks.get(item.track).map_or("", |t| t.name.as_str());
+                if let Some(old) = self.scores.get(&item.id)
+                    && old.start == item.position
+                    && old.length == item.length
+                    && old.track == track
+                {
+                    return Some((memo.guid.clone(), ItemPreview::Score(old.score.clone())));
+                }
                 let seconds_a_tick =
                     60.0 / project.tempo.tempo_at(time::Seconds(item.position)).max(1.0) / midi_item::TICKS_PER_QUARTER as f64;
                 let notes = notes
@@ -1273,7 +1306,20 @@ impl ItemsMemo {
                     .filter(|note| f64::from(note.start) < item.length)
                     .collect();
                 let midi = memo.midi.as_ref()?;
-                Some((memo.guid.clone(), preview(project, item, midi, notes)))
+                let made = preview(project, item, midi, notes);
+                if let ItemPreview::Score(score) = &made {
+                    self.scores.insert(
+                        item.id,
+                        Engraved {
+                            serial: memo.serial,
+                            start: item.position,
+                            length: item.length,
+                            track: track.to_owned(),
+                            score: score.clone(),
+                        },
+                    );
+                }
+                Some((memo.guid.clone(), made))
             })
             .collect()
     }
@@ -1315,6 +1361,7 @@ mod memo_tests {
                 .collect::<HashMap<_, _>>()
         };
         assert_eq!(keyed(memo.note_previews(&project)), note_previews(&project));
+        let staff = memo.scores[&ItemId(2)].score.clone();
         let untouched = memo.kept[&ItemId(2)].notes.clone().expect("notes");
         // One item's notes written: that one read again, the other kept.
         let edited = project
@@ -1329,6 +1376,17 @@ mod memo_tests {
             note_previews(&edited),
             "the written notes, as a fresh read has them"
         );
+        assert!(std::sync::Arc::ptr_eq(&staff, &memo.scores[&ItemId(2)].score));
+        let mut moved = edited.clone();
+        moved.items.update_one(ItemId(2), |old| {
+            Some(item::Item {
+                position: 8.,
+                ..old.clone()
+            })
+        });
+        assert_eq!(memo.items(&moved, None), items(&moved, None));
+        assert_eq!(keyed(memo.note_previews(&moved)), note_previews(&moved));
+        assert!(!std::sync::Arc::ptr_eq(&staff, &memo.scores[&ItemId(2)].score));
         assert!(
             std::rc::Rc::ptr_eq(&untouched, memo.kept[&ItemId(2)].notes.as_ref().expect("notes")),
             "the item not written wasn't read again"

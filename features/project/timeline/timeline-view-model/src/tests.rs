@@ -1129,3 +1129,25 @@ mod item_curves {
         }
     }
 }
+
+#[test]
+fn moved_items_reuse_the_gain_read_for_the_row() {
+    let track = track::TrackId(1);
+    let id = item::ItemId(1);
+    let mut audio = audio_item::AudioItem::new("kit.wav");
+    audio.gain = 0.5;
+    let mut song = project::ProjectState::from_parts([track::Track::new(track, "Kit")], [audio.item(id, track, 0., 1.)]);
+    let mut memo = crate::ItemsMemo::default();
+    memo.items(&song, None);
+    let reads = memo.next;
+    song.items.update_one(id, |old| {
+        Some(item::Item {
+            position: 1.,
+            ..old.clone()
+        })
+    });
+    memo.items(&song, None);
+    assert_eq!(memo.next, reads);
+    assert_eq!(memo.gain_db(id), crate::drag::gain::of(song.items.get(id).unwrap()));
+    assert!(memo.gain_db(id).is_some());
+}
