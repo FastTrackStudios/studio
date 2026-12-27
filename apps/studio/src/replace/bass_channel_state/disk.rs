@@ -92,7 +92,7 @@ fn levels(settings: Values) -> Result<[f64; 2], String> {
 pub(crate) fn balance(previous: Values, mut next: Values) -> Result<Values, String> {
     let [rms, peak] = levels(previous)?;
     let [new_rms, new_peak] = levels(next)?;
-    let ratio = (new_rms / (rms.max(0.002) * 1.41254)).max(new_peak / (peak.max(0.01) * 1.41254).min(0.95));
+    let ratio = (new_rms / (rms.max(0.0005) * 1.41253)).max(new_peak / (peak.max(0.0025) * 1.41253).min(0.95));
     let cut = 20. * ratio.max(1.).log10();
     if !cut.is_finite() || next[1] - cut < -24. {
         return Err("Too loud to audition within the output range".into());
