@@ -35,6 +35,15 @@ pub struct ProjectCopy {
     pub shared: SharedDocumentRef,
 }
 
+/// A local window already at the engine's version.
+pub fn local_copy(copy: project_document::LoroProject, peer: u64, apart: bool) -> ProjectCopy {
+    let document = Arc::new(Traced(ProjectDocument::local(copy, peer, apart)));
+    ProjectCopy {
+        project: document.clone(),
+        shared: document,
+    }
+}
+
 /// A new, empty copy of the project. `peer` is its author's
 /// ([`session::Author::peer`]): undo takes back that author's steps only.
 pub fn copy(peer: u64) -> ProjectCopy {

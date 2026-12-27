@@ -178,3 +178,29 @@ fn a_window_sent_a_shallow_song_catches_up_and_stays_current() {
     assert!(latest.current);
     assert_eq!(latest.project.mixer.strip(VERB).gain, 0.5);
 }
+
+#[test]
+fn local_window_starts_current_and_undo_keeps_the_edit_between_fork_and_join() {
+    for apart in [false, true] {
+        let mut engine = crate::LoroProject::new(1);
+        assert!(engine.for_window(2).is_none());
+        engine.execute_all(&song().building_actions()).unwrap();
+        let first = engine.state();
+        let copy = engine.for_window(2).unwrap();
+        assert!(copy.is_read());
+        let window = ProjectDocument::local(copy, 2, apart);
+        assert_eq!(window.latest(), Latest::now(first));
+        assert!(window.updates_since(Version(engine.version())).unwrap().is_none());
+        let gain = |gain| MixerAction::SetVolume { id: VERB.into(), gain }.into();
+        engine.execute_all(&[gain(0.5)]).unwrap();
+        window.receive(vec![sync::Update(engine.missing_from(&window.version()))]).unwrap();
+        assert_eq!(caught_up(&window), Latest::now(engine.state()));
+        window.execute_all(&[gain(0.25)]).unwrap();
+        assert_eq!(engine.state().mixer.strip(VERB).gain, 0.5);
+        window
+            .execute_all(&[project::ProjectAction::History(project::HistoryAction::Undo)])
+            .unwrap();
+        assert_eq!(window.state(), engine.state());
+        assert_eq!(engine.undo_count(), 2);
+    }
+}

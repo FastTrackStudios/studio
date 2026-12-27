@@ -44,7 +44,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError},
 };
 
-use loro_project::LoroProject;
+pub use loro_project::LoroProject;
 use project::{ProjectAction, ProjectError, ProjectState};
 use session_text::TextError;
 use track::{TrackAction, TrackError, Tracks};
@@ -878,6 +878,12 @@ impl SessionHistory {
             },
             opened,
         ))
+    }
+
+    /// Seed a window before it joins the session, under the same lock
+    /// as edits so the fork and its cached read agree.
+    pub fn for_window(&self, peer: u64) -> Option<LoroProject> {
+        self.inner().doc.for_window(peer)
     }
 
     /// The project as it is now.

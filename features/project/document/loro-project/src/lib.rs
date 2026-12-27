@@ -394,6 +394,17 @@ impl LoroProject {
         Ok(Self::observe(doc, peer))
     }
 
+    /// A local window starts at this read, with independent edits and
+    /// undo. Forking shares the snapshot storage without replaying the log.
+    /// Pending dependencies are not part of a fork: use normal sync then.
+    pub fn for_window(&self, peer: u64) -> Option<Self> {
+        if self.is_empty() || self.doc.export_pending_updates().ok()?.is_some() {
+            return None;
+        }
+        let copy = Self::observe(self.doc.fork(), peer);
+        (copy.version() == self.version() && copy.adopt(&self.at(), self.raw())).then_some(copy)
+    }
+
     fn observe(doc: LoroDoc, peer: u64) -> Self {
         doc.set_peer_id(peer).expect("a peer id");
         let mut undo = UndoManager::new(&doc);
