@@ -2329,3 +2329,5 @@ fn a_window_tick_that_finishes_in_another_song_cannot_write_there() {
     engine.deliver_window_edits(document, edits);
     assert_eq!(engine.project.state(), before);
 }
+
+mod startup;

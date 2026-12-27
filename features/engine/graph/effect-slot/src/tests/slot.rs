@@ -155,6 +155,16 @@ fn the_dry_sound_is_delayed_by_the_effects_latency_so_half_wet_lines_up() {
 }
 
 #[test]
+fn wet_and_bypass_sent_before_the_first_block_are_immediate() {
+    for (enabled, wet) in [(true, 0.5), (false, 1.0)] {
+        let (control, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 1.0);
+        control.follow(enabled, wet);
+        let (_, mut reference) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, enabled, wet);
+        assert_eq!(run(&mut slot, 1, |_| {}), run(&mut reference, 1, |_| {}));
+    }
+}
+
+#[test]
 fn bypassing_fades_to_the_delayed_dry_sound_over_ten_milliseconds_with_no_step() {
     let (controller, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 1.0);
     let left = run(&mut slot, 12, |n| {

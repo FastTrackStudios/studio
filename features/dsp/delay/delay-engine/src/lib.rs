@@ -791,6 +791,12 @@ impl Processor for DelayProcessor {
                 }
             });
         }
+        // Without a timeline there may be no first tempo event to
+        // initialize the ramps from the saved and automated controls.
+        if !self.has_played && frames != 0 && self.runs.first().is_none_or(|run| run.offset != 0) {
+            self.chain.reset();
+            self.chain.update(self.config);
+        }
         let mut at = 0;
         for k in 0..self.runs.len() {
             let run = self.runs[k];
@@ -800,7 +806,7 @@ impl Processor for DelayProcessor {
                 (run.offset + run.frames) as usize
             };
             if self.tempo != Some(run.bpm) {
-                let first = self.tempo.is_none() && !self.has_played;
+                let first = self.tempo.is_none() && !self.has_played && run.offset == 0;
                 self.tempo = Some(run.bpm);
                 if first {
                     // The first tempo heard is where playing starts: begin at
@@ -825,7 +831,7 @@ impl Processor for DelayProcessor {
                 .process_heard(&mut self.left[at..frames], &mut self.right[at..frames], |wet| seen.wet(wet));
         }
         seen.end();
-        self.has_played = true;
+        self.has_played |= frames != 0;
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {
