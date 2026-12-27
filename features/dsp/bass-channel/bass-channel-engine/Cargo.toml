@@ -1,0 +1,25 @@
+[package]
+name = "bass-channel-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Bass Channel on the audio thread"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+bass-channel.workspace = true
+bass-channel-dsp.workspace = true
+amp-sim-dsp.workspace = true
+parameters.workspace = true
+serde_json.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+processor-conformance.workspace = true

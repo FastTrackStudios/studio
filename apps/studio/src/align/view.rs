@@ -13,6 +13,7 @@ pub(crate) fn Window() -> Element {
 
 #[component]
 fn Load() -> Element {
+    crate::screen::use_dialog_keys();
     let screen: Screen = use_context();
     let mut open = screen.align;
     let Some(hub) = screen.platform.hub.as_ref() else {

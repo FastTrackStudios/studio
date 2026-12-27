@@ -85,6 +85,10 @@ automation-lane = { path = "features/project/automation/automation-lane" }
 automation-writer = { path = "features/project/automation/automation-writer" }
 automation-writing = { path = "features/project/automation/automation-writing" }
 automation-writing-conformance = { path = "features/project/automation/automation-writing-conformance" }
+bass-channel = { path = "features/dsp/bass-channel/bass-channel" }
+bass-channel-dsp = { path = "features/dsp/bass-channel/bass-channel-dsp" }
+bass-channel-engine = { path = "features/dsp/bass-channel/bass-channel-engine" }
+bass-channel-view = { path = "features/dsp/bass-channel/bass-channel-view" }
 bass-enhancer = { path = "features/dsp/bass-enhancer/bass-enhancer" }
 bass-enhancer-dsp = { path = "features/dsp/bass-enhancer/bass-enhancer-dsp" }
 bass-enhancer-engine = { path = "features/dsp/bass-enhancer/bass-enhancer-engine" }

@@ -399,6 +399,20 @@ so and pass.
 - A whole-song `listen_measure_mix` takes minutes on a real kit; measure a
   section and keep the whole-song measure for the end.
 
+### Master history
+
+Open **History…** beside the master or press Ctrl+Alt+H. The window measures
+a stereo render of the open mix. Each point covers 100 ms. The white trace
+is integrated LUFS so far, blue is short-term LUFS and orange is the true
+peak within that interval. Point or click to find the highest peak in a
+column. Left and Right move one reading, Enter seeks and Escape closes.
+Reopen to measure edits. Missing inserts follow the same fallback as a render.
+
+Use `mix.master_history` with no arguments for the same measurements.
+Each point has `seconds`, musical `position` (such as `4.2.25`), `integrated`,
+`short_term` and `true_peak`. Silence or an unavailable reading is null.
+Send the point's seconds to `transport_seek`.
+
 ## Mixing with envelope lanes
 
 In the arrangement, right-click a track and choose **Automation** or press
@@ -503,3 +517,9 @@ For example, for envelope 7 with a time selection and the resulting item 1,
 
 The `timeline` actions take song seconds. The `automation_items` actions
 use the envelope’s timebase. A pool’s points are relative to its start.
+### Focus the mixer
+
+Use `mixer_view.show_only` with `{"track":7,"vca":true}` to spill the
+followers of VCA 7, or `{"track":7}` for folder children and bus inputs.
+Pass `{}` to show all. Ctrl+Alt+V toggles the selected strip and Show all.
+This view belongs to the window and leaves arrangement folds alone.

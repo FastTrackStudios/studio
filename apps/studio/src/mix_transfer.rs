@@ -70,6 +70,7 @@ fn checked_history(screen: &crate::screen::Screen, action: history::HistoryActio
 
 #[component]
 pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
+    crate::screen::use_dialog_keys();
     let screen: crate::screen::Screen = use_context();
     let mut path = use_signal(String::new);
     let mut source = use_signal(|| None::<Arc<ProjectState>>);

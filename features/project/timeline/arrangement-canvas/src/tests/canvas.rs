@@ -183,6 +183,7 @@ fn lanes_with_takes_and_an_envelope(seen: std::sync::Arc<std::sync::Mutex<Vec<f6
         scales: false,
     });
     let take = |n: usize| Layer {
+        label: format!("T{}", n + 1),
         top: 35.0 * n as f64,
         height: 35.0,
         page: "lane.take",

@@ -1,0 +1,17 @@
+[package]
+name = "bass-channel-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Three parallel bass paths, microphone pair and six-band equalizer"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+bass-channel.workspace = true
+eq-dsp.workspace = true
+dynamics-dsp.workspace = true
+amp-sim-dsp.workspace = true
+pitch-dsp.workspace = true

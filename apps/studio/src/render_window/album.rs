@@ -307,6 +307,7 @@ fn wave_path(levels: &[u8]) -> String {
 
 #[component]
 fn WavPicker(start: std::path::PathBuf, pick: EventHandler<Option<String>>) -> Element {
+    crate::screen::use_dialog_keys();
     let mut folder = use_signal(|| start);
     let listing = use_memo(move || {
         let at = folder();

@@ -778,3 +778,57 @@ fn monitor_panel_changes_the_device_and_song_through_the_window() {
         encoder.write_header().unwrap().write_image_data(&picture.rgba).unwrap();
     }
 }
+
+#[test]
+fn spill_mixer_only_filters_the_mixer_and_returns_to_the_same_folds() {
+    use super::common::{Room, engine};
+    use project::Project as _;
+    use track::{Track, TrackId};
+    let engine = engine();
+    let song = project::ProjectState::from_parts(
+        [
+            Track::new(TrackId(1), "Drums"),
+            Track {
+                parent: Some(TrackId(1)),
+                ..Track::new(TrackId(2), "Kick")
+            },
+            Track::new(TrackId(3), "Bass"),
+        ],
+        [],
+    );
+    engine.project.execute_all(song.building_actions()).unwrap();
+    let mut room = Room::new(engine, 0);
+    let studio = room.join(1, "Mix");
+    room.pump();
+    let (mut window, screen) = draw_with_hub(studio.clone(), "Edit", Some(room.hub.clone()));
+    let before = studio.borrow().project().clone();
+    window.in_runtime(|| {
+        screen.run_action(
+            mixer::MixerViewAction::ShowOnly {
+                track: Some(TrackId(1)),
+                vca: false,
+            }
+            .into(),
+        )
+    });
+    window.settle(80.);
+    assert!(window.find("[data-show-all=mixer]").is_some());
+    let point = |track: &str| PointerInput::Press {
+        at: place(&format!("mixer.fader[track={track}]")),
+        held: Held::NONE,
+        button: Button::Left,
+        clicks: 1,
+    };
+    assert!(window.in_runtime(|| crate::control::point_in(&screen, point("Bass"))).is_err());
+    if let Some(path) = std::env::var_os("SPILL_PNG") {
+        let p = window.pixels();
+        let mut enc = png::Encoder::new(std::fs::File::create(path).unwrap(), p.width, p.height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&p.rgba).unwrap();
+    }
+    gesture(&mut window, &screen, vec![press("[data-show-all=mixer]", 1), release()]);
+    assert!(window.find("[data-show-all=mixer]").is_none());
+    assert_eq!(studio.borrow().project().tracks, before.tracks);
+    assert!(window.in_runtime(|| crate::control::point_in(&screen, point("Bass"))).is_ok());
+}

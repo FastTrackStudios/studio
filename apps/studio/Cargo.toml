@@ -254,6 +254,7 @@ render.workspace = true
 signal.workspace = true
 signal-view-model.workspace = true
 plugin-host.workspace = true
+bass-channel.workspace = true
 audio.workspace = true
 processor.workspace = true
 effect-making.workspace = true
@@ -359,6 +360,7 @@ rpp-to-project.workspace = true
 automation.workspace = true
 mic-modeling.workspace = true
 roxmltree = "0.20"
+ebur128 = "0.1"
 hound.workspace = true
 tempfile = "3"
 # --lighting: old Studio's light shows, through the tree's importer.

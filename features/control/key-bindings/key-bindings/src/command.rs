@@ -375,6 +375,8 @@ pub enum Command {
     /// The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015).
     OpenRender,
     InsertMedia,
+    SpillMixer,
+    MasterHistory,
     AlignTracks,
     /// A new empty project, in a window with Home (⌘N; 40023).
     NewProject,
@@ -696,6 +698,8 @@ impl Command {
             Command::OpenSettings => "command.open_settings",
             Command::OpenAudioSettings => "command.open_audio_settings",
             Command::InsertMedia => "command.insert_media",
+            Command::SpillMixer => "command.spill_mixer",
+            Command::MasterHistory => "command.master_history",
             Command::AlignTracks => "command.align_tracks",
             Command::OpenRender => "command.open_render",
             Command::NewProject => "command.new_project",
@@ -861,6 +865,8 @@ impl Command {
             | Command::OpenSettings
             | Command::OpenAudioSettings
             | Command::InsertMedia
+            | Command::SpillMixer
+            | Command::MasterHistory
             | Command::AlignTracks
             | Command::OpenRender
             | Command::NewProject

@@ -2205,6 +2205,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "bass-channel"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "bass-channel-dsp"
+version = "26.12.3"
+dependencies = [
+ "amp-sim-dsp",
+ "bass-channel",
+ "dynamics-dsp",
+ "eq-dsp",
+ "pitch-dsp",
+]
+
+[[package]]
+name = "bass-channel-engine"
+version = "26.12.3"
+dependencies = [
+ "amp-sim-dsp",
+ "architect",
+ "audio",
+ "bass-channel",
+ "bass-channel-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+]
+
+[[package]]
+name = "bass-channel-view"
+version = "26.12.3"
+dependencies = [
+ "audio-editor-canvas",
+ "bass-channel",
+ "dioxus",
+ "dioxus-ssr",
+ "face",
+ "face-form",
+ "frame",
+ "headless-window",
+ "kurbo 0.13.1",
+ "parameters",
+ "peniko 0.6.1",
+ "serde_json",
+]
+
+[[package]]
 name = "bass-enhancer"
 version = "26.12.3"
 dependencies = [
@@ -16160,6 +16213,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "signal",
  "song-chart",
  "tempfile",
  "tempo-map",
@@ -21220,6 +21274,7 @@ dependencies = [
  "architect",
  "audio",
  "audio-device",
+ "bass-channel-engine",
  "bass-enhancer-engine",
  "carrier",
  "comp-engine",
@@ -21570,6 +21625,7 @@ name = "signal-rig-link"
 version = "26.12.3"
 dependencies = [
  "amp-sim",
+ "bass-channel",
  "bass-enhancer",
  "carrier",
  "carrier-fake",
@@ -21614,6 +21670,8 @@ version = "26.12.3"
 dependencies = [
  "amp-sim",
  "amp-sim-view",
+ "bass-channel",
+ "bass-channel-view",
  "bass-enhancer",
  "bass-enhancer-view",
  "comp",
@@ -21685,6 +21743,7 @@ dependencies = [
  "amp-sim",
  "amp-sim-engine",
  "audio",
+ "bass-channel-engine",
  "bass-enhancer-engine",
  "comp-engine",
  "deesser-engine",
@@ -22730,6 +22789,7 @@ dependencies = [
  "automation",
  "automation-writing",
  "base64 0.22.1",
+ "bass-channel",
  "blitz-dom",
  "blitz-shell",
  "blitz-traits",
@@ -22757,6 +22817,7 @@ dependencies = [
  "dock",
  "dock-model",
  "dsp-core",
+ "ebur128",
  "edit-classes-dsp",
  "editing",
  "effect-chains",
@@ -22954,6 +23015,8 @@ dependencies = [
  "audio-session",
  "audio-session-ios",
  "audio-session-none",
+ "bass-channel",
+ "bass-channel-engine",
  "bass-enhancer",
  "bass-enhancer-engine",
  "carrier",
@@ -23506,6 +23569,8 @@ dependencies = [
  "audio-item",
  "audio-item-player",
  "automation",
+ "bass-channel",
+ "bass-channel-engine",
  "bass-enhancer",
  "bass-enhancer-engine",
  "chart-playback",

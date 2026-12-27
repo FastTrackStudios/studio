@@ -46,6 +46,7 @@ pub mod hit;
 pub mod input;
 pub mod inserts;
 mod keying;
+pub mod spill;
 pub use keying::{loaded, sources_gone};
 pub mod list;
 pub mod loudness;

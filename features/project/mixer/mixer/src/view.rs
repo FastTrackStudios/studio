@@ -17,6 +17,12 @@ pub enum MixerViewAction {
     /// The master's loudness (integrated, true peak, its history) measured
     /// afresh from now on.
     ResetLoudness,
+    /// Show the VCA followers or folder/bus inputs. Omit track for all.
+    ShowOnly {
+        track: Option<track::TrackId>,
+        #[serde(default)]
+        vca: bool,
+    },
 }
 
 impl MixerViewAction {
@@ -32,7 +38,7 @@ impl MixerViewAction {
         let to = match self {
             MixerViewAction::ScrollMixer { by } if by.is_finite() => at + by,
             MixerViewAction::ScrollMixerTo { x } if x.is_finite() => x,
-            MixerViewAction::ResetLoudness => at,
+            MixerViewAction::ShowOnly { .. } | MixerViewAction::ResetLoudness => at,
             MixerViewAction::ScrollMixer { .. } | MixerViewAction::ScrollMixerTo { .. } => return Err(MixerViewError::NotADistance),
         };
         Ok(to.clamp(0.0, room.max(0.0)))

@@ -422,6 +422,10 @@ impl ProjectState {
     /// The project after `action`, or why it's refused. Undo and redo
     /// change nothing here: they're the document's (it keeps the history).
     pub fn apply(&self, action: &ProjectAction) -> Result<ProjectState, ProjectError> {
+        self.apply_in_batch(action, &[])
+    }
+
+    fn apply_in_batch(&self, action: &ProjectAction, batch: &[ProjectAction]) -> Result<ProjectState, ProjectError> {
         if let Some(refused) = self.paired_refusal(action) {
             return Err(refused.into());
         }
@@ -547,7 +551,7 @@ impl ProjectState {
                 next.let_go();
             }
             ProjectAction::Lanes(action) => {
-                next = self.apply_lanes(action)?;
+                next = self.apply_lane_in(action, batch)?;
                 // A lane gone takes it out of any group track that edits between it.
                 let editing = next.editing.retain_lanes(|track, lanes| next.has_edit_lanes(track, lanes));
                 next.editing = editing;
@@ -753,6 +757,7 @@ impl ProjectState {
         actions
             .chunk_by(|a, b| removes(a).is_some() && removes(b).is_some())
             .try_fold(self.clone(), |project, run| match run {
+                [action @ ProjectAction::Lanes(_)] => project.apply_in_batch(action, actions),
                 [action] => {
                     let mut project = project;
                     project.apply_mut(action)?;

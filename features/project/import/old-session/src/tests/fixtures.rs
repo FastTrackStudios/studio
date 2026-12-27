@@ -599,3 +599,42 @@ fn an_items_start_offset_that_is_its_takes_is_not_reported() {
         );
     }
 }
+
+#[test]
+fn old_builtins_and_sourceless_edits_are_visible() {
+    let folder = song_folder("one-file");
+    let found = crate::find(&folder).unwrap();
+    let mut source = model_of("one-file");
+    source.model.tracks[0].fx = vec![
+        FxState {
+            plugin: "FTS Guide".into(),
+            name: "fts.guide:click".into(),
+            enabled: true,
+            ..FxState::default()
+        },
+        FxState {
+            plugin: "FTS Comp".into(),
+            name: "Comp".into(),
+            enabled: false,
+            ..FxState::default()
+        },
+    ];
+    let kick = source.model.items.get_mut("{I-KICK}").unwrap();
+    kick.take = TakeState {
+        name: "Click source".into(),
+        source_type: "unknown".into(),
+        ..TakeState::default()
+    };
+    let opened = crate::carry::open(&found, &source, &folder);
+    let p = built(&opened);
+    let fx = p
+        .effects
+        .chains()
+        .iter()
+        .flat_map(|c| &c.chain.lanes)
+        .flat_map(|l| &l.blocks)
+        .collect::<Vec<_>>();
+    assert!(fx.iter().any(|b| b.kind.processor().id == "guide" && !b.bypass));
+    assert!(fx.iter().any(|b| b.kind.processor().id == "comp" && b.bypass));
+    assert!(p.items.all().iter().any(|i| i.data.contains_key("missing_source")));
+}

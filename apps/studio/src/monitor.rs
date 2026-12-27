@@ -55,11 +55,15 @@ fn level(level_db: Option<i16>, reference_db: Option<i16>) -> Action {
 #[component]
 pub(crate) fn Window() -> Element {
     let screen: Screen = use_context();
+    rsx! {if (screen.monitor_open)(){Controls{}}}
+}
+
+#[component]
+fn Controls() -> Element {
+    crate::screen::use_dialog_keys();
+    let screen: Screen = use_context();
     let mut open = screen.monitor_open;
     let mut typed = use_signal(|| None::<String>);
-    if !open() {
-        return rsx! {};
-    }
     let m = (screen.monitor)();
     let solo = screen.project.read().mixer.solo_mode;
     let send = move |action| screen.run_action(action);

@@ -207,6 +207,8 @@ pub(super) fn Rack(
         timeline: timeline.into(),
         replace,
         freeze,
+        scope: None,
+        show_only: None,
         transfer,
         stage,
         presets: screen.presets.into(),

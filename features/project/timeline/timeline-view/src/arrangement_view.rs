@@ -831,6 +831,7 @@ pub fn ArrangementView(
     }
     let derived_from = DerivedFrom {
         open_takes: timeline.view.lanes_shown.clone(),
+        muted_folders: shut.iter().copied().filter(|id| project.mixer.strip(*id).muted).collect(),
         project: ProjectState {
             items: project.items.clone(),
             tracks: project.tracks.clone(),
@@ -896,6 +897,55 @@ pub fn ArrangementView(
     } else {
         Default::default()
     };
+    // Edge scrolling during a swipe must leave the lane under the pointer in place.
+    let last_window = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
+    let window = if scene.borrow().holding.is_some() {
+        last_window.get()
+    } else {
+        let range = (view.scroll, view.scroll + f64::from((w - row_w).max(0.0)) / view.zoom);
+        last_window.set(Some(range));
+        Some(range)
+    };
+    // The lanes of each track whose lanes are shown, top first, and its
+    // comp's areas (lane index, start, end): drawn in its row, swiped on.
+    let shown_lanes: Vec<ShownLanes> = timeline_view_model::lanes_shown(&project, &view)
+        .iter()
+        .filter_map(|track| {
+            let comping = timeline_view_model::folds::stack(&project, &view.folded, *track);
+            let lanes = visible_lanes(*track, &comping, &spans, window);
+            if lanes.is_empty() {
+                return None;
+            }
+            let areas = comping
+                .comp_to_edit()
+                .map(|comp| {
+                    comp.areas
+                        .iter()
+                        .filter_map(|area| {
+                            Some((
+                                lanes.iter().position(|lane| *lane == area.lane)?,
+                                area.start,
+                                area.end,
+                                (area.fade_in, area.fade_out),
+                            ))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some((*track, lanes, areas))
+        })
+        .collect();
+    let lane_bands: Vec<LaneBand> = shown_lanes
+        .iter()
+        .map(|(track, lanes, areas)| {
+            (
+                mixer_view_model::guid_of(mixer::StripId::Track(*track)),
+                lanes.clone(),
+                areas.clone(),
+            )
+        })
+        .collect();
+    let take_counts = lane_bands.iter().map(|(guid, lanes, _)| (guid.clone(), lanes.len())).collect();
     let pending = drafting.read().as_ref().and_then(|draft| draft.selection.clone());
     let point_selection = pending.as_ref().or(timeline.presence.envelope_points.as_ref());
     if let Some(set) = point_selection
@@ -922,7 +972,6 @@ pub fn ArrangementView(
                 .collect();
         }
     }
-    let take_counts = take_lane_counts(&project, &view);
     let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
     // The canvas's rows, at the look's height: its camera scales them.
     let base_plan = plan_rows(&tracks, &env_lanes_snapshot, (crate::tcp::row_height(&look), 1.0), &take_counts);
@@ -994,39 +1043,6 @@ pub fn ArrangementView(
     // Ctrl pressed shows the razor's without the arrangement rendering).
     let last_at = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<::tool::Point>)));
     let mut cursor_now = use_signal(|| "default");
-    // The lanes of each track whose lanes are shown, top first, and its
-    // comp's areas (lane index, start, end): drawn in its row, swiped on.
-    let shown_lanes: Vec<ShownLanes> = timeline_view_model::lanes_shown(&project, &view)
-        .iter()
-        .filter_map(|track| {
-            let comping = timeline_view_model::folds::stack(&project, &view.folded, *track);
-            let lanes: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
-            if lanes.is_empty() {
-                return None;
-            }
-            let areas = comping
-                .comp_to_edit()
-                .map(|comp| {
-                    comp.areas
-                        .iter()
-                        .filter_map(|area| {
-                            Some((
-                                lanes.iter().position(|lane| *lane == area.lane)?,
-                                area.start,
-                                area.end,
-                                (area.fade_in, area.fade_out),
-                            ))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            Some((*track, lanes, areas))
-        })
-        .collect();
-    let lane_bands: Vec<LaneBand> = shown_lanes
-        .iter()
-        .map(|(track, lanes, areas)| (mixer_view_model::guid_of(mixer::StripId::Track(*track)), lanes.len(), areas.clone()))
-        .collect();
     // Where the pointer is in the lanes, from the window's coordinates:
     // time, track and, on a track whose lanes are shown, the lane. `None`
     // over the track panel or the ruler.
@@ -3148,7 +3164,7 @@ fn BrowserChip(label: String, attribute: &'static str, onpress: EventHandler<Mou
 
 /// A track's take lanes drawn: its key, how many, and what its comp plays
 /// (the lane, from, to, the fades in and out).
-pub(crate) type LaneBand = (String, usize, Vec<(usize, f64, f64, (f64, f64))>);
+pub(crate) type LaneBand = (String, Vec<comping::LaneId>, Vec<(usize, f64, f64, (f64, f64))>);
 
 /// A track whose lanes show, its lanes, and each lane's band.
 type ShownLanes = (track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64, (f64, f64))>);
@@ -3409,7 +3425,7 @@ pub fn lanes_for(
                         .collect()
                 })
                 .unwrap_or_default();
-            Some((mixer_view_model::guid_of(mixer::StripId::Track(*track)), lanes.len(), areas))
+            Some((mixer_view_model::guid_of(mixer::StripId::Track(*track)), lanes, areas))
         })
         .collect();
     let row_w = panel_width(look);
@@ -3545,6 +3561,7 @@ impl Driver {
 #[derive(Clone)]
 struct DerivedFrom {
     open_takes: Vec<track::TrackId>,
+    muted_folders: Vec<track::TrackId>,
     /// The project's parts it's made from, the rest as a new project's (a
     /// solo, a fader, a send: none of them).
     project: ProjectState,
@@ -3557,6 +3574,7 @@ struct DerivedFrom {
 impl PartialEq for DerivedFrom {
     fn eq(&self, other: &DerivedFrom) -> bool {
         self.open_takes == other.open_takes
+            && self.muted_folders == other.muted_folders
             && self.project.same_as(&other.project)
             && self.colours == other.colours
             && self.shut == other.shut
@@ -3886,4 +3904,61 @@ mod drawn_tests {
         );
         assert_eq!((drawn.visible.x, drawn.axes[0].points[1].0), (400.0, 200.0));
     }
+}
+
+/// Preserve the recording order even when a folder contains several
+/// disjoint clips from one pass. Ordinary track lanes keep their full stack.
+fn visible_lanes(
+    track: track::TrackId,
+    stack: &comping::Comping,
+    spans: &[timeline_view_model::folds::Span],
+    window: Option<(f64, f64)>,
+) -> Vec<comping::LaneId> {
+    let mut order: Vec<_> = stack.lanes().iter().map(|lane| lane.id).collect();
+    if let Some((left, right)) = window
+        && right > left
+    {
+        let mut folder = false;
+        let mut visible = std::collections::HashSet::new();
+        for span in spans.iter().filter(|span| span.folder == track) {
+            if let Some(lane) = span.lane {
+                folder = true;
+                if span.start < right && span.end > left {
+                    visible.insert(lane);
+                }
+            }
+        }
+        if folder {
+            order.retain(|lane| visible.contains(lane));
+        }
+    }
+    order
+}
+
+#[test]
+fn shut_stack_keeps_pass_ids_across_empty_rows_and_splits() {
+    use comping::{CompingAction, Lane, LaneId};
+    let mut stack = comping::Comping::default();
+    for id in [7, 12, 21] {
+        stack = stack
+            .apply(&CompingAction::AddLane {
+                lane: Lane::new(LaneId(id), id.to_string()),
+                at: None,
+            })
+            .unwrap();
+    }
+    let folder = track::TrackId(4);
+    let clip = |n, start, end| timeline_view_model::folds::Span {
+        folder,
+        lane: Some(LaneId(n)),
+        start,
+        end,
+        items: Vec::new(),
+    };
+    let clips = [clip(7, 0., 1.), clip(12, 1., 3.), clip(21, 3., 4.), clip(7, 2., 3.)];
+    let rows = |start, end| visible_lanes(folder, &stack, &clips, Some((start, end)));
+    assert_eq!(rows(1., 2.), [LaneId(12)]);
+    assert_eq!(rows(1., 3.), [LaneId(7), LaneId(12)]);
+    assert!(rows(4., 5.).is_empty());
+    assert_eq!(visible_lanes(track::TrackId(5), &stack, &clips, Some((4., 5.))).len(), 3);
 }

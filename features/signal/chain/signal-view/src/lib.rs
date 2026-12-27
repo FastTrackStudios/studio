@@ -639,12 +639,27 @@ fn BlockFace(
             .find(|(slot, _)| slot == id)
             .map(|(_, data)| data.clone())
     }));
-    let show_spectrum = form == FormFactor::Panel && block.processor == "fts:de-esser";
+    let show_spectrum = form == FormFactor::Panel && matches!(block.processor.as_str(), "fts:de-esser" | "fts:bass-channel");
     let spectrum = use_memo(use_reactive!(|show_spectrum| {
         taps.filter(|_| show_spectrum)
             .map(|live| live.0.read().spectrum.clone())
             .unwrap_or_default()
     }));
+    let bass = (form == FormFactor::Panel && block.processor == "fts:bass-channel").then(|| block.id.clone());
+    let readings = use_memo(use_reactive!(|bass| {
+        let read = own_feeds?;
+        let id = bass.as_ref()?;
+        let _ = read.beat.read();
+        read.of
+            .call(id.clone())?
+            .into_iter()
+            .find(|(name, _)| name == "bass")?
+            .1
+            .try_into()
+            .ok()
+    }));
+    use_context_provider(|| bass_channel_view::Hand(on_hold));
+    use_context_provider(|| bass_channel_view::Live(spectrum.into(), readings.into()));
     use_context_provider(|| deesser_view::Live {
         meters: meters.into(),
         spectrum: spectrum.into(),

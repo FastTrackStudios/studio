@@ -107,6 +107,7 @@ pub fn builtin_parameters(block: &Block) -> Option<Vec<parameters::Parameter>> {
         "comp" => comp::parameters(),
         "de-esser" => deesser::parameters(),
         "gate" => gate::parameters(),
+        "bass-channel" => bass_channel::parameters(),
         "limiter" => limiter::parameters(),
         "saturation" => saturation::parameters(),
         "modulation" => modulation::parameters(),
