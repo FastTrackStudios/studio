@@ -6,4 +6,4 @@
 "saturation-view" = "patch"
 ---
 
-Saturation adds Punch Tape for imported warm tape settings and Deluxe Parallel for blending a driven signal with a phase-aligned dry path. Existing native settings retain their sound.
+Saturation adds a tape circuit for transients and a limiter with a phase-aligned dry path. Existing native settings retain their sound.
