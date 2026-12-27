@@ -30,7 +30,8 @@ fn song() -> ProjectState {
 
 #[test]
 fn a_track_action_changes_the_tracks_by_their_rule() {
-    let renamed = song()
+    let before = song();
+    let renamed = before
         .apply(
             &TrackAction::RenameTrack {
                 id: TrackId(2),
@@ -40,7 +41,7 @@ fn a_track_action_changes_the_tracks_by_their_rule() {
         )
         .unwrap();
     assert_eq!(renamed.tracks.get(TrackId(2)).unwrap().name, "Bass");
-    assert_eq!(renamed.items, song().items);
+    assert!(renamed.items.shares(&before.items));
     assert_eq!(
         song().apply(&TrackAction::RemoveTrack { id: TrackId(9) }.into()),
         Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))

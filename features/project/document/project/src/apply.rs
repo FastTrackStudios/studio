@@ -450,6 +450,11 @@ impl ProjectState {
         match action {
             ProjectAction::Track(action) => {
                 next.tracks = self.tracks.apply(action)?;
+                // A name changes neither the track tree nor the timebase
+                // of anything on it. Keep the items shared with the view.
+                if matches!(action, track::TrackAction::RenameTrack { .. }) {
+                    return Ok(next);
+                }
                 // A removed track takes its items with it.
                 next.items = Items::from_items(
                     self.items
