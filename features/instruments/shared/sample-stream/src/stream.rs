@@ -1038,7 +1038,7 @@ fn streamer() -> &'static Streamer {
     static STREAMER: OnceLock<Streamer> = OnceLock::new();
     STREAMER.get_or_init(|| {
         let s = Streamer {
-            queue: Mutex::new(Vec::new()),
+            queue: Mutex::new(Vec::with_capacity(4096)),
             wake: Condvar::new(),
             registry: Mutex::new(Vec::new()),
         };
@@ -1093,8 +1093,11 @@ impl Streamer {
     }
 
     fn run(&self) -> ! {
+        // Leave room for a whole kit's simultaneous attacks. Taking the
+        // vector left the next audio callback allocating on its first push.
+        let mut batch = Vec::with_capacity(4096);
         loop {
-            let batch = {
+            {
                 let Ok(mut q) = self.queue.lock() else {
                     continue;
                 };
@@ -1107,14 +1110,14 @@ impl Streamer {
                         break;
                     }
                 }
-                std::mem::take(&mut *q)
-            };
+                std::mem::swap(&mut *q, &mut batch);
+            }
             if batch.is_empty() {
                 // Whichever worker wakes on the timeout does the sweep.
                 self.sweep();
                 continue;
             }
-            for weak in batch {
+            for weak in batch.drain(..) {
                 if let Some(sample) = weak.upgrade() {
                     sample.fill();
                 }

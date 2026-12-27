@@ -19,6 +19,14 @@ impl SampleEngine {
         self.trigger_articulation = prev;
     }
 
+    /// Play a pre-resolved route without copying its articulation on the
+    /// audio thread. The route owns its name again when the note starts.
+    pub fn note_on_routed(&mut self, note: u8, velocity: u8, articulation: &mut Option<String>) {
+        std::mem::swap(&mut self.trigger_articulation, articulation);
+        self.note_on(note, velocity);
+        std::mem::swap(&mut self.trigger_articulation, articulation);
+    }
+
     /// Resolve a pending CC58 velocity-GROUP (Trills → HTrills/WTrills, Marcato
     /// overlay variants → Marcato) to its concrete articulation using THIS
     /// note's velocity — identical to striking the equivalent keyswitch note.

@@ -145,7 +145,7 @@ fn before_it_has_a_bank_it_is_silent_and_says_so() {
     assert!(out.channel(0).iter().chain(out.channel(1)).all(|s| *s == 0.0));
     assert_eq!(controller.swaps(), 0);
     assert_eq!(processor.latency(), 0, "it declares no latency");
-    assert_eq!(processor.ports().len(), 2);
+    assert_eq!(processor.ports().len(), 17);
 }
 
 #[test]
@@ -195,4 +195,47 @@ fn a_pedal_pressed_before_the_bank_came_is_down() {
         }
     }
     assert!(last[1] > 1e-3 && last[0] < last[1] / 10.0, "without the pedal, with it: {last:?}");
+}
+
+#[test]
+fn a_kit_returns_on_the_last_pair_without_doubling_on_master() {
+    let fixture = Fixture::new();
+    let root = &fixture.root;
+    let wave = root.join("sine.wav");
+    sample_stream::cache::create_signal_pack(&root.join("sound.signalpack"), &fixture.spec, root, std::iter::once(wave.as_path()))
+        .expect("pack synthetic sine");
+    std::fs::write(root.join("piece.signalengine"), "name Piece\nblock { pack sound.signalpack }\n").unwrap();
+    let path = root.join("kit.signalpreset");
+    std::fs::write(
+        &path,
+        r#"name Kit
+engines (
+    { id drum, engine piece.signalengine }
+)
+note_routing (
+    { note 60, targets (drum), articulation Sus }
+)
+routing (
+    { from drum, to main16 }
+    { from drum, to main2, gain_db -6.0206 }
+)
+"#,
+    )
+    .unwrap();
+    let mut bank = sampler_bank::SamplerBank::new(SR);
+    bank.load_instrument("kit", &path, Some(root), "", "").expect("kit");
+    let stats = bank.preload_instrument("kit").unwrap();
+    assert_eq!(stats.failed, 0);
+    let (controller, mut processor) = Sampler::new(FRAMES);
+    controller.play(bank).expect("bank");
+    let mut rig = Rig::new(&processor, &FORMAT);
+    rig.input::<Midi>(0).unwrap().push(MidiEvent::note_on(51, 0, 60, 100));
+    architect::rt::assert_no_alloc(|| rig.run(&mut processor, &Block::new(0, FRAMES, SampleRate::constant(SR))));
+    let samples = |pair| rig.output::<Audio>(pair).unwrap().channel(0);
+    assert!(samples(0).iter().all(|s| *s == 0.0));
+    assert!(samples(15)[..51].iter().all(|s| *s == 0.0));
+    assert!(samples(15)[51..].iter().any(|s| s.abs() > 0.01));
+    for (a, b) in samples(1).iter().zip(samples(15)) {
+        assert!((a * 2.0 - b).abs() < 1e-5);
+    }
 }

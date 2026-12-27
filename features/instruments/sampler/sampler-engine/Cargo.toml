@@ -23,6 +23,7 @@ thiserror = { workspace = true, features = ["std"] }
 time.workspace = true
 
 [dev-dependencies]
+sample-stream = { workspace = true, features = ["engine"] }
 # The control side's turns between blocks, chosen by a seed (tests/no_alloc.rs, tests/real_time.rs).
 deterministic.workspace = true
 hound = { workspace = true }
