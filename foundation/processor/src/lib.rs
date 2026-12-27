@@ -369,11 +369,52 @@ impl<'a> Outputs<'a> {
 
 // ── the processor ───────────────────────────────────────────────────────
 
+/// A synchronous group of independent processors in one block. The same
+/// family must always name the same runner. A refusal leaves all lanes
+/// untouched so each can run normally.
+#[derive(Clone, Copy)]
+pub struct Batch {
+    pub family: core::any::TypeId,
+    pub run: fn(&Block, &mut [BatchLane<'_>]) -> bool,
+}
+
+impl Batch {
+    /// Use a distinct marker type for each compatible family.
+    pub fn new<T: 'static>(run: fn(&Block, &mut [BatchLane<'_>]) -> bool) -> Self {
+        Self {
+            family: core::any::TypeId::of::<T>(),
+            run,
+        }
+    }
+}
+
+/// One member of a batch, borrowed for this block only.
+pub struct BatchLane<'a> {
+    pub state: &'a mut dyn core::any::Any,
+    pub inputs: Inputs<'a>,
+    pub outputs: Outputs<'a>,
+}
+
 /// Anything that runs on the engine's real-time thread, once per block.
 ///
 /// `process` never allocates, frees, locks, waits, logs or panics. A graph
 /// calls it once per block through `dyn Processor`.
 pub trait Processor: Send {
+    /// A stable family for grouping when a schedule is built. Its runner
+    /// has the same real-time restrictions as `process`.
+    fn batch(&self) -> Option<Batch> {
+        None
+    }
+
+    /// Lend state without advancing it. If any member declines, the whole
+    /// group runs through `process` instead.
+    fn batch_state(&mut self) -> Option<&mut dyn core::any::Any> {
+        None
+    }
+
+    /// Once per successful grouped block, e.g. to advance aligned dry history.
+    fn batch_finished(&mut self, _block: &Block, _inputs: &Inputs<'_>) {}
+
     /// A short name for meters and reports: "gain", "cue player".
     fn name(&self) -> &'static str;
 
@@ -564,5 +605,13 @@ mod tests {
         *numbers.get_mut::<Numbers>().unwrap() = 1;
         numbers.merge_from(&PortBuffer::new(Kind::of::<Words>(), &FORMAT), 64);
         assert_eq!(numbers.get::<Numbers>(), Some(&1));
+    }
+
+    #[test]
+    fn batch_families_are_distinct_even_with_the_same_runner() {
+        let refuse = |_: &Block, _: &mut [BatchLane<'_>]| false;
+        let numbers = Batch::new::<Numbers>(refuse);
+        assert_eq!(numbers.family, Batch::new::<Numbers>(refuse).family);
+        assert_ne!(numbers.family, Batch::new::<Words>(refuse).family);
     }
 }
