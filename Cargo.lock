@@ -5252,6 +5252,7 @@ name = "comp-engine"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "arrayvec",
  "audio",
  "comp",
  "dsp-core",
@@ -8511,6 +8512,7 @@ dependencies = [
 name = "eq-dsp"
 version = "26.12.3"
 dependencies = [
+ "arrayvec",
  "dsp-core",
  "eq",
  "once_cell",
@@ -8525,6 +8527,7 @@ name = "eq-engine"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "arrayvec",
  "audio",
  "dsp-core",
  "eq",
@@ -23338,6 +23341,7 @@ dependencies = [
  "rpp-to-project",
  "rtrb 0.4.1",
  "rustix 1.1.6",
+ "sample-stream",
  "sampler",
  "sampler-bank",
  "sampler-engine",

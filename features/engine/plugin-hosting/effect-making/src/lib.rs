@@ -27,6 +27,10 @@ use time::SampleRate;
 /// way to an instance's processor (the service has none: `plugin-host`);
 /// and, when the host can, reloading rebuilt bundles.
 pub struct Hosting {
+    /// True when this instance can start on a control worker. Desktop
+    /// checks the router's actual placement, including host extensions.
+    #[allow(clippy::type_complexity)]
+    pub prepare_apart: Option<Arc<dyn Fn(&plugin_host::PluginId) -> bool + Send + Sync>>,
     /// Rebuild the CLAP and VST3 catalogues after search folders change.
     #[allow(clippy::type_complexity)]
     pub rescan: Option<Arc<dyn Fn(Vec<PathBuf>) -> plugin_host::ScanReport + Send + Sync>>,
@@ -180,6 +184,12 @@ pub fn slot_values(values: &Values) -> impl Iterator<Item = (u32, Normalized)> +
 /// `fts:reverb`). The signal chain (`fts:signal`) and the signal blocks
 /// that stand alone are the engine's own, never asked here.
 pub trait BuiltIns: Send + Sync {
+    /// A sampler follows the same partition as its MIDI input. A track
+    /// can change sides without rebuilding or resetting the instrument.
+    fn for_sampler(&self, _ahead: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Option<BuiltInsRef> {
+        None
+    }
+
     /// A separate factory for exports when built-ins offer offline quality.
     fn offline(&self) -> Option<BuiltInsRef> {
         None

@@ -124,6 +124,7 @@ impl Engine {
         let guard = self.with_guard(Default::default());
         meter.ahead_cpu_pct = 100.0 * guard.ahead_load;
         meter.ahead_short = guard.ahead_underruns;
+        meter.sampler_late_reads = guard.sampler_late_reads;
         meter
     }
 
@@ -192,9 +193,15 @@ impl Engine {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.capacity()
     }
 
+    /// Across all instruments sharing the process-wide streamer.
+    pub fn sampler_late_reads(&self) -> u64 {
+        sample_stream::stream::late_reads()
+    }
+
     /// Buffer Guard's figures, all told, in the health reading.
     fn with_guard(&self, mut health: performance_meter::AudioHealth) -> performance_meter::AudioHealth {
         use std::sync::atomic::Ordering::Relaxed;
+        health.sampler_late_reads = self.sampler_late_reads();
         let Some(guard) = &self.guard else { return health };
         let c = &guard.counters;
         let ms = |frames: u64| frames as f64 * 1_000.0 / f64::from(self.config.rate.hz().max(1));

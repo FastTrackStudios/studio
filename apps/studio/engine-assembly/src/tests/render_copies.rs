@@ -24,6 +24,7 @@ const GAIN_ID: &str = "copies.gain";
 
 /// Its input times its value 0 (normalized, 0 to 1).
 struct Gain {
+    ran: Arc<std::sync::atomic::AtomicU64>,
     values: Arc<old_support::Values>,
 }
 
@@ -37,6 +38,7 @@ impl Processor for Gain {
     }
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        self.ran.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };
@@ -53,7 +55,10 @@ impl Processor for Gain {
 fn host() -> Arc<InProcess> {
     InProcess::new(vec![
         Plug::new(GAIN_ID, 0, |making: Making| {
-            Box::new(Gain { values: making.values }) as Box<dyn Processor>
+            Box::new(Gain {
+                values: making.values,
+                ran: making.ran,
+            }) as Box<dyn Processor>
         })
         .with_values(1),
     ])
@@ -226,6 +231,7 @@ fn with_launcher(launch: Arc<dyn plugin_sandbox::launch::Launch>) -> effect_maki
         reloading: None,
         feed: None,
         catalog: None,
+        prepare_apart: None,
         late_answers: None,
         rescan: None,
         offline_failure: Some(Arc::new(move |id| sandbox.offline_failure(id))),
@@ -611,4 +617,90 @@ mod dying_plugin {
             });
         }
     }
+}
+
+#[test]
+fn master_skips_muted_effects_but_a_tap_or_pre_fader_send_still_hears_them() {
+    use render::Mixdown as _;
+    use routing::{RoutingAction, Send, SendId, Tap};
+
+    let host = host();
+    let song = Song::new("muted-master", 128, Some(&host));
+    song.track(1, "Tone", None);
+    song.track(2, "Bus", None);
+    song.audio(1, 1, 0., &[0.5; 4096]);
+    song.effect(Owner::Track(TrackId(1)), 10, &format!("clap:{GAIN_ID}"), &[(0, 0.5)]);
+    song.act(mixer::MixerAction::SetMute {
+        id: mixer::StripId::Track(TrackId(1)),
+        muted: true,
+    });
+    let master = || {
+        let mut copy = song.engine().mixdown.start(&render::Hears::Master, 0., 1.).unwrap();
+        let mut samples = Vec::new();
+        copy.render(2048, &mut samples).unwrap();
+        samples
+    };
+    let silent = master();
+    assert!(silent.iter().all(|&s| s == 0.));
+    assert_eq!(host.ran(GAIN_ID).len(), 2);
+    assert_eq!(host.ran(GAIN_ID)[1], 0);
+
+    let point = render::Point {
+        track: TrackId(1),
+        at: render::Tap::FxOut { place: 1 },
+    };
+    let mut copy = song.engine().mixdown.start_tapped(&[point], 0., 1., 2048).unwrap();
+    let mut reference = Vec::new();
+    copy.render(2048, &mut reference).unwrap();
+    assert_eq!(reference, silent);
+    assert!(copy.tapped(2048)[0].iter().any(|&s| s.abs() > 0.2));
+    drop(copy);
+
+    song.act(RoutingAction::AddSend {
+        send: Send {
+            tap: Tap::PreFader,
+            ..Send::to_track(SendId(1), TrackId(1), TrackId(2))
+        },
+    });
+    assert!(master().iter().any(|&s| s.abs() > 0.2));
+    assert!(host.ran(GAIN_ID).last().is_some_and(|&n| n > 0));
+}
+
+#[test]
+fn a_playing_mute_and_unmute_match_an_effect_kept_running() {
+    fn play(rest: bool) -> Vec<f32> {
+        let host = host();
+        let song = Song::playing(if rest { "mute-rest" } else { "mute-through" }, 128, Some(&host));
+        song.track(1, "Tone", None);
+        song.audio(1, 1, 0., &[0.5; 8192]);
+        song.effect(Owner::Track(TrackId(1)), 10, &format!("clap:{GAIN_ID}"), &[(0, 0.5)]);
+        song.play_from(0.);
+        let mut all = song.render_left(1024);
+        let mute = |muted| {
+            song.act(mixer::MixerAction::SetMute {
+                id: mixer::StripId::Track(TrackId(1)),
+                muted,
+            })
+        };
+        mute(true);
+        all.extend(song.render_left(1024));
+        // Run the timer's action explicitly once the fade has finished.
+        if rest {
+            let mut mix = song.engine().mix.lock().unwrap();
+            let unheard = mix.unheard.clone();
+            mix.quiet_after(&unheard);
+        }
+        let before = host.ran(GAIN_ID)[0];
+        all.extend(song.render_left(1024));
+        assert_eq!(before == host.ran(GAIN_ID)[0], rest);
+        mute(false);
+        all.extend(song.render_left(1024));
+        assert!(host.ran(GAIN_ID)[0] > before);
+        all
+    }
+    let samples = play(true);
+    assert_eq!(samples, play(false));
+    assert!(samples[1023] > 0.2 && samples[4095] > 0.2);
+    assert!(samples[2048..3072].iter().all(|s| s.abs() < 1e-6));
+    assert!(samples[1023..].windows(2).all(|w| (w[1] - w[0]).abs() < 0.01));
 }

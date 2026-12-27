@@ -15,6 +15,47 @@ use session::SessionHost as _;
 use set_playback::SetPlayback as _;
 
 impl Engine {
+    /// The local window is starting. Offline graphs and setlists always
+    /// receive the complete song.
+    pub fn open_at_playhead(&self) {
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(mix.rendering, effect_making::Rendering::Live) {
+            self.peak_builder.paused.store(true, std::sync::atomic::Ordering::Release);
+            mix.opening_at = Some(self.playhead());
+            mix.preparing = Some(super::prepare::Loader::new(self));
+        }
+    }
+
+    /// The window has its initial state. Feed the remaining clips on a
+    /// control thread. A render or early transport request can get here first.
+    pub fn load_remaining(self: &Arc<Self>) {
+        if self.peak_builder.paused.load(std::sync::atomic::Ordering::Acquire) {
+            let engine = Arc::downgrade(self);
+            if std::thread::Builder::new()
+                .name("remaining media".into())
+                .spawn(move || {
+                    if let Some(engine) = engine.upgrade() {
+                        engine.finish_opening();
+                    }
+                })
+                .is_err()
+            {
+                self.finish_opening();
+            }
+        }
+    }
+
+    pub(crate) fn finish_opening(&self) {
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        if mix.opening_at.take().is_some() {
+            let state = self.project.state();
+            mix.follow(&state);
+            self.peak_builder.paused.store(false, std::sync::atomic::Ordering::Release);
+            drop(mix);
+            self.peak_builder.want(&self.project.state());
+        }
+    }
+
     /// [`run`](Self::run)'s media actions (its arms, as they were).
     pub(crate) fn run_media(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, Refusal};
@@ -237,6 +278,9 @@ impl Engine {
     /// needed too (an item's guide, once the item's own sound is here) is
     /// waited for in its turn.
     pub(crate) fn wait_for_media(&self) {
+        if self.peak_builder.paused.load(std::sync::atomic::Ordering::Acquire) {
+            self.finish_opening();
+        }
         for _ in 0..MEDIA_ROUNDS {
             if !self.media_waited() {
                 return;

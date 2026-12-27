@@ -23,7 +23,7 @@ fn engine() -> Engine {
     .expect("the offline output always opens")
 }
 
-fn tone(path: &std::path::Path, frames: u32) {
+pub(super) fn tone(path: &std::path::Path, frames: u32) {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: 48_000,
@@ -259,4 +259,39 @@ fn a_render_waits_for_a_stretched_items_guide_too() {
     };
     assert!(sounds(&cold), "it isn't silent");
     assert!(cold == settled, "and starts as it always does");
+}
+
+#[test]
+fn opening_requests_only_the_first_audio_and_render_restores_the_rest() {
+    let engine = engine();
+    let root = tempfile::tempdir().unwrap();
+    engine.new_session(root.path()).unwrap();
+    // Offline engines don't opt in. Exercise the same handover without
+    // starting a device or relying on worker timing.
+    engine.open_at_playhead();
+    assert!(engine.mix.lock().unwrap().opening_at.is_none());
+    engine.peak_builder.paused.store(true, std::sync::atomic::Ordering::Release);
+    engine.mix.lock().unwrap().opening_at = Some(0.0);
+    let mut actions: Vec<ProjectAction> = vec![
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "First"),
+        }
+        .into(),
+    ];
+    for (id, name, start) in [(1, "now.wav", 0.0), (2, "later.wav", 5.0)] {
+        tone(&root.path().join(name), 4800);
+        actions.push(
+            ItemAction::AddItem {
+                item: AudioItem::new(name).item(ItemId(id), TrackId(1), start, 0.1),
+            }
+            .into(),
+        );
+    }
+    engine.project.execute_all(actions).unwrap();
+    assert!(engine.media.audio(media::MediaId("later.wav".into())).is_none());
+    assert!(engine.media.wait_loaded(std::time::Duration::from_secs(5)));
+    assert!(engine.media.audio(media::MediaId("now.wav".into())).is_some());
+    assert!(engine.media.audio(media::MediaId("later.wav".into())).is_none());
+    engine.wait_for_media();
+    assert!(engine.media.audio(media::MediaId("later.wav".into())).is_some());
 }

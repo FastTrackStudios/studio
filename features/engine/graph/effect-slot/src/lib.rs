@@ -472,6 +472,54 @@ fn remember_dry(line: &mut [f32], at: usize, source: &[f32]) {
 }
 
 impl Processor for EffectSlot {
+    fn batch(&self) -> Option<processor::Batch> {
+        // A dry slot would make every other member fall back. If it
+        // wakes later, it runs normally until the next schedule rebuild.
+        if self.now != 1.0 || f32::from_bits(self.share.load(Ordering::Relaxed)) != 1.0 || self.share_out.is_some() {
+            return None;
+        }
+        self.effect.batch()
+    }
+
+    fn batch_state(&mut self) -> Option<&mut dyn core::any::Any> {
+        if self.now != 1.0
+            || f32::from_bits(self.share.load(Ordering::Relaxed)) != 1.0
+            || self.share_out.is_some()
+            || self.sound_in.is_none()
+            || self.sound_out.is_none()
+            || self.bypass_lane.is_some()
+            || self.priming != 0
+            || self.resting
+            || self.fading != 0
+            || !self.playing.is_empty()
+            || !self.arriving.is_empty()
+            || self.sleep.asleep()
+            || self.effect.status() != processor::sleep::Status::Continue
+        {
+            return None;
+        }
+        self.effect.batch_state()
+    }
+
+    fn batch_finished(&mut self, block: &Block, inputs: &Inputs<'_>) {
+        self.effect.batch_finished(block, inputs);
+        let length = self.lines.first().map_or(0, Vec::len);
+        if length == 0 {
+            return;
+        }
+        let Some(dry) = self.sound_in.and_then(|n| inputs.get::<Audio>(n)) else {
+            return;
+        };
+        let frames = block.frames as usize;
+        if dry.channels() == 0 || dry.frames() < frames {
+            return;
+        }
+        for (ch, line) in self.lines.iter_mut().enumerate() {
+            remember_dry(line, self.at, &dry.channel(ch.min(dry.channels() - 1))[..frames]);
+        }
+        self.at = (self.at + frames) % length;
+    }
+
     fn name(&self) -> &'static str {
         self.effect.name()
     }
@@ -806,6 +854,7 @@ impl Processor for FrontCapsule {
 /// passes through, and it has the ports the slot was wired for (an
 /// instrument's `midi`, with no sound in, plays silence).
 pub struct Unavailable {
+    waiting: Option<Arc<AtomicBool>>,
     ports: &'static [Port],
 }
 
@@ -853,12 +902,20 @@ const BOTH_KEYED: &[Port] = &[
 ];
 
 impl Unavailable {
+    /// A pending insert is silent until made, unless bypassed. Keep the
+    /// same ports so its sidechains stay wired throughout the scan.
+    pub fn waiting(mut self, enabled: Arc<AtomicBool>) -> Self {
+        self.waiting = Some(enabled);
+        self
+    }
+
     /// In place of an effect with a sidechain a send keys (it takes
     /// sound, and MIDI too when `midi_in`): its `key` input there for the
     /// send, which it doesn't hear. Without it the graph can't wire the
     /// send, and a whole project fails to build for one missing plug-in.
     pub const fn keyed(midi_in: bool) -> Unavailable {
         Unavailable {
+            waiting: None,
             ports: if midi_in { BOTH_KEYED } else { THROUGH_KEYED },
         }
     }
@@ -866,6 +923,7 @@ impl Unavailable {
     /// In place of an effect taking sound, MIDI, or both.
     pub const fn new(sound_in: bool, midi_in: bool) -> Unavailable {
         Unavailable {
+            waiting: None,
             ports: match (sound_in, midi_in) {
                 (true, true) => BOTH,
                 (false, true) => INSTRUMENT,
@@ -891,8 +949,11 @@ impl Processor for Unavailable {
         self.ports
     }
 
-    /// One block: a copy. Real-time safe.
+    /// One block: a copy unless waiting for an enabled insert.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        if self.waiting.as_ref().is_some_and(|enabled| enabled.load(Ordering::Relaxed)) {
+            return;
+        }
         let sound_in = sound_port(self.ports, Direction::Input, "in");
         if let (Some(input), Some(out)) = (sound_in.and_then(|n| inputs.get::<Audio>(n)), outputs.get_mut::<Audio>(0)) {
             <Audio as processor::Media>::merge(out, input, block.frames);

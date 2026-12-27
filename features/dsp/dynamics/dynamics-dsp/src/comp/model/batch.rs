@@ -15,23 +15,22 @@ pub struct CleanLane<'a> {
 }
 
 impl<'a> CleanLane<'a> {
+    pub(in crate::comp) fn controls_for(processor: &CompressorProcessor) -> Option<ProCControls> {
+        let Model::ProC(controls) = processor.config.model else {
+            return None;
+        };
+        (controls.style == CompressionStyle::Clean && processor.oversampler.factor() == OversampleFactor::Off).then_some(controls)
+    }
+
     pub(in crate::comp) fn new(
         processor: &'a mut CompressorProcessor,
         left: &'a mut [f64],
         right: &'a mut [f64],
         key: Option<(&'a [f64], &'a [f64])>,
     ) -> Option<Self> {
-        let Model::ProC(controls) = processor.config.model else {
-            return None;
-        };
+        let controls = Self::controls_for(processor)?;
         let n = left.len();
-        if controls.style != CompressionStyle::Clean
-            || processor.oversampler.factor() != OversampleFactor::Off
-            || n == 0
-            || right.len() != n
-            || n > processor.spec.max_block_size
-            || key.is_some_and(|(l, r)| l.len() != n || r.len() != n)
-        {
+        if n == 0 || right.len() != n || n > processor.spec.max_block_size || key.is_some_and(|(l, r)| l.len() != n || r.len() != n) {
             return None;
         }
         let external = controls.ducking || controls.sc_source == SidechainSource::External;

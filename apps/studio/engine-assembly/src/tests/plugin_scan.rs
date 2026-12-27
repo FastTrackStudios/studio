@@ -1,6 +1,6 @@
 //! Plug-ins found in the background (`plugin_host::PluginCatalog`): a
 //! project opens at once, a slot whose plug-in the scan hasn't found yet
-//! passes its sound through, asks for its plug-in first and is made as soon
+//! silences the strip, asks for its plug-in first and is made as soon
 //! as it's found; a render waits for the scan, and is refused, naming the
 //! slots, when the scan doesn't end in time. A VST2 whose VST3 the scan
 //! hasn't found yet waits the same. The scan here is a fake one, let go by
@@ -34,6 +34,7 @@ use crate::{Config, Engine, Output, RenderError};
 /// plug-ins aren't found yet.
 #[derive(Default)]
 struct Scan {
+    slow: Option<Slow>,
     done: AtomicBool,
     gain_found: AtomicBool,
     generation: Mutex<u64>,
@@ -158,6 +159,12 @@ impl PluginHost for Scanning {
         self.host.find(self.found(id).ok()?)
     }
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
+        if id.format == Format::Clap
+            && let Some(slow) = &self.scan.slow
+        {
+            slow.started.send(()).unwrap();
+            slow.go.lock().unwrap().recv_timeout(Duration::from_secs(20)).unwrap();
+        }
         let vst3 = id.format == Format::Vst3;
         let instance = self.host.instantiate(self.found(id)?)?;
         if vst3 {
@@ -166,7 +173,11 @@ impl PluginHost for Scanning {
         Ok(instance)
     }
     fn release(&self, instance: InstanceId) -> Result<(), PluginError> {
-        self.host.release(instance)
+        self.host.release(instance)?;
+        if let Some(slow) = &self.scan.slow {
+            let _ = slow.released.send(());
+        }
+        Ok(())
     }
     fn instance(&self, instance: InstanceId) -> Result<Instance, PluginError> {
         let mut now = self.host.instance(instance)?;
@@ -264,6 +275,7 @@ fn engine_with(scan: &Arc<Scan>, block: Block) -> Engine {
         reloading: None,
         feed: None,
         catalog: Some(Arc::clone(scan) as Arc<dyn PluginCatalog>),
+        prepare_apart: Some(Arc::new(|_| true)),
         late_answers: None,
         rescan: None,
         offline_failure: None,
@@ -285,6 +297,11 @@ fn engine_with(scan: &Arc<Scan>, block: Block) -> Engine {
             .into(),
         )
         .unwrap();
+    if scan.slow.is_some() {
+        let mut mix = engine.mix.lock().unwrap();
+        mix.preparing = Some(crate::parts::prepare::Loader::new(&engine));
+        mix.discovered = true;
+    }
     let action = ChainAction::AddBlock {
         layer: MAIN.into(),
         block,
@@ -318,7 +335,18 @@ fn ready(engine: &Engine) -> bool {
 fn a_slot_waits_on_the_scan_asks_for_its_plug_in_and_is_made_when_it_is_found() {
     let scan = Arc::new(Scan::default());
     let engine = engine(&scan);
-    assert!(waiting(&engine), "not found yet: waiting, its sound passing through");
+    assert!(waiting(&engine));
+    assert_eq!(engine.pending_or_missing().unwrap(), [(10, "loading · silent until ready".into())]);
+    assert!(engine.not_running().unwrap().is_empty());
+    assert!(
+        engine
+            .mix
+            .lock()
+            .unwrap()
+            .loading_strips(&engine.project.state())
+            .0
+            .contains(&TrackId(1))
+    );
     assert_eq!(
         *scan.wanted.lock().unwrap(),
         ["CLAP: Gain (Example)"],
@@ -341,7 +369,7 @@ fn a_slot_waits_on_the_scan_asks_for_its_plug_in_and_is_made_when_it_is_found() 
 fn a_vst2_waits_on_the_scan_and_is_made_by_its_vst3_when_it_is_found() {
     let scan = Arc::new(Scan::default());
     let engine = engine_holding(&scan, &PluginId::new(Format::Vst, "Gain.vst"), "VST: Gain (Example)");
-    assert!(waiting(&engine), "no VST3 found yet: waiting, its sound passing through");
+    assert!(waiting(&engine), "no VST3 found yet");
     scan.finish();
     let began = std::time::Instant::now();
     while !ready(&engine) && began.elapsed() < Duration::from_secs(10) {
@@ -531,4 +559,122 @@ fn a_matching_bundle_plays_before_the_rest_of_the_scan_ends() {
         assert!(ready(&engine));
         scan.finish();
     }
+}
+
+#[test]
+fn scanning_silences_only_the_pending_strip_then_returns_its_sound() {
+    use item::{ItemAction, ItemId};
+    use transport::Transport as _;
+    let scan = Arc::new(Scan::default());
+    let engine = engine(&scan);
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("tone.wav");
+    super::loading::tone(&path, 48_000);
+    let tone = audio_item::AudioItem::new(path.to_string_lossy().into_owned());
+    engine
+        .project
+        .execute(
+            ItemAction::AddItem {
+                item: tone.item(ItemId(1), TrackId(1), 0.0, 1.0),
+            }
+            .into(),
+        )
+        .unwrap();
+    // The click is wired straight to the outlet, outside either strip.
+    engine
+        .transport
+        .execute(transport::TransportAction::SetMetronome { on: false })
+        .unwrap();
+    engine.transport.execute(transport::TransportAction::Play).unwrap();
+    let sounds = || {
+        let mut samples = Vec::new();
+        engine.render_part(4096, &mut samples).unwrap();
+        assert!(!samples.is_empty());
+        samples.iter().any(|sample| sample.abs() > 0.01)
+    };
+    assert!(!sounds(), "no dry leak while waiting");
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(2), "Other"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: tone.item(ItemId(2), TrackId(2), 0.0, 1.0),
+            }
+            .into(),
+        ])
+        .unwrap();
+    assert!(sounds(), "an unrelated strip plays");
+    engine.project.execute(TrackAction::RemoveTrack { id: TrackId(2) }.into()).unwrap();
+    scan.finish();
+    engine.wait_for_plugins(Duration::from_secs(10)).unwrap();
+    assert!(engine.mix.lock().unwrap().loading_strips(&engine.project.state()).0.is_empty());
+    assert!(engine.pending_or_missing().unwrap().is_empty());
+    assert!(sounds(), "the previously pending strip plays after loading");
+}
+
+struct Slow {
+    started: std::sync::mpsc::Sender<()>,
+    go: Mutex<std::sync::mpsc::Receiver<()>>,
+    released: std::sync::mpsc::Sender<()>,
+}
+
+#[test]
+fn a_slow_insert_does_not_hold_the_window_or_another_maker_and_cannot_return_after_removal() {
+    use std::sync::mpsc::channel;
+    let (started, begins) = channel();
+    let (resume, go) = channel();
+    let (released, gone) = channel();
+    let scan = Arc::new(Scan {
+        slow: Some(Slow {
+            started,
+            go: Mutex::new(go),
+            released,
+        }),
+        ..Default::default()
+    });
+    scan.finish();
+    let engine = engine(&scan);
+    begins.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(waiting(&engine));
+    let plugin = PluginId::new(Format::Vst3, plugin_host_fake::gain().id);
+    let block = Block::new("11".to_owned(), signal::BlockKind::from_processor(&plugin, String::new()));
+    let step = |action| {
+        engine
+            .project
+            .execute(ProjectAction::Effects(EffectsAction {
+                owner: Owner::Track(TrackId(1)),
+                action,
+            }))
+            .unwrap()
+    };
+    step(ChainAction::AddBlock {
+        layer: MAIN.into(),
+        block,
+        at: None,
+    });
+    let start = std::time::Instant::now();
+    while !engine
+        .effects()
+        .iter()
+        .any(|report| report.slot == Some(11) && matches!(report.status, EffectStatus::Ready { .. }))
+    {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::yield_now();
+    }
+    assert!(matches!(
+        engine.wait_for_plugins(Duration::ZERO),
+        Err(RenderError::PluginsLoading { .. })
+    ));
+    step(ChainAction::RemoveBlock {
+        layer: MAIN.into(),
+        block: "10".into(),
+    });
+    resume.send(()).unwrap();
+    gone.recv_timeout(Duration::from_secs(10)).unwrap();
+    engine.wait_for_plugins(Duration::from_secs(10)).unwrap();
+    assert_eq!(engine.effects().len(), 1);
+    assert!(ready(&engine));
 }

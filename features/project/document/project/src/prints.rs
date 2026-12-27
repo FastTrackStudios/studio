@@ -97,21 +97,10 @@ impl ProjectState {
     /// Added, changed and removed items, in id order. Both lists already
     /// have that order, so each item need only be compared once.
     pub fn changed_items(&self, after: &Self) -> Vec<ItemId> {
-        let mut ids = Vec::new();
         if self.items.shares(&after.items) {
-            return ids;
+            return Vec::new();
         }
-        let mut old = self.items.all().iter().peekable();
-        for item in after.items.all() {
-            while let Some(gone) = old.next_if(|was| was.id < item.id) {
-                ids.push(gone.id);
-            }
-            if old.next_if(|was| was.id == item.id) != Some(item) {
-                ids.push(item.id);
-            }
-        }
-        ids.extend(old.map(|gone| gone.id));
-        ids
+        self.items.all().changed_ids(after.items.all())
     }
 }
 

@@ -229,7 +229,7 @@ fn a_split_item_plays_exactly_what_it_played_whole() {
         player.controller.play(clips(items, &media));
         player.run(6 * 48_000)
     };
-    let (one, two) = (render(&[whole]), render(split.all()));
+    let (one, two) = (render(&[whole]), render(&split.all().to_vec()));
     assert_eq!(one, two, "they null: not a sample differs");
     assert!(one.0[48_000 + 30_000] != 0.0, "and it played something");
 }

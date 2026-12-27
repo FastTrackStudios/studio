@@ -357,6 +357,12 @@ impl CompChain {
         *right = out_r;
     }
 
+    /// A schedule hint only. A later control change can invalidate it.
+    #[must_use]
+    pub fn can_group_clean(&self) -> bool {
+        !self.override_enabled && self.override_mix <= 0.0 && super::model::CleanLane::controls_for(&self.pro_c).is_some()
+    }
+
     /// Borrow the running Clean model for an ahead group. An override
     /// or unfinished model fade keeps the whole chain on its normal path.
     pub fn clean_lane<'a>(

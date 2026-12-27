@@ -27,6 +27,10 @@ pub(crate) struct PluginSays {
 
 /// The graph, and the processors in it by what each is for.
 pub(crate) struct Mix {
+    /// Only during the interactive launch, before the first window.
+    pub(crate) opening_at: Option<f64>,
+    pub(crate) preparing: Option<super::prepare::Loader>,
+    pub(crate) discovered: bool,
     pub(crate) graph: GraphController,
     /// Tracks' MIDI inputs: the taps made, and the ports they read.
     pub(crate) live: Live,
@@ -233,6 +237,9 @@ pub(crate) struct ChordsFrom {
 
 /// One effect node in the graph.
 pub(crate) struct EffectNode {
+    sampler_ahead: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pending_insert: Option<Arc<std::sync::atomic::AtomicBool>>,
+    pub(crate) ticket: Option<Arc<super::prepare::Ticket>>,
     pub(crate) compressor_meters: Option<effect_making::CompressorMeters>,
     pub(crate) feeds: Option<effect_making::EffectFeeds>,
     /// The block its effect was made from (its processor and state), its
@@ -700,6 +707,20 @@ fn from_folder(mut items: Vec<item::Item>, folder: &std::path::Path) -> Vec<item
     items
 }
 
+/// Keep the pieces already sounding, including a clip which spans the
+/// whole interval. Apply this after takes, comping and crossfades.
+fn opening_audio(start: f64, duration: f64, at: f64) -> bool {
+    start < at + 2.0 && start + duration > at
+}
+
+#[test]
+fn opening_audio_keeps_the_playhead_and_two_seconds_ahead() {
+    assert!(opening_audio(0.0, 65.0, 60.0));
+    assert!(opening_audio(61.999, 2.0, 60.0));
+    assert!(!opening_audio(0.0, 60.0, 60.0));
+    assert!(!opening_audio(62.0, 1.0, 60.0));
+}
+
 /// What `track`'s player of `kind` follows in `project`: nothing when the
 /// track is muted with its fader; else each item through its takes and the
 /// track's lanes, cut by the kind's own rule (audio crossfades, notes are cut
@@ -1075,7 +1096,11 @@ impl Mix {
                         || (node.patches.is_some() && crate::rig::same_patches(node.made.state.as_deref(), run.block.state.as_deref()));
                     // A hosted plug-in's new state is given to it live, below.
                     let given = node.instance.is_some() && hosted_state(run.block.state.as_deref()).is_some();
-                    run.block.kind.processor() != node.made.kind.processor()
+                    self.preparing
+                        .as_ref()
+                        .and_then(|loader| loader.arrival.as_ref())
+                        .is_some_and(|(slot, _)| slot == *id)
+                        || run.block.kind.processor() != node.made.kind.processor()
                         || (run.block.state != node.made.state && !live && !given)
                         || alone(&run.block) != alone(&node.made)
                         || self.laid(project, run.owner, &run.block) != node.laid
@@ -1268,6 +1293,9 @@ impl Mix {
             {
                 node.latency = now.latency.0;
             }
+            if let Some(pending) = &node.pending_insert {
+                pending.store(run.on, std::sync::atomic::Ordering::Relaxed);
+            }
             node.on = run.on;
             // The latency compensated for the slot: its effect's, on or
             // bypassed, as REAPER keeps a bypassed effect's (bypassing moves
@@ -1395,7 +1423,12 @@ impl Mix {
         }
         drop(following_span);
         for (player, sounding) in &following {
-            let items: Vec<&item::Item> = sounding.iter().collect();
+            let items: Vec<&item::Item> = sounding
+                .iter()
+                .filter(|item| {
+                    item.kind != audio_item::KIND || self.opening_at.is_none_or(|at| opening_audio(item.position, item.length, at))
+                })
+                .collect();
             let _span = tracing::info_span!("mix.player", items = items.len()).entered();
             player.follow(&items, &song);
         }
@@ -1701,16 +1734,46 @@ impl Mix {
 
     /// The click, the master and every track's fader, trim and sends, as
     /// `project` has them.
+    /// Do not let an unfinished insert leak dry audio through the track,
+    /// a pre-fader send or a sidechain. Bypassed inserts can still pass.
+    pub(crate) fn loading_strips(&self, project: &ProjectState) -> (std::collections::BTreeSet<TrackId>, bool) {
+        let mut tracks = std::collections::BTreeSet::new();
+        let mut master = false;
+        for (id, node) in &self.effects {
+            if !matches!(&node.status, EffectStatus::Unavailable {why} if why.is_scanning()) {
+                continue;
+            }
+            let Some(run) = project_graph::effects::find(&project.effects, *id).filter(|run| run.on) else {
+                continue;
+            };
+            match run.owner {
+                effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => {
+                    tracks.insert(track);
+                }
+                effect_chains::Owner::Item(item) => {
+                    if let Some(found) = project.items.get(item) {
+                        tracks.insert(found.track);
+                    }
+                }
+                effect_chains::Owner::Master | effect_chains::Owner::Monitoring => master = true,
+            }
+        }
+        (tracks, master)
+    }
+
     fn follow_levels(&mut self, project: &ProjectState) {
+        let (loading, waiting) = self.loading_strips(project);
         self.metronome.follow(&project.tempo);
         // Reference mode is the references alone: no click.
         self.metronome
             .silence(self.following || self.hearing == setlist::Hearing::Reference);
         let mut master = strips::master_settings(project);
-        master.silent |= self.following || (self.hearing.is_reference() && !self.monitor.on);
+        master.silent |= waiting || self.following || (self.hearing.is_reference() && !self.monitor.on);
         self.master.follow(master, strips::master_lanes(project));
         for (id, fader) in &mut self.faders {
-            fader.follow(strips::track_settings(project, *id), strips::track_lanes(project, *id));
+            let mut settings = strips::track_settings(project, *id);
+            settings.silent |= loading.contains(id);
+            fader.follow(settings, strips::track_lanes(project, *id));
         }
         for (id, fader) in &mut self.pre_faders {
             fader.follow(strips::PRE_FX, strips::pre_fx_lanes(project, *id));
@@ -1719,7 +1782,9 @@ impl Mix {
             trim.follow(strips::trim_settings(project, *id), strip_fader::Lanes::default());
         }
         for (id, send) in &mut self.sends {
-            send.follow(strips::send_settings(project, *id), strips::send_lanes(project, *id));
+            let mut settings = strips::send_settings(project, *id);
+            settings.silent |= project.routing.send(*id).is_some_and(|route| loading.contains(&route.from));
+            send.follow(settings, strips::send_lanes(project, *id));
         }
     }
 
@@ -1963,6 +2028,11 @@ impl Mix {
             // An edit to what is rendered ahead: heard at once.
             thread.unpark();
         }
+        for (id, node) in &self.effects {
+            if let Some(flag) = &node.sampler_ahead {
+                flag.store(ahead.contains(&Role::Effect(*id)), Release);
+            }
+        }
         if ahead == self.ahead {
             return;
         }
@@ -2148,7 +2218,13 @@ impl Mix {
                     self.players.remove(&(track, kind));
                 }
                 Role::Effect(slot) => {
-                    let instance = self.effects.remove(&slot).and_then(|node| node.instance);
+                    let removed = self.effects.remove(&slot);
+                    if removed.as_ref().is_some_and(|node| node.ticket.is_some())
+                        && let Some(loader) = &self.preparing
+                    {
+                        loader.changed.notify_all();
+                    }
+                    let instance = removed.and_then(|node| node.instance);
                     if let Some(instance) = instance {
                         self.leave(Leaving::Instance(instance));
                     }
@@ -2325,15 +2401,35 @@ impl Mix {
                 };
                 self.made_effects += 1;
                 let mut patches = None;
-                let made = if crate::rig::holds_patches(&block) {
+                let sampler_ahead = (block.kind.processor().id == "sampler").then(|| Arc::new(std::sync::atomic::AtomicBool::new(false)));
+                let instrument = sampler_ahead.as_ref().and_then(|flag| self.built_ins.for_sampler(Arc::clone(flag)));
+                let mut ticket = None;
+                let arrived = self
+                    .preparing
+                    .as_mut()
+                    .and_then(|loader| loader.arrival.take_if(|(slot, _)| *slot == id));
+                let made = if let Some((_, made)) = arrived {
+                    made
+                } else if crate::rig::holds_patches(&block) {
                     let made = crate::rig::make(&block, &self.built_ins, making).map(|(control, made)| {
                         patches = Some(control);
                         made
                     });
                     self.rig_unmade = made.as_ref().err().map(ToString::to_string);
                     made
+                } else if (self.opening_at.is_some() || self.discovered)
+                    && written == block.state
+                    && let (Some(loader), Some(host)) = (&self.preparing, &self.hosting)
+                    && let Some(job) = loader.start(id, &block, making, &self.built_ins, host)
+                {
+                    ticket = Some(job);
+                    Err(effects::Unmade::Host {
+                        error: plugin_host::PluginError::Scanning {
+                            id: block.kind.processor().to_string(),
+                        },
+                    })
                 } else {
-                    effects::make_caught(&block, &self.built_ins, hosting, making)
+                    effects::make_caught(&block, instrument.as_ref().unwrap_or(&self.built_ins), hosting, making)
                 };
                 let (stage, shown) = loaded_as(&block, &self.built_ins, hosting, run.owner, project);
                 match &made {
@@ -2393,7 +2489,10 @@ impl Mix {
                         (
                             Box::new(processor) as Box<dyn processor::Processor>,
                             EffectNode {
+                                sampler_ahead,
                                 laid,
+                                pending_insert: None,
+                                ticket: None,
                                 // Its values follow (a chain of it alone holds its own).
                                 made: match effects::by_its_processor(&block, &self.built_ins) {
                                     true => signal::Block {
@@ -2428,8 +2527,10 @@ impl Mix {
                     Err(mut why) => {
                         // Not found yet: its plug-in is asked for before the
                         // rest, and it's made again when the scan has it.
-                        if why.is_scanning() {
-                            tracing::debug!(node = ?id, effect = %block.kind.processor(), "effect waiting on the plug-in scan: its sound passes through until then");
+                        if ticket.is_some() {
+                            tracing::debug!(node = ?id, "waiting for sandboxed insert");
+                        } else if why.is_scanning() {
+                            tracing::debug!(node = ?id, effect = %block.kind.processor(), "effect waiting on the plug-in scan: waiting for the scan to finish");
                             if let Some(catalog) = hosting.and_then(|hosting| hosting.catalog.as_deref()) {
                                 catalog.want(if block.name.is_empty() { &shown } else { &block.name });
                             }
@@ -2439,6 +2540,7 @@ impl Mix {
                         // The two inputs of a mic are capsules, not stereo.
                         // Keep the failure visible, and let the usual slot
                         // handle bypass, wet and automation around the fallback.
+                        let mut pending_insert = None;
                         let (processor, controller) = if let effect_making::Unmade::Failed { id, why } = &mut why
                             && id == "fts:mic-modeling"
                         {
@@ -2450,12 +2552,27 @@ impl Mix {
                         } else {
                             let takes = effects::takes(&block, &self.built_ins, hosting);
                             let keyed = effects::key_in(&block, &self.built_ins, hosting);
-                            (effects::unavailable(takes, keyed), None)
+                            if why.is_scanning() {
+                                let enabled = Arc::new(std::sync::atomic::AtomicBool::new(run.on));
+                                let stand_in = if keyed {
+                                    effect_slot::Unavailable::keyed(takes.midi())
+                                } else {
+                                    effect_slot::Unavailable::new(takes.audio(), takes.midi())
+                                };
+                                let processor = stand_in.waiting(enabled.clone());
+                                pending_insert = Some(enabled);
+                                (Box::new(processor) as Box<dyn processor::Processor>, None)
+                            } else {
+                                (effects::unavailable(takes, keyed), None)
+                            }
                         };
                         (
                             processor,
                             EffectNode {
+                                sampler_ahead: None,
                                 laid,
+                                pending_insert,
+                                ticket,
                                 made: signal::Block { state: written, ..block },
                                 controller,
                                 parameters: Box::new(|_| None),

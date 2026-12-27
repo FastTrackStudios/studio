@@ -132,13 +132,27 @@ fn delay(src: &AudioBuffer, out: &mut AudioBuffer, ring: &mut [Vec<f32>], delay:
             output[..frames].copy_from_slice(&input[..frames]);
             continue;
         }
-        let mut at = at;
-        for k in 0..frames {
-            output[k] = ring[at];
-            ring[at] = input[k];
-            at = (at + 1) % delay;
-        }
+        transfer(&input[..frames], &mut output[..frames], ring, at);
     }
+}
+
+/// Read the history once in timeline order. When a whole delay fits
+/// inside this block the rest comes straight from the input, and only
+/// the last delay's worth of frames needs to be kept.
+fn transfer(input: &[f32], output: &mut [f32], ring: &mut [f32], at: usize) {
+    let frames = input.len();
+    let delay = ring.len();
+    let held = frames.min(delay);
+    let first = held.min(delay - at);
+    output[..first].copy_from_slice(&ring[at..at + first]);
+    output[first..held].copy_from_slice(&ring[..held - first]);
+    output[held..].copy_from_slice(&input[..frames - held]);
+
+    let keep = &input[frames - held..];
+    let start = if frames <= delay { at } else { (at + frames) % delay };
+    let first = held.min(delay - start);
+    ring[start..start + first].copy_from_slice(&keep[..first]);
+    ring[..held - first].copy_from_slice(&keep[first..]);
 }
 
 /// The ramp up over a fade: frame `k` of `of`, never 0 and never 1.

@@ -204,6 +204,7 @@ fn preset_as_a_set_moves_on(silent: bool) {
         reloading: None,
         feed: None,
         catalog: None,
+        prepare_apart: None,
         late_answers: None,
         rescan: None,
         offline_failure: None,

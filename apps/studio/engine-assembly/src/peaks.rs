@@ -23,6 +23,7 @@ pub(crate) struct Builder {
     asked: Mutex<HashSet<MediaId>>,
     /// Whether any are built ([`crate::Config::peaks`]).
     on: bool,
+    pub(crate) paused: std::sync::atomic::AtomicBool,
 }
 
 impl Builder {
@@ -67,6 +68,7 @@ impl Builder {
             song,
             asked: Mutex::new(HashSet::new()),
             on,
+            paused: Default::default(),
         }
     }
 
@@ -74,7 +76,7 @@ impl Builder {
     /// for yet.
     #[tracing::instrument(skip_all, name = "peaks.want")]
     pub(crate) fn want(&self, project: &ProjectState) {
-        if !self.on {
+        if !self.on || self.paused.load(Ordering::Acquire) {
             return;
         }
         let mut batch = Vec::new();
