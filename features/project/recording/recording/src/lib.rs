@@ -60,7 +60,12 @@ mod recorder;
 pub use self::punch::{Laned, PUNCH_CROSSFADE, Recorded, laned, new_comp_name, plays_after};
 /// Whole seconds of 32-bit float audio at the armed channel count.
 pub fn seconds_left(bytes: u64, rate: u32, channels: u64) -> Option<u64> {
-    bytes.checked_div(channels.checked_mul(4)?.checked_mul(u64::from(rate))?)
+    take_seconds_left(bytes, rate, channels, false)
+}
+
+/// Whole seconds at the number of bytes the writer packs for each sample.
+pub fn take_seconds_left(bytes: u64, rate: u32, channels: u64, pcm24: bool) -> Option<u64> {
+    bytes.checked_div(channels.checked_mul(if pcm24 { 3 } else { 4 })?.checked_mul(u64::from(rate))?)
 }
 
 pub use self::recorder::{Recorder, RecorderAction, RecorderContext, RecorderStep, recorder_action_schema};

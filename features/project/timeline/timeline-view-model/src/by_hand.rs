@@ -15,6 +15,7 @@ use crate::drag;
 use crate::editing_ui::EngineAsk;
 
 /// A crossfade made by its key, and the fade a cut gets, in seconds.
+#[cfg(test)]
 const CROSSFADE: f64 = 0.010;
 /// One sample, at the rate songs are recorded.
 const SAMPLE: f64 = 1.0 / 48_000.0;
@@ -380,8 +381,8 @@ fn request(command: Command, now: &Now<'_>) -> Option<ArrangeRequest> {
         },
         Command::CrossfadeItems => R::CrossfadeItems {
             on: folded_cut(now).unwrap_or_else(on),
-            seconds: CROSSFADE,
-            shape: item::FadeShape::EqualPower,
+            seconds: f64::from(now.timeline.view.fades.crossfade_ms) / 1000.,
+            shape: now.timeline.view.fades.shape,
         },
         Command::JoinItems => R::JoinPieces { on: on(), across: 0.002 },
         Command::CloseItemGaps => R::CloseGaps { on: on(), gap: 0.0 },
@@ -696,7 +697,13 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
                     }
                 }
             }
-            let step = Planned::from(now.project, &requests);
+            let mut step = Planned::from(now.project, &requests);
+            if matches!(
+                command,
+                Command::SplitRight | Command::SplitAtCursor | Command::SplitAtAttacks | Command::SplitSelection
+            ) {
+                split_fades(now, &mut step.actions);
+            }
             let mut asked = Vec::new();
             if let Some(edit) = one_step(step.actions) {
                 asked.push(Asked::Edit(edit));
@@ -780,12 +787,66 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
         let asks = requests.into_iter().map(EngineAsk::Arrange).collect();
         return Some(vec![Asked::Edit(Edit::Engine(asks))]);
     }
-    let step = Planned::from(now.project, &requests);
+    let mut step = Planned::from(now.project, &requests);
+    if matches!(
+        command,
+        Command::SplitRight | Command::SplitAtCursor | Command::SplitAtAttacks | Command::SplitSelection
+    ) {
+        split_fades(now, &mut step.actions);
+    }
     Some(if command == Command::DuplicateItems {
         step.pasted()
     } else {
         step.asked(now)
     })
+}
+
+fn split_fades(now: &Now<'_>, actions: &mut Vec<ProjectAction>) {
+    use item::{FadeEnd, ItemAction};
+    let prefs = now.timeline.view.fades;
+    if prefs.split_ms == 0 {
+        return;
+    }
+    let mut edges = std::collections::BTreeMap::new();
+    for action in actions.iter() {
+        if let ProjectAction::Item(ItemAction::SplitItem { id, new_id, .. }) = action {
+            // A second cut may split a piece which already owns a cut at its far end.
+            let pair = edges.entry(*id).or_insert((false, false));
+            let out = pair.1;
+            pair.1 = true;
+            edges.insert(*new_id, (true, out));
+        }
+    }
+    if edges.is_empty() {
+        return;
+    }
+    let Ok(after) = now.project.apply_all(actions) else { return };
+    for (id, (start, end)) in edges {
+        let Some(piece) = after.items.get(id) else { continue };
+        let allowed = piece.length - if start { 0. } else { piece.fade_in.seconds } - if end { 0. } else { piece.fade_out.seconds };
+        let duration = (f64::from(prefs.split_ms) / 1000.).min(allowed.max(0.) / if start && end { 2. } else { 1. });
+        actions.push(
+            ItemAction::SetFades {
+                id,
+                fade_in: if start { duration } else { piece.fade_in.seconds },
+                fade_out: if end { duration } else { piece.fade_out.seconds },
+            }
+            .into(),
+        );
+        for (cut, end) in [(start, FadeEnd::In), (end, FadeEnd::Out)] {
+            if cut {
+                actions.push(
+                    ItemAction::SetFadeShape {
+                        id,
+                        end,
+                        shape: prefs.shape,
+                        curve: 0.,
+                    }
+                    .into(),
+                )
+            }
+        }
+    }
 }
 
 /// The tracks tab to transient listens to: the selected ones, or the
@@ -974,6 +1035,24 @@ mod tests {
         press(&mut project, &mut timeline, &[], Command::SmartCut);
         assert_eq!(project.items.all().len(), 3);
         assert_eq!(project.items.get(ItemId(2)).unwrap().length, 4.0);
+    }
+
+    #[test]
+    fn split_defaults_fade_each_new_edge_in_one_edit() {
+        let (mut project, mut timeline) = (song(), selecting(&[1], 2.));
+        timeline.view.fades.split_ms = 5;
+        timeline.view.fades.shape = item::FadeShape::SlowStartEnd;
+        press(&mut project, &mut timeline, &[], Command::SplitAtCursor);
+        let left = project.items.get(ItemId(1)).unwrap();
+        assert_eq!(left.fade_out.seconds, 0.005);
+        assert_eq!(left.fade_out.shape, item::FadeShape::SlowStartEnd);
+        assert!(
+            project
+                .items
+                .all()
+                .iter()
+                .any(|piece| piece.position == 2. && piece.fade_in.seconds == 0.005)
+        );
     }
 
     #[test]

@@ -242,6 +242,21 @@ fn a_take_goes_with_its_own_pass_on_the_other_mics() {
 }
 
 #[test]
+fn automatic_crossfades_obey_the_view_when_moving() {
+    let song = song([audio(A, VOX, 2., 2.), audio(B, VOX, 6., 2.)]);
+    let mut selected = selecting(&[A]);
+    selected.view.fades.automatic = false;
+    let done = after(&song, &selected, (at(2.5, VOX), at(5., VOX)), Held::NONE);
+    assert_eq!(fades(&done, A), (0., 0.));
+    assert_eq!(fades(&done, B), (0., 0.));
+    selected.view.fades.automatic = true;
+    selected.view.fades.shape = item::FadeShape::SlowStartEnd;
+    let done = after(&song, &selected, (at(2.5, VOX), at(5., VOX)), Held::NONE);
+    assert_eq!(fades(&done, A), (0., 0.5));
+    assert_eq!(done.items.get(B).unwrap().fade_in.shape, item::FadeShape::SlowStartEnd);
+}
+
+#[test]
 fn several_moved_onto_another_crossfade_with_it() {
     let song = song([audio(A, VOX, 2.0, 2.0), audio(B, VOX, 4.0, 2.0), audio(C, VOX, 8.0, 2.0)]);
     let done = after(&song, &selecting(&[A, B]), (at(2.5, VOX), at(5.0, VOX)), Held::NONE);
@@ -770,7 +785,7 @@ fn a_take_dragged_along_is_still_heard_and_dragged_to_another_track_plays_there(
     let song = punched();
     let b = song.items.get(B).unwrap();
     let landed = |to| {
-        let actions: Vec<ProjectAction> = land::moved(&song, &[b], to, false)
+        let actions: Vec<ProjectAction> = land::moved(&song, &[b], to, false, Default::default())
             .into_iter()
             .flat_map(|landing| landing.actions)
             .collect();

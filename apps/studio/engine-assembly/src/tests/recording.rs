@@ -648,3 +648,96 @@ fn freezing_or_recording_cannot_write_to_a_replacement_drive() {
     engine.render_wav(4 * u64::from(BLOCK)).unwrap();
     run(&engine, "recorder.stop_recording", json!({})).unwrap();
 }
+
+#[test]
+fn both_take_formats_reopen_on_a_comp_lane_and_export() {
+    for pcm24 in [false, true] {
+        let song = tempfile::tempdir().unwrap();
+        let takes = tempfile::tempdir().unwrap();
+        let engine = engine(song.path());
+        engine
+            .change_settings(device_settings::DeviceAction::Recording(device_settings::RecordingDefaults {
+                pcm24,
+                folder: takes.path().display().to_string(),
+                pattern: "Live $track".into(),
+                ..Default::default()
+            }))
+            .unwrap();
+        click_and_mic(&engine);
+        run(&engine, "recorder.start_recording", json!({})).unwrap();
+        engine.render_wav(48000).unwrap();
+        run(&engine, "recorder.stop_recording", json!({})).unwrap();
+        let file = std::fs::read_dir(takes.path()).unwrap().next().unwrap().unwrap().path();
+        assert!(file.file_name().unwrap().to_string_lossy().contains("Live"));
+        let spec = hound::WavReader::open(&file).unwrap().spec();
+        assert_eq!(spec.bits_per_sample, if pcm24 { 24 } else { 32 });
+        engine
+            .project
+            .execute_all(vec![
+                ProjectAction::Mixer(MixerAction::SetMute {
+                    id: StripId::Track(TrackId(1)),
+                    muted: true,
+                }),
+                ProjectAction::Mixer(MixerAction::SetRecordArm {
+                    id: TrackId(2),
+                    armed: false,
+                }),
+            ])
+            .unwrap();
+        engine.save().unwrap();
+        drop(engine);
+        let opened = studio_parts::start(Config {
+            output: Output::Offline,
+            block_frames: BLOCK,
+            ..Default::default()
+        })
+        .unwrap();
+        opened.open_song_file(song.path()).unwrap();
+        let state = opened.project.state();
+        let lanes = state.compings.get(Owner::Track(TrackId(2))).unwrap();
+        assert_eq!(lanes.active(), Some(comping::Choice::Lane(lanes.lanes()[0].id)));
+        use comping::{Area, CompId, CompingAction};
+        use render::Listening as _;
+        let on = |action| {
+            ProjectAction::Lanes(project::lanes::LaneAction {
+                owner: Owner::Track(TrackId(2)),
+                action,
+            })
+        };
+        let comp = CompId(1);
+        opened
+            .project
+            .execute_all(vec![
+                on(CompingAction::CreateComp {
+                    id: comp,
+                    name: "Chosen".into(),
+                }),
+                on(CompingAction::AddCompArea {
+                    comp,
+                    area: Area::new(0., 1., lanes.lanes()[0].id),
+                }),
+            ])
+            .unwrap();
+        assert_eq!(
+            opened.project.state().compings.get(Owner::Track(TrackId(2))).unwrap().active(),
+            Some(comping::Choice::Comp(comp))
+        );
+        let files = opened
+            .listening
+            .render_mix(render::RenderMix {
+                request: render::RenderRequest {
+                    format: render::Format {
+                        sample: render::Sample::Int24,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                bypass_signal: false,
+                exact: true,
+                full: false,
+            })
+            .unwrap();
+        let mut output = hound::WavReader::open(song.path().join(&files[0].path)).unwrap();
+        assert!(output.samples::<i32>().any(|s| s.unwrap().abs() > 100));
+    }
+}

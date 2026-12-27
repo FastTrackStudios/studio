@@ -140,7 +140,7 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
                 } else {
                     along_off(project, timeline, item)
                 };
-                moved(project, &going, to, copy || bindings.copies(held))
+                moved(project, &going, to, copy || bindings.copies(held), timeline.view.fades)
             }
         }
         Grab::Trim { item, edge, .. } => trimmed(project, &with(item), edge, at.seconds),
@@ -240,7 +240,13 @@ fn least(items: &[&Item], of: impl Fn(&Item) -> f64) -> f64 {
 /// `items` moved (or copied) as the first goes to `to`: the others as far
 /// from it in time and in tracks as they were, all kept on the timeline and
 /// among the tracks.
-pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), copy: bool) -> Vec<Landing> {
+pub(super) fn moved(
+    project: &ProjectState,
+    items: &[&Item],
+    (to, onto): (f64, TrackId),
+    copy: bool,
+    prefs: timeline::FadeDefaults,
+) -> Vec<Landing> {
     let Some(first) = items.first() else { return Vec::new() };
     let how = if copy { Reshape::Copy } else { Reshape::Move };
     if items.len() == 1 && first.lane.is_none() && !(copy && first.group.is_some()) {
@@ -332,7 +338,11 @@ pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, T
             }
         })
         .collect();
-    let faded = crossfades(project, &landed);
+    let faded = if prefs.automatic {
+        crossfades(project, &landed, prefs.shape)
+    } else {
+        Vec::new()
+    };
     let made: Vec<(Item, ItemId)> = items
         .iter()
         .zip(&landed)
@@ -360,7 +370,7 @@ fn lane_onto(project: &ProjectState, item: &Item, track: TrackId, at: f64) -> Op
 
 /// The fades that crossfade `landed` with the items staying where they are,
 /// on one track and lane, across each overlap: the earlier out, the later in.
-fn crossfades(project: &ProjectState, landed: &[Item]) -> Vec<ItemAction> {
+fn crossfades(project: &ProjectState, landed: &[Item], shape: item::FadeShape) -> Vec<ItemAction> {
     let moving: HashSet<ItemId> = landed.iter().map(|item| item.id).collect();
     let tracks: HashSet<TrackId> = landed.iter().map(|item| item.track).collect();
     let mut staying: HashMap<(TrackId, Option<LaneId>), Vec<&Item>> = HashMap::new();
@@ -372,6 +382,7 @@ fn crossfades(project: &ProjectState, landed: &[Item]) -> Vec<ItemAction> {
     {
         staying.entry((item.track, item.lane)).or_default().push(item);
     }
+    let mut shapes = Vec::new();
     let mut fades: BTreeMap<ItemId, (f64, f64)> = BTreeMap::new();
     for item in landed {
         for other in staying.get(&(item.track, item.lane)).into_iter().flatten() {
@@ -394,6 +405,17 @@ fn crossfades(project: &ProjectState, landed: &[Item]) -> Vec<ItemAction> {
             for (item, both) in [(earlier, out), (later, into)] {
                 if both.0 + both.1 <= item.length {
                     fades.insert(item.id, both);
+                    let end = if item.id == earlier.id {
+                        item::FadeEnd::Out
+                    } else {
+                        item::FadeEnd::In
+                    };
+                    shapes.push(ItemAction::SetFadeShape {
+                        id: item.id,
+                        end,
+                        shape,
+                        curve: 0.,
+                    });
                 }
             }
         }
@@ -401,6 +423,7 @@ fn crossfades(project: &ProjectState, landed: &[Item]) -> Vec<ItemAction> {
     fades
         .into_iter()
         .map(|(id, (fade_in, fade_out))| ItemAction::SetFades { id, fade_in, fade_out })
+        .chain(shapes)
         .collect()
 }
 

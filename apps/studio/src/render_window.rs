@@ -414,9 +414,26 @@ pub fn RenderHere() -> Element {
                 if now.page == Page::Album {
                     album::AlbumPage { on,bounce:bounce() }
                 } else {
-                RenderWindow { page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past: past(), selected: now.selected, tracks, soloed, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+                RenderWindow { defaults:defaults(&screen),page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past: past(), selected: now.selected, tracks, soloed, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
                 }
             }
         }
+    }
+}
+
+pub(crate) fn defaults(screen: &Screen) -> render_view::setup::Setup {
+    use render_view::setup::{LEVELS, SAMPLES, Setup};
+    let Some(hub) = &screen.platform.hub else { return Setup::default() };
+    let prefs = hub.borrow().engine().device_settings().export_defaults;
+    Setup {
+        sample: SAMPLES[prefs.sample.min(3) as usize].0,
+        level: LEVELS[prefs.level.min(2) as usize].0,
+        rate: prefs.rate,
+        mono: prefs.mono,
+        dither: prefs.dither,
+        aiff: prefs.aiff,
+        folder: prefs.folder,
+        pattern: prefs.pattern,
+        ..Default::default()
     }
 }

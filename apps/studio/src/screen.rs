@@ -387,6 +387,7 @@ pub struct Screen {
     /// An edited song with no folder being saved in one of its own, where a
     /// try that failed was, and when the next may be.
     keeping: Rc<RefCell<Keeping>>,
+    edit_defaults: Rc<RefCell<device_settings::EditingDefaults>>,
     status_checked: Rc<Cell<f64>>,
     kept_looked: Rc<Cell<f64>>,
     /// Which look that was (the engine numbers them).
@@ -635,11 +636,14 @@ fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
 
 impl Screen {
     fn new(platform: Platform) -> Screen {
-        let display = platform
+        let prefs = platform
             .hub
             .as_ref()
-            .map(|hub| hub.borrow().engine().device_settings().display)
+            .map(|hub| hub.borrow().engine().device_settings())
             .unwrap_or_default();
+        let display = prefs.display;
+        let edit_defaults = prefs.editing;
+        platform.studio.borrow_mut().edit_defaults(&edit_defaults, None);
         let now = (platform.now_ms)();
         let seen = Rc::new(RefCell::new(people::Seen::default()));
         let (project, timeline, others, everyone, me) = {
@@ -735,6 +739,7 @@ impl Screen {
             unwritten: Signal::new(None),
             told: Signal::new(None),
             keeping: Rc::default(),
+            edit_defaults: Rc::new(RefCell::new(edit_defaults)),
             status_checked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
@@ -2465,6 +2470,12 @@ impl Screen {
     pub fn open_editor(&self, what: timeline_view_model::tools::Opens) {
         use timeline_view_model::tools::Opens;
         let (items, folder) = match what {
+            Opens::Item(item) if self.edit_defaults.borrow().item_open == 1 => {
+                return self.run(Edit::Timeline(timeline::TimelineAction::SelectItems {
+                    items: vec![item],
+                    how: timeline::Pick::Only,
+                }));
+            }
             Opens::Item(item) => (vec![item], None),
             Opens::Folder(folder) => (Vec::new(), Some(folder)),
         };
@@ -2549,6 +2560,22 @@ impl Screen {
 
     /// A panel's edit, as the named action it is.
     pub fn run(&self, edit: Edit) {
+        if let Edit::Project(action @ project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit
+            && let Some(hub) = &self.platform.hub
+        {
+            let mode = hub.borrow().engine().device_settings().recording.monitor;
+            if mode != 0 {
+                let monitoring = if mode == 1 {
+                    mixer::Monitoring::Auto
+                } else {
+                    mixer::Monitoring::On
+                };
+                return self.run(Edit::Together(vec![
+                    action.clone(),
+                    project::ProjectAction::Mixer(mixer::MixerAction::SetMonitoring { id: track.id, monitoring }),
+                ]));
+            }
+        }
         let action = match edit {
             Edit::Project(action) => match named(action) {
                 Some(action) => action,
@@ -3660,7 +3687,16 @@ impl Screen {
             self.kept_looked.set(now);
             self.follow_kept(now);
             if let Some(hub) = &self.platform.hub {
-                let display = hub.borrow().engine().device_settings().display;
+                let prefs = hub.borrow().engine().device_settings();
+                let display = prefs.display;
+                if *self.edit_defaults.borrow() != prefs.editing {
+                    self.platform
+                        .studio
+                        .borrow_mut()
+                        .edit_defaults(&prefs.editing, Some(&self.edit_defaults.borrow()));
+                    self.edit_defaults.replace(prefs.editing);
+                    self.redraw();
+                }
                 self.zooming.0.set(crate::settings::zoom(display));
                 self.pointer_line.set(display.pointer_line);
                 self.meter_hz.set(mixer_view_model::meters::rate(display.meter_hz));

@@ -258,6 +258,10 @@ impl Engine {
         self.settings.lock().unwrap_or_else(PoisonError::into_inner).settings()
     }
 
+    pub fn limit_undo(&self, steps: usize) {
+        self.session.limit_undo(steps);
+    }
+
     /// A portable copy of just this machine's preferences. Passes stay on the host.
     pub fn settings_text(&self) -> String {
         device_settings_file::text(&self.device_settings())
@@ -307,6 +311,15 @@ impl Engine {
     /// input 1 (`Galaxy 32 1`…): what a track can record from. None before
     /// the input opens, or with no input device.
     pub fn input_names(&self) -> Vec<String> {
+        let names = self.physical_input_names();
+        let aliases = self.device_settings().recording.inputs;
+        names
+            .into_iter()
+            .map(|name| aliases.get(&name).filter(|v| !v.trim().is_empty()).cloned().unwrap_or(name))
+            .collect()
+    }
+
+    pub fn physical_input_names(&self) -> Vec<String> {
         self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().input_names()
     }
 
@@ -314,7 +327,7 @@ impl Engine {
     /// input devices: every PipeWire source, on Linux), each with whether
     /// it's the one open: its channels are the open inputs.
     pub fn input_devices(&self) -> Vec<(String, bool)> {
-        let open = self.input_names();
+        let open = self.physical_input_names();
         let is_open = |device: &str| {
             open.first()
                 .is_some_and(|first| first.strip_prefix(device).is_some_and(|rest| rest.starts_with(' ')))
