@@ -1,4 +1,4 @@
-//! A whole block of an offline print. A long insert can hold up its own
+//! A block rendered ahead or printed offline. A long insert can hold up its own
 //! bus, but should never hold up an unrelated track at the next depth.
 use std::{
     collections::HashMap,
@@ -19,6 +19,7 @@ struct Task {
     rank: usize,
 }
 
+#[derive(Default)]
 pub(super) struct Plan {
     tasks: Vec<Task>,
     pub(super) order: Vec<usize>,
@@ -102,6 +103,9 @@ impl Steps for Print<'_> {
     fn run(&self, _: usize) {
         // No barrier or wait for a missing worker. The last publisher
         // always looks for work again, even when every peer has left.
+        // The ahead pool has other blocks to serve. Let idle helpers
+        // leave immediately instead of spinning at the end of the job.
+        let retries = if matches!(self.depth.fill, super::Fill::Ahead(_)) { 0 } else { 256 };
         let mut misses = 0;
         loop {
             if let Some(rank) = self.plan.take() {
@@ -115,7 +119,7 @@ impl Steps for Print<'_> {
                         self.plan.ready[next.rank / BITS].fetch_or(1 << (next.rank % BITS), Ordering::Release);
                     }
                 }
-            } else if misses < 256 {
+            } else if misses < retries {
                 misses += 1;
                 std::hint::spin_loop();
             } else {

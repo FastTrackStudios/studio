@@ -444,3 +444,13 @@ fn export_includes_feeds_and_preserves_delay_compensation() {
     }
     assert_eq!(printed, whole(100));
 }
+
+#[test]
+fn ready_ahead_steps_keep_substitutes_and_delayed_feeds_across_handovers() {
+    let blocks = 257;
+    let expected = whole(blocks);
+    for workers in [1, 3, 7] {
+        let played = split(blocks, 4, workers, &[1, 7, 8, 31, 60]);
+        assert_eq!(first_difference(&expected, &played), None, "{workers} helpers");
+    }
+}
