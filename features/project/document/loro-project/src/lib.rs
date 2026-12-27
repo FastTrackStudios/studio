@@ -620,16 +620,16 @@ impl LoroProject {
                 // From what's shown, over what's there: a chart laid again is written with it.
                 let mut after = self.state().apply_all(actions)?;
                 let before = self.raw();
-                if !mending {
-                    project::prints::mark_changes(&before, &mut after)?;
-                }
-                if mending {
+                let changed = if mending {
                     mend_recordings(&before, &mut after);
-                }
+                    before.changed_items(&after)
+                } else {
+                    project::prints::mark_changes(&before, &mut after)?
+                };
                 // The cached read includes earlier local writes, even a whole
                 // import. Only changes since that read can matter on undo.
                 self.start_from_read();
-                write(&self.doc, &before, &after).expect("an edit to our own document");
+                write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
                 // Inside a group it joins the group's step: left out, it
                 // would cut the group in two.
                 let unstepped = !self.grouping && (mending || actions.iter().all(|action| action.undo() == Undo::Unstepped));
@@ -2918,6 +2918,10 @@ fn write_record(
 /// Only what changed is written, one field per fact, so edits by
 /// different people to different fields all survive a merge.
 pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
+    write_changed(doc, before, after, &before.changed_items(after))
+}
+
+fn write_changed(doc: &LoroDoc, before: &ProjectState, after: &ProjectState, changed: &[ItemId]) -> LoroResult<()> {
     // Each part compared before it's written: an edit to one item writes
     // that item, and turns no other part into Loro's values to find out
     // it didn't change (an item moved was 15 ms of writing nothing).
@@ -2933,8 +2937,8 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
             &after.tracks.all().iter().map(|track| track.id.0.to_string()).collect::<Vec<_>>(),
         )?;
     }
-    if !before.items.shares(&after.items) {
-        write_items(doc, before, after)?;
+    if !changed.is_empty() {
+        write_items(doc, before, after, changed)?;
     }
 
     let song = doc.get_map(SONG);
@@ -3129,13 +3133,10 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
     write_extras(doc, before, after)
 }
 
-fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
+fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState, changed: &[ItemId]) -> LoroResult<()> {
     let items = doc.get_map(ITEMS);
-    for item in after.items.all() {
+    for item in changed.iter().filter_map(|id| after.items.get(*id)) {
         let was = before.items.get(item.id);
-        if was == Some(item) {
-            continue;
-        }
         let key = item.id.0.to_string();
         // What the record itself says: read, an item whose fades don't fit it
         // is made to ([`Items::from_items`]), and what that changed is
@@ -3214,8 +3215,8 @@ fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Lo
             }
         }
     }
-    for gone in before.items.all().iter().filter(|item| after.items.get(item.id).is_none()) {
-        items.delete(&gone.id.0.to_string())?;
+    for &gone in changed.iter().filter(|id| after.items.get(**id).is_none()) {
+        items.delete(&gone.0.to_string())?;
     }
     Ok(())
 }
