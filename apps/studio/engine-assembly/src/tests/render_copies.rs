@@ -664,3 +664,42 @@ fn master_skips_muted_effects_but_a_tap_or_pre_fader_send_still_hears_them() {
     assert!(master().iter().any(|&s| s.abs() > 0.2));
     assert!(host.ran(GAIN_ID).last().is_some_and(|&n| n > 0));
 }
+
+#[test]
+fn a_playing_mute_and_unmute_match_an_effect_kept_running() {
+    fn play(rest: bool) -> Vec<f32> {
+        let host = host();
+        let song = Song::playing(if rest { "mute-rest" } else { "mute-through" }, 128, Some(&host));
+        song.track(1, "Tone", None);
+        song.audio(1, 1, 0., &[0.5; 8192]);
+        song.effect(Owner::Track(TrackId(1)), 10, &format!("clap:{GAIN_ID}"), &[(0, 0.5)]);
+        song.play_from(0.);
+        let mut all = song.render_left(1024);
+        let mute = |muted| {
+            song.act(mixer::MixerAction::SetMute {
+                id: mixer::StripId::Track(TrackId(1)),
+                muted,
+            })
+        };
+        mute(true);
+        all.extend(song.render_left(1024));
+        // Run the timer's action explicitly once the fade has finished.
+        if rest {
+            let mut mix = song.engine().mix.lock().unwrap();
+            let unheard = mix.unheard.clone();
+            mix.quiet_after(&unheard);
+        }
+        let before = host.ran(GAIN_ID)[0];
+        all.extend(song.render_left(1024));
+        assert_eq!(before == host.ran(GAIN_ID)[0], rest);
+        mute(false);
+        all.extend(song.render_left(1024));
+        assert!(host.ran(GAIN_ID)[0] > before);
+        all
+    }
+    let samples = play(true);
+    assert_eq!(samples, play(false));
+    assert!(samples[1023] > 0.2 && samples[4095] > 0.2);
+    assert!(samples[2048..3072].iter().all(|s| s.abs() < 1e-6));
+    assert!(samples[1023..].windows(2).all(|w| (w[1] - w[0]).abs() < 0.01));
+}
