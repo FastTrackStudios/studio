@@ -1,7 +1,7 @@
 //! Post-insert prints replace the sources and inserts, leaving their fader live.
 use crate::ProjectState;
 use alloc::{collections::BTreeSet, vec, vec::Vec};
-use item::{Item, ItemAction, KindValue};
+use item::{Item, ItemAction, ItemId, KindValue};
 use track::TrackId;
 
 pub fn printed(i: &Item) -> bool {
@@ -93,24 +93,43 @@ pub fn switch(song: &ProjectState, start: TrackId, live: bool) -> Vec<ItemAction
     out
 }
 
+impl ProjectState {
+    /// Added, changed and removed items, in id order. Both lists already
+    /// have that order, so each item need only be compared once.
+    pub fn changed_items(&self, after: &Self) -> Vec<ItemId> {
+        let mut ids = Vec::new();
+        if self.items.shares(&after.items) {
+            return ids;
+        }
+        let mut old = self.items.all().iter().peekable();
+        for item in after.items.all() {
+            while let Some(gone) = old.next_if(|was| was.id < item.id) {
+                ids.push(gone.id);
+            }
+            if old.next_if(|was| was.id == item.id) != Some(item) {
+                ids.push(item.id);
+            }
+        }
+        ids.extend(old.map(|gone| gone.id));
+        ids
+    }
+}
+
 /// Mark existing returns in the same document transaction as the source edit.
-/// Loading a complete song adds the prints themselves, so has no prior source.
-pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<(), item::ItemError> {
-    // When the items and their processors are shared, nothing below
-    // needs to inspect item data until we know which returns are dirty.
-    let items_changed = !before.items.shares(&after.items);
+/// Give the writer the same item changes, including the returns just marked.
+pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<Vec<ItemId>, item::ItemError> {
+    let mut ids = before.changed_items(after);
     let processors_changed = before.effects != after.effects || before.compings != after.compings;
-    if (items_changed || processors_changed) && !before.items.all().iter().any(printed) {
-        return Ok(());
+    if (!ids.is_empty() || processors_changed) && !before.items.all().iter().any(printed) {
+        return Ok(ids);
     }
     let mut changed = BTreeSet::new();
     let mut faders = BTreeSet::new();
     for (a, b) in [(before, &*after), (&*after, before)] {
-        if items_changed {
-            for i in a.items.all().iter().filter(|i| !printed(i)) {
-                if b.items.get(i.id) != Some(i) {
-                    changed.insert(i.track);
-                }
+        // Both ends of a move matter, including a source now gone.
+        for id in &ids {
+            if let Some(i) = a.items.get(*id).filter(|i| !printed(i)) {
+                changed.insert(i.track);
             }
         }
         if processors_changed {
@@ -172,7 +191,7 @@ pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<(
     }
     let tempo_changed = before.tempo != after.tempo;
     if dirty.is_empty() && !tempo_changed {
-        return Ok(());
+        return Ok(ids);
     }
     let updates: Vec<_> = after
         .items
@@ -181,16 +200,21 @@ pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<(
         .filter(|i| (tempo_changed || dirty.contains(&i.track)) && printed(i) && !stale(i) && before.items.get(i.id).is_some_and(printed))
         .map(|i| {
             let mut data = i.data.clone();
+            ids.push(i.id);
             data.insert("print_stale".into(), KindValue::Flag(true));
             ItemAction::SetItemData { id: i.id, data }
         })
         .collect();
-    after.items.apply_each(&updates)
+    after.items.apply_each(&updates)?;
+    if !updates.is_empty() {
+        ids.sort_unstable();
+        ids.dedup();
+    }
+    Ok(ids)
 }
 
 #[test]
 fn a_fader_only_invalidates_returns_downstream_of_its_track() {
-    use item::ItemId;
     use track::Track;
     let tracks = [
         Track::new(TrackId(1), "Bus"),
@@ -217,4 +241,47 @@ fn a_fader_only_invalidates_returns_downstream_of_its_track() {
         [1, 2, 3].map(|id| stale(moved.items.get(ItemId(id)).unwrap())),
         [true, false, false]
     );
+}
+
+#[test]
+fn a_move_writes_only_its_item_and_the_prints_at_both_ends() {
+    let tracks = (1..=3).map(|id| track::Track::new(TrackId(id), "Track"));
+    let items = (1..=5).map(|id| {
+        let mut i = Item::new(ItemId(id), TrackId(id.min(3)), "audio", 0., 1.);
+        if id <= 3 {
+            i.data.insert("freeze_post_fx".into(), KindValue::Flag(true));
+        }
+        i
+    });
+    let song = ProjectState::from_parts(tracks, items);
+    let mut moved = song
+        .apply(
+            &ItemAction::MoveItem {
+                id: ItemId(4),
+                track: TrackId(1),
+                position: 2.,
+            }
+            .into(),
+        )
+        .unwrap();
+    let ids = mark_changes(&song, &mut moved).unwrap();
+    assert_eq!(ids, [ItemId(1), ItemId(3), ItemId(4)]);
+    assert_eq!(ids, song.changed_items(&moved));
+    assert_eq!(ids, moved.changed_items(&song));
+}
+
+#[test]
+fn the_item_difference_includes_insertions_and_removals_between_kept_items_and_at_the_ends() {
+    let song = |ids: &[u64]| {
+        ProjectState::from_parts(
+            [track::Track::new(TrackId(1), "Track")],
+            ids.iter().map(|&id| Item::new(ItemId(id), TrackId(1), "audio", 0., 1.)),
+        )
+    };
+    let a = song(&[1, 3, 5, 7, 9]);
+    let b = song(&[2, 3, 4, 7, 8]);
+    let ids = [1, 2, 4, 5, 8, 9].map(ItemId);
+    assert_eq!(a.changed_items(&b), ids);
+    assert_eq!(b.changed_items(&a), ids);
+    assert!(a.changed_items(&a).is_empty());
 }
