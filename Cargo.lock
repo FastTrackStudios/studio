@@ -19972,6 +19972,7 @@ dependencies = [
  "parameters",
  "processor",
  "processor-conformance",
+ "sample-stream",
  "sampler",
  "sampler-bank",
  "sampler-dsp",

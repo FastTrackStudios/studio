@@ -237,6 +237,11 @@ impl SamplerBlock {
         self.engine.note_on_articulated(n, velocity, articulation);
     }
 
+    pub(crate) fn note_on_routed(&mut self, note: u8, velocity: u8, articulation: &mut Option<String>) {
+        self.engine
+            .note_on_routed(transposed(note, self.params.transpose), velocity, articulation);
+    }
+
     pub fn note_on(&mut self, note: u8, velocity: u8) {
         let n = transposed(note, self.params.transpose);
         self.engine.note_on(n, velocity);

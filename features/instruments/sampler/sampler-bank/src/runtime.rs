@@ -525,6 +525,8 @@ pub enum BufferRef {
     ModuleInput { module_idx: usize, port_idx: usize },
     /// The preset master output (the buffer passed to `render`).
     Master,
+    /// An additional stereo output, zero based (main2 is index 1).
+    Return(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -806,7 +808,7 @@ impl PresetRuntime {
         //    to summing every engine's first port into master. This is
         //    the back-compat path used by single-engine presets and
         //    `load_pack` / `load_engine_spec`.
-        let has_master_edges = self.edges.iter().any(|e| matches!(e.to, BufferRef::Master));
+        let has_master_edges = self.edges.iter().any(|e| matches!(e.to, BufferRef::Master | BufferRef::Return(_)));
         if !has_master_edges {
             for eng in &self.engines {
                 if let Some(port) = eng.ports.first() {
@@ -824,6 +826,16 @@ impl PresetRuntime {
         if !self.master_fx.is_empty() {
             let len = master.len();
             self.master_fx.process(&mut master[..len]);
+        }
+    }
+
+    pub(crate) fn for_each_return(&self, add: &mut impl FnMut(usize, f32, &[f32])) {
+        for edge in &self.edges {
+            if let BufferRef::Return(pair) = edge.to
+                && let Some(src) = source_samples(&edge.from, &self.engines, &self.modules)
+            {
+                add(pair, edge.gain_lin, src);
+            }
         }
     }
 
@@ -946,24 +958,21 @@ fn accumulate_edge_into_module(
 }
 
 fn sum_buffer_ref_into(bref: &BufferRef, engines: &[EngineInstance], modules: &[ModuleInstance], gain: f32, dst: &mut [f32]) {
-    match bref {
+    if let Some(src) = source_samples(bref, engines, modules) {
+        for (d, s) in dst.iter_mut().zip(src) {
+            *d += *s * gain;
+        }
+    }
+}
+
+fn source_samples<'a>(bref: &BufferRef, engines: &'a [EngineInstance], modules: &'a [ModuleInstance]) -> Option<&'a [f32]> {
+    match *bref {
         BufferRef::EnginePort { engine_idx, port_idx } => {
-            let eng = &engines[*engine_idx];
-            if let Some(port) = eng.ports.get(*port_idx) {
-                let src = &eng.layers[port.layer_index].out_buffer;
-                for (d, s) in dst.iter_mut().zip(src.iter()) {
-                    *d += *s * gain;
-                }
-            }
+            let engine = engines.get(engine_idx)?;
+            Some(&engine.layers[engine.ports.get(port_idx)?.layer_index].out_buffer)
         }
-        BufferRef::ModuleOutput { module_idx, port_idx } => {
-            if let Some(src) = modules[*module_idx].output_buffer(*port_idx) {
-                for (d, s) in dst.iter_mut().zip(src.iter()) {
-                    *d += *s * gain;
-                }
-            }
-        }
-        _ => {}
+        BufferRef::ModuleOutput { module_idx, port_idx } => modules.get(module_idx)?.output_buffer(port_idx),
+        _ => None,
     }
 }
 
@@ -1000,6 +1009,9 @@ fn resolve_source(
 }
 
 fn resolve_target(s: &str, module_idx: &HashMap<String, usize>, modules: &[ModuleInstance]) -> Option<BufferRef> {
+    if let Some(pair @ 2..=16) = s.strip_prefix("main").and_then(|v| v.parse::<usize>().ok()) {
+        return Some(BufferRef::Return(pair - 1));
+    }
     if s == "master" {
         return Some(BufferRef::Master);
     }

@@ -162,7 +162,7 @@ pub struct RoutingRule {
     /// `"engine_id.port_id"` or `"module_id.output_id"` or `"engine_id"`
     /// (uses the engine's default `main` port).
     pub from: String,
-    /// `"module_id.input_id"` or `"master"`.
+    /// A module input, `"master"` or a stereo return (`"main2"` through `"main16"`).
     pub to: String,
     #[facet(default)]
     pub gain_db: f32,
