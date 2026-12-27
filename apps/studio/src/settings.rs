@@ -316,7 +316,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
             nav { style: "flex:none; {nav} padding:10px 8px; border-right:1px solid {RULE}; background:{SIDEBAR}; display:flex; gap:2px;",
                 div {style:"display:flex;flex:none;align-items:center;gap:10px;padding:4px;",
                     if narrow() {
-                        button {
+                        Press {
                             "data-settings-browse":"",
                             style:BUTTON, aria_expanded:"{menu}",
                             onclick:move |_|browsing.toggle(),
@@ -335,7 +335,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                         let on = page == one;
                         let (bg, ink) = if on { (RAISED, TEXT) } else { ("transparent", DIM) };
                         rsx! {
-                            button {
+                            Press {
                                 key: "{one.name()}",
                                 "data-settings-section": "{one.name()}",
                                 style: "border:0;flex:none;white-space:nowrap;font-size:13px;min-height:36px; display:flex; align-items:center; gap:10px; padding:0 8px; border-radius:7px; cursor:pointer; background:{bg}; color:{ink}; font-weight:500;",
@@ -357,7 +357,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                 div {style:"display:flex;align-items:center;min-height:50px;padding:0 18px 0 24px;border-bottom:1px solid {RULE};",
                     h1 {style:"flex:1;font-size:18px;margin:0;","{page.name()}"}
                     if matches!(page,Section::General|Section::Appearance|Section::Plugins|Section::Editing|Section::Export|Section::Devices|Section::Audio|Section::Midi) {
-                        button {style:BUTTON,onclick:move|_|reset(page,apply,hardware,&now()),"Reset page"}
+                        Press {style:BUTTON,onclick:move|_|reset(page,apply,hardware,&now()),"Reset page"}
                     }
                 }
                 if !problem().is_empty() {div {style:"color:{WARN};padding:8px 24px;","{problem}"}}
@@ -373,14 +373,14 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                             Section::Keyboard=>rsx!{
                                 Group {title:"Bindings",
                                     Field {label:"Key set",if prefs().key_bindings.reaper.is_some() {"REAPER"} else {"Studio"} }
-                                    Field {label:"Keys and mouse",button {style:BUTTON,onclick:move |_|command.set(Some(key_bindings::Command::ToggleActionList)),"Open Action List…"}}
+                                    Field {label:"Keys and mouse",Press {style:BUTTON,onclick:move |_|command.set(Some(key_bindings::Command::ToggleActionList)),"Open Action List…"}}
                                     Note {"Import REAPER keyboard and mouse files in the Action List."}
                                 }
                             },
                             Section::Export=>rsx!{
                                 Group {title:"Plug-ins",
                                     Field {label:"If a plug-in stops during an export",
-                                        Segments {mark:"failure",values:vec![0,1,2],on:Some(prefs().plugin_failure as u32),words:|n:u32|["Warn me","Stop the export","Finish and report"][n as usize].into(),
+                                        Segments {mark:"failure",values:vec![0,1,2],on:Some(prefs().plugin_failure as u32),words:|n:u32|["Warn me","Stop the export","Finish and report"][n as usize].to_owned(),
                                             onpick:move |n:u32|apply.call(json!({"plugin_failure":(["warn","stop","report"][n as usize])}))}
                                     }
                                     Note {"Warn me is the default. Export continues unless you cancel."}
@@ -790,18 +790,51 @@ fn Note(children: Element) -> Element {
     rsx! { div { style: "padding:0 14px 8px 148px; color:{DIM}; font-size:12px; line-height:16px;", {children} } }
 }
 
+// Native windows do not synthesize a button click for Enter and Space.
+fn activates(event: &KeyboardEvent) -> bool {
+    if !matches!(event.key().to_string().as_str(), "Enter" | " " | "Space") {
+        return false;
+    }
+    event.prevent_default();
+    event.stop_propagation();
+    !event.is_auto_repeating()
+}
+
+#[component]
+fn Press(
+    style: String,
+    onclick: EventHandler<()>,
+    #[props(default)] reset_on_double: Option<EventHandler<()>>,
+    #[props(extends = GlobalAttributes, extends = button)] attributes: Vec<Attribute>,
+    children: Element,
+) -> Element {
+    let mut focused = use_signal(|| false);
+    let ring = if focused() { "2px solid #8ec3ff" } else { "none" };
+    rsx! {
+        button {
+            tabindex:"0", style:"{style};outline:{ring};outline-offset:1px;",
+            onfocus:move |_|focused.set(true),onblur:move |_|focused.set(false),
+            onkeydown:move |e|if activates(&e){onclick.call(());},
+            onclick:move |_|onclick.call(()),
+            ondoubleclick:move |_|if let Some(reset)=reset_on_double { reset.call(()); },
+            ..attributes,
+            {children}
+        }
+    }
+}
+
 /// A switch: on is lit.
 #[component]
 fn Toggle(on: bool, mark: &'static str, ontoggle: EventHandler<bool>) -> Element {
     let (track, knob) = if on { (ACCENT, "18px") } else { (RAISED, "2px") };
     rsx! {
-        button {
+        Press {
             role:"switch",aria_label:mark,aria_checked:"{on}",
             "data-settings-toggle": "{mark}",
             "data-settings-on": "{on}",
             style: "position:relative; flex:none; width:38px; height:22px; border-radius:11px; background:{track}; border:1px solid {RULE}; cursor:pointer;",
             onclick: move |_| ontoggle.call(!on),
-            ondoubleclick:move |_|ontoggle.call(matches!(mark,"following"|"seek-preroll")),
+            reset_on_double:move |_|ontoggle.call(matches!(mark,"following"|"seek-preroll")),
             div { style: "position:absolute; top:2px; left:{knob}; width:16px; height:16px; border-radius:8px; background:#ffffff;" }
         }
     }
@@ -832,11 +865,17 @@ fn Field(label: &'static str, #[props(default)] dim: bool, children: Element) ->
 fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<(f64, f64, f64)>) -> Element {
     let hardware = use_context::<Callback<AudioChange>>();
     let mut width = use_signal(|| 300.0f64);
+    let mut position = use_signal(|| (0., 0.));
+    let mut focused = use_signal(|| false);
     let chevron = if open { "M4 10l4-4 4 4" } else { "M4 6l4 4 4-4" };
-    let border = if open { ACCENT } else { RULE };
+    let border = if open || focused() { ACCENT } else { RULE };
     rsx! {
         button {
-            aria_label:mark,
+            aria_label:mark, tabindex:"0",
+            onfocus:move |_|focused.set(true),onblur:move |_|focused.set(false),
+            onkeydown:move |e| if activates(&e) {
+                ontoggle.call((position().0,position().1,width()));
+            },
             "data-settings-device": "{mark}",
             ondoubleclick:move |_|{
 
@@ -847,6 +886,7 @@ fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<
             onmounted: move |event| async move {
                 if let Ok(rect) = event.data().get_client_rect().await {
                     width.set(rect.size.width);
+                    position.set((rect.origin.x,rect.origin.y+30.));
                 }
             },
             onclick: move |event| {
@@ -884,7 +924,7 @@ fn Segments(values: Vec<u32>, on: Option<u32>, mark: &'static str, words: Callba
                     let lit = on == Some(value);
                     let (bg, ink, weight) = if lit { (ACCENT, "#ffffff", 600) } else { ("transparent", DIM, 500) };
                     rsx! {
-                        button {
+                        Press {
                             key: "{value}",
                             aria_pressed:"{lit}",
                             title:if value==default_pick(mark) {"Default"}else{""},
@@ -893,7 +933,7 @@ fn Segments(values: Vec<u32>, on: Option<u32>, mark: &'static str, words: Callba
                             style: "border:0;font-size:12px;min-width:36px; height:24px; display:flex; align-items:center; justify-content:center; padding:0 8px; \
                                     border-radius:6px; background:{bg}; color:{ink}; font-weight:{weight}; cursor:pointer;",
                             onclick: move |_| onpick.call(value),
-                            ondoubleclick:move |_|onpick.call(default_pick(mark)),
+                            reset_on_double:move |_|onpick.call(default_pick(mark)),
                             {words.call(value)}
                         }
                     }
@@ -940,7 +980,7 @@ fn RateField(rate: Option<u32>, onpick: EventHandler<u32>) -> Element {
                     onblur: move |_| take(),
                 }
                 span { style: "padding:0 6px 0 0; color:{DIM};", "Hz" }
-                button {
+                Press {
                     aria_label:"Sample rates",
                     "data-settings-rate-list": "",
                     style: "background:transparent;border:0;width:26px; height:26px; display:flex; align-items:center; justify-content:center; border-left:1px solid {RULE}; cursor:pointer;",
@@ -957,7 +997,7 @@ fn RateField(rate: Option<u32>, onpick: EventHandler<u32>) -> Element {
                             let on = rate == Some(hz);
                             let (bg, ink) = if on { (RAISED, TEXT) } else { ("transparent", DIM) };
                             rsx! {
-                                button { key: "{hz}", "data-settings-pick": "rate-{hz}", style: "border:0;min-height:26px; display:flex; align-items:center; padding:0 8px; border-radius:5px; background:{bg}; color:{ink}; cursor:pointer;",
+                                Press { key: "{hz}", "data-settings-pick": "rate-{hz}", style: "border:0;min-height:26px; display:flex; align-items:center; padding:0 8px; border-radius:5px; background:{bg}; color:{ink}; cursor:pointer;",
                                     onclick: move |_| {
                                         open.set(false);
                                         onpick.call(hz);

@@ -153,10 +153,10 @@ pub(super) fn Sharing() -> Element {
                 }
                 Field {label:"Pass",
                     span {style:"font-family:monospace;letter-spacing:1px;", "{shown}"}
-                    button {style:BUTTON, onclick:move |_|{
+                    Press {style:BUTTON, onclick:move |_|{
                         pass.set(if pass().is_some(){None}else{show_follow::reveal().ok()});
                     }, if pass().is_some() {"Hide"} else {"Show"} }
-                    button {style:BUTTON,onclick:move |_|{pass.set(None);apply.call(json!({"new_pass":true}));},"New pass"}
+                    Press {style:BUTTON,onclick:move |_|{pass.set(None);apply.call(json!({"new_pass":true}));},"New pass"}
                 }
                 Note {"A new pass disconnects all followers."}
             }
@@ -211,8 +211,8 @@ pub(super) fn General(stay: bool, home: bool) -> Element {
                 input {style:INPUT,placeholder:"Full path to a .styx file",value:"{path}",oninput:move|e|path.set(e.value()),onkeydown:move|e|e.stop_propagation()}
             }
             Field {label:"",
-                button {style:BUTTON,onclick:move|_|run.call(true),"Export"}
-                button {style:BUTTON,onclick:move|_|run.call(false),"Import"}
+                Press {style:BUTTON,onclick:move|_|run.call(true),"Export"}
+                Press {style:BUTTON,onclick:move|_|run.call(false),"Import"}
                 span {"{result}"}
             }
             Note {"Import replaces device settings and may restart audio. Passes stay on this device."}
@@ -251,7 +251,7 @@ pub(crate) fn ExportWarning() -> Element {
                         rsx!{
                             div {key:"{id}", role:"alert",style:"display:flex;gap:14px;align-items:center;background:#292320;border:1px solid #cf9655;padding:14px 18px;border-radius:9px;color:#ffdbb4;",
                                 div {style:"flex:1;white-space:pre-line;","{message} Export will continue automatically."}
-                                button {style:BUTTON,onclick:move|_|{engine.cancel_export_warning(id);},"Cancel"}
+                                Press {style:BUTTON,onclick:move|_|{engine.cancel_export_warning(id);},"Cancel"}
                             }
                         }
                     }
@@ -318,13 +318,13 @@ pub(super) fn Plugins(folders: Vec<String>) -> Element {
                     next.remove(i);
                     rsx!{ Field {label:"Additional folder",
                         span {style:"flex:1;overflow-wrap:anywhere;","{folder}"}
-                        button {style:BUTTON,onclick:move |_|apply.call(json!({"plugin_folders":next})),"Remove"}
+                        Press {style:BUTTON,onclick:move |_|apply.call(json!({"plugin_folders":next})),"Remove"}
                     }}
                 }
             }
             Field {label:"Add folder",
                 input {style:INPUT,value:"{path}",placeholder:"Full path",oninput:move |e|path.set(e.value()),onkeydown:move|e|e.stop_propagation()}
-                button {style:BUTTON,onclick:move |_|{
+                Press {style:BUTTON,onclick:move |_|{
                     let mut next=add.clone();
                     let folder=path().trim().to_string();
                     if !std::path::Path::new(&folder).is_dir(){report.set("Folder not found".into());return;}
@@ -332,7 +332,7 @@ pub(super) fn Plugins(folders: Vec<String>) -> Element {
                     path.set(String::new());
                 },"Add"}
             }
-            Field {label:"Catalog",button {style:BUTTON,disabled:busy(),onclick:scan,if busy(){"Scanning…"}else{"Rescan plug-ins"}}}
+            Field {label:"Catalog",Press {style:BUTTON,disabled:busy(),onclick:scan,if busy(){"Scanning…"}else{"Rescan plug-ins"}}}
             Note {"Rescan to use changed folders now. Session also scans at startup."}
             div {style:"padding:6px 14px;white-space:pre-wrap;overflow-wrap:anywhere;color:{DIM};","{report}"}
         }
