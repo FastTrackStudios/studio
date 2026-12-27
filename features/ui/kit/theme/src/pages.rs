@@ -78,6 +78,23 @@ pub fn paint_of(c: Color) -> peniko::Color {
     peniko::Color::from_rgba8(c.r, c.g, c.b, c.a)
 }
 
+// layout:allow(static) Frame's bundled face, made once: its outlines are cached inside it
+static FONT: LazyLock<frame::theme::runtime::Font> = LazyLock::new(frame::theme::runtime::Font::default);
+
+/// Fit a static label once while building a view’s fields. Keep both ends
+/// when the compact face still does not fit.
+#[must_use]
+pub fn fit_label(text: &str, width: f64, size: f64, compact: f64, spacing: f64) -> (std::borrow::Cow<'_, str>, f64) {
+    let face = Default::default();
+    if FONT.width_of(&face, text, size, 0.) <= width {
+        return (std::borrow::Cow::Borrowed(text), size);
+    }
+    (
+        FONT.fit(&face, text, compact, spacing, width, frame::document::proto::TextTruncate::Middle),
+        compact,
+    )
+}
+
 /// One line of text in a slot, its box's top-left at `left, top`: the
 /// canvas's own text where it draws text (SVG), Frame's outlines (Inter)
 /// where it doesn't (a scene).
@@ -98,8 +115,6 @@ pub fn text(canvas: &mut dyn Canvas, at: Affine, (left, top): (f64, f64), size: 
     if canvas.text(at, &run) {
         return;
     }
-    // layout:allow(static) Frame's bundled face, made once: its outlines are cached inside it
-    static FONT: LazyLock<frame::theme::runtime::Font> = LazyLock::new(frame::theme::runtime::Font::default);
     let outline = FONT.line(line, size, 0.0, 400.0);
     let placed = at * Affine::translate((left, top + FONT.ascent(size)));
     canvas.fill(placed, peniko::Fill::NonZero, &peniko::Brush::Solid(color), None, &outline.path);
@@ -770,6 +785,48 @@ mod tests {
             assert_eq!(monitor.height(), 24.);
             assert_eq!(input.height(), 24.);
             assert_eq!(input.x1, if automation { 262. } else { 286. });
+        }
+    }
+
+    #[test]
+    fn short_strips_use_the_hidden_inputs_space_for_fader_travel() {
+        let pages = Pages::fts();
+        let values = Values::new().flag("ui.mixing", false).flag("track.armed", true);
+        for h in [260., 300., 339., 340., 500.] {
+            let places = pages.places("mcp.strip", (86., h), &values);
+            let fader = places.target("fader").unwrap();
+            let arm = places.target("arm").unwrap();
+            let input = places.target("input");
+            assert_eq!(input.is_some(), h >= 340., "{h}: {input:?}");
+            let next = input.unwrap_or(arm);
+            assert!((0.0..=7.).contains(&(next.y0 - fader.y1)), "{h} {fader:?} {next:?}");
+            if h == 300. {
+                assert!(fader.height() >= 110.);
+            }
+        }
+    }
+
+    #[test]
+    fn mixer_numbers_read_on_light_and_dark_track_bands() {
+        let pages = Pages::fts();
+        for (band, ink) in [
+            (Color::rgb(244, 211, 60), "rgb(0,0,0)"),
+            (Color::rgb(45, 53, 86), "rgb(255,255,255)"),
+        ] {
+            let values = Values::new().num("track.number", 121.).color("track.band", band);
+            let svg = pages
+                .draw(
+                    "mcp.strip",
+                    (86., 300.),
+                    &values,
+                    "strip",
+                    Color::rgb(255, 255, 255),
+                    &mut |_, _| {},
+                )
+                .unwrap()
+                .svg;
+            let (before, _) = svg.split_once(">121</text>").expect("strip number");
+            assert!(before.rsplit_once("<text").unwrap().1.contains(ink));
         }
     }
 
