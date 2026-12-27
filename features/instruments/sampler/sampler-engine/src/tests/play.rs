@@ -198,7 +198,7 @@ fn a_pedal_pressed_before_the_bank_came_is_down() {
 }
 
 #[test]
-fn a_kit_returns_on_the_last_pair_without_doubling_on_master() {
+fn a_kit_tunes_the_piece_on_both_returns_without_doubling_on_master() {
     let fixture = Fixture::new();
     let root = &fixture.root;
     let wave = root.join("sine.wav");
@@ -210,7 +210,7 @@ fn a_kit_returns_on_the_last_pair_without_doubling_on_master() {
         &path,
         r#"name Kit
 engines (
-    { id drum, engine piece.signalengine }
+    { id drum, engine piece.signalengine, overrides ( { param tune_cents, value 1200.0 } ) }
 )
 note_routing (
     { note 60, targets (drum), articulation Sus }
@@ -235,6 +235,12 @@ routing (
     assert!(samples(0).iter().all(|s| *s == 0.0));
     assert!(samples(15)[..51].iter().all(|s| *s == 0.0));
     assert!(samples(15)[51..].iter().any(|s| s.abs() > 0.01));
+    // A 220 Hz recording up one octave crosses zero every 54.55 frames.
+    let crossings = samples(15)[52..]
+        .windows(2)
+        .filter(|pair| pair[0].is_sign_negative() != pair[1].is_sign_negative())
+        .count();
+    assert_eq!(crossings, 3);
     for (a, b) in samples(1).iter().zip(samples(15)) {
         assert!((a * 2.0 - b).abs() < 1e-5);
     }
