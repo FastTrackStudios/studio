@@ -517,3 +517,30 @@ fn a_socket_save_can_wait_for_disk_without_holding_the_window() {
     assert_eq!(done.recv_timeout(LONG).unwrap().unwrap(), Some(serde_json::json!({"done":"saved"})));
     until(&mut window, "save complete", |w| !w.does(|screen| *screen.status.saving.peek()));
 }
+
+#[test]
+fn a_socket_undo_of_a_thousand_items_leaves_the_window_then_publishes_one_step() {
+    let (_room, studio) = person();
+    let (engine, _hold) = slow();
+    studio.borrow_mut().set_recorder(engine);
+    record(&studio, 1.);
+    let original = studio.borrow().state();
+    let actions = (2..=1001)
+        .map(|n| {
+            let item = audio_item::AudioItem::new("a.wav").item(ItemId(n), TRACK, n as f64, 1.);
+            ItemAction::AddItem { item }.into()
+        })
+        .collect();
+    studio.borrow_mut().execute_all(common::author(1), actions, 0.).unwrap();
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    let undo = Action::from(project::HistoryAction::Undo);
+    let token = window.does(crate::screen::Screen::agent_at_work);
+    assert!(window.does(|screen| screen.socket_history(&undo)).is_none());
+    drop(token);
+    let apart = window.does(|screen| screen.socket_history(&undo)).unwrap();
+    assert_eq!(studio.borrow().state().items.all().len(), 1001);
+    let ran = apart.run(undo);
+    ran.answer.unwrap();
+    studio.borrow_mut().stepped_apart(ran.song, ran.stepped_from.unwrap());
+    assert_eq!(studio.borrow().state(), original);
+}

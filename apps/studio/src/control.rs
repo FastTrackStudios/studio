@@ -259,6 +259,15 @@ impl Slot {
                         Err(why) => Answer::Ran(Err(why)),
                     }
                 }
+                Ask::Run(request) if matches!(request.action, actions::Action::History(_)) => {
+                    screen.from(crate::studio::Source::Socket, || {
+                        if let Some(apart) = screen.socket_history(&request.action) {
+                            Answer::Apart(Ok(apart), Some(screen.agent_at_work()))
+                        } else {
+                            Answer::Ran(screen.timed_request(request.action, job.edit))
+                        }
+                    })
+                }
                 Ask::Run(request) => {
                     Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.timed_request(request.action, job.edit)))
                 }
@@ -1137,28 +1146,30 @@ impl agent_socket::Host for Host {
         // read is of the same copy, so it sees the edit before it. What
         // listens to the song takes as long as the song may: the window
         // goes on drawing, and answering, meanwhile.
-        if runs_apart(&request.action) {
+        let answer = if runs_apart(&request.action) {
             let edits = matches!(request.action, actions::Action::Edit(_) | actions::Action::Arrange(_));
-            // Held until its step is in the window's hands: undo waits for it.
-            let Some(Answer::Apart(apart, _at_work)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs(), edits))
-            else {
-                return unanswered();
-            };
-            let ran = apart?.run(request.action);
-            if let Some(before) = ran.stepped_from {
-                match self.ask(window, Ask::Stepped(ran.song, before)) {
-                    Some(Answer::Stepped) => {}
-                    Some(Answer::Ran(Err(why))) => return Err(why),
-                    _ => return unanswered(),
-                }
-            }
-            return ran.answer;
-        }
+            self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs(), edits))
+        } else {
+            self.ask(window, Ask::Run(request.clone()))
+        };
         let restore = matches!(
             request.action,
             actions::Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
         );
-        let ran = match self.ask(window, Ask::Run(request.clone())) {
+        let ran = match answer {
+            // Hold the work token through publication and confirmation, so a
+            // subsequent undo or save cannot pass this edit.
+            Some(Answer::Apart(apart, _at_work)) => {
+                let ran = apart?.run(request.action);
+                if let Some(before) = ran.stepped_from {
+                    match self.ask(window, Ask::Stepped(ran.song, before)) {
+                        Some(Answer::Stepped) => {}
+                        Some(Answer::Ran(Err(why))) => return Err(why),
+                        _ => return unanswered(),
+                    }
+                }
+                return ran.answer;
+            }
             Some(Answer::Ran(ran)) => ran,
             _ => return unanswered(),
         };
