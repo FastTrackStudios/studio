@@ -3,6 +3,7 @@
 mod bass_enhancer;
 mod delay;
 mod gate;
+mod room;
 mod xml;
 use base64::Engine as _;
 use dioxus::prelude::*;
@@ -107,6 +108,7 @@ fn settings(old: &Block, new: &mut Block) -> String {
         "gate" => gate::carry(component, new),
         "delay" => delay::carry(component, new),
         "reverb" | "pitch-correction" if old.kind.processor().format == plugin_host::Format::Vst3 => xml::carry(component, new),
+        "reverb" => room::carry(component, new),
         "saturation" => match saturation_view::registered::saved_program(component) {
             Ok((values, report)) => {
                 new.params.extend(values);

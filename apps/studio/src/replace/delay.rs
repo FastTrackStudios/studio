@@ -1,4 +1,4 @@
-//! Timeless 3 free-running stereo delay. The time knob has six linear
+//! Timeless 3 stereo delay. The time knob has six linear
 //! segments. Breakpoints read from the host's parameter display, in ms.
 use signal::Block;
 
@@ -13,19 +13,26 @@ fn milliseconds(x: f64) -> f64 {
     5000.
 }
 
-fn decode(data: &[u8]) -> Option<(f64, f64, f64)> {
+fn decode(data: &[u8]) -> Option<(f64, f64, f64, Option<f64>)> {
     let data = data.strip_prefix(b"FFBS\x01\0\0\0\xef\x03\0\0")?.get(..1007 * 4)?;
     let at = |i: usize| f32::from_le_bytes(data[i * 4..][..4].try_into().unwrap()) as f64;
     let (time, feedback, mix) = (at(0), at(85), at(160));
-    if at(3) != 0. || !(0.0..=1.).contains(&time) || !(0.0..=2.).contains(&feedback) || !(-1.0..=1.).contains(&mix) {
+    // Straight notes are three entries apart in MusicalTime (plain,
+    // dotted, triplet). A continuous offset cannot be represented here.
+    let note = match at(3) {
+        0. => None,
+        sync @ (1. | 2. | 3. | 4.) if at(2) == 0. => Some(sync * 3.),
+        _ => return None,
+    };
+    if !(0.0..=1.).contains(&time) || !(0.0..=2.).contains(&feedback) || !(-1.0..=1.).contains(&mix) {
         return None;
     }
-    Some((milliseconds(time), feedback, 0.5 * (mix + 1.)))
+    Some((milliseconds(time), feedback, 0.5 * (mix + 1.), note))
 }
 
 pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
-    let Some((ms, fb, mix)) = decode(bytes) else {
-        return "Delay defaults · synced, unknown or incomplete program".into();
+    let Some((ms, fb, mix, note)) = decode(bytes) else {
+        return "Delay defaults · offset sync, unknown or incomplete program".into();
     };
     // FFBS stores the six filters in nine-word records. Carry the
     // comparable shapes; resonance and drive styles have different scales.
@@ -79,15 +86,22 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
         [
             ("time_l", time),
             ("time_r", time),
-            ("time_sync", 0.),
+            ("time_sync", f64::from(note.is_some())),
             ("feedback", feedback),
             ("mix", mix),
             ("unity_center", 1.),
         ]
         .map(|(k, v)| (k.to_owned(), v)),
     );
+    let timing = if let Some(div) = note {
+        new.params.insert("div_l".into(), div);
+        new.params.insert("div_r".into(), div);
+        format!("Synced 1/{} note", 1 << (div as u32 / 3))
+    } else {
+        format!("Free time {time:.1} ms")
+    };
     format!(
-        "Free time {time:.1} ms, feedback {:.1}%, mix {:.1}% (unity at center), {filters} loop filters, crossfeed, polarity and calibrated main tap · original only: time and feedback pan, offset, sync, read mode, additional taps, filter styles, slopes, Q and pan, effects, levels, ducking, modulation, MIDI and routing",
+        "{timing}, feedback {:.1}%, mix {:.1}% (unity at center), {filters} loop filters, crossfeed, polarity and calibrated main tap · original only: time and feedback pan, offset, read mode, additional taps, filter styles, slopes, Q and pan, effects, levels, ducking, modulation, MIDI and routing",
         feedback * 100.,
         mix * 100.
     )
@@ -104,14 +118,27 @@ mod tests {
         v[85] = 0.25;
         v[160] = -0.5;
         data.extend(v.into_iter().flat_map(f32::to_le_bytes));
-        let (time, feedback, mix) = decode(&data).unwrap();
+        let (time, feedback, mix, note) = decode(&data).unwrap();
+        assert_eq!(note, None);
         assert!((time - 200.).abs() < 0.2);
         assert_eq!((feedback, mix), (0.25, 0.25));
         let mut block = Block::signal("1", "delay");
         carry(&data, &mut block);
         assert_eq!(block.params["unity_center"], 1.);
         assert_eq!(block.params["mix"], 0.25);
-        data[24..28].copy_from_slice(&1f32.to_le_bytes());
+        for sync in 1..=4 {
+            data[24..28].copy_from_slice(&(sync as f32).to_le_bytes());
+            let mut block = Block::signal("1", "delay");
+            carry(&data, &mut block);
+            assert_eq!(block.params["time_sync"], 1.);
+            assert_eq!(block.params["div_l"], f64::from(sync * 3));
+            assert_eq!(block.params["div_r"], block.params["div_l"]);
+            assert_eq!(block.params["mix"], 0.25);
+        }
+        data[20..24].copy_from_slice(&0.5f32.to_le_bytes());
+        assert!(decode(&data).is_none());
+        data[20..24].copy_from_slice(&0f32.to_le_bytes());
+        data[24..28].copy_from_slice(&5f32.to_le_bytes());
         assert!(decode(&data).is_none());
         assert!(decode(&data[..120]).is_none());
     }
