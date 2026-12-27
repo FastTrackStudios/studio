@@ -33,8 +33,10 @@ pub mod stream;
 /// Which files a store reads while they play, and how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Streaming {
-    /// WAV files at the engine's rate at least this long, frames.
+    /// Minimum length in engine frames for streaming.
     pub longer_than: u64,
+    /// Lower threshold for WAVs needing no resampling, in engine frames.
+    pub native_wave: u64,
     /// Compressed files are held decoded, quick to jump about in, until
     /// they come to this many bytes: from then on those as long are read as
     /// they play too. A set's stems can come to more than the memory.
@@ -49,12 +51,22 @@ pub struct Streaming {
 }
 
 impl Streaming {
-    /// Files of 30 seconds and longer, a second of head and three ahead
+    fn threshold(self, native_wave: bool) -> u64 {
+        if native_wave {
+            self.native_wave.min(self.longer_than)
+        } else {
+            self.longer_than
+        }
+    }
+
+    /// Files of 30 seconds and longer (12 for WAVs already at the device
+    /// rate), a second of head and three ahead
     /// ([`Shape::seconds`]), the reader looking again every 2 ms.
     pub const fn at(rate: SampleRate) -> Streaming {
         let hz = rate.hz();
         Streaming {
             longer_than: 30 * hz as u64,
+            native_wave: 12 * hz as u64,
             most_whole: 3 << 30,
             shape: Shape::seconds(hz),
             rest: Duration::from_millis(2),
@@ -70,6 +82,7 @@ impl Streaming {
     /// and comes out the same however fast the disk is.
     pub const fn offline(rate: SampleRate) -> Streaming {
         Streaming {
+            native_wave: 30 * rate.hz() as u64,
             shape: Shape::offline(rate.hz()),
             waits: true,
             ..Streaming::at(rate)
@@ -176,7 +189,7 @@ impl FileStore {
 impl FileStore {
     /// The file `id` names, opened to stream at the store's rate, and its
     /// own rate, when it's streamed while it plays (streaming on, a WAV
-    /// longer than [`Streaming::longer_than`], or another file as long once
+    /// at its streaming threshold, or another file as long once
     /// [`Streaming::most_whole`] is held; at another rate, resampled as it's
     /// read, [`resampled::Resampled`]); `None`, and it's loaded whole.
     fn streams(&self, id: &MediaId) -> Option<(Streaming, PathBuf, Box<dyn Frames>, u32)> {
@@ -195,7 +208,7 @@ impl FileStore {
         let bytes = source
             .as_deref()
             .map_or(0, |source| at_rate(source) * source.channels() as u64 * size_of::<f32>() as u64);
-        let long = source.filter(|source| at_rate(source.as_ref()) >= streaming.longer_than);
+        let long = source.filter(|source| at_rate(source.as_ref()) >= streaming.threshold(wave && source.rate() == self.rate));
         let source = long.filter(|_| wave || self.reads_as_it_plays(&path, streaming.most_whole));
         let own_rate = source.as_ref().map(|source| source.rate());
         let resampled = source.map(|source| at_rate_of(source, self.rate));
@@ -387,7 +400,7 @@ impl FileStore {
             ready: Arc::downgrade(&self.ready),
             whole: Arc::downgrade(&self.whole),
             opened: Arc::downgrade(&self.opened),
-            longer_than: self.streaming.map(|streaming| streaming.longer_than),
+            streaming: self.streaming,
             loads: Arc::downgrade(&self.loads),
             rate: self.rate,
         }
