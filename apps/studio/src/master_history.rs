@@ -1,0 +1,282 @@
+//! Measure a frozen copy of the mix so the song clock and live meters can
+//! continue. The peak is local to each 100 ms interval, never peak hold.
+use crate::screen::Screen;
+use dioxus::prelude::*;
+use ebur128::{EbuR128, Mode};
+use std::sync::Arc;
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub(crate) struct Point {
+    seconds: f64,
+    position: String,
+    integrated: Option<f64>,
+    short_term: Option<f64>,
+    true_peak: Option<f64>,
+}
+
+pub(crate) fn measure(engine: &studio_engine::Engine, tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String> {
+    let (wav, _) = engine.render_song_wav().map_err(|e| e.to_string())?;
+    analyse(&wav, tempo)
+}
+
+fn analyse(wav: &[u8], tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String> {
+    let reader = hound::WavReader::new(std::io::Cursor::new(wav)).map_err(|e| e.to_string())?;
+    let spec = reader.spec();
+    if spec.channels != 2 {
+        return Err("Stereo master required".into());
+    }
+    let rate = spec.sample_rate;
+    let mut meter = EbuR128::new(2, rate, Mode::S | Mode::I | Mode::TRUE_PEAK | Mode::HISTOGRAM).map_err(|e| e.to_string())?;
+    let mut samples = reader.into_samples::<f32>();
+    let mut data = Vec::new();
+    let mut frame = 0;
+    let mut chunk = Vec::with_capacity(rate as usize / 5);
+    loop {
+        chunk.clear();
+        for x in samples.by_ref().take((rate as usize / 10) * 2) {
+            chunk.push(x.map_err(|e| e.to_string())?)
+        }
+        if chunk.is_empty() {
+            break;
+        }
+        meter.add_frames_f32(&chunk).map_err(|e| e.to_string())?;
+        let peak = meter
+            .prev_true_peak(0)
+            .map_err(|e| e.to_string())?
+            .max(meter.prev_true_peak(1).map_err(|e| e.to_string())?);
+        let seconds = frame as f64 / f64::from(rate);
+        frame += chunk.len() / 2;
+        data.push(Point {
+            seconds,
+            position: tempo.bar_at(time::Seconds(seconds)).to_string(),
+            integrated: meter.loudness_global().ok().filter(|v| v.is_finite()),
+            short_term: meter.loudness_shortterm().ok().filter(|v| v.is_finite()),
+            true_peak: (peak > 0.).then(|| 20. * peak.log10()),
+        });
+    }
+    if data.is_empty() {
+        return Err("Empty master".into());
+    }
+    Ok(data)
+}
+
+fn peak(data: &[Point], column: usize) -> usize {
+    let start = column.min(799) * data.len() / 800;
+    let end = ((column.min(799) + 1) * data.len() / 800).max(start + 1);
+    (start..end)
+        .max_by(|&a, &b| {
+            data[a]
+                .true_peak
+                .partial_cmp(&data[b].true_peak)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .unwrap_or(start)
+}
+
+fn curve(data: &[Point], read: fn(&Point) -> Option<f64>) -> String {
+    use std::fmt::Write;
+    let mut path = String::new();
+    let mut pen = 'M';
+    for x in 0..800 {
+        let Some(db) = read(&data[peak(data, x)]) else {
+            pen = 'M';
+            continue;
+        };
+        let y = (4. - db).clamp(0., 60.) * 4.;
+        let _ = write!(path, "{pen}{x},{y:.1}");
+        pen = 'L';
+    }
+    path
+}
+#[component]
+pub(crate) fn Window() -> Element {
+    let screen: Screen = use_context();
+    if !(screen.master_history)() {
+        return rsx! {};
+    }
+    rsx! {Panel{}}
+}
+#[component]
+fn Panel() -> Element {
+    let screen: Screen = use_context();
+    let mut open = screen.master_history;
+    let mut ready = use_signal(|| None::<Result<Arc<Vec<Point>>, String>>);
+    let mut index = use_signal(|| 0usize);
+    use_hook(|| {
+        let engine = screen.platform.hub.as_ref().map(|h| h.borrow().engine().clone());
+        let tempo = screen.project.peek().tempo.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = engine
+                .ok_or_else(|| "No engine".to_string())
+                .and_then(|engine| measure(&engine, &tempo));
+            drop(tx.send(result.map(Arc::new)));
+        });
+        spawn(async move {
+            loop {
+                match rx.try_recv() {
+                    Ok(result) => {
+                        ready.set(Some(result));
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => futures_timer::Delay::new(std::time::Duration::from_millis(50)).await,
+                    Err(_) => {
+                        ready.set(Some(Err("Measurement interrupted".into())));
+                        break;
+                    }
+                }
+            }
+        });
+    });
+    let go = use_callback(move |at: f64| {
+        screen.run(timeline::TimelineAction::SetEditCursor { at }.into());
+        screen.run_action(transport::TransportAction::Seek { seconds: at }.into());
+    });
+    rsx! {
+        div{style:"position:absolute;inset:0;z-index:900;background:#080a0eb5;display:grid;place-items:center;color:#ebeff4;font-size:13px;",
+            tabindex:0,autofocus:true,onkeydown:move|e|{
+                e.stop_propagation();
+                if e.key().to_string()=="Escape"{open.set(false);return}
+                if let Some(Ok(data))=ready.read().as_ref(){
+                    let i=index();
+                    match e.key().to_string().as_str(){
+                        "ArrowLeft"=>index.set(i.saturating_sub(1)),
+                        "ArrowRight"=>index.set((i+1).min(data.len()-1)),
+                        "Enter"=>go.call(data[i].seconds),
+                        _=>{}
+                    }
+                }
+            },
+            div{style:"background:#1b1e24;padding:18px;border-radius:7px;display:flex;flex-direction:column;gap:12px;max-width:100%;",
+                div{style:"display:flex;align-items:center;justify-content:space-between;",
+                    strong{"Master loudness"}
+                    button{style:"background:#323842;color:white;padding:5px 12px;border:none;",onclick:move |_|open.set(false),"Close"}
+                }
+                match ready(){
+                    None=>rsx!{"Measuring mix…"},
+                    Some(Err(why))=>rsx!{"{why}"},
+                    Some(Ok(data))=>rsx!{Plot{data,index,go}}
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Plot(data: Arc<Vec<Point>>, mut index: Signal<usize>, go: Callback<f64>) -> Element {
+    let paths = use_hook(|| {
+        [
+            curve(&data, |p| p.integrated),
+            curve(&data, |p| p.short_term),
+            curve(&data, |p| p.true_peak),
+        ]
+    });
+    let row = &data[index()];
+    let x = index() * 800 / data.len();
+    let text = |v: Option<f64>| v.map_or_else(|| "—".into(), |v| format!("{v:.1}"));
+    let hover = data.clone();
+    let click = data.clone();
+    rsx! {
+        div{style:"display:flex;gap:22px;font-variant-numeric:tabular-nums;",
+            strong{"{row.position}"}
+            span{style:"color:#e8eaf0;","Integrated  {text(row.integrated)} LUFS"}
+            span{style:"color:#6eb7ff;","Short term  {text(row.short_term)} LUFS"}
+            span{style:"color:#ffb569;","True peak  {text(row.true_peak)} dBTP"}
+        }
+        div{style:"overflow:auto;",
+            div{style:"width:800px;height:240px;cursor:crosshair;background:#101217;",
+                "data-master-history":"plot",
+                onmousemove:move|e|index.set(peak(&hover,e.element_coordinates().x as usize)),
+                onclick:move|e|{let i=peak(&click,e.element_coordinates().x as usize);index.set(i);go.call(click[i].seconds);},
+                svg{width:"800",height:"240",style:"pointer-events:none;",
+                    for db in [0, -12,-24,-36,-48]{
+                        line{x1:0,x2:800,y1:(4-db)*4,y2:(4-db)*4,stroke:"#343b43"}
+                        text{x:4,y:(4-db)*4-2,fill:"#a6afb9",font_size:10,"{db}"}
+                    }
+                    for (d,color) in paths.iter().zip(["#e8eaf0","#6eb7ff","#ffb569"]){
+                        path{d:"{d}",stroke:color,stroke_width:"1.5",fill:"none"}
+                    }
+                    line{x1:x,x2:x,y1:0,y2:240,stroke:"white"}
+                }
+            }
+        }
+        div{style:"display:flex;justify-content:space-between;color:#aab4c0;",
+            for i in 0..=4 {span{"{data[i*(data.len()-1)/4].position}"}}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn master_history_locates_a_peak_and_does_not_hold_it() {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let mut wav = hound::WavWriter::new(
+            &mut bytes,
+            hound::WavSpec {
+                channels: 2,
+                sample_rate: 48000,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
+        )
+        .unwrap();
+        for n in 0..192000 {
+            let tone = (std::f32::consts::TAU * n as f32 / 48.).sin() * 0.02;
+            wav.write_sample(tone).unwrap();
+            wav.write_sample(if n == 60200 { 0.8 } else { tone }).unwrap();
+        }
+        wav.finalize().unwrap();
+        let points = analyse(bytes.get_ref(), &tempo_map::TempoMap::default()).unwrap();
+        assert_eq!(points.len(), 40);
+        assert_eq!(points[12].seconds, 1.2);
+        assert!(points[12].true_peak.unwrap() > -3.);
+        assert!(points[13].true_peak.unwrap() < -30.);
+        assert!(points[39].integrated.is_some() && points[39].short_term.is_some());
+        assert_eq!(peak(&points, 240), 12);
+        assert_eq!(peak(&points, 800), 39);
+        let long = points.iter().cloned().cycle().take(3200).collect::<Vec<_>>();
+        assert_eq!(peak(&long, 3), 12);
+    }
+
+    #[test]
+    #[ignore = "Needs a scratch mix"]
+    fn master_history_song() {
+        let engine = crate::start_engine(studio_engine::Config {
+            output: studio_engine::Output::Offline,
+            ..Default::default()
+        })
+        .unwrap();
+        let path = std::path::PathBuf::from(std::env::var_os("HISTORY_RPP").unwrap());
+        engine.open_song_file(&path).unwrap();
+        use project::Project;
+        let data = measure(&engine, &engine.project.state().tempo).unwrap();
+        let i = (0..data.len())
+            .max_by(|&a, &b| data[a].true_peak.partial_cmp(&data[b].true_peak).unwrap())
+            .unwrap();
+        println!("maximum {:?}, end {:?}", data[i], data.last());
+        fn plot_test() -> Element {
+            let data = use_context::<Arc<Vec<Point>>>();
+            let index = use_signal(|| use_context_index(&data));
+            rsx! {div{style:"background:#202328;color:white;padding:18px;",Plot{data,index,go:move |_|{}}}}
+        }
+        fn use_context_index(data: &[Point]) -> usize {
+            (0..data.len())
+                .max_by(|&a, &b| data[a].true_peak.partial_cmp(&data[b].true_peak).unwrap())
+                .unwrap()
+        }
+        let dom = VirtualDom::new(plot_test).with_root_context(Arc::new(data));
+        let mut window = headless_window::Headless::new(dom, (840, 340), 0.);
+        window.settle(20.);
+        let p = window.pixels();
+        let mut enc = png::Encoder::new(
+            std::fs::File::create(path.with_extension("history.png")).unwrap(),
+            p.width,
+            p.height,
+        );
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&p.rgba).unwrap();
+    }
+}

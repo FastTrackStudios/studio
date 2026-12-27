@@ -577,6 +577,7 @@ dependencies = [
 name = "amp-sim-dsp"
 version = "26.12.3"
 dependencies = [
+ "architect",
  "dsp-core",
  "facet",
  "facet-styx",
@@ -22756,6 +22757,7 @@ dependencies = [
  "dock",
  "dock-model",
  "dsp-core",
+ "ebur128",
  "edit-classes-dsp",
  "editing",
  "effect-chains",
@@ -24757,6 +24759,7 @@ dependencies = [
 name = "timeline"
 version = "26.12.3"
 dependencies = [
+ "automation",
  "item",
  "marker",
  "schemars",

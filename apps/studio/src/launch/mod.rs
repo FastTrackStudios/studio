@@ -838,6 +838,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     // The MIDI ports open, and the surfaces and the transport link ticked,
     // for as long as the app runs.
+    if product() == Product::Session {
+        recovery::watch(&engine).map_err(|e| format!("Could not start recovery worker ({e})"))?;
+    }
     let _devices = crate::devices::start(&engine, wanted);
     // Following Live, asked for: Studio Link told to send its transport
     // here, again every few seconds until it's heard (Live may open later).
@@ -2093,3 +2096,5 @@ mod tests {
         assert!(parsed(&["--dmx-to", "127.0.0.1:"]).is_err());
     }
 }
+
+mod recovery;

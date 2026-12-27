@@ -18,6 +18,7 @@ use std::{
 };
 
 mod machine;
+mod pages;
 use actions::Request;
 use dioxus::prelude::*;
 use machine::Apply;
@@ -35,6 +36,7 @@ pub const WINDOW: &str = "settings";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     General,
+    Recording,
     Keyboard,
     Devices,
     Export,
@@ -51,10 +53,11 @@ pub enum Section {
 
 impl Section {
     /// Every section, in the order the list shows them.
-    pub const ALL: [Section; 10] = [
+    pub const ALL: [Section; 11] = [
         Section::General,
         Section::Audio,
         Section::Midi,
+        Section::Recording,
         Section::Editing,
         Section::Keyboard,
         Section::Appearance,
@@ -74,6 +77,7 @@ impl Section {
             Section::Export => "Export",
             Section::Audio => "Audio",
             Section::Midi => "MIDI",
+            Section::Recording => "Recording",
             Section::Editing => "Editing",
             Section::Privacy => "Privacy",
         }
@@ -358,7 +362,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
             div { style: "flex:1 1 0; min-height:0; min-width:0; display:{content}; flex-direction:column;",
                 div {style:"display:flex;align-items:center;min-height:50px;padding:0 18px 0 24px;border-bottom:1px solid {RULE};",
                     h1 {style:"flex:1;font-size:18px;margin:0;","{page.name()}"}
-                    if matches!(page,Section::General|Section::Appearance|Section::Plugins|Section::Editing|Section::Export|Section::Devices|Section::Audio|Section::Midi) {
+                    if matches!(page,Section::Recording|Section::General|Section::Appearance|Section::Plugins|Section::Editing|Section::Export|Section::Devices|Section::Audio|Section::Midi) {
                         Press {style:BUTTON,onclick:move|_|reset(page,apply,hardware,&now()),"Reset page"}
                     }
                 }
@@ -368,9 +372,10 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                 div { key:"{page.name()}",style: "flex:1 1 0; min-height:0; overflow-y:scroll;",
                     div { style: "max-width:720px; padding:16px 24px 24px; display:flex; flex-direction:column; gap:14px;",
                         match page {
+                            Section::Recording=>rsx!{pages::Recording{p:prefs().recording,song:now().recording,audio:hardware}},
                             Section::Plugins=>rsx!{machine::Plugins{folders:prefs().plugin_folders}},
                             Section::Appearance=>rsx!{AppearancePage{view:view.clone(),display:prefs().display}},
-                            Section::General=>rsx!{machine::General{home:prefs().open_home,stay:prefs().transport.stop==transport::StopBehaviour::Stay}},
+                            Section::General=>rsx!{pages::Recovery{p:prefs().recovery} machine::General{home:prefs().open_home,stay:prefs().transport.stop==transport::StopBehaviour::Stay}},
                             Section::Devices=>rsx!{machine::Sharing{}},
                             Section::Keyboard=>rsx!{
                                 Group {title:"Bindings",
@@ -380,6 +385,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                                 }
                             },
                             Section::Export=>rsx!{
+                                pages::Export{p:prefs().export_defaults}
                                 Group {title:"Plug-ins",
                                     Field {label:"If a plug-in stops during an export",
                                         Segments {mark:"failure",values:vec![0,1,2],on:Some(prefs().plugin_failure as u32),words:|n:u32|["Warn me","Stop the export","Finish and report"][n as usize].to_owned(),
@@ -390,7 +396,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                             },
                             Section::Audio => rsx! { AudioPage { saved:prefs().output,reading: now(), on_change: change } },
                             Section::Midi => rsx! { MidiPage { reading: now(), on_change: change } },
-                            Section::Editing => rsx! { EditingPage { view: view.clone(), display:prefs().display } },
+                            Section::Editing => rsx! { pages::Edits{p:prefs().editing} EditingPage { view: view.clone(), display:prefs().display } },
                             Section::Privacy => rsx! { PrivacyPage {} },
                         }
                     }
@@ -410,6 +416,7 @@ fn SectionIcon(section: Section, on: bool) -> Element {
         div { style: "flex:none; width:22px; height:22px; border-radius:6px; background:{tile}; display:flex; align-items:center; justify-content:center;",
             svg { key: "{on}", width: "14", height: "14", view_box: "0 0 16 16", style: "width:14px; height:14px;",
                 match section {
+                    Section::Recording=>rsx!{circle{cx:"8",cy:"8",r:"5",fill:ink}},
                     Section::General|Section::Keyboard|Section::Devices|Section::Plugins|Section::Appearance|Section::Export=>rsx!{
                         path {d:match section{
                             Section::Appearance=>"M2 13V8m4 5V2m4 11V5m4 8V9",
@@ -448,12 +455,12 @@ fn SectionIcon(section: Section, on: bool) -> Element {
 const TIME_CENTERS: [(u32, timeline_view_model::tools::ZoomCenter, &str); 3] = [
     (0, timeline_view_model::tools::ZoomCenter::Pointer, "Pointer"),
     (1, timeline_view_model::tools::ZoomCenter::EditCursor, "Edit cursor"),
-    (2, timeline_view_model::tools::ZoomCenter::ViewCenter, "Middle of view"),
+    (2, timeline_view_model::tools::ZoomCenter::ViewCenter, "Center"),
 ];
 /// What a zoom of the rows holds still.
 const ROWS_CENTERS: [(u32, timeline_view_model::tools::RowsCenter, &str); 3] = [
-    (0, timeline_view_model::tools::RowsCenter::UnderPointer, "Track under pointer"),
-    (1, timeline_view_model::tools::RowsCenter::ViewCenter, "Middle of view"),
+    (0, timeline_view_model::tools::RowsCenter::UnderPointer, "Under pointer"),
+    (1, timeline_view_model::tools::RowsCenter::ViewCenter, "Center"),
     (2, timeline_view_model::tools::RowsCenter::Top, "Top"),
 ];
 
@@ -699,6 +706,11 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
                 }
             }
         }
+        Group { title: "Monitoring",
+            Field { label: "Dim amount",
+                Segments { values: vec![6,12,18,20,24,30,40], on: Some(u32::from(saved.monitor.dim_db.unsigned_abs())), mark: "monitor-dim", words: |db|format!("−{db} dB"), onpick: move |db| on_change.call(AudioChange::MonitorDim(-(db as i16))) }
+            }
+        }
         Group { title: "Buffer Guard",
             Field { label: "Buffer Guard",
                 Toggle { on: guard.on, mark: "guard", ontoggle: move |on| on_change.call(AudioChange::Guard(on)) }
@@ -720,8 +732,8 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
                 Toggle { on: preroll.live_input, mark: "seek-preroll-live", ontoggle: move |on| on_change.call(AudioChange::SeekPrerollLiveInput(on)) }
             }
             Note { "Also wait when monitoring an armed track." }
-            Field { label: "Wait", dim: !preroll.playback && !preroll.live_input,
-                Segments { values: SEEK_PREROLLS.to_vec(), on: Some(preroll.ms), mark: "seek-preroll-ms", words: depth_word, onpick: move |ms| on_change.call(AudioChange::SeekPrerollLength(ms)) }
+            Field { label: "Wait (ms)", dim: !preroll.playback && !preroll.live_input,
+                Segments { values: SEEK_PREROLLS.to_vec(), on: Some(preroll.ms), mark: "seek-preroll-ms", words: |ms:u32|ms.to_string(), onpick: move |ms| on_change.call(AudioChange::SeekPrerollLength(ms)) }
             }
         }
     }
@@ -912,7 +924,7 @@ fn Group(title: &'static str, children: Element) -> Element {
     rsx! {
         div { style: "display:flex; flex-direction:column; gap:6px;",
             div { style: "padding:0 4px; font-size:11px; font-weight:600; letter-spacing:0.04em; text-transform:uppercase; color:{FAINT};", "{title}" }
-            div { style: "border:1px solid {RULE}; border-radius:10px; background:{CARD}; overflow-x:auto; display:flex; flex-direction:column; padding:4px 0;",
+            div { "data-settings-group":title,style: "border:1px solid {RULE}; border-radius:10px; background:{CARD}; overflow-x:auto; display:flex; flex-direction:column; padding:4px 0;",
                 {children}
             }
         }
@@ -1121,6 +1133,10 @@ mod tests {
     #[test]
     fn search_finds_controls_by_their_words_and_aliases() {
         for (query, page, label) in [
+            ("low space", Section::Recording, "Warn when less than"),
+            ("loudness", Section::Export, "Level"),
+            ("crossfade", Section::Editing, "Crossfade"),
+            ("autosave", Section::General, "Autosave"),
             ("REAPER", Section::Keyboard, "Keys and mouse"),
             ("meter", Section::Appearance, "Meter update rate"),
             ("stop the export", Section::Export, "If a plug-in stops during an export"),
@@ -1190,12 +1206,17 @@ fn field_matches(label: &str, query: &str) -> bool {
         "Keys and mouse" => "reaper import action list shortcuts bindings",
         "Open Session on" => "startup home last song",
         "Settings file" => "import export",
+        "Format" => "aiff wav",
+        "Depth" | "WAV depth" => "format 24-bit pcm 32-bit float",
+        "Level" => "loudness target",
+        "File name" => "pattern",
+        "Warn when less than" => "low space",
         "Pass" => "new pass",
-        "While playing back" | "With live input" | "Wait" => "seek pre-roll",
+        "While playing back" | "With live input" | "Wait (ms)" => "seek pre-roll",
         "Catalog" => "rescan failed blocked plug-ins clap vst3",
         "Time zooms about" => "edit cursor pointer middle of view",
         "When playback stops" => "transport return to start stay in place",
-        "Rows zoom about" => "track under pointer middle of view top",
+        "Rows zoom about" => "track under pointer middle of view center top",
         _ => "",
     };
     !query.is_empty() && (label.to_lowercase().contains(&query) || extra.contains(&query))
@@ -1216,15 +1237,16 @@ fn matches_for(query: &str) -> Vec<Section> {
     Section::ALL.into_iter().filter(|section|{
         let terms=match section {
             Section::Audio=>"output input format sample rate buffer size latency buffer guard render ahead guard block seek pre-roll while playing back with live input wait glitches dropouts",
+            Section::Recording=>"wav depth format 24-bit pcm 32-bit float takes take name recording folder warn when less than low space timing count-in pre-roll post-roll input names monitor new tracks",
             Section::Midi=>"inputs outputs port device channels clock transport sync",
             Section::Plugins=>"plugins standard folders additional folder add folder catalog rescan plug-ins failed blocked clap vst3",
             Section::Appearance=>"meter update rate line at pointer",
-            Section::Editing=>"time zooms about rows zoom about drag zooms horizontally drag zooms vertically cursor middle of view top track under pointer",
+            Section::Editing=>"split fade crossfade fade shape auto-crossfade snap ripple double-click an item time zooms about rows zoom about drag zooms horizontally drag zooms vertically cursor middle of view top track under pointer",
             Section::Privacy=>"telemetry usage crash reports",
             Section::Keyboard=>"key set reaper keyboard mouse shortcuts bindings action list import",
-            Section::General=>"startup device settings return to start stay in place open session on last song home transport when playback stops settings file import export",
+            Section::General=>"autosave copies per song recovery backup folder undo steps startup device settings return to start stay in place open session on last song home transport when playback stops settings file import export",
             Section::Devices=>"show link let other devices on this network follow connected new pass",
-            Section::Export=>"plugin if a plug-in stops during an export warn me crash stop the export finish and report",
+            Section::Export=>"aiff wav depth format sample rate channels mono stereo dither triangular loudness level render folder file name pattern plugin if a plug-in stops during an export warn me crash stop the export finish and report",
         };
         (section!=&Section::Devices || crate::show_follow::status().is_some()) && (terms.contains(&query)||section.name().to_lowercase().contains(&query))
     }).collect()
@@ -1232,6 +1254,11 @@ fn matches_for(query: &str) -> Vec<Section> {
 
 fn default_pick(mark: &str) -> u32 {
     match mark {
+        "rate" => 48000,
+        "sample" | "snap" | "auto_crossfade" | "warn_minutes" => 1,
+        "copies" | "crossfade_ms" => 10,
+        "undo" => 100,
+        "pre-bars" | "post-bars" => 2,
         "meter-hz" => mixer_view_model::meters::DEFAULT_HZ,
         "guard-depth" => render_ahead::RenderAhead::default().depth_ms,
         "guard-block" => render_ahead::RenderAhead::default().block_frames,
@@ -1243,15 +1270,34 @@ fn default_pick(mark: &str) -> u32 {
 fn reset(page: Section, apply: Callback<serde_json::Value>, audio: EventHandler<AudioChange>, now: &Reading) {
     use midi_device::{Direction, MidiDeviceAction as A};
     match page {
+        Section::Recording => {
+            apply.call(json!({"recording":device_settings::RecordingDefaults::default()}));
+            for change in [
+                AudioChange::Count(false),
+                AudioChange::Roll(true, false),
+                AudioChange::Roll(false, false),
+                AudioChange::Bars(true, 0),
+                AudioChange::Bars(false, 0),
+            ] {
+                audio.call(change);
+            }
+        }
         Section::General => {
+            apply.call(json!({"recovery":device_settings::RecoveryDefaults::default()}));
             apply.call(json!({"stop":"return"}));
             apply.call(json!({"open_home":false}));
         }
         Section::Devices => apply.call(json!({"following":true})),
-        Section::Editing => apply.call(json!({"display":{"time_anchor":0,"row_anchor":0,"drag_time":false,"drag_rows":false}})),
+        Section::Editing => {
+            apply.call(json!({"editing":device_settings::EditingDefaults::default()}));
+            apply.call(json!({"display":{"time_anchor":0,"row_anchor":0,"drag_time":false,"drag_rows":false}}));
+        }
         Section::Appearance => apply.call(json!({"display":{"pointer_line":false,"meter_hz":60}})),
         Section::Plugins => apply.call(json!({"plugin_folders":[]})),
-        Section::Export => apply.call(json!({"plugin_failure":"warn"})),
+        Section::Export => {
+            apply.call(json!({"export_defaults":device_settings::ExportDefaults::default()}));
+            apply.call(json!({"plugin_failure":"warn"}));
+        }
         Section::Audio => {
             let guard = render_ahead::RenderAhead::default();
             let seek = project::SeekPreroll::default();

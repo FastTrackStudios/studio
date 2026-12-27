@@ -315,9 +315,12 @@ pub struct Screen {
     /// What the inspector's selection asks the browser to show (Logic's
     /// Browser Focus): a rig's module or slot.
     pub browse_focus: Signal<Option<browser::Focus>>,
+    pub monitor_open: Signal<bool>,
+    pub monitor: Signal<audio_device::Monitor>,
     pub title_prefs: Signal<crate::title_bar::Prefs>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
     pub insert_media: Signal<bool>,
+    pub master_history: Signal<bool>,
     pub align: Signal<bool>,
     /// The ruler's global tracks open, or folded into it (the default).
     pub ruler_open: Signal<bool>,
@@ -388,6 +391,7 @@ pub struct Screen {
     /// An edited song with no folder being saved in one of its own, where a
     /// try that failed was, and when the next may be.
     keeping: Rc<RefCell<Keeping>>,
+    edit_defaults: Rc<RefCell<device_settings::EditingDefaults>>,
     status_checked: Rc<Cell<f64>>,
     kept_looked: Rc<Cell<f64>>,
     /// Which look that was (the engine numbers them).
@@ -636,11 +640,14 @@ fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
 
 impl Screen {
     fn new(platform: Platform) -> Screen {
-        let display = platform
+        let settings = platform
             .hub
             .as_ref()
-            .map(|hub| hub.borrow().engine().device_settings().display)
+            .map(|hub| hub.borrow().engine().device_settings())
             .unwrap_or_default();
+        let display = settings.display;
+        let edit_defaults = settings.editing;
+        platform.studio.borrow_mut().edit_defaults(&edit_defaults, None);
         let now = (platform.now_ms)();
         let seen = Rc::new(RefCell::new(people::Seen::default()));
         let (project, timeline, others, everyone, me) = {
@@ -699,9 +706,12 @@ impl Screen {
             played_from: Rc::new(Cell::new(0.0)),
             played_in: Rc::new(Cell::new(None)),
             browse_focus: Signal::new(None),
+            monitor_open: Signal::new(false),
+            monitor: Signal::new(settings.output.monitor),
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             held_files: Default::default(),
             insert_media: Signal::new(false),
+            master_history: Signal::new(false),
             align: Signal::new(false),
             ruler_open: Signal::new(false),
             mode: Signal::new(mode),
@@ -737,6 +747,7 @@ impl Screen {
             unwritten: Signal::new(None),
             told: Signal::new(None),
             keeping: Rc::default(),
+            edit_defaults: Rc::new(RefCell::new(edit_defaults)),
             status_checked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
@@ -1154,7 +1165,15 @@ impl Screen {
         // theme that couldn't be found, drawn as it was) stays, though it's
         // word for word the same.
         self.unrefuse();
+        let output = matches!(&action, Action::AudioOutput(_));
         let done = self.run_request(action);
+        if output
+            && done.is_ok()
+            && let Some(hub) = &self.platform.hub
+        {
+            let mut monitor = self.monitor;
+            monitor.set(hub.borrow().engine().device_settings().output.monitor);
+        }
         let mut refused = self.refused;
         match done {
             Err(actions::Refusal::Recording(recording::RecordingError::LowSpace { seconds })) => {
@@ -2467,6 +2486,12 @@ impl Screen {
     pub fn open_editor(&self, what: timeline_view_model::tools::Opens) {
         use timeline_view_model::tools::Opens;
         let (items, folder) = match what {
+            Opens::Item(item) if self.edit_defaults.borrow().item_open == 1 => {
+                return self.run(Edit::Timeline(timeline::TimelineAction::SelectItems {
+                    items: vec![item],
+                    how: timeline::Pick::Only,
+                }));
+            }
             Opens::Item(item) => (vec![item], None),
             Opens::Folder(folder) => (Vec::new(), Some(folder)),
         };
@@ -2531,6 +2556,7 @@ impl Screen {
                 }
             }
             Command::InsertMedia => self.insert_media.clone().set(true),
+            Command::MasterHistory => self.master_history.clone().set(true),
             Command::AlignTracks => self.align.clone().set(true),
             Command::OpenRender => {
                 let mut sheet = self.render_sheet;
@@ -2552,6 +2578,22 @@ impl Screen {
 
     /// A panel's edit, as the named action it is.
     pub fn run(&self, edit: Edit) {
+        if let Edit::Project(action @ project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit
+            && let Some(hub) = &self.platform.hub
+        {
+            let mode = hub.borrow().engine().device_settings().recording.monitor;
+            if mode != 0 {
+                let monitoring = if mode == 1 {
+                    mixer::Monitoring::Auto
+                } else {
+                    mixer::Monitoring::On
+                };
+                return self.run(Edit::Together(vec![
+                    action.clone(),
+                    project::ProjectAction::Mixer(mixer::MixerAction::SetMonitoring { id: track.id, monitoring }),
+                ]));
+            }
+        }
         let action = match edit {
             Edit::Project(action) => match named(action) {
                 Some(action) => action,
@@ -3663,7 +3705,20 @@ impl Screen {
             self.kept_looked.set(now);
             self.follow_kept(now);
             if let Some(hub) = &self.platform.hub {
-                let display = hub.borrow().engine().device_settings().display;
+                let settings = hub.borrow().engine().device_settings();
+                let display = settings.display;
+                if *self.edit_defaults.borrow() != settings.editing {
+                    self.platform
+                        .studio
+                        .borrow_mut()
+                        .edit_defaults(&settings.editing, Some(&self.edit_defaults.borrow()));
+                    self.edit_defaults.replace(settings.editing);
+                    self.redraw();
+                }
+                if *self.monitor.peek() != settings.output.monitor {
+                    let mut monitor = self.monitor;
+                    monitor.set(settings.output.monitor);
+                }
                 self.zooming.0.set(crate::settings::zoom(display));
                 self.pointer_line.set(display.pointer_line);
                 self.meter_hz.set(mixer_view_model::meters::rate(display.meter_hz));
@@ -4391,6 +4446,8 @@ pub fn App() -> Element {
             crate::lights_link::Menu { chip: screen.lights_chip, open: screen.lights_menu }
             // The status icons' panel (Audio's settings, MIDI, Sync).
             StatusPanelHere {}
+            crate::monitor::Window {}
+            crate::master_history::Window {}
             // The Render window, over everything while it's open.
             crate::render_window::RenderHere {}
             crate::settings::ExportWarning {}
@@ -6504,8 +6561,8 @@ fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit:
         static CATALOG: signal_view_model::Catalog = signal_view::builtin::catalog(Vec::new());
     }
     let edits = match edit {
-        signal_view_model::SignalEdit::Effects(action) if screen.transport.peek().playing => vec![action],
-        signal_view_model::SignalEdit::Together(actions) if screen.transport.peek().playing => actions,
+        signal_view_model::SignalEdit::Effects(action) => vec![action],
+        signal_view_model::SignalEdit::Together(actions) => actions,
         edit => return run_signal(screen, edit),
     };
     let project = screen.project.peek().clone();
@@ -6518,7 +6575,10 @@ fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit:
             .and_then(|id| CATALOG.with(|catalog| Some(catalog.get(&id)?.parameters.clone())))
             .unwrap_or_default()
     };
-    let mut ride = |address, value| touches.borrow_mut().ride(screen, address, value);
+    let mut ride = |address: parameters::Address, value| {
+        screen.platform.studio.borrow_mut().touched_control = Some(address.clone());
+        screen.transport.peek().playing && touches.borrow_mut().ride(screen, address, value)
+    };
     let mut left = mixer_view_model::effect_rides::ridden(&project, edits, &parameters, &mut ride);
     match left.len() {
         0 => Ok(()),
@@ -7321,6 +7381,12 @@ impl FaderTouches {
     ///
     /// `sends_to`: the faders are the sends to that track.
     fn run(&mut self, screen: &Screen, sends_to: Option<track::TrackId>, what: mixer_view::Touching) -> Vec<mixer::StripId> {
+        if let mixer_view::Touching::Held(held) = &what
+            && let Some(&(id, drag, _)) = held.first()
+            && let Some(address) = mixer_view_model::faders::address(&screen.project.peek(), sends_to, id, drag)
+        {
+            screen.platform.studio.borrow_mut().touched_control = Some(address);
+        }
         let held = match what {
             mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
             mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {

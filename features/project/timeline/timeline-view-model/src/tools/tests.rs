@@ -1681,7 +1681,7 @@ fn an_envelope_point_taken_off_its_middle_does_not_jump_to_the_pointer() {
     assert_eq!(tool.input(&geometry, &press(off, none)), Out::Nothing);
     let let_go = tool.input(&geometry, &Input::Release { at: off, held: none });
     assert!(
-        !matches!(&let_go, Out::Commit(acts) if !acts.is_empty()),
+        matches!(&let_go, Out::Commit(acts) if matches!(acts.as_slice(),[Act::Edit(Edit::Timeline(timeline::TimelineAction::SelectEnvelopePoints{..}))])),
         "a click moves nothing: {let_go:?}"
     );
 
@@ -1729,7 +1729,17 @@ fn a_press_on_the_curve_makes_a_point_alt_deletes_one_and_a_double_click_resets_
     let out = tool.input(&geometry, &Input::Release { at: on, held: none });
     assert_eq!(pan_after(&scene, &out), [(1.0, 0.0), (3.0, 0.5), (5.0, 0.5)]);
     let point = Point { x: 3.0 * PPS, y: 217.0 };
-    let gone = tool.input(&geometry, &press(point, tool::Held { alt: true, ..none }));
+    let gone = tool.input(
+        &geometry,
+        &press(
+            point,
+            tool::Held {
+                alt: true,
+                shift: true,
+                ..none
+            },
+        ),
+    );
     assert_eq!(pan_after(&scene, &gone), [(1.0, 0.0)]);
     let reset = tool.input(&geometry, &press_n(point, none, 2));
     assert_eq!(pan_after(&scene, &reset), [(1.0, 0.0), (3.0, 0.0)]);
@@ -1989,4 +1999,80 @@ fn ruler_edits_preview_snap_and_commit_only_the_mark_on_release() {
             rename: false
         }])
     );
+}
+
+#[test]
+fn envelope_marquee_group_drag_scale_and_copy_keep_point_ids() {
+    use automation::{EnvelopeId, PointId};
+    let (scene, geometry, mut tool) = pan_lane();
+    let none = tool::Held::default();
+    let start = Point { x: PPS / 2., y: 207. };
+    let end = Point { x: 3.5 * PPS, y: 245. };
+    tool.input(&geometry, &press(start, none));
+    let Out::Commit(actions) = tool.input(&geometry, &Input::Release { at: end, held: none }) else {
+        panic!("selection")
+    };
+    let [Act::Edit(Edit::Timeline(select))] = actions.as_slice() else {
+        panic!("presence only")
+    };
+    let timeline = scene.borrow().timeline.apply(select).unwrap();
+    let set = timeline.presence.envelope_points.clone().unwrap();
+    assert_eq!(set.ids, [PointId(1), PointId(2)]);
+    scene.borrow_mut().timeline = timeline;
+    let on = Point { x: PPS, y: 232. };
+    let down = Point { x: PPS, y: 247. };
+    tool.input(&geometry, &press(on, none));
+    let out = tool.input(&geometry, &Input::Release { at: down, held: none });
+    assert_eq!(pan_after(&scene, &out), [(1., -0.5), (3., 0.)]);
+    let scene = scene.borrow();
+    let project = &scene.project;
+    let scale = crate::envelope::key(project, &set, "ArrowDown", tool::Held { shift: true, ..none }).unwrap();
+    let scaled = crate::envelope::draft(project, EnvelopeId(7), &scale, 0.).unwrap();
+    assert!((scaled.envelope.points[1].value - 0.45).abs() < 1e-6);
+    let copy = crate::envelope::Copied::of(project, &set).unwrap();
+    let paste = Edit::Project(copy.paste(project, 8.).unwrap().into());
+    let pasted = crate::envelope::draft(project, EnvelopeId(7), &paste, 0.).unwrap();
+    assert_eq!(pasted.envelope.points.iter().map(|p| p.at).collect::<Vec<_>>(), [1., 3., 8., 10.]);
+    let delete = crate::envelope::key(project, &set, "Delete", none).unwrap();
+    assert!(
+        crate::envelope::draft(project, EnvelopeId(7), &delete, 0.)
+            .unwrap()
+            .envelope
+            .points
+            .is_empty()
+    );
+}
+
+#[test]
+fn envelope_keys_start_at_the_cursor_and_extend_in_time_order() {
+    use automation::{EnvelopeId, PointId};
+    let (scene, _, _) = pan_lane();
+    let scene = scene.borrow();
+    let project = &scene.project;
+    let mut timeline = scene.timeline.clone();
+    timeline.presence.edit_cursor = 2.9;
+    let Some(Edit::Timeline(start)) = crate::envelope::next_lane(project, &timeline.presence, GUITAR.into()) else {
+        panic!("select a lane")
+    };
+    timeline = timeline.apply(&start).unwrap();
+    let set = timeline.presence.envelope_points.as_ref().unwrap();
+    assert_eq!(set.ids, [PointId(2)]);
+    let Some(Edit::Timeline(extend)) = crate::envelope::key(
+        project,
+        set,
+        "{",
+        tool::Held {
+            shift: true,
+            ..Default::default()
+        },
+    ) else {
+        panic!("extend")
+    };
+    timeline = timeline.apply(&extend).unwrap();
+    let set = timeline.presence.envelope_points.as_ref().unwrap();
+    assert_eq!(set.ids, [PointId(2), PointId(1)]);
+    let shape = crate::envelope::key(project, set, "3", Default::default()).unwrap();
+    let shaped = crate::envelope::draft(project, EnvelopeId(7), &shape, 0.).unwrap();
+    assert!(shaped.envelope.points.iter().all(|p| p.shape == curve::Shape::SlowStartEnd));
+    assert!(crate::envelope::reveal(project, shaped.envelope.target).is_none());
 }

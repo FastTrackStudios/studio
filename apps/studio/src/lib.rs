@@ -92,6 +92,7 @@ pub mod listed_line;
 pub mod live;
 #[cfg(feature = "showcase")]
 pub mod loading_film;
+mod master_history;
 /// The Mac's menu bar: File, Edit, View, Transport, Window.
 #[cfg(feature = "window")]
 pub mod menus;
@@ -99,6 +100,7 @@ pub mod meter;
 pub mod missing_media;
 mod mix_overview;
 mod mix_transfer;
+mod monitor;
 pub mod opening;
 #[cfg(feature = "phone")]
 pub mod phone;

@@ -50,7 +50,7 @@ impl fmt::Display for What {
                     extensions.join(", ")
                 }
             ),
-            What::TakeMarkers { count } => write!(f, "{count} take markers (drum hits among them)"),
+            What::TakeMarkers { count } => write!(f, "{count} take markers outside playable lanes or with extra hit or note data"),
             What::ExtState { sections } => write!(f, "state extensions wrote ({})", sections.join(", ")),
             What::RulerLanes { count } => write!(f, "{count} named ruler lanes: markers and regions keep their lane's number"),
             What::AutomationOverride { mode } => write!(f, "the global automation override ({mode})"),

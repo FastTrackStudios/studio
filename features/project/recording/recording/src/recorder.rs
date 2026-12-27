@@ -55,8 +55,12 @@ impl Recorder {
 
     /// A confirmation authorizes only a start. Stops never consult the drive.
     pub fn check_space(seconds: Option<u64>, confirmed: bool) -> Result<(), RecordingError> {
+        Self::check_space_below(seconds, confirmed, 60)
+    }
+
+    pub fn check_space_below(seconds: Option<u64>, confirmed: bool, threshold: u64) -> Result<(), RecordingError> {
         match seconds {
-            Some(seconds @ 0..60) if !confirmed => Err(RecordingError::LowSpace { seconds }),
+            Some(seconds) if !confirmed && seconds < threshold => Err(RecordingError::LowSpace { seconds }),
             _ => Ok(()),
         }
     }

@@ -61,12 +61,19 @@ fn Shelled(props: ShelledProps) -> Element {
 /// Cody's window on `screenset`, drawn by Blitz in the shell, its document
 /// handed to its pointer as the desktop window hands over its own.
 fn drawn(studio: Rc<RefCell<Studio>>, screenset: &str) -> (headless_window::Headless, Screen) {
+    draw_with_hub(studio, screenset, None)
+}
+fn draw_with_hub(
+    studio: Rc<RefCell<Studio>>,
+    screenset: &str,
+    hub: Option<Rc<RefCell<crate::hub::Hub>>>,
+) -> (headless_window::Headless, Screen) {
     let size = (1600, 900);
     let slot = Rc::new(RefCell::new(None));
     let platform = Platform {
         kind: "headless",
         studio,
-        hub: None,
+        hub,
         now_ms,
         next_frame: never,
         screen: slot.clone(),
@@ -749,4 +756,25 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
     }
     window.settle(950.);
     assert_eq!(region().unwrap().name, "hook");
+}
+
+#[test]
+fn monitor_panel_changes_the_device_and_song_through_the_window() {
+    let (room, studio) = person();
+    let (mut window, screen) = draw_with_hub(studio.clone(), "Session", Some(room.hub.clone()));
+    for name in ["open", "Mono", "Dim", "Pfl"] {
+        let at = format!("[data-monitor={name}]");
+        gesture(&mut window, &screen, vec![press(&at, 1), release()]);
+    }
+    let m = room.hub.borrow().engine().device_settings().output.monitor;
+    assert!(m.dim);
+    assert_eq!(m.mode, audio_device::ListenMode::Mono);
+    assert_eq!(studio.borrow().project().mixer.solo_mode, mixer::SoloMode::Pfl);
+    if let Some(path) = std::env::var_os("MONITOR_PNG") {
+        let picture = window.pixels();
+        let mut encoder = png::Encoder::new(std::fs::File::create(path).unwrap(), picture.width, picture.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&picture.rgba).unwrap();
+    }
 }

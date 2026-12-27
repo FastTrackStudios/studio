@@ -216,7 +216,7 @@ impl Session {
             'frames: for frame in 0..frames as usize {
                 for place in &track.places {
                     let sample = samples.get(frame * channels + place).copied().unwrap_or(0.0);
-                    if let Err(why) = track.wav.write_sample(sample) {
+                    if let Err(why) = track.wav.write_input(sample) {
                         failure = Some((track.path.clone(), why));
                         break 'frames;
                     }

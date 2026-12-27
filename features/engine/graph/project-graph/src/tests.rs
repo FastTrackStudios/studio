@@ -1520,3 +1520,29 @@ fn a_click_on_output_25_never_reaches_the_stereo_outlet() {
     };
     assert!(!routed(vec![cue]).has_node(&Role::Send(SendId(1))));
 }
+
+#[test]
+fn monitor_solo_taps_the_strip_without_changing_master_or_offline_graph() {
+    use mixer::{MixerAction as M, SoloMode};
+    let song = project(Parts {
+        tracks: vec![track(1, None), track(2, None)],
+        ..Parts::default()
+    });
+    let original = describe(&song, &makes());
+    for (mode, source) in [(SoloMode::Pfl, player(1)), (SoloMode::Afl, fader(1))] {
+        let listening = song
+            .apply_all(&[
+                project::ProjectAction::Mixer(M::SetSoloMode { mode }),
+                project::ProjectAction::Mixer(M::SetSolo {
+                    id: TrackId(1),
+                    soloed: true,
+                }),
+            ])
+            .unwrap();
+        assert_eq!(describe(&listening, &makes()), original);
+        let live = playback(&listening, &makes());
+        assert_eq!(into(&live, Role::Outlet), [source]);
+        assert_eq!(into(&live, Role::Master), [fader(1), fader(2)]);
+        assert_eq!(into(&live, Role::MasterMeter), [Role::Master]);
+    }
+}

@@ -311,6 +311,11 @@ fn watch_items(doc: &LoroDoc, changed: std::sync::Arc<std::sync::Mutex<ItemsChan
 }
 
 impl LoroProject {
+    /// Limit future undo history growth on this local copy.
+    pub fn limit_undo(&mut self, steps: usize) {
+        self.undo.set_max_undo_steps(steps.max(1));
+    }
+
     /// A new, empty copy. `peer` is different on every device and for every person.
     pub fn new(peer: u64) -> LoroProject {
         let doc = LoroDoc::new();
@@ -4226,6 +4231,24 @@ mod items_read_again {
             name: "Drums".into(),
         }
         .into()
+    }
+
+    #[test]
+    fn undo_depth_keeps_the_latest_steps() {
+        let mut doc = imported_song();
+        doc.limit_undo(2);
+        for name in ["one", "two", "three"] {
+            doc.execute_all(&[track::TrackAction::RenameTrack {
+                id: TrackId(1),
+                name: name.into(),
+            }
+            .into()])
+                .unwrap();
+        }
+        assert_eq!(doc.undo_count(), 2);
+        doc.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+        doc.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+        assert_eq!(doc.undo_count(), 0);
     }
 
     #[test]

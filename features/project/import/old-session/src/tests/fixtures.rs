@@ -446,6 +446,8 @@ fn nothing_the_project_cant_hold_is_dropped_without_a_word() {
         ..SendState::default()
     });
     let kick = model.items.get_mut("{I-KICK}").expect("the kick");
+    kick.fade_in = 2.5;
+    kick.fade_out = 3.0;
     kick.take.volume = vec![GainPoint { at: 0.0, value: 0.5 }];
     kick.take.channel_mode = 1;
     model.items.insert(
@@ -486,12 +488,31 @@ fn nothing_the_project_cant_hold_is_dropped_without_a_word() {
                 .to_owned()
         })
         .collect();
+    let state = built(&opened);
+    let kick = state
+        .items
+        .all()
+        .iter()
+        .find(|i| i.track == TrackId(2))
+        .expect("short edit retained");
+    assert_eq!((kick.fade_in.seconds, kick.fade_out.seconds), (2.5, 3.0));
+    assert!(
+        state
+            .items
+            .all()
+            .iter()
+            .any(|i| i.takes.iter().any(|t| t.markers.iter().any(|m| m.at == 0.5)))
+    );
+    assert!(!said.iter().any(|kind| kind == "take_volume" || kind == "take_markers"));
+    assert!(state.automation.envelopes().iter().any(|e| matches!(
+        automation::Target::from_address(&e.target),
+        Some(automation::Target::TakeVolume { .. })
+    ) && e.points[0].value == 0.5));
     for kind in [
         "history",
         "branches",
         "old_schema",
         "session_document",
-        "take_markers",
         "ext_state",
         "monitoring_fx",
         "play_rate",
@@ -500,7 +521,6 @@ fn nothing_the_project_cant_hold_is_dropped_without_a_word() {
         "envelope",
         "track_channels",
         "send_nowhere",
-        "take_volume",
         "channel_mode",
         "no_audio",
     ] {

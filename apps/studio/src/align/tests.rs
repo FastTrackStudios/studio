@@ -157,6 +157,14 @@ fn align_album_proof() {
         .id;
     let from = std::env::var("ALIGN_FROM").unwrap().parse().unwrap();
     let kit = measure(&engine, &song, &[id], None, from).unwrap();
+    let mut original = kit.clone();
+    original.independent(kit.reference).unwrap();
+    println!("original {}", serde_json::to_string(&original.readings()).unwrap());
+    println!("protected {}", serde_json::to_string(&kit.readings()).unwrap());
+    if let Some(source) = std::env::var_os("ALIGN_ORIGINAL") {
+        let old = hound::WavReader::open(std::path::PathBuf::from(source).join("raw-after.wav")).unwrap();
+        assert!(old.into_samples::<f32>().map(Result::unwrap).eq(original.sum(true, None)));
+    }
     let a = &kit.mics[kit.reference];
     println!("start {from} hits {:?} reference {}", kit.hits, a.name);
     for (i, m) in kit.mics.iter().enumerate() {
@@ -191,4 +199,45 @@ fn align_album_proof() {
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header().unwrap().write_image_data(&picture.rgba).unwrap();
+}
+
+#[test]
+fn uncertain_or_destructive_pair_corrections_are_left_out() {
+    let audio = Arc::new(
+        (0..RATE)
+            .map(|i| (std::f32::consts::TAU * 80. * i as f32 / RATE as f32).sin())
+            .collect(),
+    );
+    let mic = |id, name: &str| Mic {
+        id: TrackId(id),
+        name: name.into(),
+        audio: Arc::clone(&audio),
+        old: Fix::default(),
+        proposed: Fix::default(),
+        attack: 4000,
+        apply: true,
+        reason: String::new(),
+        follows: None,
+    };
+    let mut kit = Kit {
+        mics: vec![
+            mic(1, "OHs"),
+            mic(2, "Kick In"),
+            mic(3, "Kick Out"),
+            mic(4, "Snare Top"),
+            mic(5, "Snare Bottom"),
+        ],
+        rate: 48000,
+        reference: 0,
+        hits: [4000; 2],
+    };
+    kit.mics[1].apply = false;
+    kit.mics[2].proposed.samples = 194;
+    kit.mics[4].proposed.flip = true;
+    let readings = kit.readings();
+    assert_eq!(readings.len(), 2);
+    assert!(readings[1].after.r < -0.99 && readings[1].after.low_dbfs < -120.);
+    kit.protect_pairs();
+    assert!(kit.mics[1..].iter().all(|m| !m.apply));
+    assert!(kit.readings().iter().all(|p| p.before == p.after));
 }

@@ -179,19 +179,48 @@ The eight seconds begin at the time selection or edit cursor. Select a row,
 then Use focused mic to change the reference. Up and Down move focus, Left and
 Right nudge one sample, F flips polarity and U includes or excludes a row.
 A and B audition the dry mono sum at matched integrated loudness. Pair A and
-Pair B isolate the selected mic with its reference. Stop ends the audition.
+Pair B isolate Kick In/Out or Snare Top/Bottom when either is focused.
+Other microphones play with their reference. Stop ends the audition.
 Apply selected writes track effects together. Undo takes the whole change back.
 
 The open song's `mix.align_tracks` accepts `{"tracks":[42],"from":48}` for
 a folder or a list of tracks. Add `"reference":62` to override the overhead.
 The result gives the current and proposed signed delay in 48 kHz samples
 (positive means later), polarity, correlation and whether each mic is included.
-Review the proposed changes first. Add `"apply":true` to commit, optionally
+The `pairs` array gives each close pair’s correlation and summed
+20–120 Hz RMS in dBFS across the audition, before and after the checked
+changes. A weak match on either mic, a drop in pair correlation or a loss
+of low end leaves both out by default. Review the proposed changes first. Add `"apply":true` to commit, optionally
 with `"fixes":{"44":{"samples":15,"flip":false},"45":null}` to set one
 correction and exclude another. A linked trigger follows its mic's timing.
 Rooms and overheads retain their distance by default. Check match means
 the score was weak, a different cycle matched just as well or the search
 reached the edge of its 8 ms range.
+
+### Check a mix on the monitor pair
+
+Click MON in the transport. Ctrl+Alt+M checks mono, Ctrl+Alt+D dims
+and Ctrl+Alt+X cuts outputs 1–2. Set the dim amount in Audio settings.
+Mono sums L+R and Difference sums L−R at −3.01 dB per channel.
+Left and Right play one side in both speakers. The monitor level follows
+the master and auditions, with a 5 ms ramp. Set reference stores the
+current level for these speakers. Ref recalls it. Calibrate against an
+external meter for your room. Double-click the level for unity. Alt+double-click to type dB.
+
+In the MCP `devices` set, `audio_output_set_monitor` accepts any subset of
+`{"mode":"stereo","cut":false,"dim":false,"dim_db":-20,"level_db":0,"reference_db":-18}`.
+For keys and surface buttons use `audio_output.toggle_monitor control=mono`.
+Other controls are `difference`, `left`, `right`, `cut`, `dim`, `reference`,
+`quieter` and `louder`. For a button already assigned, first send `control_surface_unmap_control`
+`{"surface":"desk","control":"mute1"}`. Then send `control_surface_map_control`
+`{"surface":"desk","mapping":{"control":"mute1","target":{"does":"run","call":{"action":"audio_output.toggle_monitor","control":"dim"}}}}`
+to reassign a desk button. The device keeps these preferences.
+
+In the `mix` set, call `mixer_set_solo_mode` with `{"mode":"pfl"}` or
+`{"mode":"afl"}`, then solo tracks normally. PFL listens after inserts,
+before the fader. AFL includes fader and pan. Both leave the master and
+exports alone. The song keeps its solo mode. Use `in_place` to restore
+ordinary solo.
 
 ### The drum-mixing skill's old tool names
 
@@ -369,3 +398,80 @@ so and pass.
   FastTrackStudio's to carry.
 - A whole-song `listen_measure_mix` takes minutes on a real kit; measure a
   section and keep the whole-song measure for the end.
+
+### Master history
+
+Open **History…** beside the master or press Ctrl+Alt+H. The window measures
+a stereo render of the open mix. Each point covers 100 ms. The white trace
+is integrated LUFS so far, blue is short-term LUFS and orange is the true
+peak within that interval. Point or click to find the highest peak in a
+column. Left and Right move one reading, Enter seeks and Escape closes.
+Reopen to measure edits. Missing inserts follow the same fallback as a render.
+
+Use `mix.master_history` with no arguments for the same measurements.
+Each point has `seconds`, musical `position` (such as `4.2.25`), `integrated`,
+`short_term` and `true_peak`. Silence or an unavailable reading is null.
+Send the point's seconds to `transport_seek`.
+
+## Mixing with envelope lanes
+
+In the arrangement, right-click a track and choose **Automation** or press
+Ctrl+Alt+A. With no track selected the shortcut opens MASTER. The list
+includes sends and effects on that strip. Show, arm and bypass are independent.
+The × removes the envelope and its points in one undoable step. Click a lane
+name to return to the list. Ctrl+Alt+L shows the last fader, send fader or
+built-in effect control moved in this window. An existing lane keeps its arm
+state. A new lane is armed. Use Touch for the time under your hand, Latch to
+hold the final value to stop, or Write to write during playback.
+
+Ctrl+Alt+P cycles the selected strip’s visible lanes and picks the nearest
+point to the edit cursor. Use [ or ] to move to the previous or next point.
+Hold Shift to extend the selection. The header shows the selected value.
+In a volume lane the bright line marks 0 dB and the faint line marks half
+gain (about −6 dB). Drag above the bright line to boost the signal.
+
+Drag on empty lane space to select points. Shift-click adds to the selection
+and Ctrl-click toggles a point. Drag a selected point to move the group.
+Ctrl+Shift-drag vertically to scale around the middle of its value range.
+Double-click a point to reset it, Alt+double-click or Enter to type its value
+in dB or percent. Pan is signed, with zero in the centre. The popup shows
+the position as bar, beat and hundredths of a beat, for example `4.2.25`.
+Alt+Shift-click deletes one point. Right-click a point for segment shapes
+and scaling.
+
+| Keys with points selected | Edit |
+| --- | --- |
+| Ctrl+A | Select the whole lane |
+| Left / Right | Move by 0.01 of the envelope's time unit |
+| Up / Down | Move by 0.5 dB or 0.01 of the stored value |
+| Shift+Up / Shift+Down | Scale by 1.25 or 0.8 |
+| 1 through 6 | Linear, hold, S curve, fast start, fast end, Bézier (+50%, Shift+6 for −50%) |
+| Ctrl+C / Ctrl+V | Copy the selection and paste on that lane at the edit cursor |
+| Delete or Backspace | Remove the selection as one edit |
+| Escape | Clear point selection |
+
+In Session MCP use the `run` tool. Read `read.get_project` and pair each
+envelope's `points` with `point_ids` in order. Use those ids even after a
+point changes position. For example, these are successive calls for two
+points on envelope 7 in the open window.
+
+```json
+{"name":"timeline.show_all_automation","args":{"on":true}}
+{"name":"automation.show_envelope","args":{"id":7,"visible":true}}
+{"name":"timeline.select_envelope_points","args":{"set":{"envelope":7,"ids":[2,3]},"how":"only"}}
+{"name":"automation.set_shapes","args":{"set":{"envelope":7,"ids":[2,3]},"shape":"bezier","tension":0.35}}
+{"name":"timeline.copy_envelope_points","args":{}}
+{"name":"timeline.set_edit_cursor","args":{"at":12}}
+{"name":"timeline.paste_envelope_points","args":{}}
+```
+
+`timeline.show_last_touched` takes no arguments. For an address you know,
+use `automation.automate`. The other manager actions are
+`automation.set_track_mode`, `automation.set_envelope_armed`,
+`automation.set_envelope_bypassed` and `automation.remove_envelope`.
+`automation.move_points` and `automation.scale_points` take the same
+`set`. Use `automation.move_point` with the exact stored value and shape.
+For a live ride, bracket `automation_writing.touch_value` calls with
+`automation_writing.begin_touch` and `automation_writing.end_touch`,
+using the touch id returned by the first call. Play before beginning the
+touch and stop to finish the pass.

@@ -6,10 +6,7 @@
 //! beside its final name and renamed only once whole: a render stopped or
 //! failed part way leaves no partial file.
 //!
-//! Integer samples are rounded, not dithered: old Studio wrote 32-bit
-//! float only and never dithered (`daw/audio/sample/src/write.rs` at
-//! `6985ad98f`: "nothing to dither"); its one dither was an Airwindows
-//! float dither (`dsp-core/src/audio/dither.rs`), for float output.
+//! Integer renders optionally add triangular dither at the final rounding step.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -130,21 +127,62 @@ pub fn on_disk(folder: &str, path: &str) -> PathBuf {
 ///
 /// The folder or file couldn't be made, or a file type not written yet.
 pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenError> {
-    write_wav(path, samples, format, true)
+    write_audio(path, samples, format, true, false)
 }
 
 /// Publish a bounce only if nobody else took this name while it rendered.
 pub(crate) fn write_new(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenError> {
-    write_wav(path, samples, format, false)
+    write_audio(path, samples, format, false, false)
 }
 
-fn write_wav(path: &Path, samples: &[f32], format: Format, replace: bool) -> Result<(), ListenError> {
+fn supported(format: Format) -> bool {
+    format.file_type == FileType::Wav || (format.file_type == FileType::Aiff && format.sample != Sample::Float32)
+}
+
+/// Uncompressed AIFF. Chunk sizes omit their own even-byte padding.
+fn aiff(mut out: impl std::io::Write, spec: hound::WavSpec, samples: &[f32], quantize: impl FnMut(f32) -> i32) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let width = usize::from(spec.bits_per_sample / 8);
+    let bytes = samples
+        .len()
+        .checked_mul(width)
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| *n <= u32::MAX - 47)
+        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "AIFF exceeds 4 GiB. Use WAV."))?;
+    let frames = bytes / u32::from(spec.channels) / width as u32;
+    out.write_all(b"FORM")?;
+    out.write_all(&(46 + bytes + (bytes & 1)).to_be_bytes())?;
+    out.write_all(b"AIFFCOMM")?;
+    out.write_all(&18u32.to_be_bytes())?;
+    out.write_all(&spec.channels.to_be_bytes())?;
+    out.write_all(&frames.to_be_bytes())?;
+    out.write_all(&spec.bits_per_sample.to_be_bytes())?;
+    // A positive integer as an extended 80-bit rate with explicit leading bit.
+    let rate = u64::from(spec.sample_rate);
+    if rate == 0 {
+        return Err(Error::new(ErrorKind::InvalidInput, "Zero sample rate"));
+    }
+    out.write_all(&(16383 + rate.ilog2() as u16).to_be_bytes())?;
+    out.write_all(&(rate << rate.leading_zeros()).to_be_bytes())?;
+    out.write_all(b"SSND")?;
+    out.write_all(&(8 + bytes).to_be_bytes())?;
+    out.write_all(&[0; 8])?;
+    for sample in samples.iter().copied().map(quantize) {
+        out.write_all(&sample.to_be_bytes()[4 - width..])?;
+    }
+    if bytes & 1 != 0 {
+        out.write_all(&[0])?;
+    }
+    out.flush()
+}
+
+fn write_audio(path: &Path, samples: &[f32], format: Format, replace: bool, dither: bool) -> Result<(), ListenError> {
     let failed = |why: String| ListenError::Failed {
         why: format!("{}: {why}", path.display()),
     };
-    if format.file_type != FileType::Wav {
+    if !supported(format) {
         return Err(ListenError::NotYet {
-            why: "only WAV files are written yet: AIFF and FLAC wait on an encoder".into(),
+            why: "Choose WAV or integer AIFF".into(),
         });
     }
     if let Some(parent) = path.parent() {
@@ -170,20 +208,37 @@ fn write_wav(path: &Path, samples: &[f32], format: Format, replace: bool) -> Res
             hound::SampleFormat::Int
         },
     };
-    let written = (|| -> Result<(), hound::Error> {
-        let mut writer = audio_files::wave::Writer::new(std::io::BufWriter::new(part.as_file_mut()), spec)?;
-        let full = |bits: u16| f64::from((1_u32 << (bits - 1)) - 1);
-        for &s in samples {
+    let mut state = 0x8b7ac923_u32;
+    let mut uniform = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        f64::from(state) / 4294967296.0
+    };
+    let limit = f64::from((1u32 << (bits - 1)) - 1);
+    let quantize = move |s: f32| {
+        let noise = if dither { uniform() - uniform() } else { 0. };
+        (f64::from(s) * limit + noise).round().clamp(-limit, limit) as i32
+    };
+    let out = std::io::BufWriter::new(part.as_file_mut());
+    if format.file_type == FileType::Aiff {
+        aiff(out, spec, samples, quantize).map_err(|why| failed(why.to_string()))?;
+    } else {
+        let written = (|| -> Result<(), hound::Error> {
+            let mut writer = audio_files::wave::Writer::new(out, spec)?;
             if float {
-                writer.write_sample(s)?;
+                for &s in samples {
+                    writer.write_sample(s)?;
+                }
             } else {
-                // Rounded to the nearest step, held to full scale.
-                writer.write_sample((f64::from(s).clamp(-1.0, 1.0) * full(bits)).round() as i32)?;
+                for value in samples.iter().copied().map(quantize) {
+                    writer.write_sample(value)?;
+                }
             }
-        }
-        writer.finalize()
-    })();
-    written.map_err(|why| failed(why.to_string()))?;
+            writer.finalize()
+        })();
+        written.map_err(|why| failed(why.to_string()))?;
+    }
     if replace {
         part.persist(path)
     } else {
@@ -341,7 +396,7 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
     let files = render::plan(request, song.song()).map_err(ListenError::Render)?;
     let paths: Vec<PathBuf> = files.iter().map(|file| on_disk(&song.folder, &file.path)).collect();
     over_no_media(&song, paths.iter().map(PathBuf::as_path))?;
-    if request.format.file_type != FileType::Wav {
+    if !supported(request.format) {
         return write(Path::new(""), &[], request.format).map(|()| Vec::new());
     }
     let mut outputs = std::collections::BTreeMap::<&Path, u64>::new();
@@ -378,7 +433,7 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
         }
         let path = on_disk(&song.folder, &file.path);
         let written = channels(stereo, request.format);
-        write(&path, &written, request.format)?;
+        write_audio(&path, &written, request.format, true, request.dither)?;
         let count = match request.format.channels {
             render::Channels::Mono => 1,
             render::Channels::Stereo => 2,
@@ -393,4 +448,46 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
         });
     }
     Ok(done)
+}
+
+#[test]
+fn triangular_dither_affects_only_integer_prints_and_stays_within_a_step() {
+    let dir = tempfile::tempdir().unwrap();
+    for sample in [Sample::Int16, Sample::Int24, Sample::Int32, Sample::Float32] {
+        let format = Format {
+            sample,
+            ..Default::default()
+        };
+        let path = dir.path().join("test.wav");
+        write_audio(&path, &[0.; 8192], format, true, true).unwrap();
+        let mut file = hound::WavReader::open(&path).unwrap();
+        if sample == Sample::Float32 {
+            assert!(file.samples::<f32>().all(|s| s.unwrap() == 0.));
+        } else {
+            let data = file.samples::<i32>().collect::<Result<Vec<_>, _>>().unwrap();
+            assert!(data.contains(&1) && data.contains(&-1) && data.iter().all(|x| x.abs() <= 1));
+        }
+    }
+}
+
+#[test]
+fn aiff_writes_big_endian_pcm_a_rate_and_even_padding() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("take.aif");
+    let format = Format {
+        file_type: FileType::Aiff,
+        sample: Sample::Int24,
+        channels: Channels::Mono,
+        sample_rate: 48000,
+        ..Default::default()
+    };
+    write_audio(&path, &[-1., 0., 1.], format, false, false).unwrap();
+    let data = std::fs::read(path).unwrap();
+    assert_eq!(&data[..4], b"FORM");
+    assert_eq!(&data[4..8], &56u32.to_be_bytes());
+    assert_eq!(&data[8..16], b"AIFFCOMM");
+    assert_eq!(&data[22..26], &3u32.to_be_bytes());
+    assert_eq!(&data[28..38], &[0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(&data[38..42], b"SSND");
+    assert_eq!(&data[54..], &[128, 0, 1, 0, 0, 0, 127, 255, 255, 0]);
 }

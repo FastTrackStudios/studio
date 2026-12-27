@@ -119,6 +119,31 @@ fn settings(old: &Block, new: &mut Block) -> String {
     }
 }
 
+// These are findings from isolated insert comparisons, never a claim
+// that the current signal has been measured. A missing mapping or ride
+// takes precedence over any comparison of the processor itself.
+fn comparison(native: &str, block: &Block, partial: bool) -> &'static str {
+    if partial {
+        return "Differs, listen · some settings or automation stay on the original";
+    }
+    if block.params.is_empty() {
+        return "Differs, listen · no verified settings";
+    }
+    match native {
+        "mic-modeling" if block.params.contains_key("type1") && block.params.get("mix") == Some(&0.) => {
+            "Close in tests · level and octave bands matched with the first mic model installed"
+        }
+        "pitch-correction" => "Close in one level test (0.3 dB) · listen for pitch and timing changes",
+        "comp" => "Differs, listen · peak and automatic gain can change",
+        "eq" => "Differs, listen · dynamic and spectral bands respond differently",
+        "gate" => "Differs, listen · closed level tested without an external key",
+        "saturation" => "Differs, listen · drive curves and harmonics change",
+        "delay" => "Differs, listen · compare repeats and tail length",
+        "reverb" => "Differs, listen · high frequencies and decay change",
+        _ => "Differs, listen · no audio comparison",
+    }
+}
+
 fn mic(component: &[u8], new: &mut Block) -> String {
     let Some(xml) = component
         .strip_prefix(b"VC2!")
@@ -241,7 +266,10 @@ fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Res
             },
         ));
         edits.push(offline(owner, original.1, &original.2.id, false));
-        lines.push(format!("Restore {} and its automation · remove {}", original.2.name, block.name));
+        lines.push(format!(
+            "Exact settings · restore {} and its automation · remove {}",
+            original.2.name, block.name
+        ));
     } else {
         for chain in song.effects.chains() {
             let owner = chain.owner;
@@ -290,7 +318,7 @@ fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Res
                             }
                             _ => "no equivalent".into(),
                         };
-                        lines.push(format!("{label} · {why}, keep original or use a track print"));
+                        lines.push(format!("{label} · Differs, listen · {why}, keep original or use a track print"));
                         continue;
                     };
                     let mut block = Block::signal(number.to_string(), native);
@@ -302,26 +330,29 @@ fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Res
                     block.key = old.key.clone();
                     block.phase = old.phase.clone();
                     block.module = old.module.clone();
-                    let summary = settings(old, &mut block);
-                    let mut line = format!("{label} → {} #{} · {summary}", block.name, block.id);
+                    let mut details = settings(old, &mut block);
+                    let mut partial = false;
                     for (key, value) in &old.params {
                         if native == "eq" && key == "556" && (0.0..=1.0).contains(value) {
                             let db = 72.0 * value - 36.0;
                             block.params.insert("output_gain".into(), db);
-                            line.push_str(&format!(" · output {db:.2} dB"));
+                            details.push_str(&format!(" · output {db:.2} dB"));
                         } else {
-                            line.push_str(&format!(" · original only {key}={value}"));
+                            partial = true;
+                            details.push_str(&format!(" · original only {key}={value}"));
                         }
                     }
                     for ride in song.automation.envelopes().iter().filter(|e| e.target.holder == Holder::Slot(id)) {
                         let result = if counterpart(old, ride).is_some() {
                             "copied"
                         } else {
+                            partial = true;
                             "original only"
                         };
-                        line.push_str(&format!(" · automation {:?} {result}", ride.target.parameter));
+                        details.push_str(&format!(" · automation {:?} {result}", ride.target.parameter));
                     }
-                    lines.push(line);
+                    let judgment = comparison(native, &block, partial);
+                    lines.push(format!("{label} → {} #{} · {judgment} · {details}", block.name, block.id));
                     edits.push(offline(owner, &layer.name, &old.id, true));
                     placed.push((old, owner, owner, block.id.clone()));
                     edits.push(change(
@@ -342,7 +373,10 @@ fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Res
                     && studio_engine::freeze::frozen(song, item.track).is_none()
                 {
                     prints.insert(item.track.0);
-                    lines.push(format!("Track {} · {names} on take · use a track print", item.track.0));
+                    lines.push(format!(
+                        "Track {} · {names} on take · Differs, listen · use a track print",
+                        item.track.0
+                    ));
                 }
             }
         }
@@ -356,7 +390,7 @@ fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Res
             metadata.len().hash(&mut hash);
             edits.push(edit);
             lines = vec![format!(
-                "Track {track} · play {file} from zero ({length:.3} s) instead of all sources and inserts. Keep fader and sends. Unfreeze to restore."
+                "Track {track} · Unverified print, listen · play {file} from zero ({length:.3} s) instead of all sources and inserts. Keep fader and sends. Unfreeze to restore."
             )];
         }
     }
@@ -473,7 +507,7 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
                                 button{style:button,disabled:matching==all,onclick:move |_|{picked.set(None);open.set(Some(Choice{block:selected,matching:all,..Default::default()}));},"{label}"}
                             }
                         }
-                        button{style:button,disabled:selected.is_none(),onclick:move |_|{picked.set(None);open.set(Some(Choice::default()));},"Whole song"}
+                        button{style:button,disabled:selected.is_none(),onclick:move |_|{picked.set(None);open.set(Some(Choice::default()));},"Only inserts not running here"}
                     }
                 }
                 div{style:"overflow-y:auto;min-height:70px;max-height:44vh;",
@@ -605,6 +639,24 @@ mod tests {
         assert_eq!(after.effects, song.effects);
         assert_eq!(after.automation, song.automation);
     }
+    #[test]
+    fn grades_describe_evidence_and_only_unavailable_instances_change() {
+        let song = fixture();
+        let plan = preview(&song, &[(1, String::new())], &Choice::default()).unwrap();
+        assert_eq!(plan.lines.len(), 1);
+        assert!(plan.lines[0].contains("Differs, listen"));
+        let after = apply(&song, plan);
+        assert!(after.effects.block(1).unwrap().2.unloaded);
+        assert_eq!(after.effects.block(3).unwrap().2, song.effects.block(3).unwrap().2);
+        let restore = preview(&after, &[], &Choice::for_insert(&after, Some(BlockId(5)))).unwrap();
+        assert!(restore.lines[0].contains("Exact settings"));
+        let mut block = Block::signal("7", "mic-modeling");
+        assert!(comparison("mic-modeling", &block, false).contains("no verified"));
+        block.params.extend([("type1".into(), 0.), ("mix".into(), 0.)]);
+        assert!(comparison("mic-modeling", &block, false).contains("Close in tests"));
+        assert!(comparison("mic-modeling", &block, true).contains("Differs"));
+    }
+
     #[test]
     fn only_missing_processors_are_offered_and_an_unknown_one_needs_a_print() {
         let song = fixture();

@@ -86,7 +86,7 @@ pub(crate) struct Laid<'a> {
 pub(crate) struct EnvelopeLane {
     pub id: automation::EnvelopeId,
     pub name: String,
-    pub track: TrackId,
+    pub track: mixer::StripId,
     pub top: f32,
     pub height: f32,
     pub points: Vec<(f32, f32)>,
@@ -261,7 +261,7 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
 
     // Envelope lanes, their page's hit areas (its foot) and their points.
     let envelopes_key = {
-        let mut key = Key::default().num(width).num(pps).add(look_key);
+        let mut key = Key::default().num(width).num(pps).add(look_key).add(laid.panel.0.to_bits());
         for envelope in laid.envelopes {
             key = key
                 .add(envelope.id.0)
@@ -269,7 +269,13 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
                 .add(envelope.track)
                 .add(envelope.top.to_bits())
                 .add(envelope.height.to_bits())
-                .add(name_of(envelope.track).as_str());
+                .add(
+                    match envelope.track {
+                        mixer::StripId::Track(id) => name_of(id),
+                        _ => Name::from("MASTER"),
+                    }
+                    .as_str(),
+                );
             for (time, value) in &envelope.points {
                 key = key.add(time.to_bits()).add(value.to_bits());
             }
@@ -716,14 +722,30 @@ fn envelopes(look: &Look, laid: &Laid<'_>, pps: f64, name_of: &dyn Fn(TrackId) -
     for envelope in laid.envelopes {
         let lane = Name::from(format!("envelope:{}", envelope.id.0));
         let (top, height) = (f64::from(envelope.top), f64::from(envelope.height));
-        anchors.push(
-            Anchor::new(&lane, "envelope-lane", rect(0.0, top, f64::from(laid.size.0), height))
-                .with("envelope", Value::Num(envelope.id.0 as f64))
-                .with("name", Value::Text((&envelope.name).into()))
-                .with("track", Value::Num(envelope.track.0 as f64))
-                .with("track_name", Value::Text(name_of(envelope.track))),
-        );
+        let anchor = Anchor::new(&lane, "envelope-lane", rect(0.0, top, f64::from(laid.size.0), height))
+            .with("envelope", Value::Num(envelope.id.0 as f64))
+            .with("name", Value::Text((&envelope.name).into()));
+        anchors.push(match envelope.track {
+            mixer::StripId::Track(id) => anchor
+                .with("track", Value::Num(id.0 as f64))
+                .with("track_name", Value::Text(name_of(id))),
+            mixer::StripId::Master(_) => anchor.with("track_name", Value::Text("MASTER".into())),
+        });
         let values = ::theme::pages::Values::new().text("lane.name", &envelope.name);
+        let width = f64::from(laid.panel.0);
+        let head = Name::from(format!("{lane}:head"));
+        anchors
+            .push(Anchor::new(&head, "envelope-head", rect(-width, top, width, height)).with("envelope", Value::Num(envelope.id.0 as f64)));
+        for (area, at) in look.pages.places("tcp.envelope", (width, height + 1.), &values).targets {
+            anchors.push(
+                Anchor::new(
+                    format!("{head}@{area}"),
+                    format!("envelope-head@{area}"),
+                    rect(-width + at.x0, top + at.y0, at.width(), at.height()),
+                )
+                .inside(&head),
+            );
+        }
         for (area, at) in look
             .pages
             .places("lane.envelope", (f64::from(laid.size.0), height + 1.0), &values)

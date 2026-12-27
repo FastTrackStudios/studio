@@ -31,6 +31,7 @@ tool-host.workspace = true
 chart-reader.workspace = true
 # An envelope point held while it's dragged (its envelope's id).
 automation.workspace = true
+curve.workspace = true
 timeline-view-model.workspace = true
 value-drag.workspace = true
 # A track's drum by its name and folders (a shut folder's item draws each drum in its colour).
@@ -73,7 +74,6 @@ audio-item.workspace = true
 
 [dev-dependencies]
 tool.workspace = true
-curve.workspace = true
 # A peak store the waveform tests hand the view (src/tests/waveforms.rs).
 media = { workspace = true, features = ["fake"] }
 dioxus-ssr.workspace = true

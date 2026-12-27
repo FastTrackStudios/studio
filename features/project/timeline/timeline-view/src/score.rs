@@ -3,7 +3,7 @@
 //! below that, the one faded into the other between.
 //!
 //! - **How far is far enough**: a staff takes 10.5 staff spaces of its row
-//!   (MuseScore's: the staff's 4 and 6.5 to the next), a grand staff 20; the
+//!   (MuseScore's: the staff's 4 and 6.5 to the next), a grand staff 32 (including ledger lines); the
 //!   music reads from about 3.2 px a space, and a quarter note needs about
 //!   2.5 spaces across. Both are faded over a stretch, so a zoom never pops.
 //! - **Off the window thread**: each item is engraved once for each zoom
@@ -31,7 +31,7 @@ use timeline_view_model::ScorePreview;
 
 /// Staff spaces a staff's row takes, and a grand staff's.
 const ROW_SPACES: f64 = 10.5;
-const GRAND_SPACES: f64 = 20.0;
+const GRAND_SPACES: f64 = 32.0;
 /// A chord chart's row: twice a staff's, its symbols above.
 const CHART_SPACES: f64 = 21.0;
 
@@ -401,9 +401,9 @@ impl arrangement_canvas::Detail for ScoreDetail {
             return true;
         }
         let t = self.engraved(pixels_per_second, height);
-        // The staff past the row's edges (ledger lines, slurs, words) over
-        // the rows beside it, as on a page, not cut off.
-        let past = Rect::new(slot.rect.x0, slot.rect.y0 - height / 2.0, slot.rect.x1, slot.rect.y1 + height / 2.0);
+        // Ledger lines, slurs and words belong to this item. The adjacent
+        // rows can be another instrument or a lane with its own controls.
+        let past = slot.rect;
         // Each piece in view: its engraving, or none yet.
         let shown: Vec<(Piece, Option<Arc<Engraved>>)> = if t > 0.0 {
             self.pieces_within((slot.rect.x0, slot.rect.x1), whole, pixels_per_second)
@@ -514,12 +514,10 @@ impl arrangement_canvas::Detail for ScoreDetail {
                 for b in &head.boxes {
                     // Engraved pixels to fractions of the item's whole span.
                     let x = |px: f64| (start + px / engraving.width.max(1e-9) * span) / length;
-                    out.push(Rect::new(
-                        x(b.x0),
-                        b.y0 / engraving.height.max(1e-9),
-                        x(b.x1),
-                        b.y1 / engraving.height.max(1e-9),
-                    ));
+                    let y = |px: f64| (px / engraving.height.max(1e-9)).clamp(0., 1.);
+                    if y(b.y1) > y(b.y0) {
+                        out.push(Rect::new(x(b.x0), y(b.y0), x(b.x1), y(b.y1)));
+                    }
                 }
             }
         }

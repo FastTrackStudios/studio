@@ -1469,3 +1469,16 @@ fn a_new_rate_keeps_the_snap_point_on_its_place_in_the_content() {
     let faster = snapping.apply(&SetRate { id: id(1), rate: 2.0 }).unwrap();
     assert_eq!(faster.get(id(1)).unwrap().snap_offset, 1.5);
 }
+
+#[test]
+fn overlapping_fades_survive_an_import_and_rebuild_only_when_requested() {
+    let mut clip = Item::new(id(1), TrackId(1), "audio", 1.0, 0.002);
+    clip.fade_in = Fade::linear(0.01);
+    clip.fade_out = Fade::linear(0.001);
+    assert!(!clip.is_valid());
+    clip.keep_overlapping_fades();
+    assert!(clip.is_valid());
+    assert_eq!(Items::from_items([clip.clone()]).get(id(1)), Some(&clip));
+    clip.fade_in.seconds = f64::INFINITY;
+    assert!(!clip.is_valid());
+}

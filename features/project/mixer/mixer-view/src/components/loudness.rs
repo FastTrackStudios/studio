@@ -38,6 +38,7 @@ pub fn MasterLoudness(
     #[props(default)]
     on_reference: EventHandler<bool>,
     #[props(default)] on_browse: Option<EventHandler<()>>,
+    #[props(default)] on_history: Option<EventHandler<()>>,
     #[props(default)] on_overview: Option<EventHandler<()>>,
 ) -> Element {
     let look = ::theme::current::use_look();
@@ -141,9 +142,14 @@ pub fn MasterLoudness(
     rsx! {
         div {
             "data-loudness": "",
-            style: "flex:0 0 132px; height:100%; box-sizing:border-box; padding:8px 10px; display:flex; flex-direction:column; gap:6px; overflow:hidden; background:{look.mixer.strip.css()}; border-left:1px solid rgba(255,255,255,0.06); font-variant-numeric:tabular-nums; color:{ink}; user-select:none;",
+            style: "flex:0 0 132px; height:100%; box-sizing:border-box; padding:8px 10px; display:flex; flex-direction:column; gap:6px; overflow:auto; background:{look.mixer.strip.css()}; border-left:1px solid rgba(255,255,255,0.06); font-variant-numeric:tabular-nums; color:{ink}; user-select:none;",
             ondoubleclick: move |_| on_reset.call(()),
             {display}
+            if let Some(open)=on_history{
+                button{"data-master-history":"open",title:"Measure master loudness · Ctrl+Alt+H",
+                    style:"flex:none;background:#282d36;color:{ink};font-size:12px;padding:5px;border-radius:4px;",
+                    ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|open.call(()),"History…"}
+            }
             if let Some((on, db)) = reference {
                 div { style: "display:flex; height:28px; flex:none; border-radius:6px; overflow:hidden; background:rgba(255,255,255,0.06);",
                     // A switch pressed twice fast is two presses, not a reset.

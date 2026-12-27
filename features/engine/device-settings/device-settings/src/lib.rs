@@ -75,10 +75,116 @@ impl Default for Display {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct RecordingDefaults {
+    pub inputs: alloc::collections::BTreeMap<String, String>,
+    pub pcm24: bool,
+    pub pattern: String,
+    pub folder: String,
+    pub warn_minutes: u32,
+    pub monitor: u32,
+}
+
+impl Default for RecordingDefaults {
+    fn default() -> Self {
+        Self {
+            inputs: Default::default(),
+            pcm24: false,
+            pattern: "$track".into(),
+            folder: String::new(),
+            warn_minutes: 1,
+            monitor: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExportDefaults {
+    pub aiff: bool,
+    pub sample: u32,
+    pub rate: u32,
+    pub mono: bool,
+    pub dither: bool,
+    pub level: u32,
+    pub folder: String,
+    pub pattern: String,
+}
+
+impl Default for ExportDefaults {
+    fn default() -> Self {
+        Self {
+            aiff: false,
+            sample: 1,
+            rate: 48000,
+            mono: false,
+            dither: false,
+            level: 0,
+            folder: "Renders".into(),
+            pattern: "$project".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct EditingDefaults {
+    pub snap: bool,
+    pub ripple: u32,
+    pub fade_ms: u32,
+    pub crossfade_ms: u32,
+    pub shape: u32,
+    pub auto_crossfade: bool,
+    pub item_open: u32,
+}
+
+impl Default for EditingDefaults {
+    fn default() -> Self {
+        Self {
+            snap: true,
+            ripple: 0,
+            fade_ms: 0,
+            crossfade_ms: 10,
+            shape: 0,
+            auto_crossfade: true,
+            item_open: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct RecoveryDefaults {
+    pub minutes: u32,
+    pub copies: u32,
+    pub folder: String,
+    pub undo: u32,
+}
+
+impl Default for RecoveryDefaults {
+    fn default() -> Self {
+        Self {
+            minutes: 0,
+            copies: 10,
+            folder: String::new(),
+            undo: 100,
+        }
+    }
+}
+
 /// This device's settings, a value per group. A group left out of a file
 /// is its default.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DeviceSettings {
+    #[serde(default)]
+    pub recovery: RecoveryDefaults,
+    #[serde(default)]
+    pub editing: EditingDefaults,
+    #[serde(default)]
+    pub export_defaults: ExportDefaults,
+    #[serde(default)]
+    pub recording: RecordingDefaults,
     #[serde(default)]
     pub key_bindings: KeyBindings,
     #[serde(default)]
@@ -101,10 +207,52 @@ pub struct DeviceSettings {
     pub plugin_folders: alloc::vec::Vec<String>,
 }
 
+impl DeviceSettings {
+    pub fn validate_defaults(&self) -> Result<(), &'static str> {
+        let record = &self.recording;
+        let export = &self.export_defaults;
+        let edit = &self.editing;
+        for folder in [&record.folder, &self.recovery.folder] {
+            if !folder.is_empty() && !folder.starts_with('/') && !folder.as_bytes().get(1..3).is_some_and(|s| s == b":\\" || s == b":/") {
+                return Err("Choose a full recording or backup folder path");
+            }
+        }
+        if record.warn_minutes > 1440 || record.monitor > 2 || record.pattern.trim().is_empty() || record.pattern.contains(['/', '\\']) {
+            return Err("Choose a take name without a path and a warning between 0 and 1440 minutes");
+        }
+        if (export.aiff && export.sample == 3)
+            || export.sample > 3
+            || !matches!(export.rate, 44100 | 48000 | 88200 | 96000)
+            || export.level > 2
+            || export.pattern.trim().is_empty()
+            || export.folder.trim().is_empty()
+        {
+            return Err("Invalid render defaults");
+        }
+        if edit.ripple > 2
+            || edit.fade_ms > 10000
+            || edit.crossfade_ms > 10000
+            || edit.shape > 2
+            || edit.item_open > 1
+            || edit.crossfade_ms == 0
+        {
+            return Err("Invalid edit defaults");
+        }
+        if self.recovery.minutes > 1440 || !(1..=1000).contains(&self.recovery.copies) || !(1..=10000).contains(&self.recovery.undo) {
+            return Err("Invalid recovery settings");
+        }
+        Ok(())
+    }
+}
+
 /// A change to one group, as the action table names it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeviceAction {
+    Recovery(RecoveryDefaults),
+    Editing(EditingDefaults),
+    Export(ExportDefaults),
+    Recording(RecordingDefaults),
     KeyBindings(KeyAction),
     Transport(TransportPreferenceAction),
     RenderAhead(RenderAheadAction),
@@ -123,7 +271,9 @@ impl DeviceAction {
     pub fn reopens(&self) -> bool {
         matches!(
             self,
-            DeviceAction::RenderAhead(_) | DeviceAction::Output(_) | DeviceAction::Import(_)
+            DeviceAction::RenderAhead(_)
+                | DeviceAction::Output(OutputAction::ChooseOutput { .. } | OutputAction::ChooseInput { .. })
+                | DeviceAction::Import(_)
         )
     }
 }
@@ -135,6 +285,10 @@ impl DeviceSettings {
     pub fn apply(&self, action: &DeviceAction, is_action: &dyn Fn(&str) -> bool) -> Result<DeviceSettings, KeyError> {
         let mut next = self.clone();
         match action {
+            DeviceAction::Recording(value) => next.recording = value.clone(),
+            DeviceAction::Export(value) => next.export_defaults = value.clone(),
+            DeviceAction::Editing(value) => next.editing = value.clone(),
+            DeviceAction::Recovery(value) => next.recovery = value.clone(),
             DeviceAction::KeyBindings(keys) => next.key_bindings = self.key_bindings.apply(keys, is_action)?,
             DeviceAction::Transport(preference) => next.transport = self.transport.apply(preference),
             DeviceAction::RenderAhead(ahead) => next.render_ahead = self.render_ahead.apply(ahead),

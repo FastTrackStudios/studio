@@ -19,7 +19,9 @@
 extern crate alloc;
 
 pub mod fake;
+mod monitor;
 mod output;
+pub use monitor::{ListenMode, Monitor, MonitorSwitch};
 
 pub use self::output::{OutputAction, OutputChoice, ReferenceMonitor, output_action_schema};
 
