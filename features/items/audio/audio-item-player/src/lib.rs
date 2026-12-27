@@ -1113,7 +1113,7 @@ impl Follower {
             };
             let key = Arc::as_ptr(&landing.window) as usize;
             let best = nearest.entry(key).or_insert((i64::MAX, 0, landing));
-            if distance < best.0 {
+            if (distance, frame) < (best.0, best.1) {
                 *best = (distance, frame, landing);
             }
         }
@@ -1151,7 +1151,9 @@ impl ItemPlayer for Follower {
     /// start; read from the file, on this (the control) side.
     fn land(&self, seconds: f64) {
         self.land_each(seconds, |window, file, frame| {
-            if let Some(mut file) = file() {
+            if !window.ready_to_land(frame)
+                && let Some(mut file) = file()
+            {
                 window.land(file.as_mut(), frame);
             }
         });

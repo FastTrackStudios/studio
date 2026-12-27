@@ -148,6 +148,15 @@ fn an_offline_engine_streams_a_long_file_through_a_window_that_waits() {
 /// clip-block comes up short.
 #[test]
 fn clips_of_one_file_share_a_window_and_a_locate_lands_on_audio_already_read() {
+    play_streamed_clips(None);
+}
+
+#[test]
+fn play_immediately_after_a_stopped_seek_has_the_first_streamed_block() {
+    play_streamed_clips(Some(8.0));
+}
+
+fn play_streamed_clips(start: Option<f64>) {
     let folder = tempfile::tempdir().unwrap();
     write(&folder.path().join("long.wav"), 48_000, 1, 48_000 * 30, 16);
     let engine = studio_parts::start(Config {
@@ -181,8 +190,12 @@ fn clips_of_one_file_share_a_window_and_a_locate_lands_on_audio_already_read() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     };
+    if let Some(seconds) = start {
+        engine.execute(crate::EngineAction::Transport(TransportAction::Seek { seconds })).unwrap();
+    }
     engine.execute(crate::EngineAction::Transport(TransportAction::Play)).unwrap();
     wait(0.3);
+    assert_eq!(engine.media_underruns(), 0, "no missing blocks at start {start:?}");
     assert_eq!(engine.media_streamed().0, 1, "one window for the file both clips play");
     engine
         .execute(crate::EngineAction::Transport(TransportAction::Seek { seconds: 21.0 }))

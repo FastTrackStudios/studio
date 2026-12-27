@@ -997,3 +997,21 @@ fn a_guide_is_read_ahead_beside_the_item_it_guides() {
         "the first frame that differs"
     );
 }
+
+#[test]
+fn a_stopped_start_with_a_shared_crossfade_lands_at_the_earlier_offset() {
+    use item::ItemPlayer as _;
+    for offsets in [[1.01, 1.0], [1.0, 1.01]] {
+        let store = counting_store();
+        let (follower, mut processor) = follower(&store);
+        let clips = [cut(1, 0., 8., offsets[0]), cut(2, 0., 8., offsets[1])];
+        follow(&follower, &clips.each_ref());
+        let windows = windows_of(&mut processor);
+        assert!(Arc::ptr_eq(&windows[0], &windows[1]));
+        let at = u64::from(HZ) * 6;
+        assert!(!windows[0].ready_to_land(at));
+        follower.land(5.);
+        assert!(windows[0].ready_to_land(at));
+        assert_eq!(windows[0].read(at, at + 100).unwrap().sample(at, 0), ramp(at, 0));
+    }
+}
