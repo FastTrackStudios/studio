@@ -224,6 +224,9 @@ routing (
     .unwrap();
     let mut bank = sampler_bank::SamplerBank::new(SR);
     bank.load_instrument("kit", &path, Some(root), "", "").expect("kit");
+    let caches = bank.sample_caches("kit");
+    assert_eq!(caches.len(), 1);
+    caches[0].set_live(false);
     let stats = bank.preload_instrument("kit").unwrap();
     assert_eq!(stats.failed, 0);
     let (controller, mut processor) = Sampler::new(FRAMES);

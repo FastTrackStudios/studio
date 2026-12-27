@@ -179,6 +179,37 @@ pub fn slot_values(values: &Values) -> impl Iterator<Item = (u32, Normalized)> +
         .filter_map(|(key, value)| Some((project_graph::effects::numbered(key)?, Normalized::new(*value))))
 }
 
+/// Playback scheduling and live input are independent when Buffer Guard
+/// is off. The engine updates these on the controller, never in process.
+#[derive(Default)]
+pub struct SamplerPlacement {
+    pub ahead: Arc<std::sync::atomic::AtomicBool>,
+    live: std::sync::atomic::AtomicBool,
+    changes: std::sync::OnceLock<std::sync::mpsc::SyncSender<()>>,
+}
+
+impl SamplerPlacement {
+    pub fn set_live(&self, live: bool) {
+        if self.live.swap(live, std::sync::atomic::Ordering::AcqRel) != live
+            && let Some(send) = self.changes.get()
+        {
+            // A pending notification already covers the latest value.
+            let _ = send.try_send(());
+        }
+    }
+
+    pub fn live(&self) -> bool {
+        self.live.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// One loader per pack. Subscribe before reading the initial state.
+    pub fn subscribe(&self) -> std::sync::mpsc::Receiver<()> {
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        let _ = self.changes.set(send);
+        receive
+    }
+}
+
 /// The built-in effects an app has, and its plug-in host: what the
 /// engine's registry asks, by a built-in's name (`reverb` for
 /// `fts:reverb`). The signal chain (`fts:signal`) and the signal blocks
@@ -186,7 +217,7 @@ pub fn slot_values(values: &Values) -> impl Iterator<Item = (u32, Normalized)> +
 pub trait BuiltIns: Send + Sync {
     /// A sampler follows the same partition as its MIDI input. A track
     /// can change sides without rebuilding or resetting the instrument.
-    fn for_sampler(&self, _ahead: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Option<BuiltInsRef> {
+    fn for_sampler(&self, _placement: Arc<SamplerPlacement>) -> Option<BuiltInsRef> {
         None
     }
 
@@ -359,3 +390,18 @@ impl BuiltIns for NoBuiltIns {
 
 /// Why a signal chain wasn't made in an app with no Signal.
 pub const NO_SIGNAL: &str = "this app doesn't have Signal";
+
+#[test]
+fn a_loader_sees_the_last_arm_change_even_while_busy() {
+    let slot = SamplerPlacement::default();
+    let changes = slot.subscribe();
+    slot.set_live(true);
+    slot.set_live(false);
+    assert!(changes.try_recv().is_ok());
+    assert!(!slot.live());
+    slot.set_live(true);
+    assert!(changes.try_recv().is_ok());
+    assert!(slot.live());
+    drop(slot);
+    assert_eq!(changes.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
+}

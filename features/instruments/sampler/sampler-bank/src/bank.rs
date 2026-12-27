@@ -289,6 +289,15 @@ impl SamplerBank {
         self.instruments.get(id).map(|s| s.engine.block.cache_handle())
     }
 
+    /// A preset owns one sample cache per engine, even when the host
+    /// addresses the entire preset as one instrument.
+    pub fn sample_caches(&self, id: &str) -> Vec<SampleCache> {
+        if let Some(preset) = self.presets.get(id) {
+            return preset.engines.iter().map(|engine| engine.block.cache_handle()).collect();
+        }
+        self.cache_handle_for(id).into_iter().collect()
+    }
+
     pub fn set_preload_profile(&mut self, profile: PreloadProfile) {
         self.preload_profile = profile;
     }

@@ -84,7 +84,7 @@ pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp", "de-esser", "saturation"
 pub struct StudioEffects<const OFFLINE: bool = false> {
     /// Told how each instrument's loading goes.
     loading: Option<TellLoading>,
-    sampler_ahead: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    sampler_placement: Option<std::sync::Arc<effect_making::SamplerPlacement>>,
 }
 
 /// How a sampled instrument's loading goes.
@@ -153,9 +153,9 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
 }
 
 impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
-    fn for_sampler(&self, ahead: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Option<effect_making::BuiltInsRef> {
+    fn for_sampler(&self, placement: std::sync::Arc<effect_making::SamplerPlacement>) -> Option<effect_making::BuiltInsRef> {
         Some(Arc::new(Self {
-            sampler_ahead: Some(ahead),
+            sampler_placement: Some(placement),
             ..self.clone()
         }))
     }
@@ -163,7 +163,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
     fn offline(&self) -> Option<effect_making::BuiltInsRef> {
         Some(Arc::new(StudioEffects::<true> {
             loading: self.loading.clone(),
-            sampler_ahead: None,
+            sampler_placement: None,
         }))
     }
 
@@ -216,7 +216,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
         if OFFLINE && name == "saturation" {
             return offline_saturation(making);
         }
-        built_in(name, block, making, self.loading.as_ref(), self.sampler_ahead.as_ref())
+        built_in(name, block, making, self.loading.as_ref(), self.sampler_placement.as_ref())
     }
 
     fn chain(&self, chain: &signal::Chain, making: Making) -> Result<Made, String> {
@@ -718,7 +718,7 @@ fn built_in(
     block: &signal::Block,
     making: Making,
     loading: Option<&TellLoading>,
-    ahead: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    placement: Option<&std::sync::Arc<effect_making::SamplerPlacement>>,
 ) -> Result<Made, Unmade> {
     let failed = |why: String| Unmade::Failed {
         id: block.kind.processor().to_string(),
@@ -872,7 +872,7 @@ fn built_in(
                 .ok_or_else(|| failed("its state names no instrument".into()))?;
             let spec = sampler_source(Path::new(spec)).map_err(failed)?;
             let (controller, mut processor) = sampler_engine::Sampler::new(making.max_frames);
-            processor.follow_partition(ahead.cloned());
+            processor.follow_partition(placement.map(|p| p.ahead.clone()));
             processor.set_offline(making.rendering == effect_making::Rendering::Offline);
             let controller = std::sync::Arc::new(controller);
             let rate = making.rate.hz();
@@ -889,15 +889,24 @@ fn built_in(
                 // A pack is large: decoded beside the engine, silent until
                 // it's in, so the song plays and the window answers meanwhile.
                 let into = std::sync::Arc::clone(&controller);
+                let placement = placement.cloned();
                 tell(&spec, Loading::Started);
                 std::thread::Builder::new()
                     .name("sampler-pack".into())
                     .spawn(move || {
                         let taken = |bank| into.play(bank).map_err(|_| "its bank wasn't taken".to_owned());
-                        match instrument(&spec, rate).and_then(taken) {
+                        let bank = instrument(&spec, rate, placement.as_ref().is_none_or(|p| p.live()));
+                        let follow = bank.as_ref().ok().and_then(|bank| follow_input(bank, placement.as_ref()));
+                        drop(placement);
+                        match bank.and_then(taken) {
                             Ok(()) => {
                                 tracing::info!(sampler.instrument = %spec.display(), "sampler: the instrument is in");
                                 tell(&spec, Loading::Done);
+                                drop(into);
+                                drop(tell);
+                                if let Some(follow) = follow {
+                                    follow();
+                                }
                             }
                             Err(why) => {
                                 tracing::warn!(sampler.instrument = %spec.display(), %why, "sampler: the instrument didn't load");
@@ -907,7 +916,17 @@ fn built_in(
                     })
                     .map_err(|why| failed(why.to_string()))?;
             } else {
-                let bank = instrument(&spec, rate).map_err(failed)?;
+                let live = making.rendering == effect_making::Rendering::Live;
+                let bank = instrument(&spec, rate, live && placement.is_none_or(|p| p.live())).map_err(failed)?;
+                if live
+                    && spec.extension().is_some_and(|kind| kind == "signalpreset")
+                    && let Some(follow) = follow_input(&bank, placement)
+                {
+                    std::thread::Builder::new()
+                        .name("sampler-heads".into())
+                        .spawn(follow)
+                        .map_err(|why| failed(why.to_string()))?;
+                }
                 controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
             }
             made!((controller, processor), collect)
@@ -933,7 +952,30 @@ fn sampler_source(path: &Path) -> Result<std::path::PathBuf, String> {
     Ok(path.parent().unwrap_or(Path::new("")).join(engine.block.pack))
 }
 
-fn instrument(spec: &Path, rate: u32) -> Result<sampler_bank::SamplerBank, String> {
+// A pack may finish opening after the user changes the arm switch.
+// Subscribe first, reconcile once, then do nothing until the next change.
+// The worker holds no reference to the controller or the slot.
+fn follow_input(
+    bank: &sampler_bank::SamplerBank,
+    placement: Option<&std::sync::Arc<effect_making::SamplerPlacement>>,
+) -> Option<impl FnOnce() + Send + 'static + use<>> {
+    let placement = placement?;
+    let changes = placement.subscribe();
+    let weak = std::sync::Arc::downgrade(placement);
+    let caches = bank.sample_caches("slot");
+    Some(move || {
+        while let Some(live) = weak.upgrade().map(|p| p.live()) {
+            for cache in &caches {
+                cache.set_live(live);
+            }
+            if changes.recv().is_err() {
+                break;
+            }
+        }
+    })
+}
+
+fn instrument(spec: &Path, rate: u32, live: bool) -> Result<sampler_bank::SamplerBank, String> {
     const SLOT: &str = "slot";
     let mut bank = sampler_bank::SamplerBank::new(rate);
     if spec.extension().is_some_and(|kind| kind == "signalpack") {
@@ -942,6 +984,9 @@ fn instrument(spec: &Path, rate: u32) -> Result<sampler_bank::SamplerBank, Strin
     } else {
         bank.load_instrument(SLOT, spec, spec.parent(), "", "")
             .map_err(|why| why.to_string())?;
+    }
+    for cache in bank.sample_caches(SLOT) {
+        cache.set_live(live);
     }
     let read = bank.preload_instrument(SLOT).map_err(|why| why.to_string())?;
     // Loaded with none of its sounds, it would be a silent instrument.
@@ -963,7 +1008,7 @@ mod tests {
         let spec = home.path().join("gone.styx");
         let text = "name \"gone\"\nzones ({file \"gone.wav\", key_min 0, key_max 127, root_key 60, vel_min 0, vel_max 127})\n";
         std::fs::write(&spec, text).expect("written");
-        let why = super::instrument(&spec, 48_000).err().expect("refused");
+        let why = super::instrument(&spec, 48_000, true).err().expect("refused");
         assert!(why.contains("samples read"), "{why}");
     }
 

@@ -761,6 +761,7 @@ pub struct SampleCache {
 }
 
 struct CacheInner {
+    live: std::sync::atomic::AtomicBool,
     /// Writer-owned path-keyed map of fully decoded samples.
     loaded: RwLock<HashMap<PathBuf, Arc<SampleData>>>,
     /// Lock-free read snapshot for the audio thread.
@@ -771,6 +772,16 @@ struct CacheInner {
     prepared_dir: Option<PathBuf>,
     /// Read-only after construction.
     pcm_pack: Option<SignalPcmPack>,
+}
+
+impl CacheInner {
+    fn head_frames(&self) -> u32 {
+        if self.live.load(std::sync::atomic::Ordering::Acquire) {
+            super::stream::HEAD_FRAMES
+        } else {
+            super::stream::HEAD_FRAMES / 2
+        }
+    }
 }
 
 impl Drop for CacheInner {
@@ -1082,9 +1093,35 @@ impl Default for SampleCache {
 }
 
 impl SampleCache {
+    /// Loader thread, before preload and when the instrument changes sides.
+    /// An ahead voice gets the other half of its attack from chunk zero.
+    pub fn set_live(&self, live: bool) {
+        if self.inner.live.swap(live, std::sync::atomic::Ordering::AcqRel) == live {
+            return;
+        }
+        let frames = self.inner.head_frames();
+        let snapshot = self.inner.loaded_snapshot.load_full();
+        if snapshot.is_empty() {
+            return;
+        }
+        // Refill a large instrument on the same worker pool as its initial
+        // preload. The attack already playing remains valid throughout.
+        let samples: Vec<_> = snapshot.values().collect();
+        for_each_maybe_parallel(&samples, |data| {
+            if let Pcm::Streamed(stream) = &data.pcm {
+                let before = stream.head_bytes();
+                stream.resize_head(frames);
+                let after = stream.head_bytes();
+                super::budget::charge(after.saturating_sub(before));
+                super::budget::release(before.saturating_sub(after));
+            }
+        });
+    }
+
     pub fn new() -> Self {
         Self {
             inner: Arc::new(CacheInner {
+                live: std::sync::atomic::AtomicBool::new(true),
                 loaded: RwLock::new(HashMap::new()),
                 loaded_snapshot: ArcSwap::from_pointee(HashMap::new()),
                 prepared: HashMap::new(),
@@ -1100,6 +1137,7 @@ impl SampleCache {
     pub fn with_pack(pack: SignalPcmPack) -> Self {
         Self {
             inner: Arc::new(CacheInner {
+                live: std::sync::atomic::AtomicBool::new(true),
                 loaded: RwLock::new(HashMap::new()),
                 loaded_snapshot: ArcSwap::from_pointee(HashMap::new()),
                 prepared: HashMap::new(),
@@ -1140,6 +1178,7 @@ impl SampleCache {
         }
         Self {
             inner: Arc::new(CacheInner {
+                live: std::sync::atomic::AtomicBool::new(true),
                 loaded: RwLock::new(HashMap::new()),
                 loaded_snapshot: ArcSwap::from_pointee(HashMap::new()),
                 prepared,
@@ -1365,7 +1404,7 @@ impl SampleCache {
                 return;
             }
             let result = match packed {
-                Some((pack_mmap, entry)) => load_pack_sample(pack_mmap, entry),
+                Some((pack_mmap, entry)) => load_with_head(pack_mmap, entry, self.inner.head_frames()),
                 None => match prepared {
                     Some(entry) => load_prepared_sample(&Some(prepared_dir.clone().unwrap()), entry),
                     None => load_sample(path),
@@ -1459,7 +1498,7 @@ impl SampleCache {
                 return;
             }
             let result = match packed {
-                Some((pack_mmap, entry)) => load_pack_sample(pack_mmap, entry),
+                Some((pack_mmap, entry)) => load_with_head(pack_mmap, entry, self.inner.head_frames()),
                 None => decode_path(&self.inner, path),
             };
             super::budget::release(reserved);
@@ -1634,7 +1673,7 @@ fn estimated_decoded_bytes(inner: &CacheInner, path: &Path, packed: Option<&Pack
     const UNKNOWN: usize = 2 * 1024 * 1024;
     // Raw-PCM entries are mapped, not decoded: they cost no anonymous memory,
     // so they never spend budget and never stop a preload. A STREAMED FLAC
-    // entry keeps only its head resident (i16 frames, plus the block index),
+    // entry keeps only its head resident (f32 frames, plus the block index),
     // so that is what it costs — charging its whole decoded size made a big
     // streaming pack "exceed" the budget on paper, and the preload then
     // skipped entries at random (their notes dropped, all or nothing).
@@ -1642,7 +1681,7 @@ fn estimated_decoded_bytes(inner: &CacheInner, path: &Path, packed: Option<&Pack
         if entry.mapped_fmt().is_some() {
             0
         } else if should_stream(entry) {
-            super::stream::HEAD_FRAMES as usize * entry.channels as usize * 2 + 16 * 1024
+            inner.head_frames() as usize * entry.channels as usize * F32 + 16 * 1024
         } else {
             entry.samples() * F32
         }
@@ -1693,7 +1732,7 @@ fn decode_path(inner: &CacheInner, path: &Path) -> Result<SampleData, SamplerErr
         if let Some(mapped) = mapped_from_stream_cache(inner, path, None) {
             return Ok(mapped);
         }
-        let decoded = load_pack_sample(&pack.mmap, entry)?;
+        let decoded = load_with_head(&pack.mmap, entry, inner.head_frames())?;
         return Ok(stream_cached(path, decoded));
     }
     if let Some(entry) = inner.prepared.get(path) {
@@ -2357,6 +2396,10 @@ fn should_stream(entry: &PackEntry) -> bool {
 /// the voice plays it — the OS is the streaming engine. Compressed entries
 /// decode to float as before.
 fn load_pack_sample(map: &PackBytes, entry: &PackEntry) -> Result<SampleData, SamplerError> {
+    load_with_head(map, entry, super::stream::HEAD_FRAMES)
+}
+
+fn load_with_head(map: &PackBytes, entry: &PackEntry, frames: u32) -> Result<SampleData, SamplerError> {
     // External packs: materialize THIS ENTRY's bytes once (a few MB — the
     // pack itself never enters this address space) and continue on an Owned
     // pack positioned at 0. Everything below — the mapped-PCM window, the
@@ -2373,7 +2416,7 @@ fn load_pack_sample(map: &PackBytes, entry: &PackEntry) -> Result<SampleData, Sa
         let owned = map.read_range(entry.offset, span)?.into_owned();
         let mut local = entry.clone();
         local.offset = 0;
-        return load_pack_sample(&PackBytes::from(owned), &local);
+        return load_with_head(&PackBytes::from(owned), &local, frames);
     }
     if let Some(fmt) = entry.mapped_fmt() {
         let start = entry.offset as usize;
@@ -2397,13 +2440,14 @@ fn load_pack_sample(map: &PackBytes, entry: &PackEntry) -> Result<SampleData, Sa
     // the Kontakt/Omnisphere model — the library stays compressed on disk and
     // never lands in the heap.
     if should_stream(entry)
-        && let Some(streamed) = super::stream::StreamedSample::open(
+        && let Some(streamed) = super::stream::StreamedSample::open_with_head(
             map.clone(),
             entry.offset as usize,
             entry.bytes as usize,
             entry.channels,
             entry.sample_rate,
             entry.num_frames,
+            frames,
         )
     {
         return Ok(SampleData::streamed(streamed));

@@ -237,7 +237,7 @@ pub(crate) struct ChordsFrom {
 
 /// One effect node in the graph.
 pub(crate) struct EffectNode {
-    sampler_ahead: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    sampler_placement: Option<Arc<effect_making::SamplerPlacement>>,
     pending_insert: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) ticket: Option<Arc<super::prepare::Ticket>>,
     pub(crate) compressor_meters: Option<effect_making::CompressorMeters>,
@@ -2002,10 +2002,28 @@ impl Mix {
     /// now (none ahead while it's off), and the print of the tracks ahead.
     #[tracing::instrument(skip_all, name = "mix.follow_sides")]
     pub(crate) fn follow_sides(&mut self, project: &ProjectState) {
+        let on = self
+            .guard
+            .as_ref()
+            .is_some_and(|guard| guard.on.load(std::sync::atomic::Ordering::Relaxed));
+        let samplers =
+            self.rendering == effect_making::Rendering::Live && self.effects.values().any(|node| node.sampler_placement.is_some());
+        let live = if on || samplers {
+            self.live_tracks(project)
+        } else {
+            Default::default()
+        };
+        if samplers {
+            for (id, node) in &self.effects {
+                if let Some(placement) = &node.sampler_placement {
+                    let playable = !crate::guard::asked_ahead(&Role::Effect(*id), project, &live)
+                        || track_of(project, *id).is_some_and(|track| project.mixer.strip(track).armed);
+                    placement.set_live(playable);
+                }
+            }
+        }
         let Some(guard) = &self.guard else { return };
-        let on = guard.on.load(std::sync::atomic::Ordering::Relaxed);
         let (ahead, print) = if on {
-            let live = self.live_tracks(project);
             let ahead: std::collections::BTreeSet<Role> = self
                 .nodes
                 .keys()
@@ -2029,8 +2047,8 @@ impl Mix {
             thread.unpark();
         }
         for (id, node) in &self.effects {
-            if let Some(flag) = &node.sampler_ahead {
-                flag.store(ahead.contains(&Role::Effect(*id)), Release);
+            if let Some(flag) = &node.sampler_placement {
+                flag.ahead.store(ahead.contains(&Role::Effect(*id)), Release);
             }
         }
         if ahead == self.ahead {
@@ -2401,8 +2419,19 @@ impl Mix {
                 };
                 self.made_effects += 1;
                 let mut patches = None;
-                let sampler_ahead = (block.kind.processor().id == "sampler").then(|| Arc::new(std::sync::atomic::AtomicBool::new(false)));
-                let instrument = sampler_ahead.as_ref().and_then(|flag| self.built_ins.for_sampler(Arc::clone(flag)));
+                let sampler_placement = (block.kind.processor().id == "sampler").then(|| {
+                    let placement = Arc::new(effect_making::SamplerPlacement::default());
+                    if self.rendering == effect_making::Rendering::Live {
+                        placement.set_live(
+                            track_of(project, id)
+                                .is_none_or(|track| project.mixer.strip(track).armed || project.live_tracks.is_live(track)),
+                        );
+                    }
+                    placement
+                });
+                let instrument = sampler_placement
+                    .as_ref()
+                    .and_then(|flag| self.built_ins.for_sampler(Arc::clone(flag)));
                 let mut ticket = None;
                 let arrived = self
                     .preparing
@@ -2489,7 +2518,7 @@ impl Mix {
                         (
                             Box::new(processor) as Box<dyn processor::Processor>,
                             EffectNode {
-                                sampler_ahead,
+                                sampler_placement,
                                 laid,
                                 pending_insert: None,
                                 ticket: None,
@@ -2569,7 +2598,7 @@ impl Mix {
                         (
                             processor,
                             EffectNode {
-                                sampler_ahead: None,
+                                sampler_placement: None,
                                 laid,
                                 pending_insert,
                                 ticket,

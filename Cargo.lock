@@ -19962,6 +19962,7 @@ dependencies = [
  "sound-tags",
  "studio-utils",
  "tracing",
+ "wide",
 ]
 
 [[package]]
