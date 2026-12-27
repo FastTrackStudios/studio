@@ -107,7 +107,7 @@ impl VoiceFilter {
         self.env.note_off();
     }
 
-    fn tick(&mut self, l: f32, r: f32) -> (f32, f32) {
+    fn coefficients(&mut self) -> (f32, f32, f32) {
         let e = self.env.tick();
         if self.countdown == 0 {
             self.countdown = FILTER_COEF_EVERY;
@@ -125,6 +125,11 @@ impl VoiceFilter {
         let a1 = 1.0 / (1.0 + g * (g + k));
         let a2 = g * a1;
         let a3 = g * a2;
+        (a1, a2, a3)
+    }
+
+    fn tick(&mut self, l: f32, r: f32) -> (f32, f32) {
+        let (a1, a2, a3) = self.coefficients();
         let mut out = [l, r];
         for (x, (ic1, ic2)) in out.iter_mut().zip(self.state.iter_mut()) {
             let v3 = *x - *ic2;
@@ -2644,6 +2649,11 @@ impl Voice {
     /// [`render_fast`](Self::render_fast) plays it.
     #[inline]
     fn fast_ok(&self) -> bool {
+        self.filter.is_none() && self.steady()
+    }
+
+    #[inline]
+    fn steady(&self) -> bool {
         (matches!(self.state, VoiceState::Playing)
             || matches!(self.state, VoiceState::Releasing { frames_remaining } if frames_remaining > 0))
             && self.start_hold == 0
@@ -2655,7 +2665,6 @@ impl Voice {
             && self.stretch.is_none()
             && self.kt.is_none()
             && self.tm2.is_none()
-            && self.filter.is_none()
             && self.inserts.is_none()
             && self.release_cut == 0
             && self.vib_cents <= 0.0
@@ -2921,6 +2930,8 @@ pub fn set_fast_path(on: bool) {
 fn flush_denormal(x: f32) -> f32 {
     if x.abs() < 1.0e-30 { 0.0 } else { x }
 }
+
+mod pairs;
 
 // ── Voice pool ────────────────────────────────────────────────────────────────
 
@@ -3666,9 +3677,7 @@ impl VoicePool {
     pub fn render(&mut self, output: &mut [f32]) {
         match &self.solo_notes {
             None => {
-                for v in &mut self.voices {
-                    v.render_block(output);
-                }
+                pairs::mix(&mut self.voices, output);
             }
             Some(set) => {
                 // Muted voices render into a discard buffer so their lifecycle
@@ -3708,6 +3717,20 @@ impl VoicePool {
         }
         let nmics = outputs.len();
         let (a, b) = (start * 2, (start + frames) * 2);
+        let destination = |v: &Voice| {
+            let idx = match v.mic_index {
+                Some(i) if (i as usize) < nmics => i as usize,
+                _ => 0,
+            };
+            idx
+        };
+        if self.solo_notes.is_none() {
+            for group in self.voices.chunk_by_mut(|a, b| destination(a) == destination(b)) {
+                pairs::mix(group, &mut outputs[destination(&group[0])][a..b]);
+            }
+            self.reap();
+            return;
+        }
         let len = b - a;
         for v in &mut self.voices {
             // Solo filter: muted voices render into a discard buffer so their
@@ -3721,11 +3744,7 @@ impl VoicePool {
                 v.render_block(scratch);
                 continue;
             }
-            let idx = match v.mic_index {
-                Some(i) if (i as usize) < nmics => i as usize,
-                _ => 0,
-            };
-            v.render_block(&mut outputs[idx][a..b]);
+            v.render_block(&mut outputs[destination(v)][a..b]);
         }
         self.reap();
     }
@@ -3750,6 +3769,25 @@ impl VoicePool {
         }
         let nbuses = outputs.len() / nmics;
         let (a, b) = (start * 2, (start + frames) * 2);
+        let destination = |v: &Voice| {
+            let want = match v.artic_class {
+                ArticClass::Longs => route[0],
+                ArticClass::Shorts => route[1],
+            };
+            let bus = if want < nbuses { want } else { 0 };
+            let mic = match v.mic_index {
+                Some(i) if (i as usize) < nmics => i as usize,
+                _ => 0,
+            };
+            bus * nmics + mic
+        };
+        if self.solo_notes.is_none() {
+            for group in self.voices.chunk_by_mut(|a, b| destination(a) == destination(b)) {
+                pairs::mix(group, &mut outputs[destination(&group[0])][a..b]);
+            }
+            self.reap();
+            return;
+        }
         let len = b - a;
         for v in &mut self.voices {
             if self.solo_notes.as_ref().is_some_and(|s| !s.contains(&v.note)) {
@@ -3761,16 +3799,7 @@ impl VoicePool {
                 v.render_block(scratch);
                 continue;
             }
-            let want = match v.artic_class {
-                ArticClass::Longs => route[0],
-                ArticClass::Shorts => route[1],
-            };
-            let bus = if want < nbuses { want } else { 0 };
-            let mic = match v.mic_index {
-                Some(i) if (i as usize) < nmics => i as usize,
-                _ => 0,
-            };
-            v.render_block(&mut outputs[bus * nmics + mic][a..b]);
+            v.render_block(&mut outputs[destination(v)][a..b]);
         }
         self.reap();
     }

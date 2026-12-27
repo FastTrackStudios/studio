@@ -1555,3 +1555,34 @@ A callback finishing on deadline ends it. Late wakes and graph overruns
 measure different intervals and can overlap. The keeper reports the null
 clock's cumulative `missed_callbacks` and `deadline_incidents` as fields
 on the device trace. No project identifiers are included.
+
+## Session sampler voices (27 December, battleship)
+
+Run `cd /run/media/Development/scratch/crescendum-a48 && bash shells baseline tuned`
+with the saved release binaries. The private harness in that folder uses the
+six packs in the drum preset and one large orchestral section in place.
+The baseline is 3a56fdba80. A single render thread mixes 100-voice pools
+at 48 kHz, 256 frames. The median covers 480 warm blocks per case.
+The timed region excludes note setup. These numbers measure the sampler
+alone. The active count is checked up to 1,000. All 16 output checksums
+matched, including pitched, filtered, envelope and cubic playback.
+
+| Source | Voices | Median ms before | Median ms after | p99 ms before | p99 ms after |
+|---|---:|---:|---:|---:|---:|
+| Kit | 100 | 0.221 | 0.024 | 0.327 | 0.046 |
+| Kit | 500 | 1.177 | 0.158 | 1.648 | 0.311 |
+| Kit | 1,000 | 2.380 | 0.302 | 2.919 | 0.849 |
+| Strings | 100 | 0.225 | 0.026 | 0.303 | 0.040 |
+| Strings | 500 | 1.158 | 0.162 | 1.526 | 0.306 |
+| Strings | 1,000 | 2.323 | 0.332 | 2.839 | 0.964 |
+
+At 500 voices a sweeping lowpass was the largest cost. Median time fell
+from 3.719 to 0.904 ms for drums and 3.655 to 0.919 ms for strings.
+Linear pitch changes fell from 1.119 to 0.674 and 0.683 ms respectively.
+Cubic interpolation remained scalar and rose from 1.529 to 1.549 ms and
+1.588 to 1.631 ms. Flexible envelopes also remain scalar.
+
+Scheduled attacks took 143.5 MiB for the kit and 178.3 MiB for strings,
+half the live allocation. Individual opens with normal filesystem caching
+took 469 to 93 ms and 196 to 94 ms. The private Voices.md has the cache
+counters, memory figures, checksums and projected throughput by voice count.

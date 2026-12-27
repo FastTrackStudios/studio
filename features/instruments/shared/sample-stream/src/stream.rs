@@ -32,9 +32,7 @@ use crate::flac_index::FlacIndex;
 /// second per voice rather than every block.
 pub const CHUNK_FRAMES: u32 = 12_000;
 
-/// Frames kept resident from the start of every streamed sample. Covers the
-/// attack of anything percussive and gives the streamer ~0.25 s of lead time
-/// on everything else.
+/// Live instruments keep 250 ms at 48 kHz. Scheduled notes keep half.
 pub const HEAD_FRAMES: u32 = 12_000;
 
 /// How far ahead of the end of a chunk to ask for the next one, in frames.
@@ -65,7 +63,7 @@ pub struct StreamCursor {
     /// where every note starts and therefore where most reads land. Without
     /// this the head fell through to the per-sample path and kept the slow
     /// read alive for exactly the part of the note the player hears first.
-    head: Option<Arc<StreamedSample>>,
+    head: Option<Chunk>,
     /// Absolute sample-index range the cursor covers.
     lo: usize,
     hi: usize,
@@ -118,7 +116,7 @@ impl StreamCursor {
             return None;
         }
         if let Some(stream) = self.head.as_ref() {
-            return stream.head.get(index).copied();
+            return stream.get(index).copied();
         }
         let v = self.chunk.as_ref()?.get(index - self.lo).copied();
         // Approaching the end of this chunk: ask for the next one now, so it
@@ -151,7 +149,7 @@ impl StreamCursor {
             return None;
         }
         let (data, base): (&[f32], usize) = if let Some(stream) = self.head.as_ref() {
-            (&stream.head, 0)
+            (stream, 0)
         } else {
             (self.chunk.as_deref()?.as_slice(), self.lo)
         };
@@ -187,9 +185,27 @@ impl StreamCursor {
     #[must_use]
     pub fn held(&self) -> Option<(&[f32], usize)> {
         if let Some(stream) = self.head.as_ref() {
-            return Some((&stream.head[..self.hi.min(stream.head.len())], 0));
+            return Some((&stream[..self.hi.min(stream.len())], 0));
         }
         self.chunk.as_deref().map(|c| (c.as_slice(), self.lo))
+    }
+
+    /// Chunk zero overlaps a short attack. Once it arrives a whole block
+    /// spanning the boundary can use that one slice, with no second seek.
+    /// Leave the attack alone if the worker is still decoding.
+    #[inline]
+    pub fn extend_attack(&mut self, through: usize) {
+        if through >= self.hi
+            && self.head.is_some()
+            && let Some(stream) = &self.src
+            && self.hi < CHUNK_FRAMES as usize * stream.channels as usize
+            && let Some(chunk) = stream.chunks.first().and_then(|slot| slot.load_full())
+            && chunk.len() > self.hi
+        {
+            self.hi = chunk.len();
+            self.head = None;
+            self.chunk = Some(chunk);
+        }
     }
 
     /// A direct reader got as far as sample index `b`: issue the read-ahead
@@ -222,13 +238,14 @@ impl StreamCursor {
         }
         // The head is always resident: park on it rather than asking the
         // chunk table a question it will answer `None` to.
-        if index < stream.head.len() {
+        let head = stream.head.load();
+        if index < head.len() {
             self.chunk = None;
             self.src = Some(Arc::clone(stream));
-            self.head = Some(Arc::clone(stream));
+            self.head = Some(Arc::clone(&head));
             self.prefetched = false;
             self.lo = 0;
-            self.hi = stream.head.len();
+            self.hi = head.len();
             // Ask for the chunk after the head the MOMENT a cursor parks on
             // the head, not three quarters of the way through it.
             //
@@ -240,11 +257,11 @@ impl StreamCursor {
             // request is idempotent and the streamer is idle) and buys the
             // whole head, 0.25s, as lead.
             let ch = stream.channels.max(1) as usize;
-            stream.request_in((stream.head.len() / ch) as u32 / CHUNK_FRAMES, (stream.head.len() - index) / ch);
+            stream.request_in((head.len() / ch) as u32 / CHUNK_FRAMES, (head.len() - index) / ch);
             return true;
         }
         self.head = None;
-        match stream.chunk_at(index) {
+        match stream.tail_at(index) {
             Some((chunk, lo, hi)) => {
                 self.chunk = Some(chunk);
                 self.src = Some(Arc::clone(stream));
@@ -395,8 +412,8 @@ pub struct StreamedSample {
     offset: usize,
     bytes: usize,
     index: FlacIndex,
-    /// Interleaved f32, the first [`HEAD_FRAMES`] frames.
-    head: Box<[f32]>,
+    /// Interleaved attack, swapped by the loader as a track changes sides.
+    head: arc_swap::ArcSwap<Vec<f32>>,
     pub channels: u16,
     pub sample_rate: u32,
     pub num_frames: usize,
@@ -502,7 +519,42 @@ impl StreamedSample {
         sample_rate: u32,
         num_frames: usize,
     ) -> Option<Arc<Self>> {
-        let map = map.into();
+        Self::open_with_head(map.into(), offset, bytes, channels, sample_rate, num_frames, HEAD_FRAMES)
+    }
+
+    pub(crate) fn head_bytes(&self) -> usize {
+        self.head.load().len() * size_of::<f32>()
+    }
+
+    // Only the loader changes head length. Cursors already playing keep
+    // their original allocation to the end of the run.
+    pub(crate) fn resize_head(&self, frames: u32) {
+        let len = (frames as usize).min(self.num_frames) * self.channels as usize;
+        let old = self.head.load();
+        if old.len() > len {
+            self.head.store(Arc::new(old[..len].to_vec()));
+        } else if old.len() < len
+            && let Some(pcm) = decode_chunk(
+                &self.map[self.offset..self.offset + self.bytes],
+                &self.index,
+                0,
+                frames,
+                self.channels,
+            )
+        {
+            self.head.store(Arc::new(pcm));
+        }
+    }
+
+    pub(crate) fn open_with_head(
+        map: PackBytes,
+        offset: usize,
+        bytes: usize,
+        channels: u16,
+        sample_rate: u32,
+        num_frames: usize,
+        frames: u32,
+    ) -> Option<Arc<Self>> {
         // Streaming reads the compressed entry over and over; an External
         // pack (bytes outside this address space) cannot back that — its
         // entries are materialized as Owned bytes BEFORE streaming (see
@@ -512,13 +564,13 @@ impl StreamedSample {
         }
         let stream = map.get(offset..offset + bytes)?;
         let index = FlacIndex::build(stream)?;
-        let head = decode_chunk(stream, &index, 0, HEAD_FRAMES, channels)?;
+        let head = decode_chunk(stream, &index, 0, frames, channels)?;
         let sample = Arc::new(Self {
             map,
             offset,
             bytes,
             index,
-            head: head.into_boxed_slice(),
+            head: arc_swap::ArcSwap::from_pointee(head),
             channels,
             sample_rate,
             num_frames,
@@ -574,9 +626,12 @@ impl StreamedSample {
     /// miss.
     pub fn prefetch_at(self: &Arc<Self>, frame: usize) {
         let chunk = (frame as u32) / CHUNK_FRAMES;
-        if frame >= self.head.len() / self.channels.max(1) as usize {
-            self.request(chunk);
+        let end = self.head.load().len() / self.channels.max(1) as usize;
+        if frame < end {
+            self.request_in(end as u32 / CHUNK_FRAMES, end - frame);
+            return;
         }
+        self.request(chunk);
         self.request_in(chunk + 1, CHUNK_FRAMES as usize - frame % CHUNK_FRAMES as usize);
     }
 
@@ -632,7 +687,7 @@ impl StreamedSample {
         let total = self.num_frames * ch;
         let mut out = Vec::with_capacity(total);
         // The head is already decoded and always resident.
-        out.extend_from_slice(&self.head);
+        out.extend_from_slice(&self.head.load());
         let Some(stream) = self.map.get(self.offset..self.offset + self.bytes) else {
             out.resize(total, 0.0);
             return out;
@@ -671,22 +726,23 @@ impl StreamedSample {
             .filter_map(|slot| slot.load_full())
             .map(|c| c.len() * size_of::<f32>())
             .sum();
-        self.head.len() * size_of::<f32>() + chunks
+        self.head.load().len() * size_of::<f32>() + chunks
     }
 
     /// One sample, converted to float. **Audio-thread safe**: never blocks,
     /// never decodes, never allocates on the hit path.
     #[inline]
     pub fn sample(self: &Arc<Self>, index: usize) -> f32 {
-        if index < self.head.len() {
+        let head = self.head.load();
+        if index < head.len() {
             // Near the end of the head, ask for the chunk that follows it.
             // The head exists to buy exactly this lead time: a voice that
             // walks off it must never find nothing there.
-            if index >= self.head.len() - self.head.len() / 4 {
+            if index >= head.len() - head.len() / 4 {
                 let ch = self.channels.max(1) as usize;
-                self.request_in((self.head.len() / ch) as u32 / CHUNK_FRAMES, (self.head.len() - index) / ch);
+                self.request_in((head.len() / ch) as u32 / CHUNK_FRAMES, (head.len() - index) / ch);
             }
-            return self.head[index];
+            return head[index];
         }
         let ch = self.channels.max(1) as usize;
         let frame = index / ch;
@@ -750,14 +806,15 @@ impl StreamedSample {
         if out.is_empty() {
             return 0;
         }
-        if index < self.head.len() {
-            let n = out.len().min(self.head.len() - index);
-            for (o, s) in out[..n].iter_mut().zip(&self.head[index..index + n]) {
+        let head = self.head.load();
+        if index < head.len() {
+            let n = out.len().min(head.len() - index);
+            for (o, s) in out[..n].iter_mut().zip(&head[index..index + n]) {
                 *o = *s;
             }
-            if index + n >= self.head.len() - self.head.len() / 4 {
+            if index + n >= head.len() - head.len() / 4 {
                 let ch = self.channels.max(1) as usize;
-                self.request_in((self.head.len() / ch) as u32 / CHUNK_FRAMES, (self.head.len() - index) / ch);
+                self.request_in((head.len() / ch) as u32 / CHUNK_FRAMES, (head.len() - index) / ch);
             }
             return n;
         }
@@ -802,9 +859,13 @@ impl StreamedSample {
     /// Also issues the read-ahead for the following chunk here — once per
     /// resolution rather than once per sample.
     pub fn chunk_at(self: &Arc<Self>, index: usize) -> Option<(Chunk, usize, usize)> {
-        if index < self.head.len() {
+        if index < self.head.load().len() {
             return None;
         }
+        self.tail_at(index)
+    }
+
+    fn tail_at(self: &Arc<Self>, index: usize) -> Option<(Chunk, usize, usize)> {
         let ch = self.channels.max(1) as usize;
         let frame = index / ch;
         let chunk_no = frame as u32 / CHUNK_FRAMES;
@@ -1321,6 +1382,26 @@ mod tests {
             n * ch as usize,
             "the length contract is absolute: callers index this by num_frames"
         );
+
+        {
+            let s = StreamedSample::open(Arc::clone(&map), 0, flac.len(), ch, sr, n).unwrap();
+            let mut cursor = StreamCursor::default();
+            let _wait = offline_reads();
+            s.resize_head(HEAD_FRAMES / 2);
+            assert_eq!(s.head.load().len(), 12000);
+            assert!(cursor.seek(&s, 0));
+            s.resize_head(HEAD_FRAMES);
+            assert_eq!(cursor.hi, 12000);
+            assert_eq!(s.head.load().len(), 24000);
+            assert!(cursor.seek(&s, 12000));
+            assert_eq!(cursor.get(12000), Some(all[12000]));
+            s.resize_head(HEAD_FRAMES / 2);
+            assert_eq!(s.decode_all(), all);
+            assert_eq!(s.sample(12001), all[12001]);
+            assert!(cursor.seek(&s, 0));
+            cursor.extend_attack(12001);
+            assert_eq!(cursor.get(12001), Some(all[12001]));
+        }
 
         // Correct well past the head, where the streamer had fetched nothing.
         let far = (HEAD_FRAMES as usize + CHUNK_FRAMES as usize + 500) * ch as usize;
