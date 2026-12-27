@@ -439,3 +439,66 @@ fn waveform_bytes_per_song() {
     assert_ne!(files, 0);
     eprintln!("{files} files, {used} bytes of peaks, {bytes} bytes reserved");
 }
+
+#[test]
+fn a_busy_transport_pauses_an_uncached_waveform_then_resumes_the_same_read() {
+    let dir = tempfile::tempdir().unwrap();
+    file(dir.path());
+    let reads = Arc::new(AtomicU32::new(0));
+    let store = store(dir.path(), &reads);
+    let cache = dir.path().join("Media/Peaks/Tone.wav.sessionpeaks");
+    let id: media::MediaId = "Media/Tone.wav".into();
+    let (paused, at_pause) = std::sync::mpsc::sync_channel(0);
+    let (resume, stopped) = std::sync::mpsc::sync_channel(0);
+    std::thread::scope(|scope| {
+        let files = &store;
+        let source = id.clone();
+        let building = scope.spawn(move || {
+            let mut steps = 0;
+            files.build_when(source, || {
+                steps += 1;
+                if steps == 3 {
+                    paused.send(()).unwrap();
+                    return stopped.recv().is_ok();
+                }
+                true
+            })
+        });
+        at_pause.recv().unwrap();
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
+        assert!(!cache.exists());
+        assert_eq!(store.version(), 0);
+        resume.send(()).unwrap();
+        assert!(matches!(building.join().unwrap(), Ok(Built::File { .. })));
+    });
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    assert!(cache.is_file());
+    close_to(
+        &store.peaks(id.clone()).unwrap(),
+        &MediaPeaks::of(&Decoded::new(RATE, RATE, signal())),
+    );
+    assert!(matches!(
+        store_again(dir.path()).build_when(id, || panic!("cached waveform must not wait")),
+        Ok(Built::Cache { .. })
+    ));
+}
+
+#[test]
+fn leaving_a_paused_song_does_not_publish_an_incomplete_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    file(dir.path());
+    let reads = Arc::new(AtomicU32::new(0));
+    let store = store(dir.path(), &reads);
+    let mut steps = 0;
+    assert!(
+        store
+            .build_when("Media/Tone.wav".into(), || {
+                steps += 1;
+                steps < 3
+            })
+            .is_err()
+    );
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    assert!(!dir.path().join("Media/Peaks/Tone.wav.sessionpeaks").exists());
+    assert_eq!(store.version(), 0);
+}

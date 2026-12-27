@@ -1092,8 +1092,12 @@ fn start_shared(
         project: Arc::new(Traced(session.clone())),
         rate: config.rate.hz(),
     });
-    let peaks: media::PeakStoreRef = Arc::new(Traced(peak_store::PeakFiles::new(media.clone()).with_jobs(jobs.clone())));
-    let peak_builder = Arc::new(peaks::Builder::start(peaks.clone(), jobs.clone(), config.keep_beside_media));
+    let peaks = Arc::new(Traced(peak_store::PeakFiles::new(media.clone()).with_jobs(jobs.clone())));
+    let peak_builder = Arc::new(peaks::Builder::start(peaks.clone(), jobs.clone(), config.keep_beside_media, {
+        let (transport, recorder) = (transport.clone(), Arc::downgrade(&recorder));
+        move || transport.state().playing || recorder.upgrade().is_some_and(|r| r.state().recording())
+    }));
+    let peaks: media::PeakStoreRef = peaks;
     let streaming: media_streaming::StreamingRef =
         Arc::new(Traced(streaming_store::StreamingStore::new(".", media.clone(), peaks.clone())));
     {

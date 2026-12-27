@@ -7,14 +7,19 @@
 
 use std::{
     collections::HashSet,
-    sync::{Mutex, PoisonError, mpsc},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
 };
 
-use media::{MediaId, PeakStore as _, PeakStoreRef};
+use media::MediaId;
 use project::ProjectState;
 
 pub(crate) struct Builder {
-    asking: mpsc::Sender<Vec<MediaId>>,
+    asking: mpsc::Sender<(u64, Vec<MediaId>)>,
+    song: Arc<AtomicU64>,
     asked: Mutex<HashSet<MediaId>>,
     /// Whether any are built ([`crate::Config::peaks`]).
     on: bool,
@@ -24,17 +29,33 @@ impl Builder {
     /// A builder for `peaks`, its thread started. The thread ends when the
     /// builder is dropped. A thread that couldn't start builds nothing:
     /// items draw their blocks, and everything else works.
-    pub(crate) fn start(peaks: PeakStoreRef, jobs: jobs::JobsRef, on: bool) -> Builder {
-        let (asking, asked) = mpsc::channel::<Vec<MediaId>>();
+    pub(crate) fn start(
+        peaks: Arc<architect::Traced<peak_store::PeakFiles>>,
+        jobs: jobs::JobsRef,
+        on: bool,
+        busy: impl Fn() -> bool + Send + 'static,
+    ) -> Builder {
+        let (asking, asked) = mpsc::channel::<(u64, Vec<MediaId>)>();
+        let song = Arc::new(AtomicU64::new(0));
+        let current = Arc::downgrade(&song);
         let _ = std::thread::Builder::new().name("peaks".into()).spawn(move || {
             use jobs::Jobs as _;
-            for batch in asked {
+            for (generation, batch) in asked {
+                let same_song = || current.upgrade().is_some_and(|s| s.load(Ordering::Acquire) == generation);
                 let total = batch.len() as u64;
                 let job = jobs.start("Loading waveforms".into(), total, false);
                 for (index, id) in batch.into_iter().enumerate() {
                     // Media that can't be read draws no waveform; its item
                     // still plays (or is offline) as it would.
-                    let _ = peaks.build(id);
+                    if !same_song() {
+                        break;
+                    }
+                    let _ = peaks.0.build_when(id, || {
+                        while same_song() && busy() {
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
+                        same_song()
+                    });
                     // The worker owns the job until the entire batch finishes.
                     let _ = jobs.progress(job, index as u64 + 1, total);
                 }
@@ -43,6 +64,7 @@ impl Builder {
         });
         Builder {
             asking,
+            song,
             asked: Mutex::new(HashSet::new()),
             on,
         }
@@ -70,12 +92,14 @@ impl Builder {
         }
         if !batch.is_empty() {
             // A stopped worker leaves items without a waveform.
-            let _ = self.asking.send(batch);
+            let _ = self.asking.send((self.song.load(Ordering::Acquire), batch));
         }
     }
 
     /// Ask again for everything (the media folder changed).
     pub(crate) fn forget(&self) {
-        self.asked.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        self.song.fetch_add(1, Ordering::Release);
+        asked.clear();
     }
 }
