@@ -163,6 +163,9 @@ pub struct Fdn {
     rot_phase: f64,
     rot_cs: Vec<(f64, f64)>,
     rot_countdown: u32,
+    rest_allowed: bool,
+    quiet: usize,
+    sleeping: bool,
 
     // ── In-loop allpasses (opt-in via `set_loop_allpass`) ──────────
     // Zita-style Schroeder allpass inside each line's feedback path,
@@ -243,6 +246,9 @@ impl Fdn {
             rot_phase: 0.0,
             rot_cs: vec![(1.0, 0.0); n / 2],
             rot_countdown: 0,
+            rest_allowed: false,
+            quiet: 0,
+            sleeping: false,
             loop_ap: Vec::new(),
             loop_ap_coeff: 0.0,
             eq_low_gain: 1.0,
@@ -712,6 +718,7 @@ impl Fdn {
     /// walk instead of panicking.
     #[inline]
     pub fn tick(&mut self, input: f64) -> f64 {
+        self.wake();
         let n = self.num_lines;
 
         self.read_lines(n);
@@ -737,6 +744,78 @@ impl Fdn {
         }
     }
 
+    pub(crate) fn allow_rest(&mut self, allowed: bool) {
+        self.rest_allowed = allowed;
+        self.wake();
+    }
+
+    fn wake(&mut self) {
+        self.quiet = 0;
+        self.sleeping = false;
+    }
+
+    // Keep the phase recurrence and partial 16-frame rotations bit exact.
+    // Only the last incomplete interval needs its sine/cosine table.
+    fn advance_rotation(&mut self, mut frames: usize) {
+        if self.rot_depth <= 1e-9 || self.num_lines < 2 {
+            return;
+        }
+        while frames > 0 {
+            if self.rot_countdown == 0 && frames >= 16 {
+                self.rot_phase = self.rot_inc.mul_add(16., self.rot_phase).fract();
+                frames -= 16;
+            } else {
+                self.prepare_rotation();
+                let n = frames.min(self.rot_countdown as usize);
+                self.rot_countdown -= u32::try_from(n).unwrap_or_default();
+                frames -= n;
+            }
+        }
+    }
+
+    // Only the shelf + allpass topology has every state accounted for
+    // below. First overwrite every ring, then observe another full loop.
+    fn try_rest(&mut self, buf: &mut [f64], silent: bool) -> bool {
+        if !self.rest_allowed
+            || !self.t60_mode
+            || self.vintage
+            || self.jitter_depth > 1e-9
+            || self.active.decay_eq
+            || self.active.loop_eq
+            || self.loop_ap_coeff.abs() <= 1e-4
+            || self.loop_ap.len() != self.num_lines
+            || !silent
+            || !quiet(buf)
+        {
+            self.wake();
+            return false;
+        }
+        if !self.sleeping {
+            let trip = self
+                .lines
+                .iter()
+                .zip(&self.loop_ap)
+                .map(|(line, ap)| line.delay.len() + ap.len())
+                .max()
+                .unwrap_or(usize::MAX);
+            if self.quiet < trip.saturating_mul(2) {
+                self.quiet = self.quiet.saturating_add(buf.len());
+                return false;
+            }
+            for (line, ap) in self.lines.iter_mut().zip(&mut self.loop_ap) {
+                line.delay.clear();
+                line.shelf_state = 0.;
+                line.dc_blocker.reset();
+                ap.clear();
+            }
+            self.tc_prev = 0.;
+            self.sleeping = true;
+        }
+        self.advance_rotation(buf.len());
+        buf.fill(0.);
+        true
+    }
+
     /// [`tick`](Self::tick) over every sample of `buf` (the input, then
     /// the output in its place), with the same arithmetic in the same order
     /// for every sample and every line.
@@ -750,18 +829,16 @@ impl Fdn {
     /// the whole block and writes it at once. Otherwise the block runs
     /// sample by sample.
     pub fn process(&mut self, buf: &mut [f64]) {
-        #[cfg(target_arch = "x86_64")]
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
-            // SAFETY: both target features were checked above.
-            return unsafe { self.process_avx2(buf) };
-        }
-        self.process_runs(buf);
+        self.process_tank(buf, self.rest_allowed && buf.iter().all(|x| *x == 0.));
     }
 
-    #[cfg(target_arch = "x86_64")]
-    #[target_feature(enable = "avx2,fma")]
-    unsafe fn process_avx2(&mut self, buf: &mut [f64]) {
-        self.process_runs(buf);
+    // Silence is decided before diffusion. The feed-forward allpasses
+    // may ring for many seconds below the tank's floor.
+    pub(crate) fn process_tank(&mut self, buf: &mut [f64], silent: bool) {
+        if self.try_rest(buf, silent) {
+            return;
+        }
+        process_runs!(Fdn, self, buf);
     }
 
     // Inline the arithmetic into the selected target so mul_add stays
@@ -826,11 +903,15 @@ impl Fdn {
         }
         self.mix_rows(rows, n, scale);
         if self.t60_mode && self.tc_b.abs() > 1e-9 {
-            for out in buf {
+            for out in buf.iter_mut() {
                 let raw = *out;
                 *out = self.tc_b.mul_add(-self.tc_prev, raw) / (1.0 - self.tc_b);
                 self.tc_prev = raw;
             }
+        }
+
+        if self.quiet != 0 && !(self.tc_prev.abs() < 1e-10 && quiet(buf)) {
+            self.quiet = 0;
         }
 
         // Each line over the block: `recirculate`.
@@ -897,7 +978,15 @@ impl Fdn {
                     *s += (self.eq_high_gain - 1.0) * (*s - lp2);
                 }
             }
+            // Check both sides of the DC blocker (its two memories),
+            // the shelf and every sample going into either delay.
+            if self.quiet != 0 && !(line.shelf_state.abs() < 1e-10 && quiet(sig) && quiet(&ap_out)) {
+                self.quiet = 0;
+            }
             line.dc_blocker.process(sig);
+            if self.quiet != 0 && !quiet(sig) {
+                self.quiet = 0;
+            }
             let mut written = [0.0f64; BLOCK];
             for ((w, s), x) in written.iter_mut().zip(sig.iter()).zip(input.iter()) {
                 *w = flush(*x + *s);
@@ -906,6 +995,9 @@ impl Fdn {
                 ap.write_block(v);
             }
             if let Some(w) = written.get(..n) {
+                if self.quiet != 0 && !quiet(w) {
+                    self.quiet = 0;
+                }
                 line.delay.write_block(w);
             }
         }
@@ -913,6 +1005,7 @@ impl Fdn {
     }
 
     pub fn reset(&mut self) {
+        self.wake();
         for line in &mut self.lines {
             let d = &mut line.delay;
             d.clear();
@@ -1160,9 +1253,69 @@ impl Fdn {
     }
 }
 
+fn quiet(values: &[f64]) -> bool {
+    values.iter().all(|x| x.abs() < 1e-10)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rest_preserves_rotation_and_wakes_on_the_first_sample() {
+        let make = || {
+            let mut f = Fdn::new(&[331; 8], MixMatrix::Hadamard);
+            f.set_rotation(0.87, 0.12, 48000.);
+            f.set_t60(0.2, 0.1, 48000.);
+            f.set_loop_allpass(0.6);
+            f
+        };
+        let (mut a, mut b) = (make(), make());
+        a.allow_rest(true);
+        for i in 0..200 {
+            let mut v = [0.; 67];
+            if i == 100 {
+                assert!(a.sleeping);
+                assert!(!b.sleeping);
+                v[0] = 1.;
+            }
+            let mut reference = v;
+            a.process(&mut v);
+            b.process(&mut reference);
+            assert_eq!(a.rot_phase, b.rot_phase);
+            assert_eq!(v, reference);
+        }
+        assert!(!a.sleeping);
+        for _ in 0..1000 {
+            a.process(&mut [0.; 67]);
+        }
+        assert!(a.sleeping);
+        a.allow_rest(false);
+        for _ in 0..100 {
+            a.process(&mut [0.; 67]);
+        }
+        assert!(!a.sleeping);
+    }
+
+    #[test]
+    fn rest_requires_silent_input_even_below_the_tank_floor() {
+        let mut f = Fdn::new(&[331; 8], MixMatrix::Householder);
+        f.set_t60(0.2, 0.1, 48000.);
+        f.set_loop_allpass(0.6);
+        f.allow_rest(true);
+        for _ in 0..128 {
+            f.process_tank(&mut [1e-20; 32], false);
+        }
+        assert!(!f.sleeping);
+        // After a real stop the diffuser can ring below the floor for
+        // seconds. Keep watching every feedback line during that time.
+        for _ in 0..128 {
+            f.process_tank(&mut [1e-20; 32], true);
+        }
+        assert!(f.sleeping);
+        f.process_tank(&mut [1e-20; 32], false);
+        assert!(!f.sleeping);
+    }
 
     #[test]
     fn runs_match_ticks_across_partial_rotations_and_delay_wraps() {

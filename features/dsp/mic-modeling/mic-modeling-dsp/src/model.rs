@@ -226,7 +226,9 @@ pub struct MicModel {
     pub taps: usize,
     /// One anchor set per low-cut position that has its own; `None` means
     /// the position is the off set plus a corner move.
-    sets: [Option<Vec<f32>>; LOW_CUTS],
+    // The expanded kernels never change. Each processor owns its own
+    // filter histories, but a render copy can share the large tap arrays.
+    sets: std::sync::Arc<[Option<Vec<f32>>; LOW_CUTS]>,
     /// The built-in high-pass corner (Filter off) and the three switch
     /// positions it moves to.
     pub low_cut_hz: [f64; LOW_CUTS],
@@ -584,7 +586,7 @@ impl MicModel {
         Ok(Self {
             sample_rate,
             taps,
-            sets,
+            sets: std::sync::Arc::new(sets),
             low_cut_hz,
             proximity,
             stages,
@@ -603,6 +605,12 @@ impl MicModel {
             .get(low_cut)
             .and_then(Option::as_ref)
             .or_else(|| self.stages.first().and_then(Option::as_ref))
+    }
+
+    /// Heap space occupied by this model's expanded anchor kernels.
+    #[must_use]
+    pub fn kernel_bytes(&self) -> usize {
+        self.sets.iter().flatten().map(|v| v.capacity() * size_of::<f32>()).sum()
     }
 
     /// Whether a low-cut position has its own anchors (otherwise it is the

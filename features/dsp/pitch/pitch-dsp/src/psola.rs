@@ -47,8 +47,6 @@ pub struct PsolaShifter {
     /// difference runs over slices instead of two modulo ring reads per
     /// term. Sized in `update` (and `new`), never on the audio thread.
     yin_recent: Vec<f64>,
-    /// YIN's cumulative-mean-normalised difference, one per lag.
-    yin_cmnd: Vec<f64>,
 }
 
 impl PsolaShifter {
@@ -83,18 +81,7 @@ impl PsolaShifter {
             sample_rate: 48000.0,
             window_size: Self::DEFAULT_WINDOW,
             yin_recent: vec![0.0; Self::DEFAULT_WINDOW],
-            yin_cmnd: vec![1.0; 1200 + 1],
         }
-    }
-
-    /// The longest window `detect_pitch` reads and the most lags it scores.
-    const fn yin_extent(&self) -> (usize, usize) {
-        let window = if self.window_size < self.max_period * 2 + self.min_period {
-            self.window_size
-        } else {
-            self.max_period * 2 + self.min_period
-        };
-        (window, self.max_period + 1)
     }
 
     pub fn update(&mut self, sample_rate: f64) {
@@ -131,12 +118,9 @@ impl PsolaShifter {
             tail.reserve(most.saturating_sub(tail.len()));
         }
 
-        let (window, lags) = self.yin_extent();
+        let window = self.window_size.min(self.max_period * 2 + self.min_period);
         if self.yin_recent.len() < window {
             self.yin_recent.resize(window, 0.0);
-        }
-        if self.yin_cmnd.len() < lags {
-            self.yin_cmnd.resize(lags, 1.0);
         }
     }
 
@@ -167,54 +151,13 @@ impl PsolaShifter {
         }
 
         let max_lag = self.max_period.min(window / 2);
-        let threshold = 0.15;
-
-        // `update` sizes both for the largest window and lag; a shifter used
-        // without one keeps `new`'s 48 kHz sizes, which cover its defaults.
-        let (Some(recent), Some(cmnd_vals)) = (self.yin_recent.get_mut(..window), self.yin_cmnd.get_mut(..=max_lag)) else {
+        let Some(recent) = self.yin_recent.get_mut(..window) else {
             return 0;
         };
         for (k, slot) in recent.iter_mut().enumerate() {
             *slot = self.analysis_buf.read(k + 1);
         }
-        cmnd_vals.fill(1.0);
-        let mut running_sum = 0.0f64;
-
-        // The same terms in the same order as reading the ring per term, so
-        // the detected period is bit-for-bit what it was.
-        for lag in 1..=max_lag {
-            let mut diff = 0.0f64;
-            for (a, b) in recent.iter().zip(&recent[lag..]) {
-                let d = a - b;
-                diff += d * d;
-            }
-            running_sum += diff;
-            cmnd_vals[lag] = if running_sum > 1e-12 {
-                diff * lag as f64 / running_sum
-            } else {
-                0.0
-            };
-        }
-
-        let mut best_lag = 0usize;
-        let mut best_val = f64::MAX;
-
-        for lag in self.min_period..max_lag {
-            let val = cmnd_vals[lag];
-            if val < best_val {
-                best_val = val;
-                best_lag = lag;
-            }
-            if val < threshold && cmnd_vals[lag + 1] > val {
-                return lag;
-            }
-        }
-
-        if best_val < 0.5 && best_lag >= self.min_period {
-            best_lag
-        } else {
-            0
-        }
+        yin::period(recent, self.min_period, max_lag)
     }
 
     /// Find best read offset near `nominal` using cross-correlation with `tail`.
@@ -572,3 +515,5 @@ mod tests {
         );
     }
 }
+
+mod yin;

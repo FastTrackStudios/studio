@@ -129,6 +129,7 @@ const SIDE_WIDTH: f64 = 4.2;
 
 #[derive(Debug, Clone)]
 pub struct DynBand {
+    render: block::Render,
     pub params: DynBandParams,
     pub detector: Detector,
     filter: Svf,
@@ -157,12 +158,20 @@ pub struct DynBand {
     sample_rate: f64,
 }
 
+mod block;
+
 impl DynBand {
+    pub(crate) fn process_block(&mut self, l: &mut [f64], r: &mut [f64], side: &[f64], difference: &[f64]) {
+        // SAFETY: only select() can install the function, after CPU detection.
+        unsafe { (self.render)(self, l, r, side, difference) }
+    }
+
     #[must_use]
     pub fn new(sample_rate: f64) -> Self {
         let mut b = Self {
             params: DynBandParams::default(),
             detector: Detector::new(sample_rate),
+            render: block::select(),
             filter: Svf::new(sample_rate),
             side_bp: Svf::new(sample_rate),
             side_hp: Svf::new(sample_rate),
@@ -368,6 +377,7 @@ impl DynBand {
         self.tick_linked(left, right, side, 0.5 * (*left - *right));
     }
 
+    #[inline(always)]
     pub(crate) fn tick_linked(&mut self, left: &mut f64, right: &mut f64, side: f64, difference: f64) {
         if !self.params.enabled {
             return;
@@ -425,6 +435,7 @@ impl DynBand {
         }
     }
 
+    #[inline(always)]
     fn drive(&mut self, left: f64, right: f64, side: f64, difference: f64) -> f64 {
         let component = match self.params.placement {
             _ if self.params.keyed => side,
@@ -450,6 +461,7 @@ impl DynBand {
         self.detector.tick(level, side)
     }
 
+    #[inline(always)]
     fn filtered(&mut self, channel: usize, x: f64) -> f64 {
         if self.detector.params.adaptive && self.params.shape == DynShape::Bell && self.params.side_mode == SideMode::BandLinked {
             return self.side_bp.tick(channel, x);

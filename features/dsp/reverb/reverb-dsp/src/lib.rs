@@ -30,6 +30,42 @@
 // even though they are allowed workspace-wide off the audio thread.
 #![deny(clippy::disallowed_methods)]
 
+// Compile the same recurrence for each target. Only independent
+// operations may be vectorised, never a different order of summation.
+macro_rules! process_runs {
+    ($ty:ty, $this:ident, $($channel:ident),+) => {{
+        #[cfg(target_arch = "x86_64")]
+        {
+            #[target_feature(enable = "avx512f")]
+            unsafe fn wide(p: &mut $ty, $($channel: &mut [f64]),+) {
+                p.process_runs($($channel),+);
+            }
+            #[target_feature(enable = "avx2,fma")]
+            unsafe fn fused(p: &mut $ty, $($channel: &mut [f64]),+) {
+                p.process_runs($($channel),+);
+            }
+            if std::is_x86_feature_detected!("avx512f") {
+                // SAFETY: CPU and OS support checked above.
+                return unsafe { wide($this, $($channel),+) };
+            }
+            if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+                // SAFETY: both target features checked above.
+                return unsafe { fused($this, $($channel),+) };
+            }
+        }
+        #[cfg(target_arch = "aarch64")]
+        if std::arch::is_aarch64_feature_detected!("neon") {
+            #[target_feature(enable = "neon")]
+            unsafe fn neon(p: &mut $ty, $($channel: &mut [f64]),+) {
+                p.process_runs($($channel),+);
+            }
+            // SAFETY: NEON checked above.
+            return unsafe { neon($this, $($channel),+) };
+        }
+        $this.process_runs($($channel),+);
+    }};
+}
+
 pub mod algorithm;
 pub mod algorithms;
 pub mod analysis;

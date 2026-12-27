@@ -337,13 +337,16 @@ pub fn model_path(folder: &Path, wanted: Wanted) -> Option<PathBuf> {
     Some(folder.join(set).join(format!("{name}.micm")))
 }
 
+mod decoded;
+
 /// Models read from `folder` (see [`model_path`]); a file that isn't there
 /// or doesn't parse is a model that isn't there.
 #[must_use]
 pub fn installed(folder: PathBuf) -> Models {
+    let models = decoded::shared();
     Arc::new(move |wanted| {
         let bytes = std::fs::read(model_path(&folder, wanted)?).ok()?;
-        MicModel::from_bytes(&bytes).ok()
+        models.decode(bytes)
     })
 }
 

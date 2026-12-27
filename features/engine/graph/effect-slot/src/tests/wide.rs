@@ -258,3 +258,23 @@ fn bypassed_every_channel_passes_through() {
     near(slot(keyed(0), true, 0.5, &aside), [0.1, 0.2, 0.2, 0.3]);
     near(slot(Box::new(Quad), false, 1.0, &PinMap::default()), [0.1, 0.2, 0.3, 0.4]);
 }
+
+#[test]
+fn wide_pin_sums_and_wrapped_dry_survive_a_bypass_fade() {
+    let pins = PinMap {
+        inputs: vec![(0, 3), (1, 12), (2, 0), (3, 0)],
+        outputs: vec![(0, 1), (1, 1)],
+        key: None,
+    };
+    let (control, slot) = crate::EffectSlot::new(keyed(91), SampleRate::constant(48_000), 2, true, 1.0);
+    let mut wide = WideSlot::new(Box::new(slot.over_a_wide_chain()), 4, LANES, &pins, &FORMAT, 107);
+    assert_eq!(played(&mut wide, 1, 63), [0.; 4]);
+    let wet = (0.1_f32 + 0.2) + (0.3 + 0.4);
+    assert_eq!(played(&mut wide, 2, 63), [wet, 0.2, 0.3, 0.4]);
+    control.follow(false, 1.);
+    let part = played(&mut wide, 1, 31);
+    assert!(part[0] > 0.1 && part[0] < wet);
+    assert_eq!(played(&mut wide, 9, 0), [0.1, 0.2, 0.3, 0.4]);
+    control.follow(true, 1.);
+    assert_eq!(played(&mut wide, 9, 63), [wet, 0.2, 0.3, 0.4]);
+}

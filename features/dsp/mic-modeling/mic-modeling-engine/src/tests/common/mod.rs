@@ -35,6 +35,10 @@ pub fn none() -> Models {
 /// A model whose anchor (pattern, axis) kernels are distinct short pulses:
 /// P = δ[LATENCY]·(1 + axis) , G = δ[LATENCY + 3]·(0.5 + pattern/10).
 pub fn model(curve: Option<[f64; 2]>, gain: f32) -> Result<MicModel, ModelError> {
+    MicModel::from_bytes(&bytes(curve, gain))
+}
+
+pub fn bytes(curve: Option<[f64; 2]>, gain: f32) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend_from_slice(b"MICM");
     for v in [6u32, 48_000, u32::try_from(TAPS).unwrap_or(0), 9, 5] {
@@ -99,5 +103,5 @@ pub fn model(curve: Option<[f64; 2]>, gain: f32) -> Result<MicModel, ModelError>
         block(&mut b, None);
     }
     b.extend_from_slice(&0u32.to_le_bytes()); // no dual gradient block
-    MicModel::from_bytes(&b)
+    b
 }

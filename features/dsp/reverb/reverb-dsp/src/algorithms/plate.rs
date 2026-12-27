@@ -35,6 +35,7 @@ use dsp_core::audio::delay_line::DelayLine;
 struct Dispersion {
     state: Vec<f64>,
     coeff: f64,
+    empty: bool,
 }
 
 impl Dispersion {
@@ -42,11 +43,16 @@ impl Dispersion {
         Self {
             state: vec![0.0; stages],
             coeff,
+            empty: true,
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn tick(&mut self, mut x: f64) -> f64 {
+        if self.empty && x == 0. {
+            return 0.;
+        }
+        self.empty = false;
         let a = self.coeff;
         for st in &mut self.state {
             // First-order allpass H(z) = (a + z⁻¹)/(1 + a·z⁻¹).
@@ -54,11 +60,15 @@ impl Dispersion {
             *st = a.mul_add(-y, x);
             x = y;
         }
+        if x == 0. {
+            self.empty = self.state.iter().all(|v| *v == 0.);
+        }
         x
     }
 
     fn reset(&mut self) {
         self.state.fill(0.0);
+        self.empty = true;
     }
 }
 
@@ -153,6 +163,10 @@ pub struct Plate {
     /// The decay bands, one pass per half (left tank, right tank).
     decay_eq: LoopEq,
     s: f64,
+    quiet: usize,
+    rest_after: usize,
+    rest_allowed: bool,
+    taps: [usize; 18],
     sample_rate: f64,
 }
 
@@ -213,6 +227,16 @@ impl Plate {
             low_decay_mult: 1.0,
             decay_eq: LoopEq::new(),
             s,
+            quiet: 0,
+            // Overwrite the modulation buffers as well as the scaled
+            // delays, then observe one complete figure-eight.
+            rest_after: 4800 + num::f64_to_index(2. * LOOP_SECONDS * sample_rate).saturating_add(16),
+            rest_allowed: false,
+            taps: [
+                3163.0, 3720.0, 4453.0, 4217.0, 266.0, 2974.0, 1913.0, 1996.0, 1990.0, 187.0, 1066.0, 353.0, 3627.0, 1228.0, 2673.0,
+                2111.0, 335.0, 121.0,
+            ]
+            .map(|v| num::f64_to_index(v * s)),
             sample_rate,
         };
 
@@ -231,6 +255,13 @@ impl Plate {
 }
 
 impl Plate {
+    #[inline(always)]
+    fn process_runs(&mut self, left: &mut [f64], right: &mut [f64]) {
+        for (l, r) in left.iter_mut().zip(right) {
+            (*l, *r) = self.tick(*l, *r);
+        }
+    }
+
     /// What one half of the figure-8 loses at `hz`, dB, without the Decay
     /// Rate EQ: its cross-feed's gain (the lows' apart), its damping and
     /// decay, its DC blocker. The allpasses lose nothing.
@@ -245,6 +276,7 @@ impl Plate {
 
 impl ReverbAlgorithm for Plate {
     fn reset(&mut self) {
+        self.quiet = 0;
         self.dispersion.reset();
         self.lf_split_a.reset();
         self.lf_split_b.reset();
@@ -320,9 +352,17 @@ impl ReverbAlgorithm for Plate {
         let mut eq = core::mem::take(&mut self.decay_eq);
         eq.set(&params.decay_bands, self.sample_rate, |hz| self.half_loss_db(hz));
         self.decay_eq = eq;
+        self.rest_allowed = !params.held() && !self.decay_eq.is_on();
+        if !self.rest_allowed {
+            self.quiet = 0;
+        }
     }
 
-    #[inline]
+    fn process_block(&mut self, left: &mut [f64], right: &mut [f64]) {
+        process_runs!(Plate, self, left, right);
+    }
+
+    #[inline(always)]
     fn tick(&mut self, left: f64, right: f64) -> (f64, f64) {
         // Mono sum → bandwidth limit → input diffusion
         let input = (left + right) * 0.5;
@@ -335,40 +375,93 @@ impl ReverbAlgorithm for Plate {
             x = d.tick(x);
         }
 
+        // The input diffusers keep running, including any delayed
+        // excitation. Only the two feedback tanks can rest.
+        let silent = self.rest_allowed && left == 0. && right == 0. && x.abs() < 1e-10;
+        if silent && self.quiet >= self.rest_after {
+            self.tank_a.ap1.advance_empty();
+            self.tank_b.ap1.advance_empty();
+            return (0., 0.);
+        }
+
         // ---- Read cross-feed from the END of each tank ----
         // Tank A feeds from end of tank_b.delay2, Tank B from end of tank_a.delay2
-        let s = self.s;
-        let fb_a = self.dc_a.tick(self.tank_b.delay2.read(num::f64_to_index(3163.0 * s)));
-        let fb_b = self.dc_b.tick(self.tank_a.delay2.read(num::f64_to_index(3720.0 * s)));
+        let taps = &self.taps;
+        let fb_a = self.dc_a.tick(self.tank_b.delay2.read(taps[0]));
+        let fb_b = self.dc_b.tick(self.tank_a.delay2.read(taps[1]));
 
         // ---- Tank A processing ----
         // decay_diffusion_1 AP (modulated)
-        let fb_a = {
-            let low = self.lf_split_a.tick(fb_a);
+        let low_a = self.lf_split_a.tick(fb_a);
+        let mixed_a = {
+            let low = low_a;
             low * (self.decay * self.low_decay_mult).min(0.997) + (fb_a - low) * self.decay
         };
-        let a_ap1_out = self.tank_a.ap1.tick(x + fb_a);
+        let a_ap1_out = self.tank_a.ap1.tick(x + mixed_a);
         // delay_4
         self.tank_a.delay1.write(a_ap1_out);
-        let a_d1_out = self.tank_a.delay1.read(num::f64_to_index(4453.0 * s));
+        let a_d1_out = self.tank_a.delay1.read(taps[2]);
         // damping LP → multiply by decay
-        let a_damped = self.decay_eq.tick(self.tank_a.damp.tick(a_d1_out) * self.decay, 0);
+        let damp_a = self.tank_a.damp.tick(a_d1_out);
+        let a_damped = self.decay_eq.tick(damp_a * self.decay, 0);
         // decay_diffusion_2 AP
         let a_ap2_out = self.tank_a.ap2.tick(a_damped);
         // delay_5
         self.tank_a.delay2.write(a_ap2_out);
 
         // ---- Tank B processing ----
-        let fb_b = {
-            let low = self.lf_split_b.tick(fb_b);
+        let low_b = self.lf_split_b.tick(fb_b);
+        let mixed_b = {
+            let low = low_b;
             low * (self.decay * self.low_decay_mult).min(0.997) + (fb_b - low) * self.decay
         };
-        let b_ap1_out = self.tank_b.ap1.tick(x + fb_b);
+        let b_ap1_out = self.tank_b.ap1.tick(x + mixed_b);
         self.tank_b.delay1.write(b_ap1_out);
-        let b_d1_out = self.tank_b.delay1.read(num::f64_to_index(4217.0 * s));
-        let b_damped = self.decay_eq.tick(self.tank_b.damp.tick(b_d1_out) * self.decay, 1);
+        let b_d1_out = self.tank_b.delay1.read(taps[3]);
+        let damp_b = self.tank_b.damp.tick(b_d1_out);
+        let b_damped = self.decay_eq.tick(damp_b * self.decay, 1);
         let b_ap2_out = self.tank_b.ap2.tick(b_damped);
         self.tank_b.delay2.write(b_ap2_out);
+
+        // Account for every delay write and both sides of each
+        // one-pole and DC blocker, even when the output taps cancel.
+        if silent
+            && [
+                a_ap1_out,
+                b_ap1_out,
+                a_ap2_out,
+                b_ap2_out,
+                fb_a,
+                fb_b,
+                low_a,
+                low_b,
+                damp_a,
+                damp_b,
+                self.tank_a.ap1.last_write(),
+                self.tank_b.ap1.last_write(),
+                self.tank_a.ap2.tap(1),
+                self.tank_b.ap2.tap(1),
+            ]
+            .iter()
+            .all(|v| v.abs() < 1e-10)
+        {
+            self.quiet += 1;
+            if self.quiet == self.rest_after {
+                for tank in [&mut self.tank_a, &mut self.tank_b] {
+                    tank.ap1.clear();
+                    tank.delay1.clear();
+                    tank.damp.reset();
+                    tank.ap2.reset();
+                    tank.delay2.clear();
+                }
+                self.dc_a.reset();
+                self.dc_b.reset();
+                self.lf_split_a.reset();
+                self.lf_split_b.reset();
+            }
+        } else {
+            self.quiet = 0;
+        }
 
         // ---- 7-tap output per channel — Dattorro 1997, Table 2 ----
         //
@@ -383,22 +476,54 @@ impl ReverbAlgorithm for Plate {
         // (tank A delay 2). Earlier revisions approximated the allpass
         // taps with adjacent delay lines and had drifted tank/sign
         // assignments; Allpass::tap restores the published matrix.
-        let out_l = self.tank_b.delay1.read(num::f64_to_index(266.0 * s)) + self.tank_b.delay1.read(num::f64_to_index(2974.0 * s))
-            - self.tank_b.ap2.tap(num::f64_to_index(1913.0 * s))
-            + self.tank_b.delay2.read(num::f64_to_index(1996.0 * s))
-            - self.tank_a.delay1.read(num::f64_to_index(1990.0 * s))
-            - self.tank_a.ap2.tap(num::f64_to_index(187.0 * s))
-            - self.tank_a.delay2.read(num::f64_to_index(1066.0 * s));
+        let out_l = self.tank_b.delay1.read(taps[4]) + self.tank_b.delay1.read(taps[5]) - self.tank_b.ap2.tap(taps[6])
+            + self.tank_b.delay2.read(taps[7])
+            - self.tank_a.delay1.read(taps[8])
+            - self.tank_a.ap2.tap(taps[9])
+            - self.tank_a.delay2.read(taps[10]);
 
-        let out_r = self.tank_a.delay1.read(num::f64_to_index(353.0 * s)) + self.tank_a.delay1.read(num::f64_to_index(3627.0 * s))
-            - self.tank_a.ap2.tap(num::f64_to_index(1228.0 * s))
-            + self.tank_a.delay2.read(num::f64_to_index(2673.0 * s))
-            - self.tank_b.delay1.read(num::f64_to_index(2111.0 * s))
-            - self.tank_b.ap2.tap(num::f64_to_index(335.0 * s))
-            - self.tank_b.delay2.read(num::f64_to_index(121.0 * s));
+        let out_r = self.tank_a.delay1.read(taps[11]) + self.tank_a.delay1.read(taps[12]) - self.tank_a.ap2.tap(taps[13])
+            + self.tank_a.delay2.read(taps[14])
+            - self.tank_b.delay1.read(taps[15])
+            - self.tank_b.ap2.tap(taps[16])
+            - self.tank_b.delay2.read(taps[17]);
 
         // Paper output scale is 0.6; 0.25 preserves this port's level
         // relative to the other algorithms (chain-level normalization).
         (out_l * 0.25, out_r * 0.25)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rest_preserves_plate_modulation_and_never_holds_a_frozen_tail() {
+        let mut a = Plate::new(48000.);
+        let mut b = Plate::new(48000.);
+        let mut params = AlgorithmParams {
+            modulation: 0.4,
+            decay: 0.1,
+            ..Default::default()
+        };
+        a.set_params(&params);
+        b.set_params(&params);
+        b.rest_allowed = false;
+        for _ in 0..a.rest_after + 137 {
+            assert_eq!(a.tick(0., 0.), b.tick(0., 0.));
+        }
+        assert_eq!(a.quiet, a.rest_after);
+        assert_eq!(a.tick(1., 0.), b.tick(1., 0.));
+        for _ in 0..48000 {
+            assert_eq!(a.tick(0., 0.), b.tick(0., 0.));
+        }
+        assert!(a.quiet < a.rest_after);
+        for _ in 0..250000 {
+            a.tick(0., 0.);
+        }
+        assert_eq!(a.quiet, a.rest_after);
+        params.decay = 1.;
+        a.set_params(&params);
+        assert!(!a.rest_allowed);
     }
 }

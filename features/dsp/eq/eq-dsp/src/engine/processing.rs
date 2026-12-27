@@ -288,14 +288,7 @@ impl FtsEq {
                     if !slot.dyn_active {
                         continue;
                     }
-                    for (((l, r), s), diff) in left
-                        .iter_mut()
-                        .zip(right.iter_mut())
-                        .zip(heard(slot.side.key))
-                        .zip(&self.difference_ref)
-                    {
-                        d.tick_linked(l, r, *s, *diff);
-                    }
+                    d.process_block(left, right, heard(slot.side.key), &self.difference_ref);
                 }
                 // Per-band spectral dynamics (engaged only while at
                 // least one band has its spectral toggle on).

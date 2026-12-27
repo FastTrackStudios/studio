@@ -442,7 +442,10 @@ impl Clip {
     fn sample(&self, count: usize, channel: impl Fn(usize) -> f32) -> (f32, f32) {
         match self.channels {
             ChannelMode::Normal if count > 1 => (channel(0), channel(1)),
-            ChannelMode::Normal | ChannelMode::Left => (channel(0), channel(0)),
+            ChannelMode::Normal | ChannelMode::Left => {
+                let left = channel(0);
+                (left, left)
+            }
             ChannelMode::Right => {
                 let right = channel(count.min(2) - 1);
                 (right, right)
@@ -643,8 +646,9 @@ impl Clip {
     /// into `out` at their level.
     fn vocode(&self, run: &Run, out: &mut AudioBuffer, (from, until): (i64, i64), voice: &Voice, frames: &mut ClipFrames<'_>) {
         let run_start = run.position.0;
+        let fixed = self.fixed_levels(from, until);
         voice.play((from, until), frames, |k, left, right| {
-            let (l_level, r_level) = self.levels(k);
+            let (l_level, r_level) = fixed.unwrap_or_else(|| self.levels(k));
             let frame = run.offset as usize + (self.start + k - run_start) as usize;
             if let Some(out) = out.channel_mut(0).get_mut(frame) {
                 *out += left * l_level;
@@ -659,9 +663,10 @@ impl Clip {
     /// level; a frame with nothing to read is silence.
     fn add(&self, run: &Run, out: &mut AudioBuffer, (from, until): (i64, i64), frame: impl Fn(i64) -> Option<(f32, f32)>) {
         let run_start = run.position.0;
+        let fixed = self.fixed_levels(from, until);
         for k in from..until {
             let Some((left, right)) = frame(k) else { continue };
-            let (l_level, r_level) = self.levels(k);
+            let (l_level, r_level) = fixed.unwrap_or_else(|| self.levels(k));
             let at = run.offset as usize + (self.start + k - run_start) as usize;
             if let Some(out) = out.channel_mut(0).get_mut(at) {
                 *out += left * l_level;
@@ -670,6 +675,16 @@ impl Clip {
                 *out += right * r_level;
             }
         }
+    }
+
+    /// The fade distances are monotone. Test the closest sample to
+    /// each edge using the same fractional placement as fade_level_placed.
+    fn fixed_levels(&self, from: i64, until: i64) -> Option<(f32, f32)> {
+        (self.curves.is_none()
+            && from < until
+            && (self.fade_in.frames <= 0 || from as f64 - self.fade_edges.fade_in_from >= self.fade_in.frames as f64)
+            && (self.fade_out.frames <= 0 || self.fade_edges.fade_out_to - (until - 1) >= self.fade_out.frames))
+            .then(|| self.levels(from))
     }
 
     /// Item frame `k`'s level on each side: its gain and fade, times its

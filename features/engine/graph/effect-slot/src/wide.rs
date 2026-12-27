@@ -212,18 +212,12 @@ impl WideSlot {
         }
     }
 
-    /// The chain's channels masked by `mask`, summed, at frame `k`.
-    fn summed(channels: &[Vec<f32>], mask: u64, k: usize) -> f32 {
-        let mut sum = 0.0;
-        let mut rest = mask;
-        while rest != 0 {
-            let c = rest.trailing_zeros() as usize;
-            rest &= rest - 1;
-            if let Some(channel) = channels.get(c) {
-                sum += channel[k];
-            }
+    // Pins add in ascending order, including the initial addition to
+    // positive zero. Resolve each source only once per block.
+    fn add(into: &mut [f32], from: &[f32]) {
+        for (sum, sample) in into.iter_mut().zip(from) {
+            *sum += sample;
         }
-        sum
     }
 
     /// The slot's port and side carrying channel `c`, in or out.
@@ -300,9 +294,14 @@ impl Processor for WideSlot {
             };
             let Some(audio) = buffer.get_mut::<Audio>() else { continue };
             for side in 0..audio.channels() {
-                let mask = self.reads.get(first + side).copied().unwrap_or(0);
-                for (k, sample) in audio.channel_mut(side)[..frames].iter_mut().enumerate() {
-                    *sample = Self::summed(&self.channels, mask, k);
+                let mut mask = self.reads.get(first + side).copied().unwrap_or(0);
+                let into = &mut audio.channel_mut(side)[..frames];
+                while mask != 0 {
+                    let c = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    if let Some(channel) = self.channels.get(c) {
+                        Self::add(into, channel);
+                    }
                 }
             }
         }
@@ -318,49 +317,53 @@ impl Processor for WideSlot {
             .share
             .and_then(|output| self.effect_outputs[output].get::<Audio>())
             .map(|share| share.channel(0));
+        let dry = share.is_some_and(|s| s[..frames].iter().all(|x| *x == 0.0));
+        let wet = share.is_none_or(|s| s[..frames].iter().all(|x| *x == 1.0));
         for (c, (channel, line)) in self.channels.iter_mut().zip(self.lines.iter_mut()).enumerate() {
             let bit = 1u64 << c;
-            let mut at = start;
-            let writers = self.writes.iter().any(|mask| mask & bit != 0);
-            for (k, sample) in channel[..frames].iter_mut().enumerate() {
-                let input = *sample;
-                let delayed = if delay == 0 || length == 0 {
-                    input
-                } else {
-                    let read = line[(at + length - delay) % length];
-                    line[at] = input;
-                    read
-                };
-                if length > 0 {
-                    at = (at + 1) % length;
-                }
-                *sample = if writers {
-                    let mut sum = 0.0;
-                    for &(output, first) in &self.written {
-                        let Some(out) = self.effect_outputs[output].get::<Audio>() else {
-                            continue;
-                        };
-                        for side in 0..out.channels() {
-                            if self.writes.get(first + side).is_some_and(|mask| mask & bit != 0) {
-                                sum += out.channel(side)[k];
-                            }
-                        }
-                    }
-                    match share.map_or(1.0, |share| share[k]) {
-                        1.0 => sum,
-                        0.0 => delayed,
-                        share => sum * share + delayed * (1.0 - share),
-                    }
-                } else {
-                    delayed
-                };
-            }
+            let writes = !dry && self.writes.iter().any(|mask| mask & bit != 0);
             let (port, side) = Self::place(c, self.outer_out, &self.outer_lanes_out);
-            if let Some(out) = port
-                .and_then(|port| outputs.get_mut::<Audio>(port))
-                .filter(|buffer| side < buffer.channels())
+            let mut out = port
+                .and_then(|p| outputs.get_mut::<Audio>(p))
+                .filter(|b| side < b.channels())
+                .map(|b| &mut b.channel_mut(side)[..frames]);
+            let channel = &mut channel[..frames];
+            // Read the previous dry samples before overwriting the ring.
+            // Even a fully wet block can be followed by a bypass.
+            if (!writes || !wet)
+                && let Some(dst) = out.as_deref_mut()
             {
-                out.channel_mut(side)[..frames].copy_from_slice(&channel[..frames]);
+                crate::aligned_dry(line, start, delay, channel, dst);
+            }
+            if delay != 0 {
+                crate::remember_dry(line, start, channel);
+            }
+            if !writes {
+                continue;
+            }
+            let Some(out) = out else { continue };
+            // The inputs have all been consumed. Reuse their storage for
+            // the wet sum only when a blend also needs the delayed dry.
+            let sum = if wet { &mut *out } else { &mut *channel };
+            sum.fill(0.0);
+            for &(output, first) in &self.written {
+                let Some(source) = self.effect_outputs[output].get::<Audio>() else {
+                    continue;
+                };
+                for pin in 0..source.channels() {
+                    if self.writes.get(first + pin).is_some_and(|mask| mask & bit != 0) {
+                        Self::add(sum, source.channel(pin));
+                    }
+                }
+            }
+            if !wet && let Some(share) = share {
+                for ((dst, sample), &gain) in out.iter_mut().zip(channel).zip(share) {
+                    *dst = match gain {
+                        1.0 => *sample,
+                        0.0 => *dst,
+                        _ => *sample * gain + *dst * (1.0 - gain),
+                    };
+                }
             }
         }
         if length > 0 {
