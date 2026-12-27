@@ -3,17 +3,8 @@
 //! the dual-buffer engine, its plan and its player unit by unit, then the
 //! song played whole and played ahead, nulled).
 //!
-//! Render-ahead is half built. `render-ahead-player` has its parts: the
-//! course of the transport foreseen, the place an edit rewinds, the aim,
-//! the chunks, runs, editions and their fades, the feed with each live
-//! track's lanes and meters by the grain, the live set, and the thread that
-//! renders ahead (`AheadThread`, over the engine's `Ahead`); the old suite's
-//! 11 unit tests are that crate's, with its own on the thread. Not built:
-//! the engine's half. Nothing implements `Ahead` over a copy of the song,
-//! the live graph isn't split to take the player's window, and
-//! `audio_health`'s `ahead_*` readings stay at zero. The 9 tests of the song
-//! played ahead, written whole against the engine, stay ignored with that
-//! reason.
+//! The player crate tests the scheduling primitives. Here a single graph
+//! runs split or whole, and we compare the audio and meters at the output.
 //!
 //! What changed in the meaning, said once:
 //! - Old `play` paced each block like a device (slept a block's time) so
@@ -570,4 +561,21 @@ fn played_ahead_the_device_block_allocates_nothing() {
     let health = song.engine().audio_health().unwrap_or_default();
     assert_eq!(health.ahead_restarts, 1, "played ahead throughout");
     assert!(health.ahead_rewinds >= 1, "the edits were heard as editions");
+}
+
+#[test]
+fn the_performance_meter_reports_guard_work_only_while_enabled() {
+    let song = split_song("ahead-meter", true, None);
+    song.play_from(0.0);
+    for _ in 0..60 {
+        let _ = song.render(u64::from(BLOCK));
+    }
+    let engine = song.engine();
+    let meter = engine.performance();
+    assert!(meter.ahead_cpu_pct > 0.0);
+    assert_eq!(meter.ahead_short, engine.audio_health().unwrap().ahead_underruns);
+    set_render_ahead(&song, false);
+    let health = engine.audio_health().unwrap();
+    assert_eq!((health.ahead_ms, health.ahead_aim_ms), (0.0, 0.0));
+    assert_eq!(engine.performance().ahead_cpu_pct, 0.0);
 }
