@@ -35,6 +35,7 @@ use crate::{Config, Engine, Output, RenderError};
 #[derive(Default)]
 struct Scan {
     done: AtomicBool,
+    gain_found: AtomicBool,
     generation: Mutex<u64>,
     changed: Condvar,
     wanted: Mutex<Vec<String>>,
@@ -104,7 +105,7 @@ struct Scanning {
 
 impl Scanning {
     fn found(&self, id: PluginId) -> Result<PluginId, PluginError> {
-        match self.scan.scanning() && id.format != Format::Vst {
+        match self.scan.scanning() && !self.scan.gain_found.load(Ordering::SeqCst) && id.format != Format::Vst {
             true => Err(PluginError::Scanning { id: id.to_string() }),
             false => Ok(as_the_fakes(id)),
         }
@@ -138,7 +139,7 @@ impl PluginHost for Scanning {
         self.host.scan(formats)
     }
     fn plugins(&self) -> Vec<Descriptor> {
-        if self.scan.scanning() {
+        if self.scan.scanning() && !self.scan.gain_found.load(Ordering::SeqCst) {
             return Vec::new();
         }
         let mut plugins = self.host.plugins();
@@ -491,5 +492,43 @@ fn a_render_is_refused_naming_the_slots_when_the_scan_doesnt_end_in_time() {
     match engine.wait_for_plugins(Duration::from_millis(100)) {
         Err(RenderError::PluginsLoading { slots }) => assert_eq!(slots, ["CLAP: Gain (Example)"]),
         other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn unrelated_scan_progress_does_not_retry_unavailable_slots() {
+    for id in [PluginId::new(Format::Clap, "missing"), PluginId::new(Format::Vst, "Gain.vst")] {
+        let scan = Arc::new(Scan::default());
+        let engine = engine_holding(&scan, &id, "Waiting");
+        assert!(waiting(&engine));
+        let initial = scan.refused.load(Ordering::SeqCst);
+        assert!(initial > 0);
+        for _ in 0..22 {
+            *scan.generation.lock().unwrap() += 1;
+            scan.changed.notify_all();
+            // Force a check now, whether or not the watcher coalesces updates.
+            assert!(matches!(
+                engine.wait_for_plugins(Duration::ZERO),
+                Err(RenderError::PluginsLoading { .. })
+            ));
+        }
+        assert_eq!(scan.refused.load(Ordering::SeqCst), initial);
+        scan.finish();
+        engine.wait_for_plugins(Duration::from_secs(1)).unwrap();
+        assert!(!waiting(&engine));
+    }
+}
+
+#[test]
+fn a_matching_bundle_plays_before_the_rest_of_the_scan_ends() {
+    for id in [plugin_host_fake::gain(), PluginId::new(Format::Vst, "Gain.vst")] {
+        let scan = Arc::new(Scan::default());
+        let engine = engine_holding(&scan, &id, "Gain");
+        assert!(waiting(&engine));
+        scan.gain_found.store(true, Ordering::SeqCst);
+        engine.wait_for_plugins(Duration::ZERO).unwrap();
+        assert!(scan.scanning());
+        assert!(ready(&engine));
+        scan.finish();
     }
 }
