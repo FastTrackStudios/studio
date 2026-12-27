@@ -8,6 +8,7 @@ use face::{FaceProps, ProcessorFaces};
 use face_form::FormFactor;
 use saturation::id;
 mod panel;
+pub use panel::saved_program;
 
 /// The drive's processor id.
 pub const PROCESSOR: &str = "fts:saturation";
