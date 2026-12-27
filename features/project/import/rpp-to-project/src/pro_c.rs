@@ -238,7 +238,9 @@ fn parallel_gain(p: &[f32; 100], values: &mut Settings) -> Option<String> {
         // With an independent dry fader the original scales wet and
         // output dB by Mix, adding a linear share of the parallel dry
         // signal. Fold those into the two faders before summing. Scale
-        // the reduction slope, saturating at the native limiter ratio.
+        // the reduction slope below unity. Above unity the measured
+        // transfer still has a finite slope. Scale the excess ratio
+        // there so a moderate ratio cannot turn into a brick wall.
         let dry = get(id::DRY_GAIN)?;
         let output = get(id::OUTPUT_LEVEL)?;
         if dry <= comp::DRY_OFF_DB || !(0.0..=2.).contains(&mix) || mix == 0. {
@@ -254,6 +256,7 @@ fn parallel_gain(p: &[f32; 100], values: &mut Settings) -> Option<String> {
         for (k, x) in &mut adjusted {
             *x = match k.as_str() {
                 id::MIX => 1.,
+                id::RATIO if mix > 1. && p[0] == 1. => (1. + mix * (*x - 1.)).min(comp::RATIO_INFINITY_SENTINEL),
                 id::RATIO => (1. - mix * slope).max(comp::RATIO_INFINITY_SENTINEL.recip()).recip(),
                 id::RANGE => (range * mix).min(60.),
                 id::OUTPUT_LEVEL => output * mix,
@@ -274,6 +277,74 @@ fn parallel_gain(p: &[f32; 100], values: &mut Settings) -> Option<String> {
     adjusted.iter_mut().find(|(k, _)| k == id::MAKEUP)?.1 = makeup;
     *values = adjusted;
     Some(format!(" · estimated auto gain {gain:+.2} dB, wet trim {makeup:+.2} dB{note}"))
+}
+
+// The driven pre stage has unity small-signal gain. Sine sweeps put
+// its soft knee near +10 dBFS before drive. Approximate the bend with
+// the native soft ceiling. Match detector sensitivity and attack together
+// so short peaks can still cross the threshold after the input is shaped.
+// Below 10 dB the required ceiling exceeds the native maximum.
+fn pre_drive(p: &[f32; 100], values: &mut Settings) -> Option<String> {
+    if p[0] != 1. || p[12] != 3. || p[13] != 0. || p[17] != -1. || p[88] != 1. || !(10.0..=24.0).contains(&p[14]) {
+        return None;
+    }
+    let drive = f64::from(p[14]);
+    let get = |key: &str| values.iter().find(|(k, _)| k == key).map(|(_, v)| *v);
+    let detector = get(id::SC_LEVEL)? - drive;
+    let attack = get(id::ATTACK)? / 10_f64.powf(drive / 20.);
+    if detector < -36. || attack < comp::MIN_ATTACK_MS {
+        return None;
+    }
+    for (key, value) in &mut *values {
+        match key.as_str() {
+            id::SC_LEVEL => *value = detector,
+            id::ATTACK => *value = attack,
+            _ => {}
+        }
+    }
+    values.push((id::CHARACTER_PLACE.into(), 1.));
+    values.push((id::CEILING.into(), 10_f64.powf((10. - drive) / 20.)));
+    Some(format!(
+        " · pre-drive estimated with soft ceiling, detector {detector:.2} dB and attack {attack:.2} ms"
+    ))
+}
+
+// Low-ratio TTM lifts quiet material as well as reducing peaks. The
+// measured middle band rises about 0.54 times the slope below its lower
+// knee (native 0.46). Match the quiet 997 Hz probe at -80 dBFS and
+// subtract the native middle band's automatic gain at its three anchors.
+// Limit this approximation to the low-ratio branch of the native curve.
+fn ttm_gain(p: &[f32; 100], values: &mut Settings) -> Option<String> {
+    if p[0] != 5. || p[2] != 0. || p[19] != 1. || p[88] != 1. {
+        return None;
+    }
+    let mut middle = values.clone();
+    let get = |key: &str| values.iter().find(|(k, _)| k == key).map(|(_, v)| *v);
+    let ratio = get(id::RATIO)?;
+    let threshold = get(id::THRESHOLD)?;
+    let range = get(id::RANGE)?;
+    if !(1.0..2.0).contains(&ratio) || threshold > -12. || get(id::KNEE)? > 6. {
+        return None;
+    }
+    for (key, value) in &mut middle {
+        match key.as_str() {
+            id::RATIO => *value = (1. - 0.25 * (ratio - 1.)).recip(),
+            id::THRESHOLD => *value += 4.,
+            _ => {}
+        }
+    }
+    let (_, native) = curve_gain(&middle, 4.)?;
+    let slope = 1. - ratio.recip();
+    let lift = (80. + threshold - 5.8) * slope;
+    let extra = (0.54 * lift).min(0.6 * range) - (0.46 * lift).min(0.6 * range);
+    let auto = 0.6 * ((-threshold - 4.7) * slope).min(range);
+    let delta = auto + extra - native;
+    let wet = get(id::MAKEUP)? + delta;
+    if !(-36.0..=36.).contains(&wet) {
+        return None;
+    }
+    values.iter_mut().find(|(k, _)| k == id::MAKEUP)?.1 = wet;
+    Some(format!(" · estimated TTM auto gain and quiet lift {delta:+.2} dB on wet gain"))
 }
 
 fn decode(processor: &str, bytes: &[u8]) -> Option<(Settings, String)> {
@@ -310,10 +381,14 @@ fn decode(processor: &str, bytes: &[u8]) -> Option<(Settings, String)> {
             manual.push(format!("{}={v}", name(i)));
         }
     }
-    let adjustment = vocal_makeup(&p, &mut values)
+    let mut adjustment = vocal_makeup(&p, &mut values)
         .map(|trim| format!(" · estimated Vocal auto gain adjustment {trim:+.2} dB on wet gain"))
         .or_else(|| parallel_gain(&p, &mut values))
+        .or_else(|| ttm_gain(&p, &mut values))
         .unwrap_or_default();
+    if let Some(note) = pre_drive(&p, &mut values) {
+        adjustment.push_str(&note);
+    }
     let summary = format!(
         "Pro-C 3 preset {label:?} · {} settings carried (ratio, release and hold use measured curves){adjustment} · saved fields (original only, raw values): {}",
         values.len(),
@@ -500,6 +575,41 @@ mod tests {
         }
         let (over, _) = read(1.5, 0., 1.);
         assert!(!over.iter().any(|(k, _)| k == id::MIX_OVER));
+        let ratio = over.iter().find(|(k, _)| k == id::RATIO).unwrap().1;
+        assert!((ratio - (1. + 1.5 * (curves::interpolate(0.5, 1) - 1.))).abs() < 0.001);
+    }
+
+    #[test]
+    fn driven_pre_stage_keeps_the_detector_and_envelope_in_step() {
+        let mut data = component();
+        for (i, value) in [(0, 1_f32), (12, 3.), (14, 12.), (22, -3.), (88, 1.)] {
+            data[12 + i * 4..16 + i * 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let (values, note) = studio_compressor_settings(V3, &data);
+        let get = |key: &str| values.iter().find(|(k, _)| k == key).unwrap().1;
+        assert!(note.contains("pre-drive estimated"));
+        assert_eq!(get(id::CHARACTER_PLACE), 1.);
+        assert_eq!(get(id::SC_LEVEL), -15.);
+        assert!((get(id::CEILING) - 0.7943).abs() < 0.001);
+        assert!((get(id::ATTACK) - 4.02).abs() < 0.01);
+        data[64..68].copy_from_slice(&1_f32.to_le_bytes());
+        assert!(!studio_compressor_settings(V3, &data).1.contains("pre-drive estimated"));
+    }
+
+    #[test]
+    fn low_ratio_ttm_accounts_for_lift_only_with_auto_gain() {
+        let mut data = component();
+        for (i, value) in [(0, 5_f32), (1, -20.), (4, 0.325), (5, 2.), (6, 30.), (17, -0.4), (19, 1.), (88, 1.)] {
+            data[12 + i * 4..16 + i * 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let (settings, note) = studio_compressor_settings(V3, &data);
+        assert!(note.contains("quiet lift"));
+        let wet = settings.iter().find(|(k, _)| k == id::MAKEUP).unwrap().1;
+        assert!((4.0..5.0).contains(&wet));
+        data[88..92].copy_from_slice(&0_f32.to_le_bytes());
+        let (manual, note) = studio_compressor_settings(V3, &data);
+        assert!(!note.contains("quiet lift"));
+        assert!(manual.contains(&(id::MAKEUP.into(), 0.)));
     }
 
     #[test]
