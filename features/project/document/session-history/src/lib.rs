@@ -821,24 +821,25 @@ impl SessionHistory {
         let store = Store::open(&history).map_err(history_error(&history))?;
         // A peer of its own for each opening: what the history already
         // holds is then another peer's, never a step this copy's undo takes back.
-        let mut doc = LoroProject::new(fresh_peer());
         let mut recovered = false;
-        if had_history {
-            let stored = store.load().map_err(history_error(&history))?;
-            let all = stored.all();
-            if !all.is_empty()
-                && let Err(why) = doc.import_all(&all)
-            {
-                let Some(good) = recovery::last_good(&store, &history, &all)? else {
-                    return Err(SessionError::NotAHistory {
-                        path: shown(&history),
-                        why: why.to_string(),
-                    });
-                };
-                doc = good;
-                recovered = true;
+        let mut doc = if had_history {
+            let all = store.load().map_err(history_error(&history))?.all();
+            match LoroProject::restore(fresh_peer(), &all) {
+                Ok(doc) => doc,
+                Err(why) => {
+                    let Some(good) = recovery::last_good(&store, &history, &all)? else {
+                        return Err(SessionError::NotAHistory {
+                            path: shown(&history),
+                            why: why.to_string(),
+                        });
+                    };
+                    recovered = true;
+                    good
+                }
             }
-        }
+        } else {
+            LoroProject::new(fresh_peer())
+        };
         let since_snapshot = store
             .last_update()
             .and_then(|last| Ok(last - store.last_snapshot()?))

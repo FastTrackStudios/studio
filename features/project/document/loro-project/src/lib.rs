@@ -383,7 +383,18 @@ impl LoroProject {
 
     /// A new, empty copy. `peer` is different on every device and for every person.
     pub fn new(peer: u64) -> LoroProject {
+        Self::observe(LoroDoc::new(), peer)
+    }
+
+    /// Restore a fresh copy before attaching edit observers. There is no
+    /// previous view to invalidate or local edit to rescue on initial load.
+    pub fn restore(peer: u64, changes: &[Vec<u8>]) -> Result<Self, LoroError> {
         let doc = LoroDoc::new();
+        doc.import_batch(changes)?;
+        Ok(Self::observe(doc, peer))
+    }
+
+    fn observe(doc: LoroDoc, peer: u64) -> Self {
         doc.set_peer_id(peer).expect("a peer id");
         let mut undo = UndoManager::new(&doc);
         undo.set_merge_interval(0); // one step is one undo
@@ -4941,4 +4952,68 @@ fn print_path_shared_bus_stays_open_and_source_edits_warn_across_reopen() {
     );
     doc.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
     assert!(!doc.state().items.all().iter().any(prints::stale));
+}
+
+#[test]
+#[ignore = "set HISTORY_UPDATES to an ordered directory of update blobs"]
+fn time_restoring_history() {
+    use std::time::Instant;
+    let mut paths = std::fs::read_dir(std::env::var_os("HISTORY_UPDATES").unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    paths.sort();
+    let changes: Vec<_> = paths.iter().map(|path| std::fs::read(path).unwrap()).collect();
+    assert!(!changes.is_empty());
+    let mut snapshot = Vec::new();
+    let mut reference = None;
+    for mode in ["observed", "restore", "snapshot"] {
+        let start = Instant::now();
+        let doc = match mode {
+            "observed" => {
+                let mut doc = LoroProject::new(1);
+                doc.import_all(&changes).unwrap();
+                doc
+            }
+            "restore" => LoroProject::restore(1, &changes).unwrap(),
+            _ => LoroProject::restore(1, std::slice::from_ref(&snapshot)).unwrap(),
+        };
+        let imported = start.elapsed();
+        let state = doc.state();
+        eprintln!("{mode}: import {imported:?}, through state {:?}", start.elapsed());
+        if let Some(before) = &reference {
+            assert!(before == &state);
+        } else {
+            reference = Some(state);
+            let start = Instant::now();
+            snapshot = doc.snapshot();
+            eprintln!("snapshot {} bytes in {:?}", snapshot.len(), start.elapsed());
+        }
+    }
+}
+
+#[test]
+fn restoring_before_observing_preserves_history_and_only_undoes_new_edits() {
+    let add = |id| {
+        ProjectAction::from(track::TrackAction::AddTrack {
+            track: Track::new(TrackId(id), "Take"),
+        })
+    };
+    let mut source = LoroProject::new(1);
+    source.execute_all(&[add(1)]).unwrap();
+    let first = source.version();
+    let before = source.state();
+    let base = source.snapshot();
+    source.execute_all(&[add(2)]).unwrap();
+    let tail = source.missing_from(&first);
+    let mut restored = LoroProject::restore(2, &[base, tail]).unwrap();
+    assert_eq!(restored.state(), source.state());
+    assert_eq!(restored.state_at(&first), Some(before));
+    assert_eq!(restored.undo_count(), 0);
+    restored.execute_all(&[add(3)]).unwrap();
+    source.execute_all(&[add(4)]).unwrap();
+    restored.receive(&[source.missing_from(&restored.version())]).unwrap();
+    restored.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+    assert_eq!(restored.state(), source.state());
+    assert!(LoroProject::restore(3, &[vec![1, 2, 3]]).is_err());
 }
