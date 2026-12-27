@@ -408,7 +408,9 @@ hold the final value to stop, or Write to write during playback.
 
 Ctrl+Alt+P cycles the selected strip’s visible lanes and picks the nearest
 point to the edit cursor. Use [ or ] to move to the previous or next point.
-Hold Shift to extend the selection.
+Hold Shift to extend the selection. The header shows the selected value.
+In a volume lane the bright line marks 0 dB and the faint line marks half
+gain (about −6 dB). Drag above the bright line to boost the signal.
 
 Drag on empty lane space to select points. Shift-click adds to the selection
 and Ctrl-click toggles a point. Drag a selected point to move the group.

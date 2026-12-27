@@ -277,7 +277,7 @@ pub fn draft(project: &ProjectState, id: EnvelopeId, edit: &Edit, lane: f64) -> 
 
 /// `value` of the parameter at `address`, as its lane says it: a volume in
 /// dB, a pan by its side, a mute's state, anything else by its share.
-fn said(address: &parameters::Address, value: f64) -> String {
+pub fn said(address: &parameters::Address, value: f64) -> String {
     use automation::Target;
     if automation::edits::is_gain(address) {
         return format!("{} dB", mixer_view_model::db_label(value));

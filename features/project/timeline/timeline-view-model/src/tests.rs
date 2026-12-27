@@ -137,10 +137,10 @@ fn shown_envelopes_get_a_lane_under_their_track() {
     assert_eq!(bass[0].height, 60.0);
     assert_eq!(bass[0].envelope.name, "Volume");
     assert!(bass[0].automation_items.is_empty());
-    // A volume on the fader's taper: unity is a little under three-quarters up.
+    // Unity aligns with the lane's 0 dB rule.
     let (at, unity) = bass[0].envelope.points[0];
     assert_eq!(at, 0.0);
-    assert!((f64::from(unity) - mixer_view_model::fader::position(1.0)).abs() < 1e-6);
+    assert!((f64::from(unity) - 0.8).abs() < 1e-6);
     assert_eq!(bass[0].envelope.points[1], (4.0, 0.0));
 }
 
@@ -839,18 +839,20 @@ fn height_at(line: &[(f32, f32)], at: f32) -> f32 {
     low + (high - low) * (at - from) / (to - from)
 }
 
-/// Between two points the line shows what's heard: from 0 dB to silence the
-/// gain is half way down at half time, which is −6 dB, high on the taper.
+/// Half gain (−6 dB) is halfway between the bottom and unity. Levels
+/// above unity keep their own room, right up to the maximum.
 #[test]
 fn a_volume_lane_is_drawn_as_it_is_heard_between_its_points() {
     let line = drawn(&project());
-    let heard = mixer_view_model::fader::position(0.5) as f32;
-    assert!((height_at(&line, 2.0) - heard).abs() < 0.03, "{line:?}");
-    // Close to the silence too, where the taper is steepest.
-    let near = mixer_view_model::fader::position(0.01) as f32;
-    assert!((height_at(&line, 3.96) - near).abs() < 0.03, "{line:?}");
-    let straight = mixer_view_model::fader::position(1.0) as f32 / 2.0;
-    assert!(heard > straight + 0.05, "not the straight line's middle");
+    assert!((height_at(&line, 2.) - 0.4).abs() < 0.001);
+    assert!((height_at(&line, 3.96) - 0.008).abs() < 0.001);
+    for target in [Target::Volume(BASS), Target::MasterVolume, Target::SendVolume(routing::SendId(3))] {
+        let address = target.address();
+        for gain in [0., 0.25, 0.5, 0.75, 1., 2., automation::MAX_GAIN] {
+            let height = crate::lane_value(&address, gain);
+            assert!((crate::value_at_lane(&address, height) - gain).abs() < 1e-8);
+        }
+    }
 }
 
 /// A step is drawn as one: level to the next point, then there.
@@ -905,7 +907,7 @@ fn a_sends_envelope_has_a_lane_under_its_track() {
     assert!(lane.bypassed && !lane.armed);
 }
 
-/// Every gain is on the fader's taper, the trim too: +3 dB there and back.
+/// Trim uses the gain lane scale too. +3 dB there and back.
 #[test]
 fn a_trim_lane_reaches_over_unity() {
     let trim = parameters::Address {

@@ -273,6 +273,7 @@ pub struct EnvelopePreview {
 pub struct EnvelopeLaneView {
     /// Indices into the preview, derived from live point ids after drafting.
     pub selected: std::collections::BTreeSet<usize>,
+    pub gain: bool,
     pub id: automation::EnvelopeId,
     pub envelope: EnvelopePreview,
     /// The value under the hand while the lane is dragged; else empty.
@@ -535,11 +536,16 @@ fn sent(project: &ProjectState, send: routing::SendId, what: &str) -> String {
 }
 
 /// Where `value` sits in the lane, 0 at the bottom and 1 at the top: a
-/// volume on the fader's taper (as REAPER draws a volume envelope), any
+/// volume uses four fifths of the lane for silence to unity, with headroom above. Any
 /// other over its range.
 pub fn lane_value(address: &Address, value: f64) -> f64 {
     if automation::edits::is_gain(address) {
-        return mixer_view_model::fader::position(value);
+        let gain = value.clamp(0., automation::MAX_GAIN);
+        return if gain <= 1. {
+            0.8 * gain
+        } else {
+            0.8 + 0.2 * gain.ln() / automation::MAX_GAIN.ln()
+        };
     }
     let Some(target) = Target::from_address(address) else {
         return value.clamp(0.0, 1.0);
@@ -574,7 +580,7 @@ const PIECES: f64 = 24.0;
 
 /// What `envelope` plays, its automation items with it, as straight pieces
 /// up its lane: between two points a gain isn't a straight line on the
-/// fader's taper, a stepped segment is a step and a curved one curved.
+/// lane scale, a stepped segment is a step and a curved one curved.
 fn drawn_curve(project: &ProjectState, envelope: &Envelope) -> Vec<(f32, f32)> {
     let points = automation::flatten(envelope, &project.automation_items);
     let lane = |value: f64| lane_value(&envelope.target, value);
@@ -679,6 +685,7 @@ fn drafted_lane(project: &ProjectState, draft: &envelope::Draft) -> EnvelopeLane
 fn lane_view(project: &ProjectState, envelope: &Envelope, readout: &str) -> EnvelopeLaneView {
     EnvelopeLaneView {
         selected: Default::default(),
+        gain: automation::edits::is_gain(&envelope.target),
         id: envelope.id,
         envelope: envelope_preview(project, envelope),
         readout: readout.to_owned(),
@@ -876,7 +883,11 @@ pub const GESTURES: &[(&str, &str)] = &[
 pub fn value_at_lane(address: &Address, lane: f64) -> f64 {
     let lane = lane.clamp(0.0, 1.0);
     if automation::edits::is_gain(address) {
-        return mixer_view_model::fader::gain(lane);
+        return if lane <= 0.8 {
+            lane / 0.8
+        } else {
+            automation::MAX_GAIN.powf((lane - 0.8) / 0.2)
+        };
     }
     let Some(target) = Target::from_address(address) else { return lane };
     match &target {
