@@ -518,6 +518,33 @@ For example, for envelope 7 with a time selection and the resulting item 1,
 The `timeline` actions take song seconds. The `automation_items` actions
 use the envelope’s timebase. A pool’s points are relative to its start.
 
+### Effect rides
+
+For a repeatable ride, automate a control on the running effect. Prepare
+the circuit and latency before playback. An envelope cannot load a model
+or make the graph change its delay in the middle of a block. A switch
+can work between compatible settings and stay put at other settings.
+
+| Built-in effect | Settings that can require a new graph or loaded model |
+|---|---|
+| Bass Channel | Transpose |
+| Compressor | Lookahead, oversampling |
+| De-esser | Lookahead |
+| Delay, reverb | Profile, including changes to the convolution source |
+| EQ | Model, character, phase mode |
+| Gate | Style |
+| Mic modeling | Source, models, dual and stereo routing |
+| Modulation | Circuit |
+| Pitch correction | Voice and latency |
+| Pitch | Algorithm |
+| Saturation | Profile, multiband mode and band layout |
+
+Amp Sim, Bass Enhancer, Limiter, Neural Amp, Transient and Unison also
+accept rides. A control on an inactive band or unloaded model can have
+no audible effect. For a hosted plug-in use its published parameter id.
+A whole Signal chain and its macro controls do not expose individual
+internal parameters in this menu.
+
 ### Focus the mixer
 
 Use `mixer_view.show_only` with `{"track":7,"vca":true}` to spill the

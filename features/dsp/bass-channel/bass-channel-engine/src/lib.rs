@@ -160,11 +160,12 @@ mod tests {
     processor_conformance::suite!(|| BassChannel::make(RATE, [None, None]).unwrap().1);
     #[test]
     fn its_envelopes_are_heard() {
-        processor_conformance::its_envelopes_are_heard(
+        processor_conformance::check_rides(
             || BassChannel::make(RATE, [None, None]).unwrap(),
             |controller, index, value| controller.set_all([(index, value)]),
             &bass_channel::parameters(),
             &[("output", 0.2)],
+            &["transpose"],
         );
     }
     #[test]

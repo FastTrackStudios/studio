@@ -3,11 +3,12 @@ processor_conformance::suite!(|| crate::Gate::new(time::SampleRate::constant(48_
 
 #[test]
 fn its_envelopes_are_heard() {
-    processor_conformance::its_envelopes_are_heard(
+    processor_conformance::check_rides(
         || crate::Gate::new(time::SampleRate::constant(48_000)),
         |controller, index, value| controller.set_all([(index, value)]),
         &gate::parameters(),
         // The tone never falls below its default threshold.
         &[("threshold", 0.9)],
+        &["style"],
     );
 }
