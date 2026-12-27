@@ -125,7 +125,7 @@ pub fn FolderPickHere() -> Element {
     };
     let (title, button) = match pick.what {
         For::OpenProject => ("Open Session or REAPER project", "Open"),
-        For::BassPresets(_) => ("Bass Channel presets", "Open folder"),
+        For::BassPresets(_) => ("Bass Channel folder", "Open folder"),
         For::Masters(_) => ("Output folder", "Use folder"),
         For::MissingMedia => ("Find the missing files in", "Look here"),
         For::FirstSave { .. } => ("Save the song in", "Save"),

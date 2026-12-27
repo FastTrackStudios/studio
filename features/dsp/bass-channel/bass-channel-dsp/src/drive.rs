@@ -73,6 +73,9 @@ pub struct Drive {
     history: [f64; 12],
     tone: [f64; 7],
     zero: [f64; 2],
+    pub(super) dynamic: bool,
+    primed: bool,
+    stages: [crate::dynamic::Stage; 2],
     high: bool,
     rate: f64,
 }
@@ -87,6 +90,9 @@ impl Drive {
             tone: [0.; 7],
             zero: [0.; 2],
             high,
+            dynamic: false,
+            primed: false,
+            stages: Default::default(),
             rate,
         }
     }
@@ -122,19 +128,38 @@ impl Drive {
             0.084 - 0.108 * amount
         };
         self.tone[1] -= 2. * shelf * (self.rate / 48000.).powi(2).min(4.);
-        self.model = if self.high { HIGH } else { MID };
+        self.model = if self.dynamic {
+            crate::dynamic::MODELS[usize::from(self.high)]
+        } else if self.high {
+            HIGH
+        } else {
+            MID
+        };
         for value in &mut self.model[..37] {
             *value *= gain;
         }
         for value in &mut self.model[37..74] {
             *value *= trim;
         }
+        if self.dynamic && !self.primed {
+            let b = &crate::dynamic::KNEES[usize::from(self.high)];
+            self.stages[0].prime(&self.model[96..], &b[0], self.rate);
+            self.stages[1].prime(&self.model[93..96], &b[1], self.rate);
+        }
+        self.primed = self.dynamic;
         self.zero = [clip(0., &self.model[96..]), clip(0., &self.model[93..96])];
     }
     pub fn process(&mut self, input: f64) -> f64 {
         let p = &self.model;
-        let x = clip(self.pre.process(input, &p[..37]), &p[96..]) - self.zero[0];
-        let y = clip(self.coupling.process(x, &p[74..93]), &p[93..96]) - self.zero[1];
+        let mut shape = |i: usize, x: f64, k: &[f64]| {
+            if self.dynamic {
+                self.stages[i].tick(x, k, &crate::dynamic::KNEES[usize::from(self.high)][i], self.rate)
+            } else {
+                clip(x, k) - self.zero[i]
+            }
+        };
+        let x = shape(0, self.pre.process(input, &p[..37]), &p[96..]);
+        let y = shape(1, self.coupling.process(x, &p[74..93]), &p[93..96]);
         let z = self.post.process(y, &p[37..74]);
         // Six frames of delay keep the filter linear phase.
         let centre = self.history[6];

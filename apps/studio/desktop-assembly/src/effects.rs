@@ -757,7 +757,8 @@ fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&
             };
             let (a, b) = (load(&files[0])?, load(&files[1])?);
             made!(
-                bass_channel_engine::BassChannel::make(making.rate, [a.as_deref(), b.as_deref()]).map_err(failed)?,
+                bass_channel_engine::BassChannel::with_state(making.rate, [a.as_deref(), b.as_deref()], block.state.as_deref())
+                    .map_err(failed)?,
                 latency,
                 |_| None,
                 |controller: &bass_channel_engine::BassChannelController| {

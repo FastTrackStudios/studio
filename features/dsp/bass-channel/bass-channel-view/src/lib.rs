@@ -1,5 +1,6 @@
 //! Bass Channel. A live Frame spectrum behind three movable handles.
 mod browser;
+mod cabinet;
 use audio_editor_canvas::{Held, Layered, Painter};
 use bass_channel::{DEFAULTS, Values};
 pub use browser::{BassPreset, Library, Save};
@@ -548,6 +549,7 @@ fn Panel(face: FaceProps) -> Element {
                 "{reduction:.1} dB"
             }
             if cabinet() {
+                cabinet::Packs {face:face.clone(),values}
                 div { style: "display:flex;align-items:center;gap:20px;justify-content:space-around;background:#14171c;padding:14px;flex-wrap:wrap;",
                     Speaker { face: face.clone(), values }
                     div { style: "flex:1;min-width:330px;",
@@ -556,7 +558,7 @@ fn Panel(face: FaceProps) -> Element {
                                 {row(&[index, index + 1, index + 6])}
                                 {row(&[index + 2, index + 3, index + 4, index + 5])}
                             }
-                            if values[index + 1] >= 5.5 {
+                            if values[index + 1] >= 5.5 && bass_channel_dsp::pack::name(face.session.as_ref().and_then(|s|s.state.as_deref())).is_none() {
                                 if let Some(session) = face.session.clone() {
                                     {
                                         let mut files: [Option<String>; 2] = session
@@ -588,7 +590,7 @@ fn Panel(face: FaceProps) -> Element {
                 {row(&[24])}
             } else {
                 Scope { face: face.clone(), values, grab }
-                {row(&[5, 17, 18, 19, 20, 21, 22, 23, 24])}
+                {row(&[5, 41, 17, 18, 19, 20, 21, 22, 23, 24])}
             }
         }
     }
