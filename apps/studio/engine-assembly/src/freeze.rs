@@ -155,6 +155,7 @@ impl crate::Engine {
     /// Render on the engine's own offline copy. Only the aligned post-FX
     /// tap is written. An unavailable tap never falls back to a solo render.
     pub fn freeze_track(&self, track: TrackId, tail: f64) -> Result<ItemAction, String> {
+        let _job = crate::Activity::start(&self.jobs, "Freezing track");
         let folder = self.session_folder().ok_or("Save the song before freezing a track")?;
         self.freeze_in(track, tail, &folder)
     }

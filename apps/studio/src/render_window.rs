@@ -406,7 +406,7 @@ pub fn RenderHere() -> Element {
     rsx! {
         // Centred by the backdrop's flex, not a transform: what finds an
         // element to point at places it where it's drawn.
-        div { style: "position:absolute; inset:0; z-index:60; background:rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center;",
+        div { style: "position:absolute; inset:0 0 22px; z-index:60; background:rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center;",
             if now.page != Page::Album {crate::delivery::Masters { bounce: bounce() }}
             div {
                 "data-render-sheet": "",

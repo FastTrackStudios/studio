@@ -147,6 +147,13 @@ impl Engine {
                         })
                     })?;
                 }
+                let _writing = match file {
+                    ProjectFileAction::SaveSession { .. } | ProjectFileAction::CheckpointSession { .. } => {
+                        Some(crate::Activity::start(&self.jobs, "Saving song"))
+                    }
+                    ProjectFileAction::BackupSession { .. } => Some(crate::Activity::start(&self.jobs, "Copying media")),
+                    _ => None,
+                };
                 if let ProjectFileAction::SaveSession { to: Some(to) } = file {
                     self.keep_media_where_it_is(Path::new(to.strip_suffix(".session").unwrap_or(to)));
                 }
@@ -401,6 +408,7 @@ impl Engine {
     /// kept first.
     pub fn save(&self) -> Result<std::path::PathBuf, OpenError> {
         self.keep_windows_changes(Windows::All);
+        let _job = crate::Activity::start(&self.jobs, "Saving song");
         Ok(self.session.save()?)
     }
 
