@@ -227,7 +227,8 @@ fn insert(screen: &Screen, files: Vec<PathBuf>, target: Target) {
         return;
     }
     let screen = screen.clone();
-    spawn(async move {
+    // The picker unmounts immediately. Finish the edit in the window scope.
+    dioxus::core::spawn_forever(async move {
         let result = loop {
             match recv.try_recv() {
                 Ok(result) => break result,
