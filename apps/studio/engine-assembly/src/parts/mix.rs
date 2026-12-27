@@ -1918,13 +1918,27 @@ impl Mix {
         self.fault = Some(why.to_string());
     }
 
+    /// A visible face reads the processor's current state. Keep its strip
+    /// and downstream paths on the heard block while its taps are open.
+    pub(crate) fn live_tracks(&self, project: &ProjectState) -> std::collections::BTreeSet<TrackId> {
+        let tapped = self
+            .taps
+            .keys()
+            .filter_map(|place| match place.strip {
+                project_graph::TapStrip::Track(track) => Some(track),
+                project_graph::TapStrip::Master => None,
+            })
+            .collect();
+        crate::guard::live_tracks(project, &tapped)
+    }
+
     /// Buffer Guard: each node asked ahead or live as the live set says
     /// now (none ahead while it's off), and the print of the tracks ahead.
     #[tracing::instrument(skip_all, name = "mix.follow_sides")]
     pub(crate) fn follow_sides(&mut self, project: &ProjectState) {
         let Some(guard) = &self.guard else { return };
         let on = guard.on.load(std::sync::atomic::Ordering::Relaxed);
-        let live = crate::guard::live_tracks(project, &std::collections::BTreeSet::new());
+        let live = self.live_tracks(project);
         let ahead: std::collections::BTreeSet<Role> = if on {
             self.nodes
                 .keys()
