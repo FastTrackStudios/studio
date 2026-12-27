@@ -238,6 +238,33 @@ mod tests {
     }
 
     #[test]
+    fn carried_item_envelopes_can_follow_a_slice_but_track_envelopes_cannot() {
+        use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+        let track = TrackId(1);
+        let id = item::ItemId(1);
+        let before = ProjectState::from_parts([Track::new(track, "Kit")], [item::Item::new(id, track, audio_item::KIND, 0., 1.)]);
+        let moved = before
+            .apply(&item::ItemAction::MoveItem { id, track, position: 1. }.into())
+            .unwrap();
+        let pair = |target: Target| project::StepView {
+            before: before.clone().into(),
+            after: moved
+                .apply(
+                    &AutomationAction::AddEnvelope {
+                        envelope: Envelope::new(EnvelopeId(1), target),
+                    }
+                    .into(),
+                )
+                .unwrap()
+                .into(),
+            undone: false,
+            writing: true,
+        };
+        assert_eq!(audio_tracks(&pair(Target::ItemVolume(id))), Some([track].into_iter().collect()));
+        assert_eq!(audio_tracks(&pair(Target::Volume(track))), None);
+    }
+
+    #[test]
     fn movement_visits_only_the_destination_player_and_its_items() {
         let one = TrackId(1);
         let two = TrackId(2);
@@ -339,11 +366,32 @@ fn audio_tracks(pair: &project::StepView) -> Option<std::collections::BTreeSet<T
     let mut base = (*pair.before).clone();
     base.items = pair.after.items.clone();
     base.editing = pair.after.editing.clone();
+    let changed = pair.after.items.changed_since(&pair.before.items);
+    if base.automation != pair.after.automation {
+        // Slices inherit their own volume, pan, mute and pitch rides.
+        // These go through the same player input as the item. Preserve
+        // the full follow for any other envelope or writing mode.
+        use automation::Target;
+        let unchanged = |address: &parameters::Address| match Target::from_address(address) {
+            Some(
+                Target::ItemVolume(id)
+                | Target::ItemPan(id)
+                | Target::ItemMute(id)
+                | Target::ItemPitch(id)
+                | Target::TakeVolume { item: id, .. },
+            ) => changed.binary_search(&id).is_err(),
+            _ => true,
+        };
+        if base.automation.retain_targets(unchanged) != pair.after.automation.retain_targets(unchanged) {
+            return None;
+        }
+        base.automation = pair.after.automation.clone();
+    }
     if !base.same_as(&pair.after) {
         return None;
     }
     let mut tracks = std::collections::BTreeSet::new();
-    for id in pair.after.items.changed_since(&pair.before.items).iter() {
+    for id in changed.iter() {
         let old = pair.before.items.get(*id);
         let new = pair.after.items.get(*id);
         if let (Some(before), Some(after)) = (old, new)

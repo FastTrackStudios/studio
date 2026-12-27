@@ -1268,6 +1268,11 @@ impl Screen {
         let studio = self.platform.studio.borrow();
         studio.may(action.needs()).ok()?;
         let apart = studio.apart()?;
+        if let Action::History(direction) = action
+            && let Some(view) = studio.step_view()
+        {
+            self.presentation.borrow_mut().reverse(&view, *direction, 0);
+        }
         self.hear(|| serde_json::to_value(action).unwrap_or_default());
         Some(apart)
     }

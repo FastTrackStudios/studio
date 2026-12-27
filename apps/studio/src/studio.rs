@@ -181,7 +181,12 @@ impl Apart {
             Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), None)),
             action => match action.project() {
                 Some(step) => {
-                    studio_engine::unless_compared(&self.project.state(), std::slice::from_ref(&step))?;
+                    // Only item actions can change a compared take. Reading
+                    // the previous undo to validate the next one forces a
+                    // full read on the serial writer between reversals.
+                    if matches!(step, ProjectAction::Item(_)) {
+                        studio_engine::unless_compared(&self.project.state(), std::slice::from_ref(&step))?;
+                    }
                     let before = self.shared.version();
                     self.project.execute(step)?;
                     Ok((None, Some(before)))

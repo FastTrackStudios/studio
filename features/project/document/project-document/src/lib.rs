@@ -44,7 +44,7 @@ pub struct ProjectDocument {
     /// once, and only for this exact version interval.
     publication: Mutex<Option<Publication>>,
     /// One reversible presentation, keyed by the last completed write.
-    view: Mutex<Option<(Vec<u8>, project::StepView)>>,
+    view: Arc<View>,
     inner: Arc<Mutex<LoroProject>>,
     followers: Mutex<Vec<Follower>>,
     /// Another copy, read on a thread of its own ([`ProjectDocument::read_apart`]).
@@ -59,6 +59,18 @@ pub struct ProjectDocument {
     /// (a whole session, to a copy that said it had nothing while it took
     /// it in) is passed over, not taken in again (0.4 s for nothing).
     taken: Mutex<std::collections::HashSet<u64>>,
+}
+
+type View = Mutex<Option<(Vec<u8>, project::StepView)>>;
+
+/// Every incoming commit passes here while its writer lock is held.
+/// A read, a duplicate or a heartbeat must not cancel queued reversals.
+fn after_receive(view: &View, copy: &LoroProject) {
+    let stale = view
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take_if(|(version, _)| !copy.is_at(version));
+    drop(stale);
 }
 
 struct Publication {
@@ -211,7 +223,7 @@ impl ProjectDocument {
             reader: OnceLock::new(),
             waiting: Arc::default(),
             publication: Mutex::default(),
-            view: Mutex::default(),
+            view: Arc::default(),
             answered: Mutex::default(),
             taken: Mutex::default(),
         }
@@ -317,6 +329,7 @@ impl ProjectDocument {
         let waiting = std::mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
         if !waiting.is_empty() {
             let _ = copy.receive(&waiting);
+            after_receive(&self.view, copy);
             self.fed(copy);
         }
     }
@@ -326,6 +339,7 @@ impl ProjectDocument {
     fn take_in_apart(&self, changes: &[Vec<u8>]) -> bool {
         let Some(reader) = self.reader.get() else { return false };
         let (inner, waiting, reader, changes) = (self.inner.clone(), self.waiting.clone(), reader.clone(), changes.to_vec());
+        let view = self.view.clone();
         let (started, ready) = std::sync::mpsc::channel::<()>();
         let spawned = std::thread::Builder::new().name("project-arriving".into()).spawn(move || {
             let mut copy = inner.lock().unwrap_or_else(PoisonError::into_inner);
@@ -340,6 +354,7 @@ impl ProjectDocument {
                 }
                 let _ = copy.receive(&after);
             }
+            after_receive(&view, &copy);
             // Read here too, the first time (the whole session).
             if copy.last_read().is_none() {
                 let _ = copy.state();
@@ -384,7 +399,7 @@ impl ProjectDocument {
 
     fn write(&self, copy: &mut LoroProject, from: &[u8], actions: &[ProjectAction], window: bool) -> Result<Vec<u8>, ProjectError> {
         let view = || self.view.lock().unwrap_or_else(PoisonError::into_inner);
-        {
+        let discarded = {
             let mut slot = view();
             if window
                 && let [ProjectAction::History(direction)] = actions
@@ -394,10 +409,12 @@ impl ProjectDocument {
             {
                 pair.undone = !pair.undone;
                 pair.writing = true;
+                None
             } else {
-                *slot = None;
+                slot.take()
             }
-        }
+        };
+        drop(discarded);
         let result = copy.execute_showing(actions, |before, after, count| {
             if window && count >= 1000 && before.snapshots.comparing.is_none() && after.snapshots.comparing.is_none() {
                 let pair = project::StepView {
@@ -450,6 +467,7 @@ impl ProjectDocument {
             // Bytes that aren't changes (corrupt, or not ours) are dropped.
             debug_assert!(false, "import failed: {error}");
         }
+        after_receive(&self.view, &copy);
         self.fed(&copy);
         drop(copy);
         self.changed();
@@ -540,6 +558,7 @@ impl sync::SharedDocument for ProjectDocument {
                 copy = self.copy();
             }
             let taken = copy.receive(&changes);
+            after_receive(&self.view, &copy);
             self.fed(&copy);
             taken
         };
@@ -571,16 +590,14 @@ impl project::Project for ProjectDocument {
     }
 
     fn step_view(&self) -> Option<project::StepView> {
-        // Never wait for a writer. Only its own active presentation is
-        // safe while locked. Any intervening remote version disqualifies it.
-        let copy = self.inner.try_lock().ok();
-        let slot = self.view.try_lock().ok()?;
-        let (version, pair) = slot.as_ref()?;
-        if pair.writing || copy.as_ref().is_some_and(|copy| copy.is_at(version)) {
-            Some(pair.clone())
-        } else {
-            None
-        }
+        // A reader or the next serial write can own the document for a
+        // long time. Its lock says nothing about whether this pair is
+        // still valid. Writers update this slot before releasing it.
+        self.view
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|(_, pair)| pair.clone())
     }
 
     fn begin_group(&self) {
