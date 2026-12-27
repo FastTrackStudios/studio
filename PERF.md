@@ -1520,3 +1520,38 @@ builds the 2560 Album run had 152 late starts, four during setup. The
 longest graph worker wait in the shut-folder edits was 107 ms. Samples
 caught real-time workers blocked in page migration. Raising the normal
 priority of the window cannot prevent those kernel waits.
+
+## Session release playback and first sound (27 December, battleship)
+
+Run on scratch copies. The mix bench uses Studio's built-in processors and a null
+clock. It does not load third-party plug-ins. Pick a section that sounds at the
+start. The default starts at 60 seconds, warms for four and measures ten.
+
+```sh
+cargo build --release -p studio-engine --bench mix
+scripts/session-performance.py "$MIX_BENCH" "$PASS" --block 128 --logs "$LOGS"
+```
+
+Use the executable Cargo reports for the bench as `MIX_BENCH` and a scratch
+.session file as `PASS`. Omit the block option to print 64, 128, 256 and
+512 frames for each file. Add `--check first-sound` for opening through the
+first nonzero null output (under three seconds, sampled from the control
+thread), or `--check playback` for a worst callback below half a block with
+no deadline incidents, streaming shortages or guard underruns. For a long
+run choose `--from` on the bench itself or `--start` on the script, and
+`--seconds` for the duration. The measured section no longer loops at 60 s.
+
+A36 pass, 128 frames at 48 kHz with guard off, concurrent builds and exports,
+release build from 4411cf8e05 with the new counters. Open 12,569 ms, first
+sound 12,577 ms. Callback median 522 µs, p99 3,652 µs, worst 54,496.5 µs,
+1.68 cores. **47 incidents** covered 181 missed deadlines, with 122
+late wakes and 54 graph overruns. Zero clip-blocks short during playback.
+Both targets failed under this load. This is a diagnostic run, unsuitable
+for comparing small changes.
+
+A miss means wake delay plus callback time exceeded the block duration.
+One incident lasts from the first miss through the last consecutive miss.
+A callback finishing on deadline ends it. Late wakes and graph overruns
+measure different intervals and can overlap. The keeper reports the null
+clock's cumulative `missed_callbacks` and `deadline_incidents` as fields
+on the device trace. No project identifiers are included.

@@ -330,6 +330,10 @@ impl Engine {
             load.remaining = remaining;
             load.saved = Some(saved);
         }
+        if let Some(heard) = self.device_heard() {
+            let (missed_callbacks, deadline_incidents) = heard.times().deadline_counts();
+            tracing::info!(missed_callbacks, deadline_incidents, "null device deadlines");
+        }
         let status = self.device_status();
         tracing::info!(
             { telemetry::metric::DEVICE_XRUNS } = status.xruns,

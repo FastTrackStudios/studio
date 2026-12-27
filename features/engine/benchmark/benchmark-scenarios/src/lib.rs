@@ -340,6 +340,10 @@ pub struct Report {
     pub mean_us: f64,
     /// Blocks whose wake-up lateness and time together ran past the deadline.
     pub missed: u64,
+    /// Runs of consecutive missed deadlines, including the catch-up callbacks.
+    pub incidents: u64,
+    /// Session open through the first nonzero device block, if heard during warm-up.
+    pub first_sound_ms: Option<f64>,
     pub late_worst_us: f64,
     /// The process's CPU over the run, in cores (1.0: one core all the time).
     pub cpu_cores: f64,
@@ -361,6 +365,8 @@ pub struct Report {
     /// Clip-blocks the media reader hadn't read in time (#990): over the
     /// whole run, and after the locate when the run located.
     pub media_short: u64,
+    /// Short clip-blocks during playback, excluding open and warm-up.
+    pub playback_short: u64,
     pub locate_to_s: Option<f64>,
     pub media_short_after_locate: Option<u64>,
     /// The files streaming and the memory their windows hold.

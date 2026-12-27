@@ -60,8 +60,7 @@ struct Args {
     warm_seconds: f64,
     record: bool,
     profile: String,
-    /// The device's thread and the graph's workers made real-time (as a
-    /// sound card's are), or left at normal priority.
+    /// Ask for real-time graph workers. The null clock always asks for audio priority.
     realtime: bool,
     /// The owner's song (the golden session) instead of a made-up one;
     /// with stand-in audio generated for its media; played from this many
@@ -467,7 +466,10 @@ fn main() {
         if let Some(fault) = engine.graph_fault() {
             panic!("the session graph: {fault}");
         }
-        (golden_layout(&engine), (a.from, a.from + 60.0))
+        (
+            golden_layout(&engine),
+            (a.from, a.from + 60.0_f64.max(a.warm_seconds + a.play_seconds + 1.0)),
+        )
     } else {
         let (actions, layout) = scenario.actions(&media);
         engine.project.execute_all(actions).expect("the song builds");
@@ -487,7 +489,15 @@ fn main() {
         engine.transport.execute(action).expect("the transport");
     }
     let heard = engine.device_heard().expect("the null device");
-    std::thread::sleep(Duration::from_secs_f64(a.warm_seconds));
+    // Only the control thread polls. Keep the same total warm-up even
+    // when the chosen section starts with silence.
+    let warm = Duration::from_secs_f64(a.warm_seconds);
+    let warming = Instant::now();
+    while a.session.is_some() && heard.loudest() == 0.0 && warming.elapsed() < warm {
+        std::thread::sleep(Duration::from_micros(250));
+    }
+    let first_sound_ms = (a.session.is_some() && heard.loudest() > 0.0).then(|| opened.elapsed().as_secs_f64() * 1e3);
+    std::thread::sleep(warm.saturating_sub(warming.elapsed()));
     let _ = engine.audio_health();
 
     let stop = Arc::new(AtomicBool::new(false));
@@ -535,15 +545,12 @@ fn main() {
         std::thread::sleep(Duration::from_secs_f64(a.play_seconds));
     }
     let (cpu1, cores1, wall) = (process_cpu(), core_ticks(), wall0.elapsed());
+    let playback_short = engine.media_underruns().saturating_sub(short_at_start);
     let times = heard.times().summary();
     let health = engine.audio_health().unwrap_or_default();
     if a.session.is_some() {
         println!("audio: {}", serde_json::to_string(&health).unwrap());
-        println!(
-            "clock: {:?}, media short: {}",
-            heard.granted(),
-            engine.media_underruns() - short_at_start
-        );
+        println!("clock: {:?}, media short: {}", heard.granted(), playback_short);
         let mut meters = engine.meters();
         meters.sort_by(|a, b| b.stats.mean_micros.total_cmp(&a.stats.mean_micros));
         for meter in meters {
@@ -582,7 +589,7 @@ fn main() {
             if a.realtime {
                 case
             } else {
-                format!("{case} (no real-time threads)")
+                format!("{case} (normal-priority workers)")
             }
         },
         machine: machine(),
@@ -612,6 +619,8 @@ fn main() {
         worst_us: us(times.worst_ns),
         mean_us: us(times.mean_ns),
         missed: times.missed,
+        incidents: times.incidents,
+        first_sound_ms,
         late_worst_us: us(times.late_worst_ns),
         cpu_cores: (cpu1 - cpu0).as_secs_f64() / wall.as_secs_f64(),
         per_core,
@@ -623,6 +632,7 @@ fn main() {
         ahead_restarts: health.ahead_restarts,
         ahead_load: health.ahead_load,
         media_short: engine.media_underruns(),
+        playback_short,
         locate_to_s: located.map(|(seconds, _)| seconds),
         media_short_after_locate: located.map(|(_, short)| short),
         media_windows: engine.media_streamed().0,
@@ -655,7 +665,7 @@ fn main() {
         report.open_ms
     );
     println!(
-        "{} blocks over {:.1} s, deadline {:.0} µs: p50 {:.0} µs, p99 {:.0} µs, p99.9 {:.0} µs ({:.0}%), worst {:.0} µs ({:.0}%), missed {}, latest wake {:.0} µs",
+        "{} blocks over {:.1} s, deadline {:.0} µs: p50 {:.0} µs, p99 {:.0} µs, p99.9 {:.0} µs ({:.0}%), worst {:.0} µs ({:.0}%), missed {} in {} incidents, latest wake {:.0} µs",
         report.blocks,
         report.seconds,
         report.deadline_us,
@@ -666,6 +676,7 @@ fn main() {
         report.worst_us,
         worst * 100.0,
         report.missed,
+        report.incidents,
         report.late_worst_us
     );
     println!(
