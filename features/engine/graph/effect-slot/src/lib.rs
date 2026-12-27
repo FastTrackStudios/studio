@@ -533,6 +533,15 @@ impl Processor for EffectSlot {
         self.effect.never_ahead()
     }
 
+    // The stopped graph must wait through gaps in a declared tail.
+    fn status(&self) -> processor::sleep::Status {
+        if self.resting || self.sleep.asleep() {
+            processor::sleep::Status::Sleep
+        } else {
+            self.effect.status()
+        }
+    }
+
     /// The latency compensated for it: its effect's, bypassed or not.
     fn latency(&self) -> u32 {
         self.delay as u32

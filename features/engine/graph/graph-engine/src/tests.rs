@@ -5,4 +5,5 @@ architect::rt::count_allocations!();
 mod conformance;
 mod controller;
 mod latency_change;
+mod pump;
 mod workers;

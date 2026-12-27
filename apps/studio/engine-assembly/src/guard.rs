@@ -433,6 +433,10 @@ pub(crate) struct Guarded {
 }
 
 impl Guarded {
+    pub(crate) fn can_sleep(&self) -> bool {
+        self.mode == Mode::Whole && self.locating == 0
+    }
+
     pub(crate) fn new(shared: Arc<Shared>, player: Player, transport: NodeId, offline: bool) -> Guarded {
         Guarded {
             shared,
@@ -597,7 +601,7 @@ impl Guarded {
 
     /// Where the transport put the block it just ran, so where the next
     /// one starts: its last timeline event, on.
-    fn follow(&mut self, graph: &GraphProcessor, block: &Block) {
+    pub(crate) fn follow(&mut self, graph: &GraphProcessor, block: &Block) {
         // A locate starting: the transport lands a declick on, on its
         // target a declick on. Rendering ahead, the render ahead is told
         // (the new place rendered from the landing, heard from the landing

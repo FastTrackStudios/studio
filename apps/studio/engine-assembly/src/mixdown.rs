@@ -786,6 +786,7 @@ impl Mixdown for SongAsItWas {
             &points.iter().map(|point| point.track).collect::<Vec<_>>(),
         )?;
         let taps = crate::taps::EngineTaps {
+            wake: Arc::default(),
             mix: Arc::clone(&copy.engine.mix),
             project: copy.engine.project.clone(),
             rate: self.config.rate.hz(),
