@@ -524,7 +524,7 @@ pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow
                 slot: effect_chains::BlockId(block.id.parse().unwrap_or_default()),
                 name: inserts::block_name(block),
                 plugin_name,
-                enabled: !block.bypass,
+                enabled: !chain.bypass && !block.bypass,
             }
         })
         .collect()

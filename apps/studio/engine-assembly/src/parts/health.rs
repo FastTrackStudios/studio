@@ -33,6 +33,7 @@ impl Engine {
                 let mut result = serde_json::to_value(meter).expect("performance meter");
                 // Cumulative processor counters let a profiler subtract its
                 // own interval without resetting the dropout monitor.
+                result["inserts"] = serde_json::to_value(self.insert_costs()).expect("insert meters");
                 result["processors"] = serde_json::to_value(self.meters()).expect("processor meters");
                 Ok(Some(result))
             }
@@ -213,6 +214,27 @@ impl Engine {
     #[must_use]
     pub const fn workers(&self) -> usize {
         self.workers
+    }
+
+    /// Costs for independently metered slots. Never split an aggregate between inserts.
+    pub fn insert_costs(&self) -> BTreeMap<u64, (u32, f64)> {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let ids: BTreeMap<_, _> = mix
+            .nodes
+            .iter()
+            .filter_map(|(role, node)| match role {
+                Role::Effect(Effect::Block(id)) => Some((*node, *id)),
+                _ => None,
+            })
+            .collect();
+        mix.graph
+            .meters()
+            .into_iter()
+            .filter_map(|m| {
+                let id = ids.get(&m.node?)?;
+                Some((*id, (m.meter.latency_frames(), f64::from(m.meter.stats().load_percent))))
+            })
+            .collect()
     }
 
     /// Every meter, in the order things run: the whole graph, each

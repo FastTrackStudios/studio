@@ -207,6 +207,7 @@ pub(super) fn Rack(
         timeline: timeline.into(),
         replace,
         freeze,
+        compare: None,
         scope: None,
         show_only: None,
         transfer,
