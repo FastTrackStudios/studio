@@ -176,6 +176,12 @@ impl AudioRun {
 }
 
 impl Options {
+    /// A kept headless window ticks on the wall clock too. Only the
+    /// one-shot and scripted windows must finish receiving on their tick.
+    fn receives_apart(&self) -> bool {
+        !self.drive && (!self.headless || self.keep)
+    }
+
     /// Whether nothing to open was handed over: no folder, no setlist, no
     /// session to join, no stage desk, and a window to show it in.
     fn handed_nothing(&self) -> bool {
@@ -993,7 +999,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     // On a real clock, the engine takes in what the windows send on a
     // thread of its own: the frames don't wait while it reads a change.
-    if !options.headless {
+    if options.receives_apart() {
         hub.borrow_mut().receive_apart(now_ms);
     }
     let me = accounts.state();
@@ -1968,6 +1974,17 @@ mod tests {
 
     fn parsed(args: &[&str]) -> Result<Options, String> {
         Options::parse(&args.iter().map(|arg| (*arg).to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_kept_window_leaves_engine_receive_off_the_command_thread() {
+        let mut window = parsed(&["--headless", "--keep", "--null"]).unwrap();
+        assert!(window.receives_apart());
+        window.headless = false;
+        window.keep = false;
+        assert!(window.receives_apart());
+        assert!(!parsed(&["--headless"]).unwrap().receives_apart());
+        assert!(!parsed(&["--drive", "--keep"]).unwrap().receives_apart());
     }
 
     #[test]
