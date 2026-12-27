@@ -1,5 +1,6 @@
 //! A preview and the single document step it describes. Offline originals
 //! retain their slot IDs, opaque state, automation and sidechain routing.
+mod gate;
 use base64::Engine as _;
 use dioxus::prelude::*;
 use effect_chains::{BlockId, EffectsAction, Owner};
@@ -53,6 +54,8 @@ impl Plan {
 fn substitute(id: &str) -> Option<&'static str> {
     Some(match id {
         "ABCDEF019182FAEB544C61624D694D6D" => "mic-modeling",
+        "ABCDEF019182FAEB424C5341536C6E63" => "gate",
+        "com.FabFilter.preset-discovery.Saturn.2" => "saturation",
         "com.FabFilter.Pro-Q.4" | "ED57BD725C60467EA64DD2F400758B6F" => "eq",
         "com.FabFilter.Pro-C.3" | "79F415E3C8E74807AD5DA3CF7024F618" | "B0A765D64EFE42FA8C7EFA87BF5DA0A9" => "comp",
         "com.FabFilter.preset-discovery.Pro-R.2" => "reverb",
@@ -85,6 +88,14 @@ fn settings(old: &Block, new: &mut Block) -> String {
             Err(why) => format!("EQ defaults · {why}"),
         },
         "mic-modeling" => mic(component, new),
+        "gate" => gate::carry(component, new),
+        "saturation" => match saturation_view::registered::saved_program(component) {
+            Ok((values, report)) => {
+                new.params.extend(values);
+                report
+            }
+            Err(why) => format!("Saturation defaults · {why}"),
+        },
         "comp" => {
             let (values, report) = rpp_to_project::studio_compressor_settings(&old.kind.processor().id, component);
             new.params.extend(values);
@@ -111,7 +122,9 @@ fn mic(component: &[u8], new: &mut Block) -> String {
         let Some((key, value)) = field.split_once('=') else { continue };
         let value = value.trim_matches('"');
         let map = match (key, value) {
-            ("SourceMic", "541346904") => ("source", 0.), // FourCC " DLX"
+            ("SourceMic", "541346904") => ("source", 0.),                                   // FourCC " DLX"
+            ("M1Type", "1429485361") => ("type1", mic_modeling::DEFAULT_MIC as f64),        // U471, LD-47K
+            ("M2Type", "1429616433") => ("type2", mic_modeling::DEFAULT_SECOND_MIC as f64), // U671, LD-67
             ("M1Pat", "4") => ("pattern1", mic_modeling::DEFAULT_PATTERN as f64),
             ("M2Pat", "4") => ("pattern2", mic_modeling::DEFAULT_PATTERN as f64),
             ("M1Filt", "0") => ("filter1", 0.),
