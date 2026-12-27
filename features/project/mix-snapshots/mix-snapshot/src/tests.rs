@@ -1039,3 +1039,24 @@ fn a_recall_bypasses_the_effects_added_since() {
     song.recall(&with, None);
     assert!(same(&with, &song.snapshot(None, None)), "and the later mix has it");
 }
+
+#[test]
+fn volume_lock_is_recalled_with_the_fader_and_only_with_volume() {
+    let mut song = Song::new();
+    let id = t(2).into();
+    let saved = song.snapshot(None, None);
+    song.run(&[Change::Mixer(M::SetVolumeLocked { id, locked: true })]);
+    let locked = song.snapshot(None, None);
+    song.recall(&saved, Some(&[Category::Pan]));
+    assert!(song.mixer.strip(t(2)).volume_locked);
+    song.recall(&saved, None);
+    assert!(!song.mixer.strip(t(2)).volume_locked);
+    song.run(&[
+        Change::Mixer(M::SetVolume { id, gain: 0.2 }),
+        Change::Mixer(M::SetVolumeLocked { id, locked: true }),
+    ]);
+    song.recall(&locked, Some(&[Category::Volume]));
+    let track = song.mixer.strip(t(2));
+    assert!(track.volume_locked);
+    assert_eq!(track.gain, 0.5);
+}

@@ -261,11 +261,16 @@ pub fn show(
             let back = prints.iter().any(|i| project::prints::owners(i).contains(&id.0));
             let printable = back || prints.iter().any(|i| !i.muted);
             let selected = if selection.contains(&id) { selection.to_vec() } else { vec![id] };
+            let locked = song.mixer.strip(id).volume_locked;
             let folder = song.tracks.all().iter().any(|t| t.parent.is_some_and(|p| selected.contains(&p)));
             let song = song.clone();
             let choose = move |command| finish(Edit::Together(track_edits::plan(&song, &selected, command)));
             rsx! {
                 button {style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(id.into()),..menu})),"Automation…"}
+                button { style: button,
+                    onclick: move |_| finish(mixer_view_model::gesture::toggle_volume_lock(id.into(), locked).into()),
+                    if locked { "✓ " } "Lock volume"
+                }
                 if let Some(path)=path && printable{
                     button{style:button,onclick:move |_|{open.set(None);path.0.call(id)},if back{"Back to print…"}else{"Mix live from here…"}}
                 }

@@ -91,6 +91,7 @@ impl ProjectAction {
             },
             ProjectAction::Mixer(action) => match action {
                 X::SetVolume { .. } => "Track volume",
+                X::SetVolumeLocked { .. } => "Lock volume",
                 X::SetPan { .. } => "Track pan",
                 X::SetMute { .. } | X::MuteAll { .. } => "Mute track",
                 X::SetPolarity { .. } => "Polarity",

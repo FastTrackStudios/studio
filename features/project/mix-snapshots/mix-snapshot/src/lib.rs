@@ -103,6 +103,8 @@ impl Category {
 /// A strip as a snapshot keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StripMix {
+    #[serde(default)]
+    pub volume_locked: bool,
     pub gain: f64,
     pub pan: f64,
     pub width: f64,
@@ -140,6 +142,7 @@ impl StripMix {
     fn of(strip: &mixer::Strip) -> StripMix {
         StripMix {
             gain: strip.gain,
+            volume_locked: strip.volume_locked,
             pan: strip.pan,
             width: strip.width,
             muted: strip.muted,
@@ -641,6 +644,7 @@ impl StripMix {
     /// Take from `now` what isn't as it was `left`.
     fn keep_changed(&mut self, left: &StripMix, now: &StripMix) {
         *self = StripMix {
+            volume_locked: changed(self.volume_locked, &left.volume_locked, now.volume_locked),
             gain: changed(self.gain, &left.gain, now.gain),
             pan: changed(self.pan, &left.pan, now.pan),
             width: changed(self.width, &left.width, now.width),
@@ -682,8 +686,12 @@ impl FxMix {
 fn strip_changes(id: StripId, is: &StripMix, want: &StripMix, only: &BTreeSet<Category>) -> Vec<Change> {
     let mut out: Vec<MixerAction> = Vec::new();
     let has = |category| only.contains(&category);
-    if has(Category::Volume) && is.gain != want.gain {
-        out.push(MixerAction::SetVolume { id, gain: want.gain });
+    if has(Category::Volume) {
+        out.extend(mixer::restore_volume(
+            id,
+            (is.gain, is.volume_locked),
+            (want.gain, want.volume_locked),
+        ));
     }
     if let StripId::Track(track) = id
         && has(Category::Volume)
@@ -903,7 +911,7 @@ pub fn differences(a: &Snapshot, b: &Snapshot, only: Option<&BTreeSet<Category>>
                 note(
                     Category::Volume,
                     subject,
-                    x.gain != y.gain || both_differ(x.trim.as_ref(), y.trim.as_ref()),
+                    x.volume_locked != y.volume_locked || x.gain != y.gain || both_differ(x.trim.as_ref(), y.trim.as_ref()),
                 );
                 note(
                     Category::Pan,

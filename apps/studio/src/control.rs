@@ -261,6 +261,11 @@ impl Slot {
                 }
                 Ask::Point(input) => Answer::Pointed(screen.from(crate::studio::Source::AgentPointer, || point_in(screen, input))),
             };
+            if matches!(answer, Answer::Ran(Err(Refusal::Mixer(mixer::MixerError::Locked)))) {
+                use dioxus::prelude::WritableExt as _;
+                let mut refusal = screen.refused;
+                refusal.set(Some(mixer::MixerError::Locked.to_string()));
+            }
             // An apart edit was made before this turn but published here.
             let after = platform.studio.borrow().published_version();
             let published = (before != after || matches!(answer, Answer::Stepped)).then_some(after).flatten();

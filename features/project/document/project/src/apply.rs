@@ -8,6 +8,27 @@ use crate::in_beats::{InBeats, Recounted};
 use crate::on_beats::on_their_beats;
 
 impl ProjectState {
+    // Check the resulting curves, including bulk edits and shared pools.
+    // Changing visibility or reading a ride leaves its points alone.
+    fn check_volume_writes(&self, next: &Self) -> Result<(), ProjectError> {
+        for envelope in next.automation.envelopes() {
+            if !self.volume_locked(&envelope.target) {
+                continue;
+            }
+            let old = self.automation.get(envelope.id).filter(|old| old.target == envelope.target);
+            let changed = old.is_none_or(|old| old.points != envelope.points);
+            if changed
+                || next.automation_items.on(envelope.id).any(|item| {
+                    self.automation_items.item(item.id) != Some(item)
+                        || self.automation_items.pool(item.pool) != next.automation_items.pool(item.pool)
+                })
+            {
+                return Err(MixerError::Locked.into());
+            }
+        }
+        Ok(())
+    }
+
     /// Drop what depends on something that's gone: sends and strips of
     /// removed tracks, chains of removed tracks and items, envelopes on
     /// any of those.
@@ -366,6 +387,9 @@ impl ProjectState {
             }
             // One for every slice of a kit that is ridden: each in place.
             ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }) if self.has_target(&envelope.target) => {
+                if self.volume_locked(&envelope.target) {
+                    return Err(MixerError::Locked.into());
+                }
                 Ok(self.automation.add(envelope.clone())?)
             }
             // One for every hit picked and dragged: only the group changes.
@@ -571,6 +595,7 @@ impl ProjectState {
                     return Err(ProjectRefusal::NoTrackForMode { track: *track }.into());
                 }
                 next.automation = self.automation.apply(action)?;
+                self.check_volume_writes(&next)?;
                 next.let_go();
             }
             ProjectAction::Lanes(action) => {
@@ -685,7 +710,10 @@ impl ProjectState {
                 self.track_is_there(track)?;
                 next.levelers = self.levelers.apply(action)?;
             }
-            ProjectAction::AutomationItems(action) => next.automation_items = self.automation_items.apply(&self.automation, action)?,
+            ProjectAction::AutomationItems(action) => {
+                next.automation_items = self.automation_items.apply(&self.automation, action)?;
+                self.check_volume_writes(&next)?;
+            }
             ProjectAction::LiveTracks(action) => {
                 let LiveTrackAction::SetTrackRenderLive { track, .. } = action;
                 self.track_is_there(*track)?;

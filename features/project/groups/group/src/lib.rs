@@ -455,6 +455,9 @@ impl Groups {
                 id: StripId::Track(origin),
                 gain,
             } => {
+                if mixer.strip(*origin).volume_locked {
+                    return out;
+                }
                 let old = mixer.strip(*origin).gain;
                 // Pulled to nothing, the others go as far below hearing as it
                 // does, and come back from there with it: silence is no
@@ -466,6 +469,7 @@ impl Groups {
                 let turned = |follower: &Follower| follower.reversed && !silent && !was_silent;
                 let (balancing, followers): (Vec<_>, Vec<_>) = followers(*origin, Family::Volume)
                     .into_iter()
+                    .filter(|follower| !mixer.strip(follower.track).volume_locked)
                     .map(|follower| (follower, mixer.strip(follower.track).gain))
                     .partition(|(follower, _)| follower.balances);
                 let mut followers = followers;
@@ -592,6 +596,7 @@ impl Groups {
             | MixerAction::SetExclusiveSolo { .. }
             | MixerAction::SetColor { .. }
             | MixerAction::SetIcon { .. }
+            | MixerAction::SetVolumeLocked { .. }
             | MixerAction::SetTrim { .. }
             | MixerAction::SetNotes { .. }
             | MixerAction::SetShownInArrangement { .. }

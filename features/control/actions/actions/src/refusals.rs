@@ -263,7 +263,7 @@ reasons! {
     }
     mixer::MixerError {
         NotFound: NoSuchTrack;
-        Refused: GainOutOfRange PanOutOfRange BadInput BadMidiOutput WidthOutOfRange TrimOutOfRange PanLawOutOfRange
+        Refused: Locked GainOutOfRange PanOutOfRange BadInput BadMidiOutput WidthOutOfRange TrimOutOfRange PanLawOutOfRange
             OffsetOutOfRange BadColor EmptyIcon BadOutput;
         Limit: NotesTooLong;
     }

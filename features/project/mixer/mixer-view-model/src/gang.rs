@@ -117,6 +117,16 @@ pub fn held_selection(
         own: Some(value),
         told: Some(value),
     };
+    // No temporary gain, control touch or group preview. On release
+    // send the edit as usual so the document reports the refusal.
+    if drag == Drag::Volume && strip(id).volume_locked {
+        return vec![Moved {
+            id,
+            seen: strip(id).gain,
+            own: Some(seen),
+            told: None,
+        }];
+    }
     match (drag, envelope(id)) {
         (Drag::Volume, lead) => {
             // A fader is played times its envelope, so its own level is what

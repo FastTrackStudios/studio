@@ -2048,6 +2048,7 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
                 input,
                 (width, pan_mode, pan_law, dual, solo_safe, parent_offset, midi_output, record, trim),
             )| Strip {
+                volume_locked: false,
                 gain,
                 pan,
                 muted,
@@ -4310,4 +4311,51 @@ fn snapshot_rides_survive_reopening_and_restore_a_removed_envelope() {
         )
         .unwrap();
     assert_eq!(back.automation.get(EnvelopeId(1)), project.automation.get(EnvelopeId(1)));
+}
+
+#[test]
+fn volume_lock_reopens_with_existing_automation_and_refuses_new_writes() {
+    let track = TrackId(1);
+    let id = EnvelopeId(1);
+    let mut envelope = Envelope::new(id, Target::Volume(track));
+    envelope.points.push(Point::new(1.0, 0.75));
+    let original = ProjectState::from_parts([Track::new(track, "Drums")], [])
+        .apply_all(&[
+            AutomationAction::AddEnvelope { envelope }.into(),
+            MixerAction::SetVolumeLocked {
+                id: track.into(),
+                locked: true,
+            }
+            .into(),
+        ])
+        .unwrap();
+    let reopened = from_text(&to_text(&original)).unwrap();
+    assert!(reopened.mixer.strip(track).volume_locked);
+    let writing = reopened
+        .apply(
+            &AutomationAction::SetTrackMode {
+                owner: automation::ModeOwner::Track(track),
+                mode: Mode::Write,
+            }
+            .into(),
+        )
+        .unwrap();
+    let ride = writing.automation.get(id).unwrap();
+    assert!(writing.plays(ride));
+    assert_eq!(writing.mode_for(&ride.target), Mode::Read);
+    assert_eq!(writing.mode_for(&Target::Pan(track).into()), Mode::Write);
+    assert_eq!(reopened.automation.get(id).unwrap().points[0].value, 0.75);
+    ProjectState::default().apply_all(&reopened.building_actions()).unwrap();
+    for change in [
+        AutomationAction::WritePoints {
+            id,
+            points: vec![Point::new(2.0, 0.4)],
+        },
+        AutomationAction::AddPoint {
+            id,
+            point: Point::new(2.0, 0.3),
+        },
+    ] {
+        assert_eq!(reopened.apply(&change.into()).unwrap_err().to_string(), "Locked");
+    }
 }

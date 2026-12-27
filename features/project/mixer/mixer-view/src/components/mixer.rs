@@ -1006,10 +1006,25 @@ fn rows_of(
 ) -> Vec<Row<Ask>> {
     use mixer_view_model::{groups, inserts, modes, output, sends};
     let edits = |rows: Vec<Row>| rows.into_iter().map(|row| row.map(&Ask::Edit)).collect();
+    let lock = || {
+        let locked = match strip {
+            StripId::Track(id) => project.mixer.strip(id).volume_locked,
+            StripId::Master(_) => project.mixer.master.volume_locked,
+        };
+        Row::Pick {
+            label: "Lock volume".into(),
+            checked: locked,
+            edit: Ask::Edit(mixer_view_model::gesture::toggle_volume_lock(strip, locked)),
+        }
+    };
     match (which, strip) {
         (hit::Menu::Envelope(control), _) => {
             let rows = |song: &ProjectState| mixer_view_model::passes::control_rows(song, strip, control, sends_to);
-            edits(host.map_or_else(|| rows(project), |host| rows(&host.song.read())))
+            let mut entries: Vec<_> = edits(host.map_or_else(|| rows(project), |host| rows(&host.song.read())));
+            if control == hit::Control::Fader && sends_to.is_none() {
+                entries.insert(0, lock());
+            }
+            entries
         }
         (hit::Menu::Sends, StripId::Track(track)) => {
             let mut rows: Vec<_> = edits(host.map_or_else(|| sends::menu(project, track), |host| sends::menu(&host.song.read(), track)));
@@ -1084,6 +1099,7 @@ fn rows_of(
                 .chain([("Gain stage", staging), ("Mixes", mixes), ("Colour", colours)])
                 .filter(|(_, rows)| !rows.is_empty())
                 .map(|(label, rows)| Row::Sub(label.into(), rows))
+                .chain([lock()])
                 .chain([false, true].into_iter().filter_map(|vca| {
                     let StripId::Track(id) = strip else { return None };
                     host?.show_only?;

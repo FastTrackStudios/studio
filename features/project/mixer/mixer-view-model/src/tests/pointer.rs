@@ -365,3 +365,17 @@ fn mixer_name_selects_then_renames() {
         }])
     );
 }
+
+#[test]
+fn volume_lock_wheel_is_still_scrolling_without_an_edit() {
+    let scene = scene();
+    scene.borrow_mut().strips[0].volume_locked = true;
+    let mut tool = MixerTool::new(scene);
+    let wheel = Input::Wheel {
+        at: Point { x: 10., y: 100. },
+        lines: 1.,
+        across: 0.,
+        held: Held::NONE,
+    };
+    assert_eq!(tool.input(&tool::Geometry::default(), &wheel), Out::Nothing);
+}

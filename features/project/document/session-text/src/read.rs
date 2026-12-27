@@ -365,6 +365,9 @@ impl<'t> Reader<'t> {
                 _ => return Err(self.expected(v, WHAT)),
             });
         }
+        if let Some(v) = fields.take("volume-locked") {
+            strip.volume_locked = self.flag(v)?;
+        }
         if let Some(v) = fields.take("trim") {
             strip.trim = self.number(v)?;
         }
@@ -936,6 +939,7 @@ impl<'t> Reader<'t> {
             "a strip's mix ({gain 0dB, pan 0, width 1, mute false, solo false, invert false})",
         )?;
         let mix = StripMix {
+            volume_locked: fields.take("volume-locked").map(|v| self.flag(v)).transpose()?.unwrap_or(false),
             gain: self.gain(self.required(&mut fields, "gain")?)?,
             pan: self.number(self.required(&mut fields, "pan")?)?,
             width: self.number(self.required(&mut fields, "width")?)?,

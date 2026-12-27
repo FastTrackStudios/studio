@@ -495,3 +495,16 @@ fn what_the_api_says_of_actions_is_said_of_actions_there_are() {
         );
     }
 }
+
+#[test]
+fn volume_lock_is_a_named_mcp_action() {
+    let lock = action(r#"{"action":"mixer.set_volume_locked","id":2,"locked":true}"#).unwrap();
+    assert_eq!(
+        lock,
+        Action::Mixer(MixerAction::SetVolumeLocked {
+            id: TrackId(2).into(),
+            locked: true
+        })
+    );
+    assert_eq!(lock.name().to_string(), "mixer.set_volume_locked");
+}

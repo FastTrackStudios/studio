@@ -94,6 +94,11 @@ pub fn toggle_parent_send(strip: &Strip) -> Option<Edit> {
     )
 }
 
+/// The same toggle in the strip and arrangement menus.
+pub fn toggle_volume_lock(id: StripId, locked: bool) -> Edit {
+    MixerAction::SetVolumeLocked { id, locked: !locked }.into()
+}
+
 /// Set the volume to `gain`, brought into the fader's range.
 pub fn set_volume(id: StripId, gain: f64) -> Edit {
     let gain = if gain.is_nan() { 1.0 } else { gain.clamp(0.0, MAX_GAIN) };
