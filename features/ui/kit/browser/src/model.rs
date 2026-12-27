@@ -179,6 +179,13 @@ pub trait Library {
     /// `item` of `path` in `source` loaded where the browser points (a
     /// block into the rig's slot, a session opened, a file on a track).
     fn load(&self, source: &str, path: &[String], item: &Item);
+    /// Begin a potential drag from a file row.
+    fn press_files(&self, _source: &str, _files: &[(Vec<String>, Item)]) {}
+    fn load_files(&self, source: &str, files: &[(Vec<String>, Item)], _separate: bool) {
+        for (path, item) in files {
+            self.load(source, path, item)
+        }
+    }
     /// `item` heard before it's kept; nothing by default.
     fn audition(&self, source: &str, path: &[String], item: &Item) {
         let _ = (source, path, item);

@@ -166,7 +166,9 @@ fn plugin_items(plugins: &[Plugin], presets: &[signal::BlockPreset], live: &[Str
 }
 
 /// The audio files the Files source lists.
-const AUDIO: [&str; 6] = ["wav", "aif", "aiff", "flac", "mp3", "m4a"];
+const AUDIO: &[&str] = &[
+    "wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "oga", "m4a", "mid", "midi", "rf64", "w64",
+];
 
 /// Studio's library, read from the window's screen as it is when asked.
 pub struct StudioLibrary {
@@ -247,7 +249,17 @@ impl StudioLibrary {
         self.screen.run(timeline_view_model::Edit::Together(actions));
     }
 
-    /// The Songs folder.
+    /// Resolve browser rows against the Songs folder.
+    fn media_paths(&self, source: &str, files: &[(Vec<String>, Item)]) -> Vec<PathBuf> {
+        let Some(root) = self.songs().filter(|_| source == FILES) else {
+            return Vec::new();
+        };
+        files
+            .iter()
+            .map(|(path, item)| path.iter().fold(root.clone(), |dir, step| dir.join(step)).join(&item.id))
+            .collect()
+    }
+
     fn songs(&self) -> Option<PathBuf> {
         self.screen.platform.home.as_ref().map(|home| home.songs.clone())
     }
@@ -486,6 +498,23 @@ impl Library for StudioLibrary {
         }
     }
 
+    fn audition(&self, source: &str, path: &[String], item: &Item) {
+        if source == FILES
+            && item.kind == Kind::Audio
+            && let Some(root) = self.songs()
+        {
+            crate::insert_media::preview::hear(&self.screen, path.iter().fold(root, |dir, step| dir.join(step)).join(&item.id));
+        }
+    }
+    fn press_files(&self, source: &str, files: &[(Vec<String>, Item)]) {
+        *self.screen.held_files.borrow_mut() = self.media_paths(source, files);
+    }
+    fn load_files(&self, source: &str, files: &[(Vec<String>, Item)], separate: bool) {
+        let paths = self.media_paths(source, files);
+        if !paths.is_empty() {
+            crate::insert_media::at_cursor(&self.screen, paths, separate, false)
+        }
+    }
     fn load(&self, source: &str, path: &[String], item: &Item) {
         match (source, item.kind) {
             (RIG, Kind::Preset) => {
@@ -542,6 +571,12 @@ impl Library for StudioLibrary {
                             block: block.clone(),
                         })),
                     None => self.add_to_track(track, preset.block),
+                }
+            }
+            (FILES, Kind::Audio) => {
+                if let Some(root) = self.songs() {
+                    let file = path.iter().fold(root, |dir, step| dir.join(step)).join(&item.id);
+                    crate::insert_media::at_cursor(&self.screen, vec![file], false, false);
                 }
             }
             (FILES, Kind::Session) => {

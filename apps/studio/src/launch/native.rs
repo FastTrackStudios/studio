@@ -105,6 +105,7 @@ fn main_window() -> Element {
     // so a pop-out counts its ticks.)
     platform.presents = true;
     let screen = platform.screen.clone();
+    crate::insert_media::use_drops(screen.clone());
     let (studio, now_ms) = (platform.studio.clone(), platform.now_ms);
     let mut first = FirstFrames::default();
     // An effect panel's key held as the window loses the keyboard is let

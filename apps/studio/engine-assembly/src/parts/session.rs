@@ -476,6 +476,11 @@ impl Engine {
         self.session.folder()
     }
 
+    /// Check the open volume again before writing imported media.
+    pub fn check_media_folder(&self, folder: &Path) -> Result<(), String> {
+        self.session.check_media_folder(folder).map_err(|why| why.to_string())
+    }
+
     /// Which document the session has open, never waiting for whoever is
     /// changing it ([`SessionHistory::which`](session_history::SessionHistory::which)):
     /// how many times another took the open one's place, and its id.
