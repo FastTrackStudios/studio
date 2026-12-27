@@ -238,6 +238,28 @@ mod tests {
     }
 
     #[test]
+    fn replacing_the_selected_piece_of_the_same_print_keeps_its_player() {
+        let track = TrackId(1);
+        let slice = |id, source: &str| {
+            let mut item = item::Item::new(item::ItemId(id), track, audio_item::KIND, id as f64, 1.);
+            for flag in ["freeze_post_fx", "supplied_print"] {
+                item.data.insert(flag.into(), item::KindValue::Flag(true));
+            }
+            item.data.insert(audio_item::SOURCE.into(), item::KindValue::Text(source.into()));
+            ProjectState::from_parts([Track::new(track, "Kit")], [item])
+        };
+        let mut pair = project::StepView {
+            before: slice(1, "kit.wav").into(),
+            after: slice(2, "kit.wav").into(),
+            writing: true,
+            undone: false,
+        };
+        assert_eq!(audio_tracks(&pair), Some([track].into_iter().collect()));
+        pair.after = slice(2, "other.wav").into();
+        assert_eq!(audio_tracks(&pair), None);
+    }
+
+    #[test]
     fn carried_item_envelopes_can_follow_a_slice_but_track_envelopes_cannot() {
         use automation::{AutomationAction, Envelope, EnvelopeId, Target};
         let track = TrackId(1);
@@ -391,6 +413,10 @@ fn audio_tracks(pair: &project::StepView) -> Option<std::collections::BTreeSet<T
         return None;
     }
     let mut tracks = std::collections::BTreeSet::new();
+    // These are the two projections selected by playback_for_mix.
+    // A cut can replace the chosen piece of a supplied print without
+    // changing which track is printed or which file it plays.
+    let mut prints = [std::collections::BTreeMap::new(), std::collections::BTreeMap::new()];
     for id in changed.iter() {
         let old = pair.before.items.get(*id);
         let new = pair.after.items.get(*id);
@@ -406,14 +432,26 @@ fn audio_tracks(pair: &project::StepView) -> Option<std::collections::BTreeSet<T
                 continue;
             }
         }
-        for item in [old, new].into_iter().flatten() {
-            if item.kind != audio_item::KIND || crate::freeze::cache(item) {
+        for (side, item) in prints.iter_mut().zip([old, new]) {
+            let Some(item) = item else { continue };
+            if item.kind != audio_item::KIND {
                 return None;
+            }
+            if crate::freeze::cache(item) {
+                let Some(item::KindValue::Text(source)) = item.data.get(audio_item::SOURCE) else {
+                    return None;
+                };
+                if item.muted
+                    || item.data.get("supplied_print") != Some(&item::KindValue::Flag(true))
+                    || side.insert(item.track, source).is_some()
+                {
+                    return None;
+                }
             }
             tracks.insert(item.track);
         }
     }
-    (!tracks.is_empty()).then_some(tracks)
+    (!tracks.is_empty() && prints[0] == prints[1]).then_some(tracks)
 }
 
 impl Mix {
