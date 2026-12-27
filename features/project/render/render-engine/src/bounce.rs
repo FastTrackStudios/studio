@@ -115,6 +115,7 @@ impl Bounces {
         };
         kept.reports.insert(id, report.clone());
         let run = Run {
+            plugin_stopped_export: false,
             bounces: self.clone(),
             id,
             job,
@@ -173,6 +174,7 @@ impl Bounces {
 
 /// One bounce under way: what tells its report and its job.
 struct Run {
+    plugin_stopped_export: bool,
     bounces: Bounces,
     id: BounceId,
     job: JobId,
@@ -239,7 +241,7 @@ impl Run {
                 self.song(&loaded, request, folder, &name)
             });
             // One that fails doesn't keep the others from being made.
-            let stop = made == Err(ListenError::Cancelled);
+            let stop = self.plugin_stopped_export || made == Err(ListenError::Cancelled);
             self.tell(|report| {
                 let told = &mut report.songs[n];
                 told.phase = match made {
@@ -291,7 +293,9 @@ impl Run {
         let name = free_name(folder, name);
         let mut wanted: Vec<(PathBuf, PathBuf, Holds)> = Vec::new();
         let mut silent = Vec::new();
+        let mut losses = Vec::new();
         if request.mix {
+            losses.push(&passed.losses);
             wanted.push((parts.path.join("mix.wav"), folder.join(format!("{name}.wav")), Holds::Mix));
         }
         let mut taken: Vec<String> = Vec::new();
@@ -310,6 +314,7 @@ impl Run {
             }
             taken.push(file.to_lowercase());
             let path = folder.join(format!("{name}{STEMS}")).join(format!("{file}.wav"));
+            losses.push(passed.stem_losses.get(n).unwrap_or(&passed.losses));
             wanted.push((parts.path.join(format!("{n}.wav")), path, Holds::Stem { bus: bus.clone() }));
         }
         let format = request.format(mix.rate());
@@ -339,7 +344,7 @@ impl Run {
             for one in done {
                 match one {
                     Ok(mut file) => {
-                        file.losses = passed.losses.clone();
+                        file.losses = losses[written.len()].clone();
                         written.push(file)
                     }
                     Err(why) => refused = Some(why),
@@ -401,7 +406,9 @@ impl Run {
                 all.extend(playing.tapped(frames as usize));
                 Ok(all)
             };
-            let mut passed = self.pass(&mut heard, &paths, length, rate)?;
+            let result = self.pass(&mut heard, &paths, length, rate);
+            self.plugin_stopped_export = result.is_err() && !playing.losses().is_empty();
+            let mut passed = result?;
             passed.losses = playing.losses().to_vec();
             passed.peaks.remove(0);
             return Ok(passed);
@@ -414,7 +421,9 @@ impl Run {
                 playing.render(frames, &mut played)?;
                 Ok(vec![played])
             };
-            let mut passed = run.pass(&mut heard, &[path], length, rate)?;
+            let result = run.pass(&mut heard, &[path], length, rate);
+            run.plugin_stopped_export = result.is_err() && !playing.losses().is_empty();
+            let mut passed = result?;
             passed.losses = playing.losses().to_vec();
             Ok::<_, ListenError>(passed)
         };
@@ -428,7 +437,7 @@ impl Run {
         };
         for (n, point) in points.into_iter().enumerate() {
             let one = alone(self, &Hears::Point { point }, stem(n), as_long)?;
-            passed.losses.extend(one.losses);
+            passed.stem_losses.push(one.losses);
             passed.peaks.extend(one.peaks);
         }
         Ok(passed)
@@ -486,6 +495,7 @@ impl Run {
             writer.finalize().map_err(|why| failed(path, why))?;
         }
         Ok(Passed {
+            stem_losses: Vec::new(),
             frames,
             peaks,
             losses: Vec::new(),
@@ -506,6 +516,8 @@ struct Length {
 
 /// What a pass came to: its length, and each bus's highest sample.
 struct Passed {
+    /// Only for separate passes. A tapped pass reports one shared timeline.
+    stem_losses: Vec<Vec<String>>,
     losses: Vec<String>,
     frames: u64,
     peaks: Vec<f32>,

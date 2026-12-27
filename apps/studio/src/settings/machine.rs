@@ -195,14 +195,14 @@ pub(super) fn General(stay: bool, home: bool) -> Element {
         if crate::launch::product()==crate::launch::Product::Session {
             Group {title:"Startup",
                 Field {label:"Open Session on",
-                    Segments {values:vec![0,1],on:Some(u32::from(home)),mark:"home",words:|n|if n==0{"Last song".into()}else{"Home".into()},
+                    Segments {values:vec![0,1],on:Some(u32::from(home)),mark:"home",words:|n:u32|if n==0{"Last song".to_owned()}else{"Home".to_owned()},
                         onpick:move |n|apply.call(json!({"open_home":n==1}))}
                 }
             }
         }
         Group {title:"Transport",
             Field {label:"When playback stops",
-                Segments {values:vec![0,1],on:Some(u32::from(stay)),mark:"stop",words:|n|if n==0{"Return to start".into()}else{"Stay in place".into()},
+                Segments {values:vec![0,1],on:Some(u32::from(stay)),mark:"stop",words:|n:u32|if n==0{"Return to start".to_owned()}else{"Stay in place".to_owned()},
                     onpick:move|n|apply.call(json!({"stop":if n==0{"return"}else{"stay"}}))}
             }
         }

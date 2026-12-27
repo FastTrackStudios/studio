@@ -4429,7 +4429,7 @@ fn StatusPanelHere() -> Element {
             div { style: "position:absolute; inset:0; z-index:50; background:rgba(0,0,0,0.4);", onclick: move |_| drawer.set(None) }
             div {
                 "data-settings-drawer": "",
-                style: "position:absolute; top:0; right:0; bottom:0; width:min(560px, 100%); z-index:51; background:#111214; border-left:1px solid #2a2c31;",
+                style: "position:absolute; top:0; right:0; bottom:0; display:flex; width:min(560px, 100%); z-index:51; background:#111214; border-left:1px solid #2a2c31;",
                 crate::settings::Settings { read, on_audio: move |change| changing.change_audio(change), section, view: crate::settings::View { engine:screen.platform.hub.as_ref().map(|hub|hub.borrow().engine().clone()),command:screen.settings_command.clone(), zooming: screen.zooming.clone(), pointer_line: screen.pointer_line.clone(), meter_hz: screen.meter_hz.clone() } }
             }
         }

@@ -147,7 +147,7 @@ fn a_broken_settings_file_does_not_reopen_a_disabled_listener() {
     let store = in_a_folder(device_settings_conformance::IS_ACTION);
     store.change(DeviceAction::Following(device_settings::Following::Off)).unwrap();
     let path = store.path().unwrap();
-    for broken in [&[255u8, 0][..], b"version 1\nfollowing {", b""] {
+    for broken in [&[255u8, 0][..], b"version 1\nfollowing {", b"version 1\n", b""] {
         std::fs::write(path, broken).unwrap();
         let again = SettingsFile::open(Some(path), device_settings_conformance::IS_ACTION);
         assert_eq!(again.settings(), store.settings());

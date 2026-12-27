@@ -231,9 +231,11 @@ fn TitleStrip() -> Element {
 #[component]
 pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>, section: Section, view: View) -> Element {
     let mut narrow = use_signal(|| cfg!(feature = "phone"));
+    let mut browsing = use_signal(|| false);
+    let menu = narrow() && browsing();
     let stack = if narrow() { "column" } else { "row" };
     let nav = if narrow() {
-        "flex-direction:row;overflow-x:auto;align-items:center;"
+        "flex-direction:column;max-height:100%;overflow-y:auto;"
     } else {
         "width:196px;flex-direction:column;overflow-y:auto;"
     };
@@ -254,11 +256,8 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
     let watching = view.engine.clone();
     let command = view.command.clone();
     let found = matches_for(&search());
-    let page = if found.contains(&chosen()) {
-        chosen()
-    } else {
-        found.first().copied().unwrap_or(chosen())
-    };
+    let page = search_page(&search(), &found, chosen());
+    let content = if menu { "none" } else { "flex" };
     let mut now = use_signal(|| read.call(()));
     use_future(move || {
         let watching = watching.clone();
@@ -315,13 +314,22 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                 }
             }
             nav { style: "flex:none; {nav} padding:10px 8px; border-right:1px solid {RULE}; background:{SIDEBAR}; display:flex; gap:2px;",
-                div {style:"display:flex;flex:none;width:174px;padding:4px;",
-                    input {style:INPUT,placeholder:"Search settings",value:"{search}",oninput:move|e|search.set(e.value()),onkeydown:move|e|{
+                div {style:"display:flex;flex:none;align-items:center;gap:10px;padding:4px;",
+                    if narrow() {
+                        button {
+                            "data-settings-browse":"",
+                            style:BUTTON, aria_expanded:"{menu}",
+                            onclick:move |_|browsing.toggle(),
+                            if menu {"Back"} else {"Sections"}
+                        }
+                    }
+                    input {style:INPUT,placeholder:"Search settings",value:"{search}",oninput:move|e|{browsing.set(false);search.set(e.value());},onkeydown:move|e|{
                         e.stop_propagation();
                         if e.key().to_string()=="Escape" {search.set(String::new());}
                         if e.key().to_string()=="Enter" {chosen.set(page);LAST.with(|last|last.set(page));}
                     }}
                 }
+                if !narrow() || menu {
                 for one in found.iter().copied() {
                     {
                         let on = page == one;
@@ -333,6 +341,8 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                                 style: "border:0;flex:none;white-space:nowrap;font-size:13px;min-height:36px; display:flex; align-items:center; gap:10px; padding:0 8px; border-radius:7px; cursor:pointer; background:{bg}; color:{ink}; font-weight:500;",
                                 onclick: move |_| {
                                     chosen.set(one);
+                                    browsing.set(false);
+                                    search.set(String::new());
                                     LAST.with(|last| last.set(one));
                                 },
                                 SectionIcon { section: one, on }
@@ -341,12 +351,13 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                         }
                     }
                 }
+                }
             }
-            div { style: "flex:1 1 0; min-height:0; min-width:0; display:flex; flex-direction:column;",
+            div { style: "flex:1 1 0; min-height:0; min-width:0; display:{content}; flex-direction:column;",
                 div {style:"display:flex;align-items:center;min-height:50px;padding:0 18px 0 24px;border-bottom:1px solid {RULE};",
                     h1 {style:"flex:1;font-size:18px;margin:0;","{page.name()}"}
                     if matches!(page,Section::General|Section::Appearance|Section::Plugins|Section::Editing|Section::Export|Section::Devices|Section::Audio|Section::Midi) {
-                        button {style:BUTTON,onclick:move|_|reset(page,apply,on_audio,&now()),"Reset page"}
+                        button {style:BUTTON,onclick:move|_|reset(page,apply,hardware,&now()),"Reset page"}
                     }
                 }
                 if !problem().is_empty() {div {style:"color:{WARN};padding:8px 24px;","{problem}"}}
@@ -369,7 +380,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                             Section::Export=>rsx!{
                                 Group {title:"Plug-ins",
                                     Field {label:"If a plug-in stops during an export",
-                                        Segments {mark:"failure",values:vec![0,1,2],on:Some(prefs().plugin_failure as u32),words:|n|["Warn me","Stop the export","Finish and report"][n as usize].into(),
+                                        Segments {mark:"failure",values:vec![0,1,2],on:Some(prefs().plugin_failure as u32),words:|n:u32|["Warn me","Stop the export","Finish and report"][n as usize].into(),
                                             onpick:move |n:u32|apply.call(json!({"plugin_failure":(["warn","stop","report"][n as usize])}))}
                                     }
                                     Note {"Warn me is the default. Export continues unless you cancel."}
@@ -473,7 +484,7 @@ fn EditingPage(view: View, display: device_settings::Display) -> Element {
                     values: TIME_CENTERS.iter().map(|(code, ..)| *code).collect::<Vec<_>>(),
                     on: time_on,
                     mark: "zoom-time",
-                    words: |code| TIME_CENTERS.iter().find(|(c, ..)| *c == code).map_or("", |(.., word)| *word).to_string(),
+                    words: |code:u32| TIME_CENTERS.iter().find(|(c, ..)| *c == code).map_or("", |(.., word)| *word).to_string(),
                     onpick: move |code: u32| {
                         if let Some((_, center, _)) = TIME_CENTERS.iter().find(|(c, ..)| *c == code) {
                             set_zooming.call(timeline_view_model::tools::Zooming { time: *center, ..now });
@@ -487,7 +498,7 @@ fn EditingPage(view: View, display: device_settings::Display) -> Element {
                     values: ROWS_CENTERS.iter().map(|(code, ..)| *code).collect::<Vec<_>>(),
                     on: rows_on,
                     mark: "zoom-rows",
-                    words: |code| ROWS_CENTERS.iter().find(|(c, ..)| *c == code).map_or("", |(.., word)| *word).to_string(),
+                    words: |code:u32| ROWS_CENTERS.iter().find(|(c, ..)| *c == code).map_or("", |(.., word)| *word).to_string(),
                     onpick: move |code: u32| {
                         if let Some((_, center, _)) = ROWS_CENTERS.iter().find(|(c, ..)| *c == code) {
                             set_zooming.call(timeline_view_model::tools::Zooming { rows: *center, ..now });
@@ -865,8 +876,7 @@ fn Group(title: &'static str, children: Element) -> Element {
 
 /// A segmented control: one value of `values`, the chosen one lit.
 #[component]
-#[allow(unpredictable_function_pointer_comparisons)]
-fn Segments(values: Vec<u32>, on: Option<u32>, mark: &'static str, words: fn(u32) -> String, onpick: EventHandler<u32>) -> Element {
+fn Segments(values: Vec<u32>, on: Option<u32>, mark: &'static str, words: Callback<u32, String>, onpick: EventHandler<u32>) -> Element {
     rsx! {
         div { "data-settings-segments": "{mark}", style: "display:flex;flex-wrap:wrap; padding:2px; gap:2px; border-radius:8px; background:{GROUND}; border:1px solid {RULE};",
             for value in values {
@@ -884,7 +894,7 @@ fn Segments(values: Vec<u32>, on: Option<u32>, mark: &'static str, words: fn(u32
                                     border-radius:6px; background:{bg}; color:{ink}; font-weight:{weight}; cursor:pointer;",
                             onclick: move |_| onpick.call(value),
                             ondoubleclick:move |_|onpick.call(default_pick(mark)),
-                            "{words(value)}"
+                            {words.call(value)}
                         }
                     }
                 }
@@ -1075,6 +1085,7 @@ mod tests {
             assert!(matches_for(query).contains(&page));
             assert!(field_matches(label, query));
         }
+        assert_eq!(search_page("Export", &matches_for("export"), Section::General), Section::Export);
         assert!(matches_for("unknown preference").is_empty());
         assert!(!field_matches("Input", ""));
     }
@@ -1138,24 +1149,35 @@ fn field_matches(label: &str, query: &str) -> bool {
         "While playing back" | "With live input" | "Wait" => "seek pre-roll",
         "Catalog" => "rescan failed blocked plug-ins clap vst3",
         "Time zooms about" => "edit cursor pointer middle of view",
-        "When playback stops" => "transport",
+        "When playback stops" => "transport return to start stay in place",
+        "Rows zoom about" => "track under pointer middle of view top",
         _ => "",
     };
     !query.is_empty() && (label.to_lowercase().contains(&query) || extra.contains(&query))
+}
+
+fn search_page(query: &str, found: &[Section], chosen: Section) -> Section {
+    found
+        .iter()
+        .copied()
+        .find(|p| p.name().eq_ignore_ascii_case(query.trim()))
+        .or_else(|| found.contains(&chosen).then_some(chosen))
+        .or_else(|| found.first().copied())
+        .unwrap_or(chosen)
 }
 
 fn matches_for(query: &str) -> Vec<Section> {
     let query = query.trim().to_lowercase();
     Section::ALL.into_iter().filter(|section|{
         let terms=match section {
-            Section::Audio=>"output input sample rate buffer size latency buffer guard render ahead guard block seek pre-roll while playing back with live input wait glitches dropouts",
+            Section::Audio=>"output input format sample rate buffer size latency buffer guard render ahead guard block seek pre-roll while playing back with live input wait glitches dropouts",
             Section::Midi=>"inputs outputs port device channels clock transport sync",
-            Section::Plugins=>"standard folders additional folder add folder catalog rescan plug-ins failed blocked clap vst3",
+            Section::Plugins=>"plugins standard folders additional folder add folder catalog rescan plug-ins failed blocked clap vst3",
             Section::Appearance=>"meter update rate line at pointer",
-            Section::Editing=>"time zooms about rows zooms about drag zooms horizontally drag zooms vertically cursor",
+            Section::Editing=>"time zooms about rows zoom about drag zooms horizontally drag zooms vertically cursor middle of view top track under pointer",
             Section::Privacy=>"telemetry usage crash reports",
             Section::Keyboard=>"key set reaper keyboard mouse shortcuts bindings action list import",
-            Section::General=>"startup open session on last song home transport when playback stops settings file import export",
+            Section::General=>"startup device settings return to start stay in place open session on last song home transport when playback stops settings file import export",
             Section::Devices=>"show link let other devices on this network follow connected new pass",
             Section::Export=>"plugin if a plug-in stops during an export warn me crash stop the export finish and report",
         };

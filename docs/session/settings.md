@@ -1,6 +1,6 @@
 # Session settings
 
-Open **View → Settings** with **Ctrl+,** or **⌘,**. Add Shift to go straight to Audio. Reopening Settings in the same run returns to the last section. Type part of a control name in Search. Enter selects the section, Escape clears the search. Use Tab to move between controls. Double-click a switch or segment to restore its default. **Reset page** affects the current section.
+Open **View → Settings** with **Ctrl+,** or **⌘,**. Add Shift to go straight to Audio. Reopening Settings in the same run returns to the last section. In a narrow window, use **Sections** to show the list. Type part of a control name in Search. Enter selects the section, Escape clears the search. Use Tab to move between controls. Double-click a switch or segment to restore its default. **Reset page** affects the current section.
 
 ## What changes
 
@@ -31,12 +31,14 @@ Following is on by default. The show link listens on TCP port 47711 unless `STUD
 
 General exports a new Styx file to an absolute path. Choose an unused filename. Import reads a complete export and replaces machine preferences. It can reopen audio devices. Machine preferences live in the existing `device.styx` file under Studio's config directory. The store keeps a recovery copy beside it and preserves unreadable content before writing again. Song settings, credentials and installation-wide telemetry consent stay outside the export.
 
-Use the served `studio.settings` operation on the running app. Send one change at a time. Device preferences are independent of song undo history.
+Start `session mcp --tools window` and call `studio_settings` (the served `studio.settings` operation). Send one change at a time. Device preferences are independent of song undo history.
 
 | Arguments | Result |
 | --- | --- |
 | `{}` | Read device preferences, link status, peer IDs and pending export warnings. |
 | `{"open_home":true}` | Start at Home. |
+| `{"sample_rate":44100}` | Request 44.1 kHz on the next audio start. Use 0 for the device default. |
+| `{"plugin_folders":["/absolute/path"]}` | Replace additional search folders. Use an empty array to clear them. |
 | `{"stop":"stay"}` | Leave the cursor in place on stop. Use `return` to restore the default. |
 | `{"display":{"meter_hz":30,"pointer_line":true}}` | Change only those display fields. Zoom anchors are numbered from 0 in the order shown. |
 | `{"plugin_failure":"warn"}` | Choose `warn`, `stop` or `report`. |

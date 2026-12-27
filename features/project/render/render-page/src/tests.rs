@@ -93,3 +93,11 @@ fn the_page_holds_the_table_and_a_chart_a_file() {
     assert!(html.contains("\"name\":\"Verse <1>\""), "a mark's name is in the charts' data");
     assert_eq!(html.matches("</script>").count(), 1, "one script, not ended early by the data");
 }
+
+#[test]
+fn the_files_table_includes_escaped_plugin_losses() {
+    let mut print = file("mix.wav", None);
+    print.losses.push("Delay on <Voice> stopped at 1.500 s".into());
+    let html = page(&report(vec![print]), "Song");
+    assert!(html.contains("Delay on &lt;Voice&gt; stopped at 1.500 s"));
+}

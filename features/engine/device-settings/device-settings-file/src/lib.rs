@@ -138,13 +138,27 @@ pub fn text(settings: &DeviceSettings) -> String {
     )
 }
 
+fn complete(text: &str) -> bool {
+    [
+        "key_bindings",
+        "transport",
+        "render_ahead",
+        "output",
+        "following",
+        "plugin_failure",
+        "display",
+        "midi",
+        "open_home",
+        "plugin_folders",
+    ]
+    .iter()
+    .all(|group| text.lines().any(|line| line.split_whitespace().next() == Some(group)))
+}
+
 /// An explicit import is all or nothing, unlike recovery at startup.
 pub fn import(text: &str) -> Result<DeviceSettings, String> {
     let (settings, errors) = read_text(text, &DeviceSettings::default());
-    if !["key_bindings", "transport", "render_ahead", "output"]
-        .iter()
-        .all(|group| text.lines().any(|line| line.split_whitespace().next() == Some(group)))
-    {
+    if !complete(text) {
         return Err("Choose a complete device settings export".into());
     }
     if !errors.is_empty() {
@@ -159,6 +173,7 @@ pub fn import(text: &str) -> Result<DeviceSettings, String> {
         || settings.display.row_anchor > 2
         || (output.sample_rate != 0 && !(8000..=384000).contains(&output.sample_rate))
         || output.buffer_size > 65536
+        || settings.plugin_folders.iter().any(|path| !Path::new(path).is_absolute())
     {
         return Err("Settings outside supported range".into());
     }
@@ -184,7 +199,12 @@ fn read(path: &Path, before: &DeviceSettings) -> (DeviceSettings, Option<String>
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => return (before.clone(), None),
         Err(why) => return (recover(), Some(format!("{}: {why}", path.display()))),
     };
-    let (settings, unread) = read_text(&text, before);
+    let (settings, mut unread) = read_text(&text, before);
+    // An interrupted copy can end on a perfectly valid field boundary.
+    // Older versions have fewer groups and no recovery copy.
+    if unread.is_empty() && !complete(&text) && backup(path).exists() {
+        unread.push("incomplete settings file".into());
+    }
     if unread.is_empty() {
         return (settings, None);
     }
