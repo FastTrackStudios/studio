@@ -39,7 +39,8 @@ fn the_space_is_a_choice_of_every_profile_opening_on_the_triode() {
     assert_eq!(space.id, ParameterId::name(id::PROFILE));
     assert_eq!(space.step_count(), Some(profiles::PROFILES.len() as u32));
     assert_eq!(space.text(space.default), "Triode");
-    assert_eq!(space.text(space.max), "Bluebox Alt High");
+    assert_eq!(space.text(15.), "Bluebox Alt High");
+    assert_eq!(space.text(space.max), "Deluxe Parallel");
 }
 
 #[test]
@@ -92,7 +93,7 @@ fn a_shaper_is_found_by_its_number_and_anything_past_the_last_is_a_wire() {
 #[test]
 fn styles_cover_all_entries_and_12_families_with_unique_ids() {
     assert_eq!(STYLES.len(), STYLE_COUNT);
-    assert_eq!(STYLE_COUNT, 38);
+    assert_eq!(STYLE_COUNT, 39);
     assert_eq!(STYLE_FAMILIES.len(), 12);
     assert_eq!(styles::style_index(DEFAULT_STYLE_ID), Some(DEFAULT_STYLE_INDEX));
 
@@ -155,4 +156,12 @@ fn offline_oversampling_resolves_realtime_and_hq_modes() {
 fn pow(base: f64, exponent: f64) -> f64 {
     extern crate std;
     std::primitive::f64::powf(base, exponent)
+}
+
+#[test]
+fn parallel_is_a_separate_circuit_choice() {
+    assert_eq!(profiles::profile_index("deluxe"), Some(9));
+    assert_eq!(profiles::profile_index("deluxe_parallel"), Some(16));
+    assert_eq!(styles::style_index("warm_tape"), Some(6));
+    assert_eq!(styles::style_index("punch_tape"), Some(38));
 }

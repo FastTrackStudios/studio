@@ -113,9 +113,9 @@ controls {
     }
     "sat/profile" {
         label "Space"
-        range (0 15)
+        range (0 16)
         default 0
-        labels ("Triode" "Pentode" "Tape" "Hot Tape" "Transformer" "Transistor" "Fuzz" "Clip" "Bitcrush" "Deluxe" "Bluebox" "Bluebox Low" "Bluebox High" "Bluebox Alt" "Bluebox Alt Low" "Bluebox Alt High")
+        labels ("Triode" "Pentode" "Tape" "Hot Tape" "Transformer" "Transistor" "Fuzz" "Clip" "Bitcrush" "Deluxe" "Bluebox" "Bluebox Low" "Bluebox High" "Bluebox Alt" "Bluebox Alt Low" "Bluebox Alt High" "Deluxe Parallel")
         writes ({param profile})
     }
     "sat/drive" {
@@ -458,9 +458,9 @@ controls {
     }
     "sat/mb_style_1" {
         label "Band 1 Style"
-        range (0 37)
+        range (0 38)
         default 1
-        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron")
+        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron" "Punch Tape")
         writes ({param mb_style_1})
     }
     "sat/mb_drive_1" {
@@ -585,9 +585,9 @@ controls {
     }
     "sat/mb_style_2" {
         label "Band 2 Style"
-        range (0 37)
+        range (0 38)
         default 1
-        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron")
+        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron" "Punch Tape")
         writes ({param mb_style_2})
     }
     "sat/mb_drive_2" {
@@ -712,9 +712,9 @@ controls {
     }
     "sat/mb_style_3" {
         label "Band 3 Style"
-        range (0 37)
+        range (0 38)
         default 1
-        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron")
+        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron" "Punch Tape")
         writes ({param mb_style_3})
     }
     "sat/mb_drive_3" {
@@ -839,9 +839,9 @@ controls {
     }
     "sat/mb_style_4" {
         label "Band 4 Style"
-        range (0 37)
+        range (0 38)
         default 1
-        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron")
+        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron" "Punch Tape")
         writes ({param mb_style_4})
     }
     "sat/mb_drive_4" {
@@ -966,9 +966,9 @@ controls {
     }
     "sat/mb_style_5" {
         label "Band 5 Style"
-        range (0 37)
+        range (0 38)
         default 1
-        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron")
+        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron" "Punch Tape")
         writes ({param mb_style_5})
     }
     "sat/mb_drive_5" {
@@ -1093,9 +1093,9 @@ controls {
     }
     "sat/mb_style_6" {
         label "Band 6 Style"
-        range (0 37)
+        range (0 38)
         default 1
-        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron")
+        labels ("Clean Tube" "Warm Tube" "Gentle Tube" "Smooth Tube" "Heavy Tube" "Clean Tape" "Warm Tape" "Old Tape" "Clean Amp" "Crunchy Amp" "Breakup Amp" "Heavy Amp" "Subtle Transformer" "Warm Transformer" "Gentle Transformer" "Gentle Saturation" "Warm Saturation" "Heavy Saturation" "Soft Clip" "Hard Clip" "Foldback" "Hard Fold" "Half Rectify" "Full Rectify" "Bitcrush" "Smudge" "Breakdown" "Destroy" "Subtle Tube" "Clear Tube" "Studio Tape" "Tweed Amp" "British Rock Amp" "Crunch Stack" "Lead Amp" "Screaming Amp" "Power Amp" "Clear Iron" "Punch Tape")
         writes ({param mb_style_6})
     }
     "sat/mb_drive_6" {

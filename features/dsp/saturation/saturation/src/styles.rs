@@ -1,14 +1,12 @@
 //! Data-driven saturation style profiles for the multiband Saturn-class engine.
 //!
-//! Every style is a pure data row ([`StyleProfile`]) rather than an enum
-//! variant with bespoke DSP branches. The multiband band shaper interprets
-//! these physical and waveshaping parameters directly, and the UI evaluates
-//! the same profile data when drawing live transfer curves.
+//! Most styles use the shared waveshaper. Punch Tape uses a parallel
+//! magnetic stage with two envelope followers in the multiband processor.
 
 use crate::SideShaper;
 
 /// How many styles [`STYLES`] provides.
-pub const STYLE_COUNT: usize = 38;
+pub const STYLE_COUNT: usize = 39;
 
 /// The style a newly created band opens on ("Warm Tube").
 pub const DEFAULT_STYLE_ID: &str = "warm_tube";
@@ -864,6 +862,13 @@ pub static STYLES: &[StyleProfile; STYLE_COUNT] = &[
         skew: 0.000,
         knee_hardness: 0.0,
         stages: 1,
+        ..StyleProfile::neutral()
+    },
+    StyleProfile {
+        id: "punch_tape",
+        name: "Punch Tape",
+        family: "tape",
+        description: "Soft tape compression with a parallel path that follows the attack.",
         ..StyleProfile::neutral()
     },
 ];

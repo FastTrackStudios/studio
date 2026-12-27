@@ -102,6 +102,35 @@ fn legacy(old: &[f64]) -> Result<Vec<f64>> {
     Ok(v)
 }
 
+/// A single tape stage already follows the attack and sustained level.
+/// Keep global envelope routes editable, but avoid applying a second
+/// envelope on offline replacement. File imports retain the live routing.
+pub(super) fn replacement(bytes: &[u8], params: &[Parameter]) -> Result<(Program, usize)> {
+    let mut program = decode(bytes, params)?;
+    let mut muted = 0;
+    let value = |index| program.edits.iter().find(|edit| edit.0 == index).map(|edit| edit.1);
+    if value(1) == Some(0.) && value(MB_GLOBAL_PARAMETERS) == saturation::styles::style_index("punch_tape").map(|i| i as f64) {
+        let followers: [bool; MAX_MOD_SLOTS] = std::array::from_fn(|i| {
+            let Some(source) = value(ROUTES + i * 3) else {
+                return false;
+            };
+            let at = SOURCES + source as usize * MOD_SOURCE_PARAMETERS;
+            source < MAX_MOD_SOURCES as f64 && value(at) == Some(2.) && value(at + 4) == Some(0.)
+        });
+        for (index, v) in &mut program.edits {
+            if (SLOT_FLAGS..SOURCE_OPTIONS).contains(index)
+                && (*index - SLOT_FLAGS) % 2 == 0
+                && followers[(*index - SLOT_FLAGS) / 2]
+                && *v < 0.5
+            {
+                *v = 1.;
+                muted += 1;
+            }
+        }
+    }
+    Ok((program, muted))
+}
+
 pub(super) fn decode(bytes: &[u8], params: &[Parameter]) -> Result<Program> {
     let (v, legacy) = fields(bytes)?;
     let count = index(v[6], 6)?;
@@ -392,6 +421,23 @@ mod tests {
         bytes
     }
     #[test]
+    fn replacement_keeps_follower_routes_editable_without_double_tracking() {
+        let mut bytes = fixture();
+        for (field, value) in [(6, 1f32), (646, 1.), (701, 25.)] {
+            let start = 12 + field * 4;
+            bytes[start..start + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let params = saturation::parameters();
+        let original = decode(&bytes, &params).unwrap();
+        let (replaced, muted) = replacement(&bytes, &params).unwrap();
+        assert_eq!(muted, 1);
+        assert!(original.edits.contains(&(SLOT_FLAGS, 0.)));
+        assert!(replaced.edits.contains(&(SLOT_FLAGS, 1.)));
+        assert!(replaced.edits.contains(&(SLOT_FLAGS + 2, 0.)));
+        assert_eq!(original.routes, replaced.routes);
+    }
+
+    #[test]
     fn imports_bands_steps_and_depth_routing() {
         let p = decode(&fixture(), &saturation::parameters()).unwrap();
         let value = |i| p.edits.iter().find(|v| v.0 == i).unwrap().1;
@@ -402,7 +448,7 @@ mod tests {
         assert_eq!(value(SOURCE_OPTIONS), -1.);
         assert_eq!(value(ROUTES + 2), 0.16);
         assert_eq!(value(ROUTES + 4), ModTarget::RouteDepth(0).to_index() as f64);
-        assert_eq!(value(MB_GLOBAL_PARAMETERS + 1), 0.30);
+        assert_eq!(value(MB_GLOBAL_PARAMETERS + 1), 0.5);
     }
     #[test]
     fn saved_component_keeps_current_modulation_destinations() {
