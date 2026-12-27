@@ -1,7 +1,7 @@
 //! A short ramp on either side of a missing stream block. The history
 //! belongs to a scheduled clip, never to the window other cuts can share.
 
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 use super::{AudioBuffer, Clip, Run, Source};
 
@@ -11,6 +11,7 @@ const RAMP: usize = 64;
 /// samples, even when different workers render consecutive blocks.
 pub struct Scheduled {
     pub(super) clip: Clip,
+    activation: AtomicU64,
     next: AtomicI64,
     last: [AtomicU32; 2],
     remaining: AtomicU32,
@@ -27,6 +28,7 @@ impl Scheduled {
     pub(super) fn new(clip: Clip) -> Self {
         Self {
             clip,
+            activation: AtomicU64::new(0),
             next: AtomicI64::new(i64::MIN),
             last: Default::default(),
             remaining: AtomicU32::new(0),
@@ -34,7 +36,7 @@ impl Scheduled {
         }
     }
 
-    pub(super) fn play(&self, run: &Run, out: &mut AudioBuffer) -> bool {
+    pub(super) fn play(&self, run: &Run, out: &mut AudioBuffer, activation: u64) -> bool {
         let (from, until) = self.clip.span(run);
         if from >= until {
             return false;
@@ -42,7 +44,10 @@ impl Scheduled {
         let Source::Streamed(window) = &self.clip.media else {
             return self.clip.play(run, out);
         };
-        let contiguous = self.next.load(Relaxed) == from;
+        // A retained schedule can return at exactly its old next frame
+        // after a loop wrap. Only continue a ramp from this activation.
+        let contiguous = self.next.load(Relaxed) == from && self.activation.load(Relaxed) == activation;
+        self.activation.store(activation, Relaxed);
         let remaining = if contiguous { self.remaining.load(Relaxed) as usize } else { 0 };
         let silent = contiguous && self.silent.load(Relaxed);
         let first = run.offset as usize + (from - run.position.0) as usize;

@@ -1474,9 +1474,12 @@ impl Screen {
                 let studio = self.platform.studio.borrow();
                 studio.apart().zip(studio.step_view())
             }
-            && self.presentation.borrow_mut().reverse(&view, *direction, self.working.get())
+            && { self.presentation.borrow_mut().reverse(&view, *direction, self.working.get()) }
         {
             self.send_asks(&apart, vec![(action, AskedFor::Done)]);
+            // Read the requested side in this input turn. The player worker
+            // and the arrangement can start before the next display tick.
+            self.redraw();
             return Ok(None);
         }
         self.waits(&action)?;

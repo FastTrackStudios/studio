@@ -122,8 +122,14 @@ pub struct Curves {
 /// Cursors over a clip's envelopes, kept beside them. Where they are is
 /// not what the curves are: two `Curves` with the same points are equal
 /// wherever their cursors stand.
-#[derive(Debug, Clone, Default)]
-pub struct Walk([core::cell::Cell<curve::Cursor>; 4]);
+#[derive(Debug, Default)]
+pub struct Walk([std::sync::atomic::AtomicUsize; 4]);
+
+impl Clone for Walk {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
 
 impl PartialEq for Walk {
     fn eq(&self, _: &Walk) -> bool {
@@ -133,9 +139,14 @@ impl PartialEq for Walk {
 
 impl Walk {
     fn value(&self, n: usize, points: &[curve::Point], at: f64) -> Option<f64> {
-        let mut cursor = self.0[n].get();
+        // A hint, never a dependency between render blocks. A restored
+        // schedule can keep it even after a seek or a loop wrap.
+        if points.is_empty() {
+            return None;
+        }
+        let mut cursor = curve::Cursor::from_segment(self.0[n].load(Ordering::Relaxed));
         let value = cursor.value(points, at);
-        self.0[n].set(cursor);
+        self.0[n].store(cursor.segment(), Ordering::Relaxed);
         value
     }
 }
@@ -705,6 +716,12 @@ impl Clip {
 /// however many clips use the same recording.
 #[derive(Clone, Default)]
 pub struct Schedule {
+    contents: Arc<Contents>,
+    activation: u64,
+}
+
+#[derive(Default)]
+struct Contents {
     clips: Vec<Scheduled>,
     windows: Vec<Arc<Window>>,
 }
@@ -755,7 +772,7 @@ impl Processor for AudioItemPlayerProcessor {
             return;
         };
         let schedule = self.schedule.read();
-        let clips = &schedule.clips;
+        let clips = &schedule.contents.clips;
         let mut sounding = 0;
         let cursor = &self.cursor;
         let passes = &mut self.passes;
@@ -768,7 +785,7 @@ impl Processor for AudioItemPlayerProcessor {
             for entry in clips {
                 entry.clip.want(&run, pass);
             }
-            for window in &schedule.windows {
+            for window in &schedule.contents.windows {
                 window.publish_offer(pass);
             }
             if !run.playing {
@@ -781,16 +798,16 @@ impl Processor for AudioItemPlayerProcessor {
             if keep_pitch && (!run.on_samples() || history.holds(&run) || history.kept_off(&run)) {
                 let mut most = 0;
                 history.play_kept(&run, out, |ahead, chunk| {
-                    most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk)).count() as u32)
+                    most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk, schedule.activation)).count() as u32)
                 });
                 sounding += most;
             } else if run.on_samples() && !history.holds(&run) {
-                sounding += clips.iter().filter(|clip| clip.play(&run, out)).count() as u32;
+                sounding += clips.iter().filter(|clip| clip.play(&run, out, schedule.activation)).count() as u32;
                 history.keep(&run, out);
             } else {
                 let mut most = 0;
                 history.play(&run, out, |ahead, chunk| {
-                    most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk)).count() as u32)
+                    most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk, schedule.activation)).count() as u32)
                 });
                 sounding += most;
             }
@@ -828,24 +845,40 @@ impl AudioItemPlayerController {
     /// replaces are freed here, on the control side.
     pub fn play(&self, clips: impl IntoIterator<Item = Clip>) {
         self.set_schedule_with(|schedule| {
-            schedule.clips.clear();
-            schedule.windows.clear();
-            let mut seen = HashSet::new();
-            for clip in clips {
-                let mut keep = |source: &Source| {
-                    if let Source::Streamed(window) = source
-                        && seen.insert(Arc::as_ptr(window))
-                    {
-                        schedule.windows.push(window.clone());
-                    }
-                };
-                keep(&clip.media);
-                if let Some((guide, _)) = &clip.guide {
-                    keep(guide);
-                }
-                schedule.clips.push(Scheduled::new(clip));
+            // Most follows can fill the spare buffer in place. A retained
+            // list may still be playing or belong to a later reversal.
+            if Arc::get_mut(&mut schedule.contents).is_none() {
+                schedule.contents = Arc::default();
             }
+            Arc::get_mut(&mut schedule.contents).expect("unshared").fill(clips);
         });
+    }
+
+    fn resume(&self, schedule: &mut Schedule) {
+        schedule.activation = schedule.activation.wrapping_add(1);
+        self.set_schedule_with(|next| *next = schedule.clone());
+    }
+}
+
+impl Contents {
+    fn fill(&mut self, clips: impl IntoIterator<Item = Clip>) {
+        self.clips.clear();
+        self.windows.clear();
+        let mut seen = HashSet::new();
+        for clip in clips {
+            let mut keep = |source: &Source| {
+                if let Source::Streamed(window) = source
+                    && seen.insert(Arc::as_ptr(window))
+                {
+                    self.windows.push(window.clone());
+                }
+            };
+            keep(&clip.media);
+            if let Some((guide, _)) = &clip.guide {
+                keep(guide);
+            }
+            self.clips.push(Scheduled::new(clip));
+        }
     }
 }
 
@@ -1047,9 +1080,10 @@ impl KindPlayer for AudioItems {
             rate: self.rate,
             windows: Mutex::new(HashMap::new()),
             shared: Mutex::new(HashMap::new()),
-            landings: Mutex::new(Vec::new()),
+            retained: Mutex::default(),
+            landings: Mutex::default(),
             voices: Mutex::new(HashMap::new()),
-            playing: Mutex::new(HashSet::new()),
+            playing: Mutex::default(),
             missing: Mutex::new(HashMap::new()),
             tuner: self.tuner.clone(),
             tuned: Mutex::new(HashMap::new()),
@@ -1120,11 +1154,12 @@ struct Follower {
     shared: Mutex<HashMap<MediaId, Vec<Shared>>>,
     /// Each streamed clip, as where a locate lands in it is worked out
     /// ([`ItemPlayer::land`]).
-    landings: Mutex<Vec<Landing>>,
+    landings: Mutex<Arc<Vec<Landing>>>,
+    retained: Mutex<Vec<Prepared>>,
     /// Each vocoder-played item's voice, kept while it plays the same.
     voices: Mutex<HashMap<ItemId, Arc<Voice>>>,
     /// The items played as of the last follow, each with its own media.
-    playing: Mutex<HashSet<(ItemId, MediaId)>>,
+    playing: Mutex<Arc<HashSet<(ItemId, MediaId)>>>,
     /// Media that couldn't be opened, and when it was last tried: not
     /// tried again for every item that plays it at every edit (a session
     /// whose audio isn't on this machine asked for 25,000 files an edit,
@@ -1214,6 +1249,15 @@ struct Missing {
     not_here: bool,
 }
 
+/// Keep both schedules only while the editor retains the corresponding
+/// parts. A regular follow (including a media change) invalidates them.
+struct Prepared {
+    part: std::sync::Weak<item::PlayerPart>,
+    schedule: Schedule,
+    landings: Arc<Vec<Landing>>,
+    playing: Arc<HashSet<(ItemId, MediaId)>>,
+}
+
 impl ItemPlayer for Follower {
     /// Each streamed window's landing read for where a locate to `seconds`
     /// lands: of its clips, the one under that point, else the next to
@@ -1247,6 +1291,40 @@ impl ItemPlayer for Follower {
 
     /// Audio plays in seconds at rate 1, so the song's tempo isn't needed yet.
     fn follow(&self, items: &[&Item], song: &Song<'_>) {
+        let mut retained = self.retained.lock().unwrap_or_else(PoisonError::into_inner);
+        retained.clear();
+        self.prepare(items, song, None);
+    }
+
+    fn follow_part(&self, part: &Arc<item::PlayerPart>) {
+        // Audio reads absolute seconds and item curves only. The identity
+        // includes the curves, even if none of the cuts themselves moved.
+        let mut retained = self.retained.lock().unwrap_or_else(PoisonError::into_inner);
+        retained.retain(|entry| entry.part.strong_count() != 0);
+        if let Some(entry) = retained
+            .iter_mut()
+            .find(|entry| std::ptr::eq(entry.part.as_ptr(), Arc::as_ptr(part)))
+        {
+            *self.landings.lock().unwrap_or_else(PoisonError::into_inner) = entry.landings.clone();
+            *self.playing.lock().unwrap_or_else(PoisonError::into_inner) = entry.playing.clone();
+            self.prime();
+            // Each publication gets fresh gap history, including at a loop wrap.
+            self.controller.resume(&mut entry.schedule);
+            return;
+        }
+        let song = part.song.as_song();
+        let items = part.pieces.iter().collect::<Vec<_>>();
+        if let Some(entry) = self.prepare(&items, &song, Some(part)) {
+            if retained.len() == 2 {
+                retained.remove(0);
+            }
+            retained.push(entry);
+        }
+    }
+}
+
+impl Follower {
+    fn prepare(&self, items: &[&Item], song: &Song<'_>, part: Option<&Arc<item::PlayerPart>>) -> Option<Prepared> {
         let mut windows = self.windows.lock().unwrap_or_else(PoisonError::into_inner);
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         let old_shared = RefCell::new(std::mem::take(&mut *shared));
@@ -1440,17 +1518,44 @@ impl ItemPlayer for Follower {
         }
         *windows = kept.into_inner();
         *shared = kept_shared;
-        *self.playing.lock().unwrap_or_else(PoisonError::into_inner) = playing.into_inner();
-        *self.landings.lock().unwrap_or_else(PoisonError::into_inner) = landings.into_inner();
-        *self.missing.lock().unwrap_or_else(PoisonError::into_inner) = missing.into_inner();
-        // Undo may put the playhead back inside a take whose ring has
-        // moved on to its next cut. Keep the ring for the outgoing
-        // schedule and read only missing landings for the incoming one.
+        let playing = Arc::new(playing.into_inner());
+        let landings = Arc::new(landings.into_inner());
+        *self.playing.lock().unwrap_or_else(PoisonError::into_inner) = playing.clone();
+        *self.landings.lock().unwrap_or_else(PoisonError::into_inner) = landings.clone();
+        let missing = missing.into_inner();
+        let complete = part.is_some()
+            && missing.is_empty()
+            && clips.len() == items.iter().filter(|item| !item.muted).count()
+            && clips
+                .iter()
+                .all(|clip| clip.guide.is_none() && clip.tuned.is_none() && !matches!(clip.how, How::Vocoder(_)));
+        *self.missing.lock().unwrap_or_else(PoisonError::into_inner) = missing;
+        self.prime();
+        if let Some(part) = part.filter(|_| complete) {
+            let mut contents = Contents::default();
+            contents.fill(clips);
+            let mut schedule = Schedule {
+                contents: Arc::new(contents),
+                activation: 0,
+            };
+            self.controller.resume(&mut schedule);
+            return Some(Prepared {
+                part: Arc::downgrade(part),
+                schedule,
+                playing,
+                landings,
+            });
+        }
+        self.controller.play(clips);
+        None
+    }
+
+    // Keep the outgoing ring intact and prime only missing landings.
+    fn prime(&self) {
         let cursor = self.cursor.load(Ordering::Relaxed);
         if cursor != i64::MIN {
             self.land(cursor as f64 / f64::from(self.rate.hz()));
         }
-        self.controller.play(clips);
     }
 }
 

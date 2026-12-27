@@ -85,11 +85,15 @@ impl Mix {
     pub(crate) fn follow_document(&mut self, project: &ProjectState) {
         // A commit or a remote change always supersedes an audition,
         // even when the only durable change was a fader.
-        if let Some(preview) = self.previous.as_mut().and_then(|last| last.preview.take()) {
+        if let Some((preview, still_available)) = self.previous.as_mut().and_then(|last| {
+            let preview = last.preview.take()?;
+            Some((preview, last.files.unchanged()))
+        }) {
             self.follow(project);
             // Keep prepared inputs across confirmation of this exact pair.
             // Any other document answer, including a remote edit, evicts it.
-            if (project == &*preview.pair.before || project == &*preview.pair.after)
+            if still_available
+                && (project == &*preview.pair.before || project == &*preview.pair.after)
                 && let Some(last) = self.previous.as_mut()
                 && last.files.unchanged()
                 && last.original == *project
@@ -352,10 +356,7 @@ mod tests {
     }
 }
 
-struct Inputs {
-    pieces: Vec<(TrackId, Vec<item::Item>)>,
-    envelopes: item::ItemEnvelopes,
-}
+type Inputs = Vec<(TrackId, std::sync::Arc<item::PlayerPart>)>;
 
 /// At most the two sides of one step. The authoritative Last remains
 /// untouched until the document catches up or another edit arrives.
@@ -563,9 +564,13 @@ impl Mix {
                 })
                 .collect::<Vec<_>>();
             let by_track = ByTrack::new(&target);
-            *inputs = Some(Inputs {
+            let song = std::sync::Arc::new(item::PlayerSong {
+                tempo: target.tempo.clone(),
+                timebases: target.timebases.clone(),
                 envelopes: strips::item_envelopes(&target),
-                pieces: preview
+            });
+            *inputs = Some(
+                preview
                     .tracks
                     .iter()
                     .copied()
@@ -579,22 +584,22 @@ impl Mix {
                             &mut self.checked,
                             by_track.on(&target, id),
                         );
-                        (id, pieces)
+                        (
+                            id,
+                            std::sync::Arc::new(item::PlayerPart {
+                                pieces,
+                                song: song.clone(),
+                            }),
+                        )
                     })
                     .collect(),
-            });
+            );
         }
-        let inputs = inputs.as_ref().expect("prepared above");
-        let song = Song {
-            tempo: &target.tempo,
-            timebases: &target.timebases,
-            envelopes: &inputs.envelopes,
-        };
-        for (id, pieces) in &inputs.pieces {
+        for (id, part) in inputs.as_ref().expect("prepared above") {
             let Some(player) = self.players.get(&(*id, audio_item::KIND)) else {
                 return false;
             };
-            player.follow(&pieces.iter().collect::<Vec<_>>(), &song);
+            player.follow_part(part);
             if let Some((start, _)) = self.looping {
                 player.land_loop(start);
             }

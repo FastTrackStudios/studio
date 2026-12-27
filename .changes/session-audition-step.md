@@ -1,5 +1,9 @@
 ---
 "studio-engine" = "patch"
+"item" = "patch"
+"curve" = "patch"
+"timeline-view" = "patch"
+"audio-item-player" = "patch"
 "studio" = "patch"
 ---
 
