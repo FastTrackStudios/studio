@@ -424,30 +424,30 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
     };
     // Measure once across the folder, including passes outside the viewport.
     // Only the drawing scale changes. Playback and item gains are untouched.
-    let mut folder_peak = HashMap::new();
+    let mut folder_peak: HashMap<_, Vec<f32>> = HashMap::new();
     if let Some(waves) = waves {
-        let mut sources = HashMap::new();
+        let mut sources = std::collections::HashSet::new();
         for span in spans.iter().filter(|span| span.lane.is_some()) {
             for item in span.items.iter().filter_map(|id| project_items.get(id)) {
                 let Some(media) = item.media.as_ref() else { continue };
-                let peak = sources.entry(media).or_insert_with(|| {
-                    peaks_for(waves, media)
-                        .and_then(|peaks| {
-                            Some(
-                                peaks
-                                    .level_for(f64::MAX)?
-                                    .pairs
-                                    .iter()
-                                    .fold(0_f32, |peak, (high, low)| peak.max(high.abs()).max(low.abs())),
-                            )
-                        })
-                        .unwrap_or_default()
-                });
-                let loudest = folder_peak.entry(span.folder).or_insert(0_f64);
-                *loudest = loudest.max(f64::from(*peak) * item.level.gain.abs());
+                if !sources.insert((span.folder, media)) {
+                    continue;
+                }
+                let Some(peaks) = peaks_for(waves, media) else { continue };
+                let Some(level) = peaks.level_for(f64::MAX) else { continue };
+                folder_peak.entry(span.folder).or_default().extend(
+                    level
+                        .pairs
+                        .iter()
+                        .map(|(high, low)| high.abs().max(low.abs()) * item.level.gain.abs() as f32),
+                );
             }
         }
     }
+    let scales: HashMap<_, _> = folder_peak
+        .into_iter()
+        .map(|(folder, mut peaks)| (folder, folder_scale(&mut peaks)))
+        .collect();
     let mut gates = kit_gate::Gates::default();
     // Folded rows are appended in span order. Advance before any culling.
     let mut folded = spans.iter();
@@ -642,8 +642,8 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                         span,
                         &project_items,
                         waves.map(|mut waves| {
-                            if let Some(&peak) = folder_peak.get(&span.folder) {
-                                waves.scale *= folder_scale(peak);
+                            if let Some(&scale) = scales.get(&span.folder) {
+                                waves.scale *= scale;
                             }
                             waves
                         }),
@@ -854,10 +854,18 @@ pub(crate) fn track_lanes(
                                     .on(reference)
                                     .filter(|item| item.lane == Some(*lane))
                                     .find_map(timeline_view_model::rating_of);
+                                let name = &comping.lanes()[i].name;
+                                let number = if name.parse::<u64>().is_ok() {
+                                    format!("T{name}")
+                                } else if name.strip_prefix('C').is_some_and(|n| n.parse::<u64>().is_ok()) {
+                                    name.clone()
+                                } else {
+                                    format!("T{}", i + 1)
+                                };
                                 match rating {
-                                    Some(item::Rating::Up(n)) => format!("T{}  {n}/5", i + 1),
-                                    Some(item::Rating::Down) => format!("T{}  x", i + 1),
-                                    None => format!("T{}", i + 1),
+                                    Some(item::Rating::Up(n)) => format!("{number}  {n}/5"),
+                                    Some(item::Rating::Down) => format!("{number}  x"),
+                                    None => number,
                                 }
                             })
                             .collect()
@@ -1221,15 +1229,23 @@ fn take_marks(
     }
 }
 
-fn folder_scale(peak: f64) -> f64 {
-    if peak > 0. { (0.96 / peak).clamp(1., 32.) } else { 1. }
+// Anchor the drawing to the 90th percentile of one-second peaks.
+// A single clipped mic or count-in must not flatten the other passes.
+fn folder_scale(peaks: &mut [f32]) -> f64 {
+    if peaks.is_empty() {
+        return 1.;
+    }
+    let n = (peaks.len() - 1) * 9 / 10;
+    let peak = f64::from(*peaks.select_nth_unstable_by(n, f32::total_cmp).1);
+    if peak > 0. { (0.9 / peak).clamp(1., 32.) } else { 1. }
 }
 
 #[test]
 fn folder_drawing_keeps_the_ratio_of_two_passes() {
-    let scale = folder_scale(0.24);
-    assert_eq!(scale * 0.24, 0.96);
-    assert_eq!(scale * 0.06, 0.24);
-    assert_eq!(folder_scale(0.), 1.);
-    assert_eq!(folder_scale(1.), 1.);
+    let scale = folder_scale(&mut [0.125, 0.25, 0.25, 1.]);
+    assert_eq!(scale * 0.25, 0.9);
+    assert_eq!(scale * 0.125, 0.45);
+    assert_eq!(folder_scale(&mut []), 1.);
+    assert_eq!(folder_scale(&mut [0.]), 1.);
+    assert_eq!(folder_scale(&mut [1.]), 1.);
 }

@@ -43,6 +43,8 @@ To cut the recordings together, put the cursor at the cut and press **S**. **Ctr
 
 Keep the folder closed and click **Lanes**. Each row combines one pass across the recorded tracks. Swipe across a take to use that passage in the comp. Empty routes and single-lane backing parts stay out of the swipe. If a recording track in the stack has no audio there on that pass, the whole comp stays unchanged.
 
+The left edge shows the take number and any rating, even halfway through a clip. Only passes with material in view take up rows. If the view scrolls during a drag, the rows stay in place until you release. The folder shares one waveform scale across the recordings so you can compare levels. This changes only the drawing.
+
 Click the comp head to select just the visible passage as a razor area. The same take can appear elsewhere in the song. Drag the passage to move it without moving those other appearances.
 
 With the folder selected, mark a time selection and press **T** or **Shift+T** to cycle takes. In the Session key set, **Ctrl+Shift+T** keeps the pass playing at the start of the selection. **Up** and **Down** rate only the playing take there, or at the cursor without a selection. Stars mark preferred takes and a cross marks a rejected take.
