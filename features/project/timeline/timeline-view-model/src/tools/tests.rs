@@ -2042,3 +2042,37 @@ fn envelope_marquee_group_drag_scale_and_copy_keep_point_ids() {
             .is_empty()
     );
 }
+
+#[test]
+fn envelope_keys_start_at_the_cursor_and_extend_in_time_order() {
+    use automation::{EnvelopeId, PointId};
+    let (scene, _, _) = pan_lane();
+    let scene = scene.borrow();
+    let project = &scene.project;
+    let mut timeline = scene.timeline.clone();
+    timeline.presence.edit_cursor = 2.9;
+    let Some(Edit::Timeline(start)) = crate::envelope::next_lane(project, &timeline.presence, GUITAR.into()) else {
+        panic!("select a lane")
+    };
+    timeline = timeline.apply(&start).unwrap();
+    let set = timeline.presence.envelope_points.as_ref().unwrap();
+    assert_eq!(set.ids, [PointId(2)]);
+    let Some(Edit::Timeline(extend)) = crate::envelope::key(
+        project,
+        set,
+        "{",
+        tool::Held {
+            shift: true,
+            ..Default::default()
+        },
+    ) else {
+        panic!("extend")
+    };
+    timeline = timeline.apply(&extend).unwrap();
+    let set = timeline.presence.envelope_points.as_ref().unwrap();
+    assert_eq!(set.ids, [PointId(2), PointId(1)]);
+    let shape = crate::envelope::key(project, set, "3", Default::default()).unwrap();
+    let shaped = crate::envelope::draft(project, EnvelopeId(7), &shape, 0.).unwrap();
+    assert!(shaped.envelope.points.iter().all(|p| p.shape == curve::Shape::SlowStartEnd));
+    assert!(crate::envelope::reveal(project, shaped.envelope.target).is_none());
+}

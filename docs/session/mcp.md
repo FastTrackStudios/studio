@@ -381,6 +381,10 @@ built-in effect control moved in this window. An existing lane keeps its arm
 state. A new lane is armed. Use Touch for the time under your hand, Latch to
 hold the final value to stop, or Write to write during playback.
 
+Ctrl+Alt+P cycles the selected strip’s visible lanes and picks the nearest
+point to the edit cursor. Use [ or ] to move to the previous or next point.
+Hold Shift to extend the selection.
+
 Drag on empty lane space to select points. Shift-click adds to the selection
 and Ctrl-click toggles a point. Drag a selected point to move the group.
 Ctrl+Shift-drag vertically to scale around the middle of its value range.

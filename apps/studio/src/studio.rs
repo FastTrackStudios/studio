@@ -1338,8 +1338,12 @@ impl Studio {
         );
         if current && let Some(set) = &mut pruned.presence.envelope_points {
             let env = project.automation.get(set.envelope);
-            set.ids
-                .retain(|id| env.is_some_and(|env| env.visible && env.index_of(*id).is_some()));
+            let known: std::collections::BTreeSet<_> = env
+                .filter(|env| env.visible)
+                .into_iter()
+                .flat_map(|env| env.point_ids.iter())
+                .collect();
+            set.ids.retain(|id| known.contains(id));
             if set.ids.is_empty() {
                 pruned.presence.envelope_points = None;
             }

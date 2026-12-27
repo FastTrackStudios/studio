@@ -1821,7 +1821,27 @@ impl Tool for Envelope {
             Input::Move { at, .. } => {
                 let Some(held) = &self.holding else { return Out::Nothing };
                 let (edit, lane) = Envelope::landing(&scene, held, *at);
-                let draft = edit.and_then(|edit| crate::envelope::draft(&scene.project, held.id, &edit, lane));
+                let draft = edit.and_then(|edit| {
+                    if let Edit::Timeline(action) = edit {
+                        let selection = scene
+                            .timeline
+                            .apply(&action)
+                            .ok()?
+                            .presence
+                            .envelope_points
+                            .unwrap_or(automation::PointSet {
+                                envelope: held.id,
+                                ids: Vec::new(),
+                            });
+                        let readout = format!("{} points", selection.ids.len());
+                        return Some(crate::envelope::Draft {
+                            envelope: scene.project.automation.get(held.id)?.clone(),
+                            selection: Some(selection),
+                            readout,
+                        });
+                    }
+                    crate::envelope::draft(&scene.project, held.id, &edit, lane)
+                });
                 Out::Preview {
                     readout: draft.as_ref().map(|draft| draft.readout.clone()),
                     actions: draft.map(|draft| Act::Draft(Box::new(draft))).into_iter().collect(),

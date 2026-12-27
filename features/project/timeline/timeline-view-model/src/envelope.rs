@@ -135,6 +135,30 @@ impl Copied {
     }
 }
 
+/// Cycle the strip's visible lanes, selecting the point nearest the edit cursor.
+pub fn next_lane(project: &ProjectState, presence: &timeline::Presence, strip: mixer::StripId) -> Option<Edit> {
+    let mut lanes = project
+        .automation
+        .envelopes()
+        .iter()
+        .filter(|env| env.visible && !env.points.is_empty() && lane_track(project, env) == Some(strip));
+    let first = lanes.clone().next()?;
+    let selected = presence.envelope_points.as_ref().map(|set| set.envelope);
+    let env = lanes
+        .find(|env| Some(env.id) == selected)
+        .and_then(|_| lanes.next())
+        .unwrap_or(first);
+    let distance = |p: &Point| (seconds_of(project, env, p.at) - presence.edit_cursor).abs();
+    let (point, _) = env.identified().min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))?;
+    Some(Edit::Timeline(timeline::TimelineAction::SelectEnvelopePoints {
+        set: automation::PointSet {
+            envelope: env.id,
+            ids: vec![point],
+        },
+        how: timeline::Pick::Only,
+    }))
+}
+
 /// Keys local to a point selection. Deltas use the same units as the point plans.
 pub fn key(project: &ProjectState, set: &automation::PointSet, key: &str, held: tool::Held) -> Option<Edit> {
     use automation::{AutomationAction as A, Pivot};
@@ -148,17 +172,39 @@ pub fn key(project: &ProjectState, set: &automation::PointSet, key: &str, held: 
         })
     };
     if held.ctrl || held.meta {
-        return (key == "a").then(|| select(env.point_ids.clone()));
+        return match key {
+            "a" => Some(select(env.point_ids.clone())),
+            "c" => Some(Edit::Timeline(TimelineAction::CopyEnvelopePoints)),
+            "v" => Some(Edit::Timeline(TimelineAction::PasteEnvelopePoints)),
+            _ => None,
+        };
     }
     if held.alt {
         return None;
     }
     let mut set = set.clone();
-    set.ids.retain(|p| env.index_of(*p).is_some());
+    let known: std::collections::BTreeSet<_> = env.point_ids.iter().collect();
+    set.ids.retain(|p| known.contains(p));
     let first = *set.ids.first()?;
     let step = if automation::edits::is_gain(&env.target) { 0.5 } else { 0.01 };
     let action = match key {
         "Escape" => return Some(select(Vec::new())),
+        "[" | "]" | "{" | "}" => {
+            let last = env.index_of(*set.ids.last()?)?;
+            let index = if key == "[" || key == "{" {
+                last.saturating_sub(1)
+            } else {
+                (last + 1).min(env.point_ids.len() - 1)
+            };
+            let point = env.point_ids[index];
+            if !held.shift {
+                return Some(select(vec![point]));
+            }
+            if !set.ids.contains(&point) {
+                set.ids.push(point);
+            }
+            return Some(select(set.ids));
+        }
         "Delete" | "Backspace" => {
             return Some(Edit::Together(
                 set.ids.iter().map(|&point| A::DeletePoint { id, point }.into()).collect(),
@@ -199,6 +245,8 @@ pub fn delete_point(project: &ProjectState, id: EnvelopeId, index: usize) -> Opt
 /// A lane as the drag under way would leave it: drawn, not written.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Draft {
+    /// The point ids inside a marquee before release.
+    pub selection: Option<automation::PointSet>,
     pub envelope: Envelope,
     /// The value under the hand, as the lane says it (`-6.0 dB`).
     pub readout: String,
@@ -220,7 +268,11 @@ pub fn draft(project: &ProjectState, id: EnvelopeId, edit: &Edit, lane: f64) -> 
     }
     let envelope = automation.get(id)?.clone();
     let readout = said(&envelope.target, value_at_lane(&envelope.target, lane));
-    Some(Draft { envelope, readout })
+    Some(Draft {
+        envelope,
+        readout,
+        selection: None,
+    })
 }
 
 /// `value` of the parameter at `address`, as its lane says it: a volume in
@@ -231,7 +283,7 @@ fn said(address: &parameters::Address, value: f64) -> String {
         return format!("{} dB", mixer_view_model::db_label(value));
     }
     match Target::from_address(address) {
-        Some(Target::Pan(_)) => match (value * 100.0).round() {
+        Some(Target::Pan(_) | Target::MasterPan | Target::SendPan(_) | Target::PanPreFx(_)) => match (value * 100.0).round() {
             0.0 => "C".to_owned(),
             side if side < 0.0 => format!("{:.0} L", -side),
             side => format!("{side:.0} R"),

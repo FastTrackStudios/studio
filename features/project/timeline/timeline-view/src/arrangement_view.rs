@@ -891,7 +891,8 @@ pub fn ArrangementView(
     } else {
         Default::default()
     };
-    let point_selection = timeline.presence.envelope_points.as_ref();
+    let pending = drafting.read().as_ref().and_then(|draft| draft.selection.clone());
+    let point_selection = pending.as_ref().or(timeline.presence.envelope_points.as_ref());
     if let Some(set) = point_selection
         && let Some(lane) = env_lanes_snapshot.values_mut().flatten().find(|lane| lane.id == set.envelope)
     {
@@ -2426,7 +2427,8 @@ pub fn ArrangementView(
             // While a track's name is being typed, every key is the name's.
             onkeydown: {
                 let selected_strip=timeline.presence.tracks.last().copied().map(mixer::StripId::Track).unwrap_or(mixer::StripId::MASTER);
-                let points = timeline.presence.envelope_points.clone();
+                let presence=timeline::Presence{tracks:Vec::new(),edit_cursor:timeline.presence.edit_cursor,envelope_points:timeline.presence.envelope_points.clone(),..Default::default()};
+                let editing_points=timeline.view.automation;
                 let (project, tools, drawn_geometry, zoom_dragged) = (project.clone(), tools.clone(), drawn_geometry.clone(), zoom_dragged.clone());
                 let held_changed = held_changed.clone();
                 move |evt: KeyboardEvent| {
@@ -2467,25 +2469,24 @@ pub fn ArrangementView(
                     let held = evt.modifiers();
                     let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
                     let key = evt.key().to_string();
-                    if (keys.ctrl || keys.meta) && keys.alt && matches!(key.as_str(),"a"|"l") {
+                    if (keys.ctrl || keys.meta) && keys.alt && matches!(key.as_str(),"a"|"l"|"p") {
                         evt.prevent_default();
                         evt.stop_propagation();
-                        if key=="l" {run(Some(Edit::Timeline(timeline::TimelineAction::ShowLastTouched)));}
+                        if key=="p" {
+                            if let Some(edit)=timeline_view_model::envelope::next_lane(&project,&presence,selected_strip) {
+                                run(Some(Edit::Timeline(timeline::TimelineAction::ShowAllAutomation{on:true})));
+                                run(Some(edit));
+                            }
+                        } else if key=="l" {run(Some(Edit::Timeline(timeline::TimelineAction::ShowLastTouched)));}
                         else {
                             let mut menu=menu;
                             menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Automation(selected_strip),at:tool::Point{x:0.,y:0.},rename:false}));
                         }
                         return;
                     }
-                    if let Some(set)=points.as_ref().filter(|set|project.automation.get(set.envelope).is_some_and(|env|env.visible)) {
+                    if editing_points && let Some(set)=presence.envelope_points.as_ref().filter(|set|project.automation.get(set.envelope).is_some_and(|env|env.visible)) {
                         use timeline_view_model::envelope;
-                        let used = if (keys.ctrl || keys.meta) && key=="c" {
-                            run(Some(Edit::Timeline(timeline::TimelineAction::CopyEnvelopePoints)));
-                            true
-                        } else if (keys.ctrl || keys.meta) && key=="v" {
-                            run(Some(Edit::Timeline(timeline::TimelineAction::PasteEnvelopePoints)));
-                            true
-                        } else if key=="Enter" && let Some(&point)=set.ids.first() {
+                        let used = if key=="Enter" && let Some(&point)=set.ids.first() {
                             let mut menu=menu;
                             menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Point(set.envelope,point),at:tool::Point{x:0.,y:0.},rename:true}));
                             true
