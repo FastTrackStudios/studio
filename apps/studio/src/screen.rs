@@ -384,6 +384,7 @@ pub struct Screen {
     /// What the last look for the song's missing files came to, until its
     /// line is closed.
     pub missing_media: Signal<Option<media_finding::Finding>>,
+    pub(crate) media_standing: Rc<RefCell<Option<crate::missing_media::Standing>>>,
     /// The song's effects that aren't running, as the engine last said.
     pub unavailable_slots: Signal<Vec<u64>>,
     pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
@@ -443,7 +444,7 @@ pub struct Screen {
     /// ids, for the Action List; and when their files last changed.
     pub your_tools: timeline_view_model::tools::YourTools,
     pub your_tool_ids: Rc<RefCell<Vec<String>>>,
-    tools_changed: Rc<Cell<Option<std::time::SystemTime>>>,
+    key_files: Rc<RefCell<crate::keys::Files>>,
     sequence: Rc<RefCell<key_sequence::Sequence>>,
     /// The context of the panel a key went down in, said by the panel as
     /// the key passes it on its way to the window (none: the window's own).
@@ -646,6 +647,7 @@ fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
 
 impl Screen {
     fn new(platform: Platform) -> Screen {
+        let key_files = crate::keys::Files::open(platform.keymaps.as_deref());
         let settings = platform
             .hub
             .as_ref()
@@ -753,6 +755,7 @@ impl Screen {
             low_space: Signal::new(None),
             look_history: Rc::default(),
             missing_media: Signal::new(None),
+            media_standing: Rc::default(),
             unavailable_slots: Signal::new(Vec::new()),
             effects_not_running: Signal::new(Vec::new()),
             not_imported: Signal::default(),
@@ -771,7 +774,7 @@ impl Screen {
             scroll: Signal::new((0.0, 0.0)),
             geometry: Rc::default(),
             mixer_geometry: Rc::default(),
-            keys: Rc::new(RefCell::new(crate::keys::bindings(platform.keymaps.as_deref(), None))),
+            keys: Rc::new(RefCell::new(key_files.profiles.configured(None, None))),
             keys_from: Rc::default(),
             mouse: timeline_view_model::bindings::MouseMap::default(),
             values: value_drag::ValueMap::default(),
@@ -780,7 +783,7 @@ impl Screen {
             previous_keys: Signal::new(None),
             your_tools: timeline_view_model::tools::YourTools(Rc::new(RefCell::new((0, Rc::new(Vec::new))))),
             your_tool_ids: Rc::default(),
-            tools_changed: Rc::default(),
+            key_files: Rc::new(RefCell::new(key_files)),
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
@@ -3382,7 +3385,12 @@ impl Screen {
             }
             return;
         }
-        // Asked of the engine last: it's what costs something.
+        // Only untitled songs need a home. The folder has its own published
+        // snapshot. Asking for the document id first would take the writer's
+        // lock while a named song is being saved.
+        if engine.session_folder().is_some() {
+            return;
+        }
         let document = engine.document();
         if keeping
             .failed
@@ -3417,19 +3425,18 @@ impl Screen {
     /// The open song's name, as its tab shows it.
     fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
-        let file = {
+        // The source already tells us whether this is a directory. Even
+        // checking its metadata can block a frame on a busy volume.
+        let name = {
             let hub = hub.borrow();
-            hub.session_folder().or_else(|| hub.engine().imported_from())
-        };
-        // A folder may have a dot in its name; a project file ends in its kind.
-        let name = file.and_then(|file| {
-            if file.is_dir() {
-                file.file_name().map(std::ffi::OsStr::to_owned)
-            } else {
-                file.file_stem().map(std::ffi::OsStr::to_owned)
+            match hub.session_folder() {
+                Some(folder) => folder.file_name().map(|name| name.to_string_lossy().into_owned()),
+                None => hub
+                    .engine()
+                    .imported_from()
+                    .and_then(|file| file.file_stem().map(|name| name.to_string_lossy().into_owned())),
             }
-        });
-        let name = name.map(|name| name.to_string_lossy().into_owned());
+        };
         let mut shown = self.song_name;
         if *shown.peek() != name {
             shown.set(name);
@@ -3922,7 +3929,11 @@ impl Screen {
     /// The window presented a frame (the host says so: a redraw), and what
     /// the last one cost when the host's shell timed it.
     pub fn presented(&self, cost: Option<crate::meter::Cost>) {
-        self.freezes.borrow_mut().presented((self.platform.now_ms)());
+        let presented = (self.platform.now_ms)();
+        // Opt-in bench stream, before the idle-window filter. A blocked
+        // gesture can otherwise disappear as a pause between frames.
+        tracing::trace!(target: "studio::frames", frame_ms = presented, "redraw");
+        self.freezes.borrow_mut().presented(presented);
         // A scripted run moves the view a step for each frame presented.
         let play = self.bench.borrow_mut().as_mut().is_some_and(crate::benchrun::Run::starts_playing);
         if play {
@@ -4020,16 +4031,10 @@ impl Screen {
 
     /// Your tools read again when a file in the Tools folder changed.
     fn follow_your_tools(&self) {
-        let Some(folder) = self.platform.keymaps.as_deref().map(crate::your_tools::folder) else {
+        let Some((ids, files)) = self.key_files.borrow_mut().refresh() else {
             return;
         };
-        let changed = crate::your_tools::changed(&folder);
-        if self.tools_changed.get() == changed {
-            return;
-        }
-        self.tools_changed.set(changed);
-        let files = crate::your_tools::read(&folder);
-        *self.your_tool_ids.borrow_mut() = crate::your_tools::ids(&files);
+        *self.your_tool_ids.borrow_mut() = ids;
         {
             let mut held = self.your_tools.0.borrow_mut();
             *held = (held.0 + 1, crate::your_tools::maker(files));
@@ -4086,12 +4091,12 @@ impl Screen {
             .as_ref()
             .map(|hub| hub.borrow().engine().device_settings().key_bindings)
             .unwrap_or_default();
-        let files = crate::keys::files_changed(self.platform.keymaps.as_deref());
+        let files = self.key_files.borrow().changed;
         let now = (device.yours().cloned(), files, device.mouse().to_vec(), device.reaper);
         if *self.keys_from.borrow() == now {
             return;
         }
-        *self.keys.borrow_mut() = crate::keys::configured(self.platform.keymaps.as_deref(), now.0.as_ref(), now.3.as_ref());
+        *self.keys.borrow_mut() = self.key_files.borrow().profiles.configured(now.0.as_ref(), now.3.as_ref());
         // A value control's place is the value map's, a `midi.` place the
         // MIDI editor's; every other the arrangement's.
         let mut gestures = now
@@ -4258,7 +4263,7 @@ impl Screen {
             .map(|someone| (someone.name.clone(), someone.seat.clone()))
             .collect();
         match &self.platform.hub {
-            Some(hub) => crate::status_icons::reading(hub.borrow().engine(), others),
+            Some(hub) => crate::status_icons::reading_for(hub.borrow().engine(), others, &self.project.peek()),
             None => crate::status_icons::Reading {
                 others,
                 ..Default::default()
@@ -7685,8 +7690,17 @@ impl FaderTouches {
         let held = match what {
             mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
             mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {
-                for (_, touch) in self.open.drain(..) {
-                    let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
+                // A plain level change goes to the engine first. Queue the
+                // release behind it so the glide sees that level and the
+                // window never waits for the writer's delivery lock. End a
+                // recorded ride here, at the hand's actual release time.
+                let releases = self.open.drain(..).map(|(_, touch)| WritingAction::EndTouch { touch, at: None });
+                if self.wrote.is_empty() && releases.len() > 0 && matches!(what, mixer_view::Touching::LetGo) {
+                    screen.ask_apart(releases.map(|end| (Action::AutomationWriting(end), AskedFor::Done)).collect());
+                } else {
+                    for end in releases {
+                        let _ = tell(screen, end);
+                    }
                 }
                 if matches!(what, mixer_view::Touching::LetGo) {
                     self.wrote.clear();

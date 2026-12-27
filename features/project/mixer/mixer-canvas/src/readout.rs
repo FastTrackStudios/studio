@@ -130,7 +130,6 @@ impl Reading {
 #[derive(Clone, Default)]
 struct Display {
     reading: Rc<RefCell<Option<Reading>>>,
-    fonts: Rc<RefCell<Text>>,
     bounds: Rc<Cell<AccessibleBounds>>,
     changed: Rc<Cell<bool>>,
 }
@@ -182,7 +181,14 @@ impl blitz_dom::Widget for Display {
             height: f64::from(height) / scale,
         });
         if let Some(value) = self.reading.borrow().as_ref() {
-            scene.append_scene(value.scene(&mut self.fonts.borrow_mut()), Affine::scale(scale));
+            // The transport clock and the loudness panel use the same
+            // system font. Share its bounded layout cache on this painter
+            // so opening the mixer never rescans the machine's fonts.
+            thread_local! {
+                static TEXT: RefCell<Text> = RefCell::default();
+            }
+            let painted = TEXT.with_borrow_mut(|fonts| value.scene(fonts));
+            scene.append_scene(painted, Affine::scale(scale));
         }
         scene
     }

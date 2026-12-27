@@ -206,6 +206,10 @@ impl FirstFrames {
             let tracks = tracks();
             if tracks > 0 {
                 self.with_project = true;
+                #[cfg(target_os = "linux")]
+                if super::product() == super::Product::Session {
+                    prefer_window();
+                }
                 tracing::info!(ui.first_content_ms = at_ms, tracks, "ui.first_content");
                 eprintln!("studio: first frame with the project ({tracks} tracks) at {at_ms:.0} ms");
             }
@@ -229,4 +233,21 @@ fn popout(id: WindowId) -> Element {
     };
     let title = n.map_or_else(|| "Studio".into(), title_of);
     rsx! { Hosted { platform, title, window: id } }
+}
+
+/// The event loop submits the GPU work too. Give it a larger share under
+/// contention once the project and engine workers are running. Keep normal
+/// scheduling so a slow redraw can never preempt a real-time audio callback.
+#[cfg(target_os = "linux")]
+fn prefer_window() {
+    const NICE: i32 = -12;
+    // SAFETY: on Linux PRIO_PROCESS with id zero names the calling thread.
+    // Both functions take only scalar arguments. A restricted account may
+    // lack permission to raise priority, in which case nothing changes.
+    unsafe {
+        let current = libc::getpriority(libc::PRIO_PROCESS, 0);
+        if current > NICE && libc::setpriority(libc::PRIO_PROCESS, 0, NICE) != 0 {
+            tracing::debug!(reason = %std::io::Error::last_os_error(), "window kept its normal priority");
+        }
+    }
 }

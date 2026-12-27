@@ -180,7 +180,7 @@ pub fn MixerPanel(
     // box it's typed in (the strips' coordinates), what's typed so far, and
     // why the last try was refused.
     let mut typing = use_signal(|| None::<Typing>);
-    let aimed = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(tool::Geometry::default())));
+    let aimed = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(std::sync::Arc::new(tool::Geometry::default()))));
     // The surface's top in the window, as a press found it: a move or a
     // release anywhere over the panel is placed against it.
     let surface_top = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
@@ -272,6 +272,30 @@ pub fn MixerPanel(
             scrolled.set(at);
         }
     }
+    // The geometry: every strip, its folder step and its page's hit areas,
+    // in the strips' own coordinates (`visible` the scroll), for tools,
+    // tests and scripts to aim by.
+
+    {
+        let mut scene = scene.borrow_mut();
+        scene.strips = shown.iter().map(|(track, ..)| track.clone()).collect();
+        scene.values = values.0.borrow().1.clone();
+        scene.feel = feel;
+    }
+    // The page layout belongs to this rendering of the strips. Scrolls
+    // keep it, but any change of fields, look or height starts afresh.
+    let publish = {
+        let (aimed, strips, scene) = (aimed.clone(), canvas_strips.clone(), scene.clone());
+        let places = Vec::from_iter((0..strips.strips.len()).map(|_| std::cell::OnceCell::new()));
+        move |at, width| {
+            let next = std::sync::Arc::new(geometry(&strips, &scene.borrow().strips, &places, (at, width, f64::from(strip_h))));
+            *aimed.borrow_mut() = next.clone();
+            if let Some(on_geometry) = on_geometry {
+                on_geometry.call(next);
+            }
+        }
+    };
+    publish(scroll.get(), view_w.get());
     // A view action on the strips' scroll: the wheel's, an agent's, `session do`'s.
     let scroll_by: crate::remote::Scroll = {
         let (scroll, view_w, aim) = (scroll.clone(), view_w.clone(), aim.clone());
@@ -281,6 +305,7 @@ pub fn MixerPanel(
                 scroll.set(at);
                 let mut scrolled = scrolled;
                 scrolled.set(at);
+                publish(at, view_w.get());
                 aim.set(mixer_canvas::Camera {
                     scroll: at,
                     ..aim.get().unwrap_or_default()
@@ -325,18 +350,6 @@ pub fn MixerPanel(
         });
     }
 
-    // The geometry: every strip, its folder step and its page's hit areas,
-    // in the strips' own coordinates (`visible` the scroll), for tools,
-    // tests and scripts to aim by.
-
-    {
-        let mut scene = scene.borrow_mut();
-        scene.strips = shown.iter().map(|(track, ..)| track.clone()).collect();
-        scene.values = values.0.borrow().1.clone();
-        scene.feel = feel;
-    }
-    let geometry_now = std::sync::Arc::new(geometry(&canvas_strips, &shown, (scroll.get(), view_w.get(), f64::from(strip_h))));
-    *aimed.borrow_mut() = (*geometry_now).clone();
     // What the tool says, done: a held control drawn at its value, then
     // written once; an edit run; a folder folded; the input list opened.
     // Worked out from the project, or from it as the faders have it.
@@ -515,9 +528,6 @@ pub fn MixerPanel(
         }
     };
 
-    if let Some(on_geometry) = on_geometry {
-        on_geometry.call(geometry_now);
-    }
     // An agent's pointer: placed on the geometry, then given to the tool
     // host as the mouse's events are (a double click as the panel's).
     if let Some(remote) = &remote {
@@ -1193,10 +1203,16 @@ fn hash_of(text: &str) -> u64 {
 /// What the mixer publishes of what it draws: each strip (`strip:<guid>`,
 /// its name and track), its folder step (`step:<guid>`) and its page's hit
 /// areas (`strip:<guid>@<control>`), in the strips' coordinates.
-fn geometry(strips: &mixer_canvas::Strips, shown: &[(Track, bool, bool)], (scroll, width, height): (f64, f64, f64)) -> tool::Geometry {
+fn geometry(
+    strips: &mixer_canvas::Strips,
+    shown: &[Track],
+    places: &[std::cell::OnceCell<::theme::pages::Places>],
+    (scroll, width, height): (f64, f64, f64),
+) -> tool::Geometry {
     use tool::{Anchor, Rect, Value};
     let mut anchors = Vec::new();
-    for (index, (strip, (track, ..))) in strips.strips.iter().zip(shown).enumerate() {
+    let visible = strips.between(scroll, scroll + width);
+    for (index, (strip, track)) in strips.strips.iter().zip(shown).enumerate() {
         let x = index as f64 * strips.width;
         let top = if strip.step.is_some() { strips.step_h } else { 0.0 };
         let id = format!("strip:{}", strip.guid);
@@ -1230,14 +1246,17 @@ fn geometry(strips: &mixer_canvas::Strips, shown: &[(Track, bool, bool)], (scrol
                 .with("name", Value::Text(track.name.as_str().into())),
             );
         }
-        // Hit areas near the view only: laying a page out for them costs.
-        if x + strips.width < scroll - width || x > scroll + 2.0 * width {
+        // The strip itself is always addressable. Lay out controls only
+        // for strips meeting the viewport, including partial strips.
+        if !visible.contains(&index) {
             continue;
         }
-        let places = strips
-            .pages
-            .places(mixer_canvas::STRIP, (strips.width, (height - top).max(1.0)), &strip.values);
-        for (area, at) in places.targets {
+        let layout = places[index].get_or_init(|| {
+            strips
+                .pages
+                .places(mixer_canvas::STRIP, (strips.width, (height - top).max(1.0)), &strip.values)
+        });
+        for (area, at) in &layout.targets {
             anchors.push(
                 Anchor::new(
                     format!("{id}@{area}"),
@@ -1371,4 +1390,36 @@ impl std::future::Future for Yield {
         cx.waker().wake_by_ref();
         std::task::Poll::Pending
     }
+}
+
+#[test]
+fn scrolling_places_the_controls_of_newly_visible_strips() {
+    let look = ::theme::Look::fts();
+    let shown = [Track::new(track::TrackId(1), 0, "Kick"), Track::new(track::TrackId(2), 1, "Snare")];
+    let strips = mixer_canvas::Strips {
+        pages: look.pages.clone(),
+        ink: ::theme::pages::paint_of(look.chrome.text),
+        width: 86.0,
+        step_h: 0.0,
+        strips: shown
+            .iter()
+            .map(|track| mixer_canvas::Strip {
+                guid: track.guid.clone(),
+                values: super::strip::strip_values(&look, track, 371., Levels::default(), None),
+                key: 0,
+                step: None,
+            })
+            .collect(),
+    };
+    let places = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
+    let at = |scroll| geometry(&strips, &shown, &places, (scroll, 86., 371.));
+    let has = |view: &tool::Geometry, name: &str| view.anchors.iter().any(|a| a.id.as_ref() == name);
+    let first = at(0.);
+    assert!(has(&first, "strip:1@fader") && has(&first, "strip:2"));
+    assert!(places[1].get().is_none());
+    let part = at(43.);
+    assert!(has(&part, "strip:1@fader") && has(&part, "strip:2@fader"));
+    let next = at(86.);
+    assert!(has(&next, "strip:2@fader") && !has(&next, "strip:1@fader"));
+    assert_eq!(next.visible.x, 86.);
 }

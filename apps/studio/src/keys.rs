@@ -25,27 +25,114 @@ use crate::studio::named;
 /// action on this device (`changes`, [`key_bindings::YOURS`]) over both. A
 /// file of theirs that doesn't read is left out, and said.
 pub fn bindings(folder: Option<&std::path::Path>, changes: Option<&key_bindings::Profile>) -> KeyBindings {
-    configured(folder, changes, None)
+    Profiles::read(folder).configured(changes, None)
 }
 
-pub fn configured(
-    folder: Option<&std::path::Path>,
-    changes: Option<&key_bindings::Profile>,
-    set: Option<&key_bindings::ReaperKeys>,
-) -> KeyBindings {
-    let (mut profile, unread) = factory_settings::keymaps::keymap(folder);
-    if let Some(set) = set {
-        let personal = folder
-            .map(|p| factory_settings::keymaps::yours(p).0.profile("personal"))
-            .unwrap_or_default();
-        profile = factory_settings::reaper::layer(profile, set, &personal);
+/// A file edit replaces these two layers. Device edits can then be
+/// applied immediately, without opening the folder again.
+pub(crate) struct Profiles {
+    base: key_bindings::Profile,
+    personal: key_bindings::Profile,
+}
+
+impl Profiles {
+    pub(crate) fn read(folder: Option<&std::path::Path>) -> Self {
+        let (yours, unread) = folder.map(factory_settings::keymaps::yours).unwrap_or_default();
+        for (file, why) in unread {
+            tracing::warn!(%file, %why, "keys: a keymap file of yours didn't read; the factory's keys stand for it");
+        }
+        let personal = yours.profile("personal");
+        let base = factory_settings::keymaps::factory()
+            .then(yours)
+            .profile(factory_settings::keymaps::NAME);
+        Self { base, personal }
     }
-    for (file, why) in unread {
-        tracing::warn!(%file, %why, "keys: a keymap file of yours didn't read; the factory's keys stand for it");
+
+    pub(crate) fn configured(&self, changes: Option<&key_bindings::Profile>, set: Option<&key_bindings::ReaperKeys>) -> KeyBindings {
+        let mut profile = self.base.clone();
+        if let Some(set) = set {
+            profile = factory_settings::reaper::layer(profile, set, &self.personal);
+        }
+        let profile = key_bindings::over(profile, changes);
+        let active = Some(profile.name.clone());
+        KeyBindings::from_profiles(vec![profile], active)
     }
-    let profile = key_bindings::over(profile, changes);
-    let active = Some(profile.name.clone());
-    KeyBindings::from_profiles(vec![profile], active)
+}
+
+pub(crate) struct Files {
+    pub profiles: Profiles,
+    pub changed: Option<std::time::SystemTime>,
+    updates: Option<Updates>,
+}
+
+struct Updates {
+    ask: std::sync::mpsc::SyncSender<()>,
+    made: std::sync::mpsc::Receiver<Update>,
+}
+
+enum Update {
+    Keys(Option<std::time::SystemTime>, Profiles),
+    Tools(Vec<String>, Vec<crate::your_tools::ToolFile>),
+}
+
+impl Files {
+    pub(crate) fn open(folder: Option<&std::path::Path>) -> Self {
+        let changed = files_changed(folder);
+        let profiles = Profiles::read(folder);
+        let updates = folder.and_then(|path| {
+            let folder = path.to_owned();
+            let (ask, requests) = std::sync::mpsc::sync_channel(1);
+            let (send, made) = std::sync::mpsc::channel();
+            std::thread::Builder::new()
+                .name("keymap files".into())
+                .spawn(move || {
+                    let tools = crate::your_tools::folder(&folder);
+                    let mut keys = changed;
+                    let mut previous = None;
+                    while requests.recv().is_ok() {
+                        let stamp = files_changed(Some(&folder));
+                        if keys != stamp {
+                            keys = stamp;
+                            if send.send(Update::Keys(stamp, Profiles::read(Some(&folder)))).is_err() {
+                                break;
+                            }
+                        }
+                        let stamp = crate::your_tools::changed(&tools);
+                        if previous != stamp {
+                            previous = stamp;
+                            let files = crate::your_tools::read(&tools);
+                            if send.send(Update::Tools(crate::your_tools::ids(&files), files)).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                })
+                .ok()
+                .map(|_| Updates { ask, made })
+        });
+        Self {
+            profiles,
+            changed,
+            updates,
+        }
+    }
+
+    pub(crate) fn refresh(&mut self) -> Option<(Vec<String>, Vec<crate::your_tools::ToolFile>)> {
+        let mut tools = None;
+        let updates = self.updates.as_ref()?;
+        // At most one scan waiting. Closing the window drops the sender.
+        let _ = updates.ask.try_send(());
+        for update in updates.made.try_iter() {
+            match update {
+                Update::Keys(stamp, profiles) => {
+                    self.changed = stamp;
+                    self.profiles = profiles;
+                }
+                Update::Tools(ids, files) => tools = Some((ids, files)),
+            }
+        }
+        tools
+    }
 }
 
 /// When the keymap files in `folder` last changed: the newest of them

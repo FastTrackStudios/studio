@@ -1467,3 +1467,56 @@ the largest symbol was the audio player's `Clip::want` (35.33% main,
 projection symbol reached 0.05%. The median number of new waveform
 columns per one-second screen report was zero for both builds. These
 samples do not establish the cause of the earlier stall.
+
+### Session window while playing an album song
+
+Use a disposable song copy in a private loft-dev desktop. Start Session with
+`--null --null-block 256`, `RUST_LOG=warn,studio::frames=trace`, and stderr
+in a fresh log. With the arrangement focused and stopped, run
+`python3 scripts/session-smooth.py NAME PID LOG`. Repeat with folders open
+and closed. It drives play, scroll and zoom, and fails above 16.7 ms p95
+during play or scroll, any gap above 100 ms, missing samples, or an audio
+deadline miss. The timestamps are window redraws before idle filtering.
+Use `--gestures FILE` for additional song-specific phases, for example
+`{"save":["key ctrl+s","wait 2000"]}`. A gesture can change the song.
+
+A40 measurements on the Linux host with 32 logical CPUs used a private 2560×1440
+Wayland desktop and the same desktop with a 1600×1000 client. The comparison
+build was 4b296048c3. To repeat the full exercise, extend the command above
+with mixer, fader drag, undo, mixer close, item drag, save, undo and folder
+toggle gestures for the project. Use the control socket for audio deltas and
+a Vulkan layer timing consecutive presents for the display numbers. The
+default short bench measures consecutive redraw requests, so it can differ
+from presentation timing.
+
+The table gives the worst gap in milliseconds during each complete playing
+pass, including the transitions between gestures. These runs had different
+background loads. Host load limits what can be inferred about speedup.
+
+| Song | Window | Folders | Main | A40 |
+|---|---|---|---:|---:|
+| Unbreakable Album | 2560×1440 | shut | 1161.5 | 679.8 |
+| Unbreakable Album | 2560×1440 | open | 3009.4 | 191.0 |
+| Unbreakable Album | 1600×1000 | shut | 953.4 | 161.1 |
+| Unbreakable Album | 1600×1000 | open | 2064.6 | 254.4 |
+| Check | 2560×1440 | shut | 1091.8 | 161.4 |
+| Check | 2560×1440 | open | 1361.4 | 144.4 |
+| Check | 1600×1000 | shut | 406.7 | 105.7 |
+| Check | 1600×1000 | open | 961.3 | 185.0 |
+
+With the build queue paused for each 2560×1440 repeat, neither song missed
+an audio deadline in the measured passes. Unbreakable Album reached
+16.35/15.12 ms playback/scroll p95 shut and 16.30/14.90 open. Check reached
+16.76/16.31 shut and 16.53/13.69 open. Worst gaps were 87.1 and 97.6 ms
+respectively. The separate short bench subsequently passed Check but
+failed on Album at 17.23 ms scroll p95 and a 117 ms zoom gap. These results
+do not meet the 16.7 ms and 100 ms limits across all runs.
+
+The null device increments its cumulative counter for each callback starting
+more than a block late, including while stopped. One pause can delay many
+blocks as the clock catches up. Use deltas from `read.get_audio_health`
+around the gesture and log the setup period separately. Under concurrent
+builds the 2560 Album run had 152 late starts, four during setup. The
+longest graph worker wait in the shut-folder edits was 107 ms. Samples
+caught real-time workers blocked in page migration. Raising the normal
+priority of the window cannot prevent those kernel waits.

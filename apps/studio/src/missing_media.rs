@@ -26,12 +26,35 @@ pub fn says(finding: &Finding) -> Option<String> {
     }
 }
 
+/// The notices and the missing-files line ask the same question. Only
+/// changing the items or finding files can change which repairs were undone.
+pub(crate) struct Standing {
+    items: item::Items,
+    finding: Finding,
+    now: Finding,
+}
+
 pub(crate) fn current(screen: &Screen) -> Option<Finding> {
-    screen
-        .missing_media
-        .read()
-        .as_ref()
-        .map(|finding| finding.standing(audio_item::sources(screen.project.read().items.all())))
+    let shown = screen.missing_media.read();
+    let mut kept = screen.media_standing.borrow_mut();
+    let Some(finding) = shown.as_ref().filter(|finding| !finding.found.is_empty()) else {
+        *kept = None;
+        return shown.clone();
+    };
+    let project = screen.project.read();
+    if let Some(last) = kept.as_ref()
+        && last.items.shares(&project.items)
+        && last.finding == *finding
+    {
+        return Some(last.now.clone());
+    }
+    let now = finding.standing(audio_item::sources(project.items.all()));
+    *kept = Some(Standing {
+        items: project.items.clone(),
+        finding: finding.clone(),
+        now: now.clone(),
+    });
+    Some(now)
 }
 
 #[component]

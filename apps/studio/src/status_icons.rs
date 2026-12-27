@@ -79,7 +79,12 @@ pub struct Reading {
 /// What the engine's audio is now, and the session's others.
 pub fn reading(engine: &studio_engine::Engine, others: Vec<(String, String)>) -> Reading {
     use project::Project as _;
-    let project = engine.project.state();
+    reading_for(engine, others, &engine.project.state())
+}
+
+/// The title bar already has the window's project. Reading the engine's
+/// document here instead would queue behind a durable save.
+pub(crate) fn reading_for(engine: &studio_engine::Engine, others: Vec<(String, String)>, project: &project::ProjectState) -> Reading {
     let status = engine.device_status();
     let rate = status.config.map(|config| config.rate.hz());
     let frames = status.latency.input_frames + status.latency.output_frames;
