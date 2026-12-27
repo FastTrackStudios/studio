@@ -217,10 +217,21 @@ fn JobsList() -> Element {
 #[component]
 fn Activity() -> Element {
     let screen: Screen = use_context();
+    let opening = use_hook(|| {
+        let hub = screen.platform.hub.as_ref()?;
+        let jobs = hub.borrow().engine().jobs.list();
+        jobs.iter().find(|job| job.label == "Loading waveforms").map(|job| job.id)
+    });
+    let jobs = screen.status.jobs.read();
     let text = if screen.status.read_until.read().is_some() {
         "Read · returns to the curve on release".into()
     } else {
-        newest(&screen.status.jobs.read())
+        let title = newest(&jobs);
+        if jobs.iter().any(|job| Some(job.id) == opening) {
+            format!("Opening song…  {title}")
+        } else {
+            title
+        }
     };
     rsx! {span{style:"flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;","{text}"}}
 }

@@ -142,17 +142,41 @@ fn timebase_name(timebase: timebase::Timebase) -> &'static str {
 
 // ── The bar's parts ─────────────────────────────────────────────────────
 
+/// Keep the transport centred. Each end has half of the space
+/// left by the middle, even when the other end is empty.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Groups {
+    pub panels: bool,
+    pub views: bool,
+    pub rate: bool,
+    pub click: bool,
+    pub tempo: bool,
+    pub monitor: bool,
+    pub position: bool,
+}
+pub(crate) fn groups(width: f64) -> Groups {
+    Groups {
+        views: width >= 1320.,
+        panels: width >= 1080.,
+        rate: width >= 1000.,
+        click: width >= 740.,
+        tempo: width >= 640.,
+        monitor: width >= 490.,
+        position: width >= 420.,
+    }
+}
+
 /// The bar's middle, centred whatever is either side: the transport,
 /// then the display's groups (the position with its loop, the tempo and
 /// time signature, the timebase), then the click and count-in.
 #[component]
-pub fn TitleMiddle(screen: ScreenHandle) -> Element {
+pub(crate) fn TitleMiddle(screen: ScreenHandle, groups: Groups) -> Element {
     rsx! {
         div { style: "position:absolute; top:0; bottom:0; left:50%; transform:translateX(-50%); z-index:5; display:flex; align-items:center; gap:6px;",
             Transport { screen: screen.clone() }
-            crate::monitor::Button { screen: screen.clone() }
-            Position { screen: screen.clone() }
-            TempoAndMeter { screen }
+            if groups.monitor { crate::monitor::Button { screen: screen.clone() } }
+            if groups.position { Position { screen: screen.clone() } }
+            if groups.tempo { TempoAndMeter { screen } }
         }
     }
 }
@@ -160,12 +184,12 @@ pub fn TitleMiddle(screen: ScreenHandle) -> Element {
 /// The bar's right end: the click and the count-in, then the play rate
 /// and the timebase, against the window's right edge (the owner, 2026-12-16).
 #[component]
-pub fn TitleRight(screen: ScreenHandle) -> Element {
+pub(crate) fn TitleRight(screen: ScreenHandle, groups: Groups) -> Element {
     rsx! {
         div { style: "flex:none; display:flex; align-items:center; gap:6px; padding:0 8px;",
-            SongViews { screen: screen.clone() }
+            if groups.views { SongViews { screen: screen.clone() } }
             Click { screen: screen.clone() }
-            RateAndTimebase { screen }
+            if groups.rate { RateAndTimebase { screen } }
         }
     }
 }
@@ -852,6 +876,17 @@ fn digits(text: String, secondary: bool) -> Element {
 mod tests {
     use super::*;
 
+    #[test]
+    fn centred_transport_leaves_each_end_its_own_room() {
+        for width in 320..=1600 {
+            let g = super::groups(f64::from(width));
+            let middle = 200 + 64 * i32::from(g.monitor) + 144 * i32::from(g.position) + 192 * i32::from(g.tempo);
+            let right = 64 * i32::from(g.click) + 136 * i32::from(g.rate) + 160 * i32::from(g.views);
+            let left = 232 * i32::from(g.panels);
+            assert!(middle + 2 * left.max(right) <= width, "{width} {g:?}");
+        }
+        assert!(super::groups(790.).tempo);
+    }
     #[test]
     fn the_clock_says_measures_beats_as_reaper_does() {
         // 120 bpm, 4/4: a beat is 0.5 s, a bar 2 s.

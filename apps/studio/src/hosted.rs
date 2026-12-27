@@ -34,7 +34,10 @@ pub fn Hosted(props: HostedProps) -> Element {
     }
     // A phone-sized window draws no title bar: a phone has none, and every
     // pixel of height is the page's.
-    let phone = viewport.is_some_and(|app_shell::ui::ViewportSize(size)| size().0 <= launcher_view::PHONE_WIDTH);
+    // A narrow desktop Session still needs its transport. The bar
+    // chooses which groups fit inside the window.
+    let phone = (cfg!(feature = "phone") || crate::launch::product() != crate::launch::Product::Session)
+        && viewport.is_some_and(|app_shell::ui::ViewportSize(size)| size().0 <= launcher_view::PHONE_WIDTH);
     // The shell's top bar is a Mac's own title strip, 28 pt (Logic's): the
     // traffic lights and the tabs. The controls are a bar of their own under
     // it, on one ground with it (app-frame's `Frame`, Session's grounds).

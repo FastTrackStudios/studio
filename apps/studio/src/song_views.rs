@@ -103,7 +103,7 @@ impl SongViews {
             #[cfg(feature = "window")]
             if self.shown.is_none()
                 && key.is_none()
-                && let Some(position) = crate::launch::splash::picture::take_view()
+                && let Some(position) = crate::launch::viewport::take_view()
             {
                 self.kept.insert(key, Kept::Hand(position));
             }
