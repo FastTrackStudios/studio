@@ -823,9 +823,23 @@ impl SessionHistory {
         // holds is then another peer's, never a step this copy's undo takes back.
         let mut recovered = false;
         let mut doc = if had_history {
-            let all = store.load().map_err(history_error(&history))?.all();
+            let stored = store.load().map_err(history_error(&history))?;
+            // A large imported song can stay below the periodic snapshot
+            // interval for years. Warm it once, keeping every update.
+            let cache = stored.snapshot.is_none()
+                && stored.updates.iter().map(Vec::len).sum::<usize>() >= 1 << 20
+                && store.saved_by().is_ok_and(|by| !by.is_some_and(|v| newer(&v, VERSION)));
+            let all = stored.all();
             match LoroProject::restore(fresh_peer(), &all) {
-                Ok(doc) => doc,
+                Ok(doc) => {
+                    if cache
+                        && let Some(snapshot) = doc.replay_snapshot()
+                        && let Err(error) = store.cache_initial(all.len() as i64, snapshot)
+                    {
+                        tracing::warn!(%error, "could not cache the initial song snapshot");
+                    }
+                    doc
+                }
                 Err(why) => {
                     let Some(good) = recovery::last_good(&store, &history, &all)? else {
                         return Err(SessionError::NotAHistory {

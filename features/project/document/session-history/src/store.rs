@@ -207,6 +207,25 @@ impl Store {
         })
     }
 
+    /// Cache a complete log only if it is still exactly the unpruned
+    /// prefix we read. One atomic insert, never replacing a newer snapshot
+    /// or deleting anything, even when another writer wins the race.
+    pub fn cache_initial(&self, count: i64, snapshot: Vec<u8>) -> StoreResult<bool> {
+        run(async {
+            let inserted = self
+                .conn
+                .execute(
+                    "INSERT INTO snapshots (upto, at, data) SELECT ?1, ?2, ?3 \
+                 WHERE NOT EXISTS (SELECT 1 FROM snapshots) \
+                 AND (SELECT MAX(seq) FROM updates) = ?1 \
+                 AND (SELECT COUNT(*) FROM updates) = ?1",
+                    (count, now(), snapshot),
+                )
+                .await?;
+            Ok(inserted == 1)
+        })
+    }
+
     /// Keep the whole document as of update `upto`, in place of the
     /// snapshots before it: opening reads only the newest, and each holds
     /// the whole document with its history, so an older one is never read

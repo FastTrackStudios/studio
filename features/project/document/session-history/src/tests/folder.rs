@@ -563,3 +563,54 @@ fn an_unreadable_snapshot_does_not_hide_the_newer_manual_save() {
     assert!(again.take_recovery().is_some());
     assert!(folder.join(".session-history.changed-outside").is_file());
 }
+
+#[test]
+fn an_initial_snapshot_cannot_cover_a_newer_edit_or_replace_an_existing_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(HISTORY);
+    let store = crate::store::Store::open(&path).unwrap();
+    let mut source = loro_project::LoroProject::new(1);
+    let initial = source.version();
+    source.execute_all(&song().building_actions()).unwrap();
+    store.append(&source.missing_from(&initial)).unwrap();
+    let first = source.version();
+    let stale = source.replay_snapshot().unwrap();
+    source.execute_all(&[volume(1, 0.5)]).unwrap();
+    store.append(&source.missing_from(&first)).unwrap();
+    assert!(!store.cache_initial(1, stale.clone()).unwrap());
+    assert!(store.cache_initial(2, source.replay_snapshot().unwrap()).unwrap());
+    assert!(!store.cache_initial(2, stale).unwrap());
+    let second = source.version();
+    source.execute_all(&[volume(2, 0.25)]).unwrap();
+    store.append(&source.missing_from(&second)).unwrap();
+    let saved = store.load().unwrap();
+    assert!(saved.snapshot.is_some());
+    assert_eq!(saved.updates.len(), 1);
+    let restored = loro_project::LoroProject::restore(2, &saved.all()).unwrap();
+    assert_eq!(restored.state(), source.state());
+    assert_eq!(restored.state_at(&first), source.state_at(&first));
+    assert_eq!(store.update_count().unwrap(), 3);
+}
+
+#[test]
+#[ignore = "set OPEN_COPY to a disposable session directory"]
+fn time_opening_a_copy() {
+    let path = std::env::var_os("OPEN_COPY").unwrap();
+    let path = Path::new(&path);
+    let session = SessionHistory::new(1);
+    let start = std::time::Instant::now();
+    let opened = session.open(path).unwrap();
+    let state = session.state();
+    eprintln!("open {opened:?} {:?}, {} items", start.elapsed(), state.items.all().len());
+    session.flush();
+    let store = crate::store::Store::open(&path.join(HISTORY)).unwrap();
+    let mut reference = loro_project::LoroProject::new(2);
+    let all = store.without_snapshot(store.last_update().unwrap()).unwrap().unwrap();
+    reference.import_all(&all.updates).unwrap();
+    assert!(state == reference.state());
+    eprintln!(
+        "verified against {} updates, snapshot at {}",
+        all.updates.len(),
+        store.last_snapshot().unwrap()
+    );
+}

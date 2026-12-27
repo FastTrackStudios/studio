@@ -833,6 +833,15 @@ impl LoroProject {
         self.put_back_since.take().map(|since| changes_since(&self.doc, &since))
     }
 
+    /// A fast snapshot can replace replay of a complete prefix only.
+    /// Loro stores out-of-order changes separately from snapshot data.
+    pub fn replay_snapshot(&self) -> Option<Vec<u8>> {
+        if self.doc.export_pending_updates().ok()?.is_some() {
+            return None;
+        }
+        self.doc.export(ExportMode::Snapshot).ok()
+    }
+
     /// The whole document, history and all, as one value to keep: what a
     /// new copy imports to be this one.
     pub fn snapshot(&self) -> Vec<u8> {
@@ -5016,4 +5025,24 @@ fn restoring_before_observing_preserves_history_and_only_undoes_new_edits() {
     restored.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
     assert_eq!(restored.state(), source.state());
     assert!(LoroProject::restore(3, &[vec![1, 2, 3]]).is_err());
+}
+
+#[test]
+fn a_snapshot_cannot_skip_an_out_of_order_edit() {
+    let mut source = LoroProject::new(1);
+    let add = |id| {
+        ProjectAction::from(track::TrackAction::AddTrack {
+            track: Track::new(TrackId(id), "Take"),
+        })
+    };
+    let empty = source.version();
+    source.execute_all(&[add(1)]).unwrap();
+    let first = source.version();
+    let earlier = source.missing_from(&empty);
+    source.execute_all(&[add(2)]).unwrap();
+    let mut copy = LoroProject::restore(2, &[source.missing_from(&first)]).unwrap();
+    assert!(copy.replay_snapshot().is_none());
+    copy.import_all(&[earlier]).unwrap();
+    assert!(copy.replay_snapshot().is_some());
+    assert_eq!(copy.state(), source.state());
 }
