@@ -96,20 +96,24 @@ pub fn switch(song: &ProjectState, start: TrackId, live: bool) -> Vec<ItemAction
 /// Mark existing returns in the same document transaction as the source edit.
 /// Loading a complete song adds the prints themselves, so has no prior source.
 pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<(), item::ItemError> {
-    if !before.items.all().iter().any(printed) {
+    // When the items and their processors are shared, nothing below
+    // needs to inspect item data until we know which returns are dirty.
+    let items_changed = !before.items.shares(&after.items);
+    let processors_changed = before.effects != after.effects || before.compings != after.compings;
+    if (items_changed || processors_changed) && !before.items.all().iter().any(printed) {
         return Ok(());
     }
     let mut changed = BTreeSet::new();
     let mut faders = BTreeSet::new();
     for (a, b) in [(before, &*after), (&*after, before)] {
-        if !a.items.shares(&b.items) {
+        if items_changed {
             for i in a.items.all().iter().filter(|i| !printed(i)) {
                 if b.items.get(i.id) != Some(i) {
                     changed.insert(i.track);
                 }
             }
         }
-        if a.effects != b.effects || a.compings != b.compings {
+        if processors_changed {
             for i in a.items.all().iter().filter(|i| !printed(i)) {
                 let inserts = effect_chains::Owner::Item(i.id);
                 let takes = crate::lanes::Owner::Item(i.id);
@@ -166,16 +170,15 @@ pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<(
             dirty.extend(path(song, id).into_iter().filter(|t| *t != id))
         }
     }
+    let tempo_changed = before.tempo != after.tempo;
+    if dirty.is_empty() && !tempo_changed {
+        return Ok(());
+    }
     let updates: Vec<_> = after
         .items
         .all()
         .iter()
-        .filter(|i| {
-            printed(i)
-                && !stale(i)
-                && before.items.get(i.id).is_some_and(printed)
-                && (dirty.contains(&i.track) || before.tempo != after.tempo)
-        })
+        .filter(|i| (tempo_changed || dirty.contains(&i.track)) && printed(i) && !stale(i) && before.items.get(i.id).is_some_and(printed))
         .map(|i| {
             let mut data = i.data.clone();
             data.insert("print_stale".into(), KindValue::Flag(true));
@@ -183,4 +186,35 @@ pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<(
         })
         .collect();
     after.items.apply_each(&updates)
+}
+
+#[test]
+fn a_fader_only_invalidates_returns_downstream_of_its_track() {
+    use item::ItemId;
+    use track::Track;
+    let tracks = [
+        Track::new(TrackId(1), "Bus"),
+        Track {
+            parent: Some(TrackId(1)),
+            ..Track::new(TrackId(2), "Input")
+        },
+        Track::new(TrackId(3), "Other"),
+    ];
+    let items = (1..=3).map(|id| {
+        let mut item = Item::new(ItemId(id), TrackId(id), "audio", 0., 1.);
+        item.data.insert("freeze_post_fx".into(), KindValue::Flag(true));
+        item
+    });
+    let song = ProjectState::from_parts(tracks, items);
+    let move_fader = |id| {
+        let mut after = song.apply(&mixer::MixerAction::SetVolume { id, gain: 0.6 }.into()).unwrap();
+        mark_changes(&song, &mut after).unwrap();
+        after
+    };
+    assert!(move_fader(mixer::StripId::MASTER).items.shares(&song.items));
+    let moved = move_fader(TrackId(2).into());
+    assert_eq!(
+        [1, 2, 3].map(|id| stale(moved.items.get(ItemId(id)).unwrap())),
+        [true, false, false]
+    );
 }
