@@ -26,8 +26,8 @@ pub const MOST_HEIGHT: f64 = 160.0;
 /// What the lanes are read from: the show's document's items and tracks,
 /// its show, and the song's tempo map.
 #[derive(Clone, Copy)]
-pub struct Show<'a> {
-    pub items: &'a [item::Item],
+pub struct Show<'a, I = &'a [item::Item]> {
+    pub items: I,
     pub tracks: &'a [track::Track],
     pub show: &'a show::ShowDocument,
     pub tempo: &'a tempo_map::TempoMap,
@@ -37,7 +37,7 @@ pub struct Show<'a> {
 /// named as the track is; each item named by what it plays (its first
 /// clip's cue, look or scene, `Chorus · Wash +2`) with its clips in its box.
 #[must_use]
-pub fn lanes(of: Show<'_>) -> Vec<Lane> {
+pub fn lanes<'a>(of: Show<'_, impl IntoIterator<Item = &'a item::Item> + Copy>) -> Vec<Lane> {
     let colours = ShowColours::of(of.show);
     of.tracks
         .iter()
@@ -46,7 +46,7 @@ pub fn lanes(of: Show<'_>) -> Vec<Lane> {
             let mut inner = 1;
             let mut items: Vec<Item> = of
                 .items
-                .iter()
+                .into_iter()
                 .filter(|item| item.track == track.id && item.kind == lighting_item::KIND)
                 .map(|item| {
                     let preview = lighting_item_preview::preview(item, of.show, of.tempo, &colours);
