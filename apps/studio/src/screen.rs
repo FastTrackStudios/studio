@@ -4511,7 +4511,11 @@ pub fn App() -> Element {
     // Every view draws in the window's look.
     use_context_provider(|| theme::current::CurrentLook(screen.look));
     // Every effect panel draws from the faces library.
-    effect_panel::window::use_faces_provider(crate::faces::library);
+    if crate::launch::product() == crate::launch::Product::Session && !cfg!(target_arch = "wasm32") {
+        effect_panel::window::use_faces_on_demand(crate::faces::library);
+    } else {
+        effect_panel::window::use_faces_provider(crate::faces::library);
+    }
     let envelope_request = use_signal(|| None::<effect_panel::window::EnvelopeRequest>);
     use_context_provider(|| effect_panel::window::EnvelopeHost(envelope_request));
     let window = screen.clone();
