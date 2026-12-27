@@ -429,3 +429,18 @@ fn a_processor_that_never_goes_ahead_is_live_with_what_it_feeds() {
 }
 
 mod groups;
+
+#[test]
+fn export_includes_feeds_and_preserves_delay_compensation() {
+    let mut m = song(1, 4);
+    m.controller.for_export();
+    m.controller.commit().unwrap();
+    let mut printed = Vec::new();
+    for b in 0..100 {
+        // Playback starts and stops during a print.
+        m.controller.workers().set_serial_export((20..60).contains(&b));
+        m.processor.process(&Block::new(b * u64::from(FRAMES), FRAMES, RATE)).unwrap();
+        take(&m, &mut printed);
+    }
+    assert_eq!(printed, whole(100));
+}

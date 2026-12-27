@@ -27,6 +27,7 @@
 
 mod audio_line;
 mod batch;
+mod export;
 mod pool;
 mod pump;
 pub use pump::Pumped;
@@ -131,6 +132,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
         late: late_meter,
         reported: HashMap::new(),
         workers: pool.handle(),
+        export: false,
         held_gate: None,
         released_gate: None,
     };
@@ -171,6 +173,7 @@ struct Node {
 #[derive(Default)]
 struct Schedule {
     order: Vec<NodeId>,
+    export: Option<export::Plan>,
     hardware: Vec<(NodeId, DeviceOutput)>,
     steps: Vec<UnsafeCell<Step>>,
     latency: u32,
@@ -351,6 +354,7 @@ pub struct GraphController {
     late: Meter,
     reported: HashMap<Option<NodeId>, BlockStats>,
     workers: pool::Workers,
+    export: bool,
     /// The gate of the held commit not yet released, if one is.
     held_gate: Option<Arc<AtomicU64>>,
     /// The gate last released.
@@ -358,6 +362,11 @@ pub struct GraphController {
 }
 
 impl GraphController {
+    /// Schedule whole offline blocks by dependency from the next commit.
+    pub fn for_export(&mut self) {
+        self.export = true;
+    }
+
     /// Add a processor. It runs from the next [`commit`](Self::commit).
     pub fn add(&mut self, processor: impl Processor + 'static) -> Result<NodeId, GraphError> {
         self.insert(Box::new(processor), false)
@@ -780,6 +789,7 @@ impl GraphController {
                 .collect();
             (step.slot, from)
         });
+        let export = self.export.then(|| export::Plan::new(fed.clone()));
         for (s, depth) in depths_of(fed).into_iter().enumerate() {
             if depths.len() <= depth {
                 depths.resize_with(depth + 1, Vec::new);
@@ -811,6 +821,7 @@ impl GraphController {
             inserts,
             schedule: Schedule {
                 order: plan.order.clone(),
+                export,
                 hardware: self
                     .nodes
                     .iter()
@@ -1120,7 +1131,9 @@ struct Depth<'a> {
 // SAFETY: the steps of one depth touch disjoint data: each its own node
 // (`slots[step.slot]`, mutably), its own links and feeds, and the outputs
 // of the nodes feeding it (earlier depths, read only); a node is in one
-// step only.
+// step only. During export the ready bits replace the depth barrier:
+// a step is claimed once and only after acquiring every producer's
+// writes, including those through feeds (see export::Plan).
 unsafe impl Sync for Depth<'_> {}
 
 impl pool::Steps for Depth<'_> {
@@ -1129,7 +1142,7 @@ impl pool::Steps for Depth<'_> {
         if self.pumped == Some(s) {
             return;
         }
-        // SAFETY: see `Sync` above: step `s` is run once in this depth, and
+        // SAFETY: see `Sync` above: step `s` is run once in this job, and
         // nothing else touches it or its node while it runs.
         unsafe { run(self.core, self.schedule, s, self.fill, self.block, self.budget) }
     }
@@ -1197,7 +1210,7 @@ impl GraphProcessor {
             // SAFETY: read only here; its cells are written by whoever runs them.
             let schedule = unsafe { &*core.schedule.get() };
             let fill = if held { Fill::Live(lanes) } else { Fill::Whole };
-            if pool.workers() == 0 {
+            if pool.workers() == 0 || (schedule.export.is_some() && pool.serial_export()) {
                 let one = |s: usize| {
                     if pumped == Some(s) {
                         return;
@@ -1211,6 +1224,25 @@ impl GraphProcessor {
                 } else {
                     (0..schedule.steps.len()).for_each(one)
                 }
+                return;
+            }
+            if !held
+                && pumped.is_none()
+                && let Some(plan) = &schedule.export
+            {
+                plan.process(
+                    pool,
+                    Depth {
+                        core,
+                        schedule,
+                        pumped: None,
+                        indices: &plan.order,
+                        fill: &fill,
+                        block,
+                        budget,
+                    },
+                );
+                pool.end_block();
                 return;
             }
             for indices in if held { &schedule.live_depths } else { &schedule.depths } {

@@ -14,7 +14,7 @@ use crate::{Meters, guard::Guarded};
 #[derive(Default)]
 pub(crate) struct Wake {
     changed: AtomicBool,
-    monitoring: AtomicBool,
+    pub(crate) monitoring: AtomicBool,
     pub(crate) tapped: AtomicBool,
 }
 
