@@ -26,19 +26,23 @@ pub fn says(finding: &Finding) -> Option<String> {
     }
 }
 
-/// The line under the bars, while there's something to say.
+pub(crate) fn current(screen: &Screen) -> Option<Finding> {
+    screen
+        .missing_media
+        .read()
+        .as_ref()
+        .map(|finding| finding.standing(audio_item::sources(screen.project.read().items.all())))
+}
+
 #[component]
 pub fn MissingMediaHere() -> Element {
     let home = try_use_context::<components::WindowKeys>();
     let screen: Screen = use_context();
-    let mut told = screen.missing_media;
+    let mut open = screen.status.open;
     let mut listing = use_signal(|| false);
     // As it stands: undone, what was found is missing again.
-    let now = use_memo(move || {
-        told.read()
-            .as_ref()
-            .map(|finding| finding.standing(audio_item::sources(screen.project.read().items.all())))
-    })();
+    let watch = screen.clone();
+    let now = use_memo(move || current(&watch))();
     let Some((says, finding)) = now.as_ref().and_then(|finding| Some((says(finding)?, finding))) else {
         return rsx! {};
     };
@@ -71,6 +75,7 @@ pub fn MissingMediaHere() -> Element {
                         "data-testid": "missing-media-folder",
                         style: button,
                         onclick: move |_| {
+                            open.set(false);
                             let mut picking = choosing.picking;
                             picking.set(Some(Pick { what: For::MissingMedia, at: choosing.folder_to_start_in() }));
                         },
@@ -81,7 +86,7 @@ pub fn MissingMediaHere() -> Element {
                     "data-testid": "missing-media-close",
                     title: "Close",
                     style: "flex:0 0 auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-size:16px; color:#a1a1aa; cursor:pointer;",
-                    onclick: move |_| { told.set(None); if let Some(home) = home { home.0.call(()); } },
+                    onclick: move |_| { open.set(false); if let Some(home) = home { home.0.call(()); } },
                     "×"
                 }
             }

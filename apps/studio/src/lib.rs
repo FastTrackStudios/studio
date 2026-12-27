@@ -119,6 +119,7 @@ pub mod signal_live;
 pub mod song_views;
 pub mod stage;
 pub mod stage_pane;
+mod status;
 pub mod status_icons;
 pub mod studio;
 pub mod surface_pane;

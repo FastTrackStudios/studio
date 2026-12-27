@@ -247,6 +247,7 @@ fn describe(window: usize, screen: &Screen) -> Value {
         "edit_cursor": timeline.presence.edit_cursor,
         "time_selection": timeline.presence.time_selection,
         "refused": screen.refused.peek().clone(),
+        "status":crate::status::describe(screen),
     })
 }
 

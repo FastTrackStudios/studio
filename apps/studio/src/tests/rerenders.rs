@@ -391,3 +391,29 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
         "the page re-rendered {updates} times in {STILL_FOR:?} with nothing changing"
     );
 }
+
+#[test]
+fn status_keeps_the_page_still_as_a_job_advances() {
+    use jobs::Jobs as _;
+    let mut room = Room::new(engine(), 0);
+    let person = room.join(1, "Editor");
+    room.pump();
+    let mut window = Window::open(person, Some(room.hub.clone()));
+    let board = room.engine.jobs.clone();
+    let id = board.start("Exporting mix".into(), 100, true);
+    window.does(|s| s.status.sample(s, false));
+    window.settle();
+    let before = counts(&window);
+    for done in 1..=100 {
+        board.progress(id, done, 100).unwrap();
+        window.does(|s| s.status.sample(s, false));
+    }
+    window.settle();
+    assert_eq!(before, counts(&window));
+    assert!(window.html().contains("100%"));
+    let shown = window.does(crate::status::describe);
+    assert_eq!(shown["jobs"][0]["done"], 100);
+    window.does(|s| s.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob { id })));
+    assert!(board.is_cancelled(id));
+    board.finish(id);
+}

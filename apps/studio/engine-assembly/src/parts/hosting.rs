@@ -112,9 +112,11 @@ impl Engine {
             return;
         };
         let (mix, project) = (Arc::clone(&self.mix), self.project.clone());
-        let watching = std::thread::Builder::new()
-            .name("plug-in catalog".into())
-            .spawn(move || remake_as_found(catalog.as_ref(), &mix, &project));
+        let jobs = self.jobs.clone();
+        let watching = std::thread::Builder::new().name("plug-in catalog".into()).spawn(move || {
+            let _job = crate::Activity::start(&jobs, "Scanning plug-ins");
+            remake_as_found(catalog.as_ref(), &mix, &project);
+        });
         if let Err(why) = watching {
             tracing::warn!(%why, "no thread to watch the plug-in scan: slots waiting on it are made at the next render");
         }
