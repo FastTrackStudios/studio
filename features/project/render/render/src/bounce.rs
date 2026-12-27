@@ -221,6 +221,9 @@ pub enum Holds {
 /// One file written, and what it measures.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BouncedFile {
+    /// Offline effects that passed dry, including track and song position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub losses: Vec<String>,
     /// Its whole path.
     pub path: String,
     #[serde(flatten)]

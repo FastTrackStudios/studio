@@ -11,6 +11,7 @@ kind = "impl"
 
 [dependencies]
 device-settings.workspace = true
+render-ahead.workspace = true
 key-bindings.workspace = true
 # Each group written and read as a session writes a value.
 session-text.workspace = true
@@ -18,7 +19,7 @@ styx-tree = "5.0.0-rc.5"
 serde.workspace = true
 
 [dev-dependencies]
+midi-device.workspace = true
 device-settings-conformance.workspace = true
 tempfile = "3.8"
 transport.workspace = true
-render-ahead.workspace = true

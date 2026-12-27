@@ -105,6 +105,7 @@ pub fn report_for(id: RenderId, request: RenderMix, song: &SongNow, files: &[Pla
             .map(|file| {
                 let length_s = (file.to - file.from).max(0.0);
                 FileReport {
+                    losses: vec![],
                     path: file.path.clone(),
                     length_s,
                     series: Series {
@@ -206,6 +207,11 @@ impl Watcher {
 }
 
 impl crate::Watch for Watcher {
+    fn losses(&mut self, index: usize, losses: &[String]) {
+        if !losses.is_empty() {
+            self.tell(|report| report.files[index].losses = losses.to_vec());
+        }
+    }
     fn file_started(&mut self, index: usize) {
         self.file = index;
         let slice_s = {

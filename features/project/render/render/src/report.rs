@@ -112,6 +112,9 @@ pub struct FileMark {
 /// One file of a render.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FileReport {
+    /// Offline effects that passed dry, including track and song position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub losses: Vec<String>,
     /// Where it's written, from the song's folder (`Renders/Song.wav`).
     pub path: String,
     /// Its length, seconds.

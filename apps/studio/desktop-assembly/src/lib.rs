@@ -311,6 +311,13 @@ pub struct LightsLink {
     pub port: u16,
 }
 
+/// Replace the show pass without exposing it or losing the old one on write failure.
+pub fn renew_pass(path: &Path) -> io::Result<()> {
+    let part = path.with_extension(format!("{}.part", std::process::id()));
+    lan_carrier::Pass::mint()?.keep(&part)?;
+    std::fs::rename(part, path)
+}
+
 /// Open the lights' link on `port` of every address of this machine (the
 /// local network's only), behind the pass kept at `pass_file` (minted
 /// there, `0600`, the first time).

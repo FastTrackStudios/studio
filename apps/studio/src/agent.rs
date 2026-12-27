@@ -96,6 +96,14 @@ pub fn window_ops() -> Vec<Op> {
                 ),
             ),
             Op::new(
+                "studio.settings",
+                Effect::Changes,
+                "Read machine settings and connected peer IDs. Supply one change, new_pass, or import a complete Styx string. export returns Styx without secrets. Display anchors use indices 0 to 2.",
+                object(
+                    json!({"open_home":{"type":"boolean"},"plugin_folders":{"type":"array","items":{"type":"string"}},"rescan":{"type":"boolean"},"sample_rate":{"type":"integer"},"cancel_warning":{"type":"integer"},"following":{"type":"boolean"},"new_pass":{"type":"boolean"},"plugin_failure":{"enum":["warn","stop","report"]},"display":{"type":"object"},"stop":{"enum":["return","stay"]},"import":{"type":"string"},"export":{"type":"boolean"}}),
+                ),
+            ),
+            Op::new(
                 "listen.deliver_album",
                 Effect::Changes,
                 "After listen.album prepare finishes, write the prepared album with cue sheets, numbered separate tracks and reports in both native 24-bit and 16/44.1 WAV. Folder must be absolute. Ceiling defaults to -1 dBTP.",
@@ -205,6 +213,16 @@ impl Surface for Windows {
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
         let name = self.op(op)?.name.clone();
         match name.as_str() {
+            "studio.settings" => {
+                let response = self
+                    .client
+                    .ask(json!({"settings":args}))
+                    .map_err(|e| Fault::new(Class::Failed, e.to_string()))?;
+                response
+                    .get("ok")
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Failed, response["error"].as_str().unwrap_or("Settings unavailable")))
+            }
             "studio.insert_media" => {
                 let answer = self
                     .client
