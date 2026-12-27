@@ -854,6 +854,7 @@ impl Processor for FrontCapsule {
 /// passes through, and it has the ports the slot was wired for (an
 /// instrument's `midi`, with no sound in, plays silence).
 pub struct Unavailable {
+    waiting: Option<Arc<AtomicBool>>,
     ports: &'static [Port],
 }
 
@@ -901,12 +902,20 @@ const BOTH_KEYED: &[Port] = &[
 ];
 
 impl Unavailable {
+    /// A pending insert is silent until made, unless bypassed. Keep the
+    /// same ports so its sidechains stay wired throughout the scan.
+    pub fn waiting(mut self, enabled: Arc<AtomicBool>) -> Self {
+        self.waiting = Some(enabled);
+        self
+    }
+
     /// In place of an effect with a sidechain a send keys (it takes
     /// sound, and MIDI too when `midi_in`): its `key` input there for the
     /// send, which it doesn't hear. Without it the graph can't wire the
     /// send, and a whole project fails to build for one missing plug-in.
     pub const fn keyed(midi_in: bool) -> Unavailable {
         Unavailable {
+            waiting: None,
             ports: if midi_in { BOTH_KEYED } else { THROUGH_KEYED },
         }
     }
@@ -914,6 +923,7 @@ impl Unavailable {
     /// In place of an effect taking sound, MIDI, or both.
     pub const fn new(sound_in: bool, midi_in: bool) -> Unavailable {
         Unavailable {
+            waiting: None,
             ports: match (sound_in, midi_in) {
                 (true, true) => BOTH,
                 (false, true) => INSTRUMENT,
@@ -939,8 +949,11 @@ impl Processor for Unavailable {
         self.ports
     }
 
-    /// One block: a copy. Real-time safe.
+    /// One block: a copy unless waiting for an enabled insert.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        if self.waiting.as_ref().is_some_and(|enabled| enabled.load(Ordering::Relaxed)) {
+            return;
+        }
         let sound_in = sound_port(self.ports, Direction::Input, "in");
         if let (Some(input), Some(out)) = (sound_in.and_then(|n| inputs.get::<Audio>(n)), outputs.get_mut::<Audio>(0)) {
             <Audio as processor::Media>::merge(out, input, block.frames);

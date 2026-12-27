@@ -27,6 +27,10 @@ use time::SampleRate;
 /// way to an instance's processor (the service has none: `plugin-host`);
 /// and, when the host can, reloading rebuilt bundles.
 pub struct Hosting {
+    /// True when this instance can start on a control worker. Desktop
+    /// checks the router's actual placement, including host extensions.
+    #[allow(clippy::type_complexity)]
+    pub prepare_apart: Option<Arc<dyn Fn(&plugin_host::PluginId) -> bool + Send + Sync>>,
     /// Rebuild the CLAP and VST3 catalogues after search folders change.
     #[allow(clippy::type_complexity)]
     pub rescan: Option<Arc<dyn Fn(Vec<PathBuf>) -> plugin_host::ScanReport + Send + Sync>>,

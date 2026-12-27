@@ -656,3 +656,17 @@ fn processor_group_keeps_delayed_dry_audio_for_the_next_bypass() {
     run(&mut slot, 3, |_| {});
     assert!(slot.batch_state().is_some());
 }
+
+#[test]
+fn pending_insert_silences_the_first_block_and_passes_bypass() {
+    let enabled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut node = Unavailable::default().waiting(enabled.clone());
+    let mut rig = Rig::new(&node, &FORMAT);
+    rig.clear_inputs(256);
+    rig.input::<Audio>(0).unwrap().channel_mut(0).fill(0.5);
+    rig.run(&mut node, &Block::new(0, 256, RATE));
+    assert!(rig.output::<Audio>(0).unwrap().channel(0).iter().all(|n| *n == 0.0));
+    enabled.store(false, std::sync::atomic::Ordering::Relaxed);
+    rig.run(&mut node, &Block::new(256, 256, RATE));
+    assert!(rig.output::<Audio>(0).unwrap().channel(0).iter().all(|n| *n == 0.5));
+}

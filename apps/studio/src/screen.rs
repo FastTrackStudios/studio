@@ -3341,7 +3341,12 @@ impl Screen {
 
     /// Which of the song's effects the engine can't run.
     fn follow_effects(&self) {
-        let Some(slots) = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().not_running()) else {
+        let Some(slots) = self
+            .platform
+            .hub
+            .as_ref()
+            .and_then(|hub| hub.borrow().engine().pending_or_missing())
+        else {
             return;
         };
         let mut missing = self.unavailable_slots;
