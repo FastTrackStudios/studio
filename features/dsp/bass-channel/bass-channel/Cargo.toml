@@ -1,0 +1,13 @@
+[package]
+name = "bass-channel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Bass Channel controls and slot numbering"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true

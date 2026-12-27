@@ -1,0 +1,26 @@
+[package]
+name = "bass-channel-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Bass Channel spectrum, band handles and microphone controls"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+bass-channel.workspace = true
+parameters.workspace = true
+face.workspace = true
+face-form.workspace = true
+dioxus.workspace = true
+audio-editor-canvas.workspace = true
+frame = { workspace = true, features = ["theme", "host-scene"] }
+kurbo.workspace = true
+peniko.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true
+headless-window.workspace = true

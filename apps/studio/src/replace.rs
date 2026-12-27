@@ -54,8 +54,11 @@ impl Plan {
         json!({"preview":self.lines,"print_tracks":self.prints,"confirm":(!self.actions.is_empty()).then_some(&self.token),"applied":false})
     }
 }
+mod bass_channel_state;
+
 fn substitute(id: &str) -> Option<&'static str> {
     Some(match id {
+        "Parallax X.vst" | "Parallax X.dll" | "aumf.NPAX.NDSP" | "5653544E504158706172616C6C617878" => "bass-channel",
         "ABCDEF019182FAEB544C61624D694D6D" => "mic-modeling",
         id if bass_enhancer::matches(id) => "bass-enhancer",
         "ABCDEF019182FAEB424C5341536C6E63" => "gate",
@@ -91,6 +94,7 @@ fn settings(old: &Block, new: &mut Block) -> String {
     let data = state(old);
     let component = data.as_slice();
     match new.kind.processor().id.as_str() {
+        "bass-channel" => bass_channel_state::carry(component, new),
         "eq" => match rpp_to_project::studio_eq_settings(component) {
             Ok(values) => {
                 new.params.extend(values);

@@ -36,6 +36,7 @@ pub const ENGINES: &[&str] = &[
     "comp",
     "de-esser",
     "gate",
+    "bass-channel",
     "limiter",
     "saturation",
     "modulation",
@@ -99,6 +100,11 @@ fn files_of(block: &Block) -> Vec<String> {
     let mut paths: Vec<String> = block.asset.iter().map(|asset| asset.path.clone()).collect();
     match &block.kind {
         signal::BlockKind::Signal(kind) if kind == "nam" => paths.extend(block.state.clone()),
+        signal::BlockKind::Signal(kind) if kind == "bass-channel" => {
+            if let Ok(files) = bass_channel_engine::paths(block.state.as_deref()) {
+                paths.extend(files.into_iter().flatten());
+            }
+        }
         signal::BlockKind::Signal(kind) if kind == "amp-sim" => {
             if let Some(rig) = block
                 .state
@@ -308,6 +314,14 @@ fn built_in(name: &str, block: &Block, assets: &Assets, making: Making) -> Resul
         "comp" => made!(comp_engine::Comp::new(rate, max_frames)),
         "de-esser" => made!(deesser_engine::Deesser::new(rate)),
         "gate" => made!(gate_engine::Gate::new(rate)),
+        "bass-channel" => {
+            let paths = bass_channel_engine::paths(block.state.as_deref())?;
+            let (a, b) = (
+                paths[0].as_deref().map(file).transpose()?,
+                paths[1].as_deref().map(file).transpose()?,
+            );
+            made!(bass_channel_engine::BassChannel::make(rate, [a.as_deref(), b.as_deref()])?)
+        }
         "limiter" => made!(limiter_engine::Limiter::new(rate, max_frames)),
         "saturation" => made!(saturation_engine::Saturation::new(rate, max_frames)),
         "modulation" => made!(modulation_engine::Modulation::new(rate, max_frames), collect),

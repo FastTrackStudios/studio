@@ -25,6 +25,7 @@ eq.workspace = true
 comp.workspace = true
 gate.workspace = true
 deesser.workspace = true
+bass-channel.workspace = true
 limiter.workspace = true
 saturation.workspace = true
 modulation.workspace = true

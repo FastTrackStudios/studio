@@ -55,13 +55,14 @@ pub enum Ask {
 
 /// The effects a strip offers to add, as `(id, name)`: what a mix is made
 /// with first, then what plays a sound.
-pub const OFFERED: [(&str, &str); 19] = [
+pub const OFFERED: [(&str, &str); 20] = [
     ("fts:eq", "EQ"),
     ("fts:comp", "Compressor"),
     ("fts:saturation", "Saturation"),
     ("fts:de-esser", "De-esser"),
     ("fts:gate", "Gate"),
     ("fts:limiter", "Limiter"),
+    ("fts:bass-channel", "Bass Channel"),
     ("fts:master-limiter", "True peak limiter"),
     ("fts:transient", "Transient shaper"),
     ("fts:bass-enhancer", "Bass Enhancer"),
