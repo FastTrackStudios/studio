@@ -5,6 +5,7 @@
 
 #[allow(unused_imports)]
 use crate::*;
+mod document;
 #[allow(unused_imports)]
 use account::Accounts as _;
 use plugin_host::TimelineFeed as _;
@@ -27,6 +28,7 @@ pub(crate) struct PluginSays {
 
 /// The graph, and the processors in it by what each is for.
 pub(crate) struct Mix {
+    pub(crate) previous: Option<Box<document::Last>>,
     /// Only during the interactive launch, before the first window.
     pub(crate) opening_at: Option<f64>,
     pub(crate) preparing: Option<super::prepare::Loader>,
@@ -1039,7 +1041,9 @@ impl Mix {
     /// each player its items.
     #[tracing::instrument(skip_all, name = "mix.follow_heard")]
     fn follow_heard(&mut self, project: &ProjectState) {
-        let frozen = crate::freeze::playback(project, self.song_folder.as_deref());
+        let mut files = crate::freeze::Files::default();
+        let original = project;
+        let frozen = crate::freeze::playback_for_mix(project, self.song_folder.as_deref(), &mut files);
         let project = frozen.as_ref().unwrap_or(project);
         // What the rig does when the transport stops (#1159): the lighting
         // outlet applies it from the stop's block, for every output.
@@ -1158,6 +1162,13 @@ impl Mix {
         }
         self.follow_values(project, &plays, made.as_ref());
         self.release_gone();
+        self.previous = (self.heard.is_none() && made.is_none()).then(|| {
+            Box::new(document::Last {
+                original: original.clone(),
+                frozen,
+                files,
+            })
+        });
     }
 
     /// Every effect's values, the lighting and the players' items, as

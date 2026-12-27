@@ -89,7 +89,26 @@ fn inputs(song: &ProjectState, item: &Item) -> Option<item::KindValue> {
 
 /// A cache may include a folder sum or receives. Keep those sources
 /// playing on their other paths, and keep every post-FX send and ride.
+#[cfg(test)]
 pub(crate) fn playback(song: &ProjectState, folder: Option<&Path>) -> Option<ProjectState> {
+    playback_for_mix(song, folder, &mut Files::default())
+}
+
+/// Only supplied prints are independent of all upstream fader settings.
+/// Check their availability again even for a fader-only edit.
+#[derive(Default)]
+pub(crate) struct Files {
+    dependent: bool,
+    supplied: Vec<(std::path::PathBuf, bool)>,
+}
+
+impl Files {
+    pub(crate) fn unchanged(&self) -> bool {
+        !self.dependent && self.supplied.iter().all(|(path, present)| path.is_file() == *present)
+    }
+}
+
+pub(crate) fn playback_for_mix(song: &ProjectState, folder: Option<&Path>, files: &mut Files) -> Option<ProjectState> {
     // An absent file or a muted freeze item reconnects the original.
     if !song.items.all().iter().any(cache) {
         return None;
@@ -103,7 +122,13 @@ pub(crate) fn playback(song: &ProjectState, folder: Option<&Path>) -> Option<Pro
             let source = AudioItem::from_data(&i.data)?.source;
             let path = folder.unwrap_or(Path::new(".")).join(source.0);
             let supplied = i.data.get(PRINT) == Some(&item::KindValue::Flag(true));
-            if !path.is_file() || (!supplied && i.data.get(INPUTS)? != &inputs(song, i)?) {
+            let present = path.is_file();
+            if supplied {
+                files.supplied.push((path, present));
+            } else {
+                files.dependent = true;
+            }
+            if !present || (!supplied && i.data.get(INPUTS)? != &inputs(song, i)?) {
                 return None;
             }
             Some((i.track, i.id))
