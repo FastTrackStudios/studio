@@ -68,8 +68,8 @@
 //!   the destination's effects with a `key` input (a gate's sidechain); a
 //!   hardware send, to the outlet. The graph's latency compensation lines
 //!   a sent copy up with the direct path wherever they meet. A send's
-//!   mono switch isn't played, as the old engine didn't; nor a send from a
-//!   plugin's own outputs (its channels 3 and up).
+//!   mono switch isn't played. Stereo pairs beyond the first can be
+//!   tapped pre-fader on a sampler or wide chain.
 //! - **Not yet** (each is a missing processor, not a missing rule): a
 //!   send's MIDI channel mapping, an item's own effects, a track's audio input and the monitoring
 //!   chain (heard while recording or monitoring, never rendered), a track's
@@ -875,8 +875,36 @@ pub fn named_by(key: &str) -> Option<routing::Channels> {
     })
 }
 
-/// Every send that carries sound (its first pair: a plugin's own outputs
-/// aren't played) as a [`Role::Send`]: what it taps into it, it into its
+/// Where a pre-fader send takes a stereo pair past the first. Audio
+/// effects run inside wide slots. A MIDI-only sampler exposes its own
+/// returns directly and needs no audio input or pin map.
+fn return_pair(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Option<(Role, &'static str)> {
+    const RETURNS: [&str; 15] = [
+        "main2", "main3", "main4", "main5", "main6", "main7", "main8", "main9", "main10", "main11", "main12", "main13", "main14", "main15",
+        "main16",
+    ];
+    let audio = send.audio?;
+    if send.tap != Tap::PreFader || audio.count != 2 || audio.start < 2 || audio.start % 2 != 0 {
+        return None;
+    }
+    let pair = audio.start as usize / 2;
+    let owner = Chain::Track(send.from);
+    let effects = in_graph(project, makes, owner);
+    if let Some(source) = effects
+        .iter()
+        .rev()
+        .find(|p| p.takes == Takes::Midi && matches!(&p.block.kind,signal::BlockKind::Signal(id) if id=="sampler"))
+    {
+        return Some((Role::Effect(source.id), *RETURNS.get(pair - 1)?));
+    }
+    if pair > lanes_of(project, owner) {
+        return None;
+    }
+    let last = effects.iter().rev().find(|p| p.takes.audio())?;
+    Some((Role::Effect(last.id), lane(pair)?))
+}
+
+/// Every send that carries sound as a [`Role::Send`], from its tap to its
 /// destination. Its tap, as the old engine's (`render/node.rs`): pre-FX,
 /// what goes into the track's chain (its media, its children, what it
 /// receives); pre-fader, what comes out of the chain into its fader;
@@ -889,7 +917,7 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
         .routing
         .sends()
         .iter()
-        .filter(|send| send.audio.is_some_and(|channels| channels.start == 0))
+        .filter(|send| send.audio.is_some_and(|channels| channels.start == 0) || return_pair(project, makes, send).is_some())
         .filter(|send| project.tracks.get(send.from).is_some())
         .flat_map(|send| destination(project, makes, send, device).into_iter().map(move |to| (send, to)))
         .collect();
@@ -907,6 +935,9 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
     let taps: Vec<(SendId, Vec<(Role, &'static str)>)> = tapping
         .into_iter()
         .map(|send| {
+            if send.audio.is_some_and(|c| c.start > 0) {
+                return (send.id, return_pair(project, makes, send).into_iter().collect());
+            }
             let track = send.from;
             let fader = Role::Fader(track);
             let effects = in_graph(project, makes, Chain::Track(track));

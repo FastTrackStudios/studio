@@ -72,7 +72,11 @@ impl Processor for Inverting {
 
 /// An instrument: a constant 0.5 on both channels, whatever its MIDI.
 struct Drone;
-const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+const INSTRUMENT: &[Port] = &[
+    Port::input::<Midi>("midi"),
+    Port::output::<Audio>("out"),
+    Port::output::<Audio>("main16"),
+];
 impl Processor for Drone {
     fn name(&self) -> &'static str {
         "drone"
@@ -81,7 +85,8 @@ impl Processor for Drone {
         INSTRUMENT
     }
     fn process(&mut self, _: &Block, _: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        if let Some(out) = outputs.get_mut::<Audio>(0) {
+        for pair in 0..2 {
+            let out = outputs.get_mut::<Audio>(pair).unwrap();
             for channel in out.channels_mut() {
                 channel.fill(0.5);
             }
@@ -192,7 +197,11 @@ fn a_bypassed_instrument_fades_out_and_back_in() {
             controller.follow(true, 1.0);
         }
         rig.clear_inputs(256);
-        rig.run(&mut slot, &block);
+        architect::rt::assert_no_alloc(|| rig.run(&mut slot, &block));
+        assert_eq!(
+            rig.output::<Audio>(0).unwrap().channel(0),
+            rig.output::<Audio>(1).unwrap().channel(1)
+        );
         left.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
         block = block.next();
     }

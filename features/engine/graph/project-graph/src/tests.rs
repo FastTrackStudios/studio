@@ -1546,3 +1546,50 @@ fn monitor_solo_taps_the_strip_without_changing_master_or_offline_graph() {
         assert_eq!(into(&live, Role::MasterMeter), [Role::Master]);
     }
 }
+
+#[test]
+fn return_pairs_tap_the_sampler_or_the_last_wide_slot() {
+    let mut kit = owned(Chain::Track(TrackId(1)), vec![Block::signal("10", "sampler")]);
+    kit.chain.inputs = 32;
+    let mut wide = owned(Chain::Track(TrackId(2)), vec![slot(20, "clap:eq"), slot(21, "clap:eq")]);
+    wide.chain.inputs = 4;
+    let output = |id, from, start| Send {
+        tap: Tap::PreFader,
+        audio: Some(routing::Channels { start, count: 2 }),
+        ..send(id, from, 3)
+    };
+    let project = ProjectState::from(Parts {
+        tracks: vec![track(1, None), track(2, None), track(3, None)],
+        effects: vec![kit, wide],
+        sends: vec![
+            output(1, 1, 30),
+            output(2, 2, 2),
+            output(3, 1, 32),
+            output(4, 2, 4),
+            output(5, 1, 1),
+        ],
+        ..Parts::default()
+    });
+    let graph = describe(
+        &project,
+        &Makes {
+            effect: &|b| {
+                if effect_of(b) == "fts:sampler" {
+                    Some(Takes::Midi)
+                } else {
+                    takes(b)
+                }
+            },
+            ..makes()
+        },
+    );
+    for (id, source, name) in [(1, 10, "main16"), (2, 21, "lane2")] {
+        let target = Role::Send(SendId(id));
+        assert_eq!(into(&graph, target), [effect(source)]);
+        assert!(graph.connections().contains(&Connection::new(effect(source), name, target, "in")));
+        assert!(into(&graph, fader(3)).contains(&target));
+    }
+    for id in 3..=5 {
+        assert!(into(&graph, Role::Send(SendId(id))).is_empty());
+    }
+}
