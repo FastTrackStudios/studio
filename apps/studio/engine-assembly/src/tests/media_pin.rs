@@ -191,7 +191,9 @@ fn play_streamed_clips(start: Option<f64>) {
         }
     };
     if let Some(seconds) = start {
-        engine.execute(crate::EngineAction::Transport(TransportAction::Seek { seconds })).unwrap();
+        engine
+            .execute(crate::EngineAction::Transport(TransportAction::Seek { seconds }))
+            .unwrap();
     }
     engine.execute(crate::EngineAction::Transport(TransportAction::Play)).unwrap();
     wait(0.3);
