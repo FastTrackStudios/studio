@@ -110,6 +110,24 @@ pub fn execute(screen: &Screen, track: TrackId, operation: Op) -> Result<Option<
     Ok(Some(response))
 }
 
+fn replacement_summary(line: &str) -> String {
+    let name = line.split(" · Differs").next().unwrap_or(line);
+    if name.contains('→') {
+        name.into()
+    } else {
+        format!("{name} · No replacement")
+    }
+}
+
+#[test]
+fn print_path_names_unmatched_inserts() {
+    assert_eq!(
+        replacement_summary("Kick · Drive · Differs, listen · no equivalent"),
+        "Kick · Drive · No replacement"
+    );
+    assert_eq!(replacement_summary("Kick · Filter → EQ · Differs, listen"), "Kick · Filter → EQ");
+}
+
 #[component]
 pub fn Window() -> Element {
     let screen: Screen = use_context();
@@ -148,7 +166,7 @@ pub fn Window() -> Element {
             if !plan.replacement.actions.is_empty(){
                 strong{"Available replacements · compare by ear"}
                 for text in plan.replacement.lines{
-                    div{title:text.clone(),style:"color:#b8bbc3;overflow-wrap:anywhere;",{text.split(" · Differs").next().unwrap_or_default().to_string()}}
+                    div{title:text.clone(),style:"color:#b8bbc3;overflow-wrap:anywhere;",{replacement_summary(&text)}}
                 }
             }
             }
