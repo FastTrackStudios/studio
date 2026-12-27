@@ -9,40 +9,67 @@ struct Gated {
     wave: Arc<dyn Wave>,
     start: f64,
     hits: Arc<Vec<HitMark>>,
-    indices: Vec<usize>,
+    indices: Arc<Vec<usize>>,
     hold: f64,
     fade: f64,
     key: u64,
 }
 
-pub(super) fn layer(wave: Arc<dyn Wave>, start: f64, folder: track::TrackId, role: LaneRole, hits: &Arc<Vec<HitMark>>) -> Arc<dyn Wave> {
-    let (hold, fade): (f64, f64) = match role {
-        LaneRole::Kick => (0.10, 0.10),
-        LaneRole::Snare => (0.12, 0.12),
-        LaneRole::Toms => (0.25, 0.20),
-        LaneRole::Other => return wave,
-    };
-    let first = hits.partition_point(|hit| hit.track < folder);
-    let end = hits.partition_point(|hit| hit.track <= folder);
-    let indices: Vec<_> = (first..end).filter(|&i| folder_role(&hits[i].class) == Some(role)).collect();
-    if indices.is_empty() {
-        return wave;
-    }
-    let mut key = super::key_of((wave.key(), start.to_bits(), hold.to_bits()));
-    for &i in &indices {
-        key = super::key_of((key, hits[i].at.to_bits()));
-    }
-    Arc::new(Gated {
-        wave,
-        start,
-        hits: hits.clone(),
-        indices,
-        hold,
-        fade,
-        key,
-    })
+#[derive(Default)]
+pub(super) struct Gates {
+    by_folder: std::collections::HashMap<track::TrackId, [Arc<Vec<usize>>; 3]>,
 }
 
+impl Gates {
+    pub(super) fn layer(
+        &mut self,
+        wave: Arc<dyn Wave>,
+        start: f64,
+        folder: track::TrackId,
+        role: LaneRole,
+        hits: &Arc<Vec<HitMark>>,
+    ) -> Arc<dyn Wave> {
+        let (index, hold, fade): (usize, f64, f64) = match role {
+            LaneRole::Kick => (0, 0.10, 0.10),
+            LaneRole::Snare => (1, 0.12, 0.12),
+            LaneRole::Toms => (2, 0.25, 0.20),
+            LaneRole::Other => return wave,
+        };
+        let indices = self.by_folder.entry(folder).or_insert_with(|| {
+            let mut groups: [Vec<usize>; 3] = Default::default();
+            let first = hits.partition_point(|hit| hit.track < folder);
+            let end = hits.partition_point(|hit| hit.track <= folder);
+            for i in first..end {
+                match folder_role(&hits[i].class) {
+                    Some(LaneRole::Kick) => groups[0].push(i),
+                    Some(LaneRole::Snare) => groups[1].push(i),
+                    Some(LaneRole::Toms) => groups[2].push(i),
+                    Some(LaneRole::Other) | None => {}
+                }
+            }
+            groups.map(Arc::new)
+        })[index]
+            .clone();
+        if indices.is_empty() {
+            return wave;
+        }
+        let mut key = super::key_of((wave.key(), start.to_bits(), hold.to_bits()));
+        let first = indices.partition_point(|&i| hits[i].at < start - hold - fade);
+        let end = indices.partition_point(|&i| hits[i].at <= start + wave.length() + 0.004);
+        for &i in &indices[first..end] {
+            key = super::key_of((key, hits[i].at.to_bits()));
+        }
+        Arc::new(Gated {
+            wave,
+            start,
+            hits: hits.clone(),
+            indices,
+            hold,
+            fade,
+            key,
+        })
+    }
+}
 fn amount(elapsed: f64, hold: f64, fade: f64) -> f32 {
     1.0 - 0.85 * ((elapsed - hold) / fade).clamp(0.0, 1.0) as f32
 }

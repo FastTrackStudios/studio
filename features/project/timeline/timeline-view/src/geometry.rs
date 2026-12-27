@@ -332,7 +332,34 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         let Some((top, height)) = row(id) else { continue };
         let (mut y, mut h) = (top + 1.0, height - 3.0);
         if let (Some(lane), Some(own)) = (item.lane, laid.lanes.get(&*item.track_guid)) {
-            match laid.take_lanes.iter().find(|(shown, _, _)| *shown == id) {
+            let shown = laid.take_lanes.iter().find(|(shown, _, _)| *shown == id);
+            if span.is_some() && !own.comp.is_empty() {
+                let head = shown.and_then(|(_, order, _)| {
+                    let (head, each) = timeline_view_model::drag::lane_stack(height, order.len());
+                    (each >= arrangement_canvas::LANE_MIN_PX).then_some(head)
+                });
+                for area in own.comp.iter().filter(|area| area.lane == lane) {
+                    let left = x.max(area.start * pps);
+                    let right = (x + w).min(area.end * pps);
+                    if right > left {
+                        anchors.push(
+                            Anchor::new(
+                                format!("item:{}", item.guid),
+                                "item",
+                                rect(left, y, right - left, head.unwrap_or(height) - 3.0),
+                            )
+                            .inside(lane_name(id))
+                            .with("kind", Value::Text("folder".into()))
+                            .with("start", Value::Num(left / pps))
+                            .with("length", Value::Num((right - left) / pps)),
+                        );
+                    }
+                }
+                if head.is_none() {
+                    continue;
+                }
+            }
+            match shown {
                 // Lanes too thin to read: what plays, the row's height (the canvas's rule).
                 Some((_, order, _)) if timeline_view_model::drag::lane_stack(height, order.len()).1 < arrangement_canvas::LANE_MIN_PX => {
                     if !own.plays.contains(&lane) {

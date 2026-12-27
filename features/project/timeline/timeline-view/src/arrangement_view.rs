@@ -3294,7 +3294,7 @@ pub(crate) struct Derived {
     pub(crate) lanes: std::sync::Arc<HashMap<String, crate::canvas::TrackLanes>>,
     /// Each track's drum, by its guid ([`crate::canvas::roles`]): every
     /// track's, those inside a shut folder too.
-    pub(crate) roles: std::sync::Arc<HashMap<String, midi_editor_view_model::drum_families::LaneRole>>,
+    pub(crate) roles: std::sync::Arc<HashMap<String, crate::canvas::FolderRole>>,
     /// Every edit group's hits where they play now, on their rows.
     pub(crate) hits: std::sync::Arc<Vec<timeline_view_model::hits::HitMark>>,
     /// Each item's fields' serial, by its guid, and the tempo map's key:
