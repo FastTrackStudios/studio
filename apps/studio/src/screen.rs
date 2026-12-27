@@ -4659,7 +4659,10 @@ pub fn App() -> Element {
             }
             crate::record_space::Confirm {}
             KeyLine {}
-            PerfLine {}
+            // Updating even display:none text submits a frame in Blitz.
+            if dev_display() == "block" {
+                PerfLine {}
+            }
             SignalPedalHere {}
             crate::status::Bar {}
             // An open inside the window, over everything while it runs.
@@ -7993,7 +7996,7 @@ fn WhichKeyPopup() -> Element {
 }
 
 /// The developer's lines at the window's foot (the last key, the frame
-/// rate): kept in the document, shown only with `STUDIO_DEV_LINES=1`.
+/// rate): shown only with `STUDIO_DEV_LINES=1`.
 fn dev_display() -> &'static str {
     // layout:allow(static) read once: whether this run shows the developer's lines
     static SHOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -8056,7 +8059,7 @@ fn PerfLine() -> Element {
     };
     rsx! {
         div {
-            style: "display:{dev_display()}; flex:0 0 auto; padding:2px 8px; border-top:1px solid #2b2b31; color:{colour}; font-size:11px; \
+            style: "flex:0 0 auto; padding:2px 8px; border-top:1px solid #2b2b31; color:{colour}; font-size:11px; \
                     font-family:ui-monospace, monospace;",
             "{text}"
         }
