@@ -32,6 +32,7 @@ transport.workspace = true
 audio-device.workspace = true
 track.workspace = true
 mixer.workspace = true
+group.workspace = true
 # A track's colour by its name: the template's rules.
 # Each strip's meter, after its fader.
 strip-meter.workspace = true
@@ -262,7 +263,6 @@ libc.workspace = true
 
 [dev-dependencies]
 # VCA groups, assigned in the tests that play them (tests/automation.rs).
-group.workspace = true
 # Signal's core and its files, as Studio has them (tests/studio_parts
 # includes the assembly's signal.rs and rig.rs).
 signal-engine.workspace = true
