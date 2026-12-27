@@ -164,6 +164,7 @@ pub struct Window {
     /// distance offered in it.
     offered: AtomicU64,
     offered_distance: AtomicU64,
+    offered_frame: AtomicU64,
     /// Where a locate lands ([`Window::land`]).
     landing: Landing,
     /// Where the loop played round starts ([`Window::land_loop`]).
@@ -302,6 +303,7 @@ impl Window {
             underruns: AtomicU64::new(0),
             offered: AtomicU64::new(u64::MAX),
             offered_distance: AtomicU64::new(u64::MAX),
+            offered_frame: AtomicU64::new(0),
             landing: Landing::new(LANDING, channels),
             looping: Landing::new(LANDING, channels),
             outdated: AtomicBool::new(false),
@@ -434,8 +436,8 @@ impl Window {
     /// track that plays it): each clip offers, once in pass `pass`, how
     /// far it is from the playhead (0 playing, else frames until it
     /// starts) and the frame it would read; the nearest wins, and the
-    /// window wants its frame. Clips far from the playhead hold nothing of
-    /// it. One player offers into a window. Real-time safe.
+    /// player calls [`Window::publish_offer`] once after all clips have
+    /// offered. One player offers into a window. Real-time safe.
     pub fn offer(&self, pass: u64, distance: u64, frame: u64) {
         if self.offered.load(Ordering::Relaxed) != pass {
             self.offered.store(pass, Ordering::Relaxed);
@@ -444,12 +446,20 @@ impl Window {
             // crossfade starting with the next clip can need earlier
             // samples, before the ring has any history.
             let nearest = self.offered_distance.load(Ordering::Relaxed);
-            if distance > nearest || (distance == nearest && frame >= self.wanted.load(Ordering::Relaxed)) {
+            if distance > nearest || (distance == nearest && frame >= self.offered_frame.load(Ordering::Relaxed)) {
                 return;
             }
         }
         self.offered_distance.store(distance, Ordering::Relaxed);
-        self.want(frame);
+        self.offered_frame.store(frame, Ordering::Relaxed);
+    }
+
+    /// Only the winner may move the reader. Acting on a distant clip's
+    /// temporary lead would discard the ring under the playing clip.
+    pub fn publish_offer(&self, pass: u64) {
+        if self.offered.load(Ordering::Relaxed) == pass {
+            self.want(self.offered_frame.load(Ordering::Relaxed));
+        }
     }
 
     /// Whether a clip read `apart` frames on from where this window is
@@ -1007,6 +1017,7 @@ mod tests {
         window.offer(1, 50, 700);
         window.offer(1, 0, 200);
         window.offer(1, 10, 900);
+        window.publish_offer(1);
         window.fill(&mut source, &mut scratch, 1_000);
         assert!(all_there(&window, 200, 230), "the clip playing wins");
         assert!(
@@ -1014,7 +1025,11 @@ mod tests {
             "the others hold nothing"
         );
         // A new pass starts afresh: the nearest of this pass decides.
+        window.offer(2, 300, 800);
+        window.fill(&mut source, &mut scratch, 1_000);
+        assert!(all_there(&window, 200, 230), "an interim offer cannot evict playing audio");
         window.offer(2, 30, 400);
+        window.publish_offer(2);
         window.fill(&mut source, &mut scratch, 1_000);
         assert!(all_there(&window, 400, 430));
     }
@@ -1028,11 +1043,13 @@ mod tests {
                 window.offer(1, 100, frame);
             }
             window.offer(1, 101, 200);
+            window.publish_offer(1);
             window.fill(&mut source, &mut Vec::new(), 1_000);
             assert!(all_there(&window, 700, 720));
             // Two clips already playing have equal distance too.
             window.offer(2, 0, 708);
             window.offer(2, 0, 703);
+            window.publish_offer(2);
             assert_eq!(window.wanted.load(Ordering::Relaxed), 703);
         }
     }

@@ -70,7 +70,9 @@
 //!
 //! **Not yet:** declicking when the playhead jumps into an item.
 
+mod gap;
 pub mod glue;
+use gap::Scheduled;
 mod shared;
 mod tuned;
 pub mod varispeed;
@@ -82,7 +84,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicI64, Ordering},
     },
 };
 
@@ -699,16 +701,28 @@ impl Clip {
     }
 }
 
+/// The windows are unique so each reader gets one request per block,
+/// however many clips use the same recording.
+#[derive(Clone, Default)]
+pub struct Schedule {
+    clips: Vec<Scheduled>,
+    windows: Vec<Arc<Window>>,
+}
+
 /// The audio items of one track, played.
 #[architect::processor(name = "audio items")]
 pub struct AudioItemPlayer {
     /// What to play: published by the controller, read by the processor.
     #[value]
-    #[init(Vec::new())]
-    schedule: Vec<Clip>,
+    #[init(Schedule::default())]
+    schedule: Schedule,
     /// Where the transport was, carried from block to block.
     #[init(Follow::default())]
     follow: Follow,
+    /// The last playing block, so a replacement schedule can be primed
+    /// before it becomes audible. Each player has its own render cursor.
+    #[init(Arc::new(AtomicI64::new(i64::MIN)))]
+    cursor: Arc<AtomicI64>,
     /// Passes over the clips so far: what their windows' offers are of.
     #[init(0)]
     passes: u64,
@@ -740,15 +754,23 @@ impl Processor for AudioItemPlayerProcessor {
         let (Some(timeline), Some(out)) = (inputs.get::<Timeline>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };
-        let clips: &[Clip] = self.schedule.read();
+        let schedule = self.schedule.read();
+        let clips = &schedule.clips;
         let mut sounding = 0;
+        let cursor = &self.cursor;
         let passes = &mut self.passes;
         let history = &mut self.history;
         let keep_pitch = self.keep_pitch.get();
         self.follow.block(timeline, block.frames, |run| {
+            cursor.store(if run.playing { run.position.0 } else { i64::MIN }, Ordering::Relaxed);
             *passes = passes.wrapping_add(1);
             let pass = *passes;
-            clips.iter().for_each(|clip| clip.want(&run, pass));
+            for entry in clips {
+                entry.clip.want(&run, pass);
+            }
+            for window in &schedule.windows {
+                window.publish_offer(pass);
+            }
             if !run.playing {
                 history.clear();
                 return;
@@ -806,8 +828,23 @@ impl AudioItemPlayerController {
     /// replaces are freed here, on the control side.
     pub fn play(&self, clips: impl IntoIterator<Item = Clip>) {
         self.set_schedule_with(|schedule| {
-            schedule.clear();
-            schedule.extend(clips);
+            schedule.clips.clear();
+            schedule.windows.clear();
+            let mut seen = HashSet::new();
+            for clip in clips {
+                let mut keep = |source: &Source| {
+                    if let Source::Streamed(window) = source
+                        && seen.insert(Arc::as_ptr(window))
+                    {
+                        schedule.windows.push(window.clone());
+                    }
+                };
+                keep(&clip.media);
+                if let Some((guide, _)) = &clip.guide {
+                    keep(guide);
+                }
+                schedule.clips.push(Scheduled::new(clip));
+            }
         });
     }
 }
@@ -1004,6 +1041,7 @@ impl KindPlayer for AudioItems {
         let (controller, processor) = AudioItemPlayer::pair();
         let processor = processor.keeping_pitch(&self.keep_pitch);
         let follower = Follower {
+            cursor: processor.cursor.clone(),
             controller,
             media: self.media.clone(),
             rate: self.rate,
@@ -1067,6 +1105,7 @@ type Opened = (MediaId, u64, Arc<Window>);
 
 /// Follows one track's audio items.
 struct Follower {
+    cursor: Arc<AtomicI64>,
     controller: AudioItemPlayerController,
     media: MediaStoreRef,
     rate: SampleRate,
@@ -1117,7 +1156,7 @@ impl Follower {
     fn land_each(&self, seconds: f64, horizon: u64, mut read: impl FnMut(&Window, &dyn Fn() -> Option<Box<dyn media::Frames>>, u64)) {
         let at = (seconds * f64::from(self.rate.hz())).round() as i64;
         let landings = self.landings.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut nearest: HashMap<usize, (i64, u64, &Landing)> = HashMap::new();
+        let mut nearest: HashMap<usize, (i64, u64, &Landing, u64)> = HashMap::new();
         for landing in landings.iter() {
             if at >= landing.start + landing.length {
                 continue;
@@ -1130,12 +1169,24 @@ impl Follower {
                 continue;
             };
             let key = Arc::as_ptr(&landing.window) as usize;
-            let best = nearest.entry(key).or_insert((i64::MAX, 0, landing));
+            let best = nearest.entry(key).or_insert((i64::MAX, 0, landing, u64::MAX));
+            // The next slice of a comp can start a few milliseconds
+            // later in the song but earlier in the same file. The ring
+            // has no history just after a seek.
+            if (distance as u64) < media::LANDING && !landing.window.way().reversed {
+                best.3 = best.3.min(frame);
+            }
             if (distance, frame) < (best.0, best.1) {
-                *best = (distance, frame, landing);
+                *best = (distance, frame, landing, best.3);
             }
         }
-        for (_, frame, landing) in nearest.into_values() {
+        for (_, frame, landing, earliest) in nearest.into_values() {
+            // Keep at least half the landing for the playing clip.
+            let frame = if frame.saturating_sub(earliest) <= media::LANDING / 2 {
+                frame.min(earliest)
+            } else {
+                frame
+            };
             let file = || {
                 if landing.window.opens_its_file() {
                     landing.window.file()
@@ -1392,6 +1443,13 @@ impl ItemPlayer for Follower {
         *self.playing.lock().unwrap_or_else(PoisonError::into_inner) = playing.into_inner();
         *self.landings.lock().unwrap_or_else(PoisonError::into_inner) = landings.into_inner();
         *self.missing.lock().unwrap_or_else(PoisonError::into_inner) = missing.into_inner();
+        // Undo may put the playhead back inside a take whose ring has
+        // moved on to its next cut. Keep the ring for the outgoing
+        // schedule and read only missing landings for the incoming one.
+        let cursor = self.cursor.load(Ordering::Relaxed);
+        if cursor != i64::MIN {
+            self.land(cursor as f64 / f64::from(self.rate.hz()));
+        }
         self.controller.play(clips);
     }
 }
