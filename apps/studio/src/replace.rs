@@ -1,5 +1,6 @@
 //! A preview and the single document step it describes. Offline originals
 //! retain their slot IDs, opaque state, automation and sidechain routing.
+mod bass_enhancer;
 mod delay;
 mod gate;
 mod xml;
@@ -56,6 +57,7 @@ impl Plan {
 fn substitute(id: &str) -> Option<&'static str> {
     Some(match id {
         "ABCDEF019182FAEB544C61624D694D6D" => "mic-modeling",
+        id if bass_enhancer::matches(id) => "bass-enhancer",
         "ABCDEF019182FAEB424C5341536C6E63" => "gate",
         "ABCDEF019182FAEB5346504456787475" => "pitch-correction",
         "5653545275756D76616C68616C6C6172" | "5653547665653376616C68616C6C6176" => "reverb",
@@ -97,6 +99,7 @@ fn settings(old: &Block, new: &mut Block) -> String {
             Err(why) => format!("EQ defaults · {why}"),
         },
         "mic-modeling" => mic(component, new),
+        "bass-enhancer" => bass_enhancer::carry(component, new),
         "gate" => gate::carry(component, new),
         "delay" => delay::carry(component, new),
         "reverb" | "pitch-correction" if old.kind.processor().format == plugin_host::Format::Vst3 => xml::carry(component, new),
