@@ -1019,6 +1019,9 @@ pub fn lanes_shown(project: &ProjectState, view: &timeline::View) -> Vec<track::
 /// item of 25,000 reads that one item's fields again, not all of them.
 #[derive(Default)]
 pub struct ItemsMemo {
+    previous: Option<item::Items>,
+    #[cfg(test)]
+    visited: usize,
     scores: HashMap<ItemId, Engraved>,
     score_tempo: Option<tempo_map::TempoMap>,
     kept: rustc_hash::FxHashMap<ItemId, Memo>,
@@ -1125,6 +1128,7 @@ impl ItemsMemo {
             hasher.finish()
         };
         if lists != self.lists {
+            self.previous = None;
             self.lists = lists;
             self.kept.retain(|_, memo| *memo.kind != *lighting_item::KIND);
         }
@@ -1143,13 +1147,35 @@ impl ItemsMemo {
             hasher.finish()
         };
         if rig_states != self.rig_states {
+            self.previous = None;
             self.rig_states = rig_states;
             self.rigs = rigs(project);
             self.kept.retain(|_, memo| *memo.kind != *patch_change::KIND);
         }
+        let delta = self.previous.as_ref().map(|old| project.items.changed_since(old));
+        if let Some(ids) = &delta {
+            for &id in ids.iter() {
+                if project.items.get(id).is_none()
+                    && let Some(old) = self.kept.remove(&id)
+                {
+                    std::sync::Arc::make_mut(&mut self.serials).remove(&old.guid);
+                    self.scores.remove(&id);
+                }
+            }
+        }
         let show = &project.show;
         let rigs = &self.rigs;
-        for item in items {
+        let full = items.iter().take(if delta.is_none() { items.len() } else { 0 });
+        let touched = delta.as_deref().unwrap_or_default().iter().filter_map(|id| project.items.get(*id));
+        #[cfg(test)]
+        {
+            self.visited = 0;
+        }
+        for item in full.chain(touched) {
+            #[cfg(test)]
+            {
+                self.visited += 1;
+            }
             let made = match self.kept.get_mut(&item.id) {
                 Some(memo) if memo.data.shares(&item.data) && *memo.kind == *item.kind && memo.rating == rating_of(item) => continue,
                 Some(memo) => {
@@ -1164,6 +1190,7 @@ impl ItemsMemo {
             };
             std::sync::Arc::make_mut(&mut self.serials).insert(made.guid.clone(), made.serial);
         }
+        self.previous = Some(project.items.clone());
         if self.kept.len() != items.len() {
             let here: rustc_hash::FxHashSet<ItemId> = items.iter().map(|item| item.id).collect();
             self.kept.retain(|id, _| here.contains(id));
@@ -1364,13 +1391,17 @@ mod memo_tests {
         let staff = memo.scores[&ItemId(2)].score.clone();
         let untouched = memo.kept[&ItemId(2)].notes.clone().expect("notes");
         // One item's notes written: that one read again, the other kept.
-        let edited = project
+        let mut edited = project
             .apply(&project::ProjectAction::Item(item::ItemAction::SetItemData {
                 id: ItemId(1),
                 data: midi(&[(0, 72)]),
             }))
             .expect("applies");
+        edited.items.publish_changes(&project.items, vec![ItemId(1)]);
         assert_eq!(memo.items(&edited, None), items(&edited, None));
+        assert_eq!(memo.visited, 1);
+        assert_eq!(memo.items(&edited, None), items(&edited, None));
+        assert_eq!(memo.visited, 0);
         assert_eq!(
             keyed(memo.note_previews(&edited)),
             note_previews(&edited),

@@ -536,6 +536,7 @@ impl LoroProject {
             );
             if let ItemsChanged::Keys(keys) = keys {
                 let _span = tracing::info_span!("project.read.partly", items = keys.len(), parts = roots.parts.len()).entered();
+                let mut changed = Vec::with_capacity(keys.len());
                 let mut independent = !roots.parts.contains(ITEMS) || !keys.is_empty();
                 let mut items = was.items.clone();
                 let map = self.doc.get_map(ITEMS);
@@ -551,11 +552,13 @@ impl LoroProject {
                         && read
                             .as_ref()
                             .is_some_and(|item| item.id == ItemId(id) && Self::same_references(was, item));
+                    changed.push(ItemId(id));
                     items.restore(ItemId(id), read);
                 }
                 // The raw items kept for a whole read are now behind: read again then.
                 *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                if independent && let Some(project) = roots.patch(&self.doc, was, items.clone()) {
+                if independent && let Some(mut project) = roots.patch(&self.doc, was, items.clone()) {
+                    project.items.publish_changes(&was.items, changed);
                     *seen = Some((now, project.clone()));
                     return project;
                 }
@@ -749,6 +752,7 @@ impl LoroProject {
                 // import. Only changes since that read can matter on undo.
                 self.start_from_read();
                 write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
+                after.items.publish_changes(&before.items, changed);
                 // Inside a group it joins the group's step: left out, it
                 // would cut the group in two.
                 let unstepped = !self.grouping && (mending || actions.iter().all(|action| action.undo() == Undo::Unstepped));

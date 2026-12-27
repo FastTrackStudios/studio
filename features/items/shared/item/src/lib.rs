@@ -939,6 +939,17 @@ pub fn fade_level_placed(at: i64, edges: FadeEdges, fade_in: FadeFrames, fade_ou
 #[derive(Debug, Clone, Default)]
 pub struct Items {
     list: Arc<ItemList>,
+    changes: Option<Arc<Changes>>,
+}
+
+/// A document publication names an exact pair of immutable roots. A
+/// subsequent write through Arc::make_mut detaches the weak pointer even
+/// when only one strong owner remains. No previous project is kept alive.
+#[derive(Debug)]
+struct Changes {
+    from: alloc::sync::Weak<ItemList>,
+    to: alloc::sync::Weak<ItemList>,
+    ids: Vec<ItemId>,
 }
 
 /// Two copies sharing one list are equal without looking at it: a window
@@ -974,7 +985,43 @@ impl Items {
         list.dedup_by_key(|item| item.id);
         Items {
             list: Arc::new(ItemList::sorted(list)),
+            changes: None,
         }
+    }
+
+    /// Publish all keys written in a single document transaction. The
+    /// writer may include no-ops, duplicates and keys in any order.
+    pub fn publish_changes(&mut self, before: &Self, mut ids: Vec<ItemId>) {
+        if self.shares(before) {
+            return;
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        ids.retain(|id| self.get(*id) != before.get(*id));
+        #[cfg(any(debug_assertions, test))]
+        assert_eq!(ids, before.list.changed_ids(&self.list));
+        self.changes = Some(Arc::new(Changes {
+            from: Arc::downgrade(&before.list),
+            to: Arc::downgrade(&self.list),
+            ids,
+        }));
+    }
+
+    /// Reuse the publication only across exactly one matching step. A
+    /// skipped version or a separately loaded copy uses the page diff.
+    #[must_use]
+    pub fn changed_since(&self, before: &Self) -> alloc::borrow::Cow<'_, [ItemId]> {
+        use alloc::borrow::Cow;
+        if self.shares(before) {
+            return Cow::Borrowed(&[]);
+        }
+        if let Some(change) = &self.changes
+            && change.from.as_ptr() == Arc::as_ptr(&before.list)
+            && change.to.as_ptr() == Arc::as_ptr(&self.list)
+        {
+            return Cow::Borrowed(&change.ids);
+        }
+        Cow::Owned(before.list.changed_ids(&self.list))
     }
 
     /// Whether this and `other` are one list, shared (neither changed
@@ -1888,3 +1935,23 @@ impl ItemKinds {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn a_published_change_is_only_used_for_the_exact_pair_of_lists() {
+    use alloc::borrow::Cow;
+    let one = ItemId(1);
+    let two = ItemId(2);
+    let start = Items::from_items([one, two].map(|id| Item::new(id, TrackId(1), "audio", 0., 1.)));
+    let mut next = start.clone();
+    next.restore(one, None);
+    next.publish_changes(&start, alloc::vec![two, one, one]);
+    assert!(matches!(next.changed_since(&start), Cow::Borrowed(ids) if ids==[one]));
+    let mut later = next.clone();
+    later.restore(two, None);
+    later.publish_changes(&next, alloc::vec![two]);
+    assert!(matches!(later.changed_since(&start),Cow::Owned(ids) if ids==[one,two]));
+    drop(later);
+    next.restore(two, None);
+    assert_eq!(next.changed_since(&start).as_ref(), &[one, two]);
+}
