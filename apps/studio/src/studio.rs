@@ -140,7 +140,22 @@ impl Apart {
         self.ran(self.still_open().and_then(|()| self.work_out(edits)))
     }
 
+    pub(crate) fn hear(&self, state: Arc<ProjectState>) {
+        if self.still_open().is_ok()
+            && let Some(mut pair) = self.project.step_view()
+        {
+            if !Arc::ptr_eq(&pair.before, &state) && !Arc::ptr_eq(&pair.after, &state) {
+                return;
+            }
+            pair.undone = Arc::ptr_eq(&pair.before, &state);
+            self.engine.hear_step(pair);
+        }
+    }
+
     fn ran(&self, stepped: Result<Stepped, Refusal>) -> RanApart {
+        if stepped.is_err() && self.still_open().is_ok() && self.project.step_view().is_none() {
+            self.engine.dismiss_step();
+        }
         let (answer, stepped_from) = match stepped {
             Ok((answer, stepped_from)) => (Ok(answer), stepped_from),
             Err(why) => (Err(why), None),
@@ -308,6 +323,10 @@ pub struct Studio {
 /// Recording, as a window drives it: the engine's recorder
 /// (`studio_engine::Engine::run_recorder`), in this process.
 pub trait Recording {
+    /// In-process playback of a validated window edit, before publication.
+    fn hear_step(&self, _pair: project::StepView) {}
+    fn dismiss_step(&self) {}
+
     /// Start a recording in `mode`, whatever the project is set to: where
     /// playback goes. The window ends it with [`finish`](Self::finish).
     fn start(&self, mode: recording::RecordMode, by: Author, confirmed: bool) -> Result<f64, recording::RecordingError>;
@@ -348,6 +367,13 @@ pub trait Recording {
 }
 
 impl Recording for studio_engine::Engine {
+    fn hear_step(&self, pair: project::StepView) {
+        self.hear_step(pair);
+    }
+    fn dismiss_step(&self) {
+        self.dismiss_step();
+    }
+
     fn start(&self, mode: recording::RecordMode, by: Author, confirmed: bool) -> Result<f64, recording::RecordingError> {
         self.start_recording(mode, by, confirmed)
     }
