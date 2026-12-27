@@ -1153,6 +1153,8 @@ actions! {
         InsertTrack "insert_track" Changes,
         InsertRegion "insert_region" Changes,
         NextTake "next_take" Changes,
+        KeepFolderTake "keep_folder_take" Changes,
+        RankFolderTake "rank_folder_take" Changes,
         PreviousTake "previous_take" Changes,
         SplitSelection "split_selection" Changes,
         GroupItems "group_items" Changes,

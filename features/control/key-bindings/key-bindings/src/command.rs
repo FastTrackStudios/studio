@@ -78,14 +78,22 @@ pub enum Command {
     /// The metronome on or off.
     ToggleMetronome,
     /// The edit cursor `by` bars on (back when below zero; 40837, 40838).
-    MoveCursorBars { by: i32 },
+    MoveCursorBars {
+        by: i32,
+    },
     /// The edit cursor `by` beats on: the arrangement's grid step (40646, 40647).
-    MoveCursorBeats { by: i32 },
+    MoveCursorBeats {
+        by: i32,
+    },
     /// The edit cursor to the `by`th marker after it (before it below zero; 40173, 40172).
-    StepMarker { by: i32 },
+    StepMarker {
+        by: i32,
+    },
     /// The edit cursor to marker `number` (the number on it, else the
     /// `number`th from the start; 40161 to 40170).
-    GoToMarker { number: u32 },
+    GoToMarker {
+        number: u32,
+    },
     /// A marker at the edit cursor (40157).
     InsertMarker,
     /// Take back your last step.
@@ -122,9 +130,15 @@ pub enum Command {
     /// The selected items again, right after themselves (41295).
     DuplicateItems,
     /// The selected items `by` steps later (earlier below zero; 40118, 40119).
-    NudgeItems { by: i32, step: Step },
+    NudgeItems {
+        by: i32,
+        step: Step,
+    },
     /// The sound in the selected items `by` steps on under their edges (40123, 40124).
-    SlipItems { by: i32, step: Step },
+    SlipItems {
+        by: i32,
+        step: Step,
+    },
     /// The selected items' starts at the edit cursor (41305).
     TrimStartToCursor,
     /// The selected items' ends at the edit cursor (41311).
@@ -226,6 +240,10 @@ pub enum Command {
     InsertRegion,
     /// Play the next take of the selected items.
     NextTake,
+    KeepFolderTake,
+    RankFolderTake {
+        up: bool,
+    },
     /// Play the previous take of the selected items.
     PreviousTake,
     /// Split items at both ends of the time selection.
@@ -242,7 +260,9 @@ pub enum Command {
     /// What's selected taken out and what's later on its tracks moved up.
     RippleDelete,
     /// The selected items `db` louder (quieter below zero; 41925, 41924).
-    ChangeItemGain { db: i32 },
+    ChangeItemGain {
+        db: i32,
+    },
     /// The selected items played backwards, or forwards again (41051).
     ReverseItems,
     /// The selected items split before each note or word.
@@ -268,7 +288,9 @@ pub enum Command {
     FlattenComp,
     /// The selected takes, or the ones playing under the edit cursor on the
     /// selected tracks, rated 1 to 5 stars; 0 takes their rating away.
-    RateTake { stars: u8 },
+    RateTake {
+        stars: u8,
+    },
     /// The selected items muted, or unmuted when all are (40719).
     MuteSelectedItems,
     /// The selected tracks soloed, or unsoloed when all are (40280).
@@ -308,7 +330,9 @@ pub enum Command {
     /// Snapping on or off (1157).
     ToggleSnap,
     /// The workspace's screenset in slot `slot` (40454 to 40463).
-    RecallScreenset { slot: u8 },
+    RecallScreenset {
+        slot: u8,
+    },
     /// The mixer shown in the window it was pressed in, or hidden: the
     /// arrangement takes its room (40078).
     ToggleMixer,
@@ -335,7 +359,9 @@ pub enum Command {
     /// what's in it, as one step: the track templates of the Organize and
     /// Record modes' left toolbar (old Studio's `FTS_SESSION_CREATE_NEW_*`,
     /// the REAPER configuration's empty-TCP-area toolbar).
-    CreateNewTracks { tracks: NewTracks },
+    CreateNewTracks {
+        tracks: NewTracks,
+    },
     /// Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016).
     OpenSettings,
     /// Settings on its Audio page (⌘⇧,; REAPER's audio device settings).
@@ -362,10 +388,14 @@ pub enum Command {
     MidiDeleteNotes,
     /// The selected notes `semitones` up (down below zero; 40177, 40178,
     /// an octave 40179, 40180).
-    MidiTransposeNotes { semitones: i32 },
+    MidiTransposeNotes {
+        semitones: i32,
+    },
     /// The selected notes `cells` grid cells later (earlier below zero),
     /// never before the item's start (40183, 40184).
-    MidiNudgeNotes { cells: i32 },
+    MidiNudgeNotes {
+        cells: i32,
+    },
     /// The selected notes copied to right after themselves, a grid cell on
     /// at least (40883).
     MidiDuplicateNotes,
@@ -570,6 +600,8 @@ impl Command {
             Command::TogglePianoRoll => "command.toggle_piano_roll",
             Command::InsertTrack => "command.insert_track",
             Command::InsertRegion => "command.insert_region",
+            Command::KeepFolderTake => "command.keep_folder_take",
+            Command::RankFolderTake { .. } => "command.rank_folder_take",
             Command::NextTake => "command.next_take",
             Command::PreviousTake => "command.previous_take",
             Command::SplitSelection => "command.split_selection",
@@ -693,6 +725,7 @@ impl Command {
                 call.with("by", int(by)).with("step", Value::Text(String::from(step.slug())))
             }
             Command::ChangeItemGain { db } => call.with("db", int(db)),
+            Command::RankFolderTake { up } => call.with("up", Value::Bool(up)),
             Command::RateTake { stars } => call.with("stars", Value::Uint(u64::from(stars))),
             Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
             Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
@@ -735,6 +768,7 @@ impl Command {
             | Command::TogglePianoRoll
             | Command::InsertTrack
             | Command::InsertRegion
+            | Command::KeepFolderTake
             | Command::NextTake
             | Command::PreviousTake
             | Command::SplitSelection

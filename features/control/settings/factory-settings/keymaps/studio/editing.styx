@@ -1,4 +1,9 @@
 bindings (
+    {keys "t", action "command.next_take", desc "Next take"}
+    {keys "T", action "command.previous_take", desc "Previous take"}
+    {keys "<C-S-t>", action "command.keep_folder_take", desc "Keep the folder take over the selection"}
+    {keys "<up>", action "command.rank_folder_take up=true", desc "Raise the folder take rating"}
+    {keys "<down>", action "command.rank_folder_take up=false", desc "Lower the folder take rating"}
     {keys "<A-p>", action "command.cycle_ripple", desc "Cycle ripple editing off, per track, all tracks"}
     {keys "<C-A-g>", action "command.glue_items", desc "Glue selected audio to files per track"}
     {keys "<C-A-i>", action "command.insert_time", desc "Insert the length of the time selection"}

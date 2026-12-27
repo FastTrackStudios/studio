@@ -1440,14 +1440,21 @@ pub(crate) fn swipe_edit(
     };
     if timeline.view.folded.contains(&track) {
         let stack = crate::folds::stack(project, &timeline.view.folded, track);
-        let Some(index) = stack.lane_index(lane) else { return None };
+        let index = stack.lane_index(lane)?;
         let mut changes = Vec::new();
         for child in crate::folds::children(project, track) {
             let takes = project.comping(Owner::Track(child));
             if takes.lanes().len() < 2 {
                 continue;
             }
-            let Some(take) = takes.lanes().get(index) else { return None };
+            let take = takes.lanes().get(index)?;
+            if !project
+                .items
+                .on(child)
+                .any(|item| item.lane == Some(take.id) && item.position <= from.max(to) && item.end() > from.min(to))
+            {
+                return None;
+            }
             let actions = swipe(child, swipe_comp(project, child), take.id);
             if actions.is_empty() {
                 return None;
@@ -2058,6 +2065,42 @@ mod tests {
                     .iter()
                     .any(|area| area.start == 2.0 && area.end == 4.0 && area.lane == LaneId(track.0 * 10 + 2))
             );
+        }
+        use crate::commands::{Asked, Now, resolve};
+        use key_bindings::Command;
+        timeline.presence.tracks = vec![folder];
+        timeline.presence.time_selection = Some(Range { start: 2.0, end: 4.0 });
+        let apply = |project: &ProjectState, command| {
+            let now = Now {
+                project,
+                timeline: &timeline,
+                held: &[],
+                held_from: None,
+                playing: false,
+                looping: false,
+                metronome: false,
+                playhead: 0.,
+                loop_range: None,
+            };
+            match resolve(command, &now).as_slice() {
+                [Asked::Edit(Edit::Project(action))] => project.apply(action).unwrap(),
+                [Asked::Edit(Edit::Together(actions))] => project.apply_all(actions).unwrap(),
+                other => panic!("{other:?}"),
+            }
+        };
+        let kept = apply(&after, Command::KeepFolderTake);
+        assert_eq!(kept.comp_holds[&folder].holding(2., 4.).unwrap().take.0, "Take 2");
+        let ranked = apply(&after, Command::RankFolderTake { up: true });
+        let rejected = apply(&after, Command::RankFolderTake { up: false });
+        for id in [ItemId(12), ItemId(22)] {
+            assert_eq!(crate::rating_of(ranked.items.get(id).unwrap()), Some(item::Rating::Up(1)));
+            assert_eq!(crate::rating_of(rejected.items.get(id).unwrap()), Some(item::Rating::Down));
+        }
+        let switched = apply(&after, Command::PreviousTake);
+        for track in [GUITAR, BASS] {
+            let stack = switched.comping(Owner::Track(track));
+            let comp = stack.active_comp().unwrap();
+            assert_eq!(comp.areas[comp.area_at(3.0).unwrap()].lane, LaneId(track.0 * 10 + 1));
         }
     }
 

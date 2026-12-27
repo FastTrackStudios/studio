@@ -28,7 +28,9 @@ An edit works on the selected items. With none selected it takes what plays on t
 
 Click a folder item to select the recordings it represents. Drag it left or right to move them together while each recording stays on its own track. To cut them together, click the ruler at the cut and press **S**. **Ctrl+Z** undoes the move or cut in one step.
 
-Keep the folder closed and click **Lanes** to see its takes. Each row combines the same pass across the recorded tracks. Drag across a take to use that passage in the comp. Routes without recordings do not supply takes. If the recorded tracks have different numbers of passes, a missing pass can prevent the swipe.
+Keep the folder closed and click **Lanes** to see its takes. Each row combines the same pass across the recorded tracks. Drag across a take to use that passage in the comp. With the folder selected, mark a time selection and press **T** or **Shift+T** to cycle takes over that selection. In the Session key set, **Ctrl+Shift+T** keeps the pass playing at its start. **Up** and **Down** rate the playing take there, or at the cursor without a selection. Stars mark preferred takes. A cross marks a rejected take.
+
+Routes without recordings do not supply takes. If the recorded tracks have different numbers of passes, a missing pass can prevent the swipe.
 
 ### REAPER keys
 
