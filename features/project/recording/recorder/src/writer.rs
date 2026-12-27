@@ -353,6 +353,10 @@ pub(crate) fn run(told: Receiver<ToWriter>, mut samples: rtrb::Consumer<f32>, mu
         drain(&mut samples, &mut pieces, &mut sessions, &mut scratch, &shared, &told, &mut later);
         let message = match later.pop() {
             Some(message) => message,
+            None if sessions.is_empty() => match told.recv() {
+                Ok(message) => message,
+                Err(_) => return,
+            },
             None => match told.recv_timeout(NAP) {
                 Ok(message) => message,
                 Err(RecvTimeoutError::Timeout) => continue,

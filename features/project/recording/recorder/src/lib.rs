@@ -90,24 +90,18 @@ impl MidiIn {
 pub fn recorder(setup: Setup, files: Arc<dyn Files>) -> (Recorder, Capture, InputTap, MidiIn) {
     let shared = Arc::new(Shared::default());
     let capacity = ((setup.headroom * f64::from(setup.rate)) as usize * usize::from(setup.inputs.max(1))).max(1);
-    let (samples, samples_out) = rtrb::RingBuffer::new(capacity);
-    let (pieces, pieces_out) = rtrb::RingBuffer::new(1 << 16);
+    let (supply, receive) = rtrb::RingBuffer::new(1);
     let (commands, receiver) = architect::rt::commands(64);
     let (input_tap, tap_out) = tap(setup.inputs, setup.block_frames);
     let (midi_in, midi_out) = rtrb::RingBuffer::new(4096);
     let (writer, told) = mpsc::channel();
-    let for_writer = Arc::clone(&shared);
-    std::thread::Builder::new()
-        .name("recorder writer".into())
-        .spawn(move || writer::run(told, samples_out, pieces_out, for_writer))
-        .expect("a thread for the recorder's writer");
     let capture = Capture {
         commands: receiver,
         tap: tap_out,
         midi: midi_out,
         input: audio::AudioBuffer::new(setup.inputs, setup.block_frames),
-        samples,
-        pieces,
+        receive,
+        rings: None,
         shared: Arc::clone(&shared),
         plan: None,
         cut: None,
@@ -123,6 +117,7 @@ pub fn recorder(setup: Setup, files: Arc<dyn Files>) -> (Recorder, Capture, Inpu
         shared,
         commands,
         writer,
+        first: Mutex::new(Some(First { told, supply, capacity })),
         state: Mutex::new(State::Idle),
         epoch: Mutex::new(0),
     };
@@ -307,8 +302,18 @@ struct Recorded {
     log: Option<PathBuf>,
 }
 
+/// Keep monitoring independent of disk capture. Only a successful first
+/// recording needs the full safety margin and a writer. Later takes reuse
+/// the rings, including an offline stop whose final block has yet to run.
+struct First {
+    told: mpsc::Receiver<ToWriter>,
+    supply: rtrb::Producer<capture::Rings>,
+    capacity: usize,
+}
+
 /// The control side.
 pub struct Recorder {
+    first: Mutex<Option<First>>,
     setup: Setup,
     files: Arc<dyn Files>,
     shared: Arc<Shared>,
@@ -496,6 +501,23 @@ impl Recorder {
             *epoch += 1;
             *epoch
         };
+        if let Some(First {
+            told,
+            mut supply,
+            capacity,
+        }) = lock(&self.first).take()
+        {
+            let (samples, samples_out) = rtrb::RingBuffer::new(capacity);
+            let (pieces, pieces_out) = rtrb::RingBuffer::new(1 << 16);
+            let shared = Arc::clone(&self.shared);
+            std::thread::Builder::new()
+                .name("recorder writer".into())
+                .spawn(move || writer::run(told, samples_out, pieces_out, shared))
+                .map_err(|_| RecorderError::WriterGone)?;
+            supply
+                .push(capture::Rings { samples, pieces })
+                .map_err(|_| RecorderError::WriterGone)?;
+        }
         self.writer
             .send(ToWriter::Begin { epoch, files, log })
             .map_err(|_| RecorderError::WriterGone)?;
