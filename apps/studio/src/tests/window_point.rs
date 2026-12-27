@@ -499,7 +499,7 @@ fn click_pixel(window: &mut headless_window::Headless, at: (f32, f32), time: f64
 /// Real window pixels, independently of the arrangement's cached coordinates.
 /// The first press after a notice appears must hit even without a mouse move.
 #[test]
-fn banners_move_the_first_click_with_the_track_item_ruler_and_mixer() {
+fn status_keeps_the_first_click_on_the_track_item_ruler_and_mixer() {
     use item::{Item, ItemId};
     let engine = engine();
     let song = ProjectState::from_parts(
@@ -529,7 +529,7 @@ fn banners_move_the_first_click_with_the_track_item_ruler_and_mixer() {
         (answer["at"][0].as_f64().unwrap() as f32, answer["at"][1].as_f64().unwrap() as f32)
     });
     let muted = |id| cody.borrow().project().mixer.strip(TrackId(id)).muted;
-    let mut previous = first;
+
     for (n, count) in [0, 1, 2, 3, 2, 1, 0].into_iter().enumerate() {
         let now = 1000. + n as f64 * 1000.;
         if n < 4 {
@@ -544,15 +544,16 @@ fn banners_move_the_first_click_with_the_track_item_ruler_and_mixer() {
                 _ => {}
             });
         } else {
-            let close = ["effects-not-running-close", "not-imported-close", "told-close"][count];
-            let point = window.middle(&format!("[data-testid={close}]")).unwrap();
-            click_pixel(&mut window, point, now);
+            window.in_runtime(|| match count {
+                2 => screen.told.set(None),
+                1 => screen.not_imported.set(Default::default()),
+                _ => screen.effects_not_running.set(Vec::new()),
+            });
         }
         settle_layout(&mut window, now + 60.);
         let here = top(&window);
-        assert!(n == 0 || (here - previous).abs() > 20., "notice {n}: {here} vs {previous}");
-        previous = here;
-        let at = |i: usize| (points[i].0, points[i].1 + here - first);
+        assert_eq!(here, first, "notice {n}");
+        let at = |i: usize| points[i];
         let actual = step(&mut window, &screen, PointerInput::Place { at: place(targets[0]) }, now + 100.);
         assert!(
             (actual["at"][1].as_f64().unwrap() - f64::from(at(0).1)).abs() < 1.1,
@@ -647,4 +648,54 @@ fn a_drop_from_outside_the_lanes_follows_live_banners() {
         assert_eq!(item.track, TrackId(1), "{count} banners");
         assert!((item.position - 2.).abs() < 0.03);
     }
+}
+
+#[test]
+fn status_keeps_notices_reachable_and_opens_once_for_a_write_fault() {
+    let (_room, person) = person();
+    let (mut window, mut screen) = drawn(person, "Edit");
+    let origin = window.find("[data-lanes=origin]").unwrap();
+    window.in_runtime(|| {
+        screen.missing_media.set(Some(media_finding::Finding {
+            missing: vec!["Bass.wav".into()],
+            found: vec![],
+        }));
+        screen.refused.set(Some("Export refused".into()));
+        screen.effects_not_running.set(vec![crate::effects_not_running::NotRunning {
+            name: "EQ".into(),
+            why: "Offline".into(),
+            on: vec!["Bass".into()],
+        }]);
+    });
+    settle_layout(&mut window, 100.);
+    let opened = |w: &mut headless_window::Headless| w.in_runtime(|| *screen.status.open.peek());
+    assert!(!opened(&mut window));
+    window.key("F8", 200.);
+    settle_layout(&mut window, 250.);
+    assert!(opened(&mut window));
+    for (n, name) in ["refused", "effects-not-running-close"].iter().enumerate() {
+        let at = window.middle(&format!("[data-testid={name}]")).unwrap();
+        click_pixel(&mut window, at, 300. + n as f64 * 100.);
+        settle_layout(&mut window, 360. + n as f64 * 100.);
+    }
+    assert!(!opened(&mut window));
+    window.in_runtime(|| {
+        let status = crate::status::describe(&screen);
+        assert!(status["refused"].is_null());
+        assert_eq!(status["notices"]["other"], serde_json::json!(["1 file missing", "1 effect off"]));
+        let mut fault = screen.unwritten;
+        fault.set(Some("Drive gone".into()));
+    });
+    settle_layout(&mut window, 600.);
+    assert!(opened(&mut window));
+    window.key("Escape", 700.);
+    settle_layout(&mut window, 740.);
+    assert!(!opened(&mut window));
+    window.in_runtime(|| {
+        let mut told = screen.told;
+        told.set(Some("Song saved".into()));
+    });
+    settle_layout(&mut window, 800.);
+    assert!(!opened(&mut window));
+    assert_eq!(window.find("[data-lanes=origin]").unwrap(), origin);
 }

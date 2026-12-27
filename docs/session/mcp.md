@@ -195,6 +195,23 @@ The skill was written against old Studio's MCP; each name is a Session tool now
 | `SESSION_HISTORY_RESTORE` | `project_history_restore_history` |
 | `listen_ab` | not carried (`listen_render_mix` twice and `mix_read_compare_mixes`) |
 
+## Window status
+
+Call `studio.windows` on a running Session. Each window includes `status`
+even when the bottom list is closed. Check `notices.urgent` first. The
+other notices, `missing_media`, `effects_off`, `not_imported`, `unwritten`,
+`save_error`, `refused`, `message` and `overload` describe that window’s
+song. `device.text` is the quiet readout on wide windows.
+
+`status.jobs` runs oldest to newest. A total of zero means the length is
+unknown. The waveform batch counts files. The current file can have its
+own job. Send `jobs.cancel_job` with the job’s `id` only when `cancellable`
+is true. A cancelled job stays listed until its worker stops.
+
+Click the bottom bar or press **F8** to see the list. **Escape** closes
+it. A new write fault opens the list once. Closing it leaves the warning
+available until writing succeeds. Live mode hides routine activity.
+
 ## Pointing in a window: `studio.point` and `session point`
 
 `studio.point` (the `window` set; `session point` on the command line) drives
