@@ -6,7 +6,7 @@
 use audio::Audio;
 use processor::{Format, Kind, PortBuffer};
 
-use super::{AudioLine, FADE};
+use super::{AudioLine, FADE, transfer};
 
 mod old {
     #![allow(dead_code, clippy::all)]
@@ -248,5 +248,25 @@ fn a_change_never_clicks_on_a_steady_sound() {
         }
         let step = heard.windows(2).map(|pair| (pair[1] - pair[0]).abs()).fold(0.0, f32::max);
         assert!(step <= 0.5 / (FADE as f32) * 1.01, "{was} to {delay}: a step of {step}");
+    }
+}
+
+#[test]
+fn block_transfers_keep_every_sample_and_the_exact_ring_through_wraps() {
+    for delay in [1, 2, 7, 31, 64, 127, 128, 129, 512, 1023, 1024, 1025, 4097] {
+        let mut ring = vec![0.; delay];
+        let mut reference = ring.clone();
+        let mut at = 0;
+        for frames in [3, 0, 32, 64, 1, 1024, 7, 511, 8192, 128, 9] {
+            let input: Vec<_> = (0..frames).map(|i| (i + at + 1) as f32).collect();
+            let mut output = vec![0.; frames];
+            architect::rt::assert_no_alloc(|| transfer(&input, &mut output, &mut ring, at));
+            for (i, sample) in input.iter().enumerate() {
+                assert_eq!(output[i], reference[at]);
+                reference[at] = *sample;
+                at = (at + 1) % delay;
+            }
+            assert_eq!(ring, reference);
+        }
     }
 }
