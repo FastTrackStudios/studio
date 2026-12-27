@@ -1,0 +1,140 @@
+//! Sample triggers follow the audible edit. Rebuild on the control thread.
+//! Keep seconds until the player's final frame conversion, even for flams.
+use std::collections::BTreeMap;
+
+use editing::{EditGroup, Event, Flag, GeneratedNote, Playing, Song, events::SAME_STROKE};
+use track::TrackId;
+
+/// The player's useful dynamic range for one drum, measured in dBFS.
+#[derive(Clone, Copy, Debug)]
+pub struct Dynamics {
+    soft: f64,
+    hard: f64,
+}
+
+impl Dynamics {
+    /// Ignore isolated peaks and leave at least 24 dB for soft strokes.
+    #[must_use]
+    pub fn measured(mut peaks: Vec<f64>) -> Option<Self> {
+        peaks.retain(|level| level.is_finite());
+        let last = peaks.len().checked_sub(1)?;
+        peaks.sort_by(f64::total_cmp);
+        let percentile = |q: f64| {
+            let pos = last as f64 * q;
+            let a = peaks[pos.floor() as usize];
+            a + (peaks[pos.ceil() as usize] - a) * pos.fract()
+        };
+        let hard = percentile(0.98);
+        Some(Self {
+            soft: percentile(0.03).min(hard - 24.0),
+            hard,
+        })
+    }
+
+    /// The same mapping can be used on the live trigger's peak.
+    #[must_use]
+    pub fn velocity(self, peak_db: f64, ghost: bool) -> u8 {
+        let position = ((peak_db - self.soft) / (self.hard - self.soft)).clamp(0.0, 1.0);
+        let velocity = (20.0 + position * 107.0).round() as u8;
+        if ghost { velocity.min(50) } else { velocity }
+    }
+}
+
+/// One attack per audible stroke, with the group's articulation map.
+/// A hand velocity wins. No notes are written to the project.
+#[must_use]
+pub fn strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<GeneratedNote> {
+    let playing = Playing::of(song, group);
+    let notes = group.written_notes();
+    let mut pieces = BTreeMap::<u8, Vec<(f64, &Event)>>::new();
+    for event in &group.events {
+        let Some(&key) = notes.get(&event.class) else { continue };
+        if [Flag::Unsure, Flag::Bleed, Flag::FalseDouble]
+            .into_iter()
+            .any(|flag| event.has(flag))
+            || !event.peak_db.is_finite()
+        {
+            continue;
+        }
+        for at in playing.heard(event) {
+            if at.is_finite() && at >= 0.0 {
+                pieces.entry(key).or_default().push((at, event));
+            }
+        }
+    }
+    let mut result = Vec::new();
+    for (pitch, mut hits) in pieces {
+        hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // A slice edge can put two detections on the same frame. Retain
+        // the hand edit first, then the stronger attack. A real flam stays.
+        hits.dedup_by(|next, prev| {
+            if next.0 - prev.0 >= SAME_STROKE {
+                return false;
+            }
+            if (next.1.velocity.is_some(), next.1.peak_db) > (prev.1.velocity.is_some(), prev.1.peak_db) {
+                *prev = *next;
+            }
+            true
+        });
+        let Some(range) = Dynamics::measured(hits.iter().map(|(_, e)| e.peak_db).collect()) else {
+            continue;
+        };
+        result.extend(hits.into_iter().map(|(at, e)| {
+            GeneratedNote {
+                track,
+                at,
+                pitch,
+                length: SAME_STROKE * 0.5,
+                velocity: e
+                    .velocity
+                    .unwrap_or_else(|| range.velocity(e.peak_db, e.has(Flag::Ghost)))
+                    .clamp(1, 127),
+            }
+        }));
+    }
+    result.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.pitch.cmp(&b.pitch)));
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editing::{ClassLabel, EditGroupId, EventId};
+
+    #[test]
+    fn reinforcement_keeps_a_flam_and_suppresses_seams_and_spill() {
+        let mut group = EditGroup::new(EditGroupId(1), "Drums", edit_classes_dsp::presets::drums());
+        let kick = ClassLabel::new("Kick");
+        group.note_map.insert(kick.clone(), 35);
+        for (i, (at, peak, flag)) in [
+            (1., -40., None),
+            (1.005, -20., Some(Flag::Pair)),
+            (1.022, -8., Some(Flag::Pair)),
+            (2., -8., Some(Flag::Ghost)),
+            (3., -1., Some(Flag::Bleed)),
+            (4., 0., Some(Flag::Unsure)),
+            (5., 0., Some(Flag::FalseDouble)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut hit = Event::new(EventId::new(i.to_string()), kick.clone(), at);
+            hit.peak_db = peak;
+            hit.flags.extend(flag);
+            group.events.push(hit);
+        }
+        let mut snare = Event::new(EventId::new("s"), ClassLabel::new("Snare"), 1.005);
+        snare.peak_db = -45.;
+        group.events.push(snare);
+        let read = |group: &EditGroup| {
+            strikes(&Song::default(), group, TrackId(9))
+                .into_iter()
+                .map(|hit| (hit.at, hit.pitch, hit.velocity))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(read(&group), [(1.005, 35, 74), (1.005, 38, 127), (1.022, 35, 127), (2., 35, 50)]);
+        group.events[3].velocity = Some(63);
+        group.events[3].at = 2.5;
+        assert_eq!(read(&group)[3], (2.5, 35, 63));
+    }
+}

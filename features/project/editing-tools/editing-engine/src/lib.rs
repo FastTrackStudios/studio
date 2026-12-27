@@ -43,6 +43,7 @@ pub mod lines;
 mod passes;
 pub mod pattern;
 pub mod quantize;
+pub mod reinforcement;
 mod taken_in;
 pub mod written;
 
