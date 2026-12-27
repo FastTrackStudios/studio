@@ -4897,6 +4897,9 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
         (None, Some(WindowSize(w, _))) => f64::from(w),
         (None, None) => f64::from(WindowSize::default().0),
     };
+    let mut measured=use_signal(||None::<f64>);
+    let reserved=if screen.in_title_bar.get(){0.}else{2.*window_buttons_width(&screen)};
+    let groups=crate::title_bar::groups(measured().unwrap_or(width)-reserved);
     let performing = screen.clone();
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     // Ignition says where its sound goes, beside the link.
@@ -4947,10 +4950,15 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
             // whatever is either side (the owner, 2026-12-15).
             // Browser, Mixer, FX, Editor and the progress bar, at the left.
             if commands {
+                div {style:"position:absolute; inset:0; pointer-events:none;",
+                    onresize:move|evt| if let Ok(size)=evt.get_content_box_size() && size.width>0. && *measured.peek()!=Some(size.width) {measured.set(Some(size.width));}
+                }
+            }
+            if commands && groups.panels {
                 crate::title_bar::TitleLeft { screen: ScreenHandle(screen.clone()) }
             }
             if commands && !(screen.render_sheet.read().open && screen.render_sheet.read().page == render_view::Page::Album) {
-                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()) }
+                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()), groups }
             }
             // Its empty space moves the window (a double press zooms it), as
             // the shell's own title does: the setlist's slot would hold it.
@@ -4968,8 +4976,8 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
                 } }
             }
             // The click and count-in, the play rate and the timebase: right-aligned.
-            if commands {
-                crate::title_bar::TitleRight { screen: ScreenHandle(screen.clone()) }
+            if commands && groups.click {
+                crate::title_bar::TitleRight { screen: ScreenHandle(screen.clone()), groups }
             }
             // New and Open where there's no menu bar to hold them (a headless
             // window); a native window's are in its File menu (the owner,
