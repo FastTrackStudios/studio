@@ -426,8 +426,23 @@ impl ProjectState {
                 matches!(step, crate::ProjectAction::Editing(editing::EditingAction::SetTrackLanes {
                     track: other, lanes: Some(pair), ..
                 }) if track == *other && pair.edit == *lane)));
+        // COMP includes crossfade handles. Auditioning it must not import
+        // strokes that lie in a handle just outside the chosen passage.
+        let comparing = match (owner, self.compings.get(owner).and_then(|c| c.active()), &action.action) {
+            (Owner::Track(track), Some(comping::Choice::Lane(from)), CompingAction::PlayLane { lane }) => self
+                .editing
+                .group_of(track)
+                .and_then(|group| group.tracks.iter().find(|t| t.track == track))
+                .and_then(|t| t.lanes)
+                .is_some_and(|pair| {
+                    let both = [pair.edit, pair.source];
+                    both.contains(&from) && both.contains(lane)
+                }),
+            _ => false,
+        };
         if let Some(track) = track
             && !setting_up
+            && !comparing
         {
             next.editing
                 .select_pass(track, &next.items, next.compings.get(Owner::Track(track)), |id| {

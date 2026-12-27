@@ -434,7 +434,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     continue;
                 }
                 let Some(peaks) = peaks_for(waves, media) else { continue };
-                let Some(level) = peaks.level_for(f64::MAX) else { continue };
+                let Some(level) = folder_level(&peaks) else { continue };
                 folder_peak.entry(span.folder).or_default().extend(
                     level
                         .pairs
@@ -1248,4 +1248,24 @@ fn folder_drawing_keeps_the_ratio_of_two_passes() {
     assert_eq!(folder_scale(&mut []), 1.);
     assert_eq!(folder_scale(&mut [0.]), 1.);
     assert_eq!(folder_scale(&mut [1.]), 1.);
+}
+
+// Imported peak files can also carry spectral data with a large unsigned
+// tag in the window field. Ask for one second, never the largest tag.
+fn folder_level(peaks: &media::MediaPeaks) -> Option<&media::PeakLevel> {
+    peaks.level_for(f64::from(peaks.rate))
+}
+
+#[test]
+fn folder_scale_ignores_spectral_blocks_after_the_peak_ladder() {
+    let level = |samples_per_peak| media::PeakLevel {
+        samples_per_peak,
+        channels: 1,
+        pairs: Vec::new(),
+    };
+    let peaks = media::MediaPeaks {
+        rate: 48000,
+        levels: vec![level(160), level(48000), level(4294967181)],
+    };
+    assert_eq!(folder_level(&peaks).unwrap().samples_per_peak, 48000);
 }

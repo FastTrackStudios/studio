@@ -1980,17 +1980,15 @@ mod edit_groups {
             lanes: Some(lanes()),
         }
         .into();
-        assert_eq!(
-            project
-                .apply_all(&[play.clone(), pair])
-                .unwrap()
-                .editing
-                .group(G)
-                .unwrap()
-                .events
-                .len(),
-            1
-        );
+        let edited = project.apply_all(&[play.clone(), pair]).unwrap();
+        assert_eq!(edited.editing.group(G).unwrap().events.len(), 1);
+        let source = ProjectAction::Lanes(LaneAction {
+            owner: Owner::Track(track),
+            action: C::PlayLane { lane: lanes().source },
+        });
+        let heard = edited.apply(&source).unwrap();
+        assert_eq!(heard.editing, edited.editing);
+        assert_eq!(heard.apply(&play).unwrap().editing, edited.editing);
         assert!(project.apply(&play).unwrap().editing.group(G).unwrap().events.is_empty());
     }
 
