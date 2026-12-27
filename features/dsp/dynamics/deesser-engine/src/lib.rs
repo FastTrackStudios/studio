@@ -1,6 +1,7 @@
 //! Studio de-esser graph adapter, with the same key and meter ports as Comp.
 use audio::Audio;
 use deesser_dsp::{Band, Config, Mode, Monitor};
+use dsp_core::audio::spectrum::{self, Levels, Ring};
 use dynamics_dsp::comp::{OversampleFactor, StereoLinkMode};
 use dynamics_dsp::history::{History, Pace, Point};
 use parameters::{Automated, Normalized, Parameter};
@@ -53,43 +54,46 @@ fn config(v: [f64; deesser::COUNT]) -> Config {
     }
 }
 
-/// The last block's detection peak, output peak and largest reduction, and
-/// their history.
+/// Stereo signal peaks, not the level of the filtered detector. Only
+/// the reader transforms the key spectrum, never the audio thread.
 pub struct Meters {
-    now: [AtomicU32; 3],
+    now: [AtomicU32; 5],
     history: History,
+    key: Ring,
+    levels: Levels,
 }
 impl Meters {
-    fn new() -> Self {
+    fn new(rate: f64) -> Self {
         Self {
-            now: [-120f32, -120., 0.].map(|v| AtomicU32::new(v.to_bits())),
+            now: [-120f32, -120., -120., -120., 0.].map(|v| AtomicU32::new(v.to_bits())),
             history: History::default(),
+            key: Ring::new(spectrum::window(rate)),
+            levels: Levels::new(rate),
         }
     }
-    /// A block, which began `begun` points of the history.
-    fn publish(&self, begun: usize, detection: f64, output: f64, reduction: f64) {
+    fn publish(&self, begun: usize, input: [f64; 2], output: [f64; 2], reduction: f64) {
         let db = |v: f64| 20. * v.max(1e-6).log10() as f32;
-        let block = [db(detection), db(output), reduction as f32];
-        for (target, value) in self.now.iter().zip(block) {
+        let [il, ir] = input.map(db);
+        let [ol, or] = output.map(db);
+        for (target, value) in self.now.iter().zip([il, ir, ol, or, reduction as f32]) {
             target.store(value.to_bits(), Ordering::Relaxed);
         }
-        let [input_db, output_db, reduction_db] = block;
         self.history.play(
             begun,
             Point {
-                input_db,
-                output_db,
-                reduction_db,
+                input_db: il.max(ir),
+                output_db: ol.max(or),
+                reduction_db: reduction as f32,
             },
         );
     }
     pub fn readings(&self) -> comp::MeterReadings {
-        let [input, output, gr_db] = self.now.each_ref().map(|a| f32::from_bits(a.load(Ordering::Relaxed)));
+        let [il, ir, ol, or, gr_db] = self.now.each_ref().map(|a| f32::from_bits(a.load(Ordering::Relaxed)));
         comp::MeterReadings {
             band_gr_db: [0.; 6],
-            spectrum_db: Vec::new(),
-            input_peak_db: [input; 2],
-            output_peak_db: [output; 2],
+            spectrum_db: self.levels.of(&self.key, 256),
+            input_peak_db: [il, ir],
+            output_peak_db: [ol, or],
             gr_db,
             history: self
                 .history
@@ -141,7 +145,7 @@ impl Deesser {
     pub fn new(rate: SampleRate) -> (DeesserController, DeesserProcessor) {
         let hz = f64::from(rate.hz());
         let c = Config::default();
-        let meters = Arc::new(Meters::new());
+        let meters = Arc::new(Meters::new(hz));
         Self::pair(
             (defaults(), deesser::parameters()),
             hz,
@@ -240,18 +244,26 @@ impl Processor for DeesserProcessor {
             return;
         };
         let key = inputs.get::<Audio>(1);
-        let (mut detection, mut output, mut reduction) = (0f64, 0f64, 0f64);
+        let (mut peaks, mut output, mut reduction) = ([0_f64; 2], [0_f64; 2], 0_f64);
         let frames = (block.frames as usize).min(input.frames()).min(out.frames());
+        let source = if self.wanted.external { key } else { Some(input) };
+        self.meters.key.keep((0..frames).map(|i| {
+            let [l, r] = source.map_or([0.; 2], |a| frame(a, i));
+            ((l + r) * 0.5) as f32
+        }));
         for i in 0..frames {
-            let y = self.dsp.process(frame(input, i), key.map(|k| frame(k, i)));
+            let x = frame(input, i);
+            for c in 0..2 {
+                peaks[c] = peaks[c].max(x[c].abs());
+            }
+            let y = self.dsp.process(x, key.map(|k| frame(k, i)));
             for (j, sample) in y.into_iter().take(out.channels()).enumerate() {
                 out.channel_mut(j)[i] = sample as f32;
-                output = output.max(sample.abs());
+                output[j] = output[j].max(sample.abs());
             }
-            detection = detection.max(self.dsp.detection_peak());
             reduction = reduction.max(self.dsp.reduction_db());
         }
-        self.meters.publish(self.pace.begun(frames), detection, output, reduction);
+        self.meters.publish(self.pace.begun(frames), peaks, output, reduction);
     }
 }
 #[cfg(test)]

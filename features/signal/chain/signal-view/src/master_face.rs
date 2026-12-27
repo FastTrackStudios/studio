@@ -45,3 +45,30 @@ fn MasterFace(face: FaceProps) -> Element {
         }
     }
 }
+
+pub(crate) static MICS: ProcessorFaces = ProcessorFaces {
+    processor: "fts:mic-modeling",
+    faces: &[mic_modeling_view::registered::FACES.faces[0], (FormFactor::Panel, mics)],
+    named: &[],
+};
+
+fn mics(face: FaceProps) -> Element {
+    rsx! {Microphones{face}}
+}
+
+/// Keep the two microphones together, including the full selected model names.
+#[component]
+fn Microphones(face: FaceProps) -> Element {
+    let grab = use_signal(|| None::<hardware::Grab>);
+    rsx! {
+        hardware::KnobSurface{grab,on_change:face.on_change,style:"display:flex;flex-wrap:wrap;gap:8px;padding:14px;background:#1a1d23;color:#eceef3;",
+            for (parameter,value) in face.parameters.iter().zip(&face.values){
+                if let parameters::ParameterId::Name(name)=&parameter.id{
+                    div{key:"{name}",style:"flex:1 0 170px;min-width:0;",
+                        Control{name:name.clone(),parameter:parameter.clone(),value:*value,grab,change:face.on_change}
+                    }
+                }
+            }
+        }
+    }
+}

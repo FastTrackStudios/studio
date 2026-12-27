@@ -10,37 +10,55 @@ use signal_view_model::{Catalog, Processor};
 
 /// Signal's own processors, by name, with their parameters.
 pub fn built_in() -> Vec<Processor> {
-    let processor = |name: &str, parameters: Vec<Parameter>| Processor {
-        id: format!("fts:{name}"),
-        name: name.into(),
-        hosted: false,
-        parameters,
-    };
-    vec![
-        processor("eq", eq::parameters()),
-        processor("comp", comp::parameters()),
-        processor("de-esser", deesser::parameters()),
-        processor("gate", gate::parameters()),
-        processor("bass-channel", bass_channel::parameters()),
-        processor("limiter", limiter::parameters()),
-        processor("master-limiter", limiter::master_parameters()),
-        processor("transient", transient::parameters()),
-        processor("bass-enhancer", bass_enhancer::parameters()),
-        processor("saturation", saturation::parameters()),
-        processor("modulation", modulation::parameters()),
-        processor("delay", delay::parameters()),
-        processor("reverb", reverb::parameters()),
-        processor("pitch", pitch::parameters()),
-        processor("unison", unison::parameters()),
-        processor("pitch-correction", pitch_correction::parameters()),
-        processor("mic-modeling", mic_modeling::parameters()),
-        processor("drum-trigger", drum_trigger::parameters()),
-        processor("amp-sim", amp_sim::parameters()),
-        processor("cab", amp_sim::cab::parameters()),
-        processor("nam", nam::parameters()),
-        processor("synth", synth::parameters()),
-        processor("sampler", sampler::parameters()),
-    ]
+    processors(None)
+}
+
+/// A floating window needs only one schema. Building and copying the
+/// entire browser catalog on every open includes all the instruments.
+pub fn for_panel(name: &str) -> Catalog {
+    Catalog {
+        processors: processors(Some(name)),
+    }
+}
+
+fn processors(only: Option<&str>) -> Vec<Processor> {
+    type Describe = fn() -> Vec<Parameter>;
+    let known: &[(&str, Describe)] = &[
+        ("eq", eq::parameters),
+        ("comp", comp::parameters),
+        ("de-esser", deesser::parameters),
+        ("gate", gate::parameters),
+        ("bass-channel", bass_channel::parameters),
+        ("limiter", limiter::parameters),
+        ("master-limiter", limiter::master_parameters),
+        ("transient", transient::parameters),
+        ("bass-enhancer", bass_enhancer::parameters),
+        ("saturation", saturation::parameters),
+        ("modulation", modulation::parameters),
+        ("delay", delay::parameters),
+        ("reverb", reverb::parameters),
+        ("pitch", pitch::parameters),
+        ("unison", unison::parameters),
+        ("pitch-correction", pitch_correction::parameters),
+        ("mic-modeling", mic_modeling::parameters),
+        ("drum-trigger", drum_trigger::parameters),
+        ("amp-sim", amp_sim::parameters),
+        ("cab", amp_sim::cab::parameters),
+        ("nam", nam::parameters),
+        ("synth", synth::parameters),
+        ("sampler", sampler::parameters),
+    ];
+    known
+        .iter()
+        .copied()
+        .filter(|(name, _)| only.is_none_or(|wanted| wanted == *name))
+        .map(|(name, describe)| Processor {
+            id: format!("fts:{name}"),
+            name: name.into(),
+            hosted: false,
+            parameters: describe(),
+        })
+        .collect()
 }
 
 /// A hosted plug-in as `plugin-host` would describe one, for the bench and
@@ -73,13 +91,13 @@ pub fn registry() -> Registry {
         .with(&crate::gate_face::FACES)
         .with(&bass_channel_view::FACES)
         .with(&crate::master_face::FACES)
+        .with(&crate::master_face::MICS)
         .with(&bass_enhancer_view::FACES)
         .with(&deesser_view::FACES)
         .with(&eq_view::registered::FACES)
         .with(&delay_view::registered::FACES)
         .with(&saturation_view::registered::FACES)
         .with(&modulation_view::registered::FACES)
-        .with(&mic_modeling_view::registered::FACES)
         .with(&amp_sim_view::AMP_SIM)
         .with(&amp_sim_view::NAM)
         .with(&amp_sim_view::CABINET)

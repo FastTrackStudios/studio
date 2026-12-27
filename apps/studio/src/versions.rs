@@ -1,6 +1,8 @@
 //! The existing song's mix versions, with a separate monitor-only comparison.
+mod effect;
 use crate::screen::Screen;
 use dioxus::prelude::*;
+pub(crate) use effect::EffectMatch;
 use mix_snapshot::{Category as Kind, SnapshotAction as Edit, SnapshotId};
 use mixer::view::VersionOperation as Op;
 use std::{collections::BTreeSet, sync::Arc};

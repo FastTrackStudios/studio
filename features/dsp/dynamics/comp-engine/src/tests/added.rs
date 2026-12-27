@@ -371,3 +371,26 @@ fn bands_yet_to_play_tell_no_reduction() {
 fn comp_latency(values: &Values) -> u32 {
     Comp::with_values(*values, RATE, FRAMES).0.latency()
 }
+
+#[test]
+fn panel_peaks_and_reduction_follow_the_samples() {
+    // 1 kHz at 48 kHz reaches both peaks exactly. Settle the detector
+    // before comparing the meter with the audio it actually passed.
+    let mut playing = Playing::new(&[
+        (id::THRESHOLD, -20.),
+        (id::RATIO, 2.),
+        (id::KNEE, 0.),
+        (id::RELEASE, 300.),
+        (id::MAKEUP, 0.),
+        (id::AUTO_MAKEUP, 0.),
+    ]);
+    let meters = playing.controller.meters();
+    let out = playing.tone(400, 1000., [0.25, 0.125]);
+    let seen = meters.readings();
+    for (i, amp) in [0.25_f32, 0.125].into_iter().enumerate() {
+        near(seen.input_peak_db[i], 20. * amp.log10(), 0.1);
+        near(seen.output_peak_db[i], out[i], 0.1);
+    }
+    near(seen.gr_db, seen.input_peak_db[0] - out[0], 0.15);
+    assert!(seen.gr_db > 1.);
+}

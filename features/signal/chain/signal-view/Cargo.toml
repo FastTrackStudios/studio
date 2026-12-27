@@ -10,6 +10,7 @@ description = "The chain editor: a signal chain's layers as lanes of faces in th
 kind = "ui"
 
 [dependencies]
+keyboard-focus.workspace = true
 signal-view-model.workspace = true
 effect-panel = { workspace = true, features = ["window"] }
 effect-face.workspace = true

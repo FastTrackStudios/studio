@@ -621,3 +621,63 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
     window.in_runtime(|| screen.run_action(project::HistoryAction::Undo.into()));
     assert_eq!(strip(), b);
 }
+
+#[test]
+fn the_effect_window_offers_scale_presets_and_comparison_on_the_current_insert() {
+    let (_room, _studio, mut window, _screen) = an_effects_window();
+    click(&mut window, "[data-panel-size]", 1300.);
+    settle(&mut window, 1350.);
+    assert!(window.find("[data-panel-size=true]").is_some());
+    click(&mut window, "[data-panel-size]", 1400.);
+    click(&mut window, "[data-effect-presets]", 1550.);
+    settle(&mut window, 1600.);
+    assert!(window.find("[data-preset-name]").is_some());
+    window.key("Escape", 1700.);
+    settle(&mut window, 1750.);
+    assert!(window.find("[data-preset-name]").is_none());
+    click(&mut window, "[data-effect-compare]", 1900.);
+    settle(&mut window, 1950.);
+    click(&mut window, "[data-effect-after]", 2100.);
+    settle(&mut window, 2150.);
+    assert!(window.find("[data-effect-window=2]").is_some());
+    assert!(window.find("[data-effect-compare=false]").is_some());
+    assert!(window.find("[data-panel-size=false]").is_some());
+}
+
+#[test]
+fn a_floating_compressor_takes_a_typed_value_and_resets_it() {
+    let (_room, studio, mut window, _screen) = an_effects_window();
+    click(&mut window, "[data-effect-after]", 1300.);
+    settle(&mut window, 1350.);
+    let at = on_the_face(&window, "comp/threshold");
+    let threshold = || {
+        studio
+            .borrow()
+            .project()
+            .effects
+            .block(2)
+            .unwrap()
+            .2
+            .params
+            .get("threshold")
+            .copied()
+    };
+    let double = |window: &mut Headless, start: f64| {
+        for ms in [start, start + 90.] {
+            window.down(at, ms);
+            window.up(at, ms + 20.);
+            settle(window, ms + 40.);
+        }
+    };
+    window.hold(headless_window::Modifiers::ALT);
+    double(&mut window, 1900.);
+    window.hold(headless_window::Modifiers::empty());
+    assert!(window.find("[data-value-entry]").is_some());
+    for (i, key) in ["-", "3", "4", "Enter"].into_iter().enumerate() {
+        window.key(key, 2200. + 50. * i as f64);
+    }
+    settle(&mut window, 2490.);
+    assert_eq!(threshold(), Some(-34.));
+    double(&mut window, 3000.);
+    assert_ne!(threshold(), Some(-34.));
+}

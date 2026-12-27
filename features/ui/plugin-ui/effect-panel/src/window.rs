@@ -387,6 +387,7 @@ pub fn EffectPanel(
     // Over the whole window, for a place too small for the view (an iPad's
     // FX row): the header's expand button.
     let mut expanded = use_signal(|| false);
+    let mut actual_size = use_signal(|| false);
     let mut touched: Signal<Option<String>> = use_signal(|| None);
     // The file picker open, by its key, and what's typed to narrow it.
     let mut picking: Signal<Option<String>> = use_signal(|| None);
@@ -490,15 +491,32 @@ pub fn EffectPanel(
         Some((key, spec.label.clone(), spec.accepts.clone()))
     });
     let sources = try_use_context::<FileSources>();
-    let bar = "display:flex; align-items:flex-start; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
+    let (face_width, face_height) = package.face.size();
+    // The native canvas takes the wheel for its knobs. Give each
+    // direction a reachable button even on a screen without scroll bars.
+    let mut viewport = use_signal(|| (0_f64, 0_f64));
+    let mut offset = use_signal(|| (0_f64, 0_f64));
+    let (vw, vh) = viewport();
+    let (across, down) = ((face_width - vw).max(0.), (face_height - vh).max(0.));
+    let (x, y) = (offset().0.min(across), offset().1.min(down));
+    let canvas_size = if actual_size() {
+        format!(
+            "position:absolute;left:-{x}px;top:-{y}px;width:{}px;height:{}px;",
+            face_width.max(vw),
+            face_height.max(vh)
+        )
+    } else {
+        "width:100%;height:100%;".to_owned()
+    };
+    let bar = "display:flex; flex-shrink:0; align-items:flex-start; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
     let accent = accent();
     let chip = |on: bool| {
         if on {
             format!(
-                "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid {accent}; background:{accent}30; color:#d9dde5;"
+                "flex:0 0 auto; white-space:nowrap; min-height:24px; padding:2px 8px; border-radius:4px; border:1px solid {accent}; background:{accent}30; color:#d9dde5;"
             )
         } else {
-            "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;".to_owned()
+            "flex:0 0 auto; white-space:nowrap; min-height:24px; padding:2px 8px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;".to_owned()
         }
     };
     rsx! {
@@ -608,17 +626,30 @@ pub fn EffectPanel(
                         }
                     }
                 }
+                if actual_size() {
+                    for (label,title,dx,dy) in [("←","Left",-1.,0.),("→","Right",1.,0.),("↑","Up",0.,-1.),("↓","Down",0.,1.)]{
+                        if (dx!=0. && across>0.) || (dy!=0. && down>0.){
+                            button{style:"{chip(false)}",title,onclick:move |_|offset.set(((x+dx*vw*0.75).clamp(0.,across),(y+dy*vh*0.75).clamp(0.,down))),"{label}"}
+                        }
+                    }
+                }
+                button { "data-panel-size":"{actual_size}", style:"{chip(actual_size())}", title:"Switch between fit and actual size", onclick: move |_| {offset.set((0.,0.));actual_size.toggle()},
+                    if actual_size() {"Fit"} else {"100%"}
+                }
                 button { "data-panel-expand": "{expanded}", title: if expanded() { "Back to its place" } else { "Over the whole window" }, style: "{chip(expanded())}",
                     onclick: move |_| expanded.toggle(),
                     if expanded() { "Close" } else { "Expand" }
                 }
             }
-            div { style: "flex:1; min-height:0;",
+            div { style: "position:relative;flex:1 1 0; min-height:0; min-width:0; overflow:hidden;",
+                onresize:move |e|if let Ok(size)=e.get_content_box_size(){viewport.set((size.width,size.height))},
+                div {style:"{canvas_size}",
                 // Keyed by the package and the library's read: another one is a
                 // new surface, not the last one kept (a key counts in a list).
                 for key in [key.clone()] {
                     Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), feeds: feeds.clone(), slot:slot.clone(), files: files.clone(), playing: playing.clone(), on_heard }
                 }
+            }
             }
             if let Some((key, label, accepts)) = picker {
                 FilePicker {
