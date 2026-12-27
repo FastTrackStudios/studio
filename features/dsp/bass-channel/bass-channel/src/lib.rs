@@ -63,7 +63,7 @@ pub fn parameters() -> Vec<Parameter> {
     }
     p[33].default = 4.;
     p.push(Parameter::toggle("stereo", "Stereo", false));
-    p.push(Parameter::toggle("splice", "Splice", false));
+    p.push(Parameter::toggle("splice", "Fast pitch", false));
     p
 }
 #[cfg(test)]

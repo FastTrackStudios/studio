@@ -366,6 +366,7 @@ fn Control(
         rsx! {
             div {
                 style: "display:flex;align-items:center;justify-content:center;gap:6px;height:34px;cursor:pointer;",
+                title: (parameter.id == ParameterId::from("splice")).then_some("Lower delay when transposing. Sustained notes may sound less smooth."),
                 onclick: move |e| {
                     if !e.modifiers().alt() {
                         change.call((id.clone(), next))
