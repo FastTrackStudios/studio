@@ -994,6 +994,16 @@ pub fn ArrangementView(
             Some((at, lane))
         })
     };
+    if let Some(driver) = &driver {
+        let (origin, locate) = (origin.clone(), locate.clone());
+        *driver.1.borrow_mut() = Some(Rc::new(move |x, y| {
+            let (left, top) = origin.get();
+            if x >= left + f64::from(w) || y >= top + f64::from(h) {
+                return None;
+            }
+            locate(x, y)
+        }));
+    }
     // Where a window point is in the geometry's coordinates (the lanes':
     // time 0 at x 0, the first lane's top at y 0): over the sticky ruler
     // and bands it's above the lanes (y negative), whatever the scroll;
@@ -3341,7 +3351,7 @@ pub fn lanes_for(
 /// view action, made as a scroll or a zoom makes it, and the view as drawn
 /// now. Set once the view has rendered.
 #[derive(Clone, Default)]
-pub struct Driver(Rc<std::cell::RefCell<Option<DriverHands>>>);
+pub struct Driver(Rc<std::cell::RefCell<Option<DriverHands>>>, Rc<std::cell::RefCell<Option<Locate>>>);
 
 /// What a [`Driver`] moves the view with, and reads it from.
 type DriverHands = (Rc<dyn Fn(timeline::TimelineAction)>, Rc<dyn Fn() -> timeline::View>);
@@ -3356,6 +3366,11 @@ impl Driver {
     #[must_use]
     pub fn new() -> Driver {
         Driver::default()
+    }
+
+    /// A file released in window coordinates, using the drawn scroll and lane bands.
+    pub fn media_at(&self, x: f64, y: f64) -> Option<(gesture::PointerAt, Option<comping::LaneId>)> {
+        self.1.borrow().as_ref()?(x, y)
     }
 
     /// Move the view by `action` (a scroll or a zoom); false before the view has rendered.

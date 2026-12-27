@@ -368,6 +368,7 @@ pub enum Command {
     OpenAudioSettings,
     /// The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015).
     OpenRender,
+    InsertMedia,
     /// A new empty project, in a window with Home (⌘N; 40023).
     NewProject,
     /// The list of projects to open (⌘O; 40025).
@@ -684,6 +685,7 @@ impl Command {
             Command::ToggleRoutingMatrix => "command.toggle_routing_matrix",
             Command::OpenSettings => "command.open_settings",
             Command::OpenAudioSettings => "command.open_audio_settings",
+            Command::InsertMedia => "command.insert_media",
             Command::OpenRender => "command.open_render",
             Command::NewProject => "command.new_project",
             Command::OpenProject => "command.open_project",
@@ -844,6 +846,7 @@ impl Command {
             | Command::ToggleRoutingMatrix
             | Command::OpenSettings
             | Command::OpenAudioSettings
+            | Command::InsertMedia
             | Command::OpenRender
             | Command::NewProject
             | Command::OpenProject

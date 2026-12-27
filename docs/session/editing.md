@@ -4,6 +4,16 @@ Vocals, guitars, bass, keys and drum hits in the arrangement.
 
 An edit works on the selected items. With none selected it takes what plays on the selected tracks inside the time selection, or under the edit cursor. Items in a group, and tracks in an edit group, follow. Each edit is one undo step.
 
+## Insert audio and MIDI
+
+Choose **Insert → Audio or MIDI file…** (Insert in the REAPER keymap). Pick files in playback order, then choose **In sequence** or **One track each**. In sequence starts at the edit cursor and places each file after the last. One track each starts them together. The first file uses the selected track, or a new track if none is selected. For timestamped BWF prints, switch **At edit cursor** to **At recorded time**. The timestamp counts samples at the file’s own rate.
+
+In the browser’s **Songs** source, click a file for a preview of up to 30 seconds at the current master level. MIDI notes use a simple tone. Escape stops the preview. Ctrl-click (Cmd-click on Mac) to select more files. Press Enter to insert at the edit cursor or drag to a track or an open lane. Drop below the last track to create a track. Dragging files from the desktop uses the same positions. Hold Shift for one track per file.
+
+Session keeps copies in the song’s Media folder. Undo removes the inserted items and new tracks together. The copies remain on disk for redo. MIDI type 0 and 1 channel events follow the song tempo. The song keeps its tempo map. Use a metrical MIDI file with complete note pairs.
+
+The MCP tool `studio.insert_media` takes `files` (absolute paths), `seconds`, optional `track` and `lane` IDs, and the switches `separate` and `recorded`. Omit the track to create one. The default start is zero.
+
 ## Keys
 
 | Key | Does |

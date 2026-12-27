@@ -2204,6 +2204,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "bass-enhancer"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "bass-enhancer-dsp"
+version = "26.12.3"
+dependencies = [
+ "bass-enhancer",
+]
+
+[[package]]
+name = "bass-enhancer-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "bass-enhancer",
+ "bass-enhancer-dsp",
+ "midi",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+]
+
+[[package]]
 name = "benchmark-scenarios"
 version = "26.12.3"
 dependencies = [
@@ -22666,6 +22696,7 @@ dependencies = [
  "architect-surface",
  "arrangement-canvas",
  "arrangement-table",
+ "audio",
  "audio-device",
  "audio-editor",
  "audio-editor-canvas",
@@ -22705,6 +22736,7 @@ dependencies = [
  "editing",
  "effect-chains",
  "effect-library",
+ "effect-making",
  "effect-panel",
  "effect-schemas",
  "face",
@@ -22770,6 +22802,7 @@ dependencies = [
  "midi-selection",
  "midi-sync",
  "midir",
+ "midly",
  "mixer",
  "mixer-canvas",
  "mixer-store",
@@ -22788,6 +22821,7 @@ dependencies = [
  "plugin-host",
  "png 0.17.16",
  "pollster",
+ "processor",
  "progress-view",
  "progress-view-model",
  "project",
@@ -22868,6 +22902,7 @@ dependencies = [
  "transport-link",
  "tuning-editor",
  "tuning-editor-view",
+ "url",
  "value-drag",
  "video-view",
  "view-fixtures",

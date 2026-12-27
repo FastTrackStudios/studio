@@ -484,7 +484,8 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleRoutingMatrix
         | Command::OpenSettings
         | Command::OpenAudioSettings
-        | Command::OpenRender
+        | Command::InsertMedia
+            | Command::OpenRender
         | Command::NewProject
         | Command::OpenProject
         | Command::ToggleLightsManual

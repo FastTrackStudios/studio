@@ -203,7 +203,12 @@ fn reference_edits(song: &project::ProjectState, file: &str, length: f64) -> Res
 }
 
 #[component]
-pub(crate) fn WavePicker(mut open: Signal<bool>, title: String, picked: EventHandler<String>) -> Element {
+pub(crate) fn WavePicker(
+    mut open: Signal<bool>,
+    title: String,
+    picked: Option<EventHandler<String>>,
+    #[props(default)] media: bool,
+) -> Element {
     let screen: Screen = use_context();
     let mut at = use_signal(|| {
         screen
@@ -217,6 +222,9 @@ pub(crate) fn WavePicker(mut open: Signal<bool>, title: String, picked: EventHan
             })
             .unwrap_or_else(|| screen.folder_to_start_in())
     });
+    let mut selected = use_signal(Vec::<std::path::PathBuf>::new);
+    let mut separate = use_signal(|| false);
+    let mut recorded = use_signal(|| false);
     let keys = try_use_context::<components::WindowKeys>();
     use_drop(move || {
         if let Some(keys) = keys {
@@ -227,7 +235,7 @@ pub(crate) fn WavePicker(mut open: Signal<bool>, title: String, picked: EventHan
     let listed = use_memo(move || {
         crate::browse::folder_items(&at())
             .into_iter()
-            .filter(|i| i.kind != browser::Kind::Audio || i.detail == "WAV")
+            .filter(move |i| media || i.kind != browser::Kind::Audio || i.detail == "WAV")
             .collect::<Vec<_>>()
     });
     let up = at().parent().map(std::path::Path::to_path_buf);
@@ -237,28 +245,44 @@ pub(crate) fn WavePicker(mut open: Signal<bool>, title: String, picked: EventHan
             tabindex:"0",onmounted:move|e:MountedEvent|async move{let _=e.set_focus(true).await;},
             onkeydown:move|e|{e.stop_propagation();if e.key()==Key::Named(NamedKey::Escape){open.set(false);}},
             div{style:"display:flex;flex-direction:column;gap:8px;width:560px;max-width:92vw;padding:16px;background:#181a20;border-radius:8px;",
-                strong{"{title} · stereo WAV"}
+                strong{"{title}" if !media {" · stereo WAV"}}
                 div{style:"display:flex;gap:8px;align-items:center;overflow-wrap:anywhere;",
                     if let Some(parent)=up {button{style:"{button} flex:none;",onclick:move |_|{error.set(String::new());at.set(parent.clone());},"Up"}}
                     "{at().display()}"
                 }
                 div{style:"height:45vh;overflow:auto;display:flex;flex-direction:column;gap:2px;",
                     key:"{at().display()}",
-                    if listed.read().is_empty(){"No folders or WAV files"}
+                    if listed.read().is_empty(){"No matching files"}
                     for entry in listed.read().iter(){
                         {
                             let path=at().join(&entry.name);
                             let folder=entry.kind!=browser::Kind::Audio;
+                            let mark=if selected.read().contains(&path){"✓ "}else{""};
                             rsx!{button{key:"{entry.name}",style:button,onclick:move |_|{
                                 error.set(String::new());
                                 if folder {at.set(path.clone());return;}
                                 let Some(file)=path.to_str() else {error.set("Unsupported file name".into());return;};
+                                if media {
+                                    let mut files=selected.write();
+                                    if let Some(i)=files.iter().position(|p|p==&path){files.remove(i);}else{files.push(path.clone());}
+                                    return;
+                                }
                                 match stereo_length(file){
-                                    Ok(_)=>{open.set(false);picked.call(file.to_owned());}
+                                    Ok(_)=>{open.set(false);if let Some(picked)=picked{picked.call(file.to_owned());}}
                                     Err(why)=>error.set(why)
                                 }
-                            },if folder{"▸ "}"{entry.name}"}}
+                            },if folder{"▸ "}"{mark}{entry.name}"}}
                         }
+                    }
+                }
+                if media {
+                    div{style:"display:flex;gap:6px;",
+                        button{style:button,onclick:move |_|separate.toggle(),if separate(){"One track each"}else{"In sequence"}}
+                        button{style:button,onclick:move |_|recorded.toggle(),if recorded(){"At recorded time"}else{"At edit cursor"}}
+                        button{style:"{button} background:#255bbb;",disabled:selected.read().is_empty(),onclick:move |_|{
+                            open.set(false);
+                            crate::insert_media::at_cursor(&screen,selected(),separate(),recorded());
+                        },"Insert ({selected.read().len()})"}
                     }
                 }
                 span{style:"color:#ffbf88;","{error}"}

@@ -26,6 +26,7 @@
 
 pub mod album;
 pub mod analyze;
+pub mod audition;
 pub mod bounce;
 pub mod delivery;
 pub mod files;

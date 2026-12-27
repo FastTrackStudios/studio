@@ -31,6 +31,7 @@ const MAIN: &[(u32, &str, &str)] = &[
     (1068, "r", "command.toggle_repeat"),
     (1155, "<A-p>", "command.cycle_ripple"),
     (1157, "<A-s>", "command.toggle_snap"),
+    (40018, "<insert>", "command.insert_media"),
     (40001, "<C-t>", "command.insert_track"),
     (40012, "s", "command.split_right"),
     (40015, "<C-A-r>", "command.open_render"),

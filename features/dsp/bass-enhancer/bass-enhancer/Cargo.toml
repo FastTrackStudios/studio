@@ -1,0 +1,13 @@
+[package]
+name = "bass-enhancer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "bass-enhancer for adding low harmonics to a stereo signal"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true
