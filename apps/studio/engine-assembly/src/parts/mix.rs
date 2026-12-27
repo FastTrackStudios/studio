@@ -25,10 +25,97 @@ pub(crate) struct PluginSays {
     pub(crate) crashed: bool,
 }
 
+/// Already comped audio waiting for a turn. Replaced under the mix lock
+/// by every new follow, so an edit can never be overwritten by an old job.
+#[derive(Default)]
+pub(crate) struct Remaining {
+    pending: BTreeMap<TrackId, Vec<item::Item>>,
+    complete: std::collections::BTreeSet<TrackId>,
+    song: Option<(tempo_map::TempoMap, timebase::Timebases, item::ItemEnvelopes)>,
+}
+
+impl Remaining {
+    fn next(&self, at: f64) -> Option<TrackId> {
+        // Start with the track whose first uncovered piece is soonest.
+        self.pending
+            .iter()
+            .map(|(track, items)| {
+                let due = items
+                    .iter()
+                    .filter(|i| i.position >= at + 2.)
+                    .map(|i| i.position)
+                    .fold(f64::INFINITY, f64::min);
+                (*track, due)
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|pair| pair.0)
+    }
+}
+
+impl Mix {
+    /// One track per turn so a new Play or Seek can take the lock next.
+    pub(crate) fn next_audio(&mut self) -> bool {
+        let Some(at) = self.opening_at else { return false };
+        let Some(track) = self.remaining.next(at) else {
+            self.opening_at = None;
+            self.remaining = Remaining::default();
+            return false;
+        };
+        self.remaining.complete.insert(track);
+        if let Some(items) = self.remaining.pending.remove(&track)
+            && let Some(player) = self.players.get(&(track, audio_item::KIND))
+            && let Some((tempo, timebases, envelopes)) = &self.remaining.song
+        {
+            player.follow(
+                &items.iter().collect::<Vec<_>>(),
+                &Song {
+                    tempo,
+                    timebases,
+                    envelopes,
+                },
+            );
+            if let Some((start, _)) = self.looping {
+                player.land_loop(start);
+            }
+        }
+        true
+    }
+
+    pub(crate) fn prioritize(&mut self, seconds: f64, store: &media_store::FileStore) {
+        let mut urgent = std::collections::HashSet::new();
+        let Some(previous) = self.opening_at else { return };
+        if previous == seconds {
+            return;
+        }
+        self.opening_at = Some(seconds);
+        let Some((tempo, timebases, envelopes)) = &self.remaining.song else {
+            return;
+        };
+        let song = Song {
+            tempo,
+            timebases,
+            envelopes,
+        };
+        for (track, items) in &self.remaining.pending {
+            if let Some(player) = self.players.get(&(*track, audio_item::KIND)) {
+                let near: Vec<_> = items.iter().filter(|i| opening_audio(i.position, i.length, seconds)).collect();
+                urgent.extend(
+                    near.iter()
+                        .filter_map(|item| audio_item::AudioItem::from_data(&item.data))
+                        .map(|audio| audio.source),
+                );
+                player.follow(&near, &song);
+            }
+        }
+        store.prefer(&urgent);
+    }
+}
+
 /// The graph, and the processors in it by what each is for.
 pub(crate) struct Mix {
     /// Only during the interactive launch, before the first window.
     pub(crate) opening_at: Option<f64>,
+    pub(crate) remaining: Remaining,
     pub(crate) preparing: Option<super::prepare::Loader>,
     pub(crate) discovered: bool,
     pub(crate) graph: GraphController,
@@ -1400,7 +1487,7 @@ impl Mix {
                 // sent them too; live input still reaches it.
                 let claimed = *kind == midi_item::KIND && self.claimed.contains(id);
                 (
-                    player,
+                    (*id, *kind, player),
                     if claimed {
                         Vec::new()
                     } else {
@@ -1422,15 +1509,22 @@ impl Mix {
             self.loading.plan_media(&sources);
         }
         drop(following_span);
-        for (player, sounding) in &following {
-            let items: Vec<&item::Item> = sounding
+        self.remaining.pending.clear();
+        for ((id, kind, player), sounding) in following {
+            let pending = kind == audio_item::KIND && !self.remaining.complete.contains(&id);
+            let items: Vec<_> = sounding
                 .iter()
-                .filter(|item| {
-                    item.kind != audio_item::KIND || self.opening_at.is_none_or(|at| opening_audio(item.position, item.length, at))
-                })
+                .filter(|item| !pending || self.opening_at.is_none_or(|at| opening_audio(item.position, item.length, at)))
                 .collect();
+            let deferred = items.len() != sounding.len();
             let _span = tracing::info_span!("mix.player", items = items.len()).entered();
             player.follow(&items, &song);
+            if deferred {
+                self.remaining.pending.insert(id, sounding);
+            }
+        }
+        if self.opening_at.is_some() {
+            self.remaining.song = Some((project.tempo.clone(), project.timebases.clone(), envelopes.clone()));
         }
         for (id, (_, player)) in &self.parked_lights {
             if made.is_none() && !self.players.contains_key(&(*id, lighting_item::KIND)) {

@@ -46,12 +46,10 @@ impl Engine {
     }
 
     pub(crate) fn finish_opening(&self) {
-        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        if mix.opening_at.take().is_some() {
-            let state = self.project.state();
-            mix.follow(&state);
-            self.peak_builder.paused.store(false, std::sync::atomic::Ordering::Release);
-            drop(mix);
+        while self.mix.lock().unwrap_or_else(PoisonError::into_inner).next_audio() {
+            std::thread::yield_now();
+        }
+        if self.peak_builder.paused.swap(false, std::sync::atomic::Ordering::AcqRel) {
             self.peak_builder.want(&self.project.state());
         }
     }
