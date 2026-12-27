@@ -356,6 +356,7 @@ rpp.workspace = true
 rpp-to-project.workspace = true
 automation.workspace = true
 mic-modeling.workspace = true
+roxmltree = "0.20"
 hound.workspace = true
 tempfile = "3"
 # --lighting: old Studio's light shows, through the tree's importer.

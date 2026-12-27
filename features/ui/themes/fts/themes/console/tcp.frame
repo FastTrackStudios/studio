@@ -60,11 +60,11 @@
         <Frame name="@best-comp" x=94 y=34 w=58 h=16 bind:visible="h >= 58 && (track.folder || (!track.armed && track.lanes > 1))" />
         <!-- Lanes: in the gutter under mute and solo (the owner, 2026-12-15), only on a
              track with more than one take lane (the owner, 2026-12-16). -->
-        <Frame name="Lanes" x=298 y=32 w=43 h=16 bind:visible="h >= 58 && !track.folder && track.lanes > 1">
+        <Frame name="Lanes" x=298 y=32 w=43 h=16 bind:visible="h >= 58 && ((!track.folder && track.lanes > 1) || track.collapsed)">
           <Rectangle name="Lanes face" w=43 h=16 radius=3 bind:fill="mix(track.tint, #000000, 0.25)" />
           <Text name="Lanes label" w=43 y=2 h=12 size=10 text-align="center" bind:fill="$text.dim">Lanes</Text>
         </Frame>
-        <Frame name="@lanes" x=298 y=32 w=43 h=16 bind:visible="h >= 58 && !track.folder && track.lanes > 1" />
+        <Frame name="@lanes" x=298 y=32 w=43 h=16 bind:visible="h >= 58 && ((!track.folder && track.lanes > 1) || track.collapsed)" />
         <Frame name="Row two" w=343 h=70 bind:visible="h >= 58 && track.armed && !track.folder">
           <!-- Monitoring: off, on (lit), or auto (lit dimmer, "Auto"). -->
           <Rectangle name="Monitor" x=56 y=34 w=34 h=20 bind:fill="track.monitor == 1 ? alpha($accent, 0.45) : (track.monitor == 2 ? alpha($accent, 0.2) : #0a0a0c)" />

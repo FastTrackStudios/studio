@@ -34,6 +34,7 @@ pub(crate) struct Laid<'a> {
     /// Each track's id and colour (its items' colour when they have none).
     pub colours: &'a [(TrackId, Option<u32>)],
     pub items: &'a [ItemRow],
+    pub spans: &'a [timeline_view_model::folds::Span],
     /// Each track whose take lanes show, its lanes top first (they share
     /// its row's height equally), and its comp's areas (lane index, start
     /// and end in seconds).
@@ -312,7 +313,9 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         .filter_map(|(t, _, _)| *t)
         .map(|t| (mixer_view_model::guid_of(t.into()), t))
         .collect();
+    let mut folded = laid.spans.iter();
     for item in laid.items {
+        let span = (&*item.kind == "folder").then(|| folded.next()).flatten();
         // Only near what's on screen: within half a view's width and height
         // of it (what a scroll reaches before the next publish). What's far
         // off isn't drawn; across is checked first, as it's the cheapest.
@@ -329,7 +332,38 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         let Some((top, height)) = row(id) else { continue };
         let (mut y, mut h) = (top + 1.0, height - 3.0);
         if let (Some(lane), Some(own)) = (item.lane, laid.lanes.get(&*item.track_guid)) {
-            match laid.take_lanes.iter().find(|(shown, _, _)| *shown == id) {
+            let shown = laid.take_lanes.iter().find(|(shown, _, _)| *shown == id);
+            if span.is_some() && !own.comp.is_empty() {
+                let head = shown.and_then(|(_, order, _)| {
+                    let (head, each) = timeline_view_model::drag::lane_stack(height, order.len());
+                    (each >= arrangement_canvas::LANE_MIN_PX).then_some(head)
+                });
+                for (index, area) in own.comp.iter().enumerate().filter(|(_, area)| area.lane == lane) {
+                    let left = x.max(area.start * pps);
+                    let right = (x + w).min(area.end * pps);
+                    if right > left {
+                        anchors.push(
+                            Anchor::new(
+                                format!("item:{}:passage:{index}", item.guid),
+                                "item",
+                                rect(left, y, right - left, head.unwrap_or(height) - 3.0),
+                            )
+                            .inside(lane_name(id))
+                            .with("kind", Value::Text("folder".into()))
+                            .with("start", Value::Num(area.start.max(item.position.as_seconds())))
+                            .with(
+                                "end",
+                                Value::Num(area.end.min(item.position.as_seconds() + item.length.as_seconds())),
+                            )
+                            .with("length", Value::Num((right - left) / pps)),
+                        );
+                    }
+                }
+                if head.is_none() {
+                    continue;
+                }
+            }
+            match shown {
                 // Lanes too thin to read: what plays, the row's height (the canvas's rule).
                 Some((_, order, _)) if timeline_view_model::drag::lane_stack(height, order.len()).1 < arrangement_canvas::LANE_MIN_PX => {
                     if !own.plays.contains(&lane) {
@@ -351,7 +385,9 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             continue;
         }
         let media = (laid.media)(item);
-        let selected = item.selected || picked.contains(&item.id);
+        let selected = item.selected
+            || picked.contains(&item.id)
+            || span.is_some_and(|span| !picked.is_empty() && span.items.iter().all(|id| picked.contains(id)));
         let offline = media.offline.is_some() && !media.waveform;
         // What its hit areas are laid out from: its page, its size.
         let targets_key = Key::default()
@@ -528,7 +564,7 @@ fn level_anchors(item: &ItemRow, (x, y, w, h): (f64, f64, f64, f64), selected: b
     let id = Name::from(format!("item:{}", item.guid));
     let area = |name: &str, at: Rect| Anchor::new(format!("{id}@{name}"), format!("item@{name}"), at).inside(&id);
     let (into, out) = (item.fade_in * pps, item.fade_out * pps);
-    let line = selected && item.media.is_some() && w >= gain::LEAST_PX.0 && h >= gain::LEAST_PX.1;
+    let line = selected && (item.media.is_some() || &*item.kind == "folder") && w >= gain::LEAST_PX.0 && h >= gain::LEAST_PX.1;
     let db = gain::to_db(item.level.gain);
     [
         (into >= 2.0).then(|| area("fade-in-area", rect(x, y, into, h))),

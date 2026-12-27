@@ -1402,3 +1402,68 @@ for 10.357 ms in the same migration wait. The largest sampled runnable
 delay in this run was 0.957 ms. The clock took no major faults. The
 serial option eliminated worker wait, but this run still missed deadlines
 under memory pressure. The two clean 256 runs provide no hard guarantee.
+
+## Closed folders in Session, A12 (2026-12-26)
+
+The test used an isolated 1600 × 1000 loft-dev desktop, Session's default
+window, null audio at 256 frames and a scratch copy of set in stone with
+32,539 items. The C13 Vulkan layer measured the time between presents.
+After setting all 26 folders with `timeline.fold_track`, each run played
+for six seconds and then scrolled down and up three times during playback
+(ten wheel steps each way, 50 ms apart). The targets from #2161 were
+15.23 ms for playback and 22 ms for scrolling at p95.
+
+On the album test host, build with `cargo build -p session-app` through
+the build queue, copy the executable to the private test directory and run
+`/run/media/Development/scratch/crescendum-album-mixing/a12/speed`.
+For ed27fb934d, run `speed8` in that directory for eight seconds of warm-up
+after each change of folder state. Both harnesses hold the desktop lock.
+Their timing files contain the monotonic
+start and end, sample count, mean, p95 and maximum milliseconds.
+
+| Revision | Folders | Playback p95, ms | Scroll p95, ms |
+|---|---|---:|---:|
+| f5d78f6dc9 | shut | 34.92 / 19.33 | 29.71 / 77.37 |
+| f5d78f6dc9 | open | 16.70 / 16.16 | 16.44 / 14.53 |
+| ed27fb934d | shut | 17.94 / 26.35 | 20.01 / 33.23 |
+| ed27fb934d | open | 17.84 / 18.31 | 22.89 / 25.25 |
+
+On f5d78f6dc9 the second shut scroll had a 961.84 ms maximum. Builds were running on
+the host during these measurements. These runs missed the target.
+
+### A12 paired comparison, 2026-12-26
+
+The merge gate compares builds in the same minutes. Build Session with
+`cargo build -p session-app` through the queue at 850a651a1e (main when
+the run was prepared) and 0134bcabee (A12 on that main). Keep the
+executables as `main9` and `branch9` in the private directory above.
+Run `./paired P9` and then `python3 analyze9 P9` there. Both programs
+used the same 32,539-item copy, 256-frame null clock and full 1600 × 1000
+window. Other jobs were running, so the build queue stayed open.
+
+The order was main, branch, main, branch. Each start measured all 26
+folders shut, then all open. Each state played for six seconds, then
+scrolled ten steps down and ten up five times during playback. That gives
+ten full scrolls per build per state. The table gives the median of the
+two p95s in milliseconds, calculated before rounding.
+
+| Folders | Activity | Main | A12 | Change |
+|---|---|---:|---:|---:|
+| Shut | Play | 25.780 | 27.420 | +6.36% |
+| Shut | Scroll | 38.035 | 40.280 | +5.90% |
+| Open | Play | 28.215 | 25.700 | −8.91% |
+| Open | Scroll | 56.415 | 45.270 | −19.76% |
+
+All four medians were within the 10% limit. Both builds had present
+intervals over 100 ms in each of the four cases. Main had 29 and A12
+had 22. The worst interval was 458.40 ms on main and 235.53 ms on A12.
+Shut playback had five such intervals on A12 versus one on main.
+The earlier 961.84 ms stall did not recur.
+
+During each second shut run, `perf record -e cpu-clock:u -F 99 -p "$pid" -- sleep 16`
+sampled Session. In `perf report --stdio --no-children --percent-limit 0.05`,
+the largest symbol was the audio player's `Clip::want` (35.33% main,
+30.10% A12), followed by graph pool work (10.63%, 10.53%). No folder
+projection symbol reached 0.05%. The median number of new waveform
+columns per one-second screen report was zero for both builds. These
+samples do not establish the cause of the earlier stall.

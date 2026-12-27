@@ -1,4 +1,9 @@
 bindings (
+    {keys "t", action "command.next_take", desc "Next take"}
+    {keys "T", action "command.previous_take", desc "Previous take"}
+    {keys "<C-S-t>", action "command.keep_folder_take", desc "Keep the folder take over the selection"}
+    {keys "<up>", action "command.rank_folder_take up=true", desc "Raise the folder take rating"}
+    {keys "<down>", action "command.rank_folder_take up=false", desc "Lower the folder take rating"}
     {keys "q", action "audio_editor.quantise", context @Custom"hits", desc "Quantize selected hits"}
     {keys "<S-q>", action "audio_editor.quantise_bar", context @Custom"hits", desc "Show hit quantize settings"}
     {keys "<A-q>", action "edit.revert", context @Custom"hits", desc "Restore recorded timing"}
@@ -29,6 +34,7 @@ bindings (
     {keys "]", action "command.trim_end_to_cursor", desc "Trim items' ends to the edit cursor"}
     {keys "(", action "command.fade_in_to_cursor", desc "Fade in up to the edit cursor"}
     {keys ")", action "command.fade_out_from_cursor", desc "Fade out from the edit cursor"}
+    {keys "<A-m>", action "command.mute_selected_items", desc "Mute or unmute selected items"}
     {keys "f", action "command.crossfade_items", desc "Crossfade the selected items"}
     {keys "e", action "command.toggle_clean_up", desc "Clean Up: silence, breaths, timing, levels"}
     {keys "g", action "command.join_items", desc "Join pieces of one recording"}

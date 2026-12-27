@@ -176,7 +176,7 @@ pub(crate) fn take_lane_counts(project: &ProjectState, view: &timeline::View) ->
         .map(|track| {
             (
                 mixer_view_model::guid_of(mixer::StripId::Track(*track)),
-                project.comping(project::lanes::Owner::Track(*track)).lanes().len(),
+                timeline_view_model::folds::stack(project, &view.folded, *track).lanes().len(),
             )
         })
         .filter(|(_, count)| *count > 0)
@@ -959,7 +959,7 @@ pub fn ArrangementView(
     let shown_lanes: Vec<ShownLanes> = timeline_view_model::lanes_shown(&project, &view)
         .iter()
         .filter_map(|track| {
-            let comping = project.comping(project::lanes::Owner::Track(*track));
+            let comping = timeline_view_model::folds::stack(&project, &view.folded, *track);
             let lanes: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
             if lanes.is_empty() {
                 return None;
@@ -1607,6 +1607,7 @@ pub fn ArrangementView(
             rows: &pointer_rows,
             colours: &colours,
             items: &item_list,
+            spans: &derived.spans,
             take_lanes: &take_lanes,
             lanes: &derived.lanes,
             envelopes: &envelopes,
@@ -3259,7 +3260,7 @@ pub fn lanes_for(
     let lane_bands: Vec<LaneBand> = timeline_view_model::lanes_shown(project, &view)
         .iter()
         .filter_map(|track| {
-            let comping = project.comping(project::lanes::Owner::Track(*track));
+            let comping = timeline_view_model::folds::stack(project, &view.folded, *track);
             let lanes: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
             if lanes.is_empty() {
                 return None;
@@ -3451,7 +3452,7 @@ pub(crate) struct Derived {
     pub(crate) lanes: std::sync::Arc<HashMap<String, crate::canvas::TrackLanes>>,
     /// Each track's drum, by its guid ([`crate::canvas::roles`]): every
     /// track's, those inside a shut folder too.
-    pub(crate) roles: std::sync::Arc<HashMap<String, midi_editor_view_model::drum_families::LaneRole>>,
+    pub(crate) roles: std::sync::Arc<HashMap<String, crate::canvas::FolderRole>>,
     /// Every edit group's hits where they play now, on their rows.
     pub(crate) strips: std::sync::Arc<Vec<timeline_view_model::hits::Strip>>,
     pub(crate) hits: std::sync::Arc<Vec<timeline_view_model::hits::HitMark>>,
@@ -3522,7 +3523,7 @@ impl Derived {
             .iter()
             .map(|it| it.position.as_seconds() + it.length.as_seconds())
             .fold(0.0, f64::max);
-        let lanes = std::sync::Arc::new(crate::canvas::track_lanes(project, &timeline.view.lanes_shown));
+        let lanes = std::sync::Arc::new(crate::canvas::track_lanes(project, shut, &timeline.view.lanes_shown));
         let roles = std::sync::Arc::new(crate::canvas::roles(project));
         let hits = std::sync::Arc::new(timeline_view_model::hits::hit_marks(project));
         let (fields, tempo) = (memo.serials(), key_of_parts(format!("{:?}", project.tempo)));

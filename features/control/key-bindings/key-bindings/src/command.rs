@@ -246,6 +246,10 @@ pub enum Command {
     InsertRegion,
     /// Play the next take of the selected items.
     NextTake,
+    KeepFolderTake,
+    RankFolderTake {
+        up: bool,
+    },
     /// Play the previous take of the selected items.
     PreviousTake,
     /// Split items at both ends of the time selection.
@@ -606,6 +610,8 @@ impl Command {
             Command::TogglePianoRoll => "command.toggle_piano_roll",
             Command::InsertTrack => "command.insert_track",
             Command::InsertRegion => "command.insert_region",
+            Command::KeepFolderTake => "command.keep_folder_take",
+            Command::RankFolderTake { .. } => "command.rank_folder_take",
             Command::NextTake => "command.next_take",
             Command::PreviousTake => "command.previous_take",
             Command::SplitSelection => "command.split_selection",
@@ -730,6 +736,7 @@ impl Command {
                 call.with("by", int(by)).with("step", Value::Text(String::from(step.slug())))
             }
             Command::ChangeItemGain { db } => call.with("db", int(db)),
+            Command::RankFolderTake { up } => call.with("up", Value::Bool(up)),
             Command::RateTake { stars } => call.with("stars", Value::Uint(u64::from(stars))),
             Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
             Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
@@ -775,6 +782,7 @@ impl Command {
             | Command::TogglePianoRoll
             | Command::InsertTrack
             | Command::InsertRegion
+            | Command::KeepFolderTake
             | Command::NextTake
             | Command::PreviousTake
             | Command::SplitSelection
