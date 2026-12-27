@@ -79,47 +79,75 @@ impl AudioInfo {
 /// Read one WAV file's header. Header-only: no sample decode.
 pub fn probe(path: &Path) -> Result<AudioInfo, SamplerError> {
     let mut file = File::open(path)?;
-    let mut riff = [0u8; 12];
-    file.read_exact(&mut riff)?;
-    if &riff[0..4] != b"RIFF" || &riff[8..12] != b"WAVE" {
-        return Err(SamplerError::Probe(format!("{}: not a RIFF/WAVE file", path.display())));
-    }
+    inspect(&mut file, path)
+}
 
-    let mut fmt: Option<Vec<u8>> = None;
-    let mut data_size: Option<u64> = None;
-    let mut data_offset: u64 = 0;
-    let mut header = [0u8; 8];
-    loop {
-        if file.read_exact(&mut header).is_err() {
-            break;
+pub(crate) fn inspect(file: &mut (impl Read + Seek), path: &Path) -> Result<AudioInfo, SamplerError> {
+    let invalid = || SamplerError::Probe(format!("{}: invalid WAVE header", path.display()));
+    let mut riff = [0; 12];
+    file.read_exact(&mut riff)?;
+    let wide = &riff[..4] == b"riff";
+    let extended = matches!(&riff[..4], b"RF64" | b"BW64");
+    const GUID: [u8; 12] = [0xf3, 0xac, 0xd3, 0x11, 0x8c, 0xd1, 0, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a];
+    if wide {
+        let mut rest = [0; 28];
+        file.read_exact(&mut rest)?;
+        if riff[4..] != [0x2e, 0x91, 0xcf, 0x11, 0xa5, 0xd6, 0x28, 0xdb]
+            || rest[..4] != [4, 0xc1, 0, 0]
+            || &rest[12..16] != b"wave"
+            || rest[16..] != GUID
+        {
+            return Err(invalid());
         }
-        let id = [header[0], header[1], header[2], header[3]];
-        let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
-        match &id {
-            b"fmt " => {
-                let mut buf = vec![0u8; size as usize];
-                file.read_exact(&mut buf)?;
-                // Chunks are word-aligned: an odd size is followed by a
-                // pad byte that is not counted in the size.
-                if size & 1 == 1 {
-                    file.seek(SeekFrom::Current(1))?;
+    } else if (!extended && &riff[..4] != b"RIFF") || &riff[8..] != b"WAVE" {
+        return Err(invalid());
+    }
+    let mut fmt = None;
+    let mut data_size = None;
+    let mut large_data = None;
+    let mut data_offset = 0;
+    let mut header = [0; 24];
+    while file.read_exact(&mut header[..if wide { 24 } else { 8 }]).is_ok() {
+        let start = file.stream_position()?;
+        let mut size = if wide {
+            u64::from_le_bytes(header[16..].try_into().unwrap())
+                .checked_sub(24)
+                .ok_or_else(invalid)?
+        } else {
+            u64::from(u32::from_le_bytes(header[4..8].try_into().unwrap()))
+        };
+        if !wide || header[4..16] == GUID {
+            match &header[..4] {
+                b"ds64" if extended => {
+                    if size < 28 {
+                        return Err(invalid());
+                    }
+                    let mut ds = [0; 16];
+                    file.read_exact(&mut ds)?;
+                    large_data = Some(u64::from_le_bytes(ds[8..].try_into().unwrap()));
                 }
-                fmt = Some(buf);
-            }
-            b"data" => {
-                data_size = Some(u64::from(size));
-                data_offset = file.stream_position()?;
-                file.seek(SeekFrom::Current(size as i64 + (size as i64 & 1)))?;
-            }
-            _ => {
-                file.seek(SeekFrom::Current(size as i64 + (size as i64 & 1)))?;
+                b"fmt " => {
+                    let mut bytes = vec![0; size.min(40) as usize];
+                    file.read_exact(&mut bytes)?;
+                    fmt = Some(bytes);
+                }
+                b"data" => {
+                    if extended && size == u64::from(u32::MAX) {
+                        size = large_data.ok_or_else(invalid)?
+                    }
+                    data_size = Some(size);
+                    data_offset = start;
+                }
+                _ => {}
             }
         }
         if fmt.is_some() && data_size.is_some() {
             break;
         }
+        let mask = if wide { 7 } else { 1 };
+        let next = start.checked_add(size).and_then(|n| n.checked_add(mask)).ok_or_else(invalid)? & !mask;
+        file.seek(SeekFrom::Start(next))?;
     }
-
     let Some(fmt) = fmt else {
         return Err(SamplerError::Probe(format!("{}: no fmt chunk", path.display())));
     };

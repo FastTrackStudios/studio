@@ -1,7 +1,6 @@
 ---
 "studio" = "minor"
 "studio-engine" = "patch"
-"media-store" = "patch"
 "render-engine" = "patch"
 "browser" = "patch"
 "timeline-view" = "patch"

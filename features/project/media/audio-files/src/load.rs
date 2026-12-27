@@ -33,11 +33,84 @@ impl LoadedAudio {
     }
 }
 
+// Symphonia's RIFF demuxer only understands 32-bit chunk sizes. Use the
+// same PCM reader as playback for the three wide containers.
+fn wide_pcm<R: std::io::Read + std::io::Seek>(
+    mut reader: crate::wave::Reader<R>,
+    target: Option<u32>,
+    quality: ResampleQuality,
+) -> Result<LoadedAudio, SamplerError> {
+    use symphonium::resample::fixed_resample::{FixedResampler, LastPacketInfo};
+    let spec = reader.spec();
+    let count = usize::from(spec.channels);
+    let frames = usize::try_from(reader.duration()).map_err(|_| SamplerError::Decode("recording exceeds address space".into()))?;
+    let mut channels = vec![Vec::new(); count];
+    let mut put = |index: usize, sample: Result<f32, hound::Error>| -> Result<(), SamplerError> {
+        channels[index % count].push(sample.map_err(|e| SamplerError::Decode(e.to_string()))?);
+        Ok(())
+    };
+    match spec.sample_format {
+        hound::SampleFormat::Float => {
+            for (i, s) in reader.samples::<f32>().enumerate() {
+                put(i, s)?
+            }
+        }
+        hound::SampleFormat::Int => {
+            let scale = (1i64 << (spec.bits_per_sample - 1)) as f32;
+            for (i, s) in reader.samples::<i32>().enumerate() {
+                put(i, s.map(|v| v as f32 / scale))?
+            }
+        }
+    }
+    let rate = target.unwrap_or(spec.sample_rate);
+    if rate != spec.sample_rate {
+        if count > 32 || rate == 0 {
+            return Err(SamplerError::Decode("unsupported resampling format".into()));
+        }
+        let mut convert = FixedResampler::<f32, 32>::new(count.try_into().unwrap(), spec.sample_rate, rate, quality, false);
+        let mut out = vec![Vec::new(); count];
+        let last = LastPacketInfo {
+            desired_output_frames: Some(
+                ((frames as u128 * u128::from(rate) + u128::from(spec.sample_rate) / 2) / u128::from(spec.sample_rate)) as u64,
+            ),
+        };
+        convert.process(
+            &channels,
+            0..frames,
+            |packet| {
+                for (to, from) in out.iter_mut().zip(packet) {
+                    to.extend_from_slice(from)
+                }
+            },
+            Some(last),
+            true,
+        );
+        channels = out;
+    }
+    Ok(LoadedAudio {
+        channels,
+        sample_rate: rate,
+    })
+}
+
+fn wide(head: &[u8]) -> bool {
+    matches!(head.get(..4), Some(b"RF64" | b"BW64" | b"riff"))
+}
+
 /// Load an audio file as planar `f32` channels.
 ///
 /// `target_sr = Some(rate)` resamples to `rate` at `quality`; `None` keeps
 /// the file's native rate (`quality` is then unused).
 pub fn load_planar_f32(path: &Path, target_sr: Option<u32>, quality: ResampleQuality) -> Result<LoadedAudio, SamplerError> {
+    use std::io::Read;
+    let mut head = [0; 4];
+    if std::fs::File::open(path)?.read_exact(&mut head).is_ok() && wide(&head) {
+        return wide_pcm(
+            crate::wave::Reader::open(path).map_err(|e| SamplerError::Decode(e.to_string()))?,
+            target_sr,
+            quality,
+        );
+    }
     let mut loader = SymphoniumLoader::new();
     let decoded = loader
         .load_f32(path, target_sr, quality, None)
@@ -69,6 +142,11 @@ pub fn decode_bytes_at(
     target_sr: Option<u32>,
     quality: ResampleQuality,
 ) -> Result<LoadedAudio, SamplerError> {
+    if wide(data) {
+        let reader = crate::wave::Reader::from_stream(std::io::Cursor::new(data), Path::new("audio"))
+            .map_err(|e| SamplerError::Decode(e.to_string()))?;
+        return wide_pcm(reader, target_sr, quality);
+    }
     let mut hint = symphonium::symphonia::core::probe::Hint::new();
     if let Some(ext) = ext_hint {
         hint.with_extension(ext);

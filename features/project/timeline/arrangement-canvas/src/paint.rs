@@ -1023,6 +1023,55 @@ impl Painter {
                     }
                 }
             }
+            if !lanes.hit_strips.is_empty() {
+                scene.push_clip_layer(
+                    peniko::Fill::NonZero,
+                    device,
+                    &Rect::new(0., lanes.top, camera.width, camera.height),
+                );
+                for strip in &lanes.hit_strips {
+                    if !rows.contains(&strip.row) || strip.end < left_s || strip.start > right_s {
+                        continue;
+                    }
+                    let (top, height) = plan.span(strip.row);
+                    let bottom = y0 + top + height - 1.;
+                    let left = camera.x_of(strip.start).max(0.);
+                    let right = camera.x_of(strip.end).min(camera.width);
+                    let blue = peniko::Color::from_rgb8(89, 166, 255);
+                    let amber = peniko::Color::from_rgb8(251, 191, 36);
+                    let (ink, h) = match strip.rate {
+                        None => ((if strip.warn { amber } else { blue }).multiply_alpha(0.10), height - 1.),
+                        Some(rate) => {
+                            let colour = if rate <= 0.5 {
+                                peniko::Color::from_rgb8(248, 77, 77)
+                            } else if rate < 0.85 {
+                                amber
+                            } else {
+                                blue
+                            };
+                            if height >= 28. && right - left >= 48. {
+                                theme::pages::text(
+                                    &mut crate::picture::Painting(frame::theme::runtime::AnyRender(scene)),
+                                    device,
+                                    (left + 4., bottom - 15.),
+                                    10.,
+                                    colour,
+                                    &format!("{rate:.2}×"),
+                                );
+                            }
+                            (colour.multiply_alpha(if rate >= 0.85 { 0.4 } else { 0.85 }), 4_f64.min(height))
+                        }
+                    };
+                    scene.fill(
+                        peniko::Fill::NonZero,
+                        device,
+                        ink,
+                        None,
+                        &Rect::new(left, bottom - h, right, bottom),
+                    );
+                }
+                scene.pop_layer();
+            }
             // The hits over the items (old Studio's hit overlay).
             if !lanes.hits.is_empty() && !self.keep_items {
                 self.paint_hits(lanes, (&plan, rows.clone()), camera, (device, y0), scene);
@@ -1592,9 +1641,11 @@ impl Painter {
                 } else {
                     ink
                 };
+                let ink = hit.selected.unwrap_or(ink);
+                let flag_ink = hit.selected.unwrap_or(flag_ink);
                 let alpha = if crowded { 0.45 } else { 0.7 };
                 let line = ink.multiply_alpha(alpha);
-                let width = if hit.hand { 1.75 } else { 1.0 };
+                let width = if hit.hand || hit.selected.is_some() { 1.75 } else { 1.0 };
                 let flag = !crowded && height > 10.0;
                 let flag_at = [
                     kurbo::Point::new(x, row_top),

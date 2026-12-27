@@ -28,6 +28,7 @@ sync-whisper-cuda = ["sync-whisper", "candle-core/cuda", "candle-nn/cuda", "cand
 [dependencies]
 thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
+audio-files = { path = "../../../project/media/audio-files", default-features = false, features = ["write"] }
 hound = "3.5"
 midly = "0.5"
 facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }

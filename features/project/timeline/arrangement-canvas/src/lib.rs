@@ -47,8 +47,8 @@ pub use self::instanced::Instanced;
 pub use self::meter::{CanvasReport, Meter};
 pub use self::meters::Levels;
 pub use self::model::{
-    Band, BandMark, Camera, Colours, Detail, Dot, Drop, Fill, Follow, Head, Hit, LANE_MIN_PX, Lanes, Layer, MOST_MOVING, MeterSlot,
-    PLAYING_PAGE, Plan, RUN_PX, Row, Run, SEAMLESS, Shown, marks_drawn,
+    Band, BandMark, Camera, Colours, Detail, Dot, Drop, Fill, Follow, Head, Hit, HitStrip, LANE_MIN_PX, Lanes, Layer, MOST_MOVING,
+    MeterSlot, PLAYING_PAGE, Plan, RUN_PX, Row, Run, SEAMLESS, Shown, marks_drawn,
 };
 pub use self::overlay::{Over, Overlay};
 pub use self::paint::{Painted, Painter, Recorded};

@@ -42,7 +42,7 @@ impl Recording for Slow {
     fn read_edit(&self, _: ProjectState, _: &Action) -> Result<serde_json::Value, Refusal> {
         unreachable!("nothing is read here")
     }
-    fn start(&self, _: recording::RecordMode, _: session::Author) -> Result<f64, recording::RecordingError> {
+    fn start(&self, _: recording::RecordMode, _: session::Author, _: bool) -> Result<f64, recording::RecordingError> {
         unreachable!("nothing records here")
     }
     fn over(&self, _: session::Author) -> bool {

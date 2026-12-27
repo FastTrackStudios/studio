@@ -87,6 +87,7 @@ impl Log {
 pub struct LeftOver {
     recorded: Recorded,
     written: Written,
+    whole: u64,
 }
 
 /// The recordings of the song in `folder` that never stopped, first to
@@ -138,7 +139,7 @@ fn read(text: &str, log: &Path) -> Option<LeftOver> {
         };
         written.failed = Some((failed, whole));
     }
-    Some(LeftOver { recorded, written })
+    Some(LeftOver { recorded, written, whole })
 }
 
 impl LeftOver {
@@ -151,6 +152,17 @@ impl LeftOver {
         if let Some((_, file)) = self.recorded.audio.iter().find(|(_, file)| !folder.join(file).exists()) {
             tracing::warn!(folder = %folder.display(), file, "a recording cut short has a file that isn't here: its takes wait for it");
             return None;
+        }
+        for (_, file) in &self.recorded.audio {
+            let path = folder.join(file);
+            if Path::new(file).file_name() != Some(file.as_ref()) || path.is_symlink() {
+                tracing::warn!(file, "unexpected recording path in recovery log");
+                return None;
+            }
+            if let Err(why) = audio_files::wave::recover_take(&path, self.whole, self.recorded.rate) {
+                tracing::warn!(%why,file,"recording header could not be recovered");
+                return None;
+            }
         }
         let compensation = self.recorded.compensation;
         Some(place(self.written, self.recorded, StopContext { compensation, ..context }))

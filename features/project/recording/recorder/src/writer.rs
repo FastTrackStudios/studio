@@ -65,7 +65,7 @@ impl Files for Disk {
 pub(crate) struct Track {
     pub places: Vec<usize>,
     pub path: PathBuf,
-    pub wav: hound::WavWriter<Box<dyn Sink>>,
+    pub wav: audio_files::wave::Writer<Box<dyn Sink>>,
 }
 
 /// What the writer is told.
@@ -150,11 +150,6 @@ pub struct WriteFailed {
     pub why: String,
 }
 
-/// The most samples one file holds: a WAV counts its bytes in 32 bits, and
-/// past that its length starts again from nothing (3 hours of stereo at
-/// 48 kHz).
-const MOST_SAMPLES: u32 = (u32::MAX - 4_096) / 4;
-
 struct Session {
     files: Vec<Track>,
     log: Option<Log>,
@@ -218,11 +213,6 @@ impl Session {
         }
         let mut failure = None;
         for track in &mut self.files {
-            let more = frames as usize * track.places.len();
-            if u64::from(track.wav.len()) + more as u64 > u64::from(MOST_SAMPLES) {
-                failure = Some((track.path.clone(), hound::Error::TooWide));
-                break;
-            }
             'frames: for frame in 0..frames as usize {
                 for place in &track.places {
                     let sample = samples.get(frame * channels + place).copied().unwrap_or(0.0);
@@ -244,10 +234,7 @@ impl Session {
             }
         }
         if let Some((path, why)) = failure {
-            match why {
-                hound::Error::TooWide => self.fail(&path, "the take is as long as a WAV file can be (4 GB)", shared),
-                why => self.fail(&path, why, shared),
-            }
+            self.fail(&path, why, shared);
         }
     }
 
@@ -387,4 +374,106 @@ pub(crate) fn run(told: Receiver<ToWriter>, mut samples: rtrb::Consumer<f32>, mu
             }
         }
     }
+}
+
+/// Exercise the real disk writer without a sound card or hours of wall time.
+#[test]
+#[ignore = "writes 4 GiB, run on a scratch volume with ffprobe"]
+fn large_take_after_kill() {
+    use std::{
+        io::{BufRead, Write},
+        process::{Command, Stdio},
+    };
+    const BLOCK: usize = 65536;
+    const END: u64 = (1 << 30) + BLOCK as u64;
+    let signal = |i: u64| (i % 65521) as f32 / 65536.;
+    if let Some(folder) = std::env::var_os("SESSION_LARGE_TAKE_CHILD") {
+        let folder = PathBuf::from(folder);
+        let path = folder.join("take.wav");
+        let id = track::TrackId(1);
+        let recorded = crate::Recorded {
+            rate: 48000,
+            audio: vec![(id, "take.wav".into())],
+            midi: vec![],
+            tracks: vec![(id, "Test".into())],
+            compensation: Default::default(),
+            elsewhere: None,
+            folder: folder.clone(),
+            log: None,
+        };
+        let log = Log::begin(&Disk, &folder, &recorded).unwrap();
+        let wav = audio_files::wave::Writer::new(
+            Disk.create(&path).unwrap(),
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48000,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
+        )
+        .unwrap();
+        let mut session = Session::new(
+            vec![Track {
+                places: vec![0],
+                path,
+                wav,
+            }],
+            Some(log),
+        );
+        let shared = Shared::default();
+        let mut samples = vec![0.; BLOCK];
+        for at in (0..END).step_by(BLOCK) {
+            for (i, s) in samples.iter_mut().enumerate() {
+                *s = signal(at + i as u64)
+            }
+            session.frames(at as i64, BLOCK as u32, &samples, 1, &shared);
+            assert_eq!(session.flushed, at + BLOCK as u64);
+        }
+        println!("checkpoint complete");
+        std::io::stdout().flush().unwrap();
+        std::io::stdin().read_line(&mut String::new()).unwrap();
+        panic!("parent did not kill writer");
+    }
+    let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["large_take_after_kill", "--ignored", "--nocapture"])
+        .env("SESSION_LARGE_TAKE_CHILD", dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    assert!(
+        std::io::BufReader::new(child.stdout.take().unwrap())
+            .lines()
+            .any(|line| line.unwrap().contains("checkpoint complete"))
+    );
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+    let left = crate::left_over(dir.path()).pop().unwrap();
+    let done = crate::tests::recorder::placed(left, dir.path()).unwrap();
+    assert_eq!((done.takes[0].length * 48000.).round() as u64, END);
+    let path = dir.path().join("take.wav");
+    assert!(
+        Command::new("ffprobe")
+            .args(["-v", "error", "-show_entries", "stream=codec_name,duration_ts,sample_rate"])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut reader = audio_files::wave::Reader::open(&path).unwrap();
+    assert_eq!(reader.duration(), END);
+    let at = END - 2 * BLOCK as u64;
+    reader.seek(at).unwrap();
+    let mut samples = reader.samples::<f32>();
+    for i in at..END {
+        assert_eq!(samples.next().unwrap().unwrap(), signal(i))
+    }
+    assert!(samples.next().is_none());
+    println!(
+        "{} bytes, {} frames recovered, {} exact samples",
+        path.metadata().unwrap().len(),
+        END,
+        END - at
+    );
 }
