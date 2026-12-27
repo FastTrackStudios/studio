@@ -1,4 +1,4 @@
-//! Seekable PCM with 64-bit positions. Hound handles the sample codecs.
+//! Seekable PCM with 64-bit positions. Scalar and block reads share one sample position.
 use crate::{probe, WavFormat};
 use hound::{Error, Sample, SampleFormat, WavSpec};
 use std::{
@@ -71,6 +71,35 @@ impl<R: Read + Seek> Reader<R> {
         self.remaining = left * channels;
         Ok(())
     }
+    /// Read normalized interleaved samples, returning the complete prefix on
+    /// EOF or error. Seek before retrying a short read.
+    pub fn read_f32(&mut self, into: &mut [f32]) -> usize {
+        let width = usize::from(self.spec.bits_per_sample / 8);
+        let mut bytes = [0; 12 * 1024];
+        let len = self.remaining.min(into.len() as u64) as usize;
+        let mut read = 0;
+        for out in into[..len].chunks_mut(bytes.len() / width) {
+            let wanted = out.len() * width;
+            let mut got = 0;
+            while got < wanted {
+                match self.file.read(&mut bytes[got..wanted]) {
+                    Ok(0) => break,
+                    Ok(n) => got += n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+            let count = got / width;
+            decode(self.spec, &bytes[..got], &mut out[..count]);
+            read += count;
+            if got < wanted {
+                break;
+            }
+        }
+        self.remaining -= read as u64;
+        read
+    }
+
     fn next_sample<T: Sample>(&mut self) -> Option<Result<T, Error>> {
         self.remaining = self.remaining.checked_sub(1)?;
         let bits = self.spec.bits_per_sample;
@@ -81,6 +110,23 @@ impl<R: Read + Seek> Reader<R> {
     }
     pub fn into_samples<T: Sample>(mut self) -> impl Iterator<Item = Result<T, Error>> {
         std::iter::from_fn(move || self.next_sample())
+    }
+}
+
+fn decode(spec: WavSpec, bytes: &[u8], out: &mut [f32]) {
+    fn convert<const N: usize>(bytes: &[u8], out: &mut [f32], sample: impl Fn([u8; N]) -> f32) {
+        for (dest, &raw) in out.iter_mut().zip(bytes.as_chunks::<N>().0) {
+            *dest = sample(raw);
+        }
+    }
+    match (spec.sample_format, spec.bits_per_sample) {
+        (SampleFormat::Float, 32) => convert(bytes, out, f32::from_le_bytes),
+        (SampleFormat::Int, 8) => convert(bytes, out, |[b]| (f32::from(b) - 128.) / 128.),
+        (SampleFormat::Int, 16) => convert(bytes, out, |b| f32::from(i16::from_le_bytes(b)) / 32768.),
+        // Left-align the three bytes so the high bit is the sign.
+        (SampleFormat::Int, 24) => convert(bytes, out, |[a, b, c]| i32::from_le_bytes([0, a, b, c]) as f32 / 2147483648.),
+        (SampleFormat::Int, 32) => convert(bytes, out, |b| i32::from_le_bytes(b) as f32 / 2147483648.),
+        _ => unreachable!("checked by Reader::from_stream"),
     }
 }
 
@@ -253,6 +299,71 @@ pub fn recover_take(path: &Path, frames: u64, rate: u32) -> Result<(), Error> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+    fn scalar<R: Read + Seek>(reader: &mut Reader<R>, out: &mut [f32]) {
+        let spec = reader.spec();
+        if spec.sample_format == SampleFormat::Float {
+            for (sample, dest) in reader.samples::<f32>().zip(out) {
+                *dest = sample.unwrap();
+            }
+        } else {
+            let scale = (1_i64 << (spec.bits_per_sample - 1)) as f32;
+            for (sample, dest) in reader.samples::<i32>().zip(out) {
+                *dest = sample.unwrap() as f32 / scale;
+            }
+        }
+    }
+
+    #[test]
+    fn blocks_match_scalar_across_seeks_and_stop_at_partial_samples() {
+        for bits in [8, 16, 24, 32, 0] {
+            let mut file = Cursor::new(Vec::new());
+            let mut format = spec();
+            if bits != 0 {
+                format.bits_per_sample = bits;
+                format.sample_format = SampleFormat::Int;
+            }
+            let mut writer = Writer::new(&mut file, format).unwrap();
+            for x in [-1., -0., 1., -0.00001, 0.3, -0.4].into_iter().cycle().take(20004) {
+                writer.write_input(x).unwrap();
+            }
+            writer.finalize().unwrap();
+            file.set_position(0);
+            let mut reader = Reader::from_stream(file, Path::new("test.wav")).unwrap();
+            let mut expected = vec![0.; 20004];
+            scalar(&mut reader, &mut expected);
+            reader.seek(0).unwrap();
+            let mut samples = vec![2.; expected.len() + 1];
+            assert_eq!(reader.read_f32(&mut samples[..5]), 5);
+            assert_eq!(reader.read_f32(&mut samples[5..]), expected.len() - 5);
+            assert_eq!(samples.pop(), Some(2.));
+            assert!(samples.iter().zip(&expected).all(|(a, b)| a.to_bits() == b.to_bits()));
+            reader.seek(2).unwrap();
+            reader.file.get_mut().pop();
+            assert_eq!(reader.read_f32(&mut samples), expected.len() - 3);
+            assert_eq!(samples[0], expected[2]);
+        }
+    }
+
+    #[test]
+    #[ignore = "set WAVE_BENCH to a recording and run in release mode"]
+    fn compare_block_reader() {
+        use std::time::Instant;
+        let mut reader = Reader::open(std::env::var_os("WAVE_BENCH").unwrap()).unwrap();
+        let mut samples = vec![0.; reader.duration() as usize * usize::from(reader.spec().channels)];
+        assert_eq!(reader.read_f32(&mut samples), samples.len());
+        let mut expected = samples.clone();
+        for _ in 0..5 {
+            reader.seek(0).unwrap();
+            let start = Instant::now();
+            scalar(&mut reader, &mut expected);
+            let old = start.elapsed();
+            reader.seek(0).unwrap();
+            let start = Instant::now();
+            assert_eq!(reader.read_f32(&mut samples), samples.len());
+            eprintln!("{} samples, scalar {old:?}, blocks {:?}", samples.len(), start.elapsed());
+            assert!(samples.iter().zip(&expected).all(|(a, b)| a.to_bits() == b.to_bits()));
+        }
+    }
 
     #[test]
     fn packed_take_recovers_an_odd_number_of_frames() {
