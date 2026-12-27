@@ -87,6 +87,23 @@ impl Splicer {
         if max < length {
             return self.lag;
         }
+        // In silence let the heads travel instead of switching at the
+        // first possible match. An isolated click then crosses one grain.
+        let mut power = 0.;
+        let mut roughness = 0.;
+        for i in (0..48 * self.stride).step_by(self.stride) {
+            let v = self.past(at + i);
+            power += v * v;
+            roughness += (v - self.past(at + i + 1)).powi(2);
+        }
+        if power < 1e-16 {
+            if down && at < self.limit {
+                return self.lag;
+            }
+            return if down { self.lag - max as f64 } else { self.lag + max as f64 };
+        }
+        let broadband = roughness > 0.45 * power;
+        let max = if !down && broadband { max.min(length * 5) } else { max };
         let offset = |jump| if down { at - jump } else { at + jump };
         let mut best = -2.;
         let mut hop = length;
@@ -99,7 +116,7 @@ impl Splicer {
                 best = score;
             }
         }
-        if down && best < 0.999 && at < self.limit {
+        if down && at < self.limit && (best < if broadband { 0.45 } else { 0.999 } || (!broadband && hop + self.stride >= max)) {
             return self.lag;
         }
         let low = hop.saturating_sub(self.stride).max(length);

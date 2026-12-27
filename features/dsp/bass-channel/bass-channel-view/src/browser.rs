@@ -46,6 +46,7 @@ pub(super) fn Browser(face: FaceProps) -> Element {
         return rsx! {};
     };
     let mut entries = use_signal(Vec::<BassPreset>::new);
+    let mut cursor = use_signal(|| None::<usize>);
     let mut active = use_signal(|| None::<usize>);
     let mut mode = use_signal(|| Mode::Closed);
     let mut status = use_signal(String::new);
@@ -57,11 +58,13 @@ pub(super) fn Browser(face: FaceProps) -> Element {
     let title = active()
         .and_then(|i| entries.read().get(i).map(|p| p.name.clone()))
         .unwrap_or_else(|| if count > 0 { format!("{count} presets") } else { "Presets".into() });
+    let label = title.rsplit(" / ").next().unwrap_or(&title);
     let loaded = use_callback(move |answer: Result<Vec<BassPreset>, String>| {
         busy.set(false);
         match answer {
             Ok(list) => {
                 entries.set(list);
+                cursor.set(None);
                 active.set(None);
                 trim.set(0.);
                 mode.set(Mode::List);
@@ -77,6 +80,7 @@ pub(super) fn Browser(face: FaceProps) -> Element {
     });
     let select = use_callback(move |i: usize| {
         let Some(p) = entries.peek().get(i).cloned() else { return };
+        cursor.set(Some(i));
         let current = std::array::from_fn(|i| face.values.get(i).copied().unwrap_or(DEFAULTS[i]));
         let mut next = p.values;
         next[25..39].copy_from_slice(&current[25..39]);
@@ -89,20 +93,20 @@ pub(super) fn Browser(face: FaceProps) -> Element {
                     None,
                 );
                 active.set(Some(i));
-                name.set(p.name);
+                name.set(p.name.rsplit(" / ").next().unwrap_or(&p.name).to_owned());
                 status.set(String::new());
             }
             Err(e) => status.set(e),
         }
     });
     let advance = move |forward: bool| {
-        let index = step(*active.peek(), entries.peek().len(), forward);
+        let index = step(*cursor.peek(), entries.peek().len(), forward);
         if let Some(i) = index {
             select.call(i)
         }
     };
-    let first = active().unwrap_or(0).saturating_sub(3).min(count.saturating_sub(8));
-    let number = active().map_or(0, |i| i + 1);
+    let first = cursor().unwrap_or(0).saturating_sub(3).min(count.saturating_sub(8));
+    let number = cursor().map_or(0, |i| i + 1);
     let mut commit = move || {
         let n = name.peek().trim().to_owned();
         if n.is_empty() {
@@ -134,7 +138,7 @@ pub(super) fn Browser(face: FaceProps) -> Element {
             if count>0{
                 button {style:BUTTON,title:"Previous preset",onclick:move |_|advance(false),"‹"}
                 button {style:"{BUTTON}width:192px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;",title:"{title}",
-                    onclick:move |_|mode.set(if mode()==Mode::List{Mode::Closed}else{Mode::List}),"{title}"}
+                    onclick:move |_|mode.set(if mode()==Mode::List{Mode::Closed}else{Mode::List}),"{label}"}
                 button {style:BUTTON,title:"Next preset",onclick:move |_|advance(true),"›"}
                 if trim() < -0.01 { span{style:"color:#a5ddcd;font-size:11px;",title:"Audition trim included in Output","{cut:.1} dB"} }
             }

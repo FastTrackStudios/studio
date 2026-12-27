@@ -661,13 +661,22 @@ fn BlockFace(
     }));
     let (save_layer, save_block) = (layer.clone(), block.id.clone());
     let save = use_callback(move |name: String| {
+        // Disk presets survive restarts. A process-local counter alone
+        // would reuse the first id after reopening the same project.
+        #[cfg(not(target_arch = "wasm32"))]
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        #[cfg(target_arch = "wasm32")]
+        let stamp = 0;
         execute.call(edit::save_preset(
             whose,
             PresetLevel::Block {
                 layer: save_layer.clone(),
                 block: save_block.clone(),
             },
-            &format!("bass-{}-{}", save_block, fresh()),
+            &format!("bass-{}-{stamp}-{}", save_block, fresh()),
             &name,
         ))
     });
