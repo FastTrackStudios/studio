@@ -16,7 +16,7 @@ use track::TrackId;
 
 const MARK: &str = "freeze_post_fx";
 
-fn cache(item: &Item) -> bool {
+pub(crate) fn cache(item: &Item) -> bool {
     item.kind == audio_item::KIND && item.data.get(MARK) == Some(&item::KindValue::Flag(true))
 }
 
