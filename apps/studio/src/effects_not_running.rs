@@ -97,14 +97,20 @@ pub fn row(effect: &NotRunning) -> String {
     format!("{}{times} · {} · {}", effect.name, effect.why, places.join(", "))
 }
 
-/// The line under the bars, until it's closed or other effects stop.
+/// The list of inserts still unavailable, with a shortcut to replacement review.
 #[component]
-pub fn EffectsNotRunningHere() -> Element {
+pub(crate) fn EffectsNotRunningHere(mut review: Signal<Option<crate::replace::Choice>>) -> Element {
     let screen: Screen = use_context();
     let effects = (screen.effects_not_running)();
-    let mut review = use_signal(|| None::<crate::replace::Choice>);
+    let mut open = screen.status.open;
     rsx! {
-        ListedLine { name: "effects-not-running", says: says(&effects), rows: effects.iter().map(row).collect::<Vec<_>>(), onreview: move |_|review.set(Some(Default::default())) }
-        if let Some(choice)=review(){crate::replace::Dialog{choice,open:review}}
+        ListedLine {
+            name: "effects-not-running", says: says(&effects),
+            rows: effects.iter().map(row).collect::<Vec<_>>(),
+            onreview: move |_| {
+                open.set(false);
+                review.set(Some(Default::default()));
+            }
+        }
     }
 }
