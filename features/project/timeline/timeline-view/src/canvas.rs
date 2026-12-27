@@ -198,6 +198,20 @@ pub(crate) fn lanes(
             .enumerate()
             .filter_map(|(i, track)| Some((track.guid.as_str(), row_of[i]?)))
             .collect();
+        lanes.hit_strips = below
+            .strips
+            .iter()
+            .filter_map(|strip| {
+                let row = *row_by_guid.get(mixer_view_model::guid_of(mixer::StripId::Track(strip.track)).as_str())?;
+                Some(arrangement_canvas::HitStrip {
+                    row,
+                    start: strip.start,
+                    end: strip.end,
+                    rate: strip.rate,
+                    warn: strip.warn,
+                })
+            })
+            .collect();
         lanes.hits = below
             .hits
             .iter()
@@ -217,6 +231,10 @@ pub(crate) fn lanes(
                     hand: mark.hand,
                     quantized: mark.quantized,
                     unsure: mark.unsure,
+                    selected: below
+                        .selected_hits
+                        .filter(|selection| selection.contains(mark))
+                        .map(|_| ::theme::pages::paint_of(look.chrome.accent)),
                     ghost: mark.ghost,
                 })
             })
@@ -707,6 +725,8 @@ pub(crate) struct Below<'a> {
     pub roles: &'a HashMap<String, LaneRole>,
     /// The hits, on their tracks (and the folders over them).
     pub hits: &'a [timeline_view_model::hits::HitMark],
+    pub strips: &'a [timeline_view_model::hits::Strip],
+    pub selected_hits: Option<&'a timeline_view_model::hits::Selection>,
     /// Each item's fields' serial, by its guid
     /// ([`timeline_view_model::ItemsMemo::serials`]), and the tempo map's
     /// key: what an item drew from that its row doesn't say.

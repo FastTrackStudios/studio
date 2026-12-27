@@ -839,6 +839,13 @@ pub fn ArrangementView(
             }
         }
     };
+    use timeline_view_model::hits::{self, Press, Selection};
+    let hit_quantize = try_consume_context::<Signal<hits::Quantize>>();
+    let local_selection = use_signal(Selection::default);
+    let selection = try_consume_context::<Signal<Selection>>().unwrap_or(local_selection);
+    let hit_guide = use_signal(|| None::<f64>);
+    let hit_drag = use_hook(|| Rc::new(std::cell::RefCell::new(None::<hits::Drag>)));
+    let hit_snap = timeline_view_model::snapping::Snapping::of(&view, timeline_view_model::ruler(&project), false);
     let spans = derived.spans.clone();
     let item_list = derived.items.clone();
     let markers = timeline_view_model::markers(&project, Some(&timeline));
@@ -1150,6 +1157,7 @@ pub fn ArrangementView(
         }
         let given = built.borrow().as_ref().map(|made| (made.items.clone(), made.runs.clone()));
         let from = CanvasFrom {
+            selected_hits: selection.read().clone(),
             regions: regions.clone(),
             markers: markers.clone(),
             song: song.clone(),
@@ -1190,6 +1198,8 @@ pub fn ArrangementView(
                     lanes: &derived.lanes,
                     roles: &derived.roles,
                     hits: &derived.hits,
+                    strips: &derived.strips,
+                    selected_hits: Some(&from.selected_hits),
                     fields: &derived.fields,
                     tempo: derived.tempo,
                     faces: &derived.faces,
@@ -1881,7 +1891,43 @@ pub fn ArrangementView(
         // gesture asks for. A press, a move and a release in the lanes go to
         // the tool host (#1138), in the lanes' own coordinates: the tool the
         // profile picks does the gesture's maths.
+        let hit_press = {
+            let marks = derived.hits.clone();
+            let drag = hit_drag.clone();
+            Rc::new(move |geometry: &::tool::Geometry, at, held, button, double| {
+                if button != ::tool::Button::Left {
+                    return None;
+                }
+                if marks.is_empty() && selection.peek().ids.is_empty() {
+                    return None;
+                }
+                drag.borrow_mut().take();
+                let mut selected = selection.peek().clone();
+                let press = hits::press(&marks, geometry, at, held, hit_snap, &mut selected, double);
+                if press.is_none() {
+                    selected = Selection::default();
+                }
+                if *selection.peek() != selected {
+                    let mut selection = selection;
+                    selection.set(selected);
+                }
+                match press? {
+                    Press::Drag(start) => {
+                        if !double {
+                            *drag.borrow_mut() = Some(start);
+                        }
+                        Some(Vec::new())
+                    }
+                    Press::Edit(edit) => {
+                        let acts = vec![timeline_view_model::tools::Act::Edit(edit)];
+                        acted(acts.clone());
+                        Some(acts)
+                    }
+                }
+            })
+        };
         let press: PressFn = {
+            let hit_press = hit_press.clone();
             let (lanes_at, tools, drawn_geometry) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone());
             let (zoom_dragged, ghost_down) = (zoom_dragged.clone(), ghost.clone());
             std::rc::Rc::new(move |(x, y): At, held: ::tool::Held, button: ::tool::Button| {
@@ -1893,6 +1939,11 @@ pub fn ArrangementView(
                 let (Some(at), Some(geometry)) = (lanes_at(x, y), drawn_geometry()) else {
                     return Vec::new();
                 };
+                if tools.0.borrow().armed() == Some(timeline_view_model::tools::ARRANGE)
+                    && let Some(acts) = hit_press(&geometry, at, held, button, false)
+                {
+                    return acts;
+                }
                 if tools.0.borrow().armed() == Some(timeline_view_model::tools::ZOOM) {
                     zoom_dragged.set(true);
                 }
@@ -1918,6 +1969,11 @@ pub fn ArrangementView(
                 let (Some(at), Some(geometry)) = (lanes_at(x, y), drawn_geometry()) else {
                     return Vec::new();
                 };
+                if tools.0.borrow().armed() == Some(timeline_view_model::tools::ARRANGE)
+                    && let Some(acts) = hit_press(&geometry, at, held, button, true)
+                {
+                    return acts;
+                }
                 let pressed = tools.0.borrow_mut().input(
                     &geometry,
                     &tool_host::host::Raw::Down {
@@ -1936,6 +1992,8 @@ pub fn ArrangementView(
             })
         };
         let release: ReleaseFn = {
+            let hit_drag = hit_drag.clone();
+            let marks = derived.hits.clone();
             let (lanes_at, tools, drawn_geometry, scene, origin) = (
                 lanes_at.clone(),
                 tools.clone(),
@@ -1947,6 +2005,20 @@ pub fn ArrangementView(
             std::rc::Rc::new(move |(x, y): At, held: ::tool::Held| {
                 let mut mine = mine;
                 let Some(geometry) = drawn_geometry() else { return Vec::new() };
+                if let Some(drag) = hit_drag.borrow_mut().take() {
+                    let mut guide = hit_guide;
+                    guide.set(None);
+                    let Some(at) = lanes_at(x, y) else { return Vec::new() };
+                    let mut selected = selection.peek().clone();
+                    let edit = drag.release(&marks, &geometry, at, &mut selected);
+                    if *selection.peek() != selected {
+                        let mut selection = selection;
+                        selection.set(selected);
+                    }
+                    let acts: Vec<_> = edit.into_iter().map(timeline_view_model::tools::Act::Edit).collect();
+                    acted(acts.clone());
+                    return acts;
+                }
                 let holding = scene.borrow().holding;
                 // Let go past the view's top or left (outside the
                 // window too): the gesture ends at its edge.
@@ -1987,6 +2059,7 @@ pub fn ArrangementView(
         };
         // A move, `pressed` while a button is held.
         let motion: MoveFn = {
+            let hit_drag = hit_drag.clone();
             let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
             let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
             let (lanes_at, tools, drawn_geometry, scene, told) =
@@ -2005,6 +2078,23 @@ pub fn ArrangementView(
                     false => lanes_at(client_x, client_y),
                 };
                 let Some(geometry) = drawn_geometry() else { return Vec::new() };
+                if hit_drag.borrow().is_some() {
+                    let mut guide = hit_guide;
+                    if !pressed {
+                        hit_drag.borrow_mut().take();
+                        guide.set(None);
+                    } else if let Some(at) = at {
+                        guide.set(
+                            hit_drag
+                                .borrow()
+                                .as_ref()
+                                .and_then(|drag| drag.target(&geometry, at))
+                                .and_then(|t| geometry.to_px(::tool::Along::X, "seconds", t))
+                                .map(|x| x - scrolled.get().0 + f64::from(row_w)),
+                        );
+                    }
+                    return Vec::new();
+                }
                 // Let go outside the window (no release came here): the
                 // first move with no button held lets go where it is.
                 let holding = scene.borrow().holding;
@@ -2731,6 +2821,21 @@ pub fn ArrangementView(
                             overlay: overlay.clone(),
                         }
                     }
+                    HitGuide { x:hit_guide, left:row_w }
+                    if let Some(mut settings)=hit_quantize && settings.read().open && !selection.read().ids.is_empty() {
+                        div { style:"position:absolute; top:32px; left:{row_w}px; display:flex; gap:6px; padding:6px; background:#191d25; color:white;",
+                            "Quantize"
+                            for grid in [4u32,8,12,16,24,32] {
+                                button { style: if settings.read().grid==grid {"background:#2563eb;color:white"} else {""},
+                                    onclick:move |_| settings.write().grid=grid, "1/{grid}" }
+                            }
+                            for percent in [50,75,90,100] {
+                                button { style: if (settings.read().strength*100.).round() as i32==percent {"background:#2563eb;color:white"} else {""},
+                                    onclick:move |_| settings.write().strength=f64::from(percent)/100., "{percent}%" }
+                            }
+                            button { onclick:move |_| settings.write().open=false, "×" }
+                        }
+                    }
                     // The cursor the tool under the pointer shows, over the lanes.
                     LanesCursor { cursor: cursor_now, left: row_w, top: RULER_H + band_count * MARKER_BAND_H, width: arrange_w, height: lanes_h }
                     crate::presence::Pointers {
@@ -2774,6 +2879,15 @@ fn cursor_of(tool: timeline::Tool, holding: bool) -> &'static str {
         Tool::Time => "text",
         Tool::Swipe => "cell",
         Tool::Pointer | Tool::Marquee => "default",
+    }
+}
+
+#[component]
+fn HitGuide(x: ReadSignal<Option<f64>>, left: f32) -> Element {
+    rsx! {
+        if let Some(x) = x().filter(|x| *x>=f64::from(left)) {
+            div { style: "position:absolute; left:{x}px; top:0; bottom:0; width:1px; background:#60a5fa; pointer-events:none;" }
+        }
     }
 }
 
@@ -3156,6 +3270,8 @@ pub fn lanes_for(
         lanes: &derived.lanes,
         roles: &derived.roles,
         hits: &derived.hits,
+        strips: &derived.strips,
+        selected_hits: None,
         fields: &derived.fields,
         tempo: derived.tempo,
         faces: &derived.faces,
@@ -3295,6 +3411,7 @@ pub(crate) struct Derived {
     /// track's, those inside a shut folder too.
     pub(crate) roles: std::sync::Arc<HashMap<String, midi_editor_view_model::drum_families::LaneRole>>,
     /// Every edit group's hits where they play now, on their rows.
+    pub(crate) strips: std::sync::Arc<Vec<timeline_view_model::hits::Strip>>,
     pub(crate) hits: std::sync::Arc<Vec<timeline_view_model::hits::HitMark>>,
     /// Each item's fields' serial, by its guid, and the tempo map's key:
     /// what the lanes keep each item's drawing by.
@@ -3380,6 +3497,7 @@ impl Derived {
             lanes,
             roles,
             hits,
+            strips: std::sync::Arc::new(timeline_view_model::hits::strips(project)),
             fields,
             tempo,
             faces: std::sync::Arc::new(faces),
@@ -3439,6 +3557,7 @@ fn lighting_show(
 /// What the lanes' canvas was built from: built again when any of it changes.
 #[derive(PartialEq)]
 struct CanvasFrom {
+    selected_hits: timeline_view_model::hits::Selection,
     regions: Vec<timeline_view_model::RegionRow>,
     markers: Vec<timeline_view_model::MarkerRow>,
     song: (Vec<song_lanes::TempoMark>, Vec<song_lanes::KeyMark>, Vec<song_lanes::ChordMark>),

@@ -104,6 +104,18 @@ mod tests {
     }
 
     #[test]
+    fn hit_keys_leave_the_arrangement_commands_in_place() {
+        let profile = factory().profile(NAME);
+        assert_eq!(bound(&profile, "<backspace>").as_deref(), Some("command.delete_selected_items"));
+        assert_eq!(bound(&profile, "q").as_deref(), Some("edit.quantize_events"));
+        let hits = Context::Custom("hits".into());
+        for chord in ["q", "<S-q>", "<A-q>", "<backspace>", "<tab>", "<S-tab>"] {
+            let keys = Keys::parse(chord).expect("a hit shortcut");
+            assert!(profile.bindings.iter().any(|b| b.context == hits && b.keys == keys), "{chord}");
+        }
+    }
+
+    #[test]
     fn every_factory_key_runs_something_studio_does() {
         let profile = factory().profile(NAME);
         assert!(profile.bindings.len() > 50, "the factory's keys: {}", profile.bindings.len());

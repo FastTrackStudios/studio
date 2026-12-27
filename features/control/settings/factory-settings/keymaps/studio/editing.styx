@@ -1,4 +1,10 @@
 bindings (
+    {keys "q", action "audio_editor.quantise", context @Custom"hits", desc "Quantize selected hits"}
+    {keys "<S-q>", action "audio_editor.quantise_bar", context @Custom"hits", desc "Show hit quantize settings"}
+    {keys "<A-q>", action "edit.revert", context @Custom"hits", desc "Restore recorded timing"}
+    {keys "<backspace>", action "audio_editor.delete_hits", context @Custom"hits", desc "Clear automatic timing first, then hand placements"}
+    {keys "<tab>", action "audio_editor.next_hit", context @Custom"hits", desc "Select next hit"}
+    {keys "<S-tab>", action "audio_editor.previous_hit", context @Custom"hits", desc "Select previous hit"}
     {keys "<A-p>", action "command.cycle_ripple", desc "Cycle ripple editing off, per track, all tracks"}
     {keys "<C-A-g>", action "command.glue_items", desc "Glue selected audio to files per track"}
     {keys "<C-A-i>", action "command.insert_time", desc "Insert the length of the time selection"}
