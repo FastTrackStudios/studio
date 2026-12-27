@@ -114,8 +114,9 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
         if performances() {
             items::plan(song, &target, &path.read(), &mapping.read(), &archive.read())
         } else {
-            let opts = options();
+            let mut opts = options();
             let map = mix::selected(song, &mapping.read(), &opts.groups.clone().unwrap_or_default());
+            opts.levels.retain(|id, _| map.contains_key(id));
             mix::plan(song, &target, &map, &parts(), &opts)
         }
     });
@@ -130,19 +131,22 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
             let right = if archive.read().contains(&id) {
                 "Muted copy".into()
             } else {
-                to.map_or_else(|| "Skip".into(), |id| title(&target, id))
+                to.map_or_else(
+                    || if performances() { "Skip".into() } else { "Unmatched".into() },
+                    |id| title(&target, id),
+                )
             };
             rows.push(rsx!{
                 div {key:"{id.0}",style:"display:flex;align-items:center;gap:12px;border-bottom:1px solid #30343b;padding:4px;",
                     span {style:"flex:1;", "{left}"}
                     if !performances() && on && to.is_some(){
-                        button {onclick:move |_|options.with_mut(|o|{if o.levels.remove(&id).is_none(){o.levels.insert(id,[0.,0.]);}}),"Match input level"}
+                        button {style:if levels.is_some(){"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|{if o.levels.remove(&id).is_none(){o.levels.insert(id,[None;2]);}}),"Match input level"}
                         if let Some(pair)=levels {
-                            for (i,label) in ["Source RMS dBFS","Target RMS dBFS"].into_iter().enumerate(){
+                            for (i,label) in ["Source input RMS dBFS","Target raw RMS dBFS"].into_iter().enumerate(){
                                 span {if i==0{"From"}else{"To"}}
-                                input {style:"width:66px;",title:"{label}",placeholder:"{label}",r#type:"number",step:"0.1",value:"{pair[i]}",onchange:move |e|if let Ok(x)=e.value().parse::<f64>(){options.with_mut(|o|o.levels.entry(id).or_default()[i]=x)}}
+                                input {style:"width:66px;",title:"{label}",placeholder:"dBFS",r#type:"number",step:"0.1",value:pair[i].map(|v|v.to_string()).unwrap_or_default(),onchange:move |e|options.with_mut(|o|o.levels.entry(id).or_default()[i]=e.value().parse().ok())}
                             }
-                            span { {format!("{:+.2} dB",pair[0]-pair[1])} }
+                            if let [Some(from),Some(to)]=pair{span { {format!("{:+.2} dB",from-to)} }}
                         }
                     }
                     button {style:"width:33%;text-align:left;",onclick:move |_|{search.set(String::new());choosing.set(Some(id));},"{right}"}
@@ -196,7 +200,7 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
                                 for name in mix::groups(song){
                                     label {key:"{name}",input {r#type:"checkbox",checked:options.read().groups.as_ref().is_some_and(|g|g.contains(&name)),onchange:move |e|options.with_mut(|o|{
                                         let groups=o.groups.get_or_insert_with(Default::default);
-                                        if e.checked(){groups.insert(name.clone());}else{groups.remove(&name);o.levels.clear();}
+                                        if e.checked(){groups.insert(name.clone());}else{groups.remove(&name);}
                                     })} "{name}"}
                                 }
                             }

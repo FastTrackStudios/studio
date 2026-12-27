@@ -5,7 +5,7 @@ use project::ProjectAction;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Groups = BTreeSet<String>;
-pub(super) type Levels = BTreeMap<TrackId, [f64; 2]>;
+pub(super) type Levels = BTreeMap<TrackId, [Option<f64>; 2]>;
 
 pub(super) fn group(song: &ProjectState, id: TrackId) -> String {
     let path = transfer::label(song, id);
@@ -201,6 +201,9 @@ pub(super) fn plan(
         let Some(&id) = map.get(&from) else {
             return Err(format!("Match and select #{} before trimming", from.0));
         };
+        let (Some(a), Some(b)) = (a, b) else {
+            return Err(format!("Enter both RMS levels in dBFS for #{}", id.0));
+        };
         let db = a - b;
         if !(mixer::MIN_TRIM..=mixer::MAX_TRIM).contains(&db) {
             return Err(format!("Input trim for #{} outside ±24 dB", id.0));
@@ -228,7 +231,9 @@ mod tests {
         let map = suggest(&source, &target);
         assert!(defaults(&source, &target, &map).is_empty());
         let mut extra = Options::default();
-        extra.levels.insert(id, [-22., -25.]);
+        extra.levels.insert(id, [None, Some(-25.)]);
+        assert!(plan(&source, &target, &map, &[false; 7], &extra).is_err());
+        extra.levels.insert(id, [Some(-22.), Some(-25.)]);
         let p = plan(&source, &target, &map, &[false; 7], &extra).unwrap();
         let after = target.apply_all(&p.actions).unwrap();
         assert_eq!(after.mixer.strip(id).gain, 0.5);
@@ -237,7 +242,7 @@ mod tests {
         parts[0] = true;
         let same = plan(&source, &after, &map, &parts, &extra).unwrap();
         assert_eq!(after.apply_all(&same.actions).unwrap().mixer.strip(id).trim, 3.);
-        extra.levels.insert(id, [-5., -40.]);
+        extra.levels.insert(id, [Some(-5.), Some(-40.)]);
         assert!(plan(&source, &target, &map, &[false; 7], &extra).is_err());
     }
 
