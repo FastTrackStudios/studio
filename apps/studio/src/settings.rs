@@ -455,12 +455,12 @@ fn SectionIcon(section: Section, on: bool) -> Element {
 const TIME_CENTERS: [(u32, timeline_view_model::tools::ZoomCenter, &str); 3] = [
     (0, timeline_view_model::tools::ZoomCenter::Pointer, "Pointer"),
     (1, timeline_view_model::tools::ZoomCenter::EditCursor, "Edit cursor"),
-    (2, timeline_view_model::tools::ZoomCenter::ViewCenter, "Middle of view"),
+    (2, timeline_view_model::tools::ZoomCenter::ViewCenter, "Center"),
 ];
 /// What a zoom of the rows holds still.
 const ROWS_CENTERS: [(u32, timeline_view_model::tools::RowsCenter, &str); 3] = [
-    (0, timeline_view_model::tools::RowsCenter::UnderPointer, "Track under pointer"),
-    (1, timeline_view_model::tools::RowsCenter::ViewCenter, "Middle of view"),
+    (0, timeline_view_model::tools::RowsCenter::UnderPointer, "Under pointer"),
+    (1, timeline_view_model::tools::RowsCenter::ViewCenter, "Center"),
     (2, timeline_view_model::tools::RowsCenter::Top, "Top"),
 ];
 
@@ -727,8 +727,8 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
                 Toggle { on: preroll.live_input, mark: "seek-preroll-live", ontoggle: move |on| on_change.call(AudioChange::SeekPrerollLiveInput(on)) }
             }
             Note { "Also wait when monitoring an armed track." }
-            Field { label: "Wait", dim: !preroll.playback && !preroll.live_input,
-                Segments { values: SEEK_PREROLLS.to_vec(), on: Some(preroll.ms), mark: "seek-preroll-ms", words: depth_word, onpick: move |ms| on_change.call(AudioChange::SeekPrerollLength(ms)) }
+            Field { label: "Wait (ms)", dim: !preroll.playback && !preroll.live_input,
+                Segments { values: SEEK_PREROLLS.to_vec(), on: Some(preroll.ms), mark: "seek-preroll-ms", words: |ms:u32|ms.to_string(), onpick: move |ms| on_change.call(AudioChange::SeekPrerollLength(ms)) }
             }
         }
     }
@@ -1207,11 +1207,11 @@ fn field_matches(label: &str, query: &str) -> bool {
         "File name" => "pattern",
         "Warn when less than" => "low space",
         "Pass" => "new pass",
-        "While playing back" | "With live input" | "Wait" => "seek pre-roll",
+        "While playing back" | "With live input" | "Wait (ms)" => "seek pre-roll",
         "Catalog" => "rescan failed blocked plug-ins clap vst3",
         "Time zooms about" => "edit cursor pointer middle of view",
         "When playback stops" => "transport return to start stay in place",
-        "Rows zoom about" => "track under pointer middle of view top",
+        "Rows zoom about" => "track under pointer middle of view center top",
         _ => "",
     };
     !query.is_empty() && (label.to_lowercase().contains(&query) || extra.contains(&query))

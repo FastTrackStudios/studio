@@ -187,7 +187,7 @@ fn settings_pages_share_the_first_group_and_control_column() {
             let mut window = headless_window::Headless::new(vdom, (width, 1500), 0.);
             window.settle(16.);
             window.settle(80.);
-            headless_window::write_png(&out.join(format!("{width}-{}.png", page.name())), &window.pixels()).unwrap();
+            headless_window::write_png(&out.join(format!("{width}-{page:?}.png")), &window.pixels()).unwrap();
             let (x, y, _, _) = window.find("[data-settings-group]").unwrap();
             assert_eq!(*first.get_or_insert((x, y)), (x, y), "{page:?} at {width}");
             if let Some(field) = field {

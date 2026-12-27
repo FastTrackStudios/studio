@@ -249,7 +249,7 @@ pub(super) fn moved(
 ) -> Vec<Landing> {
     let Some(first) = items.first() else { return Vec::new() };
     let how = if copy { Reshape::Copy } else { Reshape::Move };
-    if items.len() == 1 && first.lane.is_none() && !(copy && first.group.is_some()) {
+    if prefs.automatic && prefs.shape.is_none() && items.len() == 1 && first.lane.is_none() && !(copy && first.group.is_some()) {
         // One action, as `session do place_item` sends: the crossfades it
         // makes are its rule's (`Items::placing`).
         let copy = copy.then(|| ItemId(next_item_id(project)));
@@ -339,7 +339,7 @@ pub(super) fn moved(
         })
         .collect();
     let faded = if prefs.automatic {
-        crossfades(project, &landed, prefs.shape)
+        crossfades(project, &landed, prefs.shape.unwrap_or(item::FadeShape::EqualPower))
     } else {
         Vec::new()
     };

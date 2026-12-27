@@ -382,7 +382,7 @@ fn request(command: Command, now: &Now<'_>) -> Option<ArrangeRequest> {
         Command::CrossfadeItems => R::CrossfadeItems {
             on: folded_cut(now).unwrap_or_else(on),
             seconds: f64::from(now.timeline.view.fades.crossfade_ms) / 1000.,
-            shape: now.timeline.view.fades.shape,
+            shape: now.timeline.view.fades.shape.unwrap_or(item::FadeShape::EqualPower),
         },
         Command::JoinItems => R::JoinPieces { on: on(), across: 0.002 },
         Command::CloseItemGaps => R::CloseGaps { on: on(), gap: 0.0 },
@@ -839,7 +839,7 @@ fn split_fades(now: &Now<'_>, actions: &mut Vec<ProjectAction>) {
                     ItemAction::SetFadeShape {
                         id,
                         end,
-                        shape: prefs.shape,
+                        shape: prefs.shape.unwrap_or(item::FadeShape::EqualPower),
                         curve: 0.,
                     }
                     .into(),
@@ -1041,7 +1041,7 @@ mod tests {
     fn split_defaults_fade_each_new_edge_in_one_edit() {
         let (mut project, mut timeline) = (song(), selecting(&[1], 2.));
         timeline.view.fades.split_ms = 5;
-        timeline.view.fades.shape = item::FadeShape::SlowStartEnd;
+        timeline.view.fades.shape = Some(item::FadeShape::SlowStartEnd);
         press(&mut project, &mut timeline, &[], Command::SplitAtCursor);
         let left = project.items.get(ItemId(1)).unwrap();
         assert_eq!(left.fade_out.seconds, 0.005);

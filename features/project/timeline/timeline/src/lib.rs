@@ -159,7 +159,7 @@ pub enum Ripple {
 pub struct FadeDefaults {
     pub split_ms: u32,
     pub crossfade_ms: u32,
-    pub shape: item::FadeShape,
+    pub shape: Option<item::FadeShape>,
     pub automatic: bool,
 }
 impl Default for FadeDefaults {
@@ -167,7 +167,7 @@ impl Default for FadeDefaults {
         Self {
             split_ms: 0,
             crossfade_ms: 10,
-            shape: item::FadeShape::EqualPower,
+            shape: None,
             automatic: true,
         }
     }

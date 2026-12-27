@@ -250,7 +250,7 @@ fn automatic_crossfades_obey_the_view_when_moving() {
     assert_eq!(fades(&done, A), (0., 0.));
     assert_eq!(fades(&done, B), (0., 0.));
     selected.view.fades.automatic = true;
-    selected.view.fades.shape = item::FadeShape::SlowStartEnd;
+    selected.view.fades.shape = Some(item::FadeShape::SlowStartEnd);
     let done = after(&song, &selected, (at(2.5, VOX), at(5., VOX)), Held::NONE);
     assert_eq!(fades(&done, A), (0., 0.5));
     assert_eq!(done.items.get(B).unwrap().fade_in.shape, item::FadeShape::SlowStartEnd);

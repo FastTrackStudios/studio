@@ -126,7 +126,7 @@ pub(super) fn Recording(p: RecordingDefaults, song: recording::RecordingSettings
                     Toggle{mark,on:roll,ontoggle:move|on|audio.call(AudioChange::Roll(pre,on))}
                     div{style:"margin-left:10px;",
                         Segments{mark:bars,values:vec![1,2,4,8],on:Some((measures*2.).round() as u32),
-                            words:|v:u32|format!("{} bars",f64::from(v)/2.),onpick:move|v|audio.call(AudioChange::Bars(pre,v))}
+                            words:|v:u32|match v{1=>"½ bar".into(),2=>"1 bar".into(),_=>format!("{} bars",v/2)},onpick:move|v|audio.call(AudioChange::Bars(pre,v))}
                     }
                 }
             }

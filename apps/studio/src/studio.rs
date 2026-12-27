@@ -578,11 +578,11 @@ impl Studio {
             split_ms: prefs.fade_ms,
             crossfade_ms: prefs.crossfade_ms,
             automatic: prefs.auto_crossfade,
-            shape: match prefs.shape {
+            shape: Some(match prefs.shape {
                 1 => item::FadeShape::Linear,
                 2 => item::FadeShape::SlowStartEnd,
                 _ => item::FadeShape::EqualPower,
-            },
+            }),
         };
     }
 
