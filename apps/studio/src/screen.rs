@@ -527,6 +527,8 @@ pub struct Screen {
     /// How many of those change the song when they're done: until then it
     /// isn't undone, saved or exported.
     working: Rc<Cell<usize>>,
+    work_started: Rc<Cell<Option<f64>>>,
+    show_work: Signal<bool>,
     /// Held once more by each edit an agent has worked out on this window's
     /// copy, until it's done ([`Screen::agent_at_work`]).
     agents_at_work: Rc<RefCell<std::sync::Arc<()>>>,
@@ -820,6 +822,8 @@ impl Screen {
             engine_asks: Rc::default(),
             engine_busy: Signal::new(0),
             working: Rc::default(),
+            work_started: Rc::default(),
+            show_work: Signal::new(false),
             agents_at_work: Rc::default(),
             asked_on: Rc::new(Cell::new(song)),
             audio_asked: Rc::default(),
@@ -1230,6 +1234,40 @@ impl Screen {
         (self.working.get() + agents, self.refused.peek().clone())
     }
 
+    /// A large undo uses the same worker path as the edit. Keep pending
+    /// staging cancellation and refused concurrent edits on the window.
+    pub(crate) fn socket_history(&self, action: &Action) -> Option<crate::studio::Apart> {
+        if !matches!(action, Action::History(_)) || self.still_working().0 != 0 || !self.staging.peek().is_empty() || !self.large_history()
+        {
+            return None;
+        }
+        let studio = self.platform.studio.borrow();
+        studio.may(action.needs()).ok()?;
+        let apart = studio.apart()?;
+        self.hear(|| serde_json::to_value(action).unwrap_or_default());
+        Some(apart)
+    }
+
+    fn large_history(&self) -> bool {
+        let project = self.project.peek();
+        project.items.all().len() >= 1000
+            || project
+                .editing
+                .groups()
+                .iter()
+                .any(|group| group.events.len().saturating_mul(group.tracks.len()) >= 4096)
+    }
+
+    fn progress(&self, now: f64) {
+        let busy = self.working.get() != 0 || std::sync::Arc::strong_count(&self.agents_at_work.borrow()) > 1;
+        let (started, show) = work_progress(self.work_started.get(), busy, now);
+        self.work_started.set(started);
+        if show != *self.show_work.peek() {
+            let mut visible = self.show_work;
+            visible.set(show);
+        }
+    }
+
     /// An agent's edit begins to be worked out on this window's copy: it's
     /// counted until what this answers is dropped.
     pub(crate) fn agent_at_work(&self) -> std::sync::Arc<()> {
@@ -1412,21 +1450,13 @@ impl Screen {
             self.send_asks(&apart, vec![(action, AskedFor::Save(None))]);
             return Ok(None);
         }
-        // A kit can add tens of thousands of slices in one step. Undo and
-        // redo can each take seconds, just like making the edit. Keep a
-        // socket request synchronous so its next read sees the result.
+        // A kit or section can change thousands of items in one step.
         if matches!(action, Action::History(_))
             && matches!(
                 self.platform.studio.borrow().source.get(),
                 crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
             )
-            && self
-                .project
-                .peek()
-                .editing
-                .groups()
-                .iter()
-                .any(|group| group.events.len().saturating_mul(group.tracks.len()) >= 4096)
+            && self.large_history()
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.send_asks(&apart, vec![(action, AskedFor::Done)]);
@@ -3751,6 +3781,7 @@ impl Screen {
         let frame = self.frames.get() + 1;
         self.frames.set(frame);
         let now = self.now();
+        self.progress(now);
         // The song shown's view as it is, before a switch swaps its copy.
         self.song_views
             .borrow_mut()
@@ -8028,6 +8059,30 @@ fn KeyLine() -> Element {
     }
 }
 
+fn work_progress(started: Option<f64>, busy: bool, now: f64) -> (Option<f64>, bool) {
+    if !busy {
+        return (None, false);
+    }
+    let start = started.unwrap_or(now);
+    (Some(start), now - start >= 50.)
+}
+
+#[test]
+fn progress_changes_only_for_work_lasting_fifty_milliseconds() {
+    let mut start = None;
+    let mut changes = 0;
+    let mut shown = false;
+    for now in 0..=200 {
+        let next = work_progress(start, now < 150, f64::from(now));
+        start = next.0;
+        changes += usize::from(next.1 != shown);
+        shown = next.1;
+        assert_eq!(shown, (50..150).contains(&now));
+    }
+    assert_eq!(changes, 2);
+    assert_eq!(start, None);
+}
+
 #[component]
 pub(crate) fn RefusedLine() -> Element {
     let screen: Screen = use_context();
@@ -8038,6 +8093,13 @@ pub(crate) fn RefusedLine() -> Element {
     };
     let mut dismissed = screen.refused;
     rsx! {
+        if (screen.show_work)() {
+            div {
+                role: "status",
+                style: "flex:none; padding:6px 10px; color:inherit; font-size:12px;",
+                "Working…"
+            }
+        }
         div {
             "data-testid": "refused",
             title: "Click to dismiss",

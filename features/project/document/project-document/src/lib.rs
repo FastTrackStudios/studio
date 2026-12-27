@@ -40,6 +40,9 @@ fn hash_of(change: &[u8]) -> u64 {
 
 /// One person's copy of the project.
 pub struct ProjectDocument {
+    /// A worker already encoded this step. Hand the bytes to the window
+    /// once, and only for this exact version interval.
+    publication: Mutex<Option<Publication>>,
     inner: Arc<Mutex<LoroProject>>,
     followers: Mutex<Vec<Follower>>,
     /// Another copy, read on a thread of its own ([`ProjectDocument::read_apart`]).
@@ -54,6 +57,12 @@ pub struct ProjectDocument {
     /// (a whole session, to a copy that said it had nothing while it took
     /// it in) is passed over, not taken in again (0.4 s for nothing).
     taken: Mutex<std::collections::HashSet<u64>>,
+}
+
+struct Publication {
+    from: Vec<u8>,
+    to: Vec<u8>,
+    update: Update,
 }
 
 /// A second copy of the project on a thread of its own, sent every change
@@ -146,10 +155,14 @@ impl Reader {
 
     /// Send the reader what `copy` has that it hasn't been sent: the copy
     /// whole when it's a shallow song the reader hasn't reached.
-    fn feed(&self, copy: &LoroProject) {
+    fn feed(&self, copy: &LoroProject, step: Option<(&[u8], &[u8])>) {
         let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
         let fed = if copy.is_folded_past(&sent) {
             Fed::Whole(copy.shallow_snapshot())
+        } else if let Some((from, bytes)) = step
+            && from == *sent
+        {
+            Fed::Changes(bytes.to_vec())
         } else {
             Fed::Changes(copy.missing_from(&sent))
         };
@@ -195,6 +208,7 @@ impl ProjectDocument {
             followers: Mutex::new(Vec::new()),
             reader: OnceLock::new(),
             waiting: Arc::default(),
+            publication: Mutex::default(),
             answered: Mutex::default(),
             taken: Mutex::default(),
         }
@@ -261,7 +275,7 @@ impl ProjectDocument {
     /// The copy, after a change to it: the reader sent what changed.
     fn fed(&self, copy: &LoroProject) {
         if let Some(reader) = self.reader.get() {
-            reader.feed(copy);
+            reader.feed(copy, None);
         }
     }
 
@@ -327,7 +341,7 @@ impl ProjectDocument {
             if copy.last_read().is_none() {
                 let _ = copy.state();
             }
-            reader.feed(&copy);
+            reader.feed(&copy, None);
         });
         // Once it holds the copy: whatever asks next finds it busy.
         spawned.is_ok() && ready.recv().is_ok()
@@ -362,10 +376,24 @@ impl ProjectDocument {
     /// to every other copy. Undo and redo are steps of their own; in a
     /// batch with other actions they're refused as nothing to undo.
     pub fn execute_all(&self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
+        self.edit(actions, false)
+    }
+
+    fn edit(&self, actions: &[ProjectAction], publish: bool) -> Result<Vec<u8>, ProjectError> {
         let change = {
             let mut copy = self.read_copy();
-            let change = copy.execute_all(actions)?;
-            self.fed(&copy);
+            let from = copy.version();
+            let mut change = copy.execute_all(actions)?;
+            if let Some(reader) = self.reader.get() {
+                reader.feed(&copy, Some((&from, &change)));
+            }
+            let to = copy.version();
+            *self.publication.lock().unwrap_or_else(PoisonError::into_inner) = (publish && from != to && change.len() <= 32 * 1024 * 1024)
+                .then(|| Publication {
+                    from,
+                    to,
+                    update: Update(std::mem::take(&mut change)),
+                });
             change
         };
         self.changed();
@@ -428,6 +456,14 @@ impl sync::SharedDocument for ProjectDocument {
     fn updates_since(&self, theirs: Version) -> Result<Option<Update>, SyncError> {
         // Busy taking something in: nothing now (asked again soon).
         let Some(copy) = self.try_copy() else { return Ok(None) };
+        if let Some(step) = self
+            .publication
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_if(|step| step.from == theirs.0 && step.to == copy.version())
+        {
+            return Ok(Some(step.update));
+        }
         let missing = copy.updates_since(&theirs.0).map_err(|_| SyncError::NotAVersion)?;
         Ok(missing.map(Update))
     }
@@ -476,11 +512,11 @@ impl sync::SharedDocument for ProjectDocument {
 
 impl project::Project for ProjectDocument {
     fn execute(&self, action: ProjectAction) -> Result<(), ProjectError> {
-        self.execute_all(&[action]).map(drop)
+        self.edit(&[action], true).map(drop)
     }
 
     fn execute_all(&self, actions: Vec<ProjectAction>) -> Result<(), ProjectError> {
-        ProjectDocument::execute_all(self, &actions).map(drop)
+        self.edit(&actions, true).map(drop)
     }
 
     fn state(&self) -> ProjectState {
