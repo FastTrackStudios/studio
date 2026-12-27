@@ -590,3 +590,26 @@ fn bypass_keeps_an_unwilling_insert_running() {
         assert!((sample - input(n - 64, 0) * (1. - 2. * wet)).abs() < 1e-5);
     }
 }
+
+#[test]
+fn bypass_rest_preserves_wrapped_history_for_every_delay() {
+    for capacity in [0, 1, 7, 1025] {
+        let mut line = vec![0.; capacity];
+        let mut history = vec![0.; capacity];
+        let mut at = 0;
+        for frames in [3, 19, 128, 1024, 1, 0, 255] {
+            let source: Vec<_> = (0..frames).map(|n| (history.len() + n) as f32).collect();
+            let mut out = vec![0.; frames];
+            history.extend_from_slice(&source);
+            for delay in 0..=capacity {
+                crate::aligned_dry(&line, at, delay, &source, &mut out);
+                let end = history.len() - delay;
+                assert_eq!(out, history[end - frames..end]);
+            }
+            crate::remember_dry(&mut line, at, &source);
+            if capacity > 0 {
+                at = (at + frames) % capacity;
+            }
+        }
+    }
+}

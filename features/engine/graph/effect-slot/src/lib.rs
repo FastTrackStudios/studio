@@ -448,6 +448,29 @@ impl EffectSlot {
     }
 }
 
+fn aligned_dry(line: &[f32], at: usize, delay: usize, source: &[f32], output: &mut [f32]) {
+    let past = delay.min(source.len());
+    if past > 0 {
+        let start = (at + line.len() - delay) % line.len();
+        let first = past.min(line.len() - start);
+        output[..first].copy_from_slice(&line[start..start + first]);
+        output[first..past].copy_from_slice(&line[..past - first]);
+    }
+    output[past..].copy_from_slice(&source[..source.len() - past]);
+}
+
+fn remember_dry(line: &mut [f32], at: usize, source: &[f32]) {
+    if line.is_empty() {
+        return;
+    }
+    let skip = source.len().saturating_sub(line.len());
+    let start = (at + skip) % line.len();
+    let last = &source[skip..];
+    let first = last.len().min(line.len() - start);
+    line[start..start + first].copy_from_slice(&last[..first]);
+    line[..last.len() - first].copy_from_slice(&last[first..]);
+}
+
 impl Processor for EffectSlot {
     fn name(&self) -> &'static str {
         self.effect.name()
@@ -543,23 +566,30 @@ impl Processor for EffectSlot {
             return;
         };
         let frames = (block.frames as usize).min(out.frames());
-        if self.delay == 0 && self.fading == 0 && self.lines.first().is_none_or(Vec::is_empty) {
-            if self.now == 1.0 && target == 1.0 {
-                return;
-            }
-            if self.now == 0.0
-                && target == 0.0
-                && let Some(input) = dry
-                && input.channels() > 0
-                && input.frames() >= frames
-            {
-                for ch in 0..self.lines.len().min(out.channels()) {
-                    out.channel_mut(ch)[..frames].copy_from_slice(&input.channel(ch.min(input.channels() - 1))[..frames]);
-                }
-                return;
-            }
-        }
         let length = self.lines.first().map_or(0, Vec::len);
+        if self.now == target
+            && self.fading == 0
+            && self.priming == 0
+            && (target == 0.0 || target == 1.0)
+            && let Some(input) = dry
+            && input.channels() > 0
+            && input.frames() >= frames
+        {
+            // Fully wet still records the last dry samples for a later
+            // bypass. Fully dry needs only the first delay frames from
+            // the ring. Everything later already lies in this input.
+            for (ch, line) in self.lines.iter_mut().enumerate().take(out.channels()) {
+                let source = &input.channel(ch.min(input.channels() - 1))[..frames];
+                if target == 0.0 {
+                    aligned_dry(line, self.at, self.delay, source, &mut out.channel_mut(ch)[..frames]);
+                }
+                remember_dry(line, self.at, source);
+            }
+            if length > 0 {
+                self.at = (self.at + frames) % length;
+            }
+            return;
+        }
         let settled = self.now == target && target == 1.0;
         for k in 0..frames {
             let share = self.moved(target);
