@@ -125,7 +125,7 @@ pub(crate) fn LoadWarning() -> Element {
             keys.0.call(());
         }
     };
-    let mut warning = use_signal(|| None);
+    let mut warning = screen.status.overload;
     let working = use_signal(|| false);
     let mut error = use_signal(String::new);
     let mut dismissed = use_signal(|| None);
@@ -160,7 +160,7 @@ pub(crate) fn LoadWarning() -> Element {
     let name = strip.name.clone();
     drop(song);
     rsx! {
-        div {style:"position:absolute;top:4px;left:8px;z-index:8;background:#24262c;color:#ffcf80;padding:6px 10px;border-radius:5px;font-size:13px;",
+        div {style:"flex:none;color:inherit;padding:6px 10px;border-radius:5px;font-size:13px;",
             "{name} · FX used {percent}% of the audio block  "
             button {style:"background:#2668d5;color:white;padding:4px 10px;",disabled:working(),onclick:move |_|{
                 if !working(){begin(&screen,track,Some(0.),working,error,move || {close();warning.set(None)});}

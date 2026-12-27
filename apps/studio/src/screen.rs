@@ -229,6 +229,8 @@ pub struct Screen {
     pub(crate) platform: Platform,
     pub project: Signal<ProjectState>,
     pub timeline: Signal<Timeline>,
+    pub hit_selection: Signal<timeline_view_model::hits::Selection>,
+    pub hit_quantize: Signal<timeline_view_model::hits::Quantize>,
     /// The notes this person has selected in the MIDI editor, and what
     /// this window's editor shows (`midi_selection`, `midi_editor`).
     pub midi_shown: Signal<(midi_selection::MidiSelection, midi_editor::MidiView)>,
@@ -292,6 +294,7 @@ pub struct Screen {
     pub lights_menu: Signal<bool>,
     /// Whether the title bar's Open lists the recent sessions.
     pub sessions_menu: Signal<bool>,
+    pub(crate) status: crate::status::Status,
     /// The title bar's status panel open (Audio, MIDI, Sync), if any.
     pub status_menu: Signal<Option<crate::status_icons::Panel>>,
     /// Settings open in the window, where it's a drawer (a phone; a window
@@ -363,6 +366,7 @@ pub struct Screen {
     /// When the meters are next read, and when they last were (ms).
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
+    pub(crate) low_space: Signal<Option<u64>>,
     /// This window's edits of the looks and colour presets, to take back.
     pub look_history: Rc<RefCell<desk_items::look_history::LookHistory>>,
     /// What the last look for the song's missing files came to, until its
@@ -381,6 +385,7 @@ pub struct Screen {
     /// An edited song with no folder being saved in one of its own, where a
     /// try that failed was, and when the next may be.
     keeping: Rc<RefCell<Keeping>>,
+    status_checked: Rc<Cell<f64>>,
     kept_looked: Rc<Cell<f64>>,
     /// Which look that was (the engine numbers them).
     media_look: Rc<Cell<u64>>,
@@ -657,6 +662,8 @@ impl Screen {
             people_looked: Rc::new(Cell::new(None)),
             project: Signal::new(project),
             timeline: Signal::new(timeline),
+            hit_selection: Signal::new(Default::default()),
+            hit_quantize: Signal::new(Default::default()),
             midi_shown: Signal::new(Default::default()),
             others: Signal::new(others),
             people: Signal::new(everyone),
@@ -680,6 +687,7 @@ impl Screen {
             lights_chip: Signal::new(None),
             lights_menu: Signal::new(false),
             sessions_menu: Signal::new(false),
+            status: Default::default(),
             status_menu: Signal::new(None),
             settings_drawer: Signal::new(None),
             render_sheet: Signal::new(crate::render_window::RenderSheet::default()),
@@ -714,6 +722,7 @@ impl Screen {
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
+            low_space: Signal::new(None),
             look_history: Rc::default(),
             missing_media: Signal::new(None),
             unavailable_slots: Signal::new(Vec::new()),
@@ -722,6 +731,7 @@ impl Screen {
             unwritten: Signal::new(None),
             told: Signal::new(None),
             keeping: Rc::default(),
+            status_checked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
             song_name: Signal::new(None),
@@ -1141,6 +1151,10 @@ impl Screen {
         let done = self.run_request(action);
         let mut refused = self.refused;
         match done {
+            Err(actions::Refusal::Recording(recording::RecordingError::LowSpace { seconds })) => {
+                let mut ask = self.low_space;
+                ask.set(Some(seconds));
+            }
             // A person's first save of an imported song: asked where.
             Err(actions::Refusal::ProjectFile(project_file::ProjectFileError::Untitled)) => self.choose_first_save(),
             Ok(_) => {}
@@ -1190,6 +1204,8 @@ impl Screen {
         if self.asked_on.replace(song) == song {
             return;
         }
+        let mut failure = self.status.save_error;
+        failure.set(None);
         let mut staging = self.staging;
         staging.write().clear();
         let mut pins = self.pinned_effects;
@@ -1316,7 +1332,7 @@ impl Screen {
         ) && self.song_file().0.is_some()
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
-            self.send_asks(&apart, vec![(action, AskedFor::Done)]);
+            self.send_asks(&apart, vec![(action, AskedFor::Save)]);
             return Ok(None);
         }
         // A kit can add tens of thousands of slices in one step. Undo and
@@ -1857,6 +1873,62 @@ impl Screen {
         self.redraw();
     }
 
+    fn hit_key(&self, chord: &key_bindings::Chord, repeat: bool) -> bool {
+        use key_bindings::{Context, Keys, Lookup};
+        let mut selection = self.hit_selection;
+        if selection.peek().ids.is_empty() {
+            return false;
+        }
+        let context = Context::Custom("hits".into());
+        let action = {
+            let keys = self.keys.borrow();
+            let Lookup::Run(binding) = keys.lookup(&context, &Keys(vec![chord.clone()])) else {
+                return false;
+            };
+            if binding.context != context {
+                return false;
+            }
+            binding.run.name.clone()
+        };
+        let mut selected = selection.peek().clone();
+        let mut quantize = self.hit_quantize;
+        let project = self.platform.studio.borrow().project();
+        if !selected
+            .group
+            .and_then(|id| project.editing.group(id))
+            .is_some_and(|g| selected.ids.iter().all(|id| g.event(id).is_some()))
+        {
+            selection.set(Default::default());
+            return false;
+        }
+        let step = matches!(action.as_str(), "audio_editor.next_hit" | "audio_editor.previous_hit");
+        if repeat && !step {
+            return true;
+        }
+        let edit = match action.as_str() {
+            "audio_editor.quantise_bar" => {
+                let open = quantize.peek().open;
+                quantize.write().open = !open;
+                None
+            }
+            "audio_editor.quantise" => selected.timing(&project, Some(*quantize.peek()), false),
+            "edit.revert" => selected.timing(&project, None, false),
+            "audio_editor.delete_hits" => selected.timing(&project, None, true),
+            "audio_editor.next_hit" | "audio_editor.previous_hit" => selected.step(
+                &timeline_view_model::hits::hit_marks(&project),
+                action == "audio_editor.previous_hit",
+            ),
+            _ => return false,
+        };
+        if *selection.peek() != selected {
+            selection.set(selected);
+        }
+        if let Some(edit) = edit {
+            self.run(edit);
+        }
+        true
+    }
+
     /// A key gone down in the window: its one owner of keys. Typing comes
     /// first (a field with focus takes every key); then the focused
     /// panel's tools (a key a panel used reaches here with `used`); then the
@@ -1869,6 +1941,16 @@ impl Screen {
         let context = self.key_context.borrow_mut().take().unwrap_or_default();
         if keyboard_focus::typing() || used {
             return false;
+        }
+        if matches!(context, key_bindings::Context::Global | key_bindings::Context::Main)
+            && self.sequence.borrow().pending().0.is_empty()
+            && self.hit_key(&chord, repeat)
+        {
+            return true;
+        }
+        if self.hit_selection.peek().cleared_auto {
+            let mut selected = self.hit_selection;
+            selected.write().cleared_auto = false;
         }
         // Escape puts the effect's window on top away first, once no
         // sequence is waiting for it.
@@ -2965,6 +3047,11 @@ impl Screen {
             let left = hearing.peek().saturating_sub(1);
             hearing.set(left);
         }
+        if matches!(asked, AskedFor::Save) {
+            let mut failure = self.status.save_error;
+            failure.set(ran.answer.err().map(|why| why.to_string()));
+            return;
+        }
         match (ran.answer, asked) {
             (Ok(Some(value)), AskedFor::Sung { item, source, song, tries }) => {
                 if let Ok(vocal_tuning::TuningAnswer::Curve(curve)) = serde_json::from_value(value) {
@@ -3289,7 +3376,7 @@ impl Screen {
                         .take(folder)
                         .and_then(|()| engine.keep_untitled(folder).map_err(|why| why.to_string()));
                     let mut refused = self.refused;
-                    refused.set(saved.err());
+                    refused.set(saved.err().map(|why| format!("Save failed: {why}")));
                     return;
                 }
                 self.run_action(
@@ -3559,7 +3646,12 @@ impl Screen {
             self.theme_looked.set(now);
             self.follow_theme_files();
         }
-        if now - self.kept_looked.get() >= KEPT_EVERY_MS {
+        let slow = now - self.kept_looked.get() >= KEPT_EVERY_MS;
+        if slow || now - self.status_checked.get() >= 150. {
+            self.status_checked.set(now);
+            self.status.sample(self, slow);
+        }
+        if slow {
             self.kept_looked.set(now);
             self.follow_kept(now);
             if let Some(hub) = &self.platform.hub {
@@ -4053,7 +4145,7 @@ impl Screen {
     }
 
     #[tracing::instrument(skip_all, name = "ui.follow_transport")]
-    fn follow_transport(&self) {
+    pub(crate) fn follow_transport(&self) {
         let (state, now) = {
             let studio = self.platform.studio.borrow();
             let transport = studio.transport();
@@ -4172,6 +4264,8 @@ pub fn App() -> Element {
     use_context_provider(|| screen.mouse.clone());
     use_context_provider(|| screen.values.clone());
     use_context_provider(|| screen.midi_mouse.clone());
+    use_context_provider(|| screen.hit_selection);
+    use_context_provider(|| screen.hit_quantize);
     use_context_provider(|| screen.your_tools.clone());
     use_context_provider({
         let screen = screen.clone();
@@ -4271,25 +4365,18 @@ pub fn App() -> Element {
                 }
             },
             SetlistBarHere {}
-            crate::missing_media::MissingMediaHere {}
-            crate::effects_not_running::EffectsNotRunningHere {}
-            crate::listed_line::NotImportedHere {}
-            crate::unwritten::UnwrittenHere {}
-            crate::unwritten::ToldHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}
                 }
                 NavigatorHere {}
                 div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
-                // Over the work area's foot, inside the window whatever the
-                // dock holds: a line after the dock went below a tall mixer.
-                RefusedLine {}
-                crate::freeze::LoadWarning {}
             }
+            crate::record_space::Confirm {}
             KeyLine {}
             PerfLine {}
             SignalPedalHere {}
+            crate::status::Bar {}
             // An open inside the window, over everything while it runs.
             crate::opening::OpeningOver {}
             // The lights link's menu, as the mode selector's.
@@ -4603,6 +4690,22 @@ fn apply_to_dock(dock: Dock, intent: DockIntent) -> Result<(), workspace::DockEr
 /// the profile's bindings in that panel's context (`Screen::key`). Every
 /// window chord (⌘, Settings, ⌘N, ⌘1–9 screensets) is the keymap's.
 pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent) {
+    let mut status = screen.status.open;
+    match e.key().to_string().as_str() {
+        "F8" if e.modifiers().is_empty() => {
+            e.prevent_default();
+            if !e.is_auto_repeating() {
+                status.toggle();
+            }
+            return;
+        }
+        "Escape" if *status.peek() => {
+            e.prevent_default();
+            status.set(false);
+            return;
+        }
+        _ => {}
+    }
     // A rack menu can close under the pointer, leaving focus on the
     // window. Space still belongs to the visible transport.
     let mut sheet = screen.render_sheet;
@@ -5509,6 +5612,7 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
 enum AskedFor {
     /// Nothing: the engine did it.
     Done,
+    Save,
     /// The engine did it to these items: what it made is selected with them.
     Pieces(Vec<item::ItemId>),
     /// The best comp proposed is made, of this editing group.
@@ -5563,7 +5667,7 @@ impl AskedFor {
     /// Whether a step of the song's comes of it.
     fn changes_the_song(&self) -> bool {
         match self {
-            AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging(..) => true,
+            AskedFor::Save | AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging(..) => true,
             AskedFor::CleanUp(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
@@ -7421,7 +7525,7 @@ fn KeyLine() -> Element {
 }
 
 #[component]
-fn RefusedLine() -> Element {
+pub(crate) fn RefusedLine() -> Element {
     let screen: Screen = use_context();
     let refused = (screen.refused)();
     let (display, text) = match &refused {
@@ -7433,8 +7537,8 @@ fn RefusedLine() -> Element {
         div {
             "data-testid": "refused",
             title: "Click to dismiss",
-            style: "display:{display}; position:absolute; left:0; right:0; bottom:0; z-index:40; padding:6px 10px; \
-                    background:#7f1d1d; color:#fecaca; font-size:12px; border-top:1px solid #b91c1c; cursor:pointer;",
+            style: "display:{display}; flex:none; padding:6px 10px; \
+                    color:inherit; font-size:12px; cursor:pointer;",
             onclick: move |_| dismissed.set(None),
             "Refused: {text}"
         }
@@ -7577,11 +7681,11 @@ pub(crate) fn use_body() -> (f32, f32) {
     match (viewport, given) {
         (Some(Viewport(size)), _) => {
             let (w, h) = size();
-            (w as f32, (h as f32 - SHELL_TOP_BAR).max(0.0))
+            (w as f32, (h as f32 - SHELL_TOP_BAR - 22.).max(0.0))
         }
         (None, given) => {
             let WindowSize(w, h) = given.unwrap_or_default();
-            (w as f32, h as f32)
+            (w as f32, (h as f32 - 22.).max(0.))
         }
     }
 }

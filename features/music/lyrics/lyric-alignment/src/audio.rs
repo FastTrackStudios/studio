@@ -31,7 +31,7 @@ impl AudioBuffer {
         // (Was `fts_sample::load_mono_f32` with no target rate; that crate is
         // not in this workspace, and a WAV decode plus downmix is all it did.)
         let audio_error = |e: hound::Error| SyncError::Audio(e.to_string());
-        let mut reader = hound::WavReader::open(path).map_err(audio_error)?;
+        let mut reader = audio_files::wave::Reader::open(path).map_err(audio_error)?;
         let spec = reader.spec();
         let interleaved: Vec<f32> = match spec.sample_format {
             hound::SampleFormat::Float => reader
@@ -85,7 +85,8 @@ impl AudioBuffer {
             bits_per_sample: 16,
             sample_format: hound::SampleFormat::Int,
         };
-        let mut writer = hound::WavWriter::create(path.as_ref(), spec).map_err(|e| SyncError::Audio(format!("create wav: {e}")))?;
+        let mut writer =
+            audio_files::wave::Writer::create(path.as_ref(), spec).map_err(|e| SyncError::Audio(format!("create wav: {e}")))?;
         for &s in &self.samples {
             let v = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
             writer.write_sample(v).map_err(|e| SyncError::Audio(format!("write sample: {e}")))?;

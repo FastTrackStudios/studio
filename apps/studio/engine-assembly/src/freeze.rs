@@ -155,6 +155,7 @@ impl crate::Engine {
     /// Render on the engine's own offline copy. Only the aligned post-FX
     /// tap is written. An unavailable tap never falls back to a solo render.
     pub fn freeze_track(&self, track: TrackId, tail: f64) -> Result<ItemAction, String> {
+        let _job = crate::Activity::start(&self.jobs, "Freezing track");
         let folder = self.session_folder().ok_or("Save the song before freezing a track")?;
         self.freeze_in(track, tail, &folder)
     }
@@ -218,8 +219,8 @@ impl crate::Engine {
         {
             return Err("No aligned pre-fader tap".into());
         }
-        let mut file = hound::WavReader::open(&path).map_err(|e| e.to_string())?;
-        if u64::from(file.duration()) != frames || file.spec().sample_rate != rate || file.spec().channels != 2 {
+        let mut file = audio_files::wave::Reader::open(&path).map_err(|e| e.to_string())?;
+        if file.duration() != frames || file.spec().sample_rate != rate || file.spec().channels != 2 {
             return Err("Incomplete freeze file".into());
         }
         let mut audible = false;

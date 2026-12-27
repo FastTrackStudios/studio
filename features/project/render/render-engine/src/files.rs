@@ -171,7 +171,7 @@ fn write_wav(path: &Path, samples: &[f32], format: Format, replace: bool) -> Res
         },
     };
     let written = (|| -> Result<(), hound::Error> {
-        let mut writer = hound::WavWriter::new(std::io::BufWriter::new(part.as_file_mut()), spec)?;
+        let mut writer = audio_files::wave::Writer::new(std::io::BufWriter::new(part.as_file_mut()), spec)?;
         let full = |bits: u16| f64::from((1_u32 << (bits - 1)) - 1);
         for &s in samples {
             if float {
@@ -202,7 +202,7 @@ pub fn read_float(path: &Path) -> Result<Vec<f32>, ListenError> {
     let failed = |why: String| ListenError::Failed {
         why: format!("{}: {why}", path.display()),
     };
-    let reader = hound::WavReader::open(path).map_err(|why| failed(why.to_string()))?;
+    let reader = audio_files::wave::Reader::open(path).map_err(|why| failed(why.to_string()))?;
     reader
         .into_samples::<f32>()
         .collect::<Result<_, _>>()
@@ -254,7 +254,7 @@ pub fn tapped(
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|why| failed(path, why.to_string()))?;
         }
-        writers.push(hound::WavWriter::create(part, spec).map_err(|why| failed(path, why.to_string()))?);
+        writers.push(audio_files::wave::Writer::create(part, spec).map_err(|why| failed(path, why.to_string()))?);
     }
     let written = (|| -> Result<(), ListenError> {
         let mut played = Vec::with_capacity(TAPPED_CHUNK * 2);

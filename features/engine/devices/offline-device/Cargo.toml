@@ -13,6 +13,7 @@ kind = "impl"
 audio-device.workspace = true
 audio.workspace = true
 time.workspace = true
+audio-files = { path = "../../../project/media/audio-files", default-features = false, features = ["write"] }
 hound.workspace = true
 
 [dev-dependencies]

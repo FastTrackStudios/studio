@@ -1594,6 +1594,7 @@ actions! {
     }
     Recorder("recorder", recording::RecorderAction, recording::RecorderAction) {
         StartRecording "start_recording" Changes,
+        RecordAnyway "record_anyway" Changes,
         StopRecording "stop_recording" Changes,
         ToggleRecording "toggle_recording" Changes,
     }

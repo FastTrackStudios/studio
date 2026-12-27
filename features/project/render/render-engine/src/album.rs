@@ -284,7 +284,7 @@ impl Prepared {
     }
 
     fn reference(&mut self, path: &Path, rate: u32) -> Result<(), String> {
-        let mut wav = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+        let mut wav = audio_files::wave::Reader::open(path).map_err(|e| e.to_string())?;
         let spec = wav.spec();
         if !(1..=2).contains(&spec.channels) || spec.sample_rate == 0 || wav.duration() == 0 {
             return Err("choose a mono or stereo reference WAV".into());

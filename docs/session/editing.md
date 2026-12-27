@@ -1,6 +1,6 @@
 # Editing recorded parts
 
-Vocals, guitars, bass and keys, in the arrangement. (A drum kit is edited in the audio editor, whole.)
+Vocals, guitars, bass, keys and drum hits in the arrangement.
 
 An edit works on the selected items. With none selected it takes what plays on the selected tracks inside the time selection, or under the edit cursor. Items in a group, and tracks in an edit group, follow. Each edit is one undo step.
 
@@ -62,6 +62,27 @@ In the REAPER set, drag an item to move it, Ctrl-drag to copy or Alt-drag to sli
 | where two items touch | Ctrl drag | move the edit point |
 
 Several selected items, and whole groups, go together. Items and edges snap to the grid, their neighbours and the edit cursor; hold Ctrl or Shift for free.
+
+## Hits on the waveform
+
+Click **Hits** on the closed Drums folder. If the button is hidden, make the row taller. Leave the panel closed. The folder shows all the pieces together. Open it to see the kick and snare separately. The search reads the playing take. To inspect another take, choose it and run the search again.
+
+Hollow flags are unchecked detections. Solid flags are checked or placed by hand. Amber lines warn of possible bleed or an uncertain detection. A brighter line with a white flag marks quantized timing. A heavier line with an amber flag marks a hand placement. Ghost notes have half-height lines. Zoom in to separate strokes less than six pixels apart.
+
+Click a flag to select it. To select several hits in one group, start in the top ten pixels of the row between flags and drag across them. The blue line from the ruler shows where the grabbed hit will land. The middle of the waveform stays available for item edits.
+
+| Gesture | Result |
+|---|---|
+| Shift-click a flag | Approve the hit so detection keeps it |
+| Drag a flag | Move the selected hits with the group’s audio, using the current snap setting |
+| Ctrl-drag a flag | Correct the marker without moving audio |
+| Drag the square at the foot | Stretch the audio on either side |
+| Alt-click a flag | Remove the marker and leave the audio in place |
+| Double-click between flags at the top of a single-piece row | Add a hit near the attack |
+
+While hits are selected, use **Tab** and **Shift+Tab** to step forward and back. **Shift+Q** shows the grid and strength. **Q** quantizes the selected stretch. **Alt+Q** restores the recorded timing. **Backspace** clears automatic timing first. Press it again to clear hand placements. Click the waveform away from the flag strip to return to item shortcuts.
+
+Shading marks fills and protected ranges. At the foot of an edit row, blue marks a changed rate of at least 0.85×, amber marks slower audio and red marks 0.50× or slower. Zoom in to read the rate.
 
 ## Clean Up
 

@@ -148,11 +148,13 @@ fn build(job: &Job, revision: u64, items: &mut timeline_view_model::ItemsMemo, s
     let derived = Derived::of(&job.project, &job.timeline, &job.look, &job.tracks, &job.shut, revision, items);
     let (row_of, lane_height) = crate::canvas::row_index(&job.tracks, &job.plan, &job.envelopes, &job.takes);
     let below = Below {
+        selected_hits: None,
         takes: &job.takes,
         envelopes: &job.envelopes,
         lanes: &derived.lanes,
         roles: &derived.roles,
         hits: &derived.hits,
+        strips: &derived.strips,
         fields: &derived.fields,
         tempo: derived.tempo,
         faces: &derived.faces,

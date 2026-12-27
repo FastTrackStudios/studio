@@ -24,6 +24,7 @@ jobs.workspace = true
 dsp-core = { workspace = true, features = ["audio", "loudness"] }
 # A file at another rate than the engine's: media's resampler.
 rubato.workspace = true
+audio-files = { path = "../../media/audio-files", default-features = false, features = ["write"] }
 hound.workspace = true
 # A render's statistics as a page of its own.
 render-page.workspace = true

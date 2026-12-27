@@ -1082,7 +1082,7 @@ fn start_shared(
         rate: config.rate.hz(),
     });
     let peaks: media::PeakStoreRef = Arc::new(Traced(peak_store::PeakFiles::new(media.clone()).with_jobs(jobs.clone())));
-    let peak_builder = Arc::new(peaks::Builder::start(peaks.clone(), config.keep_beside_media));
+    let peak_builder = Arc::new(peaks::Builder::start(peaks.clone(), jobs.clone(), config.keep_beside_media));
     let streaming: media_streaming::StreamingRef =
         Arc::new(Traced(streaming_store::StreamingStore::new(".", media.clone(), peaks.clone())));
     {
@@ -1432,3 +1432,18 @@ extern crate self as studio_engine;
 
 #[cfg(test)]
 mod tests;
+
+/// Work without intermediate cancellation points. Retire it on every exit.
+struct Activity(jobs::JobsRef, jobs::JobId);
+impl Activity {
+    fn start(board: &jobs::JobsRef, label: &str) -> Self {
+        use jobs::Jobs as _;
+        Self(board.clone(), board.start(label.into(), 0, false))
+    }
+}
+impl Drop for Activity {
+    fn drop(&mut self) {
+        use jobs::Jobs as _;
+        self.0.finish(self.1);
+    }
+}

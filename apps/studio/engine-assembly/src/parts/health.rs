@@ -295,16 +295,40 @@ impl Engine {
         drop(mix);
         let readings = self.readings();
         let budget = self.reading_device().block_ms() * 1000.;
-        self.effect_load
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .observe(&readings, budget);
+        use project_file::{ProjectFileAnswer, ProjectFileQuery, ProjectFiles as _};
+        let saved = matches!(
+            self.files.read(ProjectFileQuery::ListVersions),
+            ProjectFileAnswer::Versions { unsaved: Some(false), .. }
+        );
+        // Check the recording volume on the keeper, outside the frame loop.
+        let remaining = self.space_for(&state);
+        {
+            let mut load = self.effect_load.lock().unwrap_or_else(PoisonError::into_inner);
+            load.observe(&readings, budget);
+            load.remaining = remaining;
+            load.saved = Some(saved);
+        }
         let status = self.device_status();
         tracing::info!(
             { telemetry::metric::DEVICE_XRUNS } = status.xruns,
             frames = status.frames,
             "device report"
         );
+    }
+
+    /// The keeper checks the song outside the frame loop. None before its first report.
+    pub fn song_saved(&self) -> Option<bool> {
+        self.effect_load.try_lock().ok()?.saved
+    }
+
+    /// Time on the recording volume at the armed inputs’ current PCM rate.
+    pub fn recording_seconds_left(&self) -> Option<u64> {
+        self.effect_load.try_lock().ok()?.remaining
+    }
+
+    /// Last keeper sample, without consuming the audio health interval.
+    pub fn audio_load(&self) -> Option<f64> {
+        Some(self.effect_load.try_lock().ok()?.cpu)
     }
 
     /// The most expensive track if its effects alone exceeded the device
@@ -359,6 +383,9 @@ pub(crate) fn looping_of(transport: &transport::TransportState) -> Option<(f64, 
 #[derive(Default)]
 pub(crate) struct EffectLoad {
     blocks: u64,
+    cpu: f64,
+    remaining: Option<u64>,
+    saved: Option<bool>,
     micros: BTreeMap<TrackId, f64>,
     worst: Option<(TrackId, u32)>,
 }
@@ -370,7 +397,10 @@ impl EffectLoad {
         let mut micros = BTreeMap::new();
         for r in readings {
             match r.part {
-                Part::Graph => blocks = r.stats.blocks,
+                Part::Graph => {
+                    blocks = r.stats.blocks;
+                    self.cpu = r.stats.load_percent;
+                }
                 Part::Effect { track } => *micros.entry(TrackId(track)).or_insert(0.) += r.stats.mean_micros * r.stats.blocks as f64,
                 _ => {}
             }

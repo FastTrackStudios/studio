@@ -2,7 +2,7 @@
 use crate::{files, measure};
 use serde::{Deserialize, Serialize};
 use std::{
-    io::{BufWriter, Seek, Write},
+    io::{BufWriter, Write},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
@@ -105,9 +105,6 @@ fn quantize(audio: &mut [f32], bits: u16, track: u32, gain: f64) -> Result<(), S
 // Integer codes up to 24 bits are exactly representable in f32.
 fn encode(file: &mut NamedTempFile, audio: &[f32], rate: u32, bits: u16, tags: &Tags) -> Result<(), String> {
     let extra = metadata(tags);
-    if audio.len() as u64 * u64::from(bits / 8) + extra.len() as u64 + 128 > u64::from(u32::MAX) {
-        return Err("Master exceeds the RIFF WAV size limit".into());
-    }
     let spec = hound::WavSpec {
         channels: 2,
         sample_rate: rate,
@@ -115,24 +112,20 @@ fn encode(file: &mut NamedTempFile, audio: &[f32], rate: u32, bits: u16, tags: &
         sample_format: hound::SampleFormat::Int,
     };
     let err = |e: hound::Error| e.to_string();
-    let mut writer = hound::WavWriter::new(BufWriter::new(&mut *file), spec).map_err(err)?;
+    let mut writer = audio_files::wave::Writer::new(BufWriter::new(&mut *file), spec).map_err(err)?;
     let scale = 1i32 << (bits - 1);
     for &s in audio {
         writer.write_sample((s * scale as f32) as i32).map_err(err)?;
     }
-    writer.finalize().map_err(err)?;
-    let end = file.seek(std::io::SeekFrom::End(0)).map_err(io)?;
-    file.write_all(&extra).map_err(io)?;
-    file.seek(std::io::SeekFrom::Start(4)).map_err(io)?;
-    file.write_all(&((end + extra.len() as u64 - 8) as u32).to_le_bytes()).map_err(io)
+    writer.finish_with(&extra).map_err(err)
 }
+
 fn io(e: std::io::Error) -> String {
     e.to_string()
 }
-
 /// A native-rate, stereo, float mix from Bounce.
 pub fn deliver(input: &Path, folder: &Path, tags: &Tags, ceiling: f64) -> Result<Vec<Report>, String> {
-    let reader = hound::WavReader::open(input).map_err(|e| e.to_string())?;
+    let reader = audio_files::wave::Reader::open(input).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     if spec.channels != 2 || spec.sample_format != hound::SampleFormat::Float || !render::SAMPLE_RATES.contains(&spec.sample_rate) {
         return Err("Choose a stereo 32-bit float bounce at project rate".into());
@@ -245,9 +238,6 @@ fn program(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64, s
     for (bits, to) in [(24, rate), (16, 44100)] {
         let convert = |frame: usize| ((frame as u64 * u64::from(to) + u64::from(rate) / 2) / u64::from(rate)) as usize;
         let frames = convert(audio.len() / 2);
-        if frames as u64 * 2 * u64::from(bits / 8) + 128 > u64::from(u32::MAX) {
-            return Err("Master exceeds the RIFF WAV size limit".into());
-        }
         let mut samples = files::resample(audio, rate, to, frames).map_err(|e| format!("{e:?}"))?;
         // One gain for the entire programme. Every split uses its exact
         // slice of the final PCM, including the same dither and filter tails.

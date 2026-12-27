@@ -1,0 +1,385 @@
+//! Window-local view of the job board, device and song. Only the footer
+//! subscribes to progress. Window descriptions use the same snapshot.
+use crate::screen::Screen;
+use dioxus::prelude::*;
+use jobs::{Job, Jobs as _};
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Status {
+    pub open: Signal<bool>,
+    jobs: Signal<Vec<Job>>,
+    device: Signal<Device>,
+    pub overload: Signal<Option<(track::TrackId, u32)>>,
+    pub save_error: Signal<Option<String>>,
+}
+
+#[derive(Clone, Default, PartialEq, serde::Serialize)]
+struct Device {
+    recording_seconds_left: Option<u64>,
+    lost: bool,
+    text: String,
+}
+
+impl Status {
+    pub fn sample(mut self, screen: &Screen, slow: bool) {
+        let Some(hub) = &screen.platform.hub else { return };
+        let engine = hub.borrow().engine().clone();
+        let jobs = engine.jobs.list();
+        if *self.jobs.peek() != jobs {
+            self.jobs.set(jobs);
+        }
+        if !slow {
+            return;
+        }
+        let status = engine.device_status();
+        let mut parts = Vec::new();
+        if let Some(config) = status.config {
+            parts.push(format!("{} Hz · {} frames", config.rate.hz(), config.block_frames));
+        }
+        if let Some(cpu) = engine.audio_load() {
+            parts.push(format!("CPU {cpu:.0}%"));
+        }
+        parts.push(count(status.xruns as usize, "dropout", "dropouts"));
+        if let Some(saved) = engine.song_saved() {
+            parts.push(
+                if saved && screen.unwritten.peek().is_none() && self.save_error.peek().is_none() {
+                    "Saved"
+                } else {
+                    "Unsaved"
+                }
+                .into(),
+            );
+        }
+        let now = Device {
+            recording_seconds_left: engine.recording_seconds_left(),
+            lost: status.lost || matches!(engine.device_name().as_str(), "" | "offline"),
+            text: parts.join("   ·   "),
+        };
+        if *self.device.peek() != now {
+            self.device.set(now);
+        }
+    }
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn job_text(job: &Job) -> String {
+    if job.cancelled {
+        return format!("Stopping {}", job.label);
+    }
+    if job.total == 0 {
+        return job.label.clone();
+    }
+    if job.label == "Loading waveforms" {
+        return format!("Waveforms {} of {}", job.done, job.total);
+    }
+    format!("{}  {:.0}%", job.label, 100. * job.done as f64 / job.total as f64)
+}
+
+fn newest(jobs: &[Job]) -> String {
+    // Each uncached file also has its own cancel button inside the list.
+    let batch = jobs.iter().any(|j| j.label == "Loading waveforms");
+    let mut visible = jobs.iter().rev().filter(|j| !batch || !j.label.starts_with("Peaks for "));
+    let Some(job) = visible.next() else { return "Status".into() };
+    let mut title = job_text(job);
+    let more = visible.count();
+    if more > 0 {
+        title.push_str(&format!("   +{more}"));
+    }
+    title
+}
+
+#[derive(Default, Clone, PartialEq, serde::Serialize)]
+struct Notices {
+    lost: bool,
+    following: bool,
+    save_refused: bool,
+    urgent: Vec<String>,
+    other: Vec<String>,
+}
+
+fn urgent_message(message: &str) -> bool {
+    message.starts_with("Recording stopped") || message.contains("couldn't be saved") || message.contains("wasn't kept")
+}
+
+fn notices(screen: &Screen) -> Notices {
+    let mut list = Notices {
+        lost: screen.status.device.read().lost,
+        following: screen.link.read().lock.is_some() && !screen.link.read().detached,
+        ..Default::default()
+    };
+    if screen
+        .status
+        .device
+        .read()
+        .recording_seconds_left
+        .is_some_and(|seconds| seconds < 300)
+    {
+        list.urgent.push("Recording drive almost full".into());
+    }
+    if list.lost {
+        list.urgent.push("No audio device".into());
+    }
+    if screen.unwritten.read().is_some() {
+        list.urgent.push("Edits not saved".into());
+    }
+    if screen.status.save_error.read().is_some() {
+        list.urgent.push("Save failed".into());
+    }
+    if let Some(told) = screen.told.read().as_deref() {
+        if urgent_message(told) {
+            list.urgent.push(
+                if told.starts_with("Recording stopped") {
+                    "Recording stopped"
+                } else {
+                    "Changes not saved"
+                }
+                .into(),
+            );
+        } else {
+            list.other.push("Song notice".into());
+        }
+    }
+    if let Some(finding) = crate::missing_media::current(screen) {
+        let n = finding.missing.len();
+        if n > 0 {
+            list.other.push(count(n, "file missing", "files missing"));
+        } else if !finding.found.is_empty() {
+            list.other.push(count(finding.found.len(), "file found", "files found"));
+        }
+    }
+    let off = screen.effects_not_running.read().iter().map(|one| one.on.len()).sum();
+    if off > 0 {
+        list.other.push(count(off, "effect off", "effects off"));
+    }
+    let skipped = screen.not_imported.read().len();
+    if skipped > 0 {
+        list.other.push(format!("{skipped} not imported"));
+    }
+    if let Some(why) = screen.refused.read().as_deref() {
+        if why.starts_with("Save failed:") {
+            list.save_refused = true;
+            list.urgent.push("Save failed".into());
+        } else {
+            list.other.push("Action refused".into());
+        }
+    }
+    if let Some((track, _)) = *screen.status.overload.read()
+        && screen.project.read().tracks.get(track).is_some()
+        && studio_engine::freeze::frozen(&screen.project.read(), track).is_none()
+    {
+        list.other.push("High effect load".into());
+    }
+    if list.following {
+        list.other.push("Following".into());
+    }
+    list
+}
+
+pub(crate) fn describe(screen: &Screen) -> serde_json::Value {
+    serde_json::json!({
+        "jobs": &*screen.status.jobs.peek(), "device": &*screen.status.device.peek(),
+        "notices":notices(screen), "missing_media":crate::missing_media::current(screen),
+        "effects_off":screen.effects_not_running.peek().iter().map(crate::effects_not_running::row).collect::<Vec<_>>(),
+        "not_imported":&**screen.not_imported.peek(), "unwritten":&*screen.unwritten.peek(),
+        "message":&*screen.told.peek(),"refused":&*screen.refused.peek(),"save_error":&*screen.status.save_error.peek(),
+        "overload":&*screen.status.overload.peek()
+    })
+}
+
+#[component]
+fn JobsList() -> Element {
+    let screen: Screen = use_context();
+    let jobs = (screen.status.jobs)();
+    rsx! {
+        for job in jobs.into_iter().rev(){
+            div{key:"{job.id.0}",style:"flex:none;display:flex;align-items:center;gap:8px;padding:5px 12px;",
+                span{style:"flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;",title:"{job.label}","{job_text(&job)}"}
+                if job.cancellable&&!job.cancelled{
+                    button{"data-testid":"cancel-job-{job.id.0}",style:"padding:4px 8px;color:inherit;",onclick:{
+                        let screen=screen.clone();
+                        move |_|screen.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob{id:job.id}))
+                    },"Cancel"}
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Activity() -> Element {
+    let screen: Screen = use_context();
+    let text = newest(&screen.status.jobs.read());
+    rsx! {span{style:"flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;","{text}"}}
+}
+
+#[component]
+fn Numbers(#[props(default)] compact: bool) -> Element {
+    let screen: Screen = use_context();
+    let device = (screen.status.device)();
+    rsx! {
+        if let Some(seconds)=device.recording_seconds_left.filter(|s|compact || *s>=300) {
+            crate::record_space::TimeLeft { seconds }
+        }
+        span{class:if compact{"studio-readings"}else{"studio-details"},"{device.text}"}
+    }
+}
+
+#[component]
+pub(crate) fn Bar() -> Element {
+    let screen: Screen = use_context();
+    let mut open = screen.status.open;
+    let look = theme::current::use_look();
+    let chrome = look.chrome;
+    let watch = screen.clone();
+    let list = use_memo(move || notices(&watch));
+    let watch = screen.clone();
+    let stage = use_memo(move || {
+        *watch.mode.read() == workspace::WindowMode::Live
+            || matches!(
+                watch.screenset_read().as_deref(),
+                Some(crate::studio::STAGE | crate::studio::MUSIC_STAND | crate::studio::SIGNAL_LIVE)
+            )
+    })();
+    let mut previous = use_signal(Vec::<String>::new);
+    use_effect(move || {
+        let urgent = &list.read().urgent;
+        if urgent.iter().any(|s| !previous.peek().contains(s)) && !*open.peek() {
+            open.set(true);
+        }
+        if *previous.peek() != *urgent {
+            previous.set(urgent.clone());
+        }
+    });
+    let list = list();
+    let urgent = !list.urgent.is_empty();
+    let labels = list.urgent.iter().chain(list.other.iter().filter(|_| !stage)).collect::<Vec<_>>();
+    let mut summary = labels.iter().take(2).map(|s| s.as_str()).collect::<Vec<_>>().join("   ·   ");
+    if labels.len() > 2 {
+        summary.push_str(&format!("   +{}", labels.len() - 2));
+    }
+    let tone = if urgent { look.meters.warn } else { chrome.text };
+    let visible = if open() && (!stage || urgent) { "flex" } else { "none" };
+    let mut menu = screen.status_menu;
+    let mut failure = screen.status.save_error;
+    let retry = screen.clone();
+    let review = use_signal(|| None::<crate::replace::Choice>);
+    rsx! {
+        style { {CSS} }
+        div {
+            "data-testid": "status-bar",
+            style: "flex:0 0 22px; height:22px; box-sizing:border-box; display:flex; z-index:65; \
+                    background:{chrome.surface_sunken.css()}; border-top:1px solid {chrome.border.css()};",
+            if !stage || urgent {
+                button {
+                    "data-testid": "status-toggle",
+                    title: "Status (F8)",
+                    aria_expanded: open(),
+                    style: "width:100%; display:flex; align-items:center; gap:18px; padding:0 10px; white-space:nowrap; \
+                            font-size:12px; color:{chrome.text_dim.css()}; background:transparent; cursor:pointer;",
+                    onclick: move |_| open.toggle(),
+                    if !stage { Activity {} }
+                    if !summary.is_empty() {
+                        span { style: "color:{tone.css()}; overflow:hidden; text-overflow:ellipsis;", "●   {summary}" }
+                    }
+                    if !stage { Numbers { compact:true } }
+                }
+            }
+        }
+        div {
+            "data-testid": "status-list",
+            style: "display:{visible}; position:absolute; bottom:22px; left:0; width:min(560px,100%); max-height:65%; \
+                    overflow-y:auto; flex-direction:column; z-index:66; background:{chrome.surface_raised.css()}; \
+                    color:{chrome.text.css()}; border:1px solid {chrome.border.css()}; font-size:13px;",
+            div { style:"display:flex; align-items:center; justify-content:space-between; flex:none; padding:4px 12px;",
+                "Status"
+                button {
+                    title: "Close (Escape)", style:"color:inherit; padding:4px 8px;",
+                    onclick: move |_| open.set(false),
+                    "×"
+                }
+            }
+            if let Some(seconds @ 0..300)=screen.status.device.read().recording_seconds_left {
+                div { style:"padding:8px; color:{look.meters.danger.css()};",
+                    "Recording drive · " crate::record_space::TimeLeft {seconds}
+                }
+            }
+            if list.lost {
+                button {
+                    style:"color:{tone.css()}; padding:8px;",
+                    onclick: move |_| {
+                        open.set(false);
+                        menu.set(Some(crate::status_icons::Panel::Audio));
+                    },
+                    "No audio device · Audio settings"
+                }
+            }
+            crate::unwritten::UnwrittenHere {}
+            if let Some(why) = failure() {
+                div { style:"padding:8px; color:{tone.css()};",
+                    "Save failed · {why} "
+                    button {
+                        style: "padding:4px 8px; color:inherit;",
+                        onclick: move |_| {
+                            failure.set(None);
+                            retry.run_action(project_file::ProjectFileAction::SaveSession { to:None }.into());
+                        },
+                        "Retry"
+                    }
+                }
+            }
+            if !stage || screen.told.read().as_deref().is_some_and(urgent_message) {
+                crate::unwritten::ToldHere {}
+            }
+            if !stage || list.save_refused { crate::screen::RefusedLine {} }
+            if !stage {
+                if open() { JobsList {} }
+                crate::missing_media::MissingMediaHere {}
+                crate::effects_not_running::EffectsNotRunningHere { review }
+                crate::listed_line::NotImportedHere {}
+                crate::freeze::LoadWarning {}
+                if list.following {
+                    button {
+                        style:"padding:8px; color:inherit;",
+                        onclick:move |_| {
+                            open.set(false);
+                            let mut link=screen.link_menu;
+                            link.set(true);
+                        },
+                        "Following · Sync"
+                    }
+                }
+                Numbers {}
+            }
+        }
+        if let Some(choice) = review() {
+            crate::replace::Dialog { choice, open:review }
+        }
+    }
+}
+
+// Narrow windows keep the readings inside the list.
+const CSS: &str = "
+.studio-details { padding:6px 12px; font-size:12px; }
+@media (max-width:1199px) { .studio-readings { display:none; } }
+@media (min-width:1200px) { .studio-details { display:none; } }
+";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn newest_counts_work_and_groups_waveforms() {
+        let (board, batch) = jobs::JobBoard::default().start("Loading waveforms", 12, false);
+        let board = board.progress(batch, 3, 12).unwrap();
+        let (board, _) = board.start("Peaks for Kick", 20, true);
+        assert_eq!(newest(board.jobs()), "Waveforms 3 of 12");
+        let (board, _) = board.start("Scanning plug-ins", 0, false);
+        let (board, id) = board.start("Exporting", 100, true);
+        let board = board.progress(id, 25, 100).unwrap();
+        assert_eq!(newest(board.jobs()), "Exporting  25%   +2");
+        assert!(newest(board.cancel(id).unwrap().jobs()).starts_with("Stopping"));
+    }
+}

@@ -14,7 +14,7 @@ kind = "library"
 default = ["load", "write", "engine"]
 # Resident symphonium loads (`load_audio`, `load_mono_f32`, `load_planar_f32`,
 # `decode_bytes`). `probe` needs no feature — it is header-only std I/O.
-load = ["dep:symphonium", "dep:crossbeam-channel"]
+load = ["dep:hound", "dep:symphonium", "dep:crossbeam-channel"]
 # Extra symphonium codecs/containers for `load`/`decode_bytes` beyond the
 # workspace baseline (wav/pcm): mp3, ogg/vorbis, flac, aac — the DAW's
 # resident-decode format set.

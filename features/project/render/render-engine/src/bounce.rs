@@ -451,7 +451,7 @@ impl Run {
         };
         let mut writers = Vec::with_capacity(paths.len());
         for path in paths {
-            writers.push(hound::WavWriter::create(path, spec).map_err(|why| failed(path, why))?);
+            writers.push(audio_files::wave::Writer::create(path, spec).map_err(|why| failed(path, why))?);
         }
         let mut peaks = vec![0.0_f32; paths.len()];
         let mut frames = 0;

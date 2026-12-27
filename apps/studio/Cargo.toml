@@ -51,7 +51,7 @@ window = ["dep:app-shell", "dep:app-shell-native", "app-frame/window", "ignition
 # iOS (scripts/bundle/ios.sh); `just studio-phone` on a desktop.
 phone = ["window", "dep:stage-feed-inprocess", "dep:library-bundle", "dep:crash-report"]
 # The showcase: windows headless on the CPU, run from scripts, filmed.
-showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:anyrender_vello", "dep:tracing-subscriber"]
+showcase = ["dep:showcase-kit", "dep:view-fixtures", "audio-files/default", "dep:anyrender_vello", "dep:tracing-subscriber"]
 
 [dependencies]
 notes-view.workspace = true
@@ -86,7 +86,7 @@ render-view.workspace = true
 tracing-subscriber = { workspace = true, optional = true }
 # What a showcase opens, and the golden fixture's media written for it.
 view-fixtures = { workspace = true, optional = true }
-audio-files = { workspace = true, optional = true }
+audio-files = { path = "../../features/project/media/audio-files", default-features = false, features = ["write"] }
 audio-item.workspace = true
 # `session tune`: a vocal's notes, from the command line.
 vocal-tuning.workspace = true

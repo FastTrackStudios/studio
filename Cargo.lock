@@ -7850,6 +7850,7 @@ name = "editing-engine"
 version = "26.12.3"
 dependencies = [
  "analysis",
+ "audio-files",
  "audio-item",
  "comping",
  "comping-dsp",
@@ -13736,6 +13737,7 @@ dependencies = [
 name = "lyric-alignment"
 version = "26.12.3"
 dependencies = [
+ "audio-files",
  "candle-core",
  "candle-nn",
  "candle-transformers",
@@ -14052,6 +14054,7 @@ dependencies = [
 name = "media-store"
 version = "26.12.3"
 dependencies = [
+ "audio-files",
  "hound",
  "media",
  "media-conformance",
@@ -16063,6 +16066,7 @@ dependencies = [
  "audio",
  "audio-device",
  "audio-device-conformance",
+ "audio-files",
  "hound",
  "time 26.12.3",
 ]
@@ -18754,6 +18758,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "audio-files",
  "audio-item",
  "comping",
  "hound",
@@ -18984,6 +18989,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "audio-files",
  "dsp-core",
  "hound",
  "jobs",
@@ -23022,6 +23028,7 @@ dependencies = [
  "au-host",
  "audio",
  "audio-device",
+ "audio-files",
  "audio-item",
  "audio-item-document",
  "audio-item-player",
@@ -23192,6 +23199,7 @@ dependencies = [
  "rpp",
  "rpp-to-project",
  "rtrb 0.4.1",
+ "rustix 1.1.6",
  "sampler",
  "sampler-bank",
  "sampler-engine",
@@ -24424,6 +24432,7 @@ dependencies = [
 name = "tempo-detect"
 version = "26.12.3"
 dependencies = [
+ "audio-files",
  "clap",
  "hound",
  "rayon",
@@ -27040,6 +27049,7 @@ name = "vocal-tuning-engine"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "audio-files",
  "audio-item",
  "hound",
  "item",
