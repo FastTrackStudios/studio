@@ -706,17 +706,32 @@ impl LoroProject {
     /// own; in a batch with other actions they're refused as nothing to undo.
     /// Actions that are all [`Undo::Unstepped`] make no step and keep redo.
     pub fn execute_all(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
-        self.executed(actions, false)
+        self.execute_showing(actions, |_, _, _| {})
     }
 
     /// Run actions as [`execute_all`](Self::execute_all) does, but as no
     /// step: a change nobody asked for (where the song's media is, now it
     /// has moved), which an undo mustn't take back in place of what they did.
     pub fn mend(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
-        self.executed(actions, true)
+        self.executed(actions, true, |_, _, _| {})
     }
 
-    fn executed(&mut self, actions: &[ProjectAction], mending: bool) -> Result<Vec<u8>, ProjectError> {
+    /// Show a validated, independent step before encoding the change.
+    /// The callback runs under the writer lock and must never wait on it.
+    pub fn execute_showing(
+        &mut self,
+        actions: &[ProjectAction],
+        show: impl FnOnce(&ProjectState, &ProjectState, usize),
+    ) -> Result<Vec<u8>, ProjectError> {
+        self.executed(actions, false, show)
+    }
+
+    fn executed(
+        &mut self,
+        actions: &[ProjectAction],
+        mending: bool,
+        show: impl FnOnce(&ProjectState, &ProjectState, usize),
+    ) -> Result<Vec<u8>, ProjectError> {
         let version = self.doc.oplog_vv();
         match actions {
             [ProjectAction::History(history)] => {
@@ -751,8 +766,13 @@ impl LoroProject {
                 // The cached read includes earlier local writes, even a whole
                 // import. Only changes since that read can matter on undo.
                 self.start_from_read();
-                write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
                 after.items.publish_changes(&before.items, changed);
+                let changed = after.items.changed_since(&before.items);
+                if !mending && !self.grouping && actions.iter().any(|action| action.undo() != Undo::Unstepped) {
+                    show(&before, &after, changed.len());
+                }
+                write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
+                drop(changed);
                 // Inside a group it joins the group's step: left out, it
                 // would cut the group in two.
                 let unstepped = !self.grouping && (mending || actions.iter().all(|action| action.undo() == Undo::Unstepped));

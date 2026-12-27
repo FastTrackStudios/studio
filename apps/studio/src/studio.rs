@@ -722,6 +722,10 @@ impl Studio {
         self.project.latest()
     }
 
+    pub(crate) fn step_view(&self) -> Option<project::StepView> {
+        self.project.step_view()
+    }
+
     /// Which of the songs this window has opened is open: another number,
     /// another document.
     pub fn song(&self) -> u64 {

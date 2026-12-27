@@ -199,6 +199,14 @@ impl Project for Song {
         self.shown(self.copy().project.state())
     }
 
+    fn step_view(&self) -> Option<project::StepView> {
+        // A chart with a local spelling needs the translated read.
+        if self.form.is_some() {
+            return None;
+        }
+        self.copy().project.step_view()
+    }
+
     fn latest(&self) -> Latest {
         let latest = self.copy().project.latest();
         Latest {

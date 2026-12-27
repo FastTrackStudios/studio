@@ -249,6 +249,8 @@ pub struct Screen {
     project_version: Rc<RefCell<Option<sync::Version>>>,
     /// The project last taken was a read behind its version.
     project_behind: Rc<Cell<bool>>,
+    /// Only the presentation moves ahead of the serial edit queue.
+    presentation: Rc<RefCell<Presentation>>,
     /// When everyone's presence was last looked at, and how much had been
     /// heard then ([`Studio::heard`]).
     people_looked: Rc<Cell<Option<(f64, u64)>>>,
@@ -679,6 +681,7 @@ impl Screen {
             has_video: Rc::new(std::cell::Cell::new(project.items.all().iter().any(|item| item.kind == "video"))),
             project_version: Rc::new(RefCell::new(Some(version))),
             project_behind: Rc::new(Cell::new(false)),
+            presentation: Rc::default(),
             people_looked: Rc::new(Cell::new(None)),
             project: Signal::new(project),
             timeline: Signal::new(timeline),
@@ -1090,7 +1093,16 @@ impl Screen {
             // taken once it's made, never waited for).
             let version = studio.version();
             let changed = self.project_version.borrow().as_ref() != Some(&version) || self.project_behind.get();
-            let latest = changed.then(|| {
+            let busy = self.working.get() != 0 || std::sync::Arc::strong_count(&self.agents_at_work.borrow()) > 1;
+            let was_showing = self.presentation.borrow().shown.strong_count() != 0;
+            let showing = self.presentation.borrow_mut().show(busy.then(|| studio.step_view()).flatten());
+            let latest = if let Some((view, fresh)) = showing {
+                self.project_behind.set(true);
+                fresh.then(|| {
+                    tracing::debug!(target: "studio::edits", phase = "step shown", "edit");
+                    (*view).clone()
+                })
+            } else if changed {
                 *self.project_version.borrow_mut() = Some(version);
                 let latest = studio.latest();
                 self.project_behind.set(!latest.current);
@@ -1099,8 +1111,10 @@ impl Screen {
                 if latest.current {
                     tracing::debug!(target: "studio::edits", phase = "project current", "edit");
                 }
-                latest.project
-            });
+                (latest.current || !was_showing).then_some(latest.project)
+            } else {
+                None
+            };
             (
                 latest,
                 studio.timeline().clone(),
@@ -1287,6 +1301,7 @@ impl Screen {
         if self.asked_on.replace(song) == song {
             return;
         }
+        *self.presentation.borrow_mut() = Presentation::default();
         self.mixer_scope.clone().set(None);
         self.insert_panel.clone().set(None);
         self.print_path.clone().set(None);
@@ -1436,6 +1451,24 @@ impl Screen {
                 self.working.set(self.working.get().saturating_sub(1));
                 return Ok(None);
             }
+        }
+        // A reversal of an already validated edit can join its writer
+        // even before the first change has finished encoding.
+        if let Action::History(direction) = &action
+            && matches!(
+                self.platform.studio.borrow().source.get(),
+                crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
+            )
+            && self.staging.peek().is_empty()
+            && std::sync::Arc::strong_count(&self.agents_at_work.borrow()) == 1
+            && let Some((apart, view)) = {
+                let studio = self.platform.studio.borrow();
+                studio.apart().zip(studio.step_view())
+            }
+            && self.presentation.borrow_mut().reverse(&view, *direction, self.working.get())
+        {
+            self.send_asks(&apart, vec![(action, AskedFor::Done)]);
+            return Ok(None);
         }
         self.waits(&action)?;
         // Saving a named song includes encoding the whole arrangement and
@@ -3099,6 +3132,12 @@ impl Screen {
         if waited > 0 {
             let mut busy = self.engine_busy;
             *busy.write() += waited;
+        }
+        if asks
+            .iter()
+            .any(|(actions, asked)| asked.changes_the_song() && !matches!(actions.as_slice(), [Action::History(_)]))
+        {
+            self.presentation.borrow_mut().requested = std::sync::Weak::new();
         }
         let steps = asks.iter().filter(|(_, asked)| asked.changes_the_song()).count();
         self.working.set(self.working.get() + steps);
@@ -8661,4 +8700,87 @@ pub(crate) fn use_dialog_keys() {
             home.0.call(());
         }
     });
+}
+
+/// Weak references keep a discarded step out of the window's memory.
+/// Never reuse a pending key on another writer's step.
+#[derive(Default)]
+struct Presentation {
+    requested: std::sync::Weak<project::ProjectState>,
+    shown: std::sync::Weak<project::ProjectState>,
+}
+
+impl Presentation {
+    fn reverse(&mut self, view: &project::StepView, direction: project::HistoryAction, working: usize) -> bool {
+        use std::sync::Arc;
+        let previous = self.requested.upgrade();
+        let undone = match previous {
+            Some(state) if Arc::ptr_eq(&state, &view.before) => true,
+            Some(state) if Arc::ptr_eq(&state, &view.after) => false,
+            _ if working == 0 || (working == 1 && view.writing) => view.undone,
+            _ => return false,
+        };
+        if undone != (direction == project::HistoryAction::Redo) {
+            return false;
+        }
+        self.requested = Arc::downgrade(if undone { &view.after } else { &view.before });
+        true
+    }
+
+    fn show(&mut self, view: Option<project::StepView>) -> Option<(std::sync::Arc<project::ProjectState>, bool)> {
+        use std::sync::Arc;
+        let Some(view) = view else {
+            *self = Self::default();
+            return None;
+        };
+        let state = match self.requested.upgrade() {
+            Some(state) if Arc::ptr_eq(&state, &view.before) || Arc::ptr_eq(&state, &view.after) => state,
+            _ if view.writing => {
+                if view.undone {
+                    view.before
+                } else {
+                    view.after
+                }
+            }
+            _ => {
+                *self = Self::default();
+                return None;
+            }
+        };
+        let fresh = !self.shown.ptr_eq(&Arc::downgrade(&state));
+        self.shown = Arc::downgrade(&state);
+        Some((state, fresh))
+    }
+}
+
+#[test]
+fn presentation_keeps_the_last_key_ahead_of_the_writer() {
+    use project::{
+        HistoryAction::{Redo, Undo},
+        StepView,
+    };
+    use std::sync::Arc;
+    let mut view = StepView {
+        before: Arc::default(),
+        after: Arc::default(),
+        writing: true,
+        undone: false,
+    };
+    let mut display = Presentation::default();
+    assert!(display.show(Some(view.clone())).unwrap().1);
+    assert!(!display.show(Some(view.clone())).unwrap().1);
+    for count in 1..=10 {
+        assert!(display.reverse(&view, Undo, 2 * count - 1));
+        assert!(!display.reverse(&view, Undo, 2 * count));
+        assert!(Arc::ptr_eq(&display.show(Some(view.clone())).unwrap().0, &view.before));
+        assert!(display.reverse(&view, Redo, 2 * count));
+        assert!(Arc::ptr_eq(&display.show(Some(view.clone())).unwrap().0, &view.after));
+    }
+    view.undone = true;
+    assert!(Arc::ptr_eq(&display.show(Some(view.clone())).unwrap().0, &view.after));
+    view.writing = false;
+    assert!(display.show(None).is_none());
+    assert!(display.show(Some(view.clone())).is_none());
+    assert!(!display.reverse(&view, Redo, 1));
+    assert!(display.reverse(&view, Redo, 0));
 }
