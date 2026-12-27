@@ -245,7 +245,7 @@ pub fn a_files_peaks_are_built_once_and_held<S: PeakStore>(new: impl Fn(MediaSto
     assert_eq!((peaks.rate, peaks.levels.len()), (expected.rate, expected.levels.len()));
     for (level, want) in peaks.levels.iter().zip(&expected.levels) {
         assert_eq!((level.samples_per_peak, level.count()), (want.samples_per_peak, want.count()));
-        for (got, want) in level.pairs.iter().zip(&want.pairs) {
+        for (got, want) in level.pairs.iter().zip(want.pairs.iter()) {
             assert!(
                 (got.0 - want.0).abs() <= 1.0 / 32_000.0 && (got.1 - want.1).abs() <= 1.0 / 32_000.0,
                 "{got:?} against {want:?}"

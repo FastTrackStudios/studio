@@ -26,13 +26,95 @@ pub fn ladder(rate: u32) -> [u32; 3] {
     [fine, fine * 15, fine * 300]
 }
 
+/// Unchanged samples for generated waveforms, or the exact signed
+/// words already in a peak file. Normalize the latter only when read.
+#[derive(Debug, Clone)]
+pub enum PeakPairs {
+    Samples(Vec<(f32, f32)>),
+    Words(Vec<i16>),
+}
+impl PeakPairs {
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Samples(values) => values.len(),
+            Self::Words(words) => words.len() / 2,
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    pub fn reserved_bytes(&self) -> usize {
+        match self {
+            Self::Samples(values) => values.capacity() * size_of::<(f32, f32)>(),
+            Self::Words(words) => words.capacity() * size_of::<i16>(),
+        }
+    }
+    #[inline]
+    pub fn get(&self, index: usize) -> Option<(f32, f32)> {
+        match self {
+            Self::Samples(values) => values.get(index).copied(),
+            Self::Words(words) => {
+                let start = index.checked_mul(2)?;
+                Some((f32::from(*words.get(start)?) / 32767., f32::from(*words.get(start + 1)?) / 32767.))
+            }
+        }
+    }
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (f32, f32)> + '_ {
+        (0..self.len()).map(|i| self.get(i).unwrap_or_default())
+    }
+}
+impl PartialEq for PeakPairs {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && self.iter().eq(other.iter())
+    }
+}
+impl From<Vec<(f32, f32)>> for PeakPairs {
+    fn from(values: Vec<(f32, f32)>) -> Self {
+        Self::Samples(values)
+    }
+}
+impl FromIterator<(f32, f32)> for PeakPairs {
+    fn from_iter<I: IntoIterator<Item = (f32, f32)>>(values: I) -> Self {
+        Self::Samples(values.into_iter().collect())
+    }
+}
+// Keep the public wire representation unchanged, including for peers
+// which do not know how the local peak file was encoded.
+impl Serialize for PeakPairs {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.iter())
+    }
+}
+impl<'de> Deserialize<'de> for PeakPairs {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Vec::deserialize(deserializer).map(Self::Samples)
+    }
+}
+
+#[test]
+fn stored_words_roundtrip_as_the_same_float_pairs() {
+    let words = PeakPairs::Words(alloc::vec![i16::MIN, -123, 0, 17, 32767, 1]);
+    let raw = PeakPairs::Samples(alloc::vec![
+        (-32768. / 32767., -123. / 32767.),
+        (0., 17. / 32767.),
+        (1., 1. / 32767.)
+    ]);
+    assert_eq!(words, raw);
+    assert_eq!(words.get(3), None);
+    assert_eq!(words.reserved_bytes() * 2, raw.reserved_bytes());
+    let saved = serde_json::to_vec(&words).unwrap();
+    assert_eq!(saved, serde_json::to_vec(&raw).unwrap());
+    assert_eq!(serde_json::from_slice::<PeakPairs>(&saved).unwrap(), raw);
+}
+
 /// One level: for each window, each channel's `(max, min)`, −1 to 1.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PeakLevel {
     pub samples_per_peak: u32,
     pub channels: u16,
     /// Window by window, channel by channel within each.
-    pub pairs: Vec<(f32, f32)>,
+    #[schemars(with = "Vec<(f32,f32)>")]
+    pub pairs: PeakPairs,
 }
 
 impl PeakLevel {
@@ -54,7 +136,7 @@ impl PeakLevel {
         PeakLevel {
             samples_per_peak: window as u32,
             channels: channels as u16,
-            pairs,
+            pairs: pairs.into(),
         }
     }
 
@@ -65,10 +147,7 @@ impl PeakLevel {
 
     /// The `(max, min)` of `channel` in window `peak`; silence past the end.
     pub fn pair(&self, channel: usize, peak: usize) -> (f32, f32) {
-        self.pairs
-            .get(peak * usize::from(self.channels) + channel)
-            .copied()
-            .unwrap_or((0.0, 0.0))
+        self.pairs.get(peak * usize::from(self.channels) + channel).unwrap_or((0.0, 0.0))
     }
 }
 

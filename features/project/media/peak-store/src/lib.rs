@@ -318,15 +318,7 @@ pub fn peaks_of(peaks: &ReaPeaks) -> MediaPeaks {
             .map(|level| PeakLevel {
                 samples_per_peak: level.samples_per_peak,
                 channels: channels as u16,
-                pairs: {
-                    // flat_map loses the total size, leaving spare capacity
-                    // in every level for as long as the song is open.
-                    let mut pairs = Vec::with_capacity(level.count * channels);
-                    for peak in 0..level.count {
-                        pairs.extend((0..channels).map(|channel| level.pair(channels, channel, peak)));
-                    }
-                    pairs
-                },
+                pairs: media::PeakPairs::Words(level.data.clone()),
             })
             .collect(),
     }
