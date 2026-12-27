@@ -1260,3 +1260,34 @@ fn a_take_is_never_given_the_name_of_one_the_song_has_elsewhere() {
     let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
     assert_eq!(done.media, ["Vocal-04.wav"]);
 }
+
+#[test]
+fn a_monitor_started_after_idle_hears_the_current_block() {
+    let mut bench = Bench::new();
+    for _ in 0..6 {
+        bench.block(0, false, None);
+    }
+    bench.recorder.monitor(&[(0, Monitoring::On)]);
+    let heard = bench.block(0, false, None);
+    for (index, sample) in heard.iter().take(BLOCK as usize).enumerate() {
+        assert_eq!(*sample, signal(6 * u64::from(BLOCK) + index as u64));
+    }
+}
+
+#[test]
+#[ignore = "release timing for the idle device input path"]
+fn stopped_input_cost() {
+    let mut bench = Bench::new();
+    const COUNT: u64 = 20000;
+    let block = Block::new(0, BLOCK, SampleRate::constant(RATE));
+    bench.rig.clear_inputs(BLOCK);
+    let start = std::time::Instant::now();
+    for _ in 0..COUNT {
+        bench.tap.push(BLOCK, &bench.input);
+        bench.rig.run(&mut bench.capture, &block);
+    }
+    eprintln!(
+        "{BLOCK} frames, {} ns per idle block",
+        start.elapsed().as_nanos() / u128::from(COUNT)
+    );
+}
