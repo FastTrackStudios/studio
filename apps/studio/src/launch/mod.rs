@@ -1518,11 +1518,8 @@ fn start(
         } else {
             studio_engine::DmxOutput::Off
         },
-        // Buffer Guard there to be turned on (`render_ahead.set_render_ahead`,
-        // or this device's settings when they open): off by default; its
-        // block and window the setting's defaults (a changed block or window
-        // takes effect at the next start). The graph grows to fit any
-        // session, so the default room is enough to start with.
+        // Prepare Buffer Guard here. Opening the device settings applies
+        // its on/off choice. Block and window changes take effect at restart.
         buffer_guard: Some(studio_engine::BufferGuard::default()),
         prepare_set: crate::PREPARE_SET,
         // Every channel the input device has, to the recorder's most: a

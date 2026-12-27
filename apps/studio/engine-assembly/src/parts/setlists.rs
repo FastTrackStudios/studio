@@ -253,15 +253,14 @@ impl Engine {
             if let Err(why) = self.restore_midi(&self.device_settings().midi) {
                 tracing::warn!(%why,"MIDI settings could not be restored");
             }
-            // Buffer Guard as this device's settings say (off unless they
-            // say on); its block and window are the engine's from its start.
-            self.set_buffer_guard(self.device_settings().render_ahead.on);
             // The output this device chose last time, opened again.
             self.monitor_pair.set(self.device_settings().output.monitor);
             self.take_up_saved_output();
             // The reference monitor as this device left it.
             self.monitor_reference(self.device_settings().output.reference_monitor);
         }
+        // Honour a saved off. Block and window were set at startup.
+        self.set_buffer_guard(self.device_settings().render_ahead.on);
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());
         self.open_rooms(&config.rooms);

@@ -225,3 +225,27 @@ fn session_defaults_survive_restart_import_and_a_refused_edit() {
     assert!(crate::import(&text(&broken)).is_err());
     assert_eq!(reopened.settings(), expected);
 }
+
+#[test]
+fn guard_starts_on_for_a_new_or_unset_device_and_keeps_a_saved_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("device.styx");
+    let open = || SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION);
+    assert!(open().settings().render_ahead.on);
+    std::fs::write(&path, "version 1\n").unwrap();
+    let store = open();
+    assert_eq!(store.trouble(), None);
+    assert!(store.settings().render_ahead.on);
+    store
+        .change(DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead {
+            on: Some(false),
+            depth_ms: None,
+            block_frames: None,
+        }))
+        .unwrap();
+    let reopened = open();
+    assert_eq!(reopened.trouble(), None);
+    assert!(!reopened.settings().render_ahead.on);
+    reopened.change(stay()).unwrap();
+    assert!(!open().settings().render_ahead.on);
+}
