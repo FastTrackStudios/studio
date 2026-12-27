@@ -61,12 +61,26 @@ impl Compings {
     }
 
     pub fn get(&self, owner: Owner) -> Option<&Comping> {
-        self.list.iter().find(|owned| owned.owner == owner).map(|owned| &owned.comping)
+        let at = self.list.binary_search_by_key(&owner, |owned| owned.owner).ok()?;
+        Some(&self.list[at].comping)
     }
 
     /// Whether `lane` is one of `owner`'s.
     pub fn has_lane(&self, owner: Owner, lane: LaneId) -> bool {
         self.get(owner).is_some_and(|comping| comping.lane(lane).is_some())
+    }
+
+    /// Replace an existing comp without invalidating any item references.
+    /// A change to the lane list needs the normal project validity pass.
+    pub fn replace_on_same_lanes(&mut self, owner: Owner, comping: Comping) -> bool {
+        let Ok(at) = self.list.binary_search_by_key(&owner, |owned| owned.owner) else {
+            return false;
+        };
+        if comping.is_empty() || self.list[at].comping.lanes() != comping.lanes() {
+            return false;
+        }
+        alloc::sync::Arc::make_mut(&mut self.list)[at].comping = comping;
+        true
     }
 
     pub(crate) fn set(&mut self, owner: Owner, comping: Comping) {

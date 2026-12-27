@@ -267,12 +267,33 @@ impl ItemsChanged {
 
 #[derive(Default)]
 struct ChangedRoots {
+    choices: BTreeSet<String>,
     parts: BTreeSet<String>,
     gains: BTreeSet<String>,
     names: BTreeSet<String>,
 }
 
 impl ChangedRoots {
+    fn refresh_choices(&self, doc: &LoroDoc, project: &mut ProjectState) -> bool {
+        if self.choices.is_empty() || !self.parts.is_empty() || !self.gains.is_empty() || !self.names.is_empty() {
+            return false;
+        }
+        let mut compings = project.compings.clone();
+        let records = doc.get_map(COMPINGS);
+        for key in &self.choices {
+            let Some(owner) = owner(key) else { return false };
+            let Some(value) = records.get(key) else { return false };
+            let Some(comping) = read_record(&value.get_deep_value()) else {
+                return false;
+            };
+            if owner_key(owner) != *key || !compings.replace_on_same_lanes(owner, comping) {
+                return false;
+            }
+        }
+        project.compings = compings;
+        true
+    }
+
     // A new track, a removal or any other field goes through read_parts.
     // Neither a name nor a fader can change routing or item validity.
     fn refresh_strips(&self, doc: &LoroDoc, project: &mut ProjectState) -> bool {
@@ -324,7 +345,14 @@ fn watch_roots(doc: &LoroDoc, roots: std::sync::Arc<std::sync::Mutex<ChangedRoot
             let root = diff.path.first().map_or(diff.target, |(id, _)| id);
             match root {
                 loro::ContainerID::Root { name, .. } => {
-                    if name.as_str() == TRACKS
+                    if name.as_str() == COMPINGS
+                        && let [_, (_, loro::Index::Key(key))] = diff.path
+                        && let loro::event::Diff::Map(delta) = &diff.diff
+                        && !delta.updated.is_empty()
+                        && delta.updated.keys().all(|field| matches!(&**field, "active" | "auditioned"))
+                    {
+                        roots.choices.insert(key.to_string());
+                    } else if name.as_str() == TRACKS
                         && let [_, (_, loro::Index::Key(key))] = diff.path
                         && let loro::event::Diff::Map(delta) = &diff.diff
                         && !delta.updated.is_empty()
@@ -471,12 +499,19 @@ impl LoroProject {
         {
             return project.clone();
         }
-        let roots = std::mem::take(&mut *self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        let mut roots = std::mem::take(&mut *self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         if let Some((at, project)) = seen.as_mut()
-            && roots.refresh_strips(&self.doc, project)
+            && (if roots.choices.is_empty() {
+                roots.refresh_strips(&self.doc, project)
+            } else {
+                roots.refresh_choices(&self.doc, project)
+            })
         {
             *at = now;
             return project.clone();
+        }
+        if !roots.choices.is_empty() {
+            roots.parts.insert(COMPINGS.to_owned());
         }
         let moves_only = roots.gains.is_empty() && roots.names.is_empty() && roots.parts.len() == 1 && roots.parts.contains(ITEMS);
         let roots = roots.parts;
@@ -3145,16 +3180,17 @@ fn write_changed(doc: &LoroDoc, before: &ProjectState, after: &ProjectState, cha
     }
     // An owner's lanes, its comps, its record lane and its choice: one
     // field each, so a rename and a swipe by two people both survive.
-    let compings = |project: &ProjectState| -> BTreeMap<String, Fields> {
+    let compings = |project: &ProjectState, other: &ProjectState| -> BTreeMap<String, Fields> {
         project
             .compings
             .all()
             .iter()
+            .filter(|owned| other.compings.get(owned.owner) != Some(&owned.comping))
             .map(|owned| (owner_key(owned.owner), fields_of(&owned.comping)))
             .collect()
     };
     if before.compings != after.compings {
-        write_records(&doc.get_map(COMPINGS), &compings(before), &compings(after))?;
+        write_records(&doc.get_map(COMPINGS), &compings(before, after), &compings(after, before))?;
     }
     if before.groups != after.groups {
         let groups = |project: &ProjectState| keyed(project.groups.all().map(|(id, group)| (u64::from(id.0), group)));
@@ -4482,6 +4518,44 @@ mod items_read_again {
             }
             assert_eq!(host.state(), before);
         }
+    }
+
+    #[test]
+    fn switching_and_undoing_a_take_keeps_the_previous_item_read() {
+        use comping::{CompingAction, Lane, LaneId};
+        let mut host = imported_song();
+        let change = |action| {
+            ProjectAction::Lanes(project::lanes::LaneAction {
+                owner: project::lanes::Owner::Track(TrackId(1)),
+                action,
+            })
+        };
+        let add = |id| {
+            change(CompingAction::AddLane {
+                lane: Lane::new(LaneId(id), id.to_string()),
+                at: None,
+            })
+        };
+        host.execute_all(&[add(1), add(2), change(CompingAction::PlayLane { lane: LaneId(1) })])
+            .unwrap();
+        let mut peer = LoroProject::new(2);
+        peer.import_all(&[host.snapshot()]).unwrap();
+        let there = peer.state();
+        for action in [
+            change(CompingAction::PlayLane { lane: LaneId(2) }),
+            ProjectAction::History(HistoryAction::Undo),
+        ] {
+            let delta = host.execute_all(&[action]).unwrap();
+            let reads = PART_READS.get();
+            peer.receive(&[delta]).unwrap();
+            let remote = peer.state();
+            assert_eq!(PART_READS.get(), reads);
+            assert!(remote.items.shares(&there.items));
+            assert_eq!(remote, host.state());
+            assert_eq!(remote, view(&peer.doc));
+        }
+        peer.receive(&[host.execute_all(&[add(3), rename()]).unwrap()]).unwrap();
+        assert_eq!(peer.state(), view(&peer.doc));
     }
 
     #[test]
