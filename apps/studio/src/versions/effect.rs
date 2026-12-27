@@ -80,7 +80,7 @@ pub(crate) fn EffectMatch(id: u64, saved: signal::Block, on_b: bool) -> Element 
     let Some(engine) = engine else { return rsx! {} };
     let player = engine.clone();
     let play = use_callback(move |side: usize| {
-        let Preview::Ready(pair) = preview.peek().clone() else { return };
+        let Preview::Ready(pair, _) = preview.peek().clone() else { return };
         match player.audition.play(player.audition.stop(), pair.samples[side].clone()) {
             Ok(()) => playing.set(true),
             Err(why) => preview.set(Preview::Failed(why)),
@@ -100,7 +100,7 @@ pub(crate) fn EffectMatch(id: u64, saved: signal::Block, on_b: bool) -> Element 
             while matches!(&*preview.peek(),Preview::Working(now) if Arc::ptr_eq(now,&token)) {
                 match rx.try_recv() {
                     Ok(Ok(pair)) => {
-                        preview.set(Preview::Ready(Arc::new(pair)));
+                        preview.set(Preview::Ready(Arc::new(pair), None));
                         break;
                     }
                     Ok(Err(why)) => {
@@ -127,7 +127,7 @@ pub(crate) fn EffectMatch(id: u64, saved: signal::Block, on_b: bool) -> Element 
             Preview::Idle=>rsx!{button{"data-match-effect":"",style,title:"Match A and B in the mix from the edit cursor",onclick:measure,"Match"}},
             Preview::Working(_)=>rsx!{button{style,onclick:close,"Cancel…"}},
             Preview::Failed(why)=>rsx!{button{style:"{style} color:#ffbc71;max-width:155px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",title:"{why}",onclick:close,"{why} ×"}},
-            Preview::Ready(pair)=>rsx!{
+            Preview::Ready(pair, _)=>rsx!{
                 for (i,side) in ["A","B"].into_iter().enumerate(){
                     button{"data-match-play":"{side}",style,title:format!("Before matching {:.1} LUFS",pair.levels[i]),onclick:move |_|play.call(i),"▶ {side}"}
                 }
