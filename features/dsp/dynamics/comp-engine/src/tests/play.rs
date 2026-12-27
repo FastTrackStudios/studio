@@ -143,6 +143,44 @@ fn it_plays_what_dynamics_dsp_plays_called_directly_through_parameter_and_profil
 }
 
 #[test]
+fn clean_batch_accumulates_the_stage_meter_across_spans_without_allocating() {
+    use dynamics_dsp::comp::CleanLane;
+    let make = || Stage::new(&Values::default(), RATE, FRAMES);
+    let mut grouped = [make(), make()];
+    let mut scalar = [make(), make()];
+    for pass in 0..6 {
+        let mut buffers = [([0.; 256], [0.; 256]); 2];
+        for (k, (l, r)) in buffers.iter_mut().enumerate() {
+            for i in 0..256 {
+                l[i] = f64::from(input(i + pass * 256 + k * 53, 0));
+                r[i] = f64::from(input(i + pass * 256 + k * 53, 1));
+            }
+            scalar[k].heard = Default::default();
+            grouped[k].heard = Default::default();
+        }
+        let mut expected = buffers;
+        for at in [0..73, 73..256] {
+            for (chain, (l, r)) in scalar.iter_mut().zip(&mut expected) {
+                chain.process_block(&mut l[at.clone()], &mut r[at.clone()], None);
+            }
+            let [a, b] = &mut grouped;
+            let [(l, r), (u, v)] = &mut buffers;
+            architect::rt::assert_no_alloc(|| {
+                let mut lanes = [
+                    a.clean_lane(&mut l[at.clone()], &mut r[at.clone()], None).unwrap(),
+                    b.clean_lane(&mut u[at.clone()], &mut v[at.clone()], None).unwrap(),
+                ];
+                assert!(CleanLane::process(&mut lanes));
+            });
+        }
+        assert_eq!(expected, buffers);
+        for (a, b) in scalar.iter().zip(&grouped) {
+            assert_eq!(a.heard, b.heard);
+        }
+    }
+}
+
+#[test]
 fn its_declared_latency_is_what_an_impulse_measures() {
     for lookahead in [0.0, 0.5, 1.0] {
         // Below the threshold: the impulse comes out where the delay puts it.

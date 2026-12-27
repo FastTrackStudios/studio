@@ -9,6 +9,8 @@
 //! `process_*` allocate nothing.
 
 mod bands;
+mod batch;
+pub use batch::CleanLane;
 mod key;
 mod levels;
 
@@ -1519,7 +1521,7 @@ impl CompressorProcessor {
         self.out_gain_memo.1
     }
 
-    fn process_linked(
+    fn process_linked<const GROUP: bool>(
         &mut self,
         proc_audio: [f64; 2],
         key_mag: [f64; 2],
@@ -1532,6 +1534,13 @@ impl CompressorProcessor {
                 let linked = key_mag[0].max(key_mag[1]);
                 let det0 = link.mul_add(linked - key_mag[0], key_mag[0]);
                 let det1 = link.mul_add(linked - key_mag[1], key_mag[1]);
+                if GROUP
+                    && det0 == det1
+                    && let [ChannelModel::ProC(l), ChannelModel::ProC(r)] = &mut self.channels
+                    && let Some(pair) = ProC::linked_peak(l, r, proc_audio, det0)
+                {
+                    return pair;
+                }
                 let w0 = self.channels[0].process(proc_audio[0], det0);
                 let w1 = self.channels[1].process(proc_audio[1], det1);
                 ([w0, w1], [self.channels[0].reduction(), self.channels[1].reduction()])
@@ -1553,7 +1562,13 @@ impl CompressorProcessor {
 
     // Both block paths accumulate input and output peaks in amplitude and
     // convert once at the end. Only reduction is read between frames.
-    fn process_proc_core_frame(&mut self, audio_in: [f64; 2], key_in: [f64; 2], c: &ProCControls, external_key: bool) -> [f64; 2] {
+    fn process_proc_core_frame<const GROUP: bool>(
+        &mut self,
+        audio_in: [f64; 2],
+        key_in: [f64; 2],
+        c: &ProCControls,
+        external_key: bool,
+    ) -> [f64; 2] {
         // With fixed controls, a step that no longer changes the state
         // will repeat exactly until apply or reset. Keep running the key,
         // detector, gain cell and meters, including through silence.
@@ -1653,7 +1668,7 @@ impl CompressorProcessor {
             };
             bands.process(proc_audio, proc_sc, &mut self.channels, settings)
         } else {
-            self.process_linked(proc_audio, key_mag, link, c.stereo_link_mode, out_gain_only)
+            self.process_linked::<GROUP>(proc_audio, key_mag, link, c.stereo_link_mode, out_gain_only)
         };
 
         let wet_lr = if use_ms {
@@ -1721,6 +1736,49 @@ impl CompressorProcessor {
         Ok(())
     }
 
+    #[inline]
+    fn one_x<const GROUP: bool>(
+        &mut self,
+        left: &mut f64,
+        right: &mut f64,
+        ext_key: Option<[f64; 2]>,
+        c: &ProCControls,
+        use_external: bool,
+        peaks: &mut Peaks,
+    ) {
+        let Peaks {
+            in_peak,
+            out_peak,
+            gr_extreme,
+        } = peaks;
+        let raw_in = [*left, *right];
+        let delayed = self.lookahead.exchange(raw_in);
+        let key = if use_external { ext_key.unwrap_or([0.0; 2]) } else { raw_in };
+        let out = self.process_proc_core_frame::<GROUP>(delayed, key, c, use_external);
+        *left = out[0];
+        *right = out[1];
+        in_peak[0] = in_peak[0].max(delayed[0].abs());
+        in_peak[1] = in_peak[1].max(delayed[1].abs());
+        out_peak[0] = out_peak[0].max(out[0].abs());
+        out_peak[1] = out_peak[1].max(out[1].abs());
+        for (ext, &red) in gr_extreme.iter_mut().zip(&self.meter.reduction_db) {
+            if red.abs() >= ext.abs() {
+                *ext = red;
+            }
+        }
+    }
+    fn finish_one_x(&mut self, c: &ProCControls, peaks: Peaks) {
+        let Peaks {
+            in_peak,
+            out_peak,
+            gr_extreme,
+        } = peaks;
+        let in_gain = self.cached_in_gain(self.smooth.map_or(c.input_gain_db, |s| s.input_gain_db));
+        self.meter.input_db = [amp_to_db(in_peak[0] * in_gain), amp_to_db(in_peak[1] * in_gain)];
+        self.meter.output_db = [amp_to_db(out_peak[0]), amp_to_db(out_peak[1])];
+        self.meter.reduction_db = gr_extreme;
+    }
+
     fn process_stereo_internal(&mut self, left: &mut [f64], right: &mut [f64], ext_key: Option<(&[f64], &[f64])>) {
         match self.config.model {
             Model::Generic(_) | Model::La2aGray(_) => {
@@ -1737,36 +1795,19 @@ impl CompressorProcessor {
             Model::ProC(c) => {
                 let use_external = c.ducking || c.sc_source == SidechainSource::External;
                 if self.oversampler.factor() == OversampleFactor::Off {
-                    // Fast 1x path: zero oversampler overhead, track block peak metering.
-                    let mut in_peak = [0.0f64; 2];
-                    let mut out_peak = [0.0f64; 2];
-                    let mut gr_extreme = [0.0f64; 2];
+                    let mut peaks = Peaks::default();
                     for i in 0..left.len() {
-                        let raw_in = [left[i], right[i]];
-                        let delayed = self.lookahead.exchange(raw_in);
-                        let key = if use_external {
-                            ext_key.map_or([0.0, 0.0], |(kl, kr)| [kl[i], kr[i]])
-                        } else {
-                            raw_in
-                        };
-                        let out = self.process_proc_core_frame(delayed, key, &c, use_external);
-                        left[i] = out[0];
-                        right[i] = out[1];
-                        in_peak[0] = in_peak[0].max(delayed[0].abs());
-                        in_peak[1] = in_peak[1].max(delayed[1].abs());
-                        out_peak[0] = out_peak[0].max(out[0].abs());
-                        out_peak[1] = out_peak[1].max(out[1].abs());
-                        for (ext, &red) in gr_extreme.iter_mut().zip(&self.meter.reduction_db) {
-                            if red.abs() >= ext.abs() {
-                                *ext = red;
-                            }
-                        }
+                        self.one_x::<false>(
+                            &mut left[i],
+                            &mut right[i],
+                            ext_key.map(|(l, r)| [l[i], r[i]]),
+                            &c,
+                            use_external,
+                            &mut peaks,
+                        );
                     }
                     if !left.is_empty() {
-                        let in_gain = self.cached_in_gain(self.smooth.map_or(c.input_gain_db, |s| s.input_gain_db));
-                        self.meter.input_db = [amp_to_db(in_peak[0] * in_gain), amp_to_db(in_peak[1] * in_gain)];
-                        self.meter.output_db = [amp_to_db(out_peak[0]), amp_to_db(out_peak[1])];
-                        self.meter.reduction_db = gr_extreme;
+                        self.finish_one_x(&c, peaks);
                     }
                 } else {
                     // Oversampled 2x/4x/8x path:
@@ -1827,7 +1868,7 @@ impl CompressorProcessor {
                                     (false, Some((kl, kr))) => [kl[i], kr[i]],
                                     (false, None) => audio,
                                 };
-                                let out = self.process_proc_core_frame(audio, key, &c, use_external);
+                                let out = self.process_proc_core_frame::<false>(audio, key, &c, use_external);
                                 if i % factor == factor - 1
                                     && !c.sc_audition
                                     && let Some(sm) = self.smooth
@@ -1930,4 +1971,11 @@ fn settled_controls_follow_every_sample_across_automation_and_reset() {
     }
     cached.reset();
     assert!(cached.settled.is_none());
+}
+
+#[derive(Default)]
+struct Peaks {
+    in_peak: [f64; 2],
+    out_peak: [f64; 2],
+    gr_extreme: [f64; 2],
 }
