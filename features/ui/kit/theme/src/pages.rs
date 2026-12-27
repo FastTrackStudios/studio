@@ -708,6 +708,72 @@ mod tests {
     /// names white on near-white), near-white on a mid row, the panel's own
     /// greys on its own dark ground.
     #[test]
+    fn folder_tools_read_on_pale_yellow_and_red_rows_and_have_room_to_press() {
+        let pages = Pages::fts();
+        for tint in [Color::rgb(169, 172, 174), Color::rgb(166, 134, 24), Color::rgb(157, 54, 66)] {
+            let fields = Values::new()
+                .color("track.tint", tint)
+                .flag("track.folder", true)
+                .flag("track.collapsed", true)
+                .num("row.lead", 80.);
+            let size = (343., 58.);
+            let places = pages.places("tcp.row", size, &fields);
+            let svg = pages
+                .draw("tcp.row", size, &fields, "row", Color::rgb(255, 255, 255), &mut |_, _| {})
+                .unwrap()
+                .svg;
+            for (id, label) in [("hits", "Hits"), ("best-comp", "Best comp"), ("lanes", "Lanes")] {
+                let rect = places.target(id).unwrap();
+                if id == "hits" {
+                    assert_eq!(rect.x0, 78.);
+                    assert_eq!(places.target("best-comp").unwrap().x0 - rect.x1, 4.);
+                }
+                assert!(rect.height() >= 24. && rect.y0 >= 30. && rect.y1 <= size.1, "{id} {rect:?}");
+                let (before, _) = svg.split_once(&format!(">{label}</text>")).unwrap();
+                assert!(before.rsplit_once("<text").unwrap().1.contains("rgb(244,244,245)"));
+            }
+        }
+    }
+
+    #[test]
+    fn track_switches_share_a_line_without_covering_the_name_or_the_second_row() {
+        let pages = Pages::fts();
+        let fields = Values::new().flag("ui.recording", true).num("row.lead", 56.);
+        for height in [26., 36., 58., 70.] {
+            let places = pages.places("tcp.row", (343., height), &fields);
+            let target = |name| places.target(name).unwrap();
+            let arm = target("arm");
+            let mute = target("mute");
+            let solo = target("solo");
+            assert!(arm.x1 <= target("name").x0 && mute.x1 <= solo.x0 && solo.x1 <= 343.);
+            for rect in [arm, mute, solo] {
+                assert_eq!(rect.size(), kurbo::Size::new(24., 24.));
+                assert_eq!(rect.y0, target("name").y0);
+                assert!(rect.y1 <= height.min(30.));
+            }
+        }
+    }
+
+    #[test]
+    fn armed_inputs_clear_the_nested_icon_and_leave_room_for_automation() {
+        let pages = Pages::fts();
+        for automation in [false, true] {
+            let fields = Values::new()
+                .flag("ui.automation", automation)
+                .flag("track.armed", true)
+                .num("row.lead", 80.);
+            let places = pages.places("tcp.row", (343., 70.), &fields);
+            let monitor = places.target("monitor").unwrap();
+            let input = places.target("input").unwrap();
+            assert_eq!(monitor.x0, 78.);
+            assert!(monitor.x1 < input.x0);
+            assert_eq!(monitor.height(), 24.);
+            assert_eq!(input.height(), 24.);
+            assert_eq!(input.x1, if automation { 262. } else { 286. });
+        }
+    }
+
+    #[test]
     fn a_tracks_name_reads_on_any_row_colour() {
         let pages = Pages::fts();
         let ink_on = |tint: Color| {
