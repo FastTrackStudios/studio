@@ -36,6 +36,7 @@ use timeline::{Timeline, TimelineAction, TimelineError};
 use track::TrackId;
 use transport::{TransportAction, TransportError};
 
+pub mod automation_items;
 pub mod bindings;
 pub mod by_hand;
 pub mod commands;
@@ -292,6 +293,8 @@ pub struct EnvelopeLaneView {
 /// has other items, and its curve as it plays (`(seconds, lane value)`).
 #[derive(Clone, PartialEq, Debug)]
 pub struct AutomationItemView {
+    pub muted: bool,
+    pub handles: Vec<(usize, f64, f64)>,
     pub name: String,
     pub start: f32,
     pub length: f32,
@@ -650,7 +653,19 @@ fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<Aut
             }
             points.sort_by(|a, b| a.0.total_cmp(&b.0));
             AutomationItemView {
-                name: format!("Pool {}", item.pool.0),
+                name: format!(
+                    "{}Pool {}{}{}",
+                    if item.muted { "Bypassed · " } else { "" },
+                    item.pool.0,
+                    if item.loops { " ↻" } else { "" },
+                    if item.rate != 1. {
+                        format!(" ×{:.2}", item.rate)
+                    } else {
+                        String::new()
+                    }
+                ),
+                muted: item.muted,
+                handles: automation_items::handles(project, envelope, item),
                 start: seconds(item.at) as f32,
                 length: (seconds(end) - seconds(item.at)) as f32,
                 pooled: items.items().iter().filter(|other| other.pool == item.pool).count() > 1,
@@ -679,6 +694,11 @@ pub fn envelope_lanes(project: &ProjectState, draft: Option<&envelope::Draft>) -
 }
 
 fn drafted_lane(project: &ProjectState, draft: &envelope::Draft) -> EnvelopeLaneView {
+    if let Some(items) = &draft.items {
+        let mut shown = project.clone();
+        shown.automation_items = items.clone();
+        return lane_view(&shown, &draft.envelope, &draft.readout);
+    }
     lane_view(project, &draft.envelope, &draft.readout)
 }
 

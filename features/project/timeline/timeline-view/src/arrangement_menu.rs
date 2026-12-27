@@ -23,7 +23,7 @@ pub fn show(
     let Some(menu) = open() else { return rsx! {} };
     let selection = &presence.tracks;
     let target = menu.target;
-    let manager = matches!(target, Target::Automation(_));
+    let manager = matches!(target, Target::Automation(_) | Target::Curve(..));
     let width = if manager { 324. } else { 184. };
     let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
     let top = (origin.1 + menu.at.y as f32).clamp(
@@ -42,6 +42,38 @@ pub fn show(
     };
     let button = "background:transparent;border:0;color:inherit;text-align:left;padding:6px 10px;cursor:pointer;";
     let contents = match target {
+        Target::Curve(envelope, seconds) => {
+            use timeline::ItemCurve;
+            use timeline_view_model::automation_items as items;
+            let selected = presence
+                .envelope_points
+                .as_ref()
+                .is_some_and(|s| s.envelope == envelope && s.ids.len() > 1);
+            let range = presence.time_selection.is_some();
+            let item = items::at(song, envelope, seconds).copied();
+            let choices = item.map(|i| items::choices(song, i.id, seconds)).unwrap_or_default();
+            let bounds = item.and_then(|i| {
+                let env = song.automation.get(i.envelope)?;
+                Some((
+                    timeline_view_model::envelope::seconds_of(song, env, i.at),
+                    timeline_view_model::envelope::seconds_of(song, env, i.at + i.length),
+                ))
+            });
+            rsx! {
+                div {style:"display:flex;gap:4px;align-items:center;",
+                    button {autofocus:item.is_none() && range,style:button,disabled:!range,onclick:move |_|finish(items::action(ItemCurve::Capture{envelope,points:false})),"From time selection"}
+                    button {autofocus:item.is_none() && !range,style:button,disabled:!selected,onclick:move |_|finish(items::action(ItemCurve::Capture{envelope,points:true})),"From points"}
+                }
+                if let Some(item)=item {
+                    ItemControls {item,bounds:bounds.unwrap_or_default(),onedit:move |edit|finish(edit)}
+                    div {style:"display:grid;grid-template-columns:1fr 1fr;",
+                        for (label,edit) in choices {
+                            button {style:button,onclick:move |_|finish(edit.clone()),"{label}"}
+                        }
+                    }
+                }
+            }
+        }
         Target::Point(id, point) => {
             use automation::{AutomationAction as A, PointSet};
             use curve::Shape;
@@ -90,6 +122,9 @@ pub fn show(
                     }
                     for (label,factor) in [("Scale × 0.8",0.8),("Scale × 1.25",1.25)] {
                         button {style:button,onclick:{let set=set.clone();move |_|finish(Edit::Project(A::ScalePoints{set:set.clone(),factor,pivot:automation::Pivot::Centre}.into()))},"{label}"}
+                    }
+                    if set.ids.len()>1 {
+                        button {style:button,onclick:move |_|finish(timeline_view_model::automation_items::action(timeline::ItemCurve::Capture{envelope:id,points:true})),"Make automation item"}
                     }
                     button {style:button,onclick:move |_|finish(Edit::Together(set.ids.iter().map(|&point|A::DeletePoint{id,point}.into()).collect())),"Delete points"}
                 }
@@ -240,5 +275,53 @@ fn Name(initial: String, onfinish: EventHandler<Option<String>>) -> Element {
             }}
         }
         button {onclick:move |_|onfinish.call(Some(name())),"Apply"}
+    }
+}
+
+#[component]
+fn ItemControls(item: automation::AutomationItem, bounds: (f64, f64), onedit: EventHandler<Edit>) -> Element {
+    use automation::AutomationItemAction as A;
+    use timeline::{ItemCurve, ItemWave};
+    use timeline_view_model::automation_items::{action, single};
+    let id = item.id;
+    let mut denominator = use_signal(|| 4u16);
+    let button = "background:transparent;color:#d1d9df;border:0;padding:5px;cursor:pointer;";
+    let row = "display:flex;align-items:center;justify-content:space-between;padding:2px 6px;";
+    rsx! {
+        div {style:row,
+            span {"Pool {item.pool.0}"}
+            button {style:button,autofocus:true,onclick:move |_|onedit.call(single(A::MoveAutomationItem{id,at:(item.at-item.length).max(0.)})),"← Move"}
+            button {style:button,onclick:move |_|onedit.call(single(A::MoveAutomationItem{id,at:item.at+item.length})),"Move →"}
+            for (label,scale) in [("½",0.5),("2×",2.)]{
+                button {style:button,onclick:move |_|onedit.call(action(ItemCurve::Stretch{id,end:bounds.0+(bounds.1-bounds.0)*scale})),"Stretch {label}"}
+            }
+        }
+        div {style:row,
+            for (label,level,base) in [("Baseline",item.baseline,true),("Amplitude",item.amplitude,false)]{
+                label { "{label} "
+                    input {style:"width:46px;background:#181b1e;color:#a9d8ef;padding:2px;",r#type:"number",min:if base {"0"}else{"-100"},max:"100",step:"any",value:format!("{:.2}",level*100.),
+                        onchange:move |event| {
+                            if let Ok(number)=event.value().parse::<f64>() {
+                                let value=number/100.;
+                                let (baseline,amplitude)=if base {(value,item.amplitude)}else{(item.baseline,value)};
+                                if (0.0..=1.).contains(&baseline) && (-1.0..=1.).contains(&amplitude){
+                                    onedit.call(single(A::SetAutomationItemLevel{id,baseline,amplitude}));
+                                }
+                            }
+                        }
+                    } "%"
+                }
+            }
+        }
+        div {style:row,
+            for d in [1u16,2,4,8,16,32,64]{
+                button {style:format!("{button}color:{}",if denominator()==d {"#70cef7"}else{"#adb2b9"}),onclick:move |_|denominator.set(d),"1/{d}"}
+            }
+        }
+        div {style:row,
+            for (label,wave) in [("Sine",ItemWave::Sine),("Triangle",ItemWave::Triangle),("Saw",ItemWave::Saw),("Square",ItemWave::Square),("Ramp",ItemWave::Ramp)] {
+                button {style:button,onclick:move |_|onedit.call(action(ItemCurve::Shape{id,wave,denominator:denominator()})),"{label}"}
+            }
+        }
     }
 }

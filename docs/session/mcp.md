@@ -461,3 +461,33 @@ For a live ride, bracket `automation_writing.touch_value` calls with
 `automation_writing.begin_touch` and `automation_writing.end_touch`,
 using the touch id returned by the first call. Play before beginning the
 touch and stop to finish the pass.
+
+### Automation items
+
+Right-click an envelope lane, or press Ctrl+Alt+I on the selected lane at
+the edit cursor. Choose **From time selection** or **From points**. The
+source envelope stays in place. Bypassing or removing an item reveals it.
+
+Drag the item to move it. Drag an edge to trim, Alt-drag the right edge to
+stretch, or hold Shift to ignore the grid. Double-click inside to insert a
+pool point, drag a dot to change it, and Alt+Shift-click to delete it.
+An ∞ marks a shared pool. **Duplicate** makes an independent copy. **Pooled
+copy** shares edits to the curve until **Unpool**. Right-click at the cut
+for **Split here**. **Glue to next** prints the played curve through the
+following item. Choose a note length before choosing a shape. The period
+uses the tempo at the start of the item.
+
+Read `automation_items.items` and `automation_items.pools` in
+`read.get_project`. Use the returned ids in subsequent Session MCP calls.
+For example, for envelope 7 with a time selection and the resulting item 1,
+
+```json
+{"name":"timeline.edit_automation_item","args":{"edit":{"kind":"capture","envelope":7,"points":false}}}
+{"name":"timeline.edit_automation_item","args":{"edit":{"kind":"shape","id":1,"wave":"sine","denominator":8}}}
+{"name":"timeline.edit_automation_item","args":{"edit":{"kind":"stretch","id":1,"end":12.5}}}
+{"name":"automation_items.split_automation_item","args":{"id":1,"at":10,"new_id":2}}
+{"name":"timeline.edit_automation_item","args":{"edit":{"kind":"glue","id":1}}}
+```
+
+The `timeline` actions take song seconds. The `automation_items` actions
+use the envelope’s timebase. A pool’s points are relative to its start.

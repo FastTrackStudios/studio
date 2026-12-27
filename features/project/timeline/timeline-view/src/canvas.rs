@@ -905,7 +905,15 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         .flag("track.has_color", own.is_some());
     let points = view.envelope.curve.clone();
     let drawn: Vec<(u32, u32)> = points.iter().map(|(at, value)| (at.to_bits(), value.to_bits())).collect();
-    let key = key_of((values.key(), drawn));
+    let items = view.automation_items.clone();
+    let key = key_of((
+        values.key(),
+        drawn,
+        items
+            .iter()
+            .map(|i| (&i.name, i.start.to_bits(), i.length.to_bits(), i.pooled))
+            .collect::<Vec<_>>(),
+    ));
     let follow: Follow = Arc::new(
         move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>, camera: &arrangement_canvas::Camera| {
             if slot.name == "curve" {
@@ -920,6 +928,38 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
                 let (from, to) = (camera.scroll, camera.scroll + slot.rect.width() / camera.zoom.max(f64::EPSILON));
                 let first = points.partition_point(|point| f64::from(point.0) < from).saturating_sub(1);
                 let last = (points.partition_point(|point| f64::from(point.0) <= to) + 1).min(points.len());
+                for item in &items {
+                    use kurbo::{Rect, Shape as _};
+                    let left = rect.x0 + f64::from(item.start) * camera.zoom;
+                    let right = left + f64::from(item.length) * camera.zoom;
+                    let (a, b) = (left.max(slot.rect.x0), right.min(slot.rect.x1));
+                    if b <= a {
+                        continue;
+                    }
+                    let ink = slot.ink;
+                    let top = rect.y0;
+                    let mut fill = |r: Rect, alpha| {
+                        canvas.fill(
+                            slot.at,
+                            peniko::Fill::NonZero,
+                            &peniko::Brush::Solid(ink.with_alpha(alpha)),
+                            None,
+                            &r.to_path(0.1),
+                        )
+                    };
+                    fill(Rect::new(a, top, b, rect.y1), if item.muted { 0.035 } else { 0.12 });
+                    fill(Rect::new(a, top, b, top + 12.), if item.muted { 0.08 } else { 0.28 });
+                    if left >= a {
+                        fill(Rect::new(a, top, (a + 1.).min(b), rect.y1), 0.7);
+                    }
+                    if right <= b {
+                        fill(Rect::new((b - 1.).max(a), top, b, rect.y1), 0.7);
+                    }
+                    let label = format!("{}{}", if item.pooled { "∞ " } else { "" }, item.name);
+                    if b - a > label.chars().count() as f64 * 6. + 8. {
+                        ::theme::pages::text(canvas, slot.at, (a + 4., top + 1.), 10., ink, &label);
+                    }
+                }
                 timeline_lanes::slots::curve(canvas, &moved, &points[first..last], camera.zoom as f32);
             }
         },
@@ -930,6 +970,13 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
     let picked = Values::new().color("lane.tint", tint).flag("point.selected", true);
     let picked_key = key_of(picked.key());
     for (index, (time, value)) in view.envelope.points.iter().enumerate() {
+        if view
+            .automation_items
+            .iter()
+            .any(|i| !i.muted && *time >= i.start && *time < i.start + i.length)
+        {
+            continue;
+        }
         let selected = view.selected.contains(&index);
         let (point, point_key) = if selected { (&picked, picked_key) } else { (&point, point_key) };
         let down = (2.0 + (1.0 - f64::from(value.clamp(0.0, 1.0))) * (height - 4.0)) / (height + 1.0);
@@ -938,6 +985,18 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
             at: f64::from(*time),
             down,
             size: if selected { (10.0, 10.0) } else { (7.0, 7.0) },
+            page: "envelope.point",
+            values: point.clone(),
+            key: point_key,
+        });
+    }
+    for (_, at, value) in view.automation_items.iter().filter(|i| !i.muted).flat_map(|i| &i.handles) {
+        let down = (2. + (1. - value) * (height - 4.)) / (height + 1.);
+        lanes.dots.push(Dot {
+            row,
+            at: *at,
+            down,
+            size: (6., 6.),
             page: "envelope.point",
             values: point.clone(),
             key: point_key,

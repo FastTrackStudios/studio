@@ -2433,7 +2433,7 @@ pub fn ArrangementView(
             // While a track's name is being typed, every key is the name's.
             onkeydown: {
                 let selected_strip=timeline.presence.tracks.last().copied().map(mixer::StripId::Track).unwrap_or(mixer::StripId::MASTER);
-                let presence=timeline::Presence{tracks:Vec::new(),edit_cursor:timeline.presence.edit_cursor,envelope_points:timeline.presence.envelope_points.clone(),..Default::default()};
+                let presence=timeline::Presence{tracks:Vec::new(),time_selection:timeline.presence.time_selection,edit_cursor:timeline.presence.edit_cursor,envelope_points:timeline.presence.envelope_points.clone(),..Default::default()};
                 let editing_points=timeline.view.automation;
                 let (project, tools, drawn_geometry, zoom_dragged) = (project.clone(), tools.clone(), drawn_geometry.clone(), zoom_dragged.clone());
                 let held_changed = held_changed.clone();
@@ -2489,6 +2489,16 @@ pub fn ArrangementView(
                             menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Automation(selected_strip),at:tool::Point{x:0.,y:0.},rename:false}));
                         }
                         return;
+                    }
+                    if editing_points && (keys.ctrl || keys.meta) && keys.alt && key=="i" {
+                        let lane=presence.envelope_points.as_ref().map(|s|s.envelope).or_else(||
+                            project.automation.envelopes().iter().find(|e|e.visible && timeline_view_model::envelope::lane_track(&project,e)==Some(selected_strip)).map(|e|e.id));
+                        if let Some(id)=lane {
+                            evt.prevent_default();evt.stop_propagation();
+                            let mut menu=menu;
+                            menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Curve(id,presence.edit_cursor),at:tool::Point{x:0.,y:0.},rename:false}));
+                            return;
+                        }
                     }
                     if editing_points && let Some(set)=presence.envelope_points.as_ref().filter(|set|project.automation.get(set.envelope).is_some_and(|env|env.visible)) {
                         use timeline_view_model::envelope;
@@ -2713,7 +2723,7 @@ pub fn ArrangementView(
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
                 {crate::arrangement_menu::show(menu,&project,&timeline.presence,
-                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Point(..))){
+                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Point(..)|timeline_view_model::tools::Target::Curve(..))){
                         (row_w-scrolled.get().0 as f32,RULER_H+band_count*MARKER_BAND_H-scrolled.get().1 as f32)
                     }else
                     if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Track(_) | timeline_view_model::tools::Target::Automation(_))){

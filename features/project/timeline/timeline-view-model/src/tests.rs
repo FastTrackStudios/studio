@@ -966,3 +966,166 @@ fn master_automation_has_its_own_lane() {
         .unwrap();
     assert_eq!(crate::envelope_lanes(&song, None)["master"][0].id, EnvelopeId(99));
 }
+
+mod item_curves {
+    use super::*;
+    use crate::automation_items::{self as items, Grip};
+    use automation::{AutomationItemAction as A, AutomationItemId as Id, PoolId};
+    use timeline::{ItemCurve, ItemWave, Presence, Range};
+    fn step(song: &ProjectState, edits: Vec<A>) -> ProjectState {
+        song.apply_all(&edits.into_iter().map(ProjectAction::AutomationItems).collect::<Vec<_>>())
+            .expect("one change")
+    }
+
+    fn made() -> ProjectState {
+        let song = project();
+        let presence = Presence {
+            time_selection: Some(Range { start: 1., end: 3. }),
+            ..Default::default()
+        };
+        step(
+            &song,
+            items::plan(
+                &song,
+                &presence,
+                ItemCurve::Capture {
+                    envelope: VOLUME,
+                    points: false,
+                },
+            )
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn capture_keeps_the_source_and_gives_pool_points_local_times() {
+        let song = made();
+        assert_eq!(song.automation, project().automation);
+        let pool = song.automation_items.pool(PoolId(1)).unwrap();
+        assert_eq!(pool.points, [Point::new(0., 0.75), Point::new(2., 0.25)]);
+        let env = song.automation.get(VOLUME).unwrap();
+        let picked = Presence {
+            envelope_points: Some(automation::PointSet {
+                envelope: VOLUME,
+                ids: env.point_ids.clone(),
+            }),
+            ..Default::default()
+        };
+        let from_points = items::plan(
+            &song,
+            &picked,
+            ItemCurve::Capture {
+                envelope: VOLUME,
+                points: true,
+            },
+        )
+        .unwrap();
+        let second = step(&song, from_points);
+        assert_eq!(second.automation_items.pool(PoolId(2)).unwrap().points, env.points);
+        assert!(
+            items::plan(
+                &song,
+                &Presence::default(),
+                ItemCurve::Capture {
+                    envelope: VOLUME,
+                    points: true
+                }
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn drag_is_snapped_and_left_trim_keeps_the_same_sound() {
+        let song = made();
+        let snap = crate::snapping::Snapping {
+            step: Some(0.5),
+            relative: false,
+        };
+        let drag = |grip, from, to| items::drag(&song, Id(1), grip, from, to, 0.4, snap).unwrap();
+        let Edit::Project(move_it) = drag(Grip::Move, 1.5, 1.99) else {
+            panic!()
+        };
+        assert_eq!(song.apply(&move_it).unwrap().automation_items.items()[0].at, 1.5);
+        let Edit::Project(trim) = drag(Grip::Left, 1., 1.48) else {
+            panic!()
+        };
+        let after = song.apply(&trim).unwrap();
+        let env = song.automation.get(VOLUME).unwrap();
+        assert_eq!(after.automation_items.value_at(env, 2.), song.automation_items.value_at(env, 2.));
+        let Edit::Together(stretch) = drag(Grip::Stretch, 3., 5.01) else {
+            panic!()
+        };
+        let slow = song.apply_all(&stretch).unwrap();
+        assert_eq!(slow.automation_items.items()[0].rate, 0.5);
+        assert_eq!(slow.automation_items.value_at(env, 3.), Some(0.5));
+        let Edit::Project(trim) = drag(Grip::Right, 3., 2.4) else {
+            panic!()
+        };
+        assert_eq!(song.apply(&trim).unwrap().automation_items.items()[0].length, 1.5);
+    }
+
+    #[test]
+    fn split_glue_and_pool_changes_leave_unrelated_instances_alone() {
+        let song = made();
+        let id = Id(1);
+        let both = step(&song, vec![A::SplitAutomationItem { id, at: 2., new_id: Id(2) }]);
+        let glued = step(&both, items::plan(&both, &Presence::default(), ItemCurve::Glue { id }).unwrap());
+        assert_eq!(glued.automation_items.items().len(), 1);
+        let env = song.automation.get(VOLUME).unwrap();
+        for time in [0.75, 1., 1.5, 2., 2.75, 3.25] {
+            assert_eq!(
+                glued.automation_items.value_at(env, time),
+                song.automation_items.value_at(env, time)
+            );
+        }
+        let copy = step(
+            &song,
+            vec![A::DuplicateAutomationItem {
+                id,
+                at: 3.,
+                new_id: Id(2),
+                new_pool: None,
+            }],
+        );
+        let Edit::Project(change) = items::point(&copy, id, None, 2., 0.2).unwrap() else {
+            panic!()
+        };
+        let updated = copy.apply(&change).unwrap();
+        assert_eq!(updated.automation_items.value_at(env, 4.), Some(0.25));
+        let detached = step(
+            &copy,
+            vec![A::Unpool {
+                id: Id(2),
+                new_pool: PoolId(2),
+            }],
+        )
+        .apply(&change)
+        .unwrap();
+        assert_eq!(detached.automation_items.value_at(env, 4.), Some(0.5));
+    }
+
+    #[test]
+    fn note_generators_use_the_song_tempo() {
+        let song = made();
+        for wave in [ItemWave::Sine, ItemWave::Square, ItemWave::Triangle, ItemWave::Saw, ItemWave::Ramp] {
+            let changed = step(
+                &song,
+                items::plan(
+                    &song,
+                    &Presence::default(),
+                    ItemCurve::Shape {
+                        id: Id(1),
+                        wave,
+                        denominator: 8,
+                    },
+                )
+                .unwrap(),
+            );
+            let pool = changed.automation_items.pool(PoolId(1)).unwrap();
+            assert!((pool.length - 1. / 3.).abs() < 1e-9);
+            assert!(changed.automation_items.items()[0].loops);
+            assert!(!pool.points.is_empty());
+        }
+    }
+}
