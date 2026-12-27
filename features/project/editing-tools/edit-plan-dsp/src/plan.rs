@@ -31,6 +31,7 @@
 //!    long.
 
 mod figure;
+mod repeats;
 mod settle;
 
 use std::collections::{BTreeMap, HashMap};
@@ -1045,6 +1046,14 @@ fn fit_lines(
             candidates(beats, c, grid, triplet, &its, request.settings.prefer)
         })
         .collect();
+    repeats::prefer(beats, &corrected, &mut cands, |k, step| {
+        // Let settle choose the leader of a flam across drums.
+        let hit = hits[idx[k]];
+        matches!(fate[idx[k]], Fate::Lead)
+            && !hits
+                .iter()
+                .any(|other| other.class != hit.class && (other.time - hit.time).abs() < settle::FLAM_IN_STEPS * step)
+    });
     // A straight run: strokes about a 16th apart.
     let sixteenth = |t: f64| {
         let bi = beats.bar_index(t);
