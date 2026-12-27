@@ -535,11 +535,70 @@ fn down_box(geometry: &Geometry, item: item::ItemId, at: Point) -> Option<f64> {
     Some((at.y - rect.y) / rect.h.max(f64::EPSILON))
 }
 
+/// Resolve a synthetic row once on press. Use the ordinary drag planner with
+/// a private selection, so a cancelled gesture never changes presence.
+fn folded_grab(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<(Grab, Timeline)> {
+    let under = geometry.at(at);
+    let id = under.iter().find_map(|anchor| {
+        let id = anchor
+            .parent
+            .as_deref()
+            .filter(|_| anchor.kind.starts_with("item@"))
+            .unwrap_or(&anchor.id);
+        id.starts_with("item:folded:").then_some(id)
+    })?;
+    let items = crate::folds::items_of(&scene.project, &scene.timeline.view.folded, id.strip_prefix("item:")?)?;
+    let on = |kind| {
+        under
+            .iter()
+            .any(|anchor| anchor.kind == kind && anchor.parent.as_deref() == Some(id))
+    };
+    let side = |start, end| {
+        if on(start) {
+            Some(drag::ItemEdge::Start)
+        } else if on(end) {
+            Some(drag::ItemEdge::End)
+        } else {
+            None
+        }
+    };
+    let fade = side("item@fade-in", "item@fade-out");
+    let edge = side("item@start", "item@end");
+    let members = || items.iter().filter_map(|id| scene.project.items.get(*id));
+    if members().any(|item| item.locked) {
+        return None;
+    }
+    let item = if fade.or(edge) == Some(drag::ItemEdge::End) {
+        members().max_by(|a, b| a.end().total_cmp(&b.end()))
+    } else {
+        members().next()
+    }?;
+    let (pointer, _) = pointer_at(geometry, at);
+    let here = drag::Under {
+        item: Some(item),
+        edge,
+        fade,
+        faded: drag::fade_over(item, pointer.seconds),
+        join: None,
+        gain: edge.is_none() && on("item@gain"),
+        across: pointer.across,
+        swipe: None,
+        razor: under.iter().any(|anchor| anchor.kind == "razor"),
+    };
+    let grab = drag::grab(here.does(keys, &scene.bindings)?, &here, pointer)?;
+    let mut timeline = scene.timeline.clone();
+    if !items.iter().all(|id| timeline.presence.items.contains(id)) {
+        timeline.presence.items = items;
+    }
+    Some((grab, timeline))
+}
+
 /// The lanes' drag: what [`taken`] takes hold of, previewed as it
 /// goes ([`drag::progress`], [`drag::release`]) and let go as one step.
 pub struct Drag {
     scene: SceneRef,
     grab: Option<Grab>,
+    folded: Option<Timeline>,
     drawing_on: Option<TrackId>,
     /// Where it was pressed, until the pointer has moved off it: a click.
     still: Option<Point>,
@@ -556,6 +615,7 @@ impl Drag {
         Drag {
             scene,
             grab: None,
+            folded: None,
             drawing_on: None,
             still: None,
             last: None,
@@ -567,7 +627,7 @@ impl Drag {
         self.grab.map_or_else(Vec::new, |grab| {
             drag::release(
                 &scene.project,
-                &scene.timeline,
+                self.folded.as_ref().unwrap_or(&scene.timeline),
                 grab,
                 self.snapped(grab, at, held),
                 held,
@@ -595,13 +655,27 @@ impl Drag {
         }
         // Alt on an edge stretches it: only a move copies.
         let copy = matches!(grab, Grab::Move { copy, .. } if copy || scene.bindings.copies(held));
-        drag::neighbours::pointer(&scene.project, &scene.timeline, grab, (at, gridded), scene.pixels_per_second, copy)
+        drag::neighbours::pointer(
+            &scene.project,
+            self.folded.as_ref().unwrap_or(&scene.timeline),
+            grab,
+            (at, gridded),
+            scene.pixels_per_second,
+            copy,
+        )
     }
 
     /// The pointer at `at`: down the box of the item held when that's what
     /// its drag is measured on, wherever it's gone.
     fn pointer(&self, geometry: &Geometry, at: Point) -> PointerAt {
-        let (pointer, _) = pointer_at(geometry, at);
+        let (mut pointer, _) = pointer_at(geometry, at);
+        if self.folded.is_some() {
+            // The folder is never a destination for its own recordings.
+            if let Some(Grab::Move { track, .. }) = self.grab {
+                pointer.track = Some(track);
+            }
+            return pointer;
+        }
         let Some(item) = self.grab.and_then(|grab| grab.boxed()) else {
             return pointer;
         };
@@ -612,7 +686,12 @@ impl Drag {
     }
 
     fn press(&mut self, geometry: &Geometry, at: Point, keys: Held) {
-        let grab = taken(&self.scene.borrow(), geometry, at, keys);
+        let grab = if let Some((grab, timeline)) = folded_grab(&self.scene.borrow(), geometry, at, keys) {
+            self.folded = Some(timeline);
+            Some(grab)
+        } else {
+            taken(&self.scene.borrow(), geometry, at, keys)
+        };
         self.grab = grab;
         self.still = Some(at);
         self.last = Some((self.pointer(geometry, at), keys));
@@ -632,7 +711,7 @@ impl Drag {
         let Some(Grab::Gain { item, .. }) = taken(&scene, geometry, at, Held::NONE) else {
             return Out::Nothing;
         };
-        let edits = drag::land::unity(&scene.project, &scene.timeline, item);
+        let edits = drag::land::unity(&scene.project, self.folded.as_ref().unwrap_or(&scene.timeline), item);
         if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
     }
 
@@ -658,7 +737,14 @@ impl Drag {
             let scene = self.scene.borrow();
             let landings = match grab {
                 Grab::NextFadeShape { .. } => Vec::new(),
-                _ => drag::land::land(&scene.project, &scene.timeline, grab, snapped, keys, &scene.bindings),
+                _ => drag::land::land(
+                    &scene.project,
+                    self.folded.as_ref().unwrap_or(&scene.timeline),
+                    grab,
+                    snapped,
+                    keys,
+                    &scene.bindings,
+                ),
             };
             let going = match grab {
                 // As far as all the areas go, before the start none of them.
@@ -781,6 +867,7 @@ impl Drag {
 
     /// Nothing held any more.
     fn done(&mut self) {
+        self.folded = None;
         self.drawing_on = None;
         (self.grab, self.still, self.last) = (None, None, None);
         let mut scene = self.scene.borrow_mut();

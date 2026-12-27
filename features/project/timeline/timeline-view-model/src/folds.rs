@@ -167,7 +167,8 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 length: crate::Seconds(span.end - span.start),
                 label: Some(label.clone()),
                 name: label,
-                muted: false,
+                muted: project.mixer.strip(span.folder).muted
+                    || span.items.iter().all(|id| project.items.get(*id).is_some_and(|item| item.muted)),
                 selected: !span.items.is_empty() && span.items.iter().all(|id| picked.contains(id)),
                 color: None,
                 kind: "folder".into(),
@@ -235,6 +236,21 @@ mod tests {
             item(40, BASS, 0.0, 30.0),
         ];
         ProjectState::default().apply_all(&actions).expect("builds")
+    }
+
+    #[test]
+    fn muted_folder_dims_every_span() {
+        let project = project()
+            .apply(
+                &mixer::MixerAction::SetMute {
+                    id: DRUMS.into(),
+                    muted: true,
+                }
+                .into(),
+            )
+            .unwrap();
+        let spans = spans(&project, &[DRUMS]);
+        assert!(rows(&project, &spans, &[]).iter().all(|row| row.muted));
     }
 
     #[test]

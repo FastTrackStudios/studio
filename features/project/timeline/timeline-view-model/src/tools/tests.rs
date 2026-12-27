@@ -490,6 +490,25 @@ fn a_click_on_a_shut_folders_span_selects_the_items_it_was_made_from() {
         tool.input(&geometry, &Input::Release { at, held: none }),
         commit(vec![wanted.into()])
     );
+    // A fresh drag, without applying the selection above.
+    tool.input(&geometry, &press(at, none));
+    let Out::Commit(actions) = tool.input(
+        &geometry,
+        &Input::Release {
+            at: Point { x: 500.0, y: 30.0 },
+            held: none,
+        },
+    ) else {
+        panic!("a folded drag should commit");
+    };
+    let [Act::Edit(Edit::Together(changes))] = actions.as_slice() else {
+        panic!("{actions:?}")
+    };
+    let after = tool.scene.borrow().project.apply_all(changes).unwrap();
+    for (id, start) in [(20, 3.0), (21, 5.0)] {
+        let item = after.items.get(ItemId(id)).unwrap();
+        assert_eq!((item.track, item.position), (BASS, start));
+    }
 }
 
 /// The drag, checked against the tool contract's promises.

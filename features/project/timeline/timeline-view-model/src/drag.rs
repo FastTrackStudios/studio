@@ -1172,10 +1172,18 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             let Some(range) = stretch(from.seconds, at.seconds) else {
                 return Vec::new();
             };
-            let areas = tracks_between(project, from.track, at.track.or(from.track))
-                .into_iter()
-                .map(|track| RazorArea { track, range })
-                .collect();
+            let mut tracks = tracks_between(project, from.track, at.track.or(from.track));
+            let shut: Vec<_> = tracks.iter().copied().filter(|id| timeline.view.folded.contains(id)).collect();
+            for span in crate::folds::spans(project, &shut) {
+                if span.start < range.end && span.end > range.start {
+                    for item in span.items.iter().filter_map(|id| project.items.get(*id)) {
+                        if !tracks.contains(&item.track) {
+                            tracks.push(item.track);
+                        }
+                    }
+                }
+            }
+            let areas = tracks.into_iter().map(|track| RazorArea { track, range }).collect();
             one(TimelineAction::SetRazor {
                 areas,
                 how: if add { Pick::Add } else { Pick::Only },
@@ -1241,7 +1249,13 @@ fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: Po
         };
         item.position < range.end && item.end() > range.start && lanes.crossed(item, rows(n), range)
     };
-    let items: Vec<ItemId> = project.items.all().iter().filter(crossed).map(|item| item.id).collect();
+    let mut items: Vec<ItemId> = project.items.all().iter().filter(crossed).map(|item| item.id).collect();
+    let shut: Vec<_> = tracks.iter().copied().filter(|id| timeline.view.folded.contains(id)).collect();
+    for span in crate::folds::spans(project, &shut) {
+        if span.start < range.end && span.end > range.start {
+            items.extend(span.items);
+        }
+    }
     along::with_groups(project, &items)
 }
 

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use ::theme::look::Look;
 use ::theme::pages::Values;
 use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
-use midi_editor_view_model::drum_families::{LaneRole, kit_role};
+use midi_editor_view_model::drum_families::{LaneRole, is_kit_folder, kit_role};
 use mixer_view_model::Strip as Track;
 use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item};
 
@@ -533,7 +533,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 None => (None, 0),
             },
             (None, None) if &*item.kind == "folder" => {
-                wave = folded_wave(item, spans, &project_items, waves, (below.roles, kit));
+                wave = folded_wave(item, spans, &project_items, waves, &mut peaks_for, (below.roles, kit));
                 (None, wave.as_ref().map_or(0, |wave| wave.key()) ^ version)
             }
             (None, None) => (None, 0),
@@ -729,7 +729,7 @@ pub(crate) type ShownMemo = rustc_hash::FxHashMap<std::sync::Arc<str>, (u64, Vec
 pub(crate) fn roles(project: &project::ProjectState) -> HashMap<String, LaneRole> {
     let all = project.tracks.all();
     all.iter()
-        .map(|track| {
+        .filter_map(|track| {
             let mut folders: Vec<&str> = Vec::new();
             let mut at = track.parent;
             for _ in 0..64 {
@@ -739,7 +739,9 @@ pub(crate) fn roles(project: &project::ProjectState) -> HashMap<String, LaneRole
                 folders.push(&parent.name);
                 at = parent.parent;
             }
-            (mixer_view_model::guid_of(track.id.into()), kit_role(&track.name, &folders))
+            // A backing track called Kick does not turn Tracks into a kit.
+            (is_kit_folder(&track.name) || folders.iter().any(|name| is_kit_folder(name)))
+                .then(|| (mixer_view_model::guid_of(track.id.into()), kit_role(&track.name, &folders)))
         })
         .collect()
 }
@@ -844,6 +846,7 @@ fn folded_wave(
     spans: &[timeline_view_model::folds::Span],
     items: &HashMap<item::ItemId, &Item>,
     waves: Option<Stores<'_>>,
+    peaks_for: &mut impl FnMut(Stores<'_>, &media::MediaId) -> Option<Arc<media::MediaPeaks>>,
     (roles, kit): (&HashMap<String, LaneRole>, [peniko::Color; 3]),
 ) -> Option<Arc<dyn arrangement_canvas::Wave>> {
     let waves = waves?;
@@ -853,13 +856,18 @@ fn folded_wave(
         .find(|span| (span.start - start).abs() < 1e-9 && *span_row.track_guid == *mixer_view_model::guid_of(span.folder.into()))?;
     // Each child where it starts in the span, by its drum.
     type Members = Vec<(f64, Arc<dyn arrangement_canvas::Wave>)>;
+    let in_kit = roles.contains_key(&*span_row.track_guid);
     let mut by_role: Vec<(LaneRole, Members)> = Vec::new();
     for id in &span.items {
         let Some(item) = items.get(id) else { continue };
-        let Some(peaks) = item.media.clone().and_then(|media| media::PeakStore::peaks(&**waves.store, media)) else {
+        let Some(peaks) = item.media.as_ref().and_then(|media| peaks_for(waves, media)) else {
             continue;
         };
-        let role = roles.get(&*item.track_guid).copied().unwrap_or(LaneRole::Other);
+        let role = if in_kit {
+            roles.get(&*item.track_guid).copied().unwrap_or(LaneRole::Other)
+        } else {
+            LaneRole::Other
+        };
         let wave = crate::levelled::levelled(
             Arc::new(timeline_lanes::waveform::PeaksWave {
                 peaks,
@@ -899,6 +907,35 @@ fn folded_wave(
         }
     }
     Some(Arc::new(arrangement_canvas::Layered::new(layers, length)))
+}
+
+#[test]
+fn only_kit_folders_have_drum_layers() {
+    use track::{Track, TrackAction, TrackId};
+    let song = project::ProjectState::default()
+        .apply_all(
+            &[
+                (1, "Tracks", None),
+                (2, "Kick", Some(1)),
+                (3, "Drums", None),
+                (4, "Kick", Some(3)),
+                (5, "In", Some(4)),
+            ]
+            .map(|(id, name, parent)| {
+                TrackAction::AddTrack {
+                    track: Track {
+                        parent: parent.map(TrackId),
+                        ..Track::new(TrackId(id), name)
+                    },
+                }
+                .into()
+            }),
+        )
+        .unwrap();
+    let roles = roles(&song);
+    let role = |id| roles.get(&mixer_view_model::guid_of(TrackId(id).into())).copied();
+    assert_eq!(role(2), None);
+    assert_eq!(role(5), Some(LaneRole::Kick));
 }
 
 #[cfg(test)]
