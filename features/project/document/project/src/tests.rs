@@ -2688,6 +2688,17 @@ mod the_rest {
     }
 
     #[test]
+    fn an_out_of_range_pitch_refuses_the_entire_key_change() {
+        let mut high = Item::new(ItemId(3), TrackId(2), "audio", 2.0, 1.0);
+        high.pitch = item::MAX_PITCH;
+        let mut state = song().apply(&ItemAction::AddItem { item: high }.into()).unwrap();
+        let before = state.clone();
+        let result = state.apply_mut(&K::ChangeSongKey { root: 2, sharps: false }.into());
+        assert!(matches!(result, Err(ProjectError::Item(item::ItemError::PitchOutOfRange { .. }))));
+        assert_eq!(state, before);
+    }
+
+    #[test]
     fn the_rest_is_built_and_cleared_with_the_project() {
         let project = song();
         let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();

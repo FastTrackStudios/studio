@@ -684,7 +684,9 @@ impl ProjectState {
                             id: item.id,
                             semitones: item.pitch + semitones,
                         };
-                        next = next.apply(&pitch.into())?;
+                        // This step owns next. Reuse its item storage after
+                        // the first change, keeping the original for rollback.
+                        next.apply_item_mut(&pitch)?;
                     }
                 }
             }
