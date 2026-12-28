@@ -86,12 +86,19 @@ fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_
                 input: Some(Input::Audio { channel: 0 }),
                 port: None,
             }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: TrackId(2),
+                monitoring: mixer::Monitoring::On,
+            }),
             ProjectAction::Mixer(MixerAction::SetRecordArm {
                 id: TrackId(2),
                 armed: true,
             }),
         ])
         .unwrap();
+    assert_eq!(engine.latency().unwrap(), sound::DELAY);
+    assert!(engine.set_low_latency(crate::LowLatency::Always));
+    assert!(engine.monitor_route(TrackId(2)).direct);
     assert_eq!(engine.latency().unwrap(), sound::DELAY);
 
     engine

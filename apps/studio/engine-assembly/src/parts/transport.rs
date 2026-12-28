@@ -1016,6 +1016,9 @@ impl Engine {
             let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             if !playing {
                 mix.settle_bypass();
+                if mix.monitoring.take_pending() {
+                    mix.follow(&self.project.state());
+                }
             }
             mix.prioritize(seconds, &self.streamed.0);
             mix.land(seconds);

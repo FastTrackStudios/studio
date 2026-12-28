@@ -784,3 +784,229 @@ fn a_cold_play_with_compensation_matches_from_frame_zero() {
         );
     }
 }
+
+#[test]
+fn four_direct_inputs_arrive_once_before_the_unrelated_lookahead() {
+    for frames in [32, 64] {
+        for guard in [false, true] {
+            let song = Song::configured(
+                "direct-inputs",
+                None,
+                Config {
+                    output: Output::Offline,
+                    block_frames: frames,
+                    loopback: Some(audio_device::Latency {
+                        input_frames: 200,
+                        output_frames: 400,
+                    }),
+                    buffer_guard: Some(BufferGuard {
+                        block: 1024,
+                        window_ms: 200,
+                    }),
+                    ..Default::default()
+                },
+            );
+            set_render_ahead(&song, guard);
+            song.track(1, "Playback", None);
+            let mut signal = vec![0.; 16384];
+            signal[8192] = 0.25;
+            song.audio(1, 1, 0., &signal);
+            song.track(2, "Unrelated", None);
+            let at = comp::position(comp::id::LOOKAHEAD).unwrap();
+            song.effect(
+                Owner::Track(TrackId(2)),
+                10,
+                "fts:comp",
+                &[(at as u32, comp::parameters()[at].normalize(5.).get())],
+            );
+            song.track(3, "Bus", None);
+            song.act(MixerAction::SetVolume { id: strip(3), gain: 0.5 });
+            let engine = song.engine();
+            // Automatic is the default above three milliseconds.
+            for number in 4..8 {
+                let id = TrackId(number);
+                song.track(number, "Input", Some(3));
+                song.act(MixerAction::SetVolume {
+                    id: strip(number),
+                    gain: 0.25,
+                });
+                song.act(MixerAction::SetInput {
+                    id,
+                    input: Some(Input::Audio { channel: 0 }),
+                    port: None,
+                });
+                song.act(MixerAction::SetMonitoring {
+                    id,
+                    monitoring: Monitoring::On,
+                });
+                song.act(MixerAction::SetRecordArm { id, armed: true });
+            }
+            for number in 4..8 {
+                let route = song.engine().monitor_route(TrackId(number));
+                assert!(route.direct && route.frames == 0, "{route:?}");
+            }
+            let latency = engine.latency().unwrap() as usize;
+            assert!(latency > 144);
+            song.play_from(0.);
+            let audio = song.render_left(10240);
+            let hits = old_support::hits(&audio);
+            let first = 8192 + latency;
+            assert_eq!(
+                hits.iter().map(|h| h.0).collect::<Vec<_>>(),
+                [first, first + 600, first + 1200, first + 1800]
+                    .into_iter()
+                    .filter(|&frame| frame < audio.len())
+                    .collect::<Vec<_>>(),
+                "{guard} {frames}"
+            );
+            for pair in hits.windows(2) {
+                assert!((pair[1].1 - pair[0].1 * 0.5).abs() < 1e-6, "{hits:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn direct_reverb_branches_at_the_send_and_a_hosted_insert_falls_back() {
+    let host = InProcess::new(vec![Plug::new("smear", 0, |making| {
+        Box::new(Smear {
+            state: [0.; 2],
+            _making: making,
+        })
+    })]);
+    let song = Song::configured(
+        "direct-send",
+        Some(&host),
+        Config {
+            output: Output::Offline,
+            block_frames: 64,
+            loopback: Some(audio_device::Latency {
+                input_frames: 200,
+                output_frames: 400,
+            }),
+            ..Default::default()
+        },
+    );
+    song.track(1, "Pulse", None);
+    let mut audio = vec![0.; 16384];
+    audio[4096] = 0.25;
+    song.audio(1, 1, 0., &audio);
+    song.track(2, "Input", None);
+    song.track(3, "Return", None);
+    let id = TrackId(2);
+    song.effect(Owner::Track(TrackId(3)), 11, "fts:reverb", &[(9, 1.)]);
+    song.act(RoutingAction::AddSend {
+        send: Send::to_track(SendId(1), id, TrackId(3)),
+    });
+    song.act(MixerAction::SetInput {
+        id,
+        input: Some(Input::Audio { channel: 0 }),
+        port: None,
+    });
+    song.act(MixerAction::SetMonitoring {
+        id,
+        monitoring: Monitoring::On,
+    });
+    song.act(MixerAction::SetRecordArm { id, armed: true });
+    song.act(MixerAction::SetVolume { id: strip(2), gain: 0.25 });
+    let engine = song.engine();
+    assert!(engine.set_low_latency(crate::LowLatency::Always));
+    let route = song.engine().monitor_route(id);
+    assert!(route.direct, "{route:?}");
+    song.play_from(0.);
+    let played = song.render_left(15000);
+    assert_eq!(played[4696], played[4096] * 0.25);
+    assert!(
+        played
+            .iter()
+            .enumerate()
+            .any(|(i, v)| i > 4696 && (i - 4096) % 600 != 0 && v.abs() > 1e-6),
+        "a wet return between repeats"
+    );
+    song.transport(TransportAction::Stop);
+    song.effect(Owner::Track(id), 12, "clap:smear", &[]);
+    let route = song.engine().monitor_route(id);
+    assert!(!route.direct && route.reason.is_some(), "{route:?}");
+    assert_eq!(engine.graph_fault(), None);
+}
+
+#[test]
+fn a_constant_monitor_survives_loop_punch_and_bypass_and_fades_at_the_edges() {
+    for guard in [false, true] {
+        let song = Song::configured(
+            "direct-edges",
+            None,
+            Config {
+                output: Output::Offline,
+                block_frames: 32,
+                loopback: Some(audio_device::Latency {
+                    input_frames: 32,
+                    output_frames: 32,
+                }),
+                buffer_guard: Some(BufferGuard {
+                    block: 1024,
+                    window_ms: 200,
+                }),
+                ..Default::default()
+            },
+        );
+        set_render_ahead(&song, guard);
+        let id = TrackId(1);
+        song.track(1, "Input", None);
+        song.act(MixerAction::SetInput {
+            id,
+            input: Some(Input::Audio { channel: 0 }),
+            port: None,
+        });
+        song.act(MixerAction::SetMonitoring {
+            id,
+            monitoring: Monitoring::On,
+        });
+        song.effect(Owner::Track(id), 10, "fts:eq", &[]);
+        let engine = song.engine();
+        engine.set_low_latency(crate::LowLatency::Always);
+        engine.play_at_inputs(vec![vec![0.125; 128]]).unwrap();
+        song.transport(TransportAction::SetLoopRange { start: 0., end: 0.25 });
+        song.transport(TransportAction::SetLooping { on: true });
+        song.play_from(0.);
+        let mut tape = song.render_left(1024);
+        song.act(MixerAction::SetRecordArm { id, armed: true });
+        tape.extend(song.render_left(24000));
+        assert!(engine.monitor_route(id).direct);
+        for bypass in [true, false] {
+            song.act(ProjectAction::Effects(effect_chains::EffectsAction {
+                owner: Owner::Track(id),
+                action: signal::ChainAction::BypassBlock {
+                    layer: signal::MAIN.into(),
+                    block: "10".into(),
+                    bypass,
+                },
+            }));
+            tape.extend(song.render_left(1024));
+        }
+        for action in [recording::RecorderAction::StartRecording, recording::RecorderAction::StopRecording] {
+            engine.run_recorder(action, session::Author::LOCAL).unwrap();
+            tape.extend(song.render_left(4096));
+        }
+        song.act(MixerAction::SetRecordArm { id, armed: false });
+        tape.extend(song.render_left(16384));
+        let start = tape.iter().position(|v| v.abs() > 0.00001).unwrap();
+        let end = tape.iter().rposition(|v| v.abs() > 0.00001).unwrap();
+        assert!(start < 12000 && end >= 35000 && end < tape.len() - 1, "{guard} {start} {end}");
+        for (i, pair) in tape.windows(2).enumerate() {
+            assert!((pair[0] - pair[1]).abs() < 0.003, "step {guard} {i} {pair:?}");
+            if (start + 64..end - 64).contains(&i) {
+                assert!((pair[0] - 0.125).abs() < 0.00001, "level {guard} {i} {pair:?}");
+            }
+        }
+        song.act(MixerAction::SetRecordArm { id, armed: true });
+        song.render_left(16384);
+        assert!(engine.monitor_route(id).direct);
+        let next = tempfile::tempdir().unwrap();
+        engine.new_session(next.path()).unwrap();
+        let switched = song.render_left(16384);
+        assert!(!engine.monitor_route(id).direct);
+        assert!(switched[12000..].iter().all(|v| *v == 0.));
+        assert!(switched.windows(2).all(|p| (p[0] - p[1]).abs() < 0.003));
+    }
+}

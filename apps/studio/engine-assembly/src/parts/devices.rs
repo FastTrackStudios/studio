@@ -291,7 +291,14 @@ impl Engine {
     pub fn change_settings(&self, action: device_settings::DeviceAction) -> Result<device_settings::DeviceSettings, actions::Refusal> {
         use device_settings::DeviceSettingsStore as _;
         let store = self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let monitoring = matches!(
+            &action,
+            device_settings::DeviceAction::Recording(_) | device_settings::DeviceAction::Import(_)
+        );
         let settings = store.change(action).map_err(actions::Refusal::KeyBindings)?;
+        if monitoring {
+            self.set_low_latency(LowLatency::from_setting(settings.recording.low_latency));
+        }
         self.monitor_pair.set(settings.output.monitor);
         *self.mixdown.alerts.policy.lock().unwrap_or_else(PoisonError::into_inner) = settings.plugin_failure;
         if let Some(trouble) = store.trouble() {

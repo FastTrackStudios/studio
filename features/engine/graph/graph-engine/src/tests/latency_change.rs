@@ -275,3 +275,51 @@ fn monitor_paths_keep_their_own_delays_without_moving_playback() {
         });
     }
 }
+
+#[test]
+fn adding_and_removing_a_monitor_tapers_only_the_input() {
+    struct Held;
+    impl Processor for Held {
+        fn name(&self) -> &'static str {
+            "held"
+        }
+        fn ports(&self) -> &[Port] {
+            Clicks.ports()
+        }
+        fn process(&mut self, block: &Block, _: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+            outputs.get_mut::<Audio>(0).unwrap().channel_mut(0)[..block.frames as usize].fill(0.25);
+        }
+    }
+    let (mut graph, mut player) = graph(FORMAT, 8);
+    let voice = graph.add(Held).unwrap();
+    let clicks = graph.add(Clicks).unwrap();
+    let main = graph.add_outlet::<Audio>().unwrap();
+    graph.connect(clicks, "out", main, "in").unwrap();
+    graph.commit().unwrap();
+    let mut out = audio::AudioBuffer::new(1, 32);
+    let mut block = Block::new(968, 32, RATE);
+    let mut heard = Vec::with_capacity(224);
+    let mut play = |blocks: usize| {
+        architect::rt::assert_no_alloc(|| {
+            for _ in 0..blocks {
+                player.process_into::<Audio>(&block, main, &mut out).unwrap();
+                player.mix_device_outputs(&mut out, 32);
+                heard.extend_from_slice(out.channel(0));
+                block = block.next();
+            }
+        })
+    };
+    play(1);
+    let path = graph.add_monitor_output(0, 1, 1.).unwrap();
+    graph.connect(voice, "out", path, "in").unwrap();
+    graph.commit().unwrap();
+    play(3);
+    graph.remove(path).unwrap();
+    graph.commit().unwrap();
+    play(3);
+    assert_eq!(heard[32], 1.0);
+    heard[32] -= 1.;
+    assert_eq!(heard[96], 0.25);
+    assert_eq!(heard[192], 0.);
+    assert!(heard.windows(2).all(|pair| (pair[0] - pair[1]).abs() <= 0.25 / 64.));
+}

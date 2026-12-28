@@ -283,6 +283,7 @@ fn the_menu_draws_its_rows_with_the_submenus_shut() {
     fn app() -> Element {
         use_context_provider(|| Sources {
             offered: Callback::new(|()| offered()),
+            monitor: Callback::new(|_: TrackId| Some("Direct · 0.00 ms + buffers".into())),
             run: Callback::new(|_: Sent| {}),
         });
         rsx! {
@@ -299,6 +300,7 @@ fn the_menu_draws_its_rows_with_the_submenus_shut() {
     let mut dom = VirtualDom::new(app);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
+    assert!(html.contains("Direct · 0.00 ms + buffers"));
     for row in ["No input", "Mono", "Stereo", "MIDI", "Monitoring", "Audio device"] {
         assert!(html.contains(row), "{row} is drawn: {html}");
     }

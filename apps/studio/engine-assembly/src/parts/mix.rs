@@ -6,6 +6,7 @@
 #[allow(unused_imports)]
 use crate::*;
 mod document;
+pub(crate) mod monitor;
 #[allow(unused_imports)]
 use account::Accounts as _;
 use plugin_host::TimelineFeed as _;
@@ -294,6 +295,7 @@ pub(crate) struct Mix {
     /// The device's input, as each track's input node reads it.
     pub(crate) input: device_input::InputReader,
     /// Each monitored track's input node, told which channel and when it's heard.
+    pub(crate) monitoring: monitor::Monitoring,
     pub(crate) inputs: BTreeMap<TrackId, device_input::TrackInputController>,
     /// The open live taps (`listen.open_live_tap`), each placed by
     /// `project_graph::place_taps` on every follow.
@@ -1046,6 +1048,7 @@ impl Mix {
                 self.uncommitted = true;
             }
         }
+        self.follow_monitor_delays();
         if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
@@ -1310,6 +1313,7 @@ impl Mix {
             self.applied = next;
             self.uncommitted = true;
         }
+        self.follow_monitors(project);
         self.follow_sides(project);
         // Busy only while the real-time side hasn't run since several
         // changes; what's staged goes with the next commit.
@@ -1496,6 +1500,7 @@ impl Mix {
             }
         }
         drop(effects_span);
+        self.follow_monitor_delays();
         if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
@@ -2399,6 +2404,7 @@ impl Mix {
     /// Make `changes`: break, remove, add, connect.
     #[tracing::instrument(skip_all, name = "mix.change")]
     pub(crate) fn change(&mut self, changes: &Changes<Role>, project: &ProjectState) -> Result<(), GraphError> {
+        self.release_changed_monitors(changes)?;
         // One refused leaves the rest to be made: what can play, plays.
         let mut refused: Option<GraphError> = None;
         for connection in &changes.disconnect {

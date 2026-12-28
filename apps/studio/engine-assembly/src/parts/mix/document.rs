@@ -78,6 +78,7 @@ impl Mix {
     /// playback projection so a pre-rendered block cannot hide the edit.
     fn followed_part(&mut self) {
         let last = self.previous.take().expect("an incremental follow has a previous project");
+        self.monitoring.levels(last.frozen.as_ref().unwrap_or(&last.original));
         self.follow_sides(last.frozen.as_ref().unwrap_or(&last.original));
         self.previous = Some(last);
     }

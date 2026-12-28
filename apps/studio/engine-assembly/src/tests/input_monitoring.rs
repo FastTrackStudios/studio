@@ -29,9 +29,13 @@ const FRAMES: u64 = 48_000;
 /// monitored as `monitoring` (none: no Mic track at all). The left side
 /// of the first second, played from the start.
 fn played(monitoring: Option<Monitoring>) -> Vec<f32> {
+    play_route(monitoring, crate::LowLatency::Off, BLOCK)
+}
+
+fn play_route(monitoring: Option<Monitoring>, mode: crate::LowLatency, frames: u32) -> Vec<f32> {
     let engine: Engine = studio_parts::start(Config {
         output: Output::Offline,
-        block_frames: BLOCK,
+        block_frames: frames,
         loopback: Some(ROUND_TRIP),
         ..Config::default()
     })
@@ -77,7 +81,14 @@ fn played(monitoring: Option<Monitoring>) -> Vec<f32> {
             }),
         ]);
     }
+    assert!(engine.set_low_latency(mode));
     engine.project.execute_all(actions).unwrap();
+    let route = engine.monitor_route(TrackId(2));
+    assert_eq!(
+        route.direct,
+        monitoring == Some(Monitoring::On) && mode == crate::LowLatency::Always,
+        "{route:?}"
+    );
     engine.transport.execute(TransportAction::Play).unwrap();
     let wav = engine.render_wav(FRAMES).unwrap();
     let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
@@ -297,4 +308,16 @@ fn disarming_returns_the_track_ahead_without_a_click_of_its_own() {
         step(&whole)
     );
     assert!(worst < 1e-5, "Buffer Guard plays what off plays, through the disarm: {worst}");
+}
+
+#[test]
+fn a_direct_input_is_heard_once_at_its_fader_level() {
+    for frames in [32, 64] {
+        let ordinary = play_route(Some(Monitoring::On), crate::LowLatency::Off, frames);
+        for mode in [crate::LowLatency::Always, crate::LowLatency::Automatic] {
+            let direct = play_route(Some(Monitoring::On), mode, frames);
+            assert!(direct.iter().any(|v| *v != 0.));
+            assert_eq!(direct.iter().zip(&ordinary).position(|(x, y)| x != y), None, "{mode:?} at {frames}");
+        }
+    }
 }
