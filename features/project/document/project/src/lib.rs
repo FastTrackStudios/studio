@@ -751,7 +751,7 @@ pub trait Project {
     /// No change, publication or undo entry. Only the same actions on the
     /// same copy at the same version may reuse the result.
     #[traced(skip)]
-    fn prepare_batch(&self, actions: Vec<ProjectAction>);
+    fn prepare_batch(&self, actions: Vec<ProjectAction>) -> Option<ProjectState>;
 
     /// From now until [`end_group`](Project::end_group), this copy's steps
     /// undo and redo as one: a script's run, an agent's batch of calls. A

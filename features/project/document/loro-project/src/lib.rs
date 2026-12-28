@@ -224,6 +224,14 @@ pub struct PreparedBatch {
     after: ProjectState,
 }
 
+impl PreparedBatch {
+    /// Read-only input for speculative playback. Never a document publication.
+    #[must_use]
+    pub fn result(&self) -> &ProjectState {
+        &self.after
+    }
+}
+
 /// One copy of the project as a Loro document, with its own undo: what
 /// `project-document` and `session-history` each hold behind a lock.
 pub struct LoroProject {

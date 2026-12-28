@@ -2112,7 +2112,9 @@ impl project::Project for SessionHistory {
         SessionHistory::state(self)
     }
 
-    fn prepare_batch(&self, _actions: Vec<ProjectAction>) {}
+    fn prepare_batch(&self, _actions: Vec<ProjectAction>) -> Option<project::ProjectState> {
+        None
+    }
 
     fn step_view(&self) -> Option<project::StepView> {
         None

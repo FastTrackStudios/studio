@@ -50,7 +50,8 @@ impl Engine {
             Some(video.as_ref()),
             &mix.keep_pitch,
             &self.tuner,
-        );
+        )
+        .into();
         mix.follow(&self.project.state());
         Ok(())
     }

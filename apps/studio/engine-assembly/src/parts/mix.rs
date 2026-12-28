@@ -127,7 +127,8 @@ pub(crate) struct Mix {
     pub(crate) live: Live,
     /// Leading over MIDI: where to, and the clock node's ends once made.
     pub(crate) lead: Lead,
-    pub(crate) kinds: ItemKinds,
+    pub(crate) kinds: std::sync::Arc<ItemKinds>,
+    pub(crate) anticipated: Option<Box<document::Anticipated>>,
     /// The graph as last applied (`project-graph`'s description), and the
     /// node each role is.
     pub(crate) applied: Description<Role>,

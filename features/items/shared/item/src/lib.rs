@@ -1856,6 +1856,9 @@ impl PlayerSong {
     }
 }
 
+/// Prepare two immutable sides on a worker, without activating either.
+pub type PrepareParts = Box<dyn FnOnce(&Arc<PlayerPart>, &Arc<PlayerPart>) + Send>;
+
 /// Tells one player what to play. Called on the control side whenever the
 /// project changes; it never waits for the real-time side.
 // conformance:none. What a player plays is checked frame by frame in its
@@ -1864,6 +1867,11 @@ pub trait ItemPlayer: Send + Sync {
     /// Play these items from now on: one track's items of this kind, on
     /// `song`'s tempo map.
     fn follow(&self, items: &[&Item], song: &Song<'_>);
+
+    /// A regular follow invalidates any outstanding preparation.
+    fn prepare_parts(&self) -> Option<PrepareParts> {
+        None
+    }
 
     /// Follow inputs the editor keeps for a possible reversal.
     fn follow_part(&self, part: &Arc<PlayerPart>) {
