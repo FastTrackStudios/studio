@@ -618,6 +618,51 @@ fn an_edition_follows_only_items_heard_ahead_and_survives_undo() {
     assert_ne!(editions.observe(&project, &live), undone);
 }
 
+#[test]
+fn a_local_step_reverses_in_playback_across_loop_wraps() {
+    use project::Project as _;
+    for ahead in [false, true] {
+        let mut pair = None;
+        let mut change = |song: &Song, block: usize| {
+            if ![120, 160, 200, 240].contains(&block) {
+                return;
+            }
+            let engine = song.engine();
+            let pair = pair.get_or_insert_with(|| {
+                let before = engine.project.state();
+                let after = before
+                    .apply(
+                        &item::ItemAction::MoveItem {
+                            id: item::ItemId(KICK),
+                            track: TrackId(KICK),
+                            position: 2.0,
+                        }
+                        .into(),
+                    )
+                    .unwrap();
+                project::StepView {
+                    before: before.into(),
+                    after: after.into(),
+                    undone: false,
+                    writing: true,
+                }
+            });
+            pair.undone = block == 160 || block == 240;
+            assert!(engine.hear_step(pair.clone()));
+            assert_eq!(engine.project.state(), *pair.before, "the writer still owns the document");
+        };
+        let looped = Some((1000, 6000));
+        let base = play(&format!("step-base-{ahead}"), ahead, looped, 300, &mut no_edit);
+        let heard = play(&format!("step-flip-{ahead}"), ahead, looped, 300, &mut change);
+        for at in [120, 200] {
+            let first = first_difference(&base.out, &heard.out, at).expect("Kick moved out of the loop");
+            assert!(first <= at + 18, "heard at {first}");
+        }
+        assert_same_from(&base.out[..200 * 256], &heard.out[..200 * 256], 180);
+        assert_same_from(&base.out, &heard.out, 260);
+    }
+}
+
 /// A device has already processed the stopped seek when Play arrives.
 /// The fade on the first block must not recall processors that have
 /// started to fill the compensation lines with future sound.

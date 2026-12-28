@@ -1291,6 +1291,7 @@ impl Mix {
         self.release_gone();
         self.previous = (self.heard.is_none() && made.is_none()).then(|| {
             Box::new(document::Last {
+                preview: None,
                 by_track,
                 original: original.clone(),
                 frozen,

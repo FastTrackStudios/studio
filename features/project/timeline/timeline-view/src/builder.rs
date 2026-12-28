@@ -95,8 +95,11 @@ impl Pending {
     }
 }
 
+type Layouts = Recent<(crate::arrangement_view::DerivedFrom, u64), Look, Built>;
+
 /// The thread, the ask waiting for it, and what it made last.
 pub(crate) struct Builder {
+    recent: Arc<Mutex<Layouts>>,
     waiting: Arc<(Mutex<Pending>, std::sync::Condvar)>,
     made: Arc<Mutex<Option<Built>>>,
     published: Arc<Mutex<Option<Published>>>,
@@ -118,16 +121,16 @@ impl Builder {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let retired: Arc<Mutex<Vec<Built>>> = Arc::default();
         let (asks, out, stopping, done_with) = (waiting.clone(), made.clone(), stop.clone(), retired.clone());
+        let recent: Arc<Mutex<Layouts>> = Arc::default();
+        let layouts = recent.clone();
         let thread = std::thread::Builder::new()
             .name("arrangement".into())
             .spawn(move || {
-                let (mut items, shown, mut revision) = (
+                let (mut items, shown) = (
                     timeline_view_model::ItemsMemo::default(),
                     std::cell::RefCell::new(ShownMemo::default()),
-                    0u64,
                 );
                 let layout = Layout::default();
-                let mut recent = Recent::default();
                 loop {
                     let work = {
                         let (lock, ready) = &*asks;
@@ -145,10 +148,23 @@ impl Builder {
                     drop(std::mem::take(&mut *done_with.lock().unwrap_or_else(PoisonError::into_inner)));
                     match work {
                         Work::Song(job) => {
-                            revision += 1;
-                            let mut built = recent.get_or_build(&job.inputs, &job.look, || build(&job, revision, &mut items, &shown));
-                            built.asked = job.asked;
-                            built.derived.revision = revision;
+                            // Do all the heavy work outside the lock. The view
+                            // can take the opposite side while this runs.
+                            let cached = layouts.lock().unwrap_or_else(PoisonError::into_inner).get(&job.inputs, &job.look);
+                            let built = if let Some(mut built) = cached {
+                                built.asked = job.asked;
+                                built.derived.revision = job.asked;
+                                built
+                            } else {
+                                let built = build(&job, job.asked, &mut items, &shown);
+                                let old =
+                                    layouts
+                                        .lock()
+                                        .unwrap_or_else(PoisonError::into_inner)
+                                        .insert(job.inputs, job.look, built.clone());
+                                drop(old);
+                                built
+                            };
                             *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
                         }
                         Work::Geometry(make) => {
@@ -162,6 +178,7 @@ impl Builder {
             })
             .ok();
         Builder {
+            recent,
             waiting,
             made,
             published,
@@ -169,6 +186,16 @@ impl Builder {
             stop,
             thread,
         }
+    }
+
+    /// A return to one of the two completed layouts can be drawn in this
+    /// frame. Never wait for a busy builder, even while it publishes.
+    pub(crate) fn reuse(&self, from: &crate::arrangement_view::DerivedFrom, rows: u64, look: &Arc<Look>, number: u64) -> Option<Built> {
+        let mut built = self.recent.try_lock().ok()?.get(&(from.clone(), rows), look)?;
+        built.asked = number;
+        built.derived.revision = number;
+        tracing::debug!(target: "studio::edits", phase = "arrangement reused", "edit");
+        Some(built)
     }
 
     /// Ask for a build of `job` (replacing one not started yet).
@@ -269,17 +296,20 @@ impl<K, L, V> Default for Recent<K, L, V> {
     }
 }
 
-impl<K: PartialEq + Clone, L, V: Clone> Recent<K, L, V> {
-    fn get_or_build(&mut self, key: &K, look: &Arc<L>, build: impl FnOnce() -> V) -> V {
-        if let Some(at) = self.0.iter().position(|(prior, theme, _)| Arc::ptr_eq(theme, look) && key == prior) {
-            self.0.swap(0, at);
-            tracing::debug!(target: "studio::edits", phase = "arrangement reused", "edit");
-            return self.0[0].2.clone();
-        }
-        self.0.truncate(1);
-        let built = build();
-        self.0.push_front((key.clone(), look.clone(), built.clone()));
-        built
+impl<K: PartialEq, L, V: Clone> Recent<K, L, V> {
+    fn get(&mut self, key: &K, look: &Arc<L>) -> Option<V> {
+        let at = self
+            .0
+            .iter()
+            .position(|(prior, theme, _)| Arc::ptr_eq(theme, look) && key == prior)?;
+        self.0.swap(0, at);
+        Some(self.0[0].2.clone())
+    }
+
+    fn insert(&mut self, key: K, look: Arc<L>, built: V) -> Option<(K, Arc<L>, V)> {
+        let old = (self.0.len() == 2).then(|| self.0.pop_back()).flatten();
+        self.0.push_front((key, look, built));
+        old
     }
 }
 
@@ -289,8 +319,9 @@ fn alternating_views_build_twice_and_a_changed_zoom_or_look_rebuilds() {
     let look = Arc::new(());
     let calls = std::cell::Cell::new(0);
     let mut ask = |step, zoom, look: &Arc<()>| {
-        recent.get_or_build(&(step, zoom), look, || {
+        recent.get(&(step, zoom), look).unwrap_or_else(|| {
             calls.set(calls.get() + 1);
+            recent.insert((step, zoom), look.clone(), calls.get());
             calls.get()
         })
     };

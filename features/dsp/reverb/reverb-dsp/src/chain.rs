@@ -216,6 +216,9 @@ pub struct ReverbChain {
     // coefficients audibly. decay/damping re-enter the algorithm via
     // set_params (allocation-free for every algorithm); tilt/saturation
     // re-tune the output stage.
+    // Samples left before refreshing the coefficients. A device block
+    // or a delayed timeline event can split a smoothing interval.
+    smooth_left: usize,
     decay_smoother: ParamSmoother,
     damping_smoother: ParamSmoother,
     tilt_smoother: ParamSmoother,
@@ -450,6 +453,7 @@ impl ReverbChain {
             trem_depth_smoother: smoother(0.0, 10.0, 1e-4, sample_rate),
             trem_phase: 0.0,
             // Initial values match AlgorithmParams::default().
+            smooth_left: 0,
             decay_smoother: smoother(0.5, 30.0, 1e-4, sample_rate),
             damping_smoother: smoother(0.3, 30.0, 1e-4, sample_rate),
             tilt_smoother: smoother(0.0, 30.0, 1e-3, sample_rate),
@@ -1144,6 +1148,7 @@ impl ReverbChain {
     /// diffusion, modulation, tone, ...) still applies immediately.
     /// For an instant snap (preset load), call `update()` instead.
     pub fn update_params(&mut self) {
+        self.smooth_left = 0;
         self.apply_voice_pairing();
         self.configure_hall();
         self.post_eq_running.set(&self.post_eq, self.sample_rate);
@@ -1206,6 +1211,7 @@ impl Processor for ReverbChain {
     /// value and every line, filter, envelope and phase clears, so what
     /// plays after a reset never depends on what played before it.
     fn reset(&mut self) {
+        self.smooth_left = 0;
         self.trigger_count = 0;
         self.mix_smoother.set_immediate(self.mix);
         self.width_smoother.set_immediate(self.width);
@@ -1244,6 +1250,7 @@ impl Processor for ReverbChain {
     }
 
     fn update(&mut self, config: AudioConfig) {
+        self.smooth_left = 0;
         self.sample_rate = config.sample_rate;
         self.apply_voice_pairing();
         self.configure_hall();
@@ -1345,26 +1352,30 @@ impl Processor for ReverbChain {
 
         let mut block_start = 0;
         while block_start < n {
-            let block_end = (block_start.saturating_add(SMOOTH_BLOCK)).min(n);
-
-            // Refresh coefficient-level params only while a ramp is in
-            // motion; settled smoothers cost one comparison per sub-block.
-            if !self.decay_smoother.is_settled() || !self.damping_smoother.is_settled() {
-                let mut p = self.effective_params();
-                p.decay = self.decay_smoother.value();
-                p.damping = self.damping_smoother.value();
-                self.algorithm.set_params(&p);
+            if self.smooth_left == 0 {
+                self.smooth_left = SMOOTH_BLOCK;
+                // Refresh coefficient-level params only while a ramp is in
+                // motion; settled smoothers cost one comparison per sub-block.
+                if !self.decay_smoother.is_settled() || !self.damping_smoother.is_settled() {
+                    let mut p = self.effective_params();
+                    p.decay = self.decay_smoother.value();
+                    p.damping = self.damping_smoother.value();
+                    self.algorithm.set_params(&p);
+                }
+                if !self.tilt_smoother.is_settled() {
+                    let tilt = self.tilt_smoother.value();
+                    self.tilt_l.set_tilt_db(tilt);
+                    self.tilt_r.set_tilt_db(tilt);
+                }
+                if !self.sat_smoother.is_settled() {
+                    let drive = self.sat_smoother.value();
+                    self.sat_l.set_drive(drive);
+                    self.sat_r.set_drive(drive);
+                }
             }
-            if !self.tilt_smoother.is_settled() {
-                let tilt = self.tilt_smoother.value();
-                self.tilt_l.set_tilt_db(tilt);
-                self.tilt_r.set_tilt_db(tilt);
-            }
-            if !self.sat_smoother.is_settled() {
-                let drive = self.sat_smoother.value();
-                self.sat_l.set_drive(drive);
-                self.sat_r.set_drive(drive);
-            }
+            let count = (n - block_start).min(self.smooth_left);
+            self.smooth_left -= count;
+            let block_end = block_start + count;
 
             // `block_end <= n <= min(len)`, so both sub-blocks exist;
             // bailing on the impossible `None` keeps the render callback
