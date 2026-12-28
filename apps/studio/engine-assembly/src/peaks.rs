@@ -18,6 +18,7 @@ use media::MediaId;
 use project::ProjectState;
 
 pub(crate) struct Builder {
+    pub(crate) analysis: Option<editing_engine::AnalysisWorker>,
     asking: mpsc::Sender<(u64, Vec<MediaId>)>,
     song: Arc<AtomicU64>,
     asked: Mutex<(HashSet<MediaId>, Option<item::Items>)>,
@@ -34,8 +35,14 @@ impl Builder {
         peaks: Arc<architect::Traced<peak_store::PeakFiles>>,
         jobs: jobs::JobsRef,
         on: bool,
-        busy: impl Fn() -> bool + Send + 'static,
+        preparation: editing_engine::Preparation,
+        busy: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Builder {
+        let busy = Arc::new(busy);
+        let analysis = on.then(|| {
+            let playing = busy.clone();
+            preparation.start(move || !playing(), realtime_thread::lower_current)
+        });
         let (asking, asked) = mpsc::channel::<(u64, Vec<MediaId>)>();
         let song = Arc::new(AtomicU64::new(0));
         let current = Arc::downgrade(&song);
@@ -64,6 +71,7 @@ impl Builder {
             }
         });
         Builder {
+            analysis,
             asking,
             song,
             asked: Mutex::default(),
@@ -78,6 +86,9 @@ impl Builder {
     pub(crate) fn want(&self, project: &ProjectState) {
         if !self.on || self.paused.load(Ordering::Acquire) {
             return;
+        }
+        if let Some(worker) = &self.analysis {
+            worker.want(project)
         }
         let mut batch = Vec::new();
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
@@ -98,6 +109,9 @@ impl Builder {
 
     /// Ask again for everything (the media folder changed).
     pub(crate) fn forget(&self) {
+        if let Some(worker) = &self.analysis {
+            worker.forget()
+        }
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         self.song.fetch_add(1, Ordering::Release);
         asked.0.clear();

@@ -32,6 +32,8 @@
 //! and answers [`RequestError::NotYet`].
 
 mod arrange;
+mod cache;
+pub use arrange::prepare::{Preparation, Worker as AnalysisWorker};
 pub mod audio;
 pub mod comps;
 pub mod cut;
@@ -85,6 +87,7 @@ pub fn waiting(name: &str) -> Option<&'static str> {
 /// The editing engine.
 #[derive(Clone)]
 pub struct EditingEngine {
+    prepared: Option<Preparation>,
     glue: Option<glue::Glue>,
     media: MediaStoreRef,
     jobs: Option<JobsRef>,
@@ -98,6 +101,7 @@ impl EditingEngine {
             media,
             jobs: None,
             glue: None,
+            prepared: None,
         }
     }
 

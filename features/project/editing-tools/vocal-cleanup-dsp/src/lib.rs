@@ -21,7 +21,7 @@ pub use attacks::attacks;
 pub use between::between_phrases;
 #[doc(hidden)]
 pub use frames::table;
-pub use keep::{played, sounding};
+pub use keep::{envelope, played, played_from, playing_levels, sounding, sounding_from};
 pub use zero::zero_near;
 
 /// What a stretch between phrases is.

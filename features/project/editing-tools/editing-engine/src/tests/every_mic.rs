@@ -202,3 +202,76 @@ fn a_hits_ring_is_turned_up_as_much_as_the_hit_not_to_its_level() {
         assert_eq!((its_ring, its_ring_too), (kick, snare));
     }
 }
+
+#[test]
+fn prepared_edits_match_the_original_mics_even_after_reopening() {
+    let (song, engine) = kit_with(|kick| tick(kick, 4.5));
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["kick.wav", "snare.wav", "tom.wav"] {
+        std::fs::write(folder.path().join(name), name).unwrap();
+    }
+    let root = std::sync::Arc::new(std::sync::Mutex::new(folder.path().display().to_string()));
+    let prep = crate::Preparation::new(engine.media.clone(), super::support::RATE, root.clone());
+    for item in song.items.all().iter() {
+        prep.prepare(item, &song.tempo, &|| true);
+    }
+    let count = std::fs::read_dir(folder.path().join("Peaks")).unwrap().count();
+    assert_eq!(count, 3);
+    // No audio is available from the second reader. Even the choice of
+    // which microphones heard a stroke must come back from disk.
+    let empty = Memory::with([]);
+    let second = crate::Preparation::new(empty.clone(), super::support::RATE, root);
+    let prepared = EditingEngine::new(empty).with_preparation(second);
+    for request in [
+        ArrangeRequest::Tighten {
+            on: on_the_kick(),
+            to: item_editing::Against::Grid(4),
+            method: item_editing::Method::Slice,
+            strength: 1.,
+            window: None,
+            sensitivity: 0.5,
+            leave: vec![],
+        },
+        ArrangeRequest::SplitAtAttacks {
+            on: on_the_kick(),
+            sensitivity: 0.5,
+        },
+        ArrangeRequest::NormalizeItems {
+            on: on_the_kick(),
+            by: Measure::Peak,
+            db: -3.,
+            together: false,
+        },
+        ArrangeRequest::NormalizeItems {
+            on: on_the_kick(),
+            by: Measure::Average,
+            db: -6.,
+            together: true,
+        },
+        ArrangeRequest::StripSilence {
+            on: on_the_kick(),
+            threshold_db: Some(-26.),
+            least_silence: 0.15,
+            before: 0.05,
+            after: 0.11,
+            fade: 0.005,
+        },
+        ArrangeRequest::CleanUp {
+            on: on_the_kick(),
+            breaths: Treat::Keep,
+            clicks: Treat::Cut,
+            noise: Treat::Cut,
+            sensitivity: 0.5,
+            leave: Vec::new(),
+        },
+    ] {
+        assert_eq!(prepared.arrange(&song, &request), engine.arrange(&song, &request), "{request:?}");
+    }
+    let item = song.items.get(ItemId(1)).unwrap();
+    assert!(prepared.measured(item).is_some());
+    let mut trimmed = item.clone();
+    trimmed.offset += 0.01;
+    assert!(prepared.measured(&trimmed).is_none());
+    std::fs::write(folder.path().join("kick.wav"), b"new recording").unwrap();
+    assert!(prepared.measured(item).is_none());
+}

@@ -49,11 +49,14 @@ timebase.workspace = true
 # The planner, the written part's note map.
 edit-plan-dsp.workspace = true
 serde_json.workspace = true
+serde.workspace = true
+blake3.workspace = true
 # A comp flattened as the player plays it, for a source lane.
 audio-item.workspace = true
 # A folder's tracks read by name into a kit.
 edit-classes-dsp.workspace = true
 
 [dev-dependencies]
+tempfile = "3"
 editing-conformance.workspace = true
 jobs-fake.workspace = true
