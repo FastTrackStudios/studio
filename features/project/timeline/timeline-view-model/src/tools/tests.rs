@@ -2099,3 +2099,70 @@ fn envelope_keys_start_at_the_cursor_and_extend_in_time_order() {
     assert!(shaped.envelope.points.iter().all(|p| p.shape == curve::Shape::SlowStartEnd));
     assert!(crate::envelope::reveal(project, shaped.envelope.target).is_none());
 }
+
+#[test]
+fn armed_panel_rides_send_the_same_values_as_the_mixer_without_setting_the_balance() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, ModeOwner};
+    use mixer_view_model::{gang, gesture, hit::Drag, rides::Rides};
+    for mode in [Mode::Touch, Mode::Latch, Mode::Write] {
+        let scene = scene();
+        let id = mixer::StripId::Track(GUITAR);
+        let envelope = Envelope {
+            points: vec![curve::Point::new(0., 0.5)],
+            armed: true,
+            ..Envelope::new(EnvelopeId(1), automation::Target::Volume(GUITAR))
+        };
+        let song = scene
+            .borrow()
+            .project
+            .apply_all(&[
+                ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }),
+                ProjectAction::Automation(AutomationAction::SetTrackMode {
+                    owner: ModeOwner::Track(GUITAR),
+                    mode,
+                }),
+            ])
+            .unwrap();
+        let rides = Rides::on(&song, None).at(0.);
+        let received = Rc::new(RefCell::new(Vec::new()));
+        let points = received.clone();
+        let project = song.clone();
+        let playing = rides.clone();
+        scene.borrow_mut().project = song.clone();
+        scene.borrow_mut().writer = Some(PanelWriter {
+            playing: Rc::new(move || playing.clone()),
+            touch: Rc::new(move |values| {
+                let values = values.unwrap();
+                let written = values
+                    .iter()
+                    .filter_map(|&(strip, drag, _)| {
+                        let at = mixer_view_model::faders::address(&project, None, strip, drag)?;
+                        mixer_view_model::modes::is_written(&project, &at).then_some(strip)
+                    })
+                    .collect();
+                points.borrow_mut().push(values);
+                written
+            }),
+        });
+        let mut panel = Panel::new(scene);
+        let geometry = panel_geometry();
+        let held = tool::Held::default();
+        let at = |y| Point { x: -110., y };
+        panel.input(&geometry, &press(at(14.), held));
+        let mut expected = Vec::new();
+        for y in [19., 24., 29.] {
+            let value = gesture::drag_gain(0.5, 14., y as f32, false, gesture::Feel::DEFAULT);
+            let moved = gang::held_selection(&song, &rides, id, Drag::Volume, value, false, &[]);
+            expected.push(vec![(id, Drag::Volume, moved[0].told.unwrap())]);
+            if y == 29. {
+                assert_eq!(
+                    panel.input(&geometry, &Input::Release { at: at(y), held }),
+                    Out::Commit(vec![Act::ReleaseKnob])
+                );
+            } else {
+                panel.input(&geometry, &Input::Move { at: at(y), held });
+            }
+        }
+        assert_eq!(*received.borrow(), expected, "{mode:?}");
+    }
+}

@@ -669,3 +669,41 @@ fn a_ride_ends_with_its_song_in_a_set_and_goes_on_while_it_plays() {
     assert_eq!(names(&engine), ["Song 1"]);
     assert_eq!(written_at(&engine, 0.3), Some(0.25));
 }
+
+#[test]
+fn an_armed_track_ride_is_one_undo_step_in_each_writing_mode() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
+    for mode in [Mode::Touch, Mode::Latch, Mode::Write] {
+        let engine = bare();
+        in_mode(&engine, "Ridden", mode);
+        let envelope = Envelope {
+            armed: true,
+            points: vec![curve::Point::new(0.0, 1.0)],
+            ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
+        };
+        engine.project.execute(AutomationAction::AddEnvelope { envelope }.into()).unwrap();
+        let before = engine.project.state().automation.clone();
+        let touch = ride(&engine);
+        write(&engine, automation_writing::WritingAction::EndTouch { touch, at: Some(0.4) });
+        engine.transport.execute(transport::TransportAction::Stop).unwrap();
+        engine.render_wav(u64::from(BLOCK)).unwrap();
+        engine.writing_tick();
+        let after = engine.project.state();
+        assert!(
+            after
+                .automation
+                .get(EnvelopeId(1))
+                .unwrap()
+                .points
+                .iter()
+                .any(|point| point.value == 0.25),
+            "{mode:?}"
+        );
+        assert_eq!(after.mixer.strip(TrackId(1)).gain, 1.0);
+        engine
+            .project
+            .execute(ProjectAction::History(project::HistoryAction::Undo))
+            .unwrap();
+        assert_eq!(engine.project.state().automation, before, "{mode:?}");
+    }
+}
