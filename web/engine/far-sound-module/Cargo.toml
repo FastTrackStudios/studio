@@ -1,0 +1,12 @@
+[package]
+name = "far-sound-module"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The page's loudspeaker for a song played on another computer: what the line brings, held as long as it must be and played as it came"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sound-stream = { path = "../../../features/session/remote/sound-stream" }

@@ -17,6 +17,10 @@ use crate::songs_words;
 /// How many sets after the next one Home lists.
 const COMING: usize = 3;
 
+/// What else an app lists on Home, over the shelf: its host's own.
+#[derive(Clone, Copy)]
+pub struct AlsoOnHome(pub Callback<(), Element>);
+
 /// Home.
 #[component]
 pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandler<Press>) -> Element {
@@ -39,6 +43,7 @@ pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandle
     let listed = |n: usize| next.as_ref().is_some_and(|next| next.at == n) || coming.iter().any(|(at, _, _)| *at == n);
     let shelf_sets: Vec<(usize, &SetlistCard)> = home.loose().filter(|(n, _)| !listed(*n)).collect();
     let signed_out = use_sign_in();
+    let also = try_use_context::<AlsoOnHome>();
     let nothing = next.is_none() && home.recent.is_empty() && home.setlists.is_empty() && home.shows.is_empty() && home.records.is_empty();
     let tools = Some(rsx! {
         // Realtime is the lights': only an app with them offers it.
@@ -97,6 +102,9 @@ pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandle
                                 }
                             }
                         }
+                    }
+                    if let Some(AlsoOnHome(also)) = also {
+                        {also.call(())}
                     }
                     if nothing {
                         if let Some(sign_in) = signed_out {

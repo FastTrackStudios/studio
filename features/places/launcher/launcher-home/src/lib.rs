@@ -379,7 +379,7 @@ pub fn read_song(files: &dyn SongFiles, order: &RunningOrder, n: usize) -> Optio
     let RowKind::Song { key, folder, length, .. } = &row.what else {
         return None;
     };
-    let mut sheet = SongSheet {
+    let sheet = SongSheet {
         number: n + 1,
         of: songs.len(),
         title: row.title.clone(),
@@ -406,8 +406,23 @@ pub fn read_song(files: &dyn SongFiles, order: &RunningOrder, n: usize) -> Optio
             });
         }
     };
-    let page = chart_editing::page(&project, &row.title);
-    let text = chart_editing::chart_source(&project, &row.title).map(|text| titled(&text, &row.title));
+    let read = read_project(sheet, project);
+    Some(SongRead {
+        length: length.or(read.length),
+        venue: venue_of(&read.project),
+        shows: song_shows(files, Path::new(folder), &read.project),
+        entry,
+        ..read
+    })
+}
+
+/// A song as it's open somewhere, its `project` in hand: its chart read, and
+/// the rest of `sheet` from that.
+#[must_use]
+pub fn read_project(sheet: SongSheet, project: ProjectState) -> SongRead {
+    let mut sheet = sheet;
+    let page = chart_editing::page(&project, &sheet.title);
+    let text = chart_editing::chart_source(&project, &sheet.title).map(|text| titled(&text, &sheet.title));
     sheet.key = sheet.key.or_else(|| page.key.clone());
     sheet.tempo = page.tempo;
     sheet.sections = page
@@ -415,20 +430,15 @@ pub fn read_song(files: &dyn SongFiles, order: &RunningOrder, n: usize) -> Optio
         .iter()
         .map(|section| (section.name.clone(), section.bars.len()))
         .collect();
-    let none = text.is_none().then(|| format!("{} has no chart yet", row.title));
-    let length = length.or_else(|| song_length(&page));
-    Some(SongRead {
-        length,
+    SongRead {
+        none: text.is_none().then(|| format!("{} has no chart yet", sheet.title)),
+        length: song_length(&page),
         sheet,
         page,
         text: text.unwrap_or_default(),
-        venue: venue_of(&project),
-        none,
-        shows: song_shows(files, Path::new(folder), &project),
         project,
-        entry,
-        loading: false,
-    })
+        ..SongRead::default()
+    }
 }
 
 /// A song's cues for its light show: its sections.

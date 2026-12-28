@@ -71,8 +71,10 @@ fn session_entry(props: crate::session_view::SessionViewsProps) -> Element {
         song,
         played,
         touch,
+        there,
+        line,
     } = props;
-    rsx! { crate::session_view::SessionViews { tab, project, song, played, touch } }
+    rsx! { crate::session_view::SessionViews { tab, project, song, played, touch, there, line } }
 }
 
 #[cfg(feature = "signal-pages")]

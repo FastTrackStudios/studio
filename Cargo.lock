@@ -8438,6 +8438,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "elsewhere-view"
+version = "26.12.3"
+dependencies = [
+ "carrier",
+ "dioxus",
+ "home-machine",
+ "media",
+ "mixer",
+ "project",
+ "serde",
+ "session",
+ "session-link",
+ "session-people",
+ "sound-stream",
+ "sync",
+ "time 26.12.3",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "transport",
+ "view-shell",
+]
+
+[[package]]
 name = "embedded-io"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -23908,6 +23932,7 @@ dependencies = [
  "effect-making",
  "effect-panel",
  "effect-schemas",
+ "elsewhere-view",
  "face",
  "face-form",
  "face-library",
@@ -24585,17 +24610,22 @@ dependencies = [
 name = "studio-web"
 version = "26.12.3"
 dependencies = [
+ "app-frame",
  "audio-item",
+ "carrier",
+ "carrier-fake",
  "chart",
  "chart-apply",
  "chart-editing",
  "device-link",
  "dioxus",
  "drive-access",
+ "elsewhere-view",
  "futures-channel",
  "futures-timer",
  "futures-util",
  "headless-window",
+ "home-machine",
  "ignition-arrangement",
  "ignition-pages",
  "item",
@@ -24611,10 +24641,12 @@ dependencies = [
  "people",
  "pollster",
  "progress-view",
+ "progress-view-model",
  "project",
  "reference-playback",
  "serde",
  "serde_json",
+ "session",
  "session-text",
  "session-touch",
  "setlist",
@@ -24627,6 +24659,7 @@ dependencies = [
  "song",
  "song-arrangement",
  "song-key",
+ "sound-stream",
  "studio-web-assembly",
  "telemetry",
  "tempo-map",
@@ -24648,20 +24681,40 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "architect",
  "carrier",
  "drive-access",
  "drive-access-conformance",
  "drive-access-fake",
+ "futures-util",
+ "getrandom 0.3.4",
+ "home-link",
+ "home-machine",
+ "iroh",
+ "iroh-carrier",
+ "js-sys",
  "kept-drive-access",
+ "media",
  "pollster",
+ "project",
+ "project-document",
+ "serde",
+ "serde_json",
  "setlist",
  "setlist-conformance",
  "setlist-drive",
  "setlist-files",
  "signal-rig-link",
+ "sound-link",
+ "sound-stream",
+ "sync",
  "text-files",
+ "tracing",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-carrier",
  "web-drive-access",
+ "web-sys",
 ]
 
 [[package]]

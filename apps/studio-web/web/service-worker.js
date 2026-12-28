@@ -47,19 +47,22 @@ async function kept(request) {
 }
 
 // The network's, kept as `key`; what's kept when it fails or is too slow.
+// Given before it's kept: at a first visit the whole app is being kept, and
+// whatever waits for that waits many seconds.
 async function newest(event, request, key) {
-  const cache = await caches.open(CACHE);
-  const network = fetch(request).then(async (answer) => {
-    if (answer.status === 200) await keep(cache, key, answer.clone()).catch(() => {});
-    return answer;
-  });
+  const network = fetch(request);
   // Kept even when it answers after what was kept has been given.
-  event.waitUntil(network.catch(() => {}));
+  const keeping = network.then(async (answer) => {
+    if (answer.status !== 200) return;
+    const copy = answer.clone();
+    await keep(await caches.open(CACHE), key, copy);
+  });
+  event.waitUntil(keeping.catch(() => {}));
   const late = new Promise((done) => setTimeout(done, PATIENCE));
   const first = await Promise.race([network.catch(() => null), late]);
   // The server behind is gone (a proxy's 5xx): as good as no network.
   if (first && first.status < 500) return first;
-  return (await cache.match(key)) ?? network;
+  return (await (await caches.open(CACHE)).match(key)) ?? network;
 }
 
 // The files under /assets a page names.

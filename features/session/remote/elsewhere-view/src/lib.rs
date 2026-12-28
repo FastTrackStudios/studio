@@ -1,0 +1,24 @@
+//! A song on another of a person's computers, on whatever they hold: a
+//! browser, a phone, a laptop. The engine is there; the song's copy, its
+//! views and the ears are here (`docs/devices-and-modes.md`, "The engine on
+//! another computer").
+//!
+//! - [`There`] and [`line`]: that computer and how the line is, in words.
+//! - [`Computers`]: the list of them, what each has, and pairing by a code.
+//! - [`Song`]: the song as every view's [`view_shell::Source`], its playhead
+//!   and meters what is heard here, not what's playing there.
+//! - [`Shapes`]: what its recordings look like, asked for as they're drawn.
+//!
+//! What reaches that computer, and what sounds here, is the app's: a
+//! [`Way`].
+#![forbid(unsafe_code)]
+
+mod computers;
+mod shapes;
+mod song;
+mod there;
+
+pub use computers::{Computers, Do, Known, Pairing, SongLine};
+pub use shapes::Shapes;
+pub use song::{Song, Way};
+pub use there::{Line, There, line};

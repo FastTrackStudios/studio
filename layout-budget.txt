@@ -21,7 +21,7 @@
    9 analysis
    0 analysis-dsp
   25 annotations
-  15 app-frame
+  16 app-frame
   26 arrangement-canvas
    0 arrangement-raw
    4 arrangement-table
@@ -145,6 +145,7 @@
   22 effect-schemas
    9 effect-slot
   31 effect-stack
+   6 elsewhere-view
    0 engine
   10 engine-part
    7 engine-readings
@@ -188,8 +189,8 @@
    2 history-conformance
    0 history-fake
    8 hits-dsp
-   9 home-link
-  11 home-machine
+  13 home-link
+  16 home-machine
    0 ignition
    6 ignition-arrangement
    2 ignition-engine
@@ -365,7 +366,7 @@
  269 processor
   47 processor-conformance
   22 progress-view
-  24 progress-view-model
+  26 progress-view-model
  101 project
    3 project-conformance
   10 project-document
@@ -492,9 +493,9 @@
    7 song-structure
    9 song-template
   10 sound-card
-   9 sound-link
+  13 sound-link
    1 sound-space
-  13 sound-stream
+  18 sound-stream
   29 sound-tags
  164 spelling
    8 stage-3d

@@ -3,6 +3,7 @@
 
 use dioxus::prelude::*;
 use progress_view_model::{Song, current, place, seek_to_section, song};
+pub(crate) use progress_view_model::{back, forward};
 use project::ProjectState;
 use tempo_map::TempoMap;
 use time::Seconds;
@@ -11,8 +12,6 @@ use transport::TransportAction;
 use crate::icon::{I, Icon};
 use crate::{Choosing, Touch};
 
-/// Within this of a section's start, Back goes to the one before.
-const BACK_SECONDS: f64 = 1.5;
 /// A place this close under a bar line is on it.
 const ON_THE_LINE: f64 = 1e-3;
 
@@ -134,20 +133,6 @@ pub fn facts(project: &ProjectState, seconds: f64) -> Facts {
         },
         meter: format!("{}/{}", meter.numerator, meter.denominator),
     }
-}
-
-/// Where Back goes: this section's start, or, just after it, the one before's.
-pub fn back(song: &Song, seconds: f64) -> f64 {
-    let starts = song.sections.iter().map(|section| section.start);
-    starts.filter(|start| *start < seconds - BACK_SECONDS).fold(song.start, f64::max)
-}
-
-/// Where Forward goes: the next section's start, if there is one.
-pub fn forward(song: &Song, seconds: f64) -> Option<f64> {
-    song.sections
-        .iter()
-        .map(|section| section.start)
-        .find(|start| *start > seconds + ON_THE_LINE)
 }
 
 /// What the loop button asks: this section (the song, between two) round

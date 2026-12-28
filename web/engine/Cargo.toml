@@ -6,7 +6,7 @@
 # built from the main workspace.
 [workspace]
 resolver = "3"
-members = ["module", "decoder-module"]
+members = ["module", "decoder-module", "far-sound-module"]
 
 [workspace.package]
 edition = "2024"
@@ -36,6 +36,8 @@ opt-level = 3
 [profile.release.package.delay-engine]
 opt-level = 3
 [profile.release.package.device-input]
+opt-level = 3
+[profile.release.package.sound-stream]
 opt-level = 3
 [profile.release.package.dsp-core]
 opt-level = 3

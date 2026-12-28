@@ -236,6 +236,26 @@ pub fn seek_to_section(song: &Song, index: usize) -> Option<f64> {
     song.sections.get(index).map(|section| section.start)
 }
 
+/// Within this of a section's start, [`back`] goes to the one before.
+const BACK_SECONDS: f64 = 1.5;
+/// A place this close under a start is on it.
+const ON_THE_LINE: f64 = 1e-3;
+
+/// Where a transport's Back goes: this section's start, or, just after it,
+/// the one before's.
+pub fn back(song: &Song, seconds: f64) -> f64 {
+    let starts = song.sections.iter().map(|section| section.start);
+    starts.filter(|start| *start < seconds - BACK_SECONDS).fold(song.start, f64::max)
+}
+
+/// Where its Forward goes: the next section's start, if there is one.
+pub fn forward(song: &Song, seconds: f64) -> Option<f64> {
+    song.sections
+        .iter()
+        .map(|section| section.start)
+        .find(|start| *start > seconds + ON_THE_LINE)
+}
+
 /// A drag along the song bar let go `fraction` of the way across (0 at its
 /// left, 1 at its right, held to the bar): that place in the song. None
 /// for a song of no length.

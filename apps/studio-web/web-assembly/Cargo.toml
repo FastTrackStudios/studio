@@ -24,6 +24,32 @@ signal-rig-link.workspace = true
 carrier.workspace = true
 web-carrier.workspace = true
 
+# A song on another of the person's computers: its copy here, and on wasm
+# (src/elsewhere.rs) the line there and its sound.
+architect = { workspace = true, features = ["tracing"] }
+project.workspace = true
+project-document.workspace = true
+sync.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+home-link.workspace = true
+home-machine.workspace = true
+iroh.workspace = true
+# iroh's keys are made of the browser's own randomness.
+getrandom = { workspace = true, features = ["wasm_js"] }
+iroh-carrier.workspace = true
+sound-link.workspace = true
+sound-stream.workspace = true
+media.workspace = true
+futures-util.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tracing.workspace = true
+js-sys = "0.3.104"
+wasm-bindgen = "0.2.127"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3.104", features = ["Window", "Storage"] }
+
 [dev-dependencies]
 # The contract's promises, run over AnyDrive (tests/conformance.rs).
 drive-access-conformance.workspace = true

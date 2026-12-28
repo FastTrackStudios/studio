@@ -125,6 +125,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-files"
+version = "26.12.3"
+dependencies = [
+ "hound",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
 name = "audio-item"
 version = "26.12.3"
 dependencies = [
@@ -200,6 +209,71 @@ name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+
+[[package]]
+name = "bass-channel"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "bass-channel-dsp"
+version = "26.12.3"
+dependencies = [
+ "amp-sim-dsp",
+ "bass-channel",
+ "dynamics-dsp",
+ "eq-dsp",
+ "hound",
+ "pitch-dsp",
+]
+
+[[package]]
+name = "bass-channel-engine"
+version = "26.12.3"
+dependencies = [
+ "amp-sim-dsp",
+ "architect",
+ "audio",
+ "bass-channel",
+ "bass-channel-dsp",
+ "parameters",
+ "processor",
+ "serde_json",
+ "thiserror",
+ "time",
+]
+
+[[package]]
+name = "bass-enhancer"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "bass-enhancer-dsp"
+version = "26.12.3"
+dependencies = [
+ "bass-enhancer",
+]
+
+[[package]]
+name = "bass-enhancer-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "bass-enhancer",
+ "bass-enhancer-dsp",
+ "midi",
+ "parameters",
+ "processor",
+ "reverb-dsp",
+ "thiserror",
+ "time",
+]
 
 [[package]]
 name = "bitflags"
@@ -326,6 +400,7 @@ name = "comp-engine"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "arrayvec",
  "audio",
  "comp",
  "dsp-core",
@@ -498,6 +573,7 @@ dependencies = [
  "comp",
  "deesser",
  "deesser-dsp",
+ "dsp-core",
  "dynamics-dsp",
  "parameters",
  "processor",
@@ -642,6 +718,7 @@ dependencies = [
  "audio",
  "automation",
  "curve",
+ "dsp-core",
  "midi",
  "processor",
  "rtrb 0.4.1",
@@ -680,6 +757,7 @@ dependencies = [
 name = "eq-dsp"
 version = "26.12.3"
 dependencies = [
+ "arrayvec",
  "dsp-core",
  "eq",
  "once_cell",
@@ -694,6 +772,7 @@ name = "eq-engine"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "arrayvec",
  "audio",
  "dsp-core",
  "eq",
@@ -918,6 +997,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "far-sound-module"
+version = "0.1.0"
+dependencies = [
+ "sound-stream",
+]
+
+[[package]]
 name = "fast-interleave"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1086,6 +1172,7 @@ dependencies = [
  "thiserror",
  "time",
  "tracing",
+ "transport",
 ]
 
 [[package]]
@@ -1147,6 +1234,15 @@ dependencies = [
  "hash32",
  "serde",
  "stable_deref_trait",
+]
+
+[[package]]
+name = "held-notes"
+version = "26.12.3"
+dependencies = [
+ "midi",
+ "processor",
+ "time",
 ]
 
 [[package]]
@@ -1437,6 +1533,7 @@ name = "midi-item-player"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "held-notes",
  "item",
  "midi",
  "midi-item",
@@ -1461,6 +1558,7 @@ dependencies = [
 name = "mix-snapshot"
 version = "26.12.3"
 dependencies = [
+ "automation",
  "effect-chains",
  "mixer",
  "routing",
@@ -2133,6 +2231,7 @@ name = "sampler-bank"
 version = "26.12.3"
 dependencies = [
  "amp-sim-dsp",
+ "dsp-core",
  "eyre",
  "facet",
  "facet-styx",
@@ -2160,6 +2259,7 @@ dependencies = [
  "sound-tags",
  "studio-utils",
  "tracing",
+ "wide",
 ]
 
 [[package]]
@@ -2433,6 +2533,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sound-stream"
+version = "26.12.3"
+dependencies = [
+ "rtrb 0.4.1",
+ "thiserror",
+]
+
+[[package]]
 name = "sound-tags"
 version = "26.12.3"
 dependencies = [
@@ -2523,6 +2631,10 @@ dependencies = [
  "audio-item",
  "audio-item-player",
  "automation",
+ "bass-channel",
+ "bass-channel-engine",
+ "bass-enhancer",
+ "bass-enhancer-engine",
  "comp",
  "comp-engine",
  "curve",
@@ -3103,6 +3215,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "processor",
+ "tempo-map",
  "time",
  "tokio",
  "tokio-stream",
@@ -3266,6 +3379,7 @@ name = "vocal-tuning-engine"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "audio-files",
  "audio-item",
  "hound",
  "item",

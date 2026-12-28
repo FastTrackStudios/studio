@@ -13,8 +13,10 @@
 //!   line allows and never changes a sample.
 //! - [`speaker()`]: that buffer in a device's callback, fed from anywhere, and
 //!   what is heard of home, for anyone to read.
+//! - [`bare`]: both across to a page's `AudioWorklet` and back.
 #![forbid(unsafe_code)]
 
+pub mod bare;
 mod bits;
 pub mod code;
 pub mod message;

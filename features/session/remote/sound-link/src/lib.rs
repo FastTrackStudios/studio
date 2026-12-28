@@ -7,7 +7,8 @@
 //! - [`home`]: sends the mix to whoever is let in. One stream each, reliable
 //!   and in order; each reads the mix at its own pace, so one that's slow or
 //!   gone costs the others and the engine nothing.
-//! - [`away`]: the listener's end.
+//! - [`away`]: the listener's end; [`listening`]: for as long as it's wanted,
+//!   whatever the line does.
 //!
 //! What a connection may do is settled by the name it asks for
 //! ([`SOUND`]): one that came for sound has no way to say anything else.
@@ -19,6 +20,7 @@
 pub mod away;
 pub mod device;
 pub mod home;
+pub mod listening;
 mod steady;
 mod wire;
 

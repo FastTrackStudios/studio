@@ -657,7 +657,7 @@ engine-into out:
     bash web/engine/build.sh
     test -f web/engine/dist/fixture/drums.wav || cargo run -q -p studio-web-engine --example fixture -- web/engine/dist/fixture
     mkdir -p {{out}}/media
-    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/media-decoder.wasm web/engine/dist/*.js {{out}}/
+    cp web/engine/dist/*.wasm web/engine/dist/*.js {{out}}/
     cp web/engine/dist/fixture/*.wav {{out}}/media/
 
 # Ignition's stage (apps/studio-web/stage-page, its own wasm, bundled by dx) beside the
