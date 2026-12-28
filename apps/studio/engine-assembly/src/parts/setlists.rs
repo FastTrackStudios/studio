@@ -545,6 +545,18 @@ pub(crate) struct Ready {
     folders: Mutex<Vec<std::path::PathBuf>>,
 }
 
+/// Switching songs replaces effect buffers. Reopening the set replaces
+/// gigabytes of streaming windows too. glibc keeps free pages in each
+/// worker's arena. Give them back from the preparation threads only,
+/// after the switch and outside the engine locks.
+fn release_free_pages() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim is thread-safe and takes only a padding size.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 /// Every song in `folders` made ready, on a thread of its own: its session
 /// opened ahead (`SessionHistory::prepare`: going to it swaps it in), and
 /// each audio item's media loaded whole when playing would load it
@@ -652,6 +664,9 @@ fn make_ready(
                 return;
             }
             mix.follow_prepared(&Cooking::key(&folder), &folder, &project);
+        }
+        if !over() && opening > 1 {
+            release_free_pages();
         }
         let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
         if !over() {
@@ -1077,6 +1092,7 @@ impl set_performance::Engine for SetStage {
                 if let Some(project) = session.prepared_state(&outgoing) {
                     lighting.cook(&outgoing, &project);
                 }
+                release_free_pages();
             });
             if let Err(why) = spawned {
                 tracing::warn!(%why, "no thread to build the song's lights again: they're built when it comes back");
