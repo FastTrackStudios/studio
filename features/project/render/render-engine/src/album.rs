@@ -9,6 +9,7 @@ use std::{
 };
 
 pub mod master;
+pub mod measurements;
 mod meters;
 mod revise;
 use master::{Factory, Live, Master, Settings};
@@ -115,6 +116,10 @@ impl Prepared {
     }
 
     /// Project sample rate in Hz.
+    pub fn ceiling(&self) -> Option<f64> {
+        self.ceiling
+    }
+
     pub fn rate(&self) -> u32 {
         self.rate
     }
@@ -708,6 +713,15 @@ impl Album {
     }
 
     pub fn prepare(&self, setlist: String, sources: Vec<Source>, reference: Option<String>) -> Result<(), String> {
+        self.prepare_remembering(setlist, sources, reference, None)
+    }
+    pub fn prepare_remembering(
+        &self,
+        setlist: String,
+        sources: Vec<Source>,
+        reference: Option<String>,
+        remember: Option<measurements::Lookup>,
+    ) -> Result<(), String> {
         if sources.is_empty() {
             return Err("the set has no songs".into());
         }
@@ -732,7 +746,7 @@ impl Album {
             report: AlbumReport {
                 setlist,
                 preparing: true,
-                progress: sources.iter().map(|s| (s.entry, 0)).collect(),
+                progress: Vec::new(),
                 ..Default::default()
             },
             prepared: None,
@@ -740,6 +754,14 @@ impl Album {
         let state = self.state.clone();
         let rate = self.rate;
         let worker = std::thread::Builder::new().name("album".into()).spawn(move || {
+            let location = remember.as_ref().and_then(|lookup| lookup());
+            {
+                let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);
+                if held.revision != revision {
+                    return;
+                }
+                held.report.progress = sources.iter().map(|s| (s.entry, 0)).collect();
+            }
             let render = || -> Result<_, String> {
                 let order = sources.iter().map(|s| (s.entry, (s.gap_ms, s.crossfade_ms))).collect::<Vec<_>>();
                 let worker = |source: Source| -> Result<(), String> {
@@ -830,6 +852,15 @@ impl Album {
                     state.report.measured = prepared.tracks.iter().map(|t| t.stats.clone()).collect();
                     state.prepared = Some(Arc::new(prepared));
                     state.check();
+                    if !state.report.stale
+                        && let (Some(location), Some(lookup)) = (location, remember)
+                    {
+                        let report = state.report.clone();
+                        drop(state);
+                        if lookup().as_ref() == Some(&location) {
+                            measurements::save(&location, &report);
+                        }
+                    }
                 }
                 Err(why) => {
                     for old in cache {

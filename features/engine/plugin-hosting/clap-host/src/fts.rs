@@ -89,27 +89,34 @@ impl Fts {
     /// `timeline-notes.draft/1` which range changed (main thread). Whether it
     /// changed.
     pub fn set_timeline(&self, timeline: Option<&TrackTimeline>) -> bool {
-        let converted = timeline.map(convert);
+        // host-timeline/1 omits the loop and regions. Compare both
+        // representations at the current revision before advancing it.
+        let previous = self.revision.load(Ordering::Acquire);
+        let mut converted = timeline.map(|track| Timeline {
+            revision: previous,
+            ..convert(track)
+        });
+        let mut notes = timeline.zip(converted.as_ref()).map(|(track, simple)| notes_of(track, simple));
         let mut held = lock(&self.timeline);
-        if converted.as_ref().map(without_revision) == held.as_ref().map(without_revision) {
+        let mut held_notes = lock(&self.notes);
+        if *held == converted && *held_notes == notes {
             return false;
         }
-        let revision = if converted.is_some() {
-            self.revision.load(Ordering::Acquire) + 1
-        } else {
-            0
+        let revision = match (&mut converted, &mut notes) {
+            (Some(simple), Some(full)) => {
+                simple.revision = previous + 1;
+                full.revision = simple.revision;
+                full.revision
+            }
+            _ => 0,
         };
-        *held = converted.map(|timeline| Timeline { revision, ..timeline });
-        let notes = timeline.map(|t| NotesTimeline { revision, ..notes_of(t) });
-        let changed = {
-            let mut held_notes = lock(&self.notes);
-            let range = match (held_notes.as_ref(), notes.as_ref()) {
-                (Some(old), Some(new)) => old.changed_range(new),
-                _ => Some((f64::NEG_INFINITY, f64::INFINITY)),
-            };
-            *held_notes = notes;
-            range
+        let changed = match (held_notes.as_ref(), notes.as_ref()) {
+            (Some(old), Some(new)) => old.changed_range(new),
+            _ => Some((f64::NEG_INFINITY, f64::INFINITY)),
         };
+        *held = converted;
+        *held_notes = notes;
+        drop(held_notes);
         self.revision.store(revision, Ordering::Release);
         drop(held);
         let event = format!("{{\"revision\": {revision}}}");
@@ -129,13 +136,6 @@ impl Fts {
 
     pub fn playback_claimed(&self) -> bool {
         self.claimed.load(Ordering::Acquire)
-    }
-}
-
-fn without_revision(timeline: &Timeline) -> Timeline {
-    Timeline {
-        revision: 0,
-        ..timeline.clone()
     }
 }
 
@@ -189,12 +189,11 @@ fn convert(timeline: &TrackTimeline) -> Timeline {
 /// The contract's timeline as `timeline-notes.draft/1` reads it: each position
 /// in seconds too, from the tempo map's anchors. The host's MIDI
 /// processing is already in it (the engine plays exactly this).
-fn notes_of(timeline: &TrackTimeline) -> NotesTimeline {
-    let converted = convert(timeline);
-    let tempo = converted.tempo;
+fn notes_of(timeline: &TrackTimeline, converted: &Timeline) -> NotesTimeline {
+    let tempo = converted.tempo.clone();
     let seconds = |qn| seconds_at(&tempo, qn);
     NotesTimeline {
-        revision: 0,
+        revision: converted.revision,
         from_qn: f64::NEG_INFINITY,
         to_qn: f64::INFINITY,
         end_qn: timeline.end_qn,
@@ -466,4 +465,18 @@ unsafe impl Extension for HostActionsExtension {
 // through this host's wrapper.
 unsafe impl ExtensionImplementation<Host> for HostActionsExtension {
     const IMPLEMENTATION: RawExtensionImplementation = RawExtensionImplementation::new(&HostActionsVtable::<Lookup>::VTABLE);
+}
+
+#[test]
+fn a_loop_alone_changes_the_timeline_seen_by_a_plugin() {
+    let host = Fts::new(None);
+    let mut track = TrackTimeline::default();
+    for (revision, range) in [(1, None), (2, Some((1., 4.))), (3, Some((2., 5.))), (4, None)] {
+        track.loop_qn = range;
+        assert!(host.set_timeline(Some(&track)));
+        assert!(!host.set_timeline(Some(&track)));
+        let read = HostTimelineNotes::read(&host, ReadRange::Qn(0., 8.)).unwrap();
+        assert_eq!((read.revision, read.loop_qn), (revision, range));
+        assert_eq!(HostTimeline::revision(&host), revision);
+    }
 }

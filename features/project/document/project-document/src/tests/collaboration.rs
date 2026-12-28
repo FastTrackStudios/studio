@@ -546,7 +546,19 @@ fn large_step_views_reverse_only_at_their_exact_version() {
         assert_eq!(reversed.undone, direction == HistoryAction::Undo);
         assert!(Arc::ptr_eq(&reversed.before, &pair.before));
         assert!(Arc::ptr_eq(&reversed.after, &pair.after));
-        assert_eq!(window.state(), **if reversed.undone { &pair.before } else { &pair.after });
+        let expected = if reversed.undone { &pair.before } else { &pair.after };
+        let start = std::time::Instant::now();
+        let latest = loop {
+            let latest = window.latest();
+            if latest.current {
+                break latest.project;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::yield_now();
+        };
+        assert_eq!(latest, **expected);
+        assert!(latest.items.shares(&expected.items));
+        assert_eq!(window.state(), **expected);
     }
     sync(&window, &peer);
     let mut data = peer.state().items.get(ItemId(1)).unwrap().data.clone();

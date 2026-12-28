@@ -1735,6 +1735,39 @@ impl Mix {
         changed
     }
 
+    /// A loop changes only the landing in each player and the boundaries
+    /// given to hosted instruments. Use the song those players are playing.
+    /// Document changes have their own follow under this same lock.
+    pub(crate) fn follow_loop(&mut self, current: impl FnOnce() -> ProjectState) {
+        let Some(last) = self.previous.as_ref().filter(|_| {
+            self.coming.is_none() && self.swapped.is_empty() && self.opening_at.is_none() && !self.uncommitted && !self.loading.loading()
+        }) else {
+            return self.follow(&current());
+        };
+        if self.hosting.as_ref().is_some_and(|host| host.feed.is_some()) && self.effects.values().any(|node| node.instance.is_some()) {
+            let project = last.frozen.as_ref().unwrap_or(&last.original);
+            let song = Song {
+                tempo: &project.tempo,
+                timebases: &project.timebases,
+                envelopes: &strips::item_envelopes(project),
+            };
+            let plays: Vec<_> = self
+                .kinds
+                .players()
+                .map(|part| Plays {
+                    kind: part.kind(),
+                    outputs: part.outputs(),
+                })
+                .collect();
+            let mut checked = std::mem::take(&mut self.checked);
+            self.give_timelines(project, &song, &plays, &mut checked, None);
+            self.checked = checked;
+        }
+        if let Some((start, _)) = self.looping {
+            self.players.values().for_each(|player| player.land_loop(start));
+        }
+    }
+
     /// Which tracks' hosted plug-ins have claimed their timeline's playback
     /// now: whether that changed (the tracks' players then follow again).
     ///
@@ -3104,5 +3137,250 @@ mod tests {
             "the edit plays in every show"
         );
         assert_ne!(again.profile.effects.get("glow"), stage.profile.effects.get("glow"));
+    }
+}
+
+#[cfg(test)]
+mod loop_tests {
+    use crate::{BufferGuard, Config, Engine, Output};
+    use effect_chains::{EffectsAction, Owner};
+    use item::{ItemAction, ItemId};
+    use midi_item::{Body, CurveShape, Event, EventId, Message, MidiItem};
+    use project::{Project, ProjectAction};
+    use std::sync::{Arc, atomic::Ordering};
+    use track::{Track, TrackAction, TrackId};
+    use transport::{Transport, TransportAction::*};
+
+    fn song(folder: &std::path::Path, guard: bool) -> Engine {
+        // A real CLAP. Its left output reports the number of notes, its
+        // right the revision of the timeline it sees on each audio block.
+        let host = clap_host::ClapHost::new(clap_host::Setup {
+            folders: vec![test_plugins::bundles().reading.clone()],
+            helper: Some(test_plugins::binary("clap-host", "clap-scan")),
+            editors: clap_host::main_thread::Editors::default(),
+            actions: None,
+            offline: true,
+        });
+        let sound = host.clone();
+        let hosting = effect_making::Hosting {
+            host: Arc::new(architect::Traced(host.clone())),
+            sound: Box::new(move |instance, _, _| sound.processor(instance)),
+            feed: Some(Arc::new(host)),
+            reloading: None,
+            catalog: None,
+            prepare_apart: None,
+            late_answers: None,
+            rescan: None,
+            offline_failure: None,
+        };
+        let engine = crate::start_hosting(
+            Config {
+                output: Output::Offline,
+                block_frames: 128,
+                buffer_guard: guard.then_some(BufferGuard { block: 512, window_ms: 10 }),
+                ..Config::default()
+            },
+            Some(hosting),
+        )
+        .unwrap();
+        engine.new_session(&folder.join("Song")).unwrap();
+        let path = folder.join("tone.wav");
+        let mut wav = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48000,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
+        )
+        .unwrap();
+        for f in 0..96000 {
+            wav.write_sample((f as f32 * 0.031).sin() * 0.4).unwrap();
+        }
+        wav.finalize().unwrap();
+        let track = TrackId(1);
+        let mut clip = audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), track, 0., 1.5);
+        clip.rate = 1.25;
+        clip.preserve_pitch = true;
+        let mut notes = MidiItem::new();
+        // A controller lane keeps the note count zero even while the
+        // plug-in's main thread is catching up with the audio thread.
+        notes.events.insert(
+            EventId(1),
+            Event {
+                at: 0,
+                body: Body::Channel {
+                    channel: 0,
+                    message: Message::Controller { controller: 1, value: 100 },
+                    shape: CurveShape::default(),
+                },
+            },
+        );
+        let instrument = TrackId(2);
+        let id = plugin_host::PluginId::new(plugin_host::Format::Clap, test_plugins::TIMELINE);
+        let block = signal::Block::new("1", signal::BlockKind::from_processor(&id, String::new()));
+        engine
+            .project
+            .execute_all(vec![
+                TrackAction::AddTrack {
+                    track: Track::new(track, "Loop"),
+                }
+                .into(),
+                ItemAction::AddItem { item: clip }.into(),
+                TrackAction::AddTrack {
+                    track: Track::new(instrument, "Timeline"),
+                }
+                .into(),
+                mixer::MixerAction::SetVolume {
+                    id: mixer::StripId::Track(instrument),
+                    gain: 0.05,
+                }
+                .into(),
+                ItemAction::AddItem {
+                    item: notes.item(ItemId(2), instrument, 0., 1.5),
+                }
+                .into(),
+                ProjectAction::Effects(EffectsAction {
+                    owner: Owner::Track(instrument),
+                    action: signal::ChainAction::AddBlock {
+                        layer: signal::MAIN.into(),
+                        block,
+                        at: None,
+                    },
+                }),
+            ])
+            .unwrap();
+        let body = serde_json::from_value(serde_json::json!({"action":"render_ahead.set_render_ahead","on":guard})).unwrap();
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::from_value(body).unwrap(),
+            })
+            .unwrap();
+        engine.report();
+        let effects = engine.effects();
+        assert!(effects.iter().any(|r| r.plays_from_timeline), "{effects:?}");
+        engine.transport.execute(SetMetronome { on: false }).unwrap();
+        engine
+    }
+
+    fn passes(guard: bool, full: bool) -> Vec<Vec<u8>> {
+        let folder = tempfile::tempdir().unwrap();
+        let engine = song(folder.path(), guard);
+        let change = |action| {
+            if full {
+                engine.transport.execute(action).unwrap();
+                let mut mix = engine.mix.lock().unwrap();
+                if mix.set_looping(super::super::health::looping_of(&engine.transport.sent())) {
+                    mix.follow(&engine.project.state());
+                }
+            } else {
+                engine.move_transport(action).unwrap();
+            }
+        };
+        let range = |a: u64, b: u64| {
+            change(SetLoopRange {
+                start: a as f64 / 48000.,
+                end: b as f64 / 48000.,
+            })
+        };
+        let mut audio = Vec::new();
+        let mut required = 0;
+        let mut render = |frames| {
+            audio.push(engine.render_wav(frames).unwrap());
+            required += frames;
+            // Stop the offline device between gestures. Otherwise a different
+            // number of blocks can already be processed with the old timeline,
+            // even between two identical full follows. One guard quantum
+            // is the whole reserve here. Wait until it is full.
+            if let Some(guard) = &engine.guard {
+                let c = &guard.counters;
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                while c.fill_frames.load(Ordering::Acquire) < 512 || c.frames.load(Ordering::Acquire) < required {
+                    assert!(std::time::Instant::now() < deadline, "Guard did not refill after {frames} frames");
+                    std::thread::yield_now();
+                }
+                // A rewind after an edit may have rendered some frames twice.
+                required = c.frames.load(Ordering::Acquire);
+            }
+        };
+        range(2048, 10240);
+        change(SetLooping { on: true });
+        engine.transport.execute(Play).unwrap();
+        // Three complete wraps, then 2048 frames into the next pass.
+        render(2048 + 3 * 8192 + 2048);
+        let head = || engine.transport.state().position_at(engine.transport.now()).0;
+        assert_eq!(head(), 4096);
+        // Ahead of the playhead, around it, then wholly behind it.
+        let followed = || {
+            let mix = engine.mix.lock().unwrap();
+            std::ptr::from_ref(mix.previous.as_deref().expect("a settled song"))
+        };
+        let last = followed();
+        range(6144, 14336);
+        if !full {
+            assert_eq!(last, followed(), "the current mix stayed in place");
+        }
+        render(1024);
+        range(4096, 12288);
+        render(1024);
+        range(1024, 5120);
+        render(1024);
+        // Edit and change the loop in the same block.
+        range(1024, 9216);
+        engine
+            .project
+            .execute_all(vec![
+                mixer::MixerAction::SetVolume {
+                    id: mixer::StripId::Track(TrackId(1)),
+                    gain: 0.62,
+                }
+                .into(),
+            ])
+            .unwrap();
+        render(4096);
+        change(SetLooping { on: false });
+        render(12288);
+        assert!(head() > 9216);
+        // The mono clip reaches both sides. Subtract it to hear the
+        // instrument alone at the end of each pass, after Guard drains.
+        for (number, wav) in (2..).zip(&audio) {
+            let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap();
+            assert_eq!(reader.spec().channels, 2);
+            let samples = reader.samples::<f32>().map(Result::unwrap).collect::<Vec<_>>();
+            let end = &samples[samples.len() - 256..];
+            assert!(
+                end.windows(3).any(|w| (w[0] - w[2]).abs() > 0.0001),
+                "the stretched clip must sound"
+            );
+            let revision = (end[1] - end[0]) / 0.05;
+            assert!(
+                (revision - number as f32).abs() < 0.001,
+                "expected timeline revision {number}, got {revision}"
+            );
+        }
+        change(SetLooping { on: true });
+        let (export, frames) = engine.render_song_wav().unwrap();
+        assert!(frames > 48000, "the loop did not truncate the song");
+        audio.push(export);
+        audio
+    }
+
+    #[test]
+    fn loop_landings_match_full_follows_across_three_wraps_and_live_changes() {
+        for guard in [false, true] {
+            let old = passes(guard, true);
+            for (name, other) in [("full control", passes(guard, true)), ("direct", passes(guard, false))] {
+                assert_eq!(old.len(), other.len());
+                for (i, (a, b)) in old.iter().zip(&other).enumerate() {
+                    assert!(
+                        a == b,
+                        "{name}, Guard {guard}, pass {i}, first differing byte {:?}",
+                        a.iter().zip(b).position(|(x, y)| x != y)
+                    );
+                }
+            }
+        }
     }
 }
