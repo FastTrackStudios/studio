@@ -159,6 +159,10 @@ pub enum Output {
     Null,
 }
 
+/// How long the finished sound waits for whoever sends it on: longer than a
+/// thread that isn't real-time is ever held up.
+const OUTGOING_SECONDS: usize = 2;
+
 /// Where the lighting outlet's DMX goes, unless [`Engine::set_dmx_out`] says otherwise.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DmxOutput {
@@ -367,6 +371,9 @@ pub struct Engine {
     pub listening: render::ListeningRef,
     /// The live taps (`listen.open_live_tap`), for reading a tap's samples.
     pub live_taps: Arc<dyn render::LiveTapping>,
+    /// The finished sound as it leaves, with its place in the song, for
+    /// whoever hears it on another machine.
+    pub outgoing: live_tap::Outgoing,
     /// The history's steps and marks, kept in the session beside the
     /// document (`session-history`).
     pub history: history::HistoryStoreRef,
@@ -759,6 +766,8 @@ fn start_shared(
     let live_output = !matches!(config.output, Output::Offline);
     let (album, mut album_monitor) = render_engine::album::album(config.rate.hz());
     let (audition, mut browser_monitor) = render_engine::audition::pair(config.rate.hz());
+    let (mut outgoing_tap, outgoing) = live_tap::outgoing(config.rate.hz() as usize * OUTGOING_SECONDS);
+    let transport_node = nodes[&Role::Transport];
     let wake = Arc::new(idle::Wake::default());
     let mut idle = idle::Idle::new(nodes[&Role::Transport], capture, wake.clone(), meters.clone());
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
@@ -814,6 +823,10 @@ fn start_shared(
         }
         album_monitor.process(out, block.frames as usize);
         browser_monitor.process(out, block.frames as usize);
+        // The finished sound, before this room's own level, dim and mono. No
+        // one listening (a render never has anyone), this is one load.
+        let timeline = player.output::<transport::Timeline>(transport_node, 0);
+        outgoing_tap.push(block, out, timeline.into_iter().flat_map(|events| events.iter()), player.latency());
         if live_output {
             listening.process(out, block.frames as usize)
         }
@@ -1216,6 +1229,7 @@ fn start_shared(
                 .with_live_taps(live_taps.clone()),
         )),
         live_taps,
+        outgoing,
         history,
         files,
         album,
