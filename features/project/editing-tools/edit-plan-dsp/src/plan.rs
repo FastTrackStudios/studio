@@ -278,28 +278,40 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
                 by_class.entry(h.class.as_str()).or_default().push(i);
             }
         }
+        // Correcting for lean can change the order of close strokes.
+        // A written note only has to look past leaders between it and
+        // the stroke, measured in that corrected time.
+        let times: Vec<_> = hits.iter().map(|h| h.time - lean_at(h.time)).collect();
+        let mut leaders: Vec<_> = times
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(i, _)| matches!(fate[*i], Fate::Lead))
+            .collect();
+        leaders.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
         // Another drum's stroke is played there: a note past it is that
         // stroke's place, not this one's. Unless that one has its own
         // note further on, and both were only early.
         let passes = |i: usize, note: f64| {
-            let from = hits[i].time - lean_at(hits[i].time);
-            hits.iter().enumerate().any(|(j, h)| {
-                let at = h.time - lean_at(h.time);
-                let between = (at - from) * (note - at) > 0.0 && (at - from).abs() > settle::MOMENT;
-                let on = |own: f64| if note > from { own > note + 0.002 } else { own < note - 0.002 };
-                matches!(fate[j], Fate::Lead)
-                    && h.class != hits[i].class
-                    && between
-                    && (note - at).abs() < (note - from).abs() / 2.0
-                    && !notes
-                        .get(h.class.as_str())
-                        .is_some_and(|own| own.iter().any(|n| (n - at).abs() <= NOTE_WINDOW && on(*n)))
-            })
+            let from = times[i];
+            strictly_between(&leaders, from.min(note), from.max(note), |leader| leader.1)
+                .iter()
+                .any(|&(j, at)| {
+                    let h = hits[j];
+                    let between = (at - from) * (note - at) > 0.0 && (at - from).abs() > settle::MOMENT;
+                    let on = |own: f64| if note > from { own > note + 0.002 } else { own < note - 0.002 };
+                    h.class != hits[i].class
+                        && between
+                        && (note - at).abs() < (note - from).abs() / 2.0
+                        && !notes
+                            .get(h.class.as_str())
+                            .is_some_and(|own| own.iter().any(|n| (n - at).abs() <= NOTE_WINDOW && on(*n)))
+                })
         };
         let mut solved = 0usize;
         for (class, idx) in by_class {
             let class_notes = notes.get(class).map_or(&[][..], Vec::as_slice);
-            let fit = fit_lines(request, &hits, &idx, &fate, &beats, class_notes, &triplet, &lean_at, &passes);
+            let fit = fit_lines(request, &hits, &idx, &fate, &beats, class_notes, &triplet, &times, &passes);
             for (k, i) in idx.iter().enumerate() {
                 target[*i] = fit[k].clone();
             }
@@ -1014,6 +1026,13 @@ fn offer_double(beats: &Beats<'_>, c: f64, triplet: &BTreeMap<i64, u32>, lines: 
     lines.sort_by(|a, b| a.0.total_cmp(&b.0));
 }
 
+/// The open interval in an already time-ordered list.
+fn strictly_between<T>(sorted: &[T], from: f64, to: f64, time: impl Fn(&T) -> f64) -> &[T] {
+    let first = sorted.partition_point(|v| time(v) <= from);
+    let count = sorted[first..].partition_point(|v| time(v) < to);
+    &sorted[first..first + count]
+}
+
 /// Every leader of one drum on a line, in order, one stroke per line:
 /// each a target, a reason, a confidence and the next best line.
 #[allow(clippy::too_many_arguments)]
@@ -1025,14 +1044,14 @@ fn fit_lines(
     beats: &Beats<'_>,
     notes: &[f64],
     triplet: &BTreeMap<i64, u32>,
-    lean_at: &dyn Fn(f64) -> f64,
+    times: &[f64],
     passes: &dyn Fn(usize, f64) -> bool,
 ) -> Vec<Option<Fit>> {
     let n = idx.len();
     if n == 0 {
         return Vec::new();
     }
-    let corrected: Vec<f64> = idx.iter().map(|&i| hits[i].time - lean_at(hits[i].time)).collect();
+    let corrected: Vec<f64> = idx.iter().map(|&i| times[i]).collect();
     let mut cands: Vec<Vec<(f64, f64, bool)>> = idx
         .iter()
         .zip(&corrected)
@@ -1049,10 +1068,11 @@ fn fit_lines(
     repeats::prefer(beats, &corrected, &mut cands, |k, step| {
         // Let settle choose the leader of a flam across drums.
         let hit = hits[idx[k]];
+        let reach = settle::FLAM_IN_STEPS * step;
         matches!(fate[idx[k]], Fate::Lead)
-            && !hits
+            && !strictly_between(hits, -reach, reach, |other| other.time - hit.time)
                 .iter()
-                .any(|other| other.class != hit.class && (other.time - hit.time).abs() < settle::FLAM_IN_STEPS * step)
+                .any(|other| other.class != hit.class)
     });
     // A straight run: strokes about a 16th apart.
     let sixteenth = |t: f64| {
@@ -1065,10 +1085,9 @@ fn fit_lines(
         // Alone, too: in a run of three or more it is a 16th played badly.
         let far = 1.6 * sixteenth(two);
         let class = &hits[idx[k]].class;
-        let alone = !hits
+        let alone = !strictly_between(hits, one - far, two + far, |h| h.time)
             .iter()
-            .filter(|h| h.class == *class && h.time != one && h.time != two)
-            .any(|h| h.time > one - far && h.time < two + far);
+            .any(|h| h.class == *class && h.time != one && h.time != two);
         if !filled && alone && two - one <= DOUBLE_WITHIN * sixteenth(two) {
             for j in [k - 1, k] {
                 offer_double(beats, corrected[j], triplet, &mut cands[j]);

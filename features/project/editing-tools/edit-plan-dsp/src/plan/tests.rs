@@ -642,3 +642,18 @@ fn repeated_kick_pattern_breaks_a_close_call_after_the_lean() {
     let result = plan(&request(hits, Vec::new()));
     assert!(close(target(&result, "2-5"), at(2, 2.25)));
 }
+
+#[test]
+fn only_strokes_strictly_inside_the_gap_are_visited() {
+    let times: Vec<_> = (0..10_000).map(|i| (i / 2) as f64).collect();
+    let probes = std::cell::Cell::new(0);
+    let at = |time: &f64| {
+        probes.set(probes.get() + 1);
+        *time
+    };
+    let near = super::strictly_between(&times, 4000., 4002., at);
+    assert_eq!(near, &[4001., 4001.]);
+    assert!(probes.get() < 32);
+    assert!(super::strictly_between(&times, 4000., 4000., at).is_empty());
+    assert!(super::strictly_between(&times, 5001., 5010., at).is_empty());
+}
