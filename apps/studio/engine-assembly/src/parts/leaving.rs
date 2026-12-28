@@ -432,6 +432,11 @@ impl Engine {
         self.session.finish();
     }
 
+    /// How long the current song has been waiting for history storage.
+    pub fn saving_for(&self) -> Option<std::time::Duration> {
+        self.session.saving_for()
+    }
+
     /// Why this song's edits aren't being written to disk; none when they
     /// are. `Pending` while the session is being changed (ask again): this
     /// never waits.

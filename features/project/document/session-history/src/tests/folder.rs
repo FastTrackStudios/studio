@@ -761,3 +761,78 @@ fn pending_choice_cannot_overwrite_a_peers_update() {
     assert!(reopened.take_recovery().unwrap().contains("changed"));
     assert!(!folder.join(".session-pending").exists());
 }
+
+#[test]
+fn stalled_history_accepts_a_burst_and_reopens_the_snapshot_and_tail() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let before = session.update_count().unwrap();
+    let (release, wait) = std::sync::mpsc::channel();
+    session.inner().folder.as_ref().unwrap().store.after(move || {
+        let _ = wait.recv();
+    });
+    for i in 0..80 {
+        session.execute_all(&[volume(1, 0.1 + f64::from(i) / 100.0)]).unwrap();
+    }
+    assert!(session.saving_for().is_some());
+    let (sent, received) = std::sync::mpsc::channel();
+    session.once_written(move || sent.send(()).unwrap());
+    assert!(received.try_recv().is_err());
+    release.send(()).unwrap();
+    session.flush();
+    received.try_recv().unwrap();
+    assert!(session.saving_for().is_none());
+    assert_eq!(session.update_count().unwrap(), before + 80);
+    let reopened = SessionHistory::new(1);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state(), session.state());
+}
+
+#[test]
+fn a_save_point_does_not_claim_an_edit_queued_during_the_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let before = session.update_count().unwrap();
+    let (release, wait) = std::sync::mpsc::channel();
+    session.inner().folder.as_ref().unwrap().store.after(move || {
+        let _ = wait.recv();
+    });
+    session.execute_all(&[volume(1, 0.25)]).unwrap();
+    let text = session_text::to_text(&session.state());
+    let state = session.state();
+    let result = session.inner().folder.as_mut().unwrap().queue_save(Some(state));
+    session.execute_all(&[volume(2, 0.5)]).unwrap();
+    assert!(result.try_recv().is_err());
+    release.send(()).unwrap();
+    assert!(result.recv().unwrap().unwrap().is_some());
+    session.flush();
+    assert_eq!(session.last_save().unwrap().unwrap().upto, before + 1);
+    assert_eq!(fs::read_to_string(folder.join("Song.session")).unwrap(), text);
+    let reopened = SessionHistory::new(1);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state(), session.state());
+}
+
+#[test]
+fn folding_a_long_stall_preserves_every_change_and_the_undo_stack() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    session.flush();
+    let (release, wait) = std::sync::mpsc::channel();
+    session.inner().folder.as_ref().unwrap().store.after(move || {
+        let _ = wait.recv();
+    });
+    for i in 0..260 {
+        session.execute_all(&[volume(1, f64::from(i) / 300.0)]).unwrap();
+    }
+    session.execute_all(&[undo()]).unwrap();
+    assert_eq!(session.state().mixer.strip(TrackId(1)).gain, 258.0 / 300.0);
+    release.send(()).unwrap();
+    session.flush();
+    let reopened = SessionHistory::new(1);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state(), session.state());
+}

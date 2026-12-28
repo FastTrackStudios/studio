@@ -99,6 +99,23 @@ impl Writer {
         }
     }
 
+    /// Run a save at this boundary in the append stream. Only the
+    /// requester waits for its result. A failed append precludes a save.
+    pub fn at_boundary<T: Send + 'static>(&self, save: impl FnOnce(StoreResult<&Store>) -> T + Send + 'static) -> Receiver<T> {
+        let (reply, result) = channel();
+        let store = self.store.clone();
+        let failed = self.failed.clone();
+        self.after(move || {
+            let failure = failed.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let answer = match failure {
+                Some(why) => Err(crate::store::StoreError::Unwritten(why)),
+                None => Ok(&*store),
+            };
+            let _ = reply.send(save(answer));
+        });
+        result
+    }
+
     /// The store, once every queued write is done: to read it, or to write
     /// something whose result is needed now (a save point).
     pub fn store(&self) -> &Store {

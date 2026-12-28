@@ -181,6 +181,34 @@ impl Store {
         })
     }
 
+    /// Carry the waiting rows and their latest snapshot in one commit.
+    /// A snapshot covers exactly the prefix present when it was taken.
+    pub fn append_batch(&self, mut updates: Vec<Vec<u8>>, snapshot: Option<(usize, Vec<u8>)>) -> StoreResult<()> {
+        run(async {
+            let sql = "INSERT INTO updates (at, data) VALUES (?1, ?2)";
+            if updates.len() == 1 && snapshot.is_none() {
+                self.conn.execute(sql, (now(), updates.pop().expect("one update"))).await?;
+                return Ok(());
+            }
+            let mut conn = self.conn.clone();
+            let tx = conn.transaction().await?;
+            let mut prefix = None;
+            for (index, data) in updates.into_iter().enumerate() {
+                tx.execute(sql, (now(), data)).await?;
+                if snapshot.as_ref().is_some_and(|(count, _)| index + 1 == *count) {
+                    prefix = Some(tx.last_insert_rowid());
+                }
+            }
+            if let (Some(upto), Some((_, data))) = (prefix, snapshot) {
+                tx.execute("INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3)", (upto, now(), data))
+                    .await?;
+                tx.execute("DELETE FROM snapshots WHERE upto < ?1", (upto,)).await?;
+            }
+            tx.commit().await?;
+            Ok(())
+        })
+    }
+
     async fn last_update_async(&self) -> StoreResult<i64> {
         // Pruned, only the snapshot says how far it went.
         let last = "SELECT MAX(COALESCE((SELECT MAX(seq) FROM updates), 0), COALESCE((SELECT MAX(upto) FROM snapshots), 0))";

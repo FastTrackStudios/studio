@@ -407,11 +407,11 @@ pub fn RenderHere() -> Element {
     };
     let waiting = screen.clone();
     let on = move |ask: Ask| {
-        if matches!(ask, Ask::Render(_) | Ask::Bounce(_)) && waiting.history_wait() != Ok(false) {
+        if matches!(ask, Ask::Render(_) | Ask::Bounce(_)) && waiting.history_wait(true) != Ok(false) {
             let waiting = waiting.clone();
             let mut start = start.clone();
             spawn(async move {
-                if waiting.await_history().await && sheet.peek().open {
+                if waiting.await_history(true).await && sheet.peek().open {
                     start(ask);
                 }
             });

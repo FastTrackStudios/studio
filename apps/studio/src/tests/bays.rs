@@ -544,3 +544,26 @@ fn a_socket_undo_of_a_thousand_items_leaves_the_window_then_publishes_one_step()
     studio.borrow_mut().stepped_apart(ran.song, ran.stepped_from.unwrap());
     assert_eq!(studio.borrow().state(), original);
 }
+
+#[test]
+fn an_in_place_save_does_not_refuse_undo_while_the_drive_is_busy() {
+    let (_room, studio) = person();
+    let (engine, hold) = slow();
+    studio.borrow_mut().set_recorder(engine);
+    record(&studio, 1.0);
+    let before = studio.borrow().state();
+    move_to(&studio, 3.0);
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    let (reply, done) = mpsc::channel();
+    window
+        .does(move |screen| screen.socket_save(project_file::ProjectFileAction::SaveSession { to: None }.into(), reply))
+        .unwrap();
+    hold.begun();
+    window
+        .does(|screen| screen.run_request(project::HistoryAction::Undo.into()))
+        .expect("undo while saving");
+    assert_eq!(studio.borrow().state(), before);
+    assert!(matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    hold.go_on();
+    done.recv_timeout(LONG).unwrap().unwrap();
+}
