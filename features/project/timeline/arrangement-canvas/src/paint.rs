@@ -118,7 +118,7 @@ pub struct Painter {
     instanced: Option<Rc<RefCell<crate::instanced::Instanced>>>,
     /// What the instanced items were placed for (the lanes and the view):
     /// the same again, they stand as they are.
-    instanced_for: Option<(usize, usize, [u64; 6])>,
+    instanced_for: Option<(usize, usize, [u64; 9])>,
     /// Items left to the scene last frame (pages it couldn't draw instanced).
     fell_back: usize,
     /// This frame, the instanced items stand as they were: none placed.
@@ -697,17 +697,38 @@ impl Painter {
         let started = Instant::now();
         let mut mark = started;
         self.started = Some(started);
+        let mut previous = crate::instanced::Rows::default();
+        let mut keep_rows = false;
+        let mut reused = 0usize;
         if with_lanes && let Some(instanced) = &self.instanced {
             let now = (
                 Arc::as_ptr(&lanes.items) as usize,
                 // Detection and marker corrections can leave every item unchanged.
                 lanes.hits.as_ptr() as usize,
-                [camera.scroll, camera.zoom, camera.top, camera.rows, camera.width, camera.height].map(f64::to_bits),
+                [
+                    camera.scroll,
+                    camera.zoom,
+                    camera.top,
+                    camera.rows,
+                    camera.width,
+                    camera.height,
+                    lanes.panel,
+                    lanes.top,
+                    scale,
+                ]
+                .map(f64::to_bits),
             );
             // (Not while a fit is out: what stands in for it is placed again
             // when it's back.)
-            let same =
-                self.instanced_for == Some(now) && self.fell_back == 0 && instanced.borrow().pending == 0 && self.asked_fits.is_empty();
+            let complete = self.fell_back == 0 && instanced.borrow().pending == 0 && self.asked_fits.is_empty() && fitted_elsewhere == 0;
+            let same = self.instanced_for == Some(now) && complete;
+            // While comping, a new item list can be just one take changing.
+            // Save the work of laying out the other tracks' text and waves.
+            keep_rows =
+                !same && !self.hurry && !self.chunked && !lanes.runs.is_empty() && lanes.rows.iter().any(|row| !row.layers.is_empty());
+            if keep_rows && complete && self.instanced_for.is_some_and(|(_, _, view)| view == now.2) {
+                previous = instanced.borrow_mut().take_rows();
+            }
             self.instanced_for = Some(now);
             self.keep_items = same;
             if !same {
@@ -897,6 +918,22 @@ impl Painter {
                     .layers
                     .first()
                     .is_some_and(|layer| layer.height * row.1 < crate::model::LANE_MIN_PX);
+                // Always place the open take lanes and their comp bands.
+                let save = if keep_rows
+                    && lanes.rows[index].layers.is_empty()
+                    && lanes.under_on(index).is_empty()
+                    && let Some(gpu) = &self.instanced
+                {
+                    let key = row_key(lanes, index, row, (left_s, right_s), camera.zoom);
+                    let mut gpu = gpu.borrow_mut();
+                    if gpu.reuse_row(&previous, index, key) {
+                        reused += 1;
+                        continue;
+                    }
+                    Some((key, gpu.len()))
+                } else {
+                    None
+                };
                 if !folded_lanes {
                     for shown in &lanes.under[lanes.under_on(index)] {
                         self.place(lanes, shown, (row, false), camera, (device, y0), scene, &mut painted);
@@ -941,6 +978,13 @@ impl Painter {
                         }
                     }
                 }
+                if let (Some((key, start)), Some(gpu)) = (save, &self.instanced) {
+                    gpu.borrow_mut().remember_row(index, key, start);
+                }
+            }
+
+            if keep_rows {
+                tracing::debug!(target:"arrangement::rows",visible=rows.len(),reused,"placed arrangement items");
             }
 
             // Over the items, each staff's start at the left where its own has
@@ -2823,6 +2867,38 @@ const RULER_NOTCH_PAGE: &str = "ruler.notch";
 const NOTCH_H: f64 = 8.0;
 
 /// A number for what a recording depends on.
+/// Key the pages that would be placed, with the same time culling and
+/// run threshold as the painter. Page keys include their fields. The
+/// waveform and detail can change independently while their data loads.
+fn row_key(lanes: &Lanes, index: usize, ((top, height), share): ((f64, f64), f64), (left, right): (f64, f64), zoom: f64) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    [top, height, share].map(f64::to_bits).hash(&mut hash);
+    let mut add = |item: &crate::Shown| {
+        (item.key, item.page, item.look, item.plays).hash(&mut hash);
+        [item.start, item.length, item.fades.0, item.fades.1]
+            .map(f64::to_bits)
+            .hash(&mut hash);
+        item.band.map(|(y, h)| (y.to_bits(), h.to_bits())).hash(&mut hash);
+        item.wave.as_ref().map(|wave| wave.key()).hash(&mut hash);
+        item.detail.as_ref().map(|detail| detail.key()).hash(&mut hash);
+    };
+    for run in &lanes.runs[lanes.runs_on(index)] {
+        if run.shown.start > right || run.shown.start + run.shown.length < left {
+            continue;
+        }
+        let count = run.items.len();
+        if count > 1 && run.shown.length * zoom / (count as f64) < crate::model::RUN_PX {
+            add(&run.shown);
+        } else {
+            for item in &lanes.items[run.items.clone()] {
+                add(item);
+            }
+        }
+    }
+    hash.finish()
+}
+
 fn key_of(parts: &impl std::hash::Hash) -> u64 {
     use std::hash::Hasher as _;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -2978,4 +3054,81 @@ fn playing_boxes<'l>(
         }
     }
     out
+}
+
+#[test]
+fn a_comp_edit_places_only_its_track_and_a_scroll_places_them_all() {
+    use crate::{Layer, Row, Shown};
+    use theme::pages::{Pages, Values};
+    let mut lanes = Lanes::empty(Pages::fts());
+    for row in 0..3 {
+        lanes.rows.push(Row {
+            top: row as f64 * 71.,
+            height: 70.,
+            page: "lane.track",
+            values: Values::new(),
+            key: row as u64,
+            fill: None,
+            head: None,
+            layers: Vec::new(),
+            follow: None,
+            scales: true,
+        });
+        Arc::make_mut(&mut lanes.items).push(Shown {
+            row,
+            start: 1.,
+            length: 3.,
+            page: "item.audio",
+            values: Values::new().text("item.name", "Test"),
+            fades: (0., 0.),
+            key: row as u64,
+            fill: None,
+            band: None,
+            wave: None,
+            detail: None,
+            run: None,
+            plays: true,
+            look: None,
+            name: "Test".into(),
+            id: row.to_string().into(),
+        });
+    }
+    lanes.rows[1].layers.push(Layer {
+        label: "Vocal".into(),
+        top: 35.,
+        height: 35.,
+        page: "lane.track",
+        values: Values::new(),
+        key: 1,
+    });
+    lanes.join_runs();
+    let mut camera = Camera {
+        scroll: 0.,
+        zoom: 100.,
+        top: 0.,
+        width: 800.,
+        height: 300.,
+        rows: 1.,
+    };
+    let mut painter = Painter::new();
+    painter.draw_instanced(Rc::new(RefCell::new(crate::instanced::Instanced::new())));
+    let mut paint = |lanes: &Lanes, camera: &Camera| {
+        painter
+            .paint_part_with(Part::Lanes, lanes, camera, None, 1., &mut anyrender::Scene::new())
+            .instanced
+            .0
+    };
+    assert_eq!(paint(&lanes, &camera), 3);
+    let mut changed = lanes.clone();
+    Arc::make_mut(&mut changed.items)[1].band = Some((35., 35.));
+    changed.join_runs();
+    assert_eq!(paint(&changed, &camera), 1);
+    assert_eq!(paint(&lanes, &camera), 1);
+    // A concurrent change to another row also reaches the frame.
+    let mut peer = lanes.clone();
+    Arc::make_mut(&mut peer.items)[0].fades.0 = 0.2;
+    peer.join_runs();
+    assert_eq!(paint(&peer, &camera), 2);
+    camera.scroll = 0.25;
+    assert_eq!(paint(&peer, &camera), 3);
 }

@@ -1089,10 +1089,19 @@ struct Gpu {
     panel_capacity: u64,
 }
 
+/// Completed rows of a stationary view, in the order sent to the GPU.
+/// Offsets belong to a single instance list, even when another row grows.
+#[derive(Default)]
+pub(crate) struct Rows {
+    instances: Vec<Instance>,
+    ranges: HashMap<usize, (u64, std::ops::Range<usize>)>,
+}
+
 /// The items drawn instanced: the primitives of this frame, and what's kept
 /// between frames (pages compiled, glyphs, waveform columns, the GPU's
 /// pipeline and textures).
 pub struct Instanced {
+    rows: HashMap<usize, (u64, std::ops::Range<usize>)>,
     instances: Vec<Instance>,
     /// What's drawn over the items, every frame (the play cursor): its own
     /// buffer, so items that didn't change aren't sent again.
@@ -1130,6 +1139,7 @@ impl Instanced {
     #[must_use]
     pub fn new() -> Instanced {
         Instanced {
+            rows: HashMap::new(),
             instances: Vec::new(),
             overlay: Vec::new(),
             panel: Vec::new(),
@@ -1159,11 +1169,42 @@ impl Instanced {
         self.prims(page).is_some()
     }
 
+    /// Before beginning a new list, retain the old rows only when the
+    /// picture atlas they refer to will also survive the frame boundary.
+    pub(crate) fn take_rows(&mut self) -> Rows {
+        if self.rows.is_empty() || self.pictures.full || self.pending != 0 {
+            return Rows::default();
+        }
+        let next = Vec::with_capacity(self.instances.len());
+        Rows {
+            instances: std::mem::replace(&mut self.instances, next),
+            ranges: std::mem::take(&mut self.rows),
+        }
+    }
+
+    pub(crate) fn reuse_row(&mut self, previous: &Rows, index: usize, key: u64) -> bool {
+        let Some((was, range)) = previous.ranges.get(&index) else {
+            return false;
+        };
+        if *was != key {
+            return false;
+        }
+        let start = self.instances.len();
+        self.instances.extend_from_slice(&previous.instances[range.clone()]);
+        self.remember_row(index, key, start);
+        true
+    }
+
+    pub(crate) fn remember_row(&mut self, index: usize, key: u64, start: usize) {
+        self.rows.insert(index, (key, start..self.instances.len()));
+    }
+
     /// A new frame's items begin (`again`: placed again; else last frame's
     /// stand, unchanged). What's over them always begins again.
     pub(crate) fn begin(&mut self, again: bool) {
         if again {
             self.instances.clear();
+            self.rows.clear();
             self.changed = true;
             self.pending = 0;
             if self.pictures.full {
@@ -2069,6 +2110,43 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_longer_comp_replaces_one_row_without_moving_its_neighbours_into_it() {
+        let mut gpu = Instanced::new();
+        let draw = |gpu: &mut Instanced, rows: &Rows, keys: [u64; 3]| {
+            gpu.begin(true);
+            let mut changed = Vec::new();
+            for (row, key) in keys.into_iter().enumerate() {
+                if gpu.reuse_row(rows, row, key) {
+                    continue;
+                }
+                changed.push(row);
+                let start = gpu.len();
+                for _ in 0..key {
+                    gpu.push(Instance {
+                        kind: key as u32,
+                        ..Instance::default()
+                    });
+                }
+                gpu.remember_row(row, key, start);
+            }
+            changed
+        };
+        assert_eq!(draw(&mut gpu, &Rows::default(), [1, 2, 3]), [0, 1, 2]);
+        let old = gpu.take_rows();
+        assert_eq!(draw(&mut gpu, &old, [1, 4, 3]), [1]);
+        let mut fresh = Instanced::new();
+        draw(&mut fresh, &Rows::default(), [1, 4, 3]);
+        assert_eq!(gpu.instances, fresh.instances);
+        let old = gpu.take_rows();
+        assert_eq!(draw(&mut gpu, &old, [1, 2, 3]), [1]);
+        gpu.pending = 1;
+        assert!(gpu.take_rows().ranges.is_empty());
+        gpu.pending = 0;
+        gpu.pictures.full = true;
+        assert!(gpu.take_rows().ranges.is_empty());
+    }
 
     #[test]
     fn a_square_rasterizes_to_full_coverage_inside_and_none_outside() {
