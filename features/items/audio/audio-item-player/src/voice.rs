@@ -220,6 +220,15 @@ impl Voice {
         (if self.with_rate { shift * speed } else { shift }) as f32
     }
 
+    /// A retained clip is starting a new run, even if playback happens
+    /// to land exactly where the previous run left off. Only the audio
+    /// thread touches the voice, and only once the clip actually plays.
+    pub(super) fn restart(&self) {
+        if let Ok(mut state) = self.state.try_lock() {
+            state.next = None;
+        }
+    }
+
     /// Item frames `from..until` of the clip, through `level` (its gain and
     /// fade at an item frame), added into `add` at each item frame. Real-
     /// time safe; plays nothing if the voice is busy (never: only the

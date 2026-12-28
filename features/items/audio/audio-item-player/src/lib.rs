@@ -1357,6 +1357,7 @@ impl Follower {
                     // Come since: what this follow was called for.
                     && !(missing.not_here && self.media.availability(source.clone()) != media::Availability::Offline)
             });
+        let mut pending_guide = false;
         let mut clips: Vec<Clip> = items
             .iter()
             .filter_map(|item| {
@@ -1465,6 +1466,7 @@ impl Follower {
                 // on, and one tuned plays by its own sound.
                 let source = own.map(|source| (item.id, source));
                 let goes_on = source.as_ref().is_some_and(|source| was_playing.contains(source));
+                pending_guide |= guide_loading.get();
                 if guide_loading.get() && clip.tuned.is_none() && !goes_on {
                     return None;
                 }
@@ -1534,9 +1536,8 @@ impl Follower {
         let complete = part.is_some()
             && missing.is_empty()
             && clips.len() == items.iter().filter(|item| !item.muted).count()
-            && clips
-                .iter()
-                .all(|clip| clip.guide.is_none() && clip.tuned.is_none() && !matches!(clip.how, How::Vocoder(_)));
+            && !pending_guide
+            && clips.iter().all(|clip| clip.tuned.is_none());
         *self.missing.lock().unwrap_or_else(PoisonError::into_inner) = missing;
         self.prime();
         if let Some(part) = part.filter(|_| complete) {
