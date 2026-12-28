@@ -237,6 +237,22 @@ fn an_effect_at_rest_leaves_what_is_heard_where_it_was() {
 }
 
 #[test]
+fn preparing_ports_is_repeatable_and_leaves_no_signal_or_clock() {
+    let (mut graph, _player) = graph(FORMAT, 12);
+    graph.add_outlet::<Audio>().unwrap();
+    graph.add_outlet::<transport::Timeline>().unwrap();
+    graph.prepare_live_ports();
+    graph.prepare_live_ports();
+    let audio = graph.staged[0].inputs[0].get::<Audio>().unwrap();
+    assert!(audio.channel(0).iter().all(|sample| *sample == 0.0));
+    let clock = graph.staged[1].inputs[0].get::<transport::Timeline>().unwrap();
+    assert!(clock.is_empty());
+    assert_eq!(clock.dropped(), 0);
+    graph.commit().unwrap();
+    graph.prepare_live_ports();
+}
+
+#[test]
 fn monitor_paths_keep_their_own_delays_without_moving_playback() {
     for frames in [32, 64] {
         let (mut graph, mut player) = graph(FORMAT, 12);
