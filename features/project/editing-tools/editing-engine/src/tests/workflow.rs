@@ -1303,3 +1303,11 @@ fn a_request_is_a_job_that_finishes_and_one_asked_to_stop_changes_nothing() {
     assert_eq!(engine.edit(song, quantize(16)), Err(editing::RequestError::Cancelled));
     assert!(jobs::Jobs::list(&*stopping).is_empty(), "a stopped job is off the board too");
 }
+
+#[test]
+fn quantise_reads_the_strokes_once_for_targets_conflicts_and_cuts() {
+    let (song, _, _, engine) = prepared();
+    let before = crate::cut::STROKE_READS.get();
+    let _ = run(&engine, &song, quantize(16));
+    assert_eq!(crate::cut::STROKE_READS.get() - before, 1);
+}

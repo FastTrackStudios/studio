@@ -228,3 +228,32 @@ fn a_folder_and_its_tracks_arent_moved_twice() {
     state = state.apply(&by_hand.into()).unwrap();
     assert!(crate::gain_staged(&each, &state).is_empty(), "somebody's hand was there since");
 }
+
+#[test]
+fn prepared_trim_and_fader_match_the_offline_strip() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path(), &[0.137]);
+    let mut request = render::Listen {
+        points: [render::Tap::PreFx, render::Tap::PostFader]
+            .map(|at| render::Point { track: TrackId(1), at })
+            .to_vec(),
+        span: render::Span {
+            from: 0.,
+            to: engine.project.state().end(),
+        },
+        solo: Default::default(),
+        fresh: true,
+        exact: false,
+        bands: Default::default(),
+    };
+    let reference = engine.levels.get(&request).unwrap();
+    engine.levels.prepare(&[TrackId(1)], &|| true);
+    let files = std::fs::read_dir(dir.path().join("Peaks"))
+        .unwrap()
+        .flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e == "levels"))
+        .count();
+    assert_eq!(files, 2);
+    request.fresh = false;
+    assert_eq!(engine.levels.get(&request).unwrap(), reference);
+}

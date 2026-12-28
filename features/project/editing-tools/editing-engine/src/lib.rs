@@ -42,6 +42,7 @@ mod direct;
 pub mod follow;
 mod glue;
 pub use direct::Direct;
+pub use glue::{GlueFiles, with_glue_files};
 pub mod judge;
 pub mod levels;
 pub mod lines;
@@ -348,8 +349,8 @@ impl EditingEngine {
     /// Quantize: targets, then the cut.
     fn quantize(&self, song: &Song, group: &EditGroup, asked: &quantize::Asked<'_>, ids: &mut Ids) -> Result<EditOutcome, RequestError> {
         let base = asked.base;
-        let strokes = cut::strokes(song, group, base);
-        let targets = quantize::targets(song, group, &strokes, asked)?;
+        let performance = cut::performance(song, group, base);
+        let targets = quantize::targets(song, group, &performance.strokes, asked)?;
         let settings = group.settings.with(asked.patch);
         let stretching = settings.method == Method::Stretch;
         let mut edit = Edit {
@@ -391,8 +392,8 @@ impl EditingEngine {
         {
             said.push("swing isn't used: the lines are the planner's (target Grid with a grid takes it)".into());
         }
-        let (edit, kept) = cut::settled(song, group, &settings, edit, base, &targets.staying, &targets.fallback);
-        let mut outcome = cut::cut_with(song, group, &settings, &edit, base, stretching, ids)?;
+        let (edit, kept) = cut::settle_strokes(&performance.strokes, &settings, edit, &targets.staying, &targets.fallback);
+        let mut outcome = cut::cut_performance(song, group, &settings, &edit, performance, stretching, ids)?;
         // On its line now (or, started again without them, where the
         // recording has it), it is no longer where a hand put it.
         let let_go = |e: &&editing::Event| base == Base::Recorded || edit.targets.contains_key(&e.id.0);

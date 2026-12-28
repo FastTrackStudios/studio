@@ -16,6 +16,11 @@ use dsp_core::Glide;
 use dsp_core::rate_match::RateMatch;
 use neural_amp_modeler::NamModel;
 
+// Back both conversion buffers with writable pages on the loading thread.
+fn scratch(frames: usize) -> Vec<f64> {
+    vec![core::hint::black_box(0.0); frames]
+}
+
 /// Decibels → linear gain factor.
 fn db_to_lin(db: f32) -> f32 {
     10f32.powf(db / 20.0)
@@ -99,8 +104,8 @@ impl NamProcessor {
         let display_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("NAM").to_string();
         Ok(Self {
             model,
-            in_mono: vec![0.0; max_block],
-            out_mono: vec![0.0; max_block],
+            in_mono: scratch(max_block),
+            out_mono: scratch(max_block),
             model_block: max_block,
             glides: [Glide::new(sample_rate); 2],
             matched,
@@ -128,8 +133,8 @@ impl NamProcessor {
         let name = name.into();
         Ok(Self {
             model,
-            in_mono: vec![0.0; max_block],
-            out_mono: vec![0.0; max_block],
+            in_mono: scratch(max_block),
+            out_mono: scratch(max_block),
             model_block: max_block,
             glides: [Glide::new(sample_rate); 2],
             matched,

@@ -887,8 +887,14 @@ fn start_shared(
     let streamed = store.clone();
     // Each file loaded is reported to the load going on, by name.
     let feed = load_feed::Feed::default();
+    let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
     let media: MediaStoreRef = Arc::new(load_feed::Reporting {
-        inner: store,
+        inner: editing_engine::with_glue_files(
+            store,
+            audio_item_player::glue::render,
+            |rate| Arc::new(media_store::FileStore::new(rate)),
+            Some(jobs.clone()),
+        ),
         feed: feed.clone(),
         folder: Mutex::new(PathBuf::from(".")),
     });
@@ -902,7 +908,6 @@ fn start_shared(
     let lights = dmx_outlet::Source::default();
     let pictures = Pictures::default();
     let keep_pitch = audio_item_player::KeepPitch::default();
-    let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
     let tuner = tuner.unwrap_or_else(|| {
         let made = if config.keep_beside_media {
             vocal_tuning_engine::TakeTuner::with_jobs
@@ -1149,7 +1154,7 @@ fn start_shared(
         rate: config.rate,
         gains: strip_fader::strips::direct_gains,
         curves: strip_fader::strips::item_envelopes,
-        play: audio_item_player::glue::render,
+        play: audio_item_player::glue::ranges,
     };
     let levels = Arc::new(
         render_engine::levels::Levels::new(

@@ -1,7 +1,7 @@
 //! The item player feeding one static strip. Decline anything that
-//! needs the mix graph, a tuned voice, or a fresh file decode.
+//! needs the mix graph, a tuned voice, or an unbounded file decode.
 use item::{Item, ItemEnvelopes};
-use media::{MediaStore as _, MediaStoreRef};
+use media::MediaStoreRef;
 use project::{Project as _, ProjectRef, ProjectState, lanes::Owner};
 use time::{SampleRate, Seconds};
 use track::TrackId;
@@ -40,8 +40,6 @@ impl Direct {
             if item.data.keys().any(|key| key.starts_with("tune:")) {
                 return None;
             }
-            let audio = audio_item::AudioItem::from_data(&item.data)?;
-            self.media.audio(audio.source)?;
             start = start.min(item.position);
         }
         let mut remaining = self.rate.samples(Seconds(end)).0;

@@ -504,6 +504,44 @@ impl GraphController {
         self.insert(processor, true)
     }
 
+    /// Back newly armed ports with writable pages while they still
+    /// belong to the controller. Never run an effect or move a clock.
+    /// Stop after 8 MiB even on a very large simultaneous arm.
+    pub fn prepare_live_ports(&mut self) {
+        let mut left = 8 * 1024 * 1024;
+        // Inputs and their monitor chains were usually staged last.
+        for node in self.staged.iter_mut().rev() {
+            for port in node.inputs.iter_mut().chain(&mut node.outputs) {
+                if let Some(audio) = port.get_mut::<Audio>() {
+                    for channel in audio.channels_mut() {
+                        for page in channel.chunks_mut(4096 / size_of::<f32>()) {
+                            if left < 4096 {
+                                return;
+                            }
+                            left -= 4096;
+                            // A slice can straddle two OS pages.
+                            page[0] = core::hint::black_box(page[0]);
+                            let end = page.len() - 1;
+                            page[end] = core::hint::black_box(page[end]);
+                        }
+                    }
+                } else if let Some(events) = port.get_mut::<transport::Timeline>() {
+                    let count = self.format.events.min(64) as usize;
+                    let bytes = count * size_of::<transport::TimelineEvent>();
+                    if bytes > left {
+                        return;
+                    }
+                    left -= bytes;
+                    for _ in 0..count {
+                        events.push(transport::TimelineEvent::default());
+                    }
+                    core::hint::black_box(events.as_slice());
+                    events.clear();
+                }
+            }
+        }
+    }
+
     fn insert(&mut self, processor: Box<dyn Processor>, outlet: bool) -> Result<NodeId, GraphError> {
         if self.free.is_empty() {
             self.grow()?;
