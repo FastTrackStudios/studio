@@ -806,3 +806,34 @@ fn a_two_lane_comp_renders_to_hand_worked_samples() {
     flattened.push(on(C::PlayLane { lane: LaneId(3) }));
     assert_eq!(first_difference(&run(flattened), &comped), None, "a null against the comp");
 }
+
+#[test]
+fn a_headless_rename_and_its_colour_undo_as_one_step() {
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .unwrap();
+    let id = TrackId(7);
+    let run = |action| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action,
+            })
+            .unwrap()
+    };
+    run(TrackAction::AddTrack {
+        track: track::Track::new(id, "Track 7"),
+    }
+    .into());
+    let before = engine.project.state();
+    assert_eq!(before.mixer.look(id).color, None);
+    run(TrackAction::RenameTrack { id, name: "Drums".into() }.into());
+    let after = engine.project.state();
+    assert!(after.mixer.look(id).color.is_some());
+    run(HistoryAction::Undo.into());
+    assert_eq!(engine.project.state(), before);
+    run(HistoryAction::Redo.into());
+    assert_eq!(engine.project.state(), after);
+}

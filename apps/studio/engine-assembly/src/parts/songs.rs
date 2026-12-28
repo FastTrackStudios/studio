@@ -337,7 +337,7 @@ fn run_document(
             doc.close_abandoned(history::When(now_seconds()));
             let state = doc.state();
             let edits = document_actions(parts, &state, &engine_action).map_err(Refusal::from)?;
-            let edits = super::project::with_written_notes(&state, edits);
+            let edits = super::project::with_following_edits(&state, edits);
             project::Project::execute_all(doc, edits).map_err(Refusal::from)?;
             let name = other.name().to_string();
             doc.record(history::NewStep {

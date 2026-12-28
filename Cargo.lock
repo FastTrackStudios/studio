@@ -23405,6 +23405,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "track",
+ "track-colours",
  "track-fader",
  "transient",
  "transient-engine",

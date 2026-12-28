@@ -255,20 +255,6 @@ impl Apart {
     }
 }
 
-/// A rename and its template colour belong to the same undo step. A
-/// follower cannot tell a rename from an undo restoring a colourless track.
-fn colour_renames(state: &ProjectState, edits: &mut Vec<ProjectAction>) -> Result<(), Refusal> {
-    if edits
-        .iter()
-        .any(|edit| matches!(edit, ProjectAction::Track(track::TrackAction::RenameTrack { .. })))
-        && let Ok(template) = golden_template::golden().template()
-    {
-        let after = state.apply_all(edits)?;
-        edits.extend(track_colours::recolour(&track_colours::names(state), &after, &template, false));
-    }
-    Ok(())
-}
-
 /// `why`, as an edit's refusal in its own words.
 fn refused(why: &str) -> Refusal {
     Refusal::Arrange(item_editing::ArrangeError::NothingToDo { why: why.into() })
@@ -1032,8 +1018,7 @@ impl Studio {
             } else {
                 None
             };
-            let mut actions = studio_engine::with_written_notes(&state, vec![project]);
-            colour_renames(&state, &mut actions)?;
+            let mut actions = studio_engine::with_following_edits(&state, vec![project]);
             if let Some(edit) = edit {
                 edit.mark("document");
             }
@@ -1073,7 +1058,7 @@ impl Studio {
                 };
                 let changes: Vec<_> = edits.into_iter().map(ProjectAction::from).collect();
                 studio_engine::unless_compared(&state, &changes)?;
-                self.project.execute_all(studio_engine::with_written_notes(&state, changes))?;
+                self.project.execute_all(studio_engine::with_following_edits(&state, changes))?;
                 self.named = self.named.joined(now);
                 self.stepped(before);
                 Ok(None)
@@ -1329,8 +1314,7 @@ impl Studio {
         }
         let state = self.project.state();
         studio_engine::unless_compared(&state, &project)?;
-        colour_renames(&state, &mut project)?;
-        let project = studio_engine::with_written_notes(&state, project);
+        let project = studio_engine::with_following_edits(&state, project);
         let before = self.shared.version();
         self.project.execute_all(project)?;
         self.stepped(before);
