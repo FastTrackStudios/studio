@@ -858,3 +858,51 @@ fn a_temporary_lane_audition_is_not_the_reopened_choice() {
     assert_eq!(song.state(), chosen);
     assert_eq!(reopened(song, &folder).state(), chosen);
 }
+
+#[test]
+fn a_window_restore_refuses_a_stale_copy_and_keeps_the_previous_step_on_disk() {
+    use sync::SharedDocument as _;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    let window = SessionHistory::new(fresh_peer());
+    add(&session, 1, "Bass");
+    mark(&session, "Start");
+    let receive = |from: &SessionHistory, to: &SessionHistory| {
+        let update = from.updates_since(to.version()).unwrap().unwrap();
+        to.receive(vec![update]).unwrap();
+    };
+    receive(&session, &window);
+    window_adds(&session, 2, "Kick");
+    let restore = || {
+        session.restore_window(
+            RestoreTo::Mark { name: "Start".into() },
+            By::default(),
+            history::When(3_000),
+            &window,
+            &window,
+        )
+    };
+    assert!(matches!(restore(), Err(HistoryError::NotRestorable { .. })));
+    assert_eq!(names(&session.state()), ["Bass", "Kick"]);
+    assert_eq!(names(&window.state()), ["Bass"]);
+    receive(&session, &window);
+    let restored = restore().unwrap();
+    assert_eq!(names(&session.state()), ["Bass"]);
+    assert_eq!(session.state(), window.state());
+    window.execute_all(&[ProjectAction::History(Undo::Undo)]).unwrap();
+    receive(&window, &session);
+    assert_eq!(names(&session.state()), ["Bass", "Kick"]);
+    window.execute_all(&[ProjectAction::History(Undo::Redo)]).unwrap();
+    receive(&window, &session);
+    assert_eq!(names(&session.state()), ["Bass"]);
+    let again = reopened(session, &folder);
+    assert_eq!(names(&again.state()), ["Bass"]);
+    let previous = RestoreTo::Step {
+        revision: Revision(restored.0 - 1),
+    };
+    again
+        .apply(HistoryAction::RestoreHistory { to: previous }, By::default(), history::When(4_000))
+        .unwrap();
+    assert_eq!(names(&again.state()), ["Bass", "Kick"]);
+}

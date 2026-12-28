@@ -39,6 +39,7 @@ pub mod detect;
 pub mod follow;
 mod glue;
 pub mod judge;
+pub mod levels;
 pub mod lines;
 mod passes;
 pub mod pattern;
@@ -1040,8 +1041,7 @@ fn as_heard(song: &Song, group: &EditGroup) -> Vec<editing::Event> {
 }
 
 /// Each class's events evened out toward their median, as gain changes on
-/// its source tracks (reported: `item` has no take volume envelope to
-/// write them on yet).
+/// its source tracks. The host writes them with the rest of the step.
 fn level(
     song: &Song,
     group: &EditGroup,
@@ -1085,10 +1085,6 @@ fn level(
             outcome.report.moved += leveled.moved.raised + leveled.moved.lowered;
         }
     }
-    outcome
-        .report
-        .notes
-        .push("computed, not written: an item has no take volume envelope to write a leveling on yet".into());
     Ok(outcome)
 }
 

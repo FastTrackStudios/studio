@@ -42,9 +42,7 @@ pub struct GeneratedNote {
 
 /// One gain change a leveling makes on a track's item: from `at` for
 /// `length` seconds (a few ms before an attack, through its ring), `db`.
-/// Written as the item's take volume envelope once `item` has one (it
-/// doesn't yet: until then, a leveling is computed and reported, not
-/// written).
+/// The host writes these to item volume envelopes over the heard parts.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LevelChange {
     pub track: TrackId,

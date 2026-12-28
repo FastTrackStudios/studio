@@ -254,6 +254,29 @@ impl Engine {
         }
     }
 
+    /// Restore through the requesting window so its next undo takes the step back.
+    ///
+    /// # Errors
+    /// A missing mark, unavailable revision or a window behind the song.
+    pub fn restore_window(
+        &self,
+        to: history::RestoreTo,
+        author: session::Author,
+        copy: &dyn project::Project,
+        shared: &dyn sync::SharedDocument,
+    ) -> Result<history::Revision, actions::Refusal> {
+        let by = history::By {
+            person: author.person.0,
+            device: author.device.0,
+        };
+        let revision = self
+            .session
+            .restore_window(to, by, history::When(now_seconds()), copy, shared)
+            .map_err(actions::Refusal::ProjectHistory)?;
+        self.record_change(author, vec!["project_history.restore_history".to_owned()], None);
+        Ok(revision)
+    }
+
     /// Run any action. **Every** front end comes through here: the HTTP
     /// route, MCP, the command line, a test. An audio item's own action
     /// becomes the item action its contract says it is.
@@ -392,6 +415,9 @@ impl Engine {
         let song = song_of(project.clone());
         let outcome = self.editor.edit(song.clone(), edit.clone()).map_err(actions::Refusal::Edit)?;
         let mut actions = outcome_actions(&outcome);
+        if matches!(edit, editing::EditRequest::Level { .. }) {
+            actions.extend(editing_engine::levels::level_actions(&project, &song, &outcome.levels).map_err(actions::Refusal::Edit)?);
+        }
         // Laid out afresh from the recording, a slice is as recorded.
         let afresh = matches!(
             edit,

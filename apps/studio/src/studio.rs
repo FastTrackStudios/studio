@@ -200,6 +200,14 @@ impl Apart {
                 staged.done = true;
                 Ok((Some(serde_json::json!(staged)), before))
             }
+            Action::ProjectHistory(history::HistoryAction::RestoreHistory { to }) => {
+                let before = self.shared.version();
+                let revision = self.engine.restore_window(to, self.by, &self.project, &self.shared)?;
+                Ok((
+                    Some(serde_json::json!(revision)),
+                    (before != self.shared.version()).then_some(before),
+                ))
+            }
             Action::Read(ReadAction::GetProject) => {
                 let _span = tracing::info_span!("project.encode").entered();
                 let project = self.project.state();
@@ -384,6 +392,16 @@ pub trait Recording {
     /// What a computed edit comes to for `project`, for the window to make
     /// on its own copy (its undo's then).
     fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal>;
+    /// Keep a restore on the same copy as ordinary edits.
+    fn restore_window(
+        &self,
+        _to: history::RestoreTo,
+        _author: Author,
+        _copy: &dyn project::Project,
+        _shared: &dyn sync::SharedDocument,
+    ) -> Result<history::Revision, Refusal> {
+        Err(refused("No local history"))
+    }
     /// What a read of `project` answers.
     fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal>;
     /// The sound card's open input channels, by name, the first the
@@ -468,6 +486,16 @@ impl Recording for studio_engine::Engine {
             });
         }
         studio_engine::Engine::work_out(self, project, edit)
+    }
+
+    fn restore_window(
+        &self,
+        to: history::RestoreTo,
+        author: Author,
+        copy: &dyn project::Project,
+        shared: &dyn sync::SharedDocument,
+    ) -> Result<history::Revision, Refusal> {
+        studio_engine::Engine::restore_window(self, to, author, copy, shared)
     }
 
     fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal> {
@@ -1016,11 +1044,11 @@ impl Studio {
             self.named = self.named.expire(now);
             self.end_step();
         }
-        // A synchronous caller can read or undo the notes immediately,
-        // without waiting for an engine-side change to reach this copy.
+        // Synchronous callers can read or undo the change immediately.
         if matches!(
             action,
             Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. })
+                | Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
         ) && let Some(apart) = self.apart()
         {
             let ran = apart.run(action);

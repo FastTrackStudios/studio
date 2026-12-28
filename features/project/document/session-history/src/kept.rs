@@ -466,6 +466,83 @@ impl Inner {
     }
 }
 
+impl SessionHistory {
+    /// Apply a restore on the copy that requested it. Keep the revision
+    /// against that copy's update so history, peers and the next undo all
+    /// refer to the same step.
+    ///
+    /// # Errors
+    /// Unknown or unavailable revisions, or a copy not caught up with
+    /// the song. A stale copy must never replace newer edits.
+    pub fn restore_window(
+        &self,
+        to: RestoreTo,
+        by: By,
+        when: history::When,
+        copy: &dyn project::Project,
+        shared: &dyn sync::SharedDocument,
+    ) -> Result<Revision, HistoryError> {
+        self.close_abandoned(when);
+        let action = HistoryAction::RestoreHistory { to: to.clone() };
+        let revision = {
+            let mut inner = self.inner();
+            let mut next = inner.kept.history.apply(&action, by, when)?;
+            let at = inner.step_of(&to)?;
+            let refused = || HistoryError::NotRestorable { revision: at };
+            let current = copy.state();
+            let before = shared.version();
+            if !inner.doc.is_at(&before.0) {
+                return Err(refused());
+            }
+            let target = inner.state_after(at)?;
+            let actions = session_text::import(&session_text::to_text(&target), &current).map_err(|_| refused())?;
+            let version = inner.version_at(at);
+            let open = inner.version_open();
+            if version != open {
+                // Stash the old version before the switch. Never overwrite
+                // a version while a temporary comparison is on the bus.
+                if inner.doc.ending_compare().is_some() {
+                    return Err(refused());
+                }
+                inner.leave_or_say();
+            }
+            if inner.edited_since_last_step() {
+                inner.keep_as_a_step(when);
+                next = inner.kept.history.apply(&action, by, when)?;
+            }
+            if !actions.is_empty() {
+                if !inner.doc.is_at(&shared.version().0) {
+                    return Err(refused());
+                }
+                copy.execute_all(actions).map_err(|_| refused())?;
+                // The background reader can briefly hold the copy. A
+                // blocking state read waits for it without spinning.
+                let changes = || shared.updates_since(before.clone()).map_err(|_| refused());
+                let update = match changes()? {
+                    Some(delta) => delta,
+                    None => {
+                        let _ = copy.state();
+                        changes()?.ok_or_else(refused)?
+                    }
+                };
+                // Keep the same crash ordering as switch_to.
+                if version != MAIN_VERSION {
+                    inner.set_open(&version);
+                }
+                if inner.take_in(vec![update]).is_err() {
+                    inner.set_open(&open);
+                    return Err(refused());
+                }
+            }
+            inner.set_open(&version);
+            inner.kept.history = next;
+            inner.keep_last_step()
+        };
+        self.changed();
+        Ok(revision)
+    }
+}
+
 impl HistoryStore for SessionHistory {
     fn record(&self, step: NewStep) -> Revision {
         self.close_abandoned(step.when);
