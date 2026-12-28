@@ -34,6 +34,7 @@ pub mod time;
 
 pub mod broken;
 pub mod channel;
+pub mod convolution;
 pub mod glide;
 pub mod num;
 pub mod rate_match;

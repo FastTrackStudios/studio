@@ -318,3 +318,55 @@ fn no_parameter_in_any_mode_allocates_on_the_audio_thread() {
     }
     assert!(allocated.is_empty(), "{}", allocated.join("\n"));
 }
+
+#[test]
+fn one_insert_at_playback_and_export_sizes_plays_the_same_samples() {
+    fn play(sizes: &[u32]) -> [Vec<u32>; 2] {
+        let (controller, mut mic) = Mic::insert(RATE, common::models(), "5031").unwrap();
+        let mut rig = Rig::new(
+            &mic,
+            &Format {
+                max_frames: 1024,
+                ..FORMAT
+            },
+        );
+        let mut out = [Vec::new(), Vec::new()];
+        let mut at = 0;
+        let mut blocks = sizes.iter().cycle();
+        for (end, name, value) in [
+            (6_115, id::PATTERN_1, choice(2, 9)),
+            (14_025, id::TYPE_1, choice(5, 40)),
+            (21_714, id::DUAL, 1.0),
+            (64_000, id::MIX, 0.4),
+        ] {
+            controller.set(&ParameterId::name(name), Normalized::new(value)).unwrap();
+            while at < end {
+                let n = (*blocks.next().unwrap()).min(end - at);
+                rig.clear_inputs(n);
+                let sound = rig.input::<Audio>(0).unwrap();
+                for channel in 0..2 {
+                    for (i, x) in sound.channel_mut(channel).iter_mut().take(n as usize).enumerate() {
+                        *x = input(at as usize + i, channel);
+                    }
+                }
+                rig.run(&mut mic, &Block::new(u64::from(at), n, RATE));
+                let played = rig.output::<Audio>(0).unwrap();
+                for (channel, data) in out.iter_mut().enumerate() {
+                    data.extend(played.channel(channel).iter().take(n as usize).map(|s| s.to_bits()));
+                }
+                controller.collect();
+                at += n;
+            }
+        }
+        out
+    }
+    let export = play(&[1024]);
+    assert!(export[0].iter().any(|&bits| f32::from_bits(bits).abs() > 0.01));
+    for sizes in [&[16][..], &[32], &[64], &[128], &[256], &[512], &[17, 32, 511, 1024, 127]] {
+        let playback = play(sizes);
+        for (channel, (a, b)) in playback.iter().zip(&export).enumerate() {
+            assert_eq!(a.len(), b.len());
+            assert_eq!(a.iter().zip(b).position(|(x, y)| x != y), None, "{sizes:?}, channel {channel}");
+        }
+    }
+}

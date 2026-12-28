@@ -4,8 +4,8 @@
 //!
 //! Taps `0..BLOCK` run as a plain FIR, sample by sample, so the output has
 //! no added delay. The rest is cut into levels of growing partition size —
-//! [`LEVELS`]: 64-sample partitions from tap 64, 256 from 256, 1024 from
-//! 1024 and 4096 from 4096 to the end. A level of block `B` starts at tap
+//! [`LEVELS`]: 64-sample partitions from tap 64, 256 from 256 and 512 from
+//! 512 to the end. A level of block `B` starts at tap
 //! `B`, so its partitions only ever reach input at least one block back,
 //! which is complete by the time their output is due: each level runs as
 //! overlap-save products against a frequency-domain delay line of its own
@@ -14,7 +14,7 @@
 //! The kernels are long (a mic model's are 32 704 taps): uniformly cut in
 //! 64-sample partitions that was ~510 spectral products every 64 samples
 //! per kernel. Growing the partitions keeps the zero-latency head and costs
-//! a few products per level.
+//! at most two long products per 16 samples for a 32,704-tap model.
 //!
 //! Everything is `f64`: the point of this crate is to null against a
 //! reference, and the accumulated error of single-precision FFTs over a
@@ -22,6 +22,7 @@
 
 use std::sync::Arc;
 
+use dsp_core::convolution::{STEP, Sweep};
 use realfft::num_complex::Complex;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 
@@ -30,7 +31,7 @@ pub const BLOCK: usize = 64;
 
 /// Partition length of each level. Each level starts at the tap equal to
 /// its block and runs to the next level's start (the last one to the end).
-const LEVELS: [usize; 4] = [BLOCK, 4 * BLOCK, 16 * BLOCK, 64 * BLOCK];
+const LEVELS: [usize; 3] = [BLOCK, 4 * BLOCK, 8 * BLOCK];
 
 const ZERO: Complex<f64> = Complex::new(0.0, 0.0);
 
@@ -54,6 +55,13 @@ impl Convolver {
     /// A convolver for kernels up to `max_taps` long, initially silent.
     #[must_use]
     pub fn new(max_taps: usize) -> Self {
+        Self::offset(max_taps, 0)
+    }
+
+    /// Stagger the FFTs of different capsules without delaying the signal.
+    /// The offset is a count of silent samples before sample zero.
+    #[must_use]
+    pub fn offset(max_taps: usize, phase: usize) -> Self {
         // Allow for a partial block, the overlapping block after it
         // and a full turn of each level's history at maximum capacity.
         let flush = level_spans(max_taps)
@@ -62,7 +70,7 @@ impl Convolver {
             .unwrap_or(BLOCK);
         let mut planner = RealFftPlanner::<f64>::new();
         let levels = level_spans(max_taps)
-            .map(|(block, parts)| Level::new(block, parts, &mut planner))
+            .map(|(block, parts)| Level::new(block, parts, phase, &mut planner))
             .collect();
         Self {
             head: [0.0; BLOCK],
@@ -166,6 +174,10 @@ struct Level {
     input: Vec<f64>,
     /// Position within the current block.
     pos: usize,
+    phase: usize,
+    /// First partition still owed for the next output, excluding the
+    /// newest input pair, which is not complete until the last sample.
+    sweep: Sweep,
     /// Output of this level for the current block.
     tail: Vec<f64>,
     fwd: Arc<dyn RealToComplex<f64>>,
@@ -176,7 +188,7 @@ struct Level {
 }
 
 impl Level {
-    fn new(block: usize, parts: usize, planner: &mut RealFftPlanner<f64>) -> Self {
+    fn new(block: usize, parts: usize, phase: usize, planner: &mut RealFftPlanner<f64>) -> Self {
         let fft_len = block.saturating_mul(2);
         let bins = block.saturating_add(1);
         let fwd = planner.plan_fft_forward(fft_len);
@@ -189,7 +201,9 @@ impl Level {
             newest: 0,
             used: 0,
             input: vec![0.0; fft_len],
-            pos: 0,
+            pos: phase % block,
+            phase: phase % block,
+            sweep: Sweep::default(),
             tail: vec![0.0; block],
             fwd,
             inv,
@@ -225,13 +239,18 @@ impl Level {
             used = used.saturating_add(1);
         }
         self.used = used;
+        // A mid-round replacement invalidates only the partial sum.
+        self.sweep = Sweep::default();
+        self.spec.fill(ZERO);
     }
 
     fn reset(&mut self) {
         self.fdl.fill(ZERO);
         self.input.fill(0.0);
         self.tail.fill(0.0);
-        self.pos = 0;
+        self.pos = self.phase;
+        self.sweep = Sweep::default();
+        self.spec.fill(ZERO);
     }
 
     /// One input sample in, this level's share of the output out.
@@ -240,12 +259,30 @@ impl Level {
         if let Some(c) = self.input.get_mut(self.block.saturating_add(self.pos)) {
             *c = x;
         }
+        if self.pos.is_multiple_of(STEP) && self.used > 1 {
+            for part in self.sweep.share(self.pos, self.block, self.used) {
+                self.add(part, part.saturating_sub(1));
+            }
+        }
         self.pos = self.pos.saturating_add(1);
         if self.pos >= self.block {
             self.block_done();
             self.pos = 0;
         }
         out
+    }
+
+    fn add(&mut self, part: usize, age: usize) {
+        let bins = self.bins();
+        let capacity = self.fdl.len() / bins;
+        let slot = self.newest.saturating_add(age).checked_rem(capacity).unwrap_or(0);
+        if let Some(x) = self.fdl.chunks_exact(bins).nth(slot)
+            && let Some(h) = self.parts.chunks_exact(bins).nth(part)
+        {
+            for ((a, xv), hv) in self.spec.iter_mut().zip(x).zip(h) {
+                *a += xv * hv;
+            }
+        }
     }
 
     /// A block of input is complete: fold it into the delay line and
@@ -265,21 +302,20 @@ impl Level {
         }
         self.input.copy_within(self.block.., 0);
 
-        // Newest block pair meets partition 1, the one before it
-        // partition 2, …: walk the ring from `newest` forward (older).
-        self.spec.fill(ZERO);
-        let (before, from) = self.fdl.split_at(self.newest.saturating_mul(bins));
-        let ring = from.chunks_exact(bins).chain(before.chunks_exact(bins));
-        for (x, h) in ring.zip(self.parts.chunks_exact(bins)).take(self.used) {
-            for ((a, xv), hv) in self.spec.iter_mut().zip(x).zip(h) {
-                *a += xv * hv;
-            }
+        // Only the nearest partition needs the just-completed pair.
+        // Finish any work left by a kernel change on the final samples.
+        for part in self.sweep.finish(self.used) {
+            self.add(part, part);
         }
-        if self
+        if self.used > 0 {
+            self.add(0, 0);
+        }
+        let failed = self
             .inv
             .process_with_scratch(&mut self.spec, &mut self.time, &mut self.scratch)
-            .is_err()
-        {
+            .is_err();
+        self.spec.fill(ZERO);
+        if failed {
             self.tail.fill(0.0);
             return;
         }
@@ -318,6 +354,20 @@ mod tests {
             let head = reference.direct(x);
             let expected = reference.levels.iter_mut().fold(head, |sum, level| sum + level.process(x));
             assert_eq!(actual.process(x).to_bits(), expected.to_bits(), "frame {i}");
+        }
+    }
+
+    #[test]
+    fn different_phases_still_land_on_the_same_sample() {
+        let kernel: Vec<_> = (0..32_704).map(|i| (f64::from(i) * 1.7).sin()).collect();
+        for phase in [0, 17, 211, 511, 512, 1243] {
+            let mut c = Convolver::offset(kernel.len(), phase);
+            c.set_kernel(&kernel);
+            for i in 0usize..34_000 {
+                let y = c.process(if i == 37 { 1.0 } else { 0.0 });
+                let want = i.checked_sub(37).and_then(|k| kernel.get(k)).copied().unwrap_or_default();
+                assert!((y - want).abs() < 1e-12, "phase {phase}, sample {i}");
+            }
         }
     }
 

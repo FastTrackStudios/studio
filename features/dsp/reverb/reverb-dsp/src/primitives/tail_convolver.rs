@@ -6,7 +6,7 @@
 //! before it is due: the convolution adds no latency as long as the taps
 //! nearer than [`BLOCK`] are summed by its owner. All but the nearest
 //! partition can even be worked out over the whole block before
-//! ([`SLICES`] shares of it), so no single sample pays for a long tail and
+//! (a share every [`STEP`] samples), so no single sample pays for a long tail and
 //! a host's short blocks cost what their length says.
 //!
 //! Uniformly partitioned overlap-save (Gardner 1995). `ir` shares the
@@ -15,17 +15,13 @@
 
 use std::sync::Arc;
 
+use dsp_core::convolution::{STEP, Sweep};
 use dsp_core::num;
 use realfft::num_complex::Complex;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 
 pub use crate::ir::prepared::BLOCK;
 use crate::ir::prepared::{FFT_LEN, SPECTRUM_LEN};
-
-/// How many shares a block's work is cut into.
-const SLICES: usize = 16;
-/// Samples between two shares.
-const SLICE: usize = BLOCK / SLICES;
 
 const ZERO: Complex<f64> = Complex::new(0.0, 0.0);
 
@@ -53,7 +49,7 @@ pub struct TailConvolver {
     /// The next block's spectrum, so far.
     sum: [Complex<f64>; SPECTRUM_LEN],
     /// The next partition to add to it.
-    next: usize,
+    sweep: Sweep,
 }
 
 impl TailConvolver {
@@ -76,7 +72,7 @@ impl TailConvolver {
             output: [0.0; BLOCK],
             at: 0,
             sum: [ZERO; SPECTRUM_LEN],
-            next: 1,
+            sweep: Sweep::default(),
         }
     }
 
@@ -130,13 +126,13 @@ impl TailConvolver {
         self.output.fill(0.0);
         self.at = 0;
         self.sum.fill(ZERO);
-        self.next = 1;
+        self.sweep = Sweep::default();
     }
 
     /// The tail's output at the sample `input` comes in at.
     #[inline]
     pub fn tick(&mut self, input: f64) -> f64 {
-        if self.at.is_multiple_of(SLICE) {
+        if self.at.is_multiple_of(STEP) {
             self.add_share();
         }
         let output = self.output.get(self.at).copied().unwrap_or(0.0);
@@ -154,11 +150,8 @@ impl TailConvolver {
     /// Add this share of the partitions two blocks back and further: what
     /// they convolve has all been heard.
     fn add_share(&mut self) {
-        let shares_left = SLICES.saturating_sub(self.at / SLICE).max(1);
-        let share = self.used.saturating_sub(self.next).div_ceil(shares_left);
-        for _ in 0..share {
-            self.add_partition(self.next, 0);
-            self.next = self.next.saturating_add(1);
+        for part in self.sweep.share(self.at, BLOCK, self.used) {
+            self.add_partition(part, 0);
         }
     }
 
@@ -182,7 +175,7 @@ impl TailConvolver {
 
     fn start_sum(&mut self) {
         self.sum.fill(ZERO);
-        self.next = 1;
+        self.sweep = Sweep::default();
     }
 
     /// The sum, as the block to play.
@@ -208,9 +201,8 @@ impl TailConvolver {
         if self.used > 0 {
             self.add_partition(0, 0);
         }
-        while self.next < self.used {
-            self.add_partition(self.next, 0);
-            self.next = self.next.saturating_add(1);
+        for part in self.sweep.finish(self.used) {
+            self.add_partition(part, 0);
         }
         self.play_sum();
         self.start_sum();
