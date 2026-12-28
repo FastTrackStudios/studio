@@ -226,6 +226,9 @@ pub struct View {
     /// them. Off by default: the tracks alone (the owner, 2026-12-15).
     #[serde(default)]
     pub automation: bool,
+    /// Unset follows existing master lanes until the user chooses a visibility.
+    #[serde(default)]
+    pub master: Option<bool>,
 }
 
 fn yes() -> bool {
@@ -277,6 +280,7 @@ impl Default for View {
             follow: false,
             concert: true,
             automation: false,
+            master: None,
         }
     }
 }
@@ -517,6 +521,7 @@ impl Timeline {
             TimelineAction::SetConcertPitch { on } => view.concert = *on,
             TimelineAction::EditAutomationItem { .. } | TimelineAction::CopyEnvelopePoints | TimelineAction::PasteEnvelopePoints => {}
             TimelineAction::ShowLastTouched => view.automation = true,
+            TimelineAction::ShowMaster { on } => view.master = Some(*on),
             TimelineAction::ShowAllAutomation { on } => view.automation = *on,
         }
         Ok(next)
@@ -657,6 +662,8 @@ pub enum TimelineAction {
     /// Show every track's automation (its envelope lanes and its button for
     /// them), or hide it all.
     ShowAllAutomation { on: bool },
+    /// Show or hide the master independently of its lanes.
+    ShowMaster { on: bool },
     /// The host shows the lane for the control this window last moved.
     ShowLastTouched,
     /// Apply an edit to the automation item in the arrangement.
@@ -703,6 +710,7 @@ impl TimelineAction {
             | TimelineAction::PasteEnvelopePoints
             | TimelineAction::EditAutomationItem { .. }
             | TimelineAction::ShowLastTouched
+            | TimelineAction::ShowMaster { .. }
             | TimelineAction::ShowAllAutomation { .. } => false,
         }
     }

@@ -1614,6 +1614,8 @@ pub fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId
 /// What a press on an envelope lane took hold of.
 #[derive(Debug, Clone, Copy)]
 enum Holding {
+    /// Alt-drag a segment vertically to bend it, keeping both ends.
+    Bend(automation::PointId),
     Item(automation::AutomationItemId, crate::automation_items::Grip),
     /// A point there, by its id: another person's edit moves it in the list.
     Point(automation::PointId),
@@ -1674,6 +1676,27 @@ impl Envelope {
         let up = -(at.y - held.at.y) / (held.height - 4.0).max(1.0);
         let mut lane = (held.from.1 + up).clamp(0.0, 1.0);
         let edit = match held.holds {
+            Holding::Bend(point) => scene.project.automation.get(held.id).and_then(|env| {
+                let i = env.index_of(point)?;
+                let start = env.points.get(i)?;
+                let end = env.points.get(i + 1)?;
+                if up == 0. || start.value == end.value {
+                    return None;
+                }
+                let tension = if start.shape == curve::Shape::Bezier { start.tension } else { 0. };
+                let tension = (tension - (end.value - start.value).signum() * up * 2.).clamp(-1., 1.);
+                Some(Edit::Project(
+                    automation::AutomationAction::SetShapes {
+                        set: automation::PointSet {
+                            envelope: held.id,
+                            ids: vec![point],
+                        },
+                        shape: curve::Shape::Bezier,
+                        tension: Some(tension),
+                    }
+                    .into(),
+                ))
+            }),
             Holding::Item(id, grip) => crate::automation_items::drag(&scene.project, id, grip, held.from.0, seconds, lane, snapping),
             Holding::Point(id) => {
                 let point = scene.project.automation.get(held.id).and_then(|envelope| {
@@ -1890,6 +1913,17 @@ impl Tool for Envelope {
                         Holding::Point(point)
                     }
                     None if *button == tool::Button::Right => return Out::Nothing,
+                    None if keys.alt && crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => {
+                        let Some(env) = scene.project.automation.get(id) else {
+                            return Out::Nothing;
+                        };
+                        let time = crate::envelope::time_of(&scene.project, env, seconds);
+                        let next = env.points.partition_point(|p| p.at <= time);
+                        if next == 0 || next == env.points.len() {
+                            return Out::Nothing;
+                        }
+                        Holding::Bend(env.point_ids[next - 1])
+                    }
                     None if ctrl && !keys.shift => Holding::Line,
                     None if double => return commit(crate::envelope::add_point(&scene.project, id, seconds, value)),
                     None if !keys.shift && crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => Holding::New,
@@ -2299,9 +2333,25 @@ impl Panel {
         let track = TrackId(row.num("track") as u64);
         let control = under.iter().find_map(|anchor| anchor.kind.strip_prefix("tcp-row@"));
         let scene = self.scene.borrow();
-        let strip = mixer_view_model::strips(&scene.project, Some(&scene.timeline))
-            .into_iter()
-            .find(|strip| strip.id == mixer::StripId::Track(track));
+        let master = row.flag("master");
+        let strip = if master {
+            match control {
+                Some("volume" | "pan" | "mute" | "phase") => {}
+                Some("envelopes" | "name" | "fx") | None => {
+                    return Out::Commit(vec![Act::Menu {
+                        target: Target::Automation(mixer::StripId::MASTER),
+                        at,
+                        rename: control == Some("fx"),
+                    }]);
+                }
+                _ => return Out::Nothing,
+            }
+            Some(mixer_view_model::master(&scene.project))
+        } else {
+            mixer_view_model::strips(&scene.project, Some(&scene.timeline))
+                .into_iter()
+                .find(|strip| strip.id == mixer::StripId::Track(track))
+        };
         let mixed = |edit: Option<mixer_view_model::Edit>| edit.map(Edit::from);
         let alone = mixer_view_model::pointer::pressed_alone(mixer_view_model::pointer::keys(keys));
         let edit = match (control, strip.as_ref()) {
@@ -2327,9 +2377,12 @@ impl Panel {
             // A button's second click was a click of its own.
             (Some(_), _) if clicks >= 2 => return Out::Nothing,
             (Some(knob @ ("volume" | "pan")), _) => {
-                let strip = scene.project.mixer.strip(track);
+                let (strip, id) = if master {
+                    (scene.project.mixer.master, mixer::StripId::MASTER)
+                } else {
+                    (scene.project.mixer.strip(track), track.into())
+                };
                 use mixer_view_model::{hit::Drag, rides};
-                let id = mixer::StripId::Track(track);
                 let (drag, own) = if knob == "volume" {
                     (Drag::Volume, strip.gain)
                 } else {
@@ -2419,7 +2472,9 @@ impl Tool for Panel {
                     return Out::Nothing;
                 };
                 Out::Commit(vec![Act::Menu {
-                    target: {
+                    target: if row.flag("master") {
+                        Target::Automation(mixer::StripId::MASTER)
+                    } else {
                         let id = TrackId(row.num("track") as u64);
                         use mixer_view_model::hit::Control;
                         match geometry.at(*at).iter().find_map(|a| a.kind.strip_prefix("tcp-row@")) {

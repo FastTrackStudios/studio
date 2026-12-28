@@ -110,15 +110,15 @@
       <Rectangle name="Rule" y=48 w=343 h=1 bind:y="h - 1" bind:w="w" bind:fill="darken($hardware.edge, 0.3)" />
       <Frame name="Flow" x=24 y=14 w=313 h=20 bind:y="max((h - 20) / 2, 1)">
         <Rectangle name="Arm" w=18 h=18 y=1 radius=9 bind:fill="envelope.armed ? $rec : $hardware" />
-        <Rectangle name="Bypass" x=22 y=3 w=13 h=14 radius=2 bind:fill="envelope.bypassed ? $hardware.mark : $hardware" />
-        <Text name="Name" x=40 y=5 w=150 h=11 size=9 bind:text="lane.name" bind:fill="lighten($hardware.mark, 0.35)">Volume</Text>
-        <Text name="ArmLabel" x=1 y=5 w=16 h=12 size=9 text-align="center" bind:fill="$hardware.mark">R</Text>
-        <Text name="BypassLabel" x=21 y=5 w=15 h=12 size=9 text-align="center" bind:fill="$hardware.mark">B</Text>
+        <Rectangle name="Bypass" x=22 y=1 w=18 h=18 radius=2 bind:fill="envelope.bypassed ? $hardware.mark : $hardware" />
+        <Text name="Name" x=44 y=3 w=145 h=15 size=12 truncate="end" bind:text="lane.name" bind:fill="lighten($hardware.mark, 0.35)">Volume</Text>
+        <Text name="ArmLabel" x=0 y=3 w=18 h=14 size=11 text-align="center" bind:fill="#ffffff">R</Text>
+        <Text name="BypassLabel" x=22 y=3 w=18 h=14 size=11 text-align="center" bind:fill="envelope.bypassed ? #18181b : #f0f0f2">B</Text>
         <Text name="Readout" x=188 y=4 w=88 h=14 size=11 text-align="right" bind:text="envelope.readout" bind:fill="$accent">0.0 dB</Text>
-        <Text name="Hide" x=286 y=4 w=27 h=14 size=12 text-align="center" bind:fill="$hardware.mark">−</Text>
+        <Text name="Hide" x=286 y=4 w=27 h=14 size=14 text-align="center" bind:fill="#f0f0f2">−</Text>
       </Frame>
-      <Frame name="@arm" x=24 w=18 h=20 bind:y="max((h - 20) / 2, 1)" />
-      <Frame name="@bypass" x=46 w=13 h=20 bind:y="max((h - 20) / 2, 1)" />
+      <Frame name="@arm" x=23 w=21 h=20 bind:y="max((h - 20) / 2, 1)" />
+      <Frame name="@bypass" x=44 w=22 h=20 bind:y="max((h - 20) / 2, 1)" />
       <Frame name="@hide" x=310 w=27 h=20 bind:y="max((h - 20) / 2, 1)" />
     </Frame>
   </Page>

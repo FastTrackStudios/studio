@@ -1708,3 +1708,44 @@ fn a_knob_of_our_own_effect_is_ridden_as_a_fader_is() {
     engine.transport.execute(back).expect("back");
     is(level(4_800), -12.0, "played back");
 }
+
+#[test]
+fn master_volume_plays_the_same_ramp_as_the_track() {
+    let dir = tempfile::tempdir().unwrap();
+    let points = [Point::new(0., 1.), Point::new(1., 0.25)];
+    for block in [128, 256, 1024] {
+        let track = render(dir.path(), block, &points, 48_000);
+        let master = render_with(
+            dir.path(),
+            block,
+            Envelope {
+                points: points.to_vec(),
+                ..Envelope::new(EnvelopeId(1), Target::MasterVolume)
+            },
+            48_000,
+        );
+        assert_eq!(
+            master.iter().zip(&track).position(|(m, t)| m != t),
+            None,
+            "{block} frames, last values {:?} {:?}",
+            master.last(),
+            track.last()
+        );
+    }
+}
+
+#[test]
+fn master_mute_closes_and_returns_at_the_written_times() {
+    let dir = tempfile::tempdir().unwrap();
+    let address = parameters::Address::new(parameters::Holder::Master, parameters::strip::MUTE);
+    let muted = render_with(
+        dir.path(),
+        256,
+        Envelope {
+            points: vec![Point::new(0., 0.), Point::new(0.25, 1.), Point::new(0.75, 0.)],
+            ..Envelope::new(EnvelopeId(1), address)
+        },
+        48000,
+    );
+    assert!(muted[0] > 0. && muted[24000] == 0. && muted[47000] > 0.);
+}

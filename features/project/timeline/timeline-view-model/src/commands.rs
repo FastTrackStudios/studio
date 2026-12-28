@@ -471,6 +471,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ZoomForward => Vec::new(),
         Command::CycleRipple => edit(TimelineAction::CycleRipple.into()),
         Command::ToggleAutomationFollowsItems => edit(ProjectAction::from(automation::AutomationAction::SetAutomationFollowsItems { on: now.project.automation.leave_points }).into()),
+        Command::ToggleMasterTrack => edit(TimelineAction::ShowMaster {on:!crate::envelope::master_shown(&now.project,&now.timeline.view)}.into()),
         Command::ToggleSnap => edit(TimelineAction::SetSnap { on: !now.timeline.view.snap }.into()),
         Command::RecallScreenset { slot } => vec![Asked::Screenset(slot)],
         // The window's layout is the window's: it shows or hides the panel
@@ -1962,6 +1963,10 @@ mod tests {
     #[test]
     fn the_rest_ask_for_their_one_action() {
         let (project, none) = (project(), Timeline::default());
+        assert_eq!(
+            asked(Command::ToggleMasterTrack, &project, &none),
+            edit(TimelineAction::ShowMaster { on: true })
+        );
         assert_eq!(asked(Command::Undo, &project, &none), [Asked::History(HistoryAction::Undo)]);
         assert_eq!(asked(Command::Redo, &project, &none), [Asked::History(HistoryAction::Redo)]);
         assert_eq!(

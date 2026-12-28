@@ -102,6 +102,16 @@ impl AutomationWriter {
         }
     }
 
+    /// Released latch previews which still hold a value, for the punch menu.
+    pub fn previews(&self) -> Vec<Address> {
+        self.lock()
+            .open
+            .iter()
+            .filter(|(_, open)| matches!(open.phase, Phase::Previewing { .. }))
+            .map(|(address, _)| address.clone())
+            .collect()
+    }
+
     /// Whether anything is touched or being written.
     pub fn is_open(&self) -> bool {
         !self.lock().open.is_empty()

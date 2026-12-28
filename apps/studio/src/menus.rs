@@ -67,6 +67,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                 "View",
                 vec![
                     action("command.toggle_mixer", "Mixer"),
+                    action("command.toggle_master_track", "Master Track"),
                     MenuItem::Separator,
                     action("command.toggle_media_bay", "Project Media Bay"),
                     action("command.toggle_fx_bay", "FX Bay"),

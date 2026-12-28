@@ -300,7 +300,7 @@ pub fn master_settings(project: &ProjectState) -> Settings {
 }
 
 pub fn master_lanes(project: &ProjectState) -> Lanes {
-    lanes(
+    let mut result = lanes(
         project,
         Some(Target::MasterVolume),
         trim(project, Holder::Master),
@@ -308,7 +308,9 @@ pub fn master_lanes(project: &ProjectState) -> Lanes {
         None,
         None,
         None,
-    )
+    );
+    result.mute = lane_on(project, &parameters::Address::new(Holder::Master, parameters::strip::MUTE)).map(|(lane, _)| lane);
+    result
 }
 
 /// A send's level and pan as a fader applies them, by the old engine's

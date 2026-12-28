@@ -23,6 +23,10 @@ struct Place {
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Personal {
+    #[serde(default)]
+    master: Option<bool>,
+    #[serde(default)]
+    automation: bool,
     folded: Vec<track::TrackId>,
     heights: Vec<(track::TrackId, u32)>,
     lanes: Vec<track::TrackId>,
@@ -35,6 +39,8 @@ impl Place {
             frame: Framed::of(&t.view),
             seconds: None,
             personal: Some(Personal {
+                master: t.view.master,
+                automation: t.view.automation,
                 folded: t.view.folded.clone(),
                 heights: t.view.heights.clone(),
                 lanes: t.view.lanes_shown.clone(),
@@ -50,6 +56,8 @@ impl Place {
         view.top = self.frame.top;
         view.rows = self.frame.rows;
         if let Some(saved) = &self.personal {
+            view.master = saved.master;
+            view.automation = saved.automation;
             view.folded.clone_from(&saved.folded);
             view.heights.clone_from(&saved.heights);
             view.lanes_shown.clone_from(&saved.lanes);
@@ -193,6 +201,8 @@ fn reopening_restores_expanded_folders_and_selection_together() {
     let mut t = timeline::Timeline::default();
     t.view.folded.push(track::TrackId(3));
     t.presence.tracks.push(track::TrackId(9));
+    t.view.master = Some(true);
+    t.view.automation = true;
     t.view.top = 123.;
     t.presence.edit_cursor = 42.;
     let mut place = Place::of(&t);

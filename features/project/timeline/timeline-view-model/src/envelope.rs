@@ -9,6 +9,24 @@ use project::ProjectState;
 
 use crate::{Edit, lane_value, value_at_lane};
 
+pub fn master_shown(project: &ProjectState, view: &timeline::View) -> bool {
+    view.master.unwrap_or_else(|| {
+        view.automation
+            && project
+                .automation
+                .envelopes()
+                .iter()
+                .any(|env| env.visible && lane_track(project, env) == Some(mixer::StripId::MASTER))
+    })
+}
+
+pub fn mute_address(strip: mixer::StripId) -> parameters::Address {
+    match strip {
+        mixer::StripId::Track(id) => automation::Target::Mute(id).into(),
+        mixer::StripId::Master(_) => parameters::Address::new(parameters::Holder::Master, parameters::strip::MUTE),
+    }
+}
+
 /// How close, in pixels, a press must be to a point to take hold of it.
 pub const POINT_PX: f64 = 6.0;
 
@@ -108,6 +126,9 @@ pub fn position(project: &ProjectState, env: &Envelope, point: &Point) -> String
 #[derive(Clone, Debug, PartialEq)]
 pub struct Copied {
     pub id: EnvelopeId,
+    source: parameters::Address,
+    time: EnvelopeTime,
+    seconds: Vec<f64>,
     pub points: Vec<Point>,
 }
 
@@ -117,18 +138,46 @@ impl Copied {
         let ids: std::collections::BTreeSet<_> = set.ids.iter().collect();
         let mut points: Vec<_> = env.identified().filter_map(|(id, p)| ids.contains(&id).then_some(*p)).collect();
         let first = points.first()?.at;
+        let seconds = points
+            .iter()
+            .map(|p| seconds_of(project, env, p.at) - seconds_of(project, env, first))
+            .collect();
         for p in &mut points {
             p.at -= first;
         }
-        Some(Self { id: env.id, points })
+        Some(Self {
+            id: env.id,
+            source: env.target.clone(),
+            time: env.time,
+            seconds,
+            points,
+        })
     }
 
     pub fn paste(&self, project: &ProjectState, cursor: f64) -> Option<AutomationAction> {
-        let env = project.automation.get(self.id)?;
+        self.paste_into(project, self.id, cursor)
+    }
+
+    /// A beat selection keeps its beat offsets between musical lanes.
+    /// Across timebases, keep the elapsed seconds heard at copy time.
+    pub fn paste_into(&self, project: &ProjectState, id: EnvelopeId, cursor: f64) -> Option<AutomationAction> {
+        let env = project.automation.get(id)?;
+        if self.source.parameter != env.target.parameter
+            && !(automation::edits::is_gain(&self.source) && automation::edits::is_gain(&env.target))
+        {
+            return None;
+        }
         let at = time_of(project, env, cursor);
+        let mut points =
+            automation::edits::convert_points(&self.points, &self.source, &env.target, automation::edits::Convert::Plain).ok()?;
+        if env.time != self.time {
+            for (point, offset) in points.iter_mut().zip(&self.seconds) {
+                point.at = time_of(project, env, cursor + offset) - at;
+            }
+        }
         Some(AutomationAction::PasteSpan {
-            id: self.id,
-            points: self.points.clone(),
+            id,
+            points,
             at,
             replace: false,
         })
@@ -179,15 +228,22 @@ pub fn key(project: &ProjectState, set: &automation::PointSet, key: &str, held: 
             _ => None,
         };
     }
-    if held.alt {
-        return None;
-    }
+
     let mut set = set.clone();
     let known: std::collections::BTreeSet<_> = env.point_ids.iter().collect();
     set.ids.retain(|p| known.contains(p));
     let first = *set.ids.first()?;
     let step = if automation::edits::is_gain(&env.target) { 0.5 } else { 0.01 };
     let action = match key {
+        "ArrowUp" | "ArrowDown" if held.alt && set.ids.len() > 1 => {
+            let by = if key == "ArrowUp" { step } else { -step };
+            A::TiltPoints {
+                set,
+                left_by: if held.shift { by } else { 0. },
+                right_by: if held.shift { 0. } else { by },
+            }
+        }
+        _ if held.alt => return None,
         "Escape" => return Some(select(Vec::new())),
         "[" | "]" | "{" | "}" => {
             let last = env.index_of(*set.ids.last()?)?;
@@ -292,6 +348,9 @@ pub fn draft(project: &ProjectState, id: EnvelopeId, edit: &Edit, lane: f64) -> 
 /// dB, a pan by its side, a mute's state, anything else by its share.
 pub fn said(address: &parameters::Address, value: f64) -> String {
     use automation::Target;
+    if crate::is_mute(address) {
+        return if value > 0.5 { "Muted" } else { "Open" }.into();
+    }
     if automation::edits::is_gain(address) {
         return format!("{} dB", mixer_view_model::db_label(value));
     }
@@ -496,6 +555,46 @@ mod tests {
             [2.0, 4.0],
             "in time order whichever way it was drawn, in place of what was between"
         );
+    }
+
+    #[test]
+    fn a_selection_tilts_and_pastes_to_master_pan_but_not_volume() {
+        let mut song = with_pan();
+        for (id, target) in [(8, Target::MasterPan), (9, Target::MasterVolume)] {
+            let mut envelope = Envelope::new(EnvelopeId(id), target);
+            envelope.visible = true;
+            song = song
+                .apply(&ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }))
+                .unwrap();
+        }
+        let pan = song.automation.get(EnvelopeId(7)).unwrap();
+        let set = automation::PointSet {
+            envelope: pan.id,
+            ids: pan.point_ids.clone(),
+        };
+        let Edit::Project(tilt) = key(
+            &song,
+            &set,
+            "ArrowUp",
+            tool::Held {
+                alt: true,
+                ..Default::default()
+            },
+        )
+        .unwrap() else {
+            panic!()
+        };
+        let tilted = song.apply(&tilt).unwrap();
+        let lane = tilted.automation.get(pan.id).unwrap();
+        assert_eq!(lane.points[0].value, 0.);
+        assert!((lane.points[1].value - 0.51).abs() < 1e-9);
+        let clip = Copied::of(&tilted, &set).unwrap();
+        assert!(clip.paste_into(&song, EnvelopeId(9), 5.).is_none());
+        let paste = clip.paste_into(&song, EnvelopeId(8), 5.).unwrap();
+        let after = song.apply(&ProjectAction::Automation(paste)).unwrap();
+        let master = after.automation.get(EnvelopeId(8)).unwrap();
+        assert_eq!(lane_track(&after, master), Some(mixer::StripId::MASTER));
+        assert_eq!(master.value_at(7.), Some(lane.points[1].value));
     }
 
     #[test]

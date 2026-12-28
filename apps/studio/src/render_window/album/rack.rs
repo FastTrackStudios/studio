@@ -212,6 +212,8 @@ pub(super) fn Rack(
         show_only: None,
         print_path: None,
         versions: None,
+        punch: None,
+        previews: None,
         transfer,
         stage,
         presets: screen.presets.into(),

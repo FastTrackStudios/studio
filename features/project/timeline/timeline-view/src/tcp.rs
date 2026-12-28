@@ -285,7 +285,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
             "track.automation",
             mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or("Trim"),
         )
-        .flag("ui.automation", at.automation)
+        .flag("ui.automation", at.automation || track.id == mixer::StripId::MASTER)
         .text("ui.hover", at.hover.unwrap_or(""))
         .text("ui.pressed", "")
 }

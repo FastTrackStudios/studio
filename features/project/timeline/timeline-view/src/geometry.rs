@@ -25,7 +25,7 @@ use track::TrackId;
 pub(crate) type TakeLanes = (TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>);
 
 /// A track panel row: its track, top, height and its page's hit areas.
-pub(crate) type PanelRow = (TrackId, f32, f32, Arc<Vec<(String, kurbo::Rect)>>);
+pub(crate) type PanelRow = (mixer::StripId, f32, f32, Arc<Vec<(String, kurbo::Rect)>>);
 
 /// The lanes as this window lays them out, and what's in them.
 pub(crate) struct Laid<'a> {
@@ -683,15 +683,19 @@ fn panel(laid: &Laid<'_>, name_of: &dyn Fn(TrackId) -> Name) -> Vec<Anchor> {
         rect(-panel_w, 0.0, panel_w, f64::from(empty_top + empty_h)),
     )];
     for (track, top, height, targets) in rows {
-        let row = Name::from(format!("tcp:{}", track.0));
+        let row = match track {
+            mixer::StripId::Track(id) => Name::from(format!("tcp:{}", id.0)),
+            _ => Name::from("tcp:master"),
+        };
         let top = f64::from(*top);
-        anchors.push(
-            Anchor::new(&row, "tcp-row", rect(-panel_w, top, panel_w, f64::from(*height)))
-                .inside(&tcp)
-                .with("track", Value::Num(track.0 as f64))
-                .with("name", Value::Text(name_of(*track)))
-                .with("renaming", Value::Flag(laid.renaming == Some(*track))),
-        );
+        let anchor = Anchor::new(&row, "tcp-row", rect(-panel_w, top, panel_w, f64::from(*height))).inside(&tcp);
+        anchors.push(match track {
+            mixer::StripId::Track(id) => anchor
+                .with("track", Value::Num(id.0 as f64))
+                .with("name", Value::Text(name_of(*id)))
+                .with("renaming", Value::Flag(laid.renaming == Some(*id))),
+            _ => anchor.with("master", Value::Flag(true)).with("name", Value::Text("MASTER".into())),
+        });
         for (area, at) in targets.iter() {
             anchors.push(
                 Anchor::new(
