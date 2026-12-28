@@ -158,9 +158,9 @@ impl OutputChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum OutputAction {
-    ToggleMonitor {
-        control: MonitorSwitch,
-    },
+    /// Toggle one listening control on the monitor output.
+    ToggleMonitor { control: MonitorSwitch },
+    /// Set the monitor mode and levels, leaving omitted controls unchanged.
     SetMonitor {
         mode: Option<ListenMode>,
         dim: Option<bool>,
@@ -181,9 +181,7 @@ pub enum OutputAction {
     },
     /// The input device tracks record from (part of its name, or `system
     /// default`: the computer's own input).
-    ChooseInput {
-        input_device: String,
-    },
+    ChooseInput { input_device: String },
     /// The reference monitor: on or off, the output pair by its first
     /// output (from 1; 3: outputs 3-4), or back on the master's own
     /// (`master`); any left out stays.

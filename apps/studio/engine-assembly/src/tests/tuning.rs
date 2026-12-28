@@ -396,8 +396,24 @@ fn a_setlists_songs_are_each_heard_tuned_by_their_own_notes() {
         assert!(std::time::Instant::now() < deadline, "made ready: {:?}", engine.setlist_ready());
         std::thread::yield_now();
     }
-    let kept = |song: &str| root.path().join("Songs").join(song).join("Peaks").exists();
-    assert!(!kept("Song 1") && !kept("Song 2"), "each heard for its own song");
+    // Clip analysis also uses the song's Peaks folder. A pitch file
+    // there (including a nested absolute path) belongs to another song.
+    fn pitch_files(folder: &Path) -> Vec<std::path::PathBuf> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                found.extend(pitch_files(&path));
+            } else if path.extension().is_some_and(|ext| ext == "sessionpitch") {
+                found.push(path);
+            }
+        }
+        found
+    }
+    for song in ["Song 1", "Song 2"] {
+        let folder = root.path().join("Songs").join(song);
+        assert_eq!(pitch_files(&folder), [folder.join("Media/Peaks/Lead.wav.sessionpitch")]);
+    }
     // Whatever the first asked for has been answered by now.
     engine.render_into(512, &mut Vec::new()).unwrap();
     for (entry, sung) in [(2, SHARP + 4.0), (1, SHARP), (2, SHARP + 4.0)] {
