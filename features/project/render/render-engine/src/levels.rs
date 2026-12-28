@@ -8,6 +8,30 @@ use track::TrackId;
 
 use crate::{JobsRef, Work, measure::Meter};
 
+/// Preserve the mixer's FNV-1a key without holding a serialized second
+/// copy of the project while the idle worker checks an open song.
+pub fn song_key(song: &impl serde::Serialize) -> u64 {
+    use std::io::Write as _;
+    const EMPTY: u64 = 0xcbf2_9ce4_8422_2325;
+    struct Key(u64);
+    impl std::io::Write for Key {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            for &byte in bytes {
+                self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut writer = std::io::BufWriter::new(Key(EMPTY));
+    if serde_json::to_writer(&mut writer, song).is_err() || writer.flush().is_err() {
+        return EMPTY;
+    }
+    writer.get_ref().0
+}
+
 /// Measurements for the currently open mix. The caller provides the
 /// recording fingerprint from the same worker that measures clips.
 pub struct Levels {
@@ -260,6 +284,17 @@ mod tests {
     use super::*;
     use crate::tests::support::{RATE, Tones, tone};
     use track::Track;
+
+    #[test]
+    fn song_key_matches_the_original_json_across_buffers() {
+        let song = vec![("Trím\n", 0.03125, vec![0, 1, 3]); 2048];
+        let bytes = serde_json::to_vec(&song).unwrap();
+        assert!(bytes.len() > 32 * 1024);
+        let original = bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+        assert_eq!(song_key(&song), original);
+    }
 
     #[test]
     fn prepared_taps_match_the_original_render_and_follow_the_mix_and_recording() {

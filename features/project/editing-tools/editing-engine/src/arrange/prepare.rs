@@ -77,7 +77,7 @@ impl Preparation {
         let Some(key) = self.cache.key(&folder, item, self.rate, resume) else {
             return;
         };
-        if self.cache.get(&folder, key).is_some() || !resume() {
+        if self.cache.present(&folder, key) || !resume() {
             return;
         }
         let Some(data) = self.range(item, tempo, resume) else { return };

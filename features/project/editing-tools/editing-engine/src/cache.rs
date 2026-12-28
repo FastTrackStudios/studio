@@ -139,6 +139,15 @@ impl Cache {
         entries.order.push_back(key);
     }
 
+    /// Discovery on reopen needs no decoded measurements. A command
+    /// still verifies the checksum before using any bytes from disk.
+    pub(crate) fn present(&self, folder: &Path, key: Key) -> bool {
+        self.0.lock().is_ok_and(|entries| entries.results.contains_key(&key))
+            || path_of(folder, key)
+                .and_then(|p| p.metadata().ok())
+                .is_some_and(|m| m.is_file() && (32..=BUDGET as u64).contains(&m.len()))
+    }
+
     pub(crate) fn get(&self, folder: &Path, key: Key) -> Option<Arc<Analysis>> {
         if let Some(hit) = self.0.lock().ok()?.results.get(&key).cloned() {
             return Some(hit);
