@@ -108,7 +108,16 @@ impl Steps for Print<'_> {
         let retries = if matches!(self.depth.fill, super::Fill::Ahead(_)) { 0 } else { 256 };
         let mut misses = 0;
         loop {
-            if let Some(rank) = self.plan.take() {
+            if let Some(mut rank) = self.plan.take() {
+                // Follow a private chain directly. There is exactly one
+                // writer and no competing publisher for the next step.
+                while matches!(self.depth.fill, super::Fill::Ahead(_))
+                    && let [out] = self.plan.tasks[self.plan.order[rank]].outputs.as_slice()
+                    && self.plan.tasks[*out].inputs == 1
+                {
+                    self.depth.run(rank);
+                    rank = self.plan.tasks[*out].rank;
+                }
                 misses = 0;
                 self.depth.run(rank);
                 // Each producer releases its writes. The last one acquires

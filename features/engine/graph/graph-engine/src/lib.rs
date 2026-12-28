@@ -1897,8 +1897,80 @@ fn add_lane(input: &mut PortBuffer, samples: &[f32], frames: u32) {
 /// While this runs nothing else touches step `s`, its node, or its feeds,
 /// and nothing writes the nodes its links read.
 unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block: &Block, budget: u64) {
+    if let Fill::Ahead(subs) = fill {
+        // SAFETY: the caller owns this step. Its sole source, if
+        // present, stays immutable until this call returns.
+        if unsafe { borrow_audio(core, schedule, s, subs, block, budget) } {
+            return;
+        }
+    }
     // SAFETY: this call owns the step and its inputs until processing finishes.
     unsafe { prepare(core, schedule, s, fill, block, |node| process_node(node, block, budget)) }
+}
+
+/// # Safety
+/// As for `run`. No borrow escapes the call.
+unsafe fn borrow_audio(core: &Core, schedule: &Schedule, s: usize, subs: &[PortBuffer], block: &Block, budget: u64) -> bool {
+    let Some(step) = schedule.steps.get(s) else { return false };
+    // SAFETY: the caller owns step s and no other step runs this node.
+    let step = unsafe { &mut *step.get() };
+    let [link] = step.links.as_mut_slice() else { return false };
+    if link.from == step.slot || link.input != 0 || link.delay.is_some() {
+        return false;
+    }
+    let Some(node) = core.slots().get(step.slot).and_then(|slot| unsafe { &mut *slot.get() }.as_mut()) else {
+        return false;
+    };
+    let [input] = node.inputs.as_slice() else { return false };
+    let Some(dst) = input.get::<Audio>() else { return false };
+    // SAFETY: the source is a different, completed producer.
+    let Some(source) = (match link.sub {
+        Some(n) => subs.get(n),
+        None => core
+            .slots()
+            .get(link.from)
+            .and_then(|slot| unsafe { &*slot.get() }.as_ref())
+            .and_then(|node| node.outputs.get(link.output)),
+    }) else {
+        return false;
+    };
+    let Some(src) = source.get::<Audio>() else { return false };
+    let frames = block.frames as usize;
+    if src.frames() != frames || dst.frames() != frames || src.channels() != dst.channels() {
+        return false;
+    }
+    // Ordinary summing canonicalises signed zero. Fall back when
+    // borrowing could expose a different bit pattern.
+    if src.iter_channels().any(|ch| ch.iter().any(|x| (0.0 + *x).to_bits() != x.to_bits())) {
+        return false;
+    }
+    let source = match &mut link.audio {
+        Some(line) => {
+            let delayed = line.run(source, block.frames);
+            if let Some(a) = delayed.get::<Audio>()
+                && a.iter_channels().any(|ch| ch.iter().any(|x| (0.0 + *x).to_bits() != x.to_bits()))
+            {
+                link.ran = true;
+                node.inputs[0].clear(block.frames);
+                node.inputs[0].merge_from(delayed, block.frames);
+                node.outputs.iter_mut().for_each(|output| output.clear(block.frames));
+                process_node(node, block, budget);
+                return true;
+            }
+            delayed
+        }
+        None => source,
+    };
+    link.ran = true;
+    node.outputs.iter_mut().for_each(|output| output.clear(block.frames));
+    node.recorder.time(budget, || {
+        node.processor.process(
+            block,
+            &Inputs::new(std::slice::from_ref(source)),
+            &mut Outputs::new(&mut node.outputs),
+        )
+    });
+    true
 }
 
 /// # Safety
