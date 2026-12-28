@@ -152,6 +152,10 @@ impl Apart {
         }
     }
 
+    pub(crate) fn cancelled(&self) -> RanApart {
+        self.ran(Ok((None, None)))
+    }
+
     fn ran(&self, stepped: Result<Stepped, Refusal>) -> RanApart {
         if stepped.is_err() && self.still_open().is_ok() && self.project.step_view().is_none() {
             self.engine.dismiss_step();
