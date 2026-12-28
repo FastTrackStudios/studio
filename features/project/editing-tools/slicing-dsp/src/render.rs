@@ -70,6 +70,53 @@ pub fn render(
     out
 }
 
+fn source_ends(items: &[Item]) -> Vec<f64> {
+    // A source can overlap several later takes. Its end still bounds
+    // the search even after a shorter take has ended.
+    if items.len() < 16 || !items.is_sorted_by(|a, b| a.position <= b.position) {
+        return Vec::new();
+    }
+    let mut end = f64::NEG_INFINITY;
+    items
+        .iter()
+        .map(|item| {
+            end = end.max(item.end());
+            end
+        })
+        .collect()
+}
+
+fn candidates<'a>(items: &'a [Item], ends: &[f64], from: f64, to: f64) -> &'a [Item] {
+    if ends.is_empty() {
+        return items;
+    }
+    let start = ends.partition_point(|end| *end <= from + EDGE);
+    let count = items[start..].partition_point(|item| item.position < to - EDGE);
+    &items[start..start + count]
+}
+
+#[test]
+fn a_cut_visits_its_source_and_any_overlapping_recording() {
+    let mut items: Vec<_> = (0..1000)
+        .map(|i| Item::new(ItemId(i + 1), track::TrackId(1), "audio", i as f64, 1.))
+        .collect();
+    items[497].length = 5.;
+    let ends = source_ends(&items);
+    let here = candidates(&items, &ends, 500., 501.);
+    assert_eq!(here.len(), 4);
+    let matching = |items: &[Item]| {
+        items
+            .iter()
+            .filter(|item| item.end() > 500. + EDGE && item.position < 501. - EDGE)
+            .map(|item| item.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(matching(here), matching(&items));
+    assert_eq!(candidates(&items, &ends, 950., 951.).len(), 1);
+    items.swap(1, 999);
+    assert_eq!(candidates(&items, &source_ends(&items), 500., 501.).len(), items.len());
+}
+
 /// `pieces` as new items on the edit lane, nothing there cleared.
 fn laid(
     lanes: &TrackLanes,
@@ -96,6 +143,7 @@ fn laid(
         Some(x) if x > 1e-4 => x,
         _ => joins.crossfade,
     };
+    let ends = source_ends(&lanes.source);
     for (k, piece) in pieces.iter().enumerate() {
         let fade_in = if k == 0 { edge_fade_in } else { seam_fade(piece) };
         let fade_out = match pieces.get(k + 1) {
@@ -107,8 +155,7 @@ fn laid(
         let warp = Warp::of(piece);
         // Not one the piece only touches: a sliver of it would take the
         // piece's fade from the item that sounds there.
-        let under: Vec<&Item> = lanes
-            .source
+        let under: Vec<&Item> = candidates(&lanes.source, &ends, from, to)
             .iter()
             .filter(|c| c.end() > from + EDGE && c.position < to - EDGE)
             .collect();

@@ -809,10 +809,18 @@ impl ProjectState {
                 _ => None,
             }
         }
-        // Items taken out one after another go together: a run of them is
-        // what replacing a whole kit's pieces is.
+        // A kit alternates removals with trims and fades. Neither trim
+        // nor fade can reuse a removed ID or refer to another item's
+        // lanes. Clean up dangling owners once, before the next action
+        // that could see them (including an add with the same ID).
+        let cut = |action: &ProjectAction| {
+            matches!(
+                action,
+                ProjectAction::Item(ItemAction::RemoveItem { .. } | ItemAction::TrimItem { .. } | ItemAction::SetFades { .. })
+            )
+        };
         actions
-            .chunk_by(|a, b| removes(a).is_some() && removes(b).is_some() || addition(a).is_some() && addition(b).is_some())
+            .chunk_by(|a, b| cut(a) && cut(b) || addition(a).is_some() && addition(b).is_some())
             .try_fold(self.clone(), |project, run| match run {
                 [action @ ProjectAction::Lanes(_)] => project.apply_in_batch(action, actions),
                 [action] => {
@@ -838,7 +846,25 @@ impl ProjectState {
                     }
                     Ok(project)
                 }
-                _ => project.remove_items(run.iter().filter_map(removes)),
+                _ if run.iter().all(|a| removes(a).is_some()) => project.remove_items(run.iter().filter_map(removes)),
+                _ => {
+                    let mut project = project;
+                    let mut removed = false;
+                    for action in run {
+                        let ProjectAction::Item(item) = action else { unreachable!() };
+                        if matches!(item, ItemAction::RemoveItem { .. }) {
+                            project.items.apply_in_place(item)?;
+                            removed = true;
+                        } else {
+                            project.apply_item_mut(item)?;
+                        }
+                    }
+                    if removed {
+                        let tracks = project.tracks.clone();
+                        project = project.settle(&tracks);
+                    }
+                    Ok(project)
+                }
             })
     }
 }
