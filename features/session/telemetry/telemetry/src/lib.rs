@@ -69,6 +69,21 @@ pub mod metric {
     /// Continuous gaps heard since the output opened, including short Guard feeds.
     pub const OUTPUT_DROPOUTS: &str = "gauge.output_dropouts";
 
+    // ── a song on another machine, a listener every ten seconds, split by
+    // `end` ("home" or "away") and `route` ("direct" or "relay") ──
+    /// From home making a frame to it being heard, in milliseconds.
+    pub const REMOTE_DELAY_MS: &str = "histogram.remote_delay_ms";
+    /// There and back on the line, in milliseconds.
+    pub const REMOTE_ROUND_TRIP_MS: &str = "histogram.remote_round_trip_ms";
+    /// Times the sound broke off because none had come in time.
+    pub const REMOTE_BREAKS: &str = "monotonic_counter.remote_breaks";
+    /// Frames of silence those took.
+    pub const REMOTE_LATE_FRAMES: &str = "monotonic_counter.remote_late_frames";
+    /// Frames played twice rather than run dry.
+    pub const REMOTE_REPEATED_FRAMES: &str = "monotonic_counter.remote_repeated_frames";
+    /// Frames home couldn't send in time.
+    pub const REMOTE_MISSED_FRAMES: &str = "monotonic_counter.remote_missed_frames";
+
     // ── the lights: what their safety rules held back since the last
     // report, a fixture for a frame counted once; nothing held, no event ──
     /// Flashes over the strobe ceiling.
@@ -194,6 +209,12 @@ pub mod metric {
         GRAPH_LATENCY_FRAMES,
         DEVICE_XRUNS,
         OUTPUT_DROPOUTS,
+        REMOTE_DELAY_MS,
+        REMOTE_ROUND_TRIP_MS,
+        REMOTE_BREAKS,
+        REMOTE_LATE_FRAMES,
+        REMOTE_REPEATED_FRAMES,
+        REMOTE_MISSED_FRAMES,
         LIGHT_FLASHES_HELD,
         LIGHT_HEADS_STOPPED,
         LIGHT_HEADS_DARK,

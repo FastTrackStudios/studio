@@ -115,6 +115,8 @@ impl Mix {
 
 /// The graph, and the processors in it by what each is for.
 pub(crate) struct Mix {
+    /// The song is on another machine, whose mix it is: none here.
+    pub(crate) elsewhere: bool,
     pub(crate) transport_clock: transport_engine::TransportController,
     pub(crate) previous: Option<Box<document::Last>>,
     /// Only during the interactive launch, before the first window.
@@ -1058,10 +1060,24 @@ impl Mix {
         }
     }
 
+    /// Let go of the song: it's played on another machine.
+    pub(crate) fn go_elsewhere(&mut self) {
+        self.follow(&ProjectState::default());
+        self.elsewhere = true;
+    }
+
+    /// What's opened next is played here again.
+    pub(crate) fn come_home(&mut self) {
+        self.elsewhere = false;
+    }
+
     /// Follow the project as it's heard ([`Mix::hearing`]): in reference
     /// mode its references alone.
     #[tracing::instrument(skip_all, name = "mix.follow")]
     pub(crate) fn follow(&mut self, project: &ProjectState) {
+        if self.elsewhere {
+            return;
+        }
         match self.as_heard(project) {
             Some(heard) => self.follow_heard(&heard),
             None => self.follow_heard(project),

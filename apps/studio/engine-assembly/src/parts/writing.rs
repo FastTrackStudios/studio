@@ -20,6 +20,7 @@ use crate::*;
 
 use automation_writer::{AutomationWriter, Written};
 use automation_writing::{Effect, Transport as Moved, Writer as _, WritingAction};
+use home_machine::desk::Hand;
 use parameters::{Address, Holder, ParameterId, strip};
 use strip_fader::{Held, Hold};
 
@@ -77,6 +78,12 @@ pub(crate) struct Writing {
     /// The effect parameters let go of, held till what was written of them
     /// plays ([`Engine::let_go`]).
     letting_go: Mutex<Vec<LettingGo>>,
+    /// The song may be on another machine: a hand here holds what's played
+    /// there.
+    elsewhere: Arc<elsewhere::Elsewhere>,
+    /// What's held here by a hand on another machine, or since when it's
+    /// let go.
+    from_away: Mutex<BTreeMap<Address, Option<std::time::Instant>>>,
 }
 
 /// An effect's parameter let go of, still held.
@@ -109,6 +116,10 @@ enum Of {
 /// engine writes them itself.
 const COLLECTED_WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// How long after a hand on another machine let go a control is still held:
+/// what the hand wrote is on its way in the document, by another stream.
+const SETTLES_WITHIN: std::time::Duration = std::time::Duration::from_millis(150);
+
 /// How long a window's values with no gesture around them stay quiet
 /// before the plug-in's state is kept.
 pub(crate) const QUIET: std::time::Duration = std::time::Duration::from_millis(300);
@@ -138,11 +149,21 @@ impl Default for Writing {
             editor_touch: Mutex::default(),
             held: Mutex::default(),
             letting_go: Mutex::default(),
+            elsewhere: Arc::default(),
+            from_away: Mutex::default(),
         }
     }
 }
 
 impl Writing {
+    /// What's held is held there while the song is `elsewhere`.
+    pub(crate) fn of(elsewhere: Arc<elsewhere::Elsewhere>) -> Writing {
+        Writing {
+            elsewhere,
+            ..Writing::default()
+        }
+    }
+
     /// `by` opened `block`'s window.
     pub(crate) fn opened_by(&self, block: u64, by: session::Author) {
         self.openers.lock().unwrap_or_else(PoisonError::into_inner).insert(block, by);
@@ -443,6 +464,7 @@ impl Writing {
             let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
             held.insert(address.clone(), value);
         }
+        self.elsewhere.hand(address, Hand::Holds(value));
         // The project is read before the mix is held.
         let state = project.state();
         let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
@@ -491,6 +513,7 @@ impl Writing {
         drop(held);
         let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
         for address in free {
+            self.elsewhere.hand(&address, Hand::LetsGo);
             if let Holder::Slot(block) = address.holder {
                 mix.hold_parameter(&state, block, &address.parameter, None);
             }
@@ -517,11 +540,18 @@ impl Writing {
             };
             return Ok(project.execute(project::ProjectAction::Mixer(action))?);
         }
+        let plays = |address: &Address| {
+            let state = project.state();
+            state.automation.on(address).is_some_and(|envelope| state.plays(envelope))
+        };
         // The project is read before the mix is held.
         let effect = match effect {
             // The hand says the fader's value; the engine trims by the
             // difference from the strip's own, which it plays already.
             Effect::Trim(value) => match own_value(&project.state(), address) {
+                // Said as it will be: the same whether home has the level
+                // it's let go at yet, or not.
+                Some(_) if self.elsewhere.is_on() && !plays(address) => Effect::Hold(value),
                 Some(own) if which == 1 => Effect::Trim(value - own),
                 Some(own) if own > 0.0 => Effect::Trim(value / own),
                 _ => Effect::Hold(value),
@@ -535,12 +565,7 @@ impl Writing {
             }
             other => other,
         };
-        let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
-        let hold = holds.entry(fader).or_default();
-        hold.return_frames = (self.settings.return_seconds * f64::from(mix.rate.hz())).round() as u32;
-        let slot = if which == 0 { &mut hold.volume } else { &mut hold.pan };
-        *slot = match effect {
+        let held = match effect {
             Effect::Hold(value) => Held::Value(value),
             Effect::Trim(by) => Held::Trim(by),
             Effect::Release => Held::Free,
@@ -550,10 +575,26 @@ impl Writing {
             | Effect::RecordHeld
             | Effect::RecordReturn
             | Effect::EndPass { .. }
-            | Effect::Punch(_) => {
-                return Ok(());
-            }
+            | Effect::Punch(_) => return Ok(()),
         };
+        let hand = match held {
+            Held::Value(value) => Hand::Holds(value),
+            Held::Trim(by) => Hand::Trims(by),
+            Held::Free => Hand::LetsGo,
+        };
+        if !self.elsewhere.hand(address, hand) {
+            self.hold_fader(mix, fader, which, held);
+        }
+        Ok(())
+    }
+
+    fn hold_fader(&self, mix: &Mutex<Mix>, fader: FaderOf, which: usize, held: Held) {
+        let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
+        let hold = holds.entry(fader).or_default();
+        hold.return_frames = (self.settings.return_seconds * f64::from(mix.rate.hz())).round() as u32;
+        let slot = if which == 0 { &mut hold.volume } else { &mut hold.pan };
+        *slot = held;
         let hold = *hold;
         let controller = match fader {
             FaderOf::Track(track) => mix.faders.get(&track).map(|fader| &fader.controller),
@@ -563,7 +604,48 @@ impl Writing {
         if let Some(controller) = controller {
             controller.hold(hold);
         }
-        Ok(())
+    }
+
+    /// What a hand on another machine does to a control of the song played
+    /// here.
+    fn hand_from_away(&self, project: &ProjectRef, mix: &Mutex<Mix>, on: Address, does: Hand) {
+        let mut from_away = self.from_away.lock().unwrap_or_else(PoisonError::into_inner);
+        if does == Hand::LetsGo {
+            if let Some(since) = from_away.get_mut(&on) {
+                since.get_or_insert_with(std::time::Instant::now);
+            }
+            return;
+        }
+        from_away.insert(on.clone(), None);
+        drop(from_away);
+        self.hold_as(project, mix, &on, does);
+    }
+
+    fn hold_as(&self, project: &ProjectRef, mix: &Mutex<Mix>, on: &Address, does: Hand) {
+        match (fader_of(on), does) {
+            (Some((fader, which)), Hand::Holds(value)) => self.hold_fader(mix, fader, which, Held::Value(value)),
+            (Some((fader, which)), Hand::Trims(by)) => self.hold_fader(mix, fader, which, Held::Trim(by)),
+            (Some((fader, which)), Hand::LetsGo) => self.hold_fader(mix, fader, which, Held::Free),
+            (None, Hand::Holds(value)) => self.hold_effect(project, mix, on, Effect::Hold(value)),
+            (None, Hand::LetsGo) => self.hold_effect(project, mix, on, Effect::Release),
+            (None, Hand::Trims(_)) => {}
+        }
+    }
+
+    /// Those let go of on another machine, freed once what was written there
+    /// has had the time to come.
+    fn settle_away(&self, project: &ProjectRef, mix: &Mutex<Mix>, now: std::time::Instant) {
+        let mut free = Vec::new();
+        self.from_away.lock().unwrap_or_else(PoisonError::into_inner).retain(|on, since| {
+            let settled = since.is_some_and(|since| now.saturating_duration_since(since) >= SETTLES_WITHIN);
+            if settled {
+                free.push(on.clone());
+            }
+            !settled
+        });
+        for on in free {
+            self.hold_as(project, mix, &on, Hand::LetsGo);
+        }
     }
 
     /// What hosted plug-ins' own editors did to their parameters, told to the
@@ -718,6 +800,7 @@ impl Writing {
         self.hands.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.held.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.letting_go.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.from_away.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.own_windows.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.editor_touch.lock().unwrap_or_else(PoisonError::into_inner).take();
         self.openers.lock().unwrap_or_else(PoisonError::into_inner).clear();
@@ -999,6 +1082,7 @@ impl Engine {
         let (ended, held) = self.writing.hear_editors(&self.project, &self.mix, at, now);
         self.writing.writer.expire(at, self.writing.clock());
         self.writing.write_passes(&self.project, Some(now));
+        self.writing.settle_away(&self.project, &self.mix, now);
         // A refused write is the project's own refusal, reported there.
         let _ = self.deliver_writing();
         // What a window set as the plug-in's own, kept in the document.
@@ -1147,6 +1231,20 @@ impl Engine {
         Writing::as_one(&self.project, theirs.into_iter().map(|pass: Pass| pass.step).collect())
     }
 
+    /// A hand on another machine, on a control of the song played here:
+    /// heard while it moves.
+    pub fn hand_from_away(&self, on: Address, does: Hand) {
+        self.writing.hand_from_away(&self.project, &self.mix, on, does);
+    }
+
+    /// Whoever's hands were on it from another machine is gone.
+    pub fn away_hands_off(&self) {
+        let mut from_away = self.writing.from_away.lock().unwrap_or_else(PoisonError::into_inner);
+        for since in from_away.values_mut() {
+            since.get_or_insert_with(std::time::Instant::now);
+        }
+    }
+
     /// Whether a value of the effect parameter at `address`, turned now, is
     /// written on its envelope and heard: one of our own effects', a knob
     /// (a switch changes what is built, and a compressor's lookahead the
@@ -1183,6 +1281,9 @@ impl Engine {
                 && !matches!(has.unit, parameters::Unit::Choice(_) | parameters::Unit::Toggle)
                 && !matches!(&has.id, ParameterId::Name(name) if name.contains("lookahead"))
         });
+        if self.is_elsewhere() {
+            return knob;
+        }
         // One run in a chain with others has no slot of its own.
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         knob && mix
@@ -1252,7 +1353,7 @@ mod tests {
     use parameters::{Address, Holder, Normalized, ParameterId};
     use plugin_host::ParameterChange;
 
-    use super::editor_changes;
+    use super::{FaderOf, Hand, Held, editor_changes, strip};
 
     /// A plug-in's own knob, turned at its editor in touch while playing,
     /// writes its envelope: the gesture is one pass, one write_points.
@@ -1315,6 +1416,31 @@ mod tests {
 
     /// A value from the editor outside a gesture is a touch with no touch
     /// sense: it ends a moment after its last value.
+    #[test]
+    fn a_hand_on_another_machine_holds_until_what_it_wrote_is_here() {
+        let engine = crate::start(crate::Config {
+            output: crate::Output::Offline,
+            ..crate::Config::default()
+        })
+        .unwrap();
+        let volume = Address::new(Holder::Master, strip::VOLUME);
+        let writing = &engine.writing;
+        let held = || writing.holds.lock().unwrap().get(&FaderOf::Master).map(|hold| hold.volume);
+        let at = |ms| std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        engine.hand_from_away(volume.clone(), Hand::Holds(0.25));
+        writing.settle_away(&engine.project, &engine.mix, at(10_000));
+        assert_eq!(held(), Some(Held::Value(0.25)), "as long as the hand is on it");
+        engine.hand_from_away(volume.clone(), Hand::LetsGo);
+        writing.settle_away(&engine.project, &engine.mix, at(0));
+        assert_eq!(held(), Some(Held::Value(0.25)));
+        writing.settle_away(&engine.project, &engine.mix, at(200));
+        assert_eq!(held(), Some(Held::Free));
+        engine.hand_from_away(volume, Hand::Holds(0.5));
+        engine.away_hands_off();
+        writing.settle_away(&engine.project, &engine.mix, at(200));
+        assert_eq!(held(), Some(Held::Free), "the line dropped under it");
+    }
+
     #[test]
     fn a_value_outside_a_gesture_ends_after_the_timeout() {
         let gain = Address::new(Holder::Slot(10), ParameterId::Number(0));

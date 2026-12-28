@@ -188,6 +188,8 @@
    2 history-conformance
    0 history-fake
    8 hits-dsp
+   9 home-link
+  11 home-machine
    0 ignition
    6 ignition-arrangement
    2 ignition-engine
@@ -195,7 +197,7 @@
    6 ignition-link
   18 input-select
    3 interchange
-   0 iroh-carrier
+   9 iroh-carrier
  198 item
    7 job-board
   30 jobs
@@ -249,7 +251,7 @@
   28 lights
   33 limiter
   11 limiter-engine
-   7 live-tap
+  10 live-tap
    8 loading
    4 loading-view
    3 logic
@@ -263,7 +265,7 @@
   21 macro-modulation
  134 marker
    3 mcp-client
-  86 media
+  88 media
    4 media-bay
    3 media-conformance
   24 media-finding
@@ -293,7 +295,7 @@
   10 midi-sync
  103 mix-snapshot
  102 mix-variants
- 114 mixer
+ 116 mixer
   17 mixer-canvas
   18 mixer-store
   16 mixer-view
@@ -319,7 +321,7 @@
    9 old-session
    1 old-signal-import
  128 palette
- 234 parameters
+ 236 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
@@ -360,7 +362,7 @@
    7 preset-library
    0 pro-faces
    3 pro-tools
- 267 processor
+ 269 processor
   47 processor-conformance
   22 progress-view
   24 progress-view-model
@@ -396,7 +398,7 @@
    2 room-conformance
    0 room-fake
    7 room-files
- 122 routing
+ 124 routing
    4 routing-matrix
   28 rpp
   13 rpp-to-project
@@ -490,9 +492,9 @@
    7 song-structure
    9 song-template
   10 sound-card
-   0 sound-link
+   9 sound-link
    1 sound-space
-   1 sound-stream
+  13 sound-stream
   29 sound-tags
  164 spelling
    8 stage-3d
@@ -536,7 +538,7 @@
   21 text-files
   64 theme
   18 theme-widget
- 288 time
+ 290 time
    3 time-conformance
  199 timebase
   11 timecode
@@ -550,7 +552,7 @@
    9 tool-conformance
   29 tool-host
    4 tool-script
- 224 track
+ 226 track
    9 track-colours
    2 track-conformance
    7 track-fader
@@ -559,7 +561,7 @@
   36 transient
   15 transient-dsp
   10 transient-engine
-  90 transport
+  92 transport
   15 transport-bar
    2 transport-conformance
   10 transport-engine

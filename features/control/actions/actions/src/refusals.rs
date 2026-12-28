@@ -232,7 +232,7 @@ reasons! {
         Refused: NotOnTheTimeline TempoOutOfRange LoopTooShort MeterNotPlayable NoLoopRange PlayRateOutOfRange PlayRateNotPlayed
             NotControlling;
         Busy(50): Busy;
-        Unavailable: RemoteUnknown;
+        Unavailable: RemoteUnknown HomeAway;
         Failed: RemoteUnsent;
     }
     track::TrackError {
@@ -687,7 +687,7 @@ reasons! {
     ActionError {
         NotFound: UnknownAction;
         NotServed: NotServed NotInThisApp;
-        Unavailable: WindowsOwn;
+        Unavailable: WindowsOwn SongElsewhere;
         BadCall: NotAnObject NoName Ambiguous BadArguments;
     }
 }

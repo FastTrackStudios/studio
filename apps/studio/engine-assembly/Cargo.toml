@@ -41,6 +41,9 @@ strip-meter.workspace = true
 device-input.workspace = true
 # A point of the mix copied out while the song plays (`listen.*_live_tap`).
 live-tap.workspace = true
+# The song on another machine, heard and moved from here (`elsewhere`).
+home-machine.workspace = true
+sound-stream.workspace = true
 # Each strip's fader, playing its automation.
 strip-fader.workspace = true
 automation-writing.workspace = true

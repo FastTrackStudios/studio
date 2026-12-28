@@ -108,6 +108,8 @@ deesser-engine = { path = "features/dsp/dynamics/deesser-engine" }
 deesser-view = { path = "features/dsp/dynamics/deesser-view" }
 drive-carrier = { path = "features/session/carriers/drive-carrier" }
 drive-walk = { path = "features/session/drive/drive-walk" }
+home-link = { path = "features/session/remote/home-link" }
+home-machine = { path = "features/session/remote/home-machine" }
 ignition-desk = { path = "features/lighting/ignition/ignition-desk" }
 ignition-pages = { path = "features/lighting/ignition/ignition-pages" }
 clean-up-view = { path = "features/items/audio/clean-up-view" }
@@ -720,6 +722,7 @@ drive-client = { git = "https://github.com/FastTrackStudios/drive", rev = "6fc6b
 # same rev as drive-client.
 drive-files = { git = "https://github.com/FastTrackStudios/drive", rev = "6fc6b85031b23e974ed33454b92788b39c2058e3", default-features = false }
 blake3 = "1.8"
+postcard = { version = "1.1", default-features = false, features = ["alloc"] }
 serde_json = "1"
 # The lighting evaluator's per-frame arena (light-arena).
 bumpalo = { version = "3.20", features = ["allocator-api2"] }

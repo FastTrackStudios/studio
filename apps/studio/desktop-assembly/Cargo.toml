@@ -48,6 +48,7 @@ project-graph.workspace = true
 signal.workspace = true
 parameters.workspace = true
 processor.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 # CLAP plug-ins, hosted; the instruments' plug-in loading handed the same host.
 clap-host.workspace = true
@@ -121,6 +122,17 @@ socket-carrier.workspace = true
 # Between machines on the local network: the lights' link a phone drives
 # Ignition over (a relay on TCP behind a typed pass).
 lan-carrier.workspace = true
+# A song on another of a person's machines, opened from here (`remote`): its
+# sound, its session and the desk over iroh, and what the app gives and is given.
+sound-link.workspace = true
+sound-stream.workspace = true
+iroh-carrier.workspace = true
+home-link.workspace = true
+home-machine.workspace = true
+live-tap.workspace = true
+iroh.workspace = true
+getrandom.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 architect = { workspace = true, features = ["tracing"] }
 # Lighting items drawn as their colour strips (#1144): the engine's evaluator
 # on workers of its own, handed to the arrangement's canvas in tiles.

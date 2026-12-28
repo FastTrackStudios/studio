@@ -970,6 +970,17 @@ impl Engine {
         let before = self.transport.sent();
         let here = self.playhead();
         let stopping = matches!(action, transport::TransportAction::Stop) && before.playing;
+        if self.is_elsewhere() {
+            // Home's engine sees to all the rest where the song is played.
+            let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
+            let next = transport::play_started(*started, &action, here, before.playing);
+            self.transport.execute(action)?;
+            *started = next;
+            return match transport::after_stop(stop, *started).filter(|_| stopping) {
+                Some(back) => self.transport.execute(back),
+                None => Ok(()),
+            };
+        }
         // A play, a stop or a move takes back a pre-roll under way: its
         // play is no longer wanted. (A tempo, a loop or the click leave it.)
         let mut preroll = self.preroll.lock().unwrap_or_else(PoisonError::into_inner);

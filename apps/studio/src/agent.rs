@@ -116,9 +116,9 @@ pub fn window_ops() -> Vec<Op> {
             Op::new(
                 "studio.settings",
                 Effect::Changes,
-                "Read machine settings and connected peer IDs. Supply one change, new_pass, or import a complete Styx string. export returns Styx without secrets. Display anchors use indices 0 to 2. effect_looks maps an effect's id to the look it opens with, null for the factory's.",
+                "Read machine settings and connected peer IDs. Supply one change, new_pass, or import a complete Styx string. export returns Styx without secrets. Display anchors use indices 0 to 2. effect_looks maps an effect's id to the look it opens with, null for the factory's. machines: the paired computers, and the song open on one of them. Its `do` is offer {on}, quiet_here {on}, show_code, pair {code}, forget {key}, look {key}, open {project, copy}, join, back or listen {closely}; read again for how it went.",
                 object(
-                    json!({"recording":{"type":"object"},"editing":{"type":"object"},"recovery":{"type":"object"},"export_defaults":{"type":"object"},"open_home":{"type":"boolean"},"plugin_folders":{"type":"array","items":{"type":"string"}},"effect_looks":{"type":["object","null"]},"rescan":{"type":"boolean"},"sample_rate":{"type":"integer"},"cancel_warning":{"type":"integer"},"following":{"type":"boolean"},"new_pass":{"type":"boolean"},"plugin_failure":{"enum":["warn","stop","report"]},"display":{"type":"object"},"stop":{"enum":["return","stay"]},"import":{"type":"string"},"export":{"type":"boolean"}}),
+                    json!({"recording":{"type":"object"},"editing":{"type":"object"},"recovery":{"type":"object"},"export_defaults":{"type":"object"},"open_home":{"type":"boolean"},"plugin_folders":{"type":"array","items":{"type":"string"}},"effect_looks":{"type":["object","null"]},"rescan":{"type":"boolean"},"sample_rate":{"type":"integer"},"cancel_warning":{"type":"integer"},"following":{"type":"boolean"},"machines":{"type":"object","required":["do"]},"new_pass":{"type":"boolean"},"plugin_failure":{"enum":["warn","stop","report"]},"display":{"type":"object"},"stop":{"enum":["return","stay"]},"import":{"type":"string"},"export":{"type":"boolean"}}),
                 ),
             ),
             Op::new(

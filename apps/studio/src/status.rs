@@ -351,7 +351,10 @@ pub(crate) fn Bar() -> Element {
                     }
                     if !stage { Numbers { compact:true } }
                 }
-                if !stage { CancelMeasurement {} }
+                if !stage {
+                    CancelMeasurement {}
+                    crate::machines::EngineChip {}
+                }
             }
         }
         div {

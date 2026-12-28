@@ -396,7 +396,8 @@ impl Engine {
 
     /// The keeper checks the song outside the frame loop. None before its first report.
     pub fn song_saved(&self) -> Option<bool> {
-        self.effect_load.try_lock().ok()?.saved
+        // Another machine's song is saved there.
+        self.effect_load.try_lock().ok()?.saved.filter(|_| !self.is_elsewhere())
     }
 
     /// Time on the recording volume at the armed inputs’ current PCM rate.

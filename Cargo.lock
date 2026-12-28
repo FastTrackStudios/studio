@@ -11260,6 +11260,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "home-link"
+version = "26.12.3"
+dependencies = [
+ "home-machine",
+ "iroh",
+ "media",
+ "mixer",
+ "n0-future",
+ "parameters",
+ "serde",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+ "tokio",
+ "tracing",
+ "track",
+ "transport",
+]
+
+[[package]]
+name = "home-machine"
+version = "26.12.3"
+dependencies = [
+ "blake3",
+ "media",
+ "mixer",
+ "parameters",
+ "postcard",
+ "serde",
+ "serde_json",
+ "sound-stream",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+ "track",
+ "transport",
+]
+
+[[package]]
 name = "hound"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -23889,6 +23926,7 @@ dependencies = [
  "group",
  "headless-window",
  "history",
+ "home-machine",
  "hound",
  "ignition-arrangement",
  "ignition-desk",
@@ -24002,6 +24040,7 @@ dependencies = [
  "song-base",
  "song-notes-lens",
  "song-template",
+ "sound-stream",
  "stage-feed-inprocess",
  "stage-link",
  "stage-picture",
@@ -24085,14 +24124,20 @@ dependencies = [
  "eq-engine",
  "gate",
  "gate-engine",
+ "getrandom 0.3.4",
  "golden-prepare",
  "guide-instrument",
+ "home-link",
+ "home-machine",
+ "iroh",
+ "iroh-carrier",
  "item",
  "jsfx-host",
  "lan-carrier",
  "lighting-pictures",
  "limiter",
  "limiter-engine",
+ "live-tap",
  "loopback-carrier",
  "media",
  "mic-modeling",
@@ -24130,6 +24175,7 @@ dependencies = [
  "sampler-engine",
  "saturation",
  "saturation-engine",
+ "serde",
  "serde_json",
  "setlist",
  "setlist-files",
@@ -24140,6 +24186,8 @@ dependencies = [
  "signal-performance-store",
  "socket-carrier",
  "song-template",
+ "sound-link",
+ "sound-stream",
  "sync",
  "synth",
  "synth-dsp",
@@ -24149,6 +24197,7 @@ dependencies = [
  "tempfile",
  "test-plugins",
  "time 26.12.3",
+ "tokio",
  "tracing",
  "transient",
  "transient-engine",
@@ -24275,6 +24324,7 @@ dependencies = [
  "guide-instrument",
  "held-notes",
  "history",
+ "home-machine",
  "hound",
  "item",
  "item-editing",
@@ -24411,6 +24461,7 @@ dependencies = [
  "song-key",
  "song-template",
  "sound-card",
+ "sound-stream",
  "stage-picture",
  "streaming-store",
  "strip-fader",

@@ -191,6 +191,11 @@ impl Hub {
         self.opening.is_some()
     }
 
+    /// Whether the engine's own part of an open is still going on.
+    pub(crate) fn engine_is_opening(&self) -> bool {
+        self.opening.as_ref().is_some_and(crate::opening::InWindow::engine_working)
+    }
+
     /// The windows following the engine's session.
     pub fn following_studios(&self) -> Vec<Rc<RefCell<crate::studio::Studio>>> {
         self.following.windows.iter().map(|(studio, _)| studio.clone()).collect()
@@ -252,6 +257,16 @@ impl Hub {
     /// another song (the app's carrier into its own session).
     pub fn rejoin_with(&mut self, rejoin: Rejoin) {
         self.following.rejoin = Some(rejoin);
+    }
+
+    /// The engine is in another session now, whose song may be the one it
+    /// had: every window goes there too, through `rejoin`, at once.
+    pub fn change_session(&mut self, rejoin: Rejoin, now_ms: f64) {
+        self.rejoin_with(rejoin);
+        if let Some(session) = &mut self.following.session {
+            session.document.0 = session.document.0.wrapping_sub(1);
+        }
+        self.follow(now_ms);
     }
 
     /// `studio` follows the engine to every song it opens, its copy made
@@ -438,7 +453,7 @@ impl Hub {
     pub fn follow(&mut self, now_ms: f64) -> bool {
         use setlist::SetPerformer as _;
         // Not into a session the engine is still opening.
-        if self.opening.as_ref().is_some_and(crate::opening::InWindow::engine_working) {
+        if self.engine_is_opening() {
             return false;
         }
         let performance = self.engine.performer().and_then(|performer| performer.performance());
