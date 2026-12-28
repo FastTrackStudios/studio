@@ -62,7 +62,7 @@ fn after(song: &ProjectState, timeline: &Timeline, (from, to): (PointerAt, Point
     let bindings = Bindings::default();
     let grab = press(song, timeline, from, None, PPS, held, &bindings).expect("grabs");
     let edits = release(song, timeline, grab, to, held, &bindings);
-    let going = land::preview(song, timeline, grab, to, held, &bindings);
+    let going = land::Motion::default().preview(song, timeline, grab, to, held, &bindings);
     let done = match &edits[..] {
         [] => song.clone(),
         [Edit::Project(action)] => song.apply(action).expect("the contracts take it"),
@@ -263,9 +263,18 @@ fn dragging_a_group_draws_every_destination_but_builds_the_crossfade_only_on_rel
     let bindings = Bindings::default();
     let grab = press(&song, &timeline, at(2.5, VOX), None, PPS, Held::NONE, &bindings).unwrap();
     let to = at(5.0, VOX);
-    let drawn = land::preview(&song, &timeline, grab, to, Held::NONE, &bindings);
+    let mut motion = land::Motion::default();
+    let drawn = motion.preview(&song, &timeline, grab, to, Held::NONE, &bindings);
     let committed = land::land(&song, &timeline, grab, to, Held::NONE, &bindings);
     assert_eq!(drawn.len(), 2);
+    assert_eq!(motion.preview(&song, &timeline, grab, to, Held::NONE, &bindings), drawn);
+    let alone = selecting(&[A]);
+    let changed = motion.preview(&song, &alone, grab, to, Held::NONE, &bindings);
+    assert_eq!(
+        changed,
+        land::Motion::default().preview(&song, &alone, grab, to, Held::NONE, &bindings)
+    );
+    assert_eq!(changed.len(), 1);
     assert!(
         drawn
             .iter()

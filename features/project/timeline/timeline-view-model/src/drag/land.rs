@@ -120,20 +120,59 @@ pub fn edit(landings: Vec<Landing>) -> Vec<Edit> {
 /// on items.
 #[must_use]
 pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: PointerAt, held: Held, bindings: &Bindings) -> Vec<Landing> {
-    locations(project, timeline, grab, at, held, bindings, Phase::Release)
+    locations(project, timeline, grab, at, held, bindings, None)
 }
 
-/// Draw the same destinations while the pointer moves. Only release needs
-/// the accompanying edits to neighbours, comps and automation.
-pub(crate) fn preview(
-    project: &ProjectState,
-    timeline: &Timeline,
-    grab: Grab,
-    at: PointerAt,
-    held: Held,
-    bindings: &Bindings,
-) -> Vec<Landing> {
-    locations(project, timeline, grab, at, held, bindings, Phase::Preview)
+/// A drag asks for the same group on every motion. Keep its ids only for
+/// that drag. Selection, lanes and links can change underneath it, even
+/// when the items themselves are unchanged. Release always starts fresh.
+#[derive(Default)]
+pub(crate) struct Motion(Option<Followers>);
+
+struct Followers {
+    items: item::Items,
+    lanes: project::lanes::Compings,
+    groups: group::Groups,
+    editing: editing::Editing,
+    selected: Vec<ItemId>,
+    going: Vec<ItemId>,
+}
+
+impl Motion {
+    fn along<'a>(&mut self, project: &'a ProjectState, timeline: &Timeline, item: ItemId) -> Vec<&'a Item> {
+        if let Some(last) = &self.0
+            && last.going.first() == Some(&item)
+            && last.selected == timeline.presence.items
+            && last.items == project.items
+            && last.lanes == project.compings
+            && last.groups == project.groups
+            && last.editing == project.editing
+        {
+            return last.going.iter().filter_map(|id| project.items.get(*id)).collect();
+        }
+        let going = along(project, timeline, item);
+        self.0 = Some(Followers {
+            items: project.items.clone(),
+            lanes: project.compings.clone(),
+            groups: project.groups.clone(),
+            editing: project.editing.clone(),
+            selected: timeline.presence.items.clone(),
+            going: going.iter().map(|item| item.id).collect(),
+        });
+        going
+    }
+
+    pub(crate) fn preview(
+        &mut self,
+        project: &ProjectState,
+        timeline: &Timeline,
+        grab: Grab,
+        at: PointerAt,
+        held: Held,
+        bindings: &Bindings,
+    ) -> Vec<Landing> {
+        locations(project, timeline, grab, at, held, bindings, Some(self))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -149,9 +188,13 @@ fn locations(
     at: PointerAt,
     held: Held,
     bindings: &Bindings,
-    phase: Phase,
+    mut motion: Option<&mut Motion>,
 ) -> Vec<Landing> {
-    let with = |item: ItemId| along(project, timeline, item);
+    let phase = if motion.is_some() { Phase::Preview } else { Phase::Release };
+    let mut with = |item: ItemId| match motion.as_deref_mut() {
+        Some(motion) => motion.along(project, timeline, item),
+        None => along(project, timeline, item),
+    };
     match grab {
         Grab::Move {
             item,

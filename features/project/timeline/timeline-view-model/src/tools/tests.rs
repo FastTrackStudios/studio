@@ -430,6 +430,14 @@ fn a_click_on_a_take_chooses_it_even_off_the_grid_and_a_hair_from_the_press() {
         ),
         commit(chosen)
     );
+
+    tool.input(&geometry, &press(Point { x: 337.0, y: 35.0 }, none));
+    let to = Point { x: 405.0, y: 35.0 };
+    let preview = tool.input(&geometry, &Input::Move { at: to, held: none });
+    assert!(matches!(preview,Out::Preview { actions,.. } if actions.is_empty()));
+    assert!(matches!(tool.scene.borrow().gesture, Some(Gesture::Swipe { track: GUITAR, .. })));
+    let release = tool.input(&geometry, &Input::Release { at: to, held: none });
+    assert!(matches!(release, Out::Commit(actions) if !actions.is_empty()));
 }
 
 #[test]
