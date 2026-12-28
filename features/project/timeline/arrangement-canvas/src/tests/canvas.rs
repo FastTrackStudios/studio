@@ -284,6 +284,7 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
         strip: "7".into(),
     };
     let head = crate::Head {
+        strip: None,
         page: "tcp.row",
         values: Values::new(),
         key: 7,
@@ -777,6 +778,7 @@ fn the_panel_and_the_lanes_paint_apart() {
     lanes.panel = 280.0;
     let head = |key| {
         Some(crate::Head {
+            strip: None,
             page: "tcp.row",
             values: Values::new().text("track.name", "Kick"),
             key,

@@ -125,7 +125,7 @@ pub struct Painter {
     keep_items: bool,
     /// What the instanced heads were placed for (the lanes, the view's top,
     /// the rows' zoom, its height); heads left to the scene last time.
-    heads_for: Option<(usize, [u64; 4])>,
+    heads_for: Option<(usize, [u64; 4], u64)>,
     heads_fell_back: usize,
     /// The threads that fit pages, when it has them ([`Painter::fit_on`]),
     /// and what's been asked of them and not come back (by page and spans).
@@ -1279,6 +1279,7 @@ impl Painter {
                     let now = (
                         Arc::as_ptr(&lanes.items) as usize,
                         [camera.top, camera.rows, camera.height, lanes.panel].map(f64::to_bits),
+                        self.turns(),
                     );
                     let same = self.heads_for == Some(now) && self.heads_fell_back == 0 && self.asked_fits.is_empty();
                     self.heads_for = Some(now);
@@ -1291,6 +1292,8 @@ impl Painter {
             for index in rows.clone() {
                 let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
                 let Some(head) = &row.head else { continue };
+                let held = self.levels.as_ref().and_then(|levels| levels.preview(head));
+                let head = held.as_ref().unwrap_or(head);
                 // Its meter where its page puts it at this height: noted as
                 // it's recorded, kept with the recording.
                 let size = (lanes.panel, height - 1.0);
@@ -2492,6 +2495,10 @@ impl Painter {
             stand_in,
         };
         self.fitted_page(lanes, (key, item.page), (inputs, spans), &values, painted)
+    }
+
+    pub(crate) fn turns(&self) -> u64 {
+        self.levels.as_ref().map_or(0, crate::Levels::turns)
     }
 
     /// A head's page fitted over a span of heights holding `size`'s (its

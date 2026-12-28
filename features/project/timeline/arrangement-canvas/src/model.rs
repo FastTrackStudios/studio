@@ -138,6 +138,8 @@ pub struct MediaCurve {
 /// A row's head in the track panel.
 #[derive(Clone)]
 pub struct Head {
+    /// Which track control changes under the hand, even without a meter.
+    pub strip: Option<String>,
     pub page: &'static str,
     pub values: Values,
     pub key: u64,

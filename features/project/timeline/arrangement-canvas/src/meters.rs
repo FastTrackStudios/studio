@@ -6,12 +6,21 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// A temporary track control position while dragging.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Knob {
+    Volume { gain: f64, fader: f64 },
+    Pan(f64),
+}
+
 /// Each strip's levels, left and right, each 0 to 1 of its meter's height,
 /// by the strip's guid; shared between whoever feeds them and the canvas.
 #[derive(Clone, Default)]
 pub struct Levels {
     by_strip: Rc<RefCell<HashMap<String, (f32, f32)>>>,
     changes: Rc<Cell<u64>>,
+    held: Rc<RefCell<HashMap<String, Knob>>>,
+    turns: Rc<Cell<u64>>,
 }
 
 impl PartialEq for Levels {
@@ -41,6 +50,32 @@ impl Levels {
         self.by_strip.borrow().get(strip).copied()
     }
 
+    /// Replace the whole hand, including any other strips moving with it.
+    pub fn hold(&self, positions: HashMap<String, Knob>) {
+        if *self.held.borrow() != positions {
+            self.held.replace(positions);
+            self.turns.set(self.turns.get().wrapping_add(1));
+        }
+    }
+
+    pub(crate) fn turns(&self) -> u64 {
+        self.turns.get()
+    }
+
+    pub(crate) fn preview(&self, head: &crate::Head) -> Option<crate::Head> {
+        use std::hash::{Hash, Hasher};
+        let knob = *self.held.borrow().get(head.strip.as_ref()?)?;
+        let mut preview = head.clone();
+        preview.values = match knob {
+            Knob::Volume { gain, fader } => preview.values.num("track.volume", gain).num("track.fader", fader),
+            Knob::Pan(value) => preview.values.num("track.pan", value),
+        };
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        preview.values.key().hash(&mut hash);
+        preview.key = hash.finish();
+        Some(preview)
+    }
+
     /// How many times the levels have changed.
     #[must_use]
     pub fn changes(&self) -> u64 {
@@ -62,4 +97,36 @@ mod tests {
         assert_eq!(levels.changes(), 2);
         assert_eq!(levels.get("2"), None);
     }
+}
+
+#[test]
+fn a_turn_repaints_only_the_held_controls_and_release_reveals_the_original() {
+    let levels = Levels::new();
+    let head = crate::Head {
+        strip: Some("4".into()),
+        page: "tcp.row",
+        key: 1,
+        values: theme::pages::Values::new().num("track.volume", 1.).num("track.pan", 0.),
+        meter: None,
+    };
+    let other = crate::Head {
+        strip: Some("5".into()),
+        ..head.clone()
+    };
+    let gain = Knob::Volume { gain: 0.5, fader: 0.4 };
+    levels.hold(HashMap::from([("4".into(), gain)]));
+    levels.hold(HashMap::from([("4".into(), gain)]));
+    assert_eq!(levels.turns(), 1);
+    let shown = levels.preview(&head).unwrap();
+    assert_eq!(shown.values.num_of("track.volume"), Some(0.5));
+    assert_eq!(shown.values.num_of("track.fader"), Some(0.4));
+    assert!(levels.preview(&other).is_none());
+    levels.hold(HashMap::from([("4".into(), Knob::Pan(-0.7))]));
+    let pan = levels.preview(&head).unwrap();
+    assert_ne!(shown.key, pan.key);
+    assert_eq!(pan.values.num_of("track.pan"), Some(-0.7));
+    levels.hold(HashMap::new());
+    assert!(levels.preview(&head).is_none());
+    assert_eq!(head.values.num_of("track.volume"), Some(1.));
+    assert_eq!(levels.turns(), 3);
 }
