@@ -348,12 +348,28 @@ mod tests {
             let moved = song.apply(&MixerAction::SetVolume { id, gain: 0.5 }.into()).unwrap();
             assert!(!may_swap_players(&song, &moved));
             assert!(!may_swap_players(&moved, &song));
+            use project::HistoryAction::{Redo, Undo};
+            let mut view = project::StepView {
+                before: song.clone().into(),
+                after: moved.clone().into(),
+                writing: true,
+                undone: false,
+            };
+            assert!(!crate::Engine::single_fader_step(&view, Undo));
+            view.writing = false;
+            assert!(crate::Engine::single_fader_step(&view, Undo));
+            assert!(!crate::Engine::single_fader_step(&view, Redo));
+            view.undone = true;
+            assert!(crate::Engine::single_fader_step(&view, Redo));
+            assert!(!crate::Engine::single_fader_step(&view, Undo));
             let mut read = song.clone();
             assert_eq!(level(&mut read, &moved), Some(id));
             assert_eq!(level(&mut read, &song), Some(id));
             let muted = moved.apply(&MixerAction::SetMute { id, muted: true }.into()).unwrap();
             assert_eq!(level(&mut song.clone(), &muted), None);
             let both = moved.apply(&MixerAction::SetPan { id, pan: 0.25 }.into()).unwrap();
+            view.after = both.clone().into();
+            assert!(!crate::Engine::single_fader_step(&view, Redo));
             assert_eq!(level(&mut song.clone(), &both), None);
             assert_eq!(level(&mut moved.clone(), &both), Some(id));
         }
@@ -373,6 +389,17 @@ pub(super) struct Audition {
 }
 
 impl crate::Engine {
+    /// A completed, isolated fader or pan move takes the same work in
+    /// either direction. A second undo can reach an unrelated large edit.
+    #[must_use]
+    pub fn single_fader_step(view: &project::StepView, direction: project::HistoryAction) -> bool {
+        !view.writing
+            && view.undone == (direction == project::HistoryAction::Redo)
+            && view.before.items.shares(&view.after.items)
+            && view.before.mixer != view.after.mixer
+            && level(&mut (*view.before).clone(), &view.after).is_some()
+    }
+
     /// A refused write cannot send a document notification.
     pub fn dismiss_step(&self) {
         let mut mix = self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
