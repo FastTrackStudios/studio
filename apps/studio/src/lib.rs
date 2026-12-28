@@ -58,6 +58,7 @@ pub mod counts;
 pub mod crowd;
 mod delivery;
 pub mod devices;
+mod dialogs;
 pub mod dmx_blind;
 pub mod dock_actions;
 pub mod effects_not_running;

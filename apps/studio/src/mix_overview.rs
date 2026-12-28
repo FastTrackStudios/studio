@@ -136,6 +136,7 @@ pub fn Overview(mut open: Signal<bool>) -> Element {
     rsx! {
         div{style:"position:fixed;inset:0;z-index:9999;background:#0009;display:grid;place-items:center;color:#eee;font-size:13px;",
             onkeydown:move|e|{e.stop_propagation();if e.key()==Key::Named(NamedKey::Escape){open.set(false);}},
+        crate::dialogs::Escape {close:move |_|open.set(false)}
             div{style:"background:#181a20;padding:16px;border-radius:8px;width:min(1250px,90vw);",
                 div{style:"display:flex;align-items:center;gap:16px;padding-bottom:10px;",
                     strong{"Mix overview · {width} outputs"}

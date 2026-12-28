@@ -85,6 +85,7 @@ const SOLO: &str = "#facc15";
 /// `back_when_done` its two checkboxes.
 #[component]
 pub fn RenderWindow(
+    masters: Option<Element>,
     #[props(default)] defaults: Setup,
     page: Page,
     report: Option<RenderReport>,
@@ -118,7 +119,7 @@ pub fn RenderWindow(
             match (page, report) {
                 (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { defaults, tracks, soloed, in_a_set, past, on } },
+                _ => rsx! { SetupPage { masters, defaults, tracks, soloed, in_a_set, past, on } },
             }
         }
     }
@@ -164,6 +165,7 @@ fn choices<T: Copy + PartialEq + 'static>(label: &str, options: &[(T, &str)], no
 /// The setup: what's rendered and how, then Render.
 #[component]
 fn SetupPage(
+    masters: Option<Element>,
     defaults: Setup,
     tracks: Vec<TrackId>,
     soloed: Vec<String>,
@@ -190,7 +192,10 @@ fn SetupPage(
     };
     rsx! {
         div { style: "display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:600;", "Render"
-            button { onclick:move |_|on.call(Ask::Album), "Album…" }
+            div { style:"display:flex;gap:10px;align-items:center;",
+                {masters}
+                button { onclick:move |_|on.call(Ask::Album), "Album…" }
+            }
         }
         div { style: "display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid {RIM}; border-radius:8px; background:{PANEL};",
             if in_a_set {

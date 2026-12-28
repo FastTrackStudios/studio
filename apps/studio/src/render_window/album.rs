@@ -855,6 +855,17 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let start = screen.folder_to_start_in();
     rsx! {
         style {{STYLE}}
+        if picking(){
+            crate::dialogs::Escape{close:move |_|picking.set(false)}
+        }else if checking(){
+            crate::dialogs::Escape{close:move |_|checking.set(false)}
+        }else if opened().is_some(){
+            crate::dialogs::Escape{close:move |_|opened.set(None)}
+        }else if menu(){
+            crate::dialogs::Escape{close:move |_|menu.set(false)}
+        }else{
+            crate::dialogs::Escape{close:move |_|on.call(Ask::Close)}
+        }
         div {class:if opened().is_some(){"album editing"}else{"album"},"data-album":"",tabindex:"0",
             onmounted:move|e|async move{let _=e.set_focus(true).await;},
             onmouseup:move |_|drag.set(None),
@@ -862,7 +873,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 e.stop_propagation();
                 if e.key().to_string()==" "||e.key().to_string()=="Space"{e.prevent_default();if !e.is_auto_repeating(){toggle();}return;}
                 match e.key(){
-                    Key::Named(NamedKey::Escape)=>if checking(){checking.set(false)}else if opened().is_some(){opened.set(None)}else{on.call(Ask::Back)},
+                    Key::Named(NamedKey::Escape)=>if checking(){checking.set(false)}else if opened().is_some(){opened.set(None)}else if menu(){menu.set(false)}else{on.call(Ask::Close)},
                     Key::Character(c) if (e.modifiers().ctrl()||e.modifiers().meta()) && c.eq_ignore_ascii_case("z")=>{
                         e.prevent_default();if e.modifiers().shift(){redo()}else{undo()}
                     }

@@ -110,6 +110,7 @@ fn main_window() -> Element {
     // so a pop-out counts its ticks.)
     platform.presents = true;
     let screen = platform.screen.clone();
+    crate::dialogs::use_dialogs();
     crate::insert_media::use_drops(screen.clone());
     let (studio, now_ms) = (platform.studio.clone(), platform.now_ms);
     let mut first = FirstFrames::default();

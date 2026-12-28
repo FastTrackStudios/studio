@@ -202,10 +202,20 @@ const BIG_ICON_TOP: f32 = 58.0;
 const BIG_ICON_LEAST: f32 = 56.0;
 const BIG_ICON_MOST: f32 = 160.0;
 
+fn track_icon(track: &Track, height: f32, indent: f32, width: f32) -> Option<IconPlace> {
+    // A take stack adds waveform rows, not space for the track artwork.
+    let height = if track.lane_count > 1 { height.min(70.) } else { height };
+    placed_icon(
+        height,
+        indent,
+        width,
+        if track.is_folder { FOLDER_ICON_MOST } else { BIG_ICON_MOST },
+    )
+}
+
 pub(crate) fn name_start(height: f32, depth: u32, look: &Look, track: &Track) -> f32 {
     let indent = depth.min(3) as f32 * INDENT;
-    let limit = if track.is_folder { FOLDER_ICON_MOST } else { BIG_ICON_MOST };
-    line_lead(placed_icon(height, indent, panel_width(look), limit), indent)
+    line_lead(track_icon(track, height, indent, panel_width(look)), indent)
 }
 
 /// `track`'s fields for `tcp.row`: what the spec lists for it.
@@ -221,8 +231,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         Some(typed) => format!("{typed}|"),
         None => track.name.clone(),
     };
-    let limit = if track.is_folder { FOLDER_ICON_MOST } else { BIG_ICON_MOST };
-    let icon = placed_icon(at.height, indent, panel_width(look), limit);
+    let icon = track_icon(track, at.height, indent, panel_width(look));
     let (icon_x, icon_y, icon_size) = icon.map_or((0.0, 0.0, 0.0), |icon| (icon.x, icon.y, icon.size));
     Values::new()
         .text("track.name", &track.name)
