@@ -1,4 +1,4 @@
-//! A block rendered ahead or printed offline. A long insert can hold up its own
+//! A short device block, a block rendered ahead or an offline print. A long insert can hold up its own
 //! bus, but should never hold up an unrelated track at the next depth.
 use std::{
     collections::HashMap,
