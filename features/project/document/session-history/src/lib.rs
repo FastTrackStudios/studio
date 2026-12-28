@@ -32,7 +32,9 @@
 
 mod disk;
 mod kept;
+mod pending;
 mod read_cache;
+pub use pending::Pending;
 mod recovery;
 mod store;
 #[cfg(test)]
@@ -114,6 +116,9 @@ struct HeldInner<'a> {
 
 /// Which document is open, and those open before it.
 struct Which {
+    /// The current history file's identity for the recovery writer. Fetch
+    /// it with the published path, without waiting behind an import.
+    file: Option<FileId>,
     id: u64,
     /// How many times another took the open one's place.
     replaced: u64,
@@ -137,6 +142,7 @@ impl Which {
     fn of(inner: &Inner) -> Which {
         Which {
             id: inner.id,
+            file: inner.folder.as_ref().and_then(|folder| folder.file),
             replaced: 0,
             blank: inner.is_blank(),
             theirs: false,
@@ -147,6 +153,7 @@ impl Which {
 
     /// `inner` is open now, in place of the one in `folder`, if it's another.
     fn now(&mut self, inner: &Inner, folder: Option<&PathBuf>) {
+        self.file = inner.folder.as_ref().and_then(|folder| folder.file);
         if self.id != inner.id {
             if self.left.len() == LEFT_KEPT {
                 self.left.pop_front();
@@ -873,6 +880,7 @@ impl SessionHistory {
             ));
         }
         disk::local_media(&mut doc, &mut folder)?;
+        folder.resume_pending(&mut doc);
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
         Ok((
             Inner {

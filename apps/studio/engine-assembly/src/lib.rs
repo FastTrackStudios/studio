@@ -125,6 +125,7 @@ use project_graph::{Makes, Plays, Role};
 use project_import::NotCarried;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+pub use session_history::Pending;
 use session_history::{Opened, SessionError, SessionHistory};
 use set_performance::Performer;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};

@@ -296,7 +296,7 @@ pub fn RenderHere() -> Element {
         its.map(|track| track.name.clone()).collect()
     };
     let shown = report();
-    let on = {
+    let mut start = {
         let screen = screen.clone();
         let shown = shown.clone();
         let now = now.clone();
@@ -403,6 +403,20 @@ pub fn RenderHere() -> Element {
                 Ask::Album | Ask::Select(_) | Ask::Back | Ask::Close | Ask::CloseWhenDone(_) | Ask::BackWhenDone(_) => None,
             };
             sheet.set(now.after(&ask, started));
+        }
+    };
+    let waiting = screen.clone();
+    let on = move |ask: Ask| {
+        if matches!(ask, Ask::Render(_) | Ask::Bounce(_)) && waiting.history_wait() != Ok(false) {
+            let waiting = waiting.clone();
+            let mut start = start.clone();
+            spawn(async move {
+                if waiting.await_history().await && sheet.peek().open {
+                    start(ask);
+                }
+            });
+        } else {
+            start(ask);
         }
     };
     rsx! {

@@ -89,6 +89,8 @@ pub mod metric {
     // ── a screen: one event a second from each window (the guide's
     // `observability/screens.md`), histograms because several windows
     // report, split by `platform`, never by person ──
+    /// Time from showing a large edit to syncing its recovery file.
+    pub const UI_RECOVERY_MS: &str = "histogram.ui_recovery_ms";
     /// Displayed history keys awaiting a disk confirmation.
     pub const UI_DOCUMENT_LAG_STEPS: &str = "histogram.ui_document_lag_steps";
     /// Age in milliseconds of the oldest unconfirmed history key.
@@ -196,6 +198,7 @@ pub mod metric {
         SONG_PREPARE_MS,
         TRACKS_RECOLOURED,
         UI_FRAMES,
+        UI_RECOVERY_MS,
         UI_DOCUMENT_LAG_STEPS,
         UI_DOCUMENT_LAG_MS,
         UI_FRAME_MS,

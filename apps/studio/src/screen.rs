@@ -252,6 +252,7 @@ pub struct Screen {
     /// Only the presentation moves ahead of the serial edit queue.
     presentation: Rc<RefCell<Presentation>>,
     listening: Rc<std::cell::OnceCell<Auditions>>,
+    choices: Rc<pending::Choices>,
     /// When everyone's presence was last looked at, and how much had been
     /// heard then ([`Studio::heard`]).
     people_looked: Rc<Cell<Option<(f64, u64)>>>,
@@ -531,7 +532,7 @@ pub struct Screen {
     /// isn't undone, saved or exported.
     working: Rc<Cell<usize>>,
     work_started: Rc<Cell<Option<f64>>>,
-    show_work: Signal<bool>,
+    show_work: Signal<Option<&'static str>>,
     /// Held once more by each edit an agent has worked out on this window's
     /// copy, until it's done ([`Screen::agent_at_work`]).
     agents_at_work: Rc<RefCell<std::sync::Arc<()>>>,
@@ -684,6 +685,7 @@ impl Screen {
             project_behind: Rc::new(Cell::new(false)),
             presentation: Rc::default(),
             listening: Rc::default(),
+            choices: Rc::default(),
             people_looked: Rc::new(Cell::new(None)),
             project: Signal::new(project),
             timeline: Signal::new(timeline),
@@ -828,7 +830,7 @@ impl Screen {
             engine_busy: Signal::new(0),
             working: Rc::default(),
             work_started: Rc::default(),
-            show_work: Signal::new(false),
+            show_work: Signal::new(None),
             agents_at_work: Rc::default(),
             asked_on: Rc::new(Cell::new(song)),
             audio_asked: Rc::default(),
@@ -1096,13 +1098,21 @@ impl Screen {
             let version = studio.version();
             let changed = self.project_version.borrow().as_ref() != Some(&version) || self.project_behind.get();
             let busy = self.working.get() != 0 || std::sync::Arc::strong_count(&self.agents_at_work.borrow()) > 1;
+            if !busy {
+                self.choices.settled(&studio, &version);
+            }
             let showing = self.presentation.borrow_mut().show(busy.then(|| studio.step_view()).flatten());
             let latest = if let Some((view, fresh)) = showing {
                 self.project_behind.set(true);
                 fresh.then(|| {
                     tracing::debug!(target: "studio::edits", phase = "step shown", "edit");
                     if let Some(apart) = studio.apart() {
-                        self.listening.get_or_init(Auditions::start).send(apart, view.clone());
+                        self.listening.get_or_init(Auditions::start).send(apart.clone(), view.clone());
+                        if let Some(pair) = studio.step_view()
+                            && pair.after.items.changed_since(&pair.before.items).len() >= 1000
+                        {
+                            self.choices.shown(apart, version.clone(), view.clone(), &pair);
+                        }
                     }
                     (*view).clone()
                 })
@@ -1192,6 +1202,15 @@ impl Screen {
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
+        if needs_written_song(&action) && self.history_wait() != Ok(false) {
+            let screen = self.clone();
+            spawn(async move {
+                if screen.await_history().await {
+                    screen.run_action(action);
+                }
+            });
+            return;
+        }
         // A command of the keymap's (a menu, a deferred list): as its key runs it.
         if let Action::Command(command) = action {
             return self.run_command(command);
@@ -1292,9 +1311,41 @@ impl Screen {
                 .any(|group| group.events.len().saturating_mul(group.tracks.len()) >= 4096)
     }
 
+    pub(crate) fn history_wait(&self) -> Result<bool, &'static str> {
+        if self.choices.waiting()? {
+            return Ok(true);
+        }
+        let queue = self.engine_asks.borrow();
+        queue
+            .as_ref()
+            .and_then(|queue| queue.lag.as_ref())
+            .map_or(Ok(false), lag::Lag::waiting)
+    }
+
+    /// Wait off the event loop. A switched song cannot inherit a save
+    /// destination or render settings meant for its predecessor.
+    pub(crate) async fn await_history(&self) -> bool {
+        let song = self.studio().borrow().song();
+        let why = loop {
+            if self.studio().borrow().song() != song {
+                return false;
+            }
+            match self.history_wait() {
+                Ok(false) => return true,
+                Ok(true) => futures_timer::Delay::new(std::time::Duration::from_millis(16)).await,
+                Err(why) => break why,
+            }
+        };
+        let mut refused = self.refused;
+        refused.set(Some(why.into()));
+        false
+    }
+
     fn progress(&self, now: f64) {
         let busy = self.working.get() != 0 || std::sync::Arc::strong_count(&self.agents_at_work.borrow()) > 1;
-        let (started, show) = work_progress(self.work_started.get(), busy, now);
+        let pending = self.history_wait() == Ok(true);
+        let (started, show) = work_progress(self.work_started.get(), busy || pending, now);
+        let show = show.then_some(if pending { "Saving recent edits…" } else { "Working…" });
         self.work_started.set(started);
         if show != *self.show_work.peek() {
             let mut visible = self.show_work;
@@ -1317,6 +1368,7 @@ impl Screen {
             return;
         }
         *self.presentation.borrow_mut() = Presentation::default();
+        self.choices.switched();
         if let Some(queue) = self.engine_asks.borrow_mut().as_mut() {
             queue.lag = None;
         }
@@ -1485,6 +1537,7 @@ impl Screen {
             }
             && { self.presentation.borrow_mut().reverse(&view, *direction, self.working.get()) }
         {
+            self.platform.studio.borrow().host().begin_reversal();
             let request = Reversal::new(&view, *direction);
             self.send_asks(&apart, vec![(action, AskedFor::Reverse(request))]);
             // Read the requested side in this input turn. The player worker
@@ -3411,6 +3464,9 @@ impl Screen {
         }
         if let Some(before) = ran.stepped_from {
             self.platform.studio.borrow_mut().stepped_apart(ran.song, before);
+        }
+        if matches!(asked, AskedFor::Reverse(_)) {
+            self.platform.studio.borrow().host().finish_reversal();
         }
         if let AskedFor::Reverse(key) = &asked
             && let Some(queue) = self.engine_asks.borrow().as_ref()
@@ -6277,6 +6333,7 @@ fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Opti
 }
 
 mod lag;
+pub(crate) mod pending;
 
 /// A keyboard reversal of one validated pair. The writer and the next
 /// key race to claim the queued request. A started write always finishes.
@@ -6300,6 +6357,24 @@ impl Reversal {
         }
     }
 
+    fn same_pair(&self, other: &Self) -> bool {
+        self.before.ptr_eq(&other.before) && self.after.ptr_eq(&other.after)
+    }
+
+    // After a costly reversal, the next key may already be on its way
+    // as we claim the tail. Give it one repeat interval to cancel. Any
+    // other request ends the wait at once, preserving queue order.
+    fn wait_for_opposite(&self, previous: Option<&(Self, std::time::Instant)>, now: std::time::Instant) -> Option<std::time::Duration> {
+        let (last, finished) = previous?;
+        if !self.same_pair(last) || self.direction == last.direction || self.claimed.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        // Age decides whether this is still a burst. The next key has
+        // a full interval from *this* arrival, even at a steady cadence.
+        let interval = std::time::Duration::from_millis(650);
+        (now.saturating_duration_since(*finished) < interval).then_some(interval)
+    }
+
     fn claim(&self) -> bool {
         !self.claimed.swap(true, std::sync::atomic::Ordering::Relaxed)
     }
@@ -6307,8 +6382,7 @@ impl Reversal {
     fn enqueue(&self, tail: &mut Option<Self>) {
         if let Some(previous) = tail.take()
             && self.direction != previous.direction
-            && self.before.ptr_eq(&previous.before)
-            && self.after.ptr_eq(&previous.after)
+            && self.same_pair(&previous)
             && previous.claim()
         {
             // Both still get answers, so the window drains its busy count
@@ -6342,9 +6416,21 @@ fn a_burst_writes_only_the_unmatched_reversal_after_a_started_write() {
         .collect();
     assert_eq!(burst.iter().filter(|key| key.claim()).count(), 0);
     let redo = Reversal::new(&view, Redo);
+    let now = std::time::Instant::now();
+    let costly = (first, now);
+    assert!(redo.wait_for_opposite(None, now).is_none());
+    assert!(redo.wait_for_opposite(Some(&costly), now).is_some());
+    let next = now + std::time::Duration::from_millis(500);
+    assert!(redo.wait_for_opposite(Some(&costly), next).unwrap() > next - now);
+    assert!(
+        redo.wait_for_opposite(Some(&costly), now + std::time::Duration::from_secs(1))
+            .is_none()
+    );
+    assert!(burst[0].wait_for_opposite(Some(&costly), now).is_none());
     redo.enqueue(&mut tail);
     view.after = Default::default();
     let other = Reversal::new(&view, Undo);
+    assert!(other.wait_for_opposite(Some(&costly), now).is_none());
     other.enqueue(&mut tail);
     assert!(redo.claim());
     assert!(other.claim());
@@ -6369,7 +6455,28 @@ impl EngineAsks {
         let (asks, asked) = std::sync::mpsc::channel::<(crate::studio::Apart, Vec<Action>, AskedFor, crate::studio::Source)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (apart, mut actions, wanted, source) in asked {
+            let mut next = None;
+            let mut costly = None;
+            while let Some((apart, mut actions, wanted, source)) = next.take().or_else(|| asked.recv().ok()) {
+                if let AskedFor::Reverse(key) = &wanted
+                    && let Some(interval) = key.wait_for_opposite(costly.as_ref(), std::time::Instant::now())
+                {
+                    next = asked.recv_timeout(interval).ok();
+                }
+                // Keep the repeat interval across cancelled pairs, even
+                // when the worker catches up between adjacent keys.
+                if let AskedFor::Reverse(key) = &wanted {
+                    if let Some((last, time)) = &mut costly {
+                        if key.same_pair(last) {
+                            *last = key.clone();
+                            *time = std::time::Instant::now();
+                        } else {
+                            costly = None;
+                        }
+                    }
+                } else {
+                    costly = None;
+                }
                 if let AskedFor::Staging(_, token) = &wanted
                     && std::sync::Arc::strong_count(token) == 1
                 {
@@ -6382,6 +6489,7 @@ impl EngineAsks {
                     let _ = answer.send((apart.cancelled(), wanted, source));
                     continue;
                 }
+                let started = std::time::Instant::now();
                 let ran = match actions.pop() {
                     Some(action) if actions.is_empty() => apart.run(action),
                     last => {
@@ -6389,6 +6497,14 @@ impl EngineAsks {
                         apart.run_together(&actions)
                     }
                 };
+                if let AskedFor::Reverse(key) = &wanted
+                    && started.elapsed() > std::time::Duration::from_millis(500)
+                    && ran.answer.is_ok()
+                    && let (Some(before), Some(after)) = (key.before.upgrade(), key.after.upgrade())
+                    && after.items.changed_since(&before.items).len() >= 1000
+                {
+                    costly = Some((key.clone(), std::time::Instant::now()));
+                }
                 if let AskedFor::Save(Some(reply)) = &wanted {
                     let _ = reply.send(ran.answer.clone());
                 }
@@ -8324,6 +8440,23 @@ fn KeyLine() -> Element {
     }
 }
 
+pub(crate) fn needs_written_song(action: &Action) -> bool {
+    use render::ListenAction;
+    matches!(
+        action,
+        Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. })
+            | Action::ProjectExport(_)
+            | Action::Listen(ListenAction::RenderMix(_) | ListenAction::StartRender(_) | ListenAction::StartBounce(_))
+    )
+}
+
+#[test]
+fn saving_waits_for_written_history_but_undo_does_not() {
+    let save = project_file::ProjectFileAction::SaveSession { to: None }.into();
+    assert!(needs_written_song(&save));
+    assert!(!needs_written_song(&Action::History(project::HistoryAction::Undo)));
+}
+
 fn work_progress(started: Option<f64>, busy: bool, now: f64) -> (Option<f64>, bool) {
     if !busy {
         return (None, false);
@@ -8358,11 +8491,11 @@ pub(crate) fn RefusedLine() -> Element {
     };
     let mut dismissed = screen.refused;
     rsx! {
-        if (screen.show_work)() {
+        if let Some(progress) = (screen.show_work)() {
             div {
                 role: "status",
                 style: "flex:none; padding:6px 10px; color:inherit; font-size:12px;",
-                "Working…"
+                "{progress}"
             }
         }
         div {

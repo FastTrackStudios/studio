@@ -17,6 +17,19 @@ use set_playback::SetPlayback as _;
 use std::collections::{BTreeMap, HashSet};
 
 impl Engine {
+    /// Save an in-process window's latest choice beside the song.
+    ///
+    /// # Errors
+    /// The song's drive could not accept the recovery file.
+    pub fn remember_pending(
+        &self,
+        base: &sync::Version,
+        state: &project::ProjectState,
+        target: Option<&sync::Version>,
+    ) -> std::io::Result<Option<session_history::Pending>> {
+        self.session.remember_pending(base, state, target)
+    }
+
     /// [`run`](Self::run)'s session actions (its arms, as they were).
     pub(crate) fn run_session(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, ActionError, Refusal, read::ReadAction};
