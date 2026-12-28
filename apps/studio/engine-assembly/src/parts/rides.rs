@@ -78,17 +78,17 @@ pub(super) fn carried(
         lines
     };
     let mut made: BTreeMap<ItemId, Vec<Envelope>> = BTreeMap::new();
-    for new in editing_engine::comps::carried(song, outcome)? {
+    let (source, before) = if by_hand {
+        editing_engine::comps::carried_and_previous(song, outcome)?
+    } else {
+        (editing_engine::comps::carried(song, outcome)?, Vec::new())
+    };
+    for new in source {
         let lines = lines_for(&new);
         if !lines.is_empty() {
             made.insert(new.to, lines);
         }
     }
-    let before = if by_hand {
-        editing_engine::comps::played_before(song, outcome)?
-    } else {
-        Vec::new()
-    };
     for new in before {
         let lines = lines_for(&new);
         if lines.is_empty() {
