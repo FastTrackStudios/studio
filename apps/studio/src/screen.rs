@@ -350,6 +350,10 @@ pub struct Screen {
     /// How many times a second the meters are read, Hz (REAPER's meter
     /// update frequency; set in Settings).
     pub meter_hz: Rc<Cell<u32>>,
+    /// The look each effect opens with (this person's setting), and the
+    /// looks there are.
+    effect_looks: Signal<effect_panel::Looks>,
+    installed_looks: crate::settings::Installed,
     settings_command: Rc<Cell<Option<key_bindings::Command>>>,
     pub perf: Signal<Option<Perf>>,
     /// What the arrangement costs, taken into each report.
@@ -752,6 +756,8 @@ impl Screen {
             open_settings: Rc::default(),
             pointer_line: Rc::new(Cell::new(display.pointer_line)),
             meter_hz: Rc::new(Cell::new(mixer_view_model::meters::rate(display.meter_hz))),
+            effect_looks: Signal::new(effect_panel::Looks(settings.effect_looks)),
+            installed_looks: Default::default(),
             settings_command: Default::default(),
             transport: Signal::new(Shown::default()),
             // The root writes it (each report): owned there, not by `Hosted`.
@@ -4184,7 +4190,7 @@ impl Screen {
             self.theme_looked.set(now);
             self.follow_theme_files();
         }
-        let slow = now - self.kept_looked.get() >= KEPT_EVERY_MS;
+        let slow = self.installed_looks.changed.take() || now - self.kept_looked.get() >= KEPT_EVERY_MS;
         let working = self.working.get() != 0 || !self.staging.peek().is_empty();
         if slow || working || now - self.status_checked.get() >= 150. {
             self.status_checked.set(now);
@@ -4211,6 +4217,10 @@ impl Screen {
                 if *self.monitor.peek() != settings.output.monitor {
                     let mut monitor = self.monitor;
                     monitor.set(settings.output.monitor);
+                }
+                if self.effect_looks.peek().0 != settings.effect_looks {
+                    let mut looks = self.effect_looks;
+                    looks.set(effect_panel::Looks(settings.effect_looks));
                 }
                 self.zooming.0.set(crate::settings::zoom(display));
                 self.pointer_line.set(display.pointer_line);
@@ -4650,6 +4660,7 @@ impl Screen {
             zooming: self.zooming.clone(),
             pointer_line: self.pointer_line.clone(),
             meter_hz: self.meter_hz.clone(),
+            looks: self.installed_looks.clone(),
             command: self.settings_command.clone(),
         })
     }
@@ -4833,12 +4844,15 @@ pub fn App() -> Element {
     });
     // Every view draws in the window's look.
     use_context_provider(|| theme::current::CurrentLook(screen.look));
-    // Every effect panel draws from the faces library.
-    if crate::launch::product() == crate::launch::Product::Session && !cfg!(target_arch = "wasm32") {
-        effect_panel::window::use_faces_on_demand(crate::faces::library);
+    // Every effect panel draws from the faces library, and opens with the
+    // look this person chose for its effect.
+    let faces = if crate::launch::product() == crate::launch::Product::Session && !cfg!(target_arch = "wasm32") {
+        effect_panel::window::use_faces_on_demand(crate::faces::library)
     } else {
-        effect_panel::window::use_faces_provider(crate::faces::library);
-    }
+        effect_panel::window::use_faces_provider(crate::faces::library)
+    };
+    use_hook(|| screen.installed_looks.library.set(faces.library.clone()).ok());
+    use_context_provider(|| effect_panel::window::OpensWith(screen.effect_looks));
     let envelope_request = use_signal(|| None::<effect_panel::window::EnvelopeRequest>);
     use_context_provider(|| effect_panel::window::EnvelopeHost(envelope_request));
     let window = screen.clone();
@@ -5112,7 +5126,7 @@ fn StatusPanelHere() -> Element {
             div {
                 "data-settings-drawer": "",
                 style: "position:absolute; top:0; right:0; bottom:0; display:flex; width:min(560px, 100%); z-index:51; background:#111214; border-left:1px solid #2a2c31;",
-                crate::settings::Settings { read, on_audio: move |change| changing.change_audio(change), section, view: crate::settings::View { engine:screen.platform.hub.as_ref().map(|hub|hub.borrow().engine().clone()),command:screen.settings_command.clone(), zooming: screen.zooming.clone(), pointer_line: screen.pointer_line.clone(), meter_hz: screen.meter_hz.clone() } }
+                crate::settings::Settings { read, on_audio: move |change| changing.change_audio(change), section, view: crate::settings::View { engine:screen.platform.hub.as_ref().map(|hub|hub.borrow().engine().clone()),command:screen.settings_command.clone(), looks: screen.installed_looks.clone(), zooming: screen.zooming.clone(), pointer_line: screen.pointer_line.clone(), meter_hz: screen.meter_hz.clone() } }
             }
         }
     }
@@ -7750,12 +7764,17 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     if let Some(listening) = screen.platform.hub.clone() {
         let beat = screen.live_beat;
         let enabled = use_signal(|| false);
-        let points = use_memo(move || enabled().then(|| crate::live::insert_points(&moved.read(), block())).flatten());
+        // The levels either side of the effect, for the meters its look
+        // draws. The compressor and the de-esser read their own.
+        let points = use_memo(move || {
+            let own = matches!(kind().as_deref(), Some("fts:comp" | "fts:de-esser"));
+            (!own).then(|| crate::live::insert_points(&moved.read(), block())).flatten()
+        });
         let meters = use_hook(|| Rc::new(RefCell::new(crate::live::InsertTaps::default())));
         let (closing, engine) = (meters.clone(), listening.clone());
         use_drop(move || closing.borrow_mut().close(engine.borrow().engine()));
         let reading = listening.clone();
-        let readings = use_memo(move || {
+        let levels = use_memo(move || {
             let Some(points) = points() else {
                 meters.borrow_mut().close(reading.borrow().engine());
                 return None;
@@ -7763,11 +7782,13 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
             let _ = beat.read();
             meters.borrow_mut().read(reading.borrow().engine(), &points)
         });
+        // Said in the header too, once asked for.
+        let readings = use_memo(move || enabled().then(|| levels()).flatten());
         use_context_provider(|| InsertMeters { enabled, readings });
         let reading = listening.clone();
         let of = use_callback(move |block: String| {
             let mut feeds = reading.borrow().engine().effect_feeds(block.parse().ok()?).unwrap_or_default();
-            if let Some(levels) = readings() {
+            if let Some(levels) = levels() {
                 for (key, pair) in ["input", "output"].into_iter().zip(levels) {
                     if !feeds.iter().any(|(name, _)| name == key) {
                         feeds.push((key.into(), pair.map(f64::from).to_vec()));

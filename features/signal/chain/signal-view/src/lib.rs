@@ -713,6 +713,8 @@ fn BlockFace(
     // Pro or the face the block chose, drawn by frame.
     let faces = try_use_context::<effect_panel::window::Faces>();
     let effect = block.processor.strip_prefix("fts:").map(str::to_string);
+    // Drawn again once the library is read: the first panel starts that.
+    let _ = faces.as_ref().map(|faces| *faces.generation.read());
     let packaged = form == FormFactor::Panel
         && faces
             .as_ref()
@@ -751,6 +753,10 @@ fn BlockFace(
                 effect_panel::window::EffectPanel { slot:block.id.clone(),effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change, on_hold }
             }
         };
+    }
+    // Not the generic panel for a moment, then the effect's own.
+    if form == FormFactor::Panel && effect.is_some() && faces.is_some_and(|faces| faces.library.is_loading()) {
+        return rsx! { div { "data-panel-loading": "", style: "width:100%; height:100%; background:#121419;" } };
     }
     rsx! {
         ProcessorFace {

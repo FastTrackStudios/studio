@@ -134,9 +134,15 @@ fn a_double_click_on_a_knob_resets_it_and_with_alt_types_its_value() {
     bench.held.insert("drive".into(), 7.0);
     bench.panel.show(&bench.held);
     let at = bench.at("tone/drive");
-    let heard = bench.double(at, OPTION);
+    bench.t += 1000.0;
+    bench.click(at, OPTION);
+    // The field opens as the button comes up: the click would take the
+    // keyboard from one already open.
+    assert_eq!(bench.down(at, Button::Left, OPTION).entry, None);
+    let heard = bench.up(at, Button::Left);
     assert_eq!(heard.entry.as_deref(), Some("tone/drive"));
     assert_eq!(heard.changes, []);
+    assert_eq!(bench.up(at, Button::Left).entry, None);
     assert_eq!(bench.holds("drive"), 7.0);
     let heard = bench.double(at, NONE);
     assert_eq!(

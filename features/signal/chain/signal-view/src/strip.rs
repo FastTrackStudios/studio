@@ -93,10 +93,12 @@ fn StripFace(fx: EmbeddedFx) -> Element {
     });
     // A built-in effect with a Pro: the strip names the view and the
     // algorithm it runs, and a wide slot on a face draws the face itself.
+    let looks = effect_panel::window::use_looks();
     let packaged = try_use_context::<effect_panel::window::Faces>().and_then(|faces| {
         let effect = block.processor.strip_prefix("fts:")?.to_string();
+        let _ = faces.generation.read();
         let library = faces.library.read().ok()?;
-        let shown = effect_panel::view::shown(&library, &effect, block.view.as_deref())?;
+        let shown = looks.shown(&library, &effect, block.view.as_deref())?;
         let is_face = shown.face.kind() == effect_face::PackageKind::Face;
         drop(library);
         Some((effect, is_face))

@@ -17,10 +17,12 @@ use std::{
     rc::Rc,
 };
 
+mod looks;
 mod machine;
 mod pages;
 use actions::Request;
 use dioxus::prelude::*;
+pub use looks::Installed;
 use machine::Apply;
 pub(crate) use machine::ExportWarning;
 pub(crate) use machine::{serve, zoom};
@@ -93,6 +95,7 @@ pub struct View {
     pub pointer_line: Rc<Cell<bool>>,
     /// How many times a second the meters are read, Hz.
     pub meter_hz: Rc<Cell<u32>>,
+    pub looks: Installed,
     pub command: Rc<Cell<Option<key_bindings::Command>>>,
 }
 
@@ -113,6 +116,7 @@ pub struct Source {
     pub zooming: timeline_view_model::tools::ZoomingCell,
     pub pointer_line: Rc<Cell<bool>>,
     pub meter_hz: Rc<Cell<u32>>,
+    pub looks: Installed,
     pub command: Rc<Cell<Option<key_bindings::Command>>>,
 }
 
@@ -202,6 +206,7 @@ pub fn SettingsWindow() -> Element {
         zooming: source.zooming.clone(),
         pointer_line: source.pointer_line.clone(),
         meter_hz: source.meter_hz.clone(),
+        looks: source.looks.clone(),
     };
     let on_audio = move |change: AudioChange| source.change(change);
     rsx! {
@@ -252,10 +257,12 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
     let mut problem = use_signal(String::new);
     let mut prefs = use_signal(|| view.engine.as_ref().map(|e| e.device_settings()).unwrap_or_default());
     let device = view.engine.clone();
+    let changed = view.looks.changed.clone();
     let apply = use_callback(move |args: serde_json::Value| {
         if let Some(engine) = &device {
             problem.set(serve(engine, &args).err().unwrap_or_default());
             prefs.set(engine.device_settings());
+            changed.set(true);
         }
     });
     use_context_provider(|| Apply(apply));
@@ -374,7 +381,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                         match page {
                             Section::Recording=>rsx!{pages::Recording{p:prefs().recording,song:now().recording,audio:hardware}},
                             Section::Plugins=>rsx!{machine::Plugins{folders:prefs().plugin_folders}},
-                            Section::Appearance=>rsx!{AppearancePage{view:view.clone(),display:prefs().display}},
+                            Section::Appearance=>rsx!{AppearancePage{view:view.clone(),display:prefs().display} looks::Looks{installed:view.looks.clone(),chosen:prefs().effect_looks}},
                             Section::General=>rsx!{pages::Recovery{p:prefs().recovery} machine::General{home:prefs().open_home,stay:prefs().transport.stop==transport::StopBehaviour::Stay}},
                             Section::Devices=>rsx!{machine::Sharing{}},
                             Section::Keyboard=>rsx!{
@@ -854,14 +861,14 @@ fn Toggle(on: bool, mark: &'static str, ontoggle: EventHandler<bool>) -> Element
 
 /// A field: its label right-aligned in a column, its control beside it.
 #[component]
-fn Field(label: &'static str, #[props(default)] dim: bool, children: Element) -> Element {
+fn Field(#[props(into)] label: String, #[props(default)] dim: bool, children: Element) -> Element {
     let query = use_context::<Search>().0();
     let label_style = if use_context::<Stacked>().0() {
         "width:100%;text-align:left"
     } else {
         "width:174px;text-align:right"
     };
-    let hit = field_matches(label, &query);
+    let hit = field_matches(&label, &query);
     let highlight = if hit { "#1d3759" } else { "transparent" };
     let opacity = if dim { "0.45" } else { "1" };
     rsx! {
@@ -1142,6 +1149,7 @@ mod tests {
             ("stop the export", Section::Export, "If a plug-in stops during an export"),
             ("Sample rate", Section::Audio, "Sample rate"),
             ("rescan", Section::Plugins, "Catalog"),
+            ("look for effects", Section::Appearance, "All effects"),
         ] {
             assert!(matches_for(query).contains(&page));
             assert!(field_matches(label, query));
@@ -1212,6 +1220,7 @@ fn field_matches(label: &str, query: &str) -> bool {
         "File name" => "pattern",
         "Warn when less than" => "low space",
         "Pass" => "new pass",
+        "All effects" => "look for effects skin interface factory",
         "While playing back" | "With live input" | "Wait (ms)" => "seek pre-roll",
         "Catalog" => "rescan failed blocked plug-ins clap vst3",
         "Time zooms about" => "edit cursor pointer middle of view",
@@ -1240,7 +1249,7 @@ fn matches_for(query: &str) -> Vec<Section> {
             Section::Recording=>"wav depth format 24-bit pcm 32-bit float takes take name recording folder warn when less than low space timing count-in pre-roll post-roll input names monitor new tracks",
             Section::Midi=>"inputs outputs port device channels clock transport sync",
             Section::Plugins=>"plugins standard folders additional folder add folder catalog rescan plug-ins failed blocked clap vst3",
-            Section::Appearance=>"meter update rate line at pointer",
+            Section::Appearance=>"meter update rate line at pointer look for effects all effects skin interface factory",
             Section::Editing=>"split fade crossfade fade shape auto-crossfade snap ripple double-click an item time zooms about rows zoom about drag zooms horizontally drag zooms vertically cursor middle of view top track under pointer",
             Section::Privacy=>"telemetry usage crash reports",
             Section::Keyboard=>"key set reaper keyboard mouse shortcuts bindings action list import",
@@ -1292,7 +1301,10 @@ fn reset(page: Section, apply: Callback<serde_json::Value>, audio: EventHandler<
             apply.call(json!({"editing":device_settings::EditingDefaults::default()}));
             apply.call(json!({"display":{"time_anchor":0,"row_anchor":0,"drag_time":false,"drag_rows":false}}));
         }
-        Section::Appearance => apply.call(json!({"display":{"pointer_line":false,"meter_hz":60}})),
+        Section::Appearance => {
+            apply.call(json!({"display":{"pointer_line":false,"meter_hz":60}}));
+            apply.call(json!({"effect_looks":null}));
+        }
         Section::Plugins => apply.call(json!({"plugin_folders":[]})),
         Section::Export => {
             apply.call(json!({"export_defaults":device_settings::ExportDefaults::default()}));

@@ -1,6 +1,7 @@
 //! Which view a block is shown through, and what switching does: pure
 //! functions over the library and the block's values.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use effect_face::{BYPASS, Edit, Face, Held, PackageKind};
@@ -68,12 +69,85 @@ pub fn changes(edits: Vec<Edit>) -> Vec<Change> {
         .collect()
 }
 
-/// The package a block of `effect` set to show `face` is drawn with: that
-/// one (a face or a Pro), or the effect's own Pro when it has none or the
-/// library hasn't got it ([`is_missing`]).
+/// The Pro each effect opens with, by the effect's id: this person's
+/// choice, for every block that chose no view of its own. An effect left
+/// out, or whose Pro isn't installed, opens with the factory's.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Looks(pub BTreeMap<String, String>);
+
+impl Looks {
+    /// `effect`'s own Pro: what a block that chose no view is shown with.
+    #[must_use]
+    pub fn own<'a>(&self, library: &'a Library, effect: &str) -> Option<&'a Arc<Package>> {
+        self.0
+            .get(effect)
+            .and_then(|id| installed(library, effect, id))
+            .filter(|p| p.face.kind() == PackageKind::Pro)
+            .or_else(|| library.pro(effect))
+    }
+
+    /// The package a block of `effect` set to show `face` is drawn with:
+    /// that one (a face or a Pro), or the effect's own Pro when it has none
+    /// or the library hasn't got it ([`is_missing`]).
+    #[must_use]
+    pub fn shown<'a>(&self, library: &'a Library, effect: &str, face: Option<&str>) -> Option<&'a Arc<Package>> {
+        face.and_then(|id| installed(library, effect, id))
+            .or_else(|| self.own(library, effect))
+    }
+}
+
+/// [`Looks::shown`] where every effect opens with the factory's.
 #[must_use]
 pub fn shown<'a>(library: &'a Library, effect: &str, face: Option<&str>) -> Option<&'a Arc<Package>> {
-    face.and_then(|id| installed(library, effect, id)).or_else(|| library.pro(effect))
+    Looks::default().shown(library, effect, face)
+}
+
+/// An effect a person can choose the look of: its Pros, the factory's first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dressed {
+    pub effect: String,
+    /// What the factory calls the effect (`Compressor`).
+    pub name: String,
+    pub pros: Vec<Pro>,
+}
+
+/// One Pro an effect can open with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pro {
+    pub id: String,
+    pub name: String,
+    pub author: String,
+}
+
+/// Every effect with more than the factory's Pro installed.
+#[must_use]
+pub fn dressed(library: &Library) -> Vec<Dressed> {
+    let mut out: Vec<Dressed> = Vec::new();
+    for package in library.packages().iter().filter(|p| p.face.kind() == PackageKind::Pro) {
+        let manifest = package.face.manifest();
+        if out.iter().any(|d| d.effect == manifest.effect) {
+            continue;
+        }
+        let Some(factory) = library.pro(&manifest.effect) else { continue };
+        let of = |p: &Arc<Package>| Pro {
+            id: p.face.id().to_string(),
+            name: p.face.manifest().name.clone(),
+            author: p.face.manifest().author.clone(),
+        };
+        let others = library.packages().iter().filter(|p| {
+            p.face.kind() == PackageKind::Pro && p.face.manifest().effect == manifest.effect && p.face.id() != factory.face.id()
+        });
+        let pros: Vec<Pro> = std::iter::once(factory).chain(others).map(of).collect();
+        if pros.len() > 1 {
+            out.push(Dressed {
+                effect: manifest.effect.clone(),
+                name: pros[0].name.clone(),
+                pros,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
 }
 
 fn installed<'a>(library: &'a Library, effect: &str, id: &str) -> Option<&'a Arc<Package>> {
@@ -120,8 +194,8 @@ pub struct Choice {
 /// own Pro, every other Pro by name, then its faces (the ones for its
 /// running algorithm first).
 #[must_use]
-pub fn choices(library: &Library, effect: &str, held: &Held) -> Vec<Choice> {
-    let own = library.pro(effect).map(|p| p.face.id());
+pub fn choices(library: &Library, looks: &Looks, effect: &str, held: &Held) -> Vec<Choice> {
+    let own = looks.own(library, effect).map(|p| p.face.id());
     let mut out: Vec<Choice> = library
         .packages()
         .iter()
@@ -130,7 +204,7 @@ pub fn choices(library: &Library, effect: &str, held: &Held) -> Vec<Choice> {
             let own = own == Some(p.face.id());
             Choice {
                 id: (!own).then(|| p.face.id().to_string()),
-                name: if own { OWN_PRO.into() } else { p.face.manifest().name.clone() },
+                name: view_name(library, p),
                 kind: p.face.kind(),
                 algorithm: p.face.manifest().algorithm.clone(),
                 fits: p.face.shows(held),
@@ -142,8 +216,18 @@ pub fn choices(library: &Library, effect: &str, held: &Held) -> Vec<Choice> {
     out
 }
 
-/// What the effect's own Pro is called where its views are listed.
-const OWN_PRO: &str = "Pro";
+/// What the factory's Pro is called where an effect's views are listed.
+const FACTORY_PRO: &str = "Pro";
+
+/// What `package` is called among its effect's views.
+fn view_name(library: &Library, package: &Package) -> String {
+    let manifest = package.face.manifest();
+    if library.pro(&manifest.effect).is_some_and(|p| p.face.id() == package.face.id()) {
+        FACTORY_PRO.into()
+    } else {
+        manifest.name.clone()
+    }
+}
 
 /// What a face shown on `held` marks: the Pro settings it can't show, by
 /// the parameters' names. Empty on a Pro.
@@ -176,8 +260,8 @@ pub struct Label {
 
 /// The [`Label`] of a block of `effect` holding `held`, shown through `face`.
 #[must_use]
-pub fn label(library: &Library, effect: &str, face: Option<&str>, held: &Held) -> Option<Label> {
-    let package = shown(library, effect, face)?;
+pub fn label(library: &Library, looks: &Looks, effect: &str, face: Option<&str>, held: &Held) -> Option<Label> {
+    let package = looks.shown(library, effect, face)?;
     let schema = package.face.schema();
     let algorithm = schema.algorithm.as_ref().and_then(|algorithms| {
         let parameter = schema.parameter(&algorithms.param)?;
@@ -186,14 +270,8 @@ pub fn label(library: &Library, effect: &str, face: Option<&str>, held: &Held) -
         };
         names.get(schema.value(held, &algorithms.param).round().max(0.0) as usize).cloned()
     });
-    let own = library.pro(effect).is_some_and(|p| p.face.id() == package.face.id());
-    let view = if own {
-        OWN_PRO.to_string()
-    } else {
-        package.face.manifest().name.clone()
-    };
     Some(Label {
-        view,
+        view: view_name(library, package),
         algorithm,
         pro_settings: pro_settings(&package.face, held).len(),
     })

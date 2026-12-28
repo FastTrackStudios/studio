@@ -36,7 +36,7 @@ use web_time::Instant;
 
 use crate::hand::{Hand, Heard, Modifier, Press};
 use crate::surface::{KeyPress, PanelSurface};
-use crate::view::{self, Change};
+use crate::view::{self, Change, Looks};
 
 /// How often the library folders are looked at for a saved file.
 const RELOAD: Duration = Duration::from_millis(400);
@@ -55,26 +55,42 @@ type Watched = (Arc<RwLock<Library>>, Arc<AtomicU64>);
 /// Shared by panels in the same window. The generation timer must not
 /// trigger the first read itself.
 #[derive(Clone)]
-pub struct PanelLibrary(Rc<std::cell::LazyCell<Watched, Box<dyn FnOnce() -> Watched>>>);
+pub struct PanelLibrary {
+    watched: Rc<std::cell::LazyCell<Watched, Box<dyn FnOnce() -> Watched>>>,
+    /// Empty until its first read, on a thread of its own, is done.
+    loads: bool,
+}
 
 impl PanelLibrary {
     fn deferred(start: fn() -> Library) -> Self {
-        Self::new(move || face_library::load(start, RELOAD))
+        Self::new(true, move || face_library::load(start, RELOAD))
     }
 
-    fn new(start: impl FnOnce() -> Watched + 'static) -> Self {
-        Self(Rc::new(std::cell::LazyCell::new(Box::new(start))))
+    fn new(loads: bool, start: impl FnOnce() -> Watched + 'static) -> Self {
+        Self {
+            watched: Rc::new(std::cell::LazyCell::new(Box::new(start))),
+            loads,
+        }
     }
 
-    fn generation(&self) -> u64 {
-        std::cell::LazyCell::get(&self.0).map_or(0, |(_, reads)| reads.load(Ordering::Acquire))
+    /// Whether its first read isn't done yet: what an effect is drawn with
+    /// isn't known. (A browser has no thread to read it on.)
+    #[must_use]
+    pub fn is_loading(&self) -> bool {
+        self.loads && self.generation() == 0 && !cfg!(target_arch = "wasm32")
+    }
+
+    /// How many times it was read, without starting the first read.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        std::cell::LazyCell::get(&self.watched).map_or(0, |(_, reads)| reads.load(Ordering::Acquire))
     }
 }
 
 impl std::ops::Deref for PanelLibrary {
     type Target = Arc<RwLock<Library>>;
     fn deref(&self) -> &Self::Target {
-        &std::cell::LazyCell::force(&self.0).0
+        &std::cell::LazyCell::force(&self.watched).0
     }
 }
 
@@ -83,9 +99,10 @@ fn only_the_first_panel_starts_the_shared_library() {
     let library = PanelLibrary::deferred(|| Library::open(Vec::new(), Vec::new()));
     let second = library.clone();
     assert_eq!(second.generation(), 0);
-    assert!(std::cell::LazyCell::get(&library.0).is_none());
+    assert!(library.is_loading());
+    assert!(std::cell::LazyCell::get(&library.watched).is_none());
     assert!(Arc::ptr_eq(&library, &second));
-    assert!(std::cell::LazyCell::get(&library.0).is_some());
+    assert!(std::cell::LazyCell::get(&library.watched).is_some());
 }
 
 /// The tempo every panel below reads, quarter notes a minute, from its
@@ -106,6 +123,19 @@ pub fn use_tempo(bpm: impl Fn() -> Option<f64> + 'static) {
             shared.set(now);
         }
     });
+}
+
+/// The look every effect below opens with ([`Looks`]), kept current by its
+/// host: open panels change as it does. Without one, the factory's.
+#[derive(Clone, Copy)]
+pub struct OpensWith(pub Signal<Looks>);
+
+/// The looks now, read by the component that calls this.
+#[must_use]
+pub fn use_looks() -> Looks {
+    try_use_context::<OpensWith>()
+        .map(|looks| looks.0.read().clone())
+        .unwrap_or_default()
 }
 
 /// Whether the window of the panels below has the keyboard.
@@ -150,21 +180,21 @@ pub fn use_faces_provider(library: impl FnOnce() -> Library) -> Faces {
         let reads = face_library::watch(&library, RELOAD);
         (library, reads)
     });
-    use_faces_of(library, reads)
+    use_faces_of(false, library, reads)
 }
 
 /// [`use_faces_provider`], `library` read on a thread of its own: the window
 /// is up at once, its panels' faces once they're there.
 pub fn use_faces_loading(library: impl FnOnce() -> Library + Send + 'static) -> Faces {
     let (library, reads) = use_hook(|| face_library::load(library, RELOAD));
-    use_faces_of(library, reads)
+    use_faces_of(true, library, reads)
 }
 
 /// `library` for every panel below, drawn again as `reads` counts on.
-fn use_faces_of(library: Arc<RwLock<Library>>, reads: Arc<AtomicU64>) -> Faces {
+fn use_faces_of(loads: bool, library: Arc<RwLock<Library>>, reads: Arc<AtomicU64>) -> Faces {
     let shared = use_hook(|| {
-        let shared = PanelLibrary::new(move || (library, reads));
-        std::cell::LazyCell::force(&shared.0);
+        let shared = PanelLibrary::new(loads, move || (library, reads));
+        std::cell::LazyCell::force(&shared.watched);
         shared
     });
     use_panel_library(shared)
@@ -435,6 +465,7 @@ pub fn EffectPanel(
     on_hold: Option<EventHandler<bool>>,
 ) -> Element {
     let faces = use_context::<Faces>();
+    let looks = use_looks();
     let held = use_held_tempo(held);
     let generation = *faces.generation.read();
     let mut entry: Signal<Option<(String, String)>> = use_signal(|| None);
@@ -460,13 +491,13 @@ pub fn EffectPanel(
     let Ok(library) = library else {
         return rsx! { div { "The faces library is unavailable." } };
     };
-    let Some(package) = view::shown(&library, &effect, face.as_deref()).cloned() else {
+    let Some(package) = looks.shown(&library, &effect, face.as_deref()).cloned() else {
         return rsx! { div { style: "color:#8b93a3; padding:8px;", "No interface for {effect}." } };
     };
-    let choices = view::choices(&library, &effect, &held);
+    let choices = view::choices(&library, &looks, &effect, &held);
     // The saved view isn't here: its Pro stands in, and is what's lit.
     let missing = face.clone().filter(|id| view::is_missing(&library, &effect, Some(id)));
-    let own_pro = library.pro(&effect).is_some_and(|p| p.face.id() == package.face.id());
+    let own_pro = looks.own(&library, &effect).is_some_and(|p| p.face.id() == package.face.id());
     drop(library);
     let shown_id = package.face.id().to_string();
     let marked = view::pro_settings(&package.face, &held);
@@ -1049,13 +1080,14 @@ pub fn EffectView(
     on_hold: Option<EventHandler<bool>>,
 ) -> Element {
     let faces = use_context::<Faces>();
+    let looks = use_looks();
     let held = use_held_tempo(held);
     let generation = *faces.generation.read();
     let package = faces
         .library
         .read()
         .ok()
-        .and_then(|l| view::shown(&l, &effect, face.as_deref()).cloned());
+        .and_then(|l| looks.shown(&l, &effect, face.as_deref()).cloned());
     let Some(package) = package else { return rsx! {} };
     let key = format!("{}@{generation}", package.face.id());
     let playing = use_hook(Playing::default);
@@ -1107,12 +1139,13 @@ pub fn EffectView(
 #[component]
 pub fn ViewLabel(effect: String, held: Held, face: Option<String>) -> Element {
     let faces = use_context::<Faces>();
+    let looks = use_looks();
     let _generation = *faces.generation.read();
     let Some(label) = faces
         .library
         .read()
         .ok()
-        .and_then(|l| view::label(&l, &effect, face.as_deref(), &held))
+        .and_then(|l| view::label(&l, &looks, &effect, face.as_deref(), &held))
     else {
         return rsx! {};
     };

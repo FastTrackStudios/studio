@@ -20,7 +20,7 @@ pub mod view;
 pub mod window;
 
 pub use self::surface::PanelSurface;
-pub use self::view::{Change, Choice};
+pub use self::view::{Change, Choice, Looks};
 
 #[cfg(test)]
 mod tests;

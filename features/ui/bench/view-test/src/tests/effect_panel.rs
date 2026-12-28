@@ -7,10 +7,11 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
+use crate::Modifiers;
 use dioxus::prelude::*;
 use effect_face::{Held, Schema};
-use effect_panel::view::Change;
-use effect_panel::window::{EffectPanel, EffectView, WindowFocus, use_faces_provider, use_window_focus};
+use effect_panel::view::{Change, Looks};
+use effect_panel::window::{EffectPanel, EffectView, OpensWith, WindowFocus, use_faces_provider, use_window_focus};
 use face_library::{Library, Origin};
 use headless_window::Headless;
 use parameters::{Parameter, Unit};
@@ -107,6 +108,8 @@ struct Page {
     shown: Signal<(Held, Option<String>)>,
     open: Signal<bool>,
     focus: Signal<WindowFocus>,
+    /// The look each effect opens with.
+    looks: Signal<Looks>,
     /// How often the library was read again.
     reads: Signal<u64>,
 }
@@ -119,12 +122,15 @@ fn Root() -> Element {
     let mut shown = use_signal(|| host.block.borrow().clone());
     let open = use_signal(|| true);
     let focus = use_window_focus();
+    let looks = use_signal(Looks::default);
+    use_context_provider(|| OpensWith(looks));
     let (held, face) = shown.read().clone();
     let (strip, passed) = (host.strip, Rc::clone(&host.passed));
     *host.page.borrow_mut() = Some(Page {
         shown,
         open,
         focus,
+        looks,
         reads: faces.generation,
     });
     let on_change = move |changes: Vec<Change>| {
@@ -275,6 +281,34 @@ fn the_picker_switches_between_two_pros_and_a_face_and_keeps_the_values() {
     assert_eq!(opened.host.block.borrow().0["drive"], 7.0);
 }
 
+/// The settings' look for `tone`, set while a panel is open.
+fn opens_with(id: &str) -> impl FnOnce(Page) + use<> {
+    let looks = Looks([("tone".to_string(), id.to_string())].into());
+    move |mut page| page.looks.set(looks)
+}
+
+#[test]
+fn an_open_panel_follows_the_look_chosen_in_the_settings() {
+    for strip in [false, true] {
+        let mut follows = opened_as("look", Held::from([("drive".into(), 7.0)]), None, strip);
+        assert_eq!(follows.view(), BENCH);
+        follows.page(opens_with(NIGHT));
+        assert_eq!(follows.view(), NIGHT);
+        // Nothing of the song's changed.
+        assert_eq!(follows.face(), None);
+        assert!(follows.asked().is_empty());
+        follows.page(opens_with("someone.tone.gone"));
+        assert_eq!(follows.view(), BENCH);
+    }
+    let mut chose = opened("look-kept", Held::new(), Some(PEDAL));
+    chose.page(opens_with(NIGHT));
+    assert_eq!(chose.view(), PEDAL, "a block's own view stays");
+    // The factory's Pro is one more to choose by hand.
+    chose.press(&format!("[data-view=\"{BENCH}\"]"));
+    assert_eq!(chose.view(), BENCH);
+    assert_eq!(chose.face().as_deref(), Some(BENCH));
+}
+
 #[test]
 fn a_view_that_isnt_installed_is_said_and_kept() {
     let mut opened = opened("missing", Held::new(), Some("someone.tone.gone"));
@@ -319,6 +353,30 @@ fn keys_go_to_the_plugins_keymap_and_what_it_leaves_to_the_face() {
     };
     assert_eq!(id, "drive");
     assert!((value - 2.2).abs() < 1e-6, "{value}");
+}
+
+#[test]
+fn alt_double_click_types_a_value_at_a_hands_speed() {
+    let mut opened = opened("typed", Held::from([("drive".into(), 7.0)]), None);
+    let drive = opened.on_face((100.0, 40.0));
+    opened.window.hold(Modifiers::ALT);
+    // The window is drawn between a press and its release, as under a hand.
+    for t in [1000.0, 1150.0] {
+        opened.window.down(drive, t);
+        opened.window.settle(t + 40.0);
+        opened.window.up(drive, t + 80.0);
+        opened.window.settle(t + 90.0);
+    }
+    opened.window.hold(Modifiers::empty());
+    opened.window.settle(1300.0);
+    assert!(opened.window.find("[data-value-entry]").is_some(), "the field stays open");
+    for key in ["4", ".", "5"] {
+        opened.window.key(key, 1400.0);
+    }
+    opened.window.key("Enter", 1500.0);
+    opened.window.settle(1500.0);
+    assert_eq!(opened.host.block.borrow().0["drive"], 4.5);
+    assert!(opened.window.find("[data-value-entry]").is_none());
 }
 
 #[test]
