@@ -4,6 +4,6 @@ mod every_mic;
 mod gaps;
 mod lanes;
 mod not_plain;
-mod support;
+pub(crate) mod support;
 mod workflow;
 mod written;

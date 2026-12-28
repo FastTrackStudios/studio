@@ -1,14 +1,17 @@
-//! One new recording per track. Publish the replacement actions only
-//! after every file has been finalized and flushed.
+//! One new recording per track. Publish the replacement only after a
+//! durable recipe or a complete recording is on disk.
+mod pending;
+mod store;
 use crate::EditingEngine;
 use item::{Item, ItemAction, ItemEnvelopes};
 use item_editing::{ArrangeError, Edited, On, Outcome, reached};
-use media::MediaStoreRef;
+use media::{MediaId, MediaStore as _, MediaStoreRef};
 use project::ProjectState;
 use std::{collections::BTreeMap, fs::File, io::BufWriter, path::PathBuf, time::SystemTime};
+pub use store::{GlueFiles, with_glue_files};
 use time::SampleRate;
 
-type Render =
+pub type Render =
     fn(&MediaStoreRef, SampleRate, &[Item], &ItemEnvelopes, &mut dyn FnMut(&[f32], &[f32]) -> Result<(), String>) -> Result<(), String>;
 
 #[derive(Clone)]
@@ -59,9 +62,15 @@ impl EditingEngine {
             if played.is_empty() {
                 return Err(ArrangeError::NothingThere);
             }
-            let path = glue.write(&self.media, &played, &curves).map_err(|why| ArrangeError::NothingToDo {
+            let path = glue.save(&self.media, &played, &curves).map_err(|why| ArrangeError::NothingToDo {
                 why: format!("Glue failed: {why}"),
             })?;
+            // Start even if Undo lands before playback asks for the new item.
+            if !path.exists()
+                && let media::Loading::Failed { why } = self.media.load_later(MediaId(path.to_string_lossy().into_owned()))
+            {
+                return Err(ArrangeError::Media { why: why.to_string() });
+            }
             let id = to.fresh();
             let mut item = audio_item::AudioItem::new(path.to_string_lossy()).item(id, track, start, end - start);
             item.lane = first.lane;
@@ -84,31 +93,59 @@ impl Glue {
         std::fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
         let path = self.folder.join(format!("Glue-{}-{stamp}.wav", row[0].track.0));
         let file = File::create_new(&path).map_err(|e| e.to_string())?;
-        if let Err(why) = self.print(&file, media, row, curves) {
+        if let Err(why) = print(self.rate, self.render, &file, media, row, curves, None) {
             drop(file);
             let _ = std::fs::remove_file(&path);
             return Err(why);
         }
         path.canonicalize().map_err(|e| e.to_string())
     }
-    fn print(&self, file: &File, media: &MediaStoreRef, row: &[Item], curves: &ItemEnvelopes) -> Result<(), String> {
-        let spec = hound::WavSpec {
-            channels: 2,
-            sample_rate: self.rate.hz(),
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
-        };
-        let mut writer = audio_files::wave::Writer::new(BufWriter::new(file), spec).map_err(|e| e.to_string())?;
-        (self.render)(media, self.rate, row, curves, &mut |left, right| {
-            for (&l, &r) in left.iter().zip(right) {
-                writer
-                    .write_sample(l)
-                    .and_then(|()| writer.write_sample(r))
-                    .map_err(|e| e.to_string())?;
+}
+
+fn print(
+    rate: SampleRate,
+    render: Render,
+    file: &File,
+    media: &MediaStoreRef,
+    row: &[Item],
+    curves: &ItemEnvelopes,
+    jobs: Option<&jobs::JobsRef>,
+) -> Result<(), String> {
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: rate.hz(),
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = audio_files::wave::Writer::new(BufWriter::new(file), spec).map_err(|e| e.to_string())?;
+    use jobs::Jobs as _;
+    let start = row.iter().map(|i| i.position).fold(f64::INFINITY, f64::min);
+    let end = row.iter().map(Item::end).fold(0., f64::max);
+    let total = ((end - start) * f64::from(rate.hz())).round() as u64;
+    // The song already refers to this recording. Undo can take it out
+    // while the file finishes for a later redo.
+    let job = jobs.map(|jobs| (jobs, jobs.start("Writing glued audio".into(), total, false)));
+    let mut done = 0u64;
+    let rendered = render(media, rate, row, curves, &mut |left, right| {
+        if let Some((jobs, id)) = job {
+            let after = done + left.len() as u64;
+            if after / 16384 != done / 16384 || after >= total {
+                let _ = jobs.progress(id, after, total);
             }
-            Ok(())
-        })?;
-        writer.finalize().map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())
+            done = after;
+        }
+        for (&l, &r) in left.iter().zip(right) {
+            writer
+                .write_sample(l)
+                .and_then(|()| writer.write_sample(r))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    });
+    if let Some((jobs, id)) = job {
+        jobs.finish(id);
     }
+    rendered?;
+    writer.finalize().map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())
 }
