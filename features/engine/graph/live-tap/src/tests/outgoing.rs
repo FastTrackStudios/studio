@@ -56,7 +56,7 @@ impl Feed {
 fn exact(reader: &mut OutgoingReader, frames: usize) -> crate::Taken {
     let taken = reader.take(frames).expect("there are that many");
     assert_eq!(taken.samples.len(), frames * 2);
-    for (k, pair) in taken.samples.chunks_exact(2).enumerate() {
+    for (k, pair) in taken.samples.as_chunks::<2>().0.iter().enumerate() {
         let frame = taken.clock + k as u64;
         assert_eq!(
             (pair[0].to_bits(), pair[1].to_bits()),
@@ -209,7 +209,7 @@ fn a_frame_is_never_torn_by_the_callback_writing_over_it() {
         let over = writer.is_finished();
         match reader.take(100) {
             Some(taken) => {
-                for (k, pair) in taken.samples.chunks_exact(2).enumerate() {
+                for (k, pair) in taken.samples.as_chunks::<2>().0.iter().enumerate() {
                     let frame = taken.clock + k as u64;
                     assert_eq!(pair[0].to_bits(), bits(frame, 0).to_bits(), "frame {frame}");
                     assert_eq!(pair[1].to_bits(), bits(frame, 1).to_bits(), "frame {frame}");
