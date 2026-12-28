@@ -1,0 +1,29 @@
+[package]
+name = "sound-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The finished mix from one machine to another over iroh: a device's endpoint, home's sender and the listener's end"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+sound-stream.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+iroh.workspace = true
+# Which congestion controller a connection uses is named in this crate only.
+noq-proto.workspace = true
+# The clock it tells the time by: std's, a page's own in a browser.
+web-time.workspace = true
+n0-future.workspace = true
+tokio = { workspace = true, features = ["sync", "macros", "io-util"] }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+iroh = { workspace = true, features = ["portmapper", "fast-apple-datapath"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync"] }

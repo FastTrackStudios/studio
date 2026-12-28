@@ -50,8 +50,8 @@
    1 benchmark-scenarios
   10 block-faces
    4 browser
-  60 carrier
-   5 carrier-conformance
+  61 carrier
+   6 carrier-conformance
   11 carrier-fake
   25 changes
    2 changes-conformance
@@ -195,6 +195,7 @@
    6 ignition-link
   18 input-select
    3 interchange
+   0 iroh-carrier
  198 item
    7 job-board
   30 jobs
@@ -489,7 +490,9 @@
    7 song-structure
    9 song-template
   10 sound-card
+   0 sound-link
    1 sound-space
+   1 sound-stream
   29 sound-tags
  164 spelling
    8 stage-3d

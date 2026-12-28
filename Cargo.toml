@@ -532,13 +532,16 @@ signal-view-model = { path = "features/signal/chain/signal-view-model" }
 signal-widgets = { path = "features/ui/kit/signal-widgets" }
 slicing-dsp = { path = "features/project/editing-tools/slicing-dsp" }
 slip-dsp = { path = "features/project/editing-tools/slip-dsp" }
+iroh-carrier = { path = "features/session/carriers/iroh-carrier" }
 socket-carrier = { path = "features/session/carriers/socket-carrier" }
 song = { path = "features/setlists/songs/song" }
 song-chart = { path = "features/music/chord-charts/song-chart" }
 song-key = { path = "features/music/key/song-key" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
+sound-link = { path = "features/session/remote/sound-link" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
+sound-stream = { path = "features/session/remote/sound-stream" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
 spelling = { path = "features/music/key/spelling" }
 stage-3d = { path = "features/lighting/stage/stage-3d" }
@@ -688,6 +691,13 @@ plist = "1.10"
 # A sandboxed plug-in's blocks, in memory both processes map (plugin-sandbox).
 memmap2 = "0.9"
 tokio = { version = "1", default-features = false }
+# Peer to peer QUIC (sound-link, iroh-carrier): direct where a hole can be
+# punched, else through a relay that can't read it. Pinned to the version our
+# relay runs (FastTrackStudios/infra), with the congestion controllers it's
+# built with, and tasks and timers that are the browser's in a page.
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring"] }
+noq-proto = { version = "=1.7.0", default-features = false }
+n0-future = "0.3"
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 divan = "0.1"
