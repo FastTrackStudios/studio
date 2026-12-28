@@ -172,3 +172,39 @@ fn a_kit_not_cut_yet_is_heard_on_the_lanes_that_play() {
     song.lanes.insert(TrackId(1), play(&comp));
     assert_eq!(heard(&song), [(1, 0.0, 2.0, 0.0), (3, 2.0, 4.0, 1.99)]);
 }
+
+#[test]
+fn a_repeated_take_keeps_its_own_hits_until_a_copy_is_moved() {
+    let (mut song, group) = song();
+    song.items = Items::from_items((0..1000).flat_map(|n| {
+        let position = 2.0 + n as f64 * 0.875;
+        [audio(n + 1, 1, position, 1., 0.25), audio(n + 1001, 2, position, 1., 0.25)]
+    }));
+    let playing = song.playing(&group);
+    for n in 0..1000 {
+        let at = 2.5 + f64::from(n) * 0.875;
+        assert_eq!(playing.heard(&hit(at)), [at]);
+    }
+    song.items = song
+        .items
+        .apply(&ItemAction::MoveItem {
+            id: ItemId(1001),
+            track: TrackId(1),
+            position: 2.25,
+        })
+        .unwrap();
+    assert_eq!(song.playing(&group).heard(&hit(2.5)), [2.75]);
+}
+
+#[test]
+fn aligned_overlaps_keep_each_placement_including_crossfade_ties() {
+    let (mut song, group) = song();
+    let copies = [0., 0.025, 0.050, 0.051, 1.];
+    song.items = Items::from_items(
+        copies
+            .into_iter()
+            .enumerate()
+            .flat_map(|(n, position)| [audio(n as u64 + 1, 1, position, 1., 0.), audio(n as u64 + 101, 2, position, 1., 0.)]),
+    );
+    assert_eq!(song.plays_all(&group, 0., &ClassLabel::new("Hit")), [0., 0.025, 0.050]);
+}
