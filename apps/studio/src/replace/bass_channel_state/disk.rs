@@ -46,6 +46,7 @@ pub(crate) fn list(root: &Path) -> Result<Vec<BassPreset>, String> {
             }
             // The editor applies mic settings only with a local pack selected.
             values[40] = f64::from(values[4].round() != 0.);
+            values[42] = 1.;
             let name = path
                 .strip_prefix(root)
                 .unwrap_or(&path)
@@ -162,5 +163,6 @@ mod tests {
         assert_eq!(rows[0].name, "Group / Tone");
         assert_eq!(rows[0].values[11], 0.7);
         assert_eq!(rows[0].values[24], 1.);
+        assert_eq!(rows[0].values[42], 1.);
     }
 }

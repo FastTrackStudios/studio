@@ -248,3 +248,55 @@ fn dynamic_drive_is_silent_at_rest_and_stable_at_full_drive() {
         assert!(peak > 0.);
     }
 }
+
+#[test]
+fn linked_cabinet_uses_active_mic_levels_on_the_dry_low_band() {
+    let mut channel = make();
+    let mut v = DEFAULTS;
+    v[29] = -8.;
+    v[36] = 2.;
+    v[30] = 1.;
+    v[38] = 1.;
+    for (linked, a, b, trim) in [
+        (0., 1., 1., 0.),
+        (1., 1., 1., -3.),
+        (1., 0., 1., 2.),
+        (1., 1., 0., -8.),
+        (1., 0., 0., 0.),
+    ] {
+        v[42] = linked;
+        v[25] = a;
+        v[32] = b;
+        channel.configure(v);
+        assert!((channel.levels[2] - 10_f64.powf((v[9] + trim) / 20.)).abs() < 1e-12);
+    }
+    v[25] = 1.;
+    channel.set_cabinet(None);
+    channel.configure(v);
+    assert_eq!(channel.levels[2], 10_f64.powf(v[9] / 20.));
+}
+
+#[test]
+fn only_linked_cabinets_pass_upper_bands_with_both_mics_off() {
+    let mut v = DEFAULTS;
+    for i in [2, 6, 25, 32] {
+        v[i] = 0.;
+    }
+    let mut legacy = make();
+    legacy.configure(v);
+    v[42] = 1.;
+    let mut linked = make();
+    linked.configure(v);
+    v[24] = 0.;
+    let mut bypass = make();
+    bypass.configure(v);
+    let mut heard = false;
+    for i in 0..2048 {
+        let input = [(i as f64 * 0.1).sin() * 0.1; 2];
+        let out = linked.frame(input);
+        assert_eq!(out, bypass.frame(input));
+        assert_eq!(legacy.frame(input), [0.; 2]);
+        heard |= out[0].abs() > 1e-6;
+    }
+    assert!(heard);
+}

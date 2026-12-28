@@ -73,6 +73,7 @@ pub struct Channel {
     history: [[f64; 2]; 4],
     slots: [[cab::Slot; 2]; 2],
     pack_models: Option<usize>,
+    cabinet_active: bool,
     alignment: u32,
     low: low::Low,
     last_low: [f64; 6],
@@ -94,6 +95,7 @@ impl Channel {
             history: [[0.; 2]; 4],
             sides: std::array::from_fn(|_| Side::new(rate)),
             pack_models: None,
+            cabinet_active: false,
             alignment: 0,
             slots: custom.map(|pair| pair.map(cab::Slot::new)),
             last_low: [0.; 6],
@@ -151,6 +153,24 @@ impl Channel {
         }
         // Driven paths were calibrated at their default −12 dB level.
         self.levels = [v[0], v[1], v[9], v[12] + 12., v[16] + 12.].map(|value| 10_f64.powf(value / 20.));
+        let a = v[25] >= 0.5;
+        let b = v[32] >= 0.5;
+        let linked = v[42] >= 0.5;
+        let available = self
+            .pack_models
+            .is_none_or(|n| n > 0 && (!a || (v[26] as usize) < n) && (!b || (v[33] as usize) < n));
+        self.cabinet_active = v[24] >= 0.5 && available && (!linked || a || b);
+        // Imported presets keep the low path dry but share the active
+        // microphones' mean trim in dB. Pan and polarity affect only the cones.
+        if linked && self.cabinet_active {
+            let trim = match (a, b) {
+                (true, true) => (v[29] + v[36]) * 0.5,
+                (true, false) => v[29],
+                (false, true) => v[36],
+                _ => 0.,
+            };
+            self.levels[2] *= 10_f64.powf(trim / 20.);
+        }
         if self.values[7..9] != v[7..9] {
             self.low.update(self.rate, v[8], v[7]);
         }
@@ -206,10 +226,7 @@ impl Channel {
             self.sides[i].dry.rotate_left(1);
             let dry = std::mem::replace(&mut self.sides[i].dry[5], x);
             let upper = if strip { self.sides[i].driven(x, v, &self.levels) } else { dry };
-            let available = self
-                .pack_models
-                .is_none_or(|n| n > 0 && (v[25] < 0.5 || (v[26] as usize) < n) && (v[32] < 0.5 || (v[33] as usize) < n));
-            let pair = if v[24] >= 0.5 && available {
+            let pair = if self.cabinet_active {
                 let send = if strip { upper * 7.943282347 } else { upper };
                 let a = self.slots[i][0].process(send);
                 let b = self.slots[i][1].process(send);
