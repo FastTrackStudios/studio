@@ -120,7 +120,81 @@ pub fn edit(landings: Vec<Landing>) -> Vec<Edit> {
 /// on items.
 #[must_use]
 pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: PointerAt, held: Held, bindings: &Bindings) -> Vec<Landing> {
-    let with = |item: ItemId| along(project, timeline, item);
+    locations(project, timeline, grab, at, held, bindings, None)
+}
+
+/// A drag asks for the same group on every motion. Keep its ids only for
+/// that drag. Selection, lanes and links can change underneath it, even
+/// when the items themselves are unchanged. Release always starts fresh.
+#[derive(Default)]
+pub(crate) struct Motion(Option<Followers>);
+
+struct Followers {
+    items: item::Items,
+    lanes: project::lanes::Compings,
+    groups: group::Groups,
+    editing: editing::Editing,
+    selected: Vec<ItemId>,
+    going: Vec<ItemId>,
+}
+
+impl Motion {
+    fn along<'a>(&mut self, project: &'a ProjectState, timeline: &Timeline, item: ItemId) -> Vec<&'a Item> {
+        if let Some(last) = &self.0
+            && last.going.first() == Some(&item)
+            && last.selected == timeline.presence.items
+            && last.items == project.items
+            && last.lanes == project.compings
+            && last.groups == project.groups
+            && last.editing == project.editing
+        {
+            return last.going.iter().filter_map(|id| project.items.get(*id)).collect();
+        }
+        let going = along(project, timeline, item);
+        self.0 = Some(Followers {
+            items: project.items.clone(),
+            lanes: project.compings.clone(),
+            groups: project.groups.clone(),
+            editing: project.editing.clone(),
+            selected: timeline.presence.items.clone(),
+            going: going.iter().map(|item| item.id).collect(),
+        });
+        going
+    }
+
+    pub(crate) fn preview(
+        &mut self,
+        project: &ProjectState,
+        timeline: &Timeline,
+        grab: Grab,
+        at: PointerAt,
+        held: Held,
+        bindings: &Bindings,
+    ) -> Vec<Landing> {
+        locations(project, timeline, grab, at, held, bindings, Some(self))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Phase {
+    Preview,
+    Release,
+}
+
+fn locations(
+    project: &ProjectState,
+    timeline: &Timeline,
+    grab: Grab,
+    at: PointerAt,
+    held: Held,
+    bindings: &Bindings,
+    mut motion: Option<&mut Motion>,
+) -> Vec<Landing> {
+    let phase = if motion.is_some() { Phase::Preview } else { Phase::Release };
+    let mut with = |item: ItemId| match motion.as_deref_mut() {
+        Some(motion) => motion.along(project, timeline, item),
+        None => along(project, timeline, item),
+    };
     match grab {
         Grab::Move {
             item,
@@ -140,7 +214,7 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
                 } else {
                     along_off(project, timeline, item)
                 };
-                moved(project, &going, to, copy || bindings.copies(held), timeline.view.fades)
+                moved(project, &going, to, copy || bindings.copies(held), timeline.view.fades, phase)
             }
         }
         Grab::Trim { item, edge, .. } => trimmed(project, &with(item), edge, at.seconds),
@@ -246,6 +320,7 @@ pub(super) fn moved(
     (to, onto): (f64, TrackId),
     copy: bool,
     prefs: timeline::FadeDefaults,
+    phase: Phase,
 ) -> Vec<Landing> {
     let Some(first) = items.first() else { return Vec::new() };
     let how = if copy { Reshape::Copy } else { Reshape::Move };
@@ -265,7 +340,9 @@ pub(super) fn moved(
             end: to + first.length,
             ..Landing::staying(first, how, [place])
         };
-        if let Some(id) = copy {
+        if phase == Phase::Release
+            && let Some(id) = copy
+        {
             let made = Item { id, ..(*first).clone() };
             landing.actions.extend(hangs_on(project, &[(made, first.id)]));
         }
@@ -283,9 +360,13 @@ pub(super) fn moved(
     if (by, down) == (0.0, 0) {
         return Vec::new();
     }
-    let mut next = next_item_id(project);
+    let mut next = if copy { next_item_id(project) } else { 0 };
     let mut groups: HashMap<u32, u32> = HashMap::new();
-    let mut group = project.items.all().iter().filter_map(|item| item.group).max().unwrap_or(0);
+    let mut group = if copy {
+        project.items.all().iter().filter_map(|item| item.group).max().unwrap_or(0)
+    } else {
+        0
+    };
     let landed: Vec<Item> = items
         .iter()
         .map(|item| {
@@ -338,6 +419,9 @@ pub(super) fn moved(
             }
         })
         .collect();
+    if phase == Phase::Preview {
+        return landings;
+    }
     let faded = if prefs.automatic {
         crossfades(project, &landed, prefs.shape.unwrap_or(item::FadeShape::EqualPower))
     } else {

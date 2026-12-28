@@ -698,6 +698,7 @@ fn folded_grab(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Opt
 /// The lanes' drag: what [`taken`] takes hold of, previewed as it
 /// goes ([`drag::progress`], [`drag::release`]) and let go as one step.
 pub struct Drag {
+    motion: drag::land::Motion,
     scene: SceneRef,
     grab: Option<Grab>,
     folded: Option<Timeline>,
@@ -715,6 +716,7 @@ impl Drag {
     #[must_use]
     pub fn new(scene: SceneRef) -> Drag {
         Drag {
+            motion: Default::default(),
             scene,
             grab: None,
             folded: None,
@@ -845,7 +847,7 @@ impl Drag {
             let scene = self.scene.borrow();
             let landings = match grab {
                 Grab::NextFadeShape { .. } => Vec::new(),
-                _ => drag::land::land(
+                _ => self.motion.preview(
                     &scene.project,
                     self.folded.as_ref().unwrap_or(&scene.timeline),
                     grab,
@@ -870,10 +872,14 @@ impl Drag {
             (going, landings)
         };
         let readout = landings.first().and_then(drag::land::Landing::readout);
-        // A preview already has the item's destination and its actions.
+        // A preview already has each item's destination.
         // Retiming a kit is a commit operation: applying the release to a
         // throwaway project here copies the entire song on every motion.
-        let actions = if landings.is_empty() {
+        let actions = if matches!(grab, Grab::Swipe { .. }) {
+            // The gesture paints the selected range. Constructing a comp
+            // across all the grouped tracks is only needed at release.
+            Vec::new()
+        } else if landings.is_empty() {
             acts(self.release_at(pointer, keys))
         } else {
             acts(drag::land::edit(landings.clone()))
@@ -997,6 +1003,7 @@ impl Drag {
     fn done(&mut self) {
         self.folded = None;
         self.drawing_on = None;
+        self.motion = Default::default();
         (self.grab, self.still, self.last) = (None, None, None);
         let mut scene = self.scene.borrow_mut();
         (scene.gesture, scene.holding, scene.cursor) = (None, None, None);
