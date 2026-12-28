@@ -5,7 +5,7 @@
 use crate::*;
 
 use gain_staging::{GainStagingAction, Heard, MatchLoudness, Refused, Staged, Where, moves};
-use render::{Listening as _, Tap};
+use render::Tap;
 
 /// Where a control of `strip` stands, dB.
 fn set_db(strip: &mixer::Strip, control: Where) -> f64 {
@@ -139,21 +139,22 @@ impl Engine {
             bands: Default::default(),
         };
         let heard = self
-            .listening
-            .listen(listen)
+            .levels
+            .get(&listen)
             .map_err(|why| Refused::NotMeasured { why: why.to_string() })?;
-        let heard: Vec<Heard> = heard
+        let heard: Vec<Heard> = listen
             .points
             .iter()
-            .map(|point| {
-                let strip = state.mixer.strip(point.point.track);
+            .zip(heard)
+            .map(|(point, loudness)| {
+                let strip = state.mixer.strip(point.track);
                 Heard {
-                    track: point.point.track,
-                    integrated_lufs: point.figures.loudness.integrated_lufs,
-                    true_peak_dbtp: point.figures.loudness.true_peak_dbtp,
+                    track: point.track,
+                    integrated_lufs: loudness.integrated_lufs,
+                    true_peak_dbtp: loudness.true_peak_dbtp,
                     set_db: set_db(&strip, asked.control),
-                    received: receives(&state, point.point.track),
-                    nested: nested(&state, asked, point.point.track),
+                    received: receives(&state, point.track),
+                    nested: nested(&state, asked, point.track),
                 }
             })
             .collect();

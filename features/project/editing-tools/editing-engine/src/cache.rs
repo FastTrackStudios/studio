@@ -55,7 +55,7 @@ impl Cache {
         *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Entries::default();
     }
 
-    fn digest(&self, path: &Path, resume: &dyn Fn() -> bool) -> Option<Key> {
+    pub(crate) fn digest(&self, path: &Path, resume: &dyn Fn() -> bool) -> Option<Key> {
         let before = Stamp::read(path)?;
         if let Some((stamp, key)) = self.0.lock().ok()?.files.get(path)
             && *stamp == before

@@ -36,12 +36,21 @@ impl Builder {
         jobs: jobs::JobsRef,
         on: bool,
         preparation: editing_engine::Preparation,
+        levels: std::sync::Weak<render_engine::levels::Levels>,
         busy: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Builder {
         let busy = Arc::new(busy);
         let analysis = on.then(|| {
             let playing = busy.clone();
-            preparation.start(move || !playing(), realtime_thread::lower_current)
+            preparation.start(
+                move || !playing(),
+                realtime_thread::lower_current,
+                move |tracks, idle| {
+                    if let Some(levels) = levels.upgrade() {
+                        levels.prepare(tracks, idle);
+                    }
+                },
+            )
         });
         let (asking, asked) = mpsc::channel::<(u64, Vec<MediaId>)>();
         let song = Arc::new(AtomicU64::new(0));

@@ -42,6 +42,17 @@ impl Preparation {
         self.cache.clear()
     }
 
+    /// Identify the source files of a rendered mix. A request can decline
+    /// hashing a new file by returning false from the callback.
+    pub fn fingerprint(&self, sources: &[String], resume: &dyn Fn() -> bool) -> Option<[u8; 32]> {
+        let folder = self.folder();
+        let mut hash = blake3::Hasher::new();
+        for source in sources.iter().collect::<std::collections::BTreeSet<_>>() {
+            hash.update(&self.cache.digest(&folder.join(source), resume)?);
+        }
+        Some(*hash.finalize().as_bytes())
+    }
+
     fn folder(&self) -> PathBuf {
         self.folder.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().into()
     }
@@ -182,7 +193,12 @@ pub struct Worker {
 }
 
 impl Preparation {
-    pub fn start(&self, idle: impl Fn() -> bool + Send + 'static, lower: fn() -> bool) -> Worker {
+    pub fn start(
+        &self,
+        idle: impl Fn() -> bool + Send + 'static,
+        lower: fn() -> bool,
+        levels: impl Fn(&[track::TrackId], &dyn Fn() -> bool) + Send + 'static,
+    ) -> Worker {
         let (wake, receiver) = std::sync::mpsc::sync_channel(1);
         let pending = Arc::new(Mutex::new(None::<(item::Items, tempo_map::TempoMap)>));
         let weak = Arc::downgrade(&pending);
@@ -207,6 +223,15 @@ impl Preparation {
                         break;
                     }
                     preparation.prepare(item, &tempo, &resume);
+                }
+                if resume() {
+                    let tracks = items
+                        .all()
+                        .iter()
+                        .filter(|item| item.kind == audio_item::KIND && !item.muted)
+                        .map(|item| item.track)
+                        .collect::<std::collections::BTreeSet<_>>();
+                    levels(&tracks.into_iter().collect::<Vec<_>>(), &resume);
                 }
             }
         });

@@ -1,0 +1,278 @@
+//! Gain staging hears the exact mixer tap. A peak or an average from
+//! individual clips cannot account for overlaps, sends, rides and effects.
+//! Keep the gated measurement, never a song's worth of rendered samples.
+use std::sync::{Arc, Mutex};
+
+use render::{Hears, Listen, ListenError, Loudness, Mixdown, Point, Span, Tap};
+use track::TrackId;
+
+use crate::{JobsRef, Work, measure::Meter};
+
+/// Measurements for the currently open mix. The caller provides the
+/// recording fingerprint from the same worker that measures clips.
+pub struct Levels {
+    fingerprint: Fingerprint,
+    mix: Arc<dyn Mixdown>,
+    jobs: JobsRef,
+    ready: Mutex<Option<Ready>>,
+}
+
+pub type Fingerprint = Arc<dyn Fn(&[String], &dyn Fn() -> bool) -> Option<[u8; 32]> + Send + Sync>;
+
+struct Ready {
+    key: [u8; 32],
+    points: std::collections::BTreeMap<Point, Loudness>,
+}
+
+impl Levels {
+    #[must_use]
+    pub fn new(mix: Arc<dyn Mixdown>, jobs: JobsRef, fingerprint: Fingerprint) -> Self {
+        Self {
+            mix,
+            jobs,
+            fingerprint,
+            ready: Mutex::new(None),
+        }
+    }
+
+    pub fn clear(&self) {
+        self.ready.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    }
+
+    fn measure(&self, point: &Point, span: Span, mut advance: impl FnMut(u64) -> Result<(), ListenError>) -> Result<Loudness, ListenError> {
+        let rate = self.mix.rate();
+        let mut left = (span.seconds() * f64::from(rate) + 0.5) as u64;
+        let upto = span.from + left as f64 / f64::from(rate);
+        let hears = Hears::Point { point: point.clone() };
+        let mut mixing = self.mix.start(&hears, span.from, upto).map_err(|why| ListenError::Failed { why })?;
+        let mut meter = Meter::new(rate);
+        let mut block = Vec::new();
+        while left > 0 {
+            let now = left.min(crate::files::BLOCK);
+            block.clear();
+            mixing.render(now, &mut block).map_err(|why| ListenError::Failed { why })?;
+            meter.push(&block);
+            advance(now)?;
+            left -= now;
+        }
+        Ok(meter.finish().0)
+    }
+
+    /// Reuse only values prepared for these exact recordings and this
+    /// mixer state. The project key alone cannot detect a replaced WAV.
+    fn key(&self, song: &render::SongNow, resume: &dyn Fn() -> bool) -> Option<[u8; 32]> {
+        let recordings = (self.fingerprint)(&song.media, resume)?;
+        let mut hash = blake3::Hasher::new();
+        hash.update(b"session-gain-staging-1");
+        hash.update(&recordings);
+        hash.update(&self.mix.rate().to_le_bytes());
+        hash.update(&song.key.to_le_bytes());
+        hash.update(song.folder.as_bytes());
+        Some(*hash.finalize().as_bytes())
+    }
+
+    pub fn prepare(&self, tracks: &[TrackId], resume: &dyn Fn() -> bool) {
+        if tracks.is_empty() || !resume() {
+            return;
+        }
+        let song = self.mix.song();
+        let span = Span {
+            from: 0.,
+            to: render::song_end(song.items_end, &song.marks),
+        };
+        if span.to <= 0. {
+            return;
+        }
+        let Some(key) = self.key(&song, resume) else { return };
+        for at in [Tap::PreFx, Tap::PostFader] {
+            for &track in tracks {
+                if !resume() {
+                    return;
+                }
+                let point = Point { track, at: at.clone() };
+                if self.kept(&key, &point).is_some() {
+                    continue;
+                }
+                let path = Self::cache_path(&song.folder, key, &point);
+                if let Some(level) = path.as_deref().and_then(|path| Self::read(path, &key, &point)) {
+                    self.put(key, point, level);
+                    continue;
+                }
+                let Ok(level) = self.measure(&point, span, |_| if resume() { Ok(()) } else { Err(ListenError::Cancelled) }) else {
+                    continue;
+                };
+                if !resume() || self.key(&self.mix.song(), &|| false) != Some(key) {
+                    return;
+                }
+                if let Some(path) = path {
+                    let _ = Self::save(&path, &key, &point, level);
+                }
+                self.put(key, point, level);
+            }
+        }
+    }
+
+    fn cache_path(folder: &str, key: [u8; 32], point: &Point) -> Option<std::path::PathBuf> {
+        let folder = std::path::Path::new(folder);
+        let track = point.track.0;
+        let tap = match point.at {
+            Tap::PreFx => "trim",
+            Tap::PostFader => "fader",
+            _ => return None,
+        };
+        folder.is_absolute().then(|| {
+            folder
+                .join("Peaks")
+                .join(format!("{}-{track}-{tap}.levels", blake3::Hash::from(key).to_hex()))
+        })
+    }
+
+    fn read(path: &std::path::Path, key: &[u8; 32], point: &Point) -> Option<Loudness> {
+        use std::io::Read as _;
+        let mut bytes = [0; 72];
+        std::fs::File::open(path).ok()?.read_exact(&mut bytes).ok()?;
+        if Self::checksum(key, point, &bytes[32..]).as_bytes() != &bytes[..32] {
+            return None;
+        }
+        let mut numbers = [0.; 5];
+        for (value, raw) in numbers.iter_mut().zip(bytes[32..].as_chunks::<8>().0) {
+            *value = f64::from_le_bytes(*raw);
+        }
+        let [integrated_lufs, short_term_max_lufs, range_lu, true_peak_dbtp, peak_dbfs] = numbers;
+        Some(Loudness {
+            integrated_lufs,
+            short_term_max_lufs,
+            range_lu,
+            true_peak_dbtp,
+            peak_dbfs,
+        })
+    }
+
+    fn checksum(key: &[u8; 32], point: &Point, bytes: &[u8]) -> blake3::Hash {
+        let mut hash = blake3::Hasher::new_keyed(key);
+        hash.update(&point.track.0.to_le_bytes());
+        hash.update(&[u8::from(point.at == Tap::PostFader)]);
+        hash.update(bytes);
+        hash.finalize()
+    }
+
+    fn save(path: &std::path::Path, key: &[u8; 32], point: &Point, level: Loudness) -> Option<()> {
+        use std::io::Write as _;
+        let values = [
+            level.integrated_lufs,
+            level.short_term_max_lufs,
+            level.range_lu,
+            level.true_peak_dbtp,
+            level.peak_dbfs,
+        ];
+        let bytes = values.map(f64::to_le_bytes);
+        let bytes = bytes.as_flattened();
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        let tmp = path.with_extension(format!("{}.partial", std::process::id()));
+        let mut file = std::fs::File::create_new(&tmp).ok()?;
+        let wrote = file
+            .write_all(Self::checksum(key, point, bytes).as_bytes())
+            .and_then(|()| file.write_all(bytes));
+        drop(file);
+        if wrote.and_then(|()| std::fs::rename(&tmp, path)).is_err() {
+            let _ = std::fs::remove_file(tmp);
+            return None;
+        }
+        Some(())
+    }
+
+    fn kept(&self, key: &[u8; 32], point: &Point) -> Option<Loudness> {
+        let ready = self.ready.lock().ok()?;
+        ready.as_ref().filter(|r| &r.key == key)?.points.get(point).copied()
+    }
+
+    fn put(&self, key: [u8; 32], point: Point, level: Loudness) {
+        let mut ready = self.ready.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if ready.as_ref().is_none_or(|r| r.key != key) {
+            *ready = Some(Ready {
+                key,
+                points: Default::default(),
+            });
+        }
+        if let Some(r) = &mut *ready {
+            r.points.insert(point, level);
+        }
+    }
+
+    /// Read the control points in request order. Only missing taps render.
+    ///
+    /// # Errors
+    /// Invalid points, a failed render or cancellation.
+    pub fn get(&self, request: &Listen) -> Result<Vec<Loudness>, ListenError> {
+        request.check()?;
+        let song = self.mix.song();
+        let key = if !request.fresh && request.span.from == 0. && request.span.to == render::song_end(song.items_end, &song.marks) {
+            self.key(&song, &|| false)
+        } else {
+            None
+        };
+        let mut job = None;
+        let mut levels = Vec::with_capacity(request.points.len());
+        for point in &request.points {
+            if song.tracks.get(point.track).is_none() {
+                return Err(ListenError::NoSuchTrack { track: point.track });
+            }
+            let level = key.and_then(|key| self.kept(&key, point));
+            if let Some(level) = level {
+                levels.push(level);
+                continue;
+            }
+            let work = job.get_or_insert_with(|| {
+                let mut work = Work::start(Some(&self.jobs), "Measuring loudness".into());
+                work.total((request.span.seconds() * f64::from(self.mix.rate()) + 0.5) as u64 * request.points.len() as u64);
+                work
+            });
+            levels.push(self.measure(point, request.span, |frames| work.advance(frames))?);
+        }
+        Ok(levels)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::support::{RATE, Tones, tone};
+    use track::Track;
+
+    #[test]
+    fn prepared_taps_match_the_original_render_and_follow_the_mix_and_recording() {
+        let samples = tone(337., 0.16, 0.15, 4.1, 4.27);
+        let expected = crate::measure::figures(&samples, RATE, Default::default()).loudness;
+        let track = TrackId(1);
+        let mix = Tones::new(vec![(Track::new(track, "Audio"), samples)], Default::default(), ".");
+        let sources = Arc::new(std::sync::atomic::AtomicU8::new(1));
+        let file = sources.clone();
+        let levels = Levels::new(
+            mix.clone(),
+            Arc::new(jobs_fake::BoardJobs::new()),
+            Arc::new(move |_, _| Some([file.load(std::sync::atomic::Ordering::Relaxed); 32])),
+        );
+        let point = Point { track, at: Tap::PreFx };
+        let song = mix.song();
+        let request = Listen {
+            points: vec![point.clone()],
+            span: Span::new(0., song.items_end),
+            solo: Default::default(),
+            fresh: false,
+            exact: false,
+            bands: Default::default(),
+        };
+        let key = || levels.key(&mix.song(), &|| false).unwrap();
+        assert_eq!(levels.get(&request).unwrap(), vec![expected]);
+        levels.prepare(&[track], &|| false);
+        assert!(levels.kept(&key(), &point).is_none());
+        levels.prepare(&[track], &|| true);
+        assert_eq!(levels.kept(&key(), &point), Some(expected));
+        assert_eq!(levels.get(&request).unwrap(), vec![expected]);
+        sources.store(2, std::sync::atomic::Ordering::Relaxed);
+        assert!(levels.kept(&key(), &point).is_none());
+        sources.store(1, std::sync::atomic::Ordering::Relaxed);
+        mix.edit();
+        assert!(levels.kept(&key(), &point).is_none());
+    }
+}

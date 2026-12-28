@@ -354,6 +354,7 @@ pub struct Engine {
     /// appear: what the arrangement draws waveforms from.
     pub peaks: media::PeakStoreRef,
     peak_builder: Arc<peaks::Builder>,
+    levels: Arc<render_engine::levels::Levels>,
     /// Songs streamed in, the quality heard, songs prepared to share
     /// (`streaming-store`).
     pub streaming: media_streaming::StreamingRef,
@@ -1140,11 +1141,19 @@ fn start_shared(
         rate: config.rate.hz(),
     });
     let peaks = Arc::new(Traced(peak_store::PeakFiles::new(media.clone()).with_jobs(jobs.clone())));
+    let preparation = editing_engine::Preparation::new(media.clone(), config.rate.hz(), media_folder.clone());
+    let sources = preparation.clone();
+    let levels = Arc::new(render_engine::levels::Levels::new(
+        mixdown.clone(),
+        jobs.clone(),
+        Arc::new(move |media, resume| sources.fingerprint(media, resume)),
+    ));
     let peak_builder = Arc::new(peaks::Builder::start(
         peaks.clone(),
         jobs.clone(),
         config.keep_beside_media,
-        editing_engine::Preparation::new(media.clone(), config.rate.hz(), media_folder.clone()),
+        preparation,
+        Arc::downgrade(&levels),
         {
             let (transport, recorder) = (transport.clone(), Arc::downgrade(&recorder));
             move || transport.state().playing || recorder.upgrade().is_some_and(|r| r.state().recording())
@@ -1208,6 +1217,7 @@ fn start_shared(
         no_video: Arc::new(video::FramePool::new(1, 1, 1)),
         peaks,
         peak_builder,
+        levels,
         streaming,
         config,
         workers,

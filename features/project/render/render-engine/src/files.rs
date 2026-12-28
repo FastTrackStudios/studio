@@ -16,7 +16,7 @@ use render::{Channels, FileType, Format, Hears, ListenError, Mixdown, PlannedFil
 use crate::{Work, measure};
 
 /// Frames rendered at a time between looks at whether to stop.
-const BLOCK: u64 = 8_192;
+pub(crate) const BLOCK: u64 = 8_192;
 
 /// Interleaved stereo at `from`'s rate as `to`'s, `frames` long there.
 pub(crate) fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f32>, ListenError> {

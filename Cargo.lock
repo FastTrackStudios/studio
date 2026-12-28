@@ -19102,6 +19102,7 @@ dependencies = [
  "architect",
  "audio",
  "audio-files",
+ "blake3",
  "dsp-core",
  "hound",
  "jobs",
