@@ -15,6 +15,7 @@ use media::{MediaId, MediaStore as _, MediaStoreRef};
 
 use super::{Together, analysis::Analysis, as_recorded};
 use crate::{EditingEngine, Work, cache::Cache};
+use jobs::Jobs as _;
 
 #[derive(Clone)]
 pub struct Preparation {
@@ -113,7 +114,12 @@ impl EditingEngine {
         prep.get(&prep.folder(), item, &|| true)
     }
 
-    pub(super) fn prepare_missing(&mut self, tempo: &tempo_map::TempoMap, sets: &[Together]) -> Result<(), ArrangeError> {
+    pub(super) fn prepare_missing(
+        &mut self,
+        tempo: &tempo_map::TempoMap,
+        sets: &[Together],
+        work: &mut Work<'_>,
+    ) -> Result<(), ArrangeError> {
         let Some(prep) = &mut self.prepared else { return Ok(()) };
         let folder = prep.folder();
         let mut available = crate::cache::BUDGET;
@@ -135,7 +141,9 @@ impl EditingEngine {
         if missing.is_empty() {
             return Ok(());
         }
-        let work = Mutex::new(Work::start(self.jobs.as_ref(), "Analysing audio".into(), missing.len() as u64));
+        work.total = missing.len() as u64 + 1;
+        let board = work.jobs.zip(work.id);
+        let work = Mutex::new(work);
         // A cold request must not hash a long take to read a short selection.
         // These values live for this request only. The idle worker owns
         // content validation and publication for subsequent edits.
@@ -143,7 +151,7 @@ impl EditingEngine {
         let remaining = AtomicUsize::new(available);
         let index = AtomicUsize::new(0);
         let cancelled = std::sync::atomic::AtomicBool::new(false);
-        let running = || !cancelled.load(Ordering::Relaxed);
+        let running = || !cancelled.load(Ordering::Relaxed) && !board.is_some_and(|(jobs, id)| jobs.is_cancelled(id));
         let longest = missing
             .iter()
             .map(|item| (item.length * prep.rate) as usize)

@@ -246,12 +246,9 @@ impl Levels {
         let ready = self.song();
         let can_reuse = ready.is_some();
         let song = ready.unwrap_or_else(|| self.mix.song());
-        let key =
-            if can_reuse && !request.fresh && request.span.from == 0. && request.span.to == render::song_end(song.items_end, &song.marks) {
-                self.key(&song, &|| false)
-            } else {
-                None
-            };
+        let full =
+            can_reuse && !request.fresh && request.span.from == 0. && request.span.to == render::song_end(song.items_end, &song.marks);
+        let key = if full { self.key(&song, &|| false) } else { None };
         let mut job = None;
         let mut levels = Vec::with_capacity(request.points.len());
         for point in &request.points {
@@ -268,7 +265,33 @@ impl Levels {
                 work.total((request.span.seconds() * f64::from(self.mix.rate()) + 0.5) as u64 * request.points.len() as u64);
                 work
             });
+            // Hear only the requested strip first, with the same eligibility
+            // checks as background preparation. Unsupported routes still
+            // render the exact mixer tap. A cancellation must never retry.
+            if full
+                && matches!(point.at, Tap::PreFx | Tap::PostFader)
+                && let Some(direct) = &self.direct
+            {
+                let before = work.done;
+                let mut meter = Meter::new(self.mix.rate());
+                let complete = direct(point.track, point.at == Tap::PostFader, request.span.to, &mut |block| {
+                    if work.advance((block.len() / 2) as u64).is_err() {
+                        return false;
+                    }
+                    meter.push(block);
+                    true
+                });
+                work.advance(0)?;
+                if complete.is_some() {
+                    levels.push(meter.finish().0);
+                    continue;
+                }
+                work.done = before;
+            }
             levels.push(self.measure(point, request.span, |frames| work.advance(frames))?);
+        }
+        if let Some(mut work) = job {
+            work.advance(0)?;
         }
         Ok(levels)
     }
@@ -279,6 +302,39 @@ mod tests {
     use super::*;
     use crate::tests::support::{RATE, Tones, tone};
     use track::Track;
+
+    #[test]
+    fn cancelling_a_requested_strip_stops_before_full_mix_fallback() {
+        use jobs::Jobs as _;
+        let track = TrackId(1);
+        let mix = Tones::new(
+            vec![(Track::new(track, "Audio"), tone(337., 0.16, 0.15, 4.1, 4.27))],
+            Default::default(),
+            ".",
+        );
+        let jobs = Arc::new(jobs_fake::BoardJobs::new());
+        let board = jobs.clone();
+        let levels = Levels::new(mix.clone(), jobs.clone(), Arc::new(|_, _| None)).with_direct(Arc::new(move |id, _, _, feed| {
+            assert_eq!(id, track);
+            let job = &board.list()[0];
+            assert_eq!(job.label, "Measuring loudness");
+            assert!(feed(&[0.; 512]));
+            assert_eq!(board.list()[0].done, 256);
+            board.cancel(job.id).unwrap();
+            assert!(!feed(&[0.; 512]));
+            None
+        }));
+        let request = Listen {
+            points: vec![Point { track, at: Tap::PreFx }],
+            span: Span::new(0., mix.song().items_end),
+            solo: Default::default(),
+            fresh: false,
+            exact: false,
+            bands: Default::default(),
+        };
+        assert!(matches!(levels.get(&request), Err(ListenError::Cancelled)));
+        assert!(jobs.list().is_empty());
+    }
 
     #[test]
     fn prepared_taps_match_the_original_render_and_follow_the_mix_and_recording() {

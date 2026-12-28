@@ -4038,7 +4038,8 @@ impl Screen {
             self.follow_theme_files();
         }
         let slow = now - self.kept_looked.get() >= KEPT_EVERY_MS;
-        if slow || now - self.status_checked.get() >= 150. {
+        let working = self.working.get() != 0 || !self.staging.peek().is_empty();
+        if slow || working || now - self.status_checked.get() >= 150. {
             self.status_checked.set(now);
             self.status.sample(self, slow);
             let mut until = self.status.read_until;
