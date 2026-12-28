@@ -349,8 +349,34 @@ impl Detector {
         (1.0 - self.auto_conf).mul_add(AUTO_COLD_OFFSET_DB * (1.0 - confidence), learned)
     }
 
+    // Keep the histogram walk out of each specialized sample loop.
+    // A level below the histogram floor leaves both quantiles unchanged.
+    #[inline(never)]
+    fn observe_level(&mut self, level_db: f64) {
+        self.push_countdown = self.histogram_push_countdown();
+        // Follow the same level as the histogram, including relative
+        // mode. Shallow ranges need a steadier reference.
+        // At 1 kHz these power ratios fall by about 1.5 dB/s
+        // for 4 dB of range and 2 dB/s for 10 dB or more.
+        let power = 10.0_f64.powf(level_db * 0.1);
+        if power > self.crest {
+            self.crest += 0.35 * (power - self.crest);
+        } else {
+            self.crest *= 1.0 - (0.00026 + 0.000020 * self.params.span_db.min(10.0));
+        }
+        self.crest_db = 10.0 * self.crest.max(1e-20).log10();
+        if self.hist.push_level(level_db) {
+            self.levels = self.hist.programme_levels();
+        }
+        self.auto_conf += (1.0 - self.auto_conf) * self.auto_conf_coeff;
+        self.learned = self
+            .levels
+            .map(|(thr, upper, confidence)| (self.params.span_db, self.learn(thr, upper, confidence)));
+    }
+
     /// Effective (threshold, knee) — learned values while auto is on.
     #[must_use]
+    #[inline(always)]
     pub fn effective_threshold(&self) -> (f64, f64) {
         if self.params.auto {
             if self.params.adaptive
@@ -441,24 +467,7 @@ impl Detector {
         // the audio thread.
         if self.params.auto && self.params.adaptive {
             if self.push_countdown == 0 {
-                self.push_countdown = self.histogram_push_countdown();
-                // Follow the same level as the histogram, including relative
-                // mode. Shallow ranges need a steadier reference.
-                // At 1 kHz these power ratios fall by about 1.5 dB/s
-                // for 4 dB of range and 2 dB/s for 10 dB or more.
-                let power = 10.0_f64.powf(level_db * 0.1);
-                if power > self.crest {
-                    self.crest += 0.35 * (power - self.crest);
-                } else {
-                    self.crest *= 1.0 - (0.00026 + 0.000020 * self.params.span_db.min(10.0));
-                }
-                self.crest_db = 10.0 * self.crest.max(1e-20).log10();
-                self.hist.push(level_db);
-                self.levels = self.hist.programme_levels();
-                self.auto_conf += (1.0 - self.auto_conf) * self.auto_conf_coeff;
-                self.learned = self
-                    .levels
-                    .map(|(thr, upper, confidence)| (self.params.span_db, self.learn(thr, upper, confidence)));
+                self.observe_level(level_db);
             }
             self.push_countdown = self.push_countdown.saturating_sub(1);
         }
@@ -539,6 +548,23 @@ mod tests {
     use dsp_core::num;
 
     const SR: f64 = 48000.0;
+
+    #[test]
+    fn quiet_observations_keep_quantiles_but_still_release_the_crest() {
+        let mut d = Detector::new(SR);
+        for db in [-36., -24., -6.] {
+            d.observe_level(db);
+        }
+        let crest = d.crest;
+        for db in [-100., -200., -100.001, -99.999, -43.] {
+            d.observe_level(db);
+            assert_eq!(d.levels, d.hist.programme_levels());
+        }
+        assert!(d.crest < crest);
+        d.reset();
+        d.observe_level(-200.);
+        assert_eq!(d.levels, None);
+    }
 
     #[test]
     fn learned_offset_matches_fresh_calculation_between_pushes() {

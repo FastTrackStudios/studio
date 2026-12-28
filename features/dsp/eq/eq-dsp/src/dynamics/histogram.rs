@@ -44,8 +44,13 @@ impl LoudnessHistogram {
     /// Push one loudness observation (dB). Silence below the floor is
     /// ignored so pauses don't drag the threshold down.
     pub fn push(&mut self, db: f64) {
+        self.push_level(db);
+    }
+
+    /// Whether this observation changed the distribution.
+    pub(super) fn push_level(&mut self, db: f64) -> bool {
         if db <= DB_MIN {
-            return;
+            return false;
         }
         self.total = 0.0;
         for b in &mut self.bins {
@@ -57,6 +62,7 @@ impl LoudnessHistogram {
             *slot += 1.0;
         }
         self.total += 1.0;
+        true
     }
 
     /// dB value at the given percentile (0..1), or None while empty.

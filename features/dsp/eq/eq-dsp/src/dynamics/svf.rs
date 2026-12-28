@@ -100,6 +100,7 @@ impl Svf {
     }
 
     /// Simper's coefficient assignments per shape; A = 10^(dB/40).
+    #[inline(always)]
     fn apply_gain(&mut self) {
         let a = 10.0f64.powf(self.gain_db / 40.0);
         let (g, k) = match self.shape {
@@ -146,7 +147,7 @@ impl Svf {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn tick(&mut self, ch: usize, x: f64) -> f64 {
         let v3 = x - self.ic2[..].get(ch).copied().unwrap_or(0.0);
         let ic1_ch = self.ic1.get(ch).copied().unwrap_or(0.0);

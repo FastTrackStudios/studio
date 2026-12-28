@@ -1534,6 +1534,7 @@ impl CompressorProcessor {
         self.out_gain_memo.1
     }
 
+    #[inline(always)]
     fn process_linked<const SHARE_LEVEL: bool>(
         &mut self,
         proc_audio: [f64; 2],
@@ -1575,6 +1576,7 @@ impl CompressorProcessor {
 
     // Both block paths accumulate input and output peaks in amplitude and
     // convert once at the end. Only reduction is read between frames.
+    #[inline(always)]
     fn process_proc_core_frame<const SHARE_LEVEL: bool>(
         &mut self,
         audio_in: [f64; 2],
@@ -1585,6 +1587,7 @@ impl CompressorProcessor {
         // With fixed controls, a step that no longer changes the state
         // will repeat exactly until apply or reset. Keep running the key,
         // detector, gain cell and meters, including through silence.
+        let moving = self.settled.is_none();
         let [in_db, out_db, auto_db, mix, thresh, ratio, knee, range, link, rms_mix, feedback] = if let Some(values) = self.settled {
             values
         } else {
@@ -1653,12 +1656,15 @@ impl CompressorProcessor {
         let total_makeup_db = out_db + auto_db;
         for channel in &mut self.channels {
             if let ChannelModel::ProC(core) = channel {
-                core.detector.rms_mix = rms_mix;
+                // Automatic threshold can move after all the knobs have settled.
                 core.gain_computer.threshold_db = thresh;
-                core.gain_computer.ratio = ratio;
-                core.gain_computer.knee_db = knee;
-                core.gain_computer.range_db = range;
-                core.makeup_db = total_makeup_db;
+                if moving {
+                    core.detector.rms_mix = rms_mix;
+                    core.gain_computer.ratio = ratio;
+                    core.gain_computer.knee_db = knee;
+                    core.gain_computer.range_db = range;
+                    core.makeup_db = total_makeup_db;
+                }
             }
         }
 

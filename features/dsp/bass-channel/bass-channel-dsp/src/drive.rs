@@ -48,12 +48,14 @@ impl<const N: usize> Bank<N> {
     fn process(&mut self, x: f64, mix: &[f64]) -> f64 {
         let (band, low) = self.cut.tick(x);
         let input = x - low - band / 0.7071;
-        let mut sum = input * mix[0];
-        for (pole, pair) in self.poles.iter_mut().zip(mix[1..].chunks_exact(2)) {
+        // Let independent resonators run together. Only the final sum
+        // depends on the order of the poles.
+        let mut terms = [0.; N];
+        for ((pole, pair), term) in self.poles.iter_mut().zip(mix[1..].chunks_exact(2)).zip(&mut terms) {
             let (band, low) = pole.tick(input);
-            sum += band * pair[0] + low * pair[1];
+            *term = band * pair[0] + low * pair[1];
         }
-        sum
+        terms.into_iter().fold(input * mix[0], |sum, term| sum + term)
     }
 }
 
@@ -163,13 +165,14 @@ impl Drive {
         let z = self.post.process(y, &p[37..74]);
         // Six frames of delay keep the filter linear phase.
         let centre = self.history[6];
-        self.history.rotate_left(1);
-        let oldest = std::mem::replace(&mut self.history[11], z);
+
         let mut output = self.tone[0] * centre;
         for k in 1..=6 {
-            let past = if k == 6 { oldest } else { self.history[5 - k] };
-            output += self.tone[k] * (0.5 * (past + self.history[5 + k]) - centre);
+            let future = if k == 6 { z } else { self.history[6 + k] };
+            output += self.tone[k] * (0.5 * (self.history[6 - k] + future) - centre);
         }
+        self.history.copy_within(1.., 0);
+        self.history[11] = z;
         output
     }
 }

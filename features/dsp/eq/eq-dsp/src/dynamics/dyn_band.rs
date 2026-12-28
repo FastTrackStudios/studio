@@ -492,7 +492,7 @@ impl DynBand {
     /// filter run over the sample. With `snap`, a gain within a millionth
     /// of a decibel of its target lands on it, so a driven band at rest is
     /// exactly its base (a null at 0 dB) rather than approaching it forever.
-    #[inline]
+    #[inline(always)]
     fn apply(&mut self, left: &mut f64, right: &mut f64, d: f64, snap: bool) {
         // Base → target crossfade, smoothed, cheap gain-only retune.
         let target = self.params.base_gain_db + d * self.params.range_db;
@@ -505,7 +505,7 @@ impl DynBand {
     }
 
     /// Its filter as it stands, on the part of the image it works on.
-    #[inline]
+    #[inline(always)]
     fn filter_sample(&mut self, left: &mut f64, right: &mut f64) {
         match self.params.placement {
             Placement::Stereo => {

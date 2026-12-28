@@ -845,11 +845,21 @@ impl Fdn {
     // fused and independent samples can use the whole register.
     #[inline(always)]
     fn process_runs(&mut self, buf: &mut [f64]) {
-        for chunk in buf.chunks_mut(BLOCK) {
-            if !self.process_block(chunk) {
-                for x in chunk.iter_mut() {
-                    *x = self.tick(*x);
-                }
+        // Keep the common trip count visible to the vectorizer.
+        let (runs, rest) = buf.as_chunks_mut::<BLOCK>();
+        for run in runs {
+            self.run_or_tick(run);
+        }
+        if !rest.is_empty() {
+            self.run_or_tick(rest);
+        }
+    }
+
+    #[inline(always)]
+    fn run_or_tick(&mut self, chunk: &mut [f64]) {
+        if !self.process_block(chunk) {
+            for x in chunk {
+                *x = self.tick(*x);
             }
         }
     }
@@ -921,9 +931,9 @@ impl Fdn {
             decay_eq_on,
             ..
         } = self;
-        for (i, (line, row)) in all_lines.iter_mut().zip(bus.iter()).take(lines).enumerate() {
+        for (i, (line, row)) in all_lines.iter_mut().zip(bus.iter_mut()).take(lines).enumerate() {
             let mut ap_in = [0.0f64; BLOCK];
-            let mut ap_out = [0.0f64; BLOCK];
+
             let ap = if loop_ap_on { loop_ap.get_mut(i) } else { None };
             if let (Some(ap), Some(run)) = (ap.as_deref(), ap_in.get_mut(..n)) {
                 ap.read_run(line.loop_ap_len, run);
@@ -932,22 +942,22 @@ impl Fdn {
             // The line's stages one after another over the block, each with
             // its state in registers: a stage's samples see exactly what
             // they did sample by sample, since no stage feeds an earlier one.
-            let mut sig = [0.0f64; BLOCK];
-            let Some(sig) = sig.get_mut(..n) else {
+            // Once mixed, each row is private to its delay line.
+            let Some(sig) = row.get_mut(..n) else {
                 continue;
             };
             if self.t60_mode {
                 let (g, p) = (line.shelf_g, line.shelf_p);
                 let mut state = line.shelf_state;
-                for (s, fb) in sig.iter_mut().zip(row.iter()) {
-                    let y = g.mul_add(*fb, p * state);
+                for s in sig.iter_mut() {
+                    let y = g.mul_add(*s, p * state);
                     state = flush(y);
                     *s = y;
                 }
                 line.shelf_state = state;
             } else {
-                for (s, fb) in sig.iter_mut().zip(row.iter()) {
-                    let mut v = line.damping.tick(*fb) * self.decay_gain;
+                for s in sig.iter_mut() {
+                    let mut v = line.damping.tick(*s) * self.decay_gain;
                     if self.active.band_split {
                         let low = line.band_split.tick(v);
                         let high = v - low;
@@ -964,10 +974,10 @@ impl Fdn {
                 }
             }
             if ap.is_some() {
-                for ((s, d), v) in sig.iter_mut().zip(ap_in.iter()).zip(ap_out.iter_mut()) {
+                for (s, d) in sig.iter_mut().zip(ap_in.iter_mut()) {
                     let vv = *s - g * *d;
-                    *v = vv;
                     *s = *d + g * vv;
+                    *d = vv;
                 }
             }
             if self.active.loop_eq {
@@ -980,26 +990,23 @@ impl Fdn {
             }
             // Check both sides of the DC blocker (its two memories),
             // the shelf and every sample going into either delay.
-            if self.quiet != 0 && !(line.shelf_state.abs() < 1e-10 && quiet(sig) && quiet(&ap_out)) {
+            if self.quiet != 0 && !(line.shelf_state.abs() < 1e-10 && quiet(sig) && quiet(&ap_in)) {
                 self.quiet = 0;
             }
             line.dc_blocker.process(sig);
             if self.quiet != 0 && !quiet(sig) {
                 self.quiet = 0;
             }
-            let mut written = [0.0f64; BLOCK];
-            for ((w, s), x) in written.iter_mut().zip(sig.iter()).zip(input.iter()) {
-                *w = flush(*x + *s);
+            for (s, x) in sig.iter_mut().zip(input.iter()) {
+                *s = flush(*x + *s);
             }
-            if let (Some(ap), Some(v)) = (ap, ap_out.get(..n)) {
+            if let (Some(ap), Some(v)) = (ap, ap_in.get(..n)) {
                 ap.write_block(v);
             }
-            if let Some(w) = written.get(..n) {
-                if self.quiet != 0 && !quiet(w) {
-                    self.quiet = 0;
-                }
-                line.delay.write_block(w);
+            if self.quiet != 0 && !quiet(sig) {
+                self.quiet = 0;
             }
+            line.delay.write_block(sig);
         }
         true
     }
