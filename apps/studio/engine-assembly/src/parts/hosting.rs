@@ -789,35 +789,41 @@ fn remake_as_found(catalog: &dyn plugin_host::PluginCatalog, mix: &Mutex<Mix>, p
 /// remaining miss once so that it no longer blocks rendering.
 fn remake_scanning(mix: &Mutex<Mix>, project: &ProjectRef) {
     let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
-    let scanning = mix
-        .hosting
-        .as_ref()
-        .and_then(|h| h.catalog.as_ref().filter(|c| c.scanning()).map(|_| h.host.clone()));
+    let Some(hosting) = mix.hosting.clone() else { return };
+    let scanning = hosting.catalog.as_ref().is_some_and(|catalog| catalog.scanning());
+    let host = &hosting.host;
     let mut shelf = None;
-    let mut any = false;
-    for node in mix.effects.values_mut() {
+    let mut found = false;
+    let mut missing = Vec::new();
+    for (slot, node) in &mut mix.effects {
         if let EffectStatus::Unavailable { why } = &node.status
             && why.is_scanning()
             && node.ticket.is_none()
         {
-            if let Some(host) = &scanning {
-                let id = node.made.kind.processor();
-                // VST2 chunks can be played by the corresponding VST3. The
-                // chunk changes its initial state, never which one matches.
-                if host.find(id.clone()).is_none()
-                    && (id.format != plugin_host::Format::Vst
-                        || plugin_host::stand_in(&id, None, shelf.get_or_insert_with(|| host.plugins())).is_none())
-                {
-                    continue;
+            let id = node.made.kind.processor();
+            if host.find(id.clone()).is_none()
+                && (id.format != plugin_host::Format::Vst
+                    || plugin_host::stand_in(&id, None, shelf.get_or_insert_with(|| host.plugins())).is_none())
+            {
+                if !scanning {
+                    missing.push(*slot);
                 }
+                continue;
             }
             node.made.kind = signal::BlockKind::Signal(String::new());
-            any = true;
+            found = true;
         }
     }
-    if any {
+    if !found && missing.is_empty() {
+        return;
+    }
+    let state = project.state();
+    if !missing.is_empty() {
+        mix.finish_missing(&state, &missing, found);
+    }
+    if found {
         mix.discovered = true;
-        mix.follow(&project.state());
+        mix.follow(&state);
         mix.discovered = false;
     }
 }
