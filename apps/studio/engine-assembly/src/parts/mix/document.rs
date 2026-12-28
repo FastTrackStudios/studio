@@ -285,6 +285,7 @@ mod tests {
         let moved = before
             .apply(&item::ItemAction::MoveItem { id, track, position: 1. }.into())
             .unwrap();
+        assert!(may_swap_players(&before, &moved));
         let pair = |target: Target| project::StepView {
             before: before.clone().into(),
             after: moved
@@ -344,6 +345,8 @@ mod tests {
         let song = ProjectState::from_parts([Track::new(track, "Kit")], []);
         for id in [StripId::MASTER, track.into()] {
             let moved = song.apply(&MixerAction::SetVolume { id, gain: 0.5 }.into()).unwrap();
+            assert!(!may_swap_players(&song, &moved));
+            assert!(!may_swap_players(&moved, &song));
             let mut read = song.clone();
             assert_eq!(level(&mut read, &moved), Some(id));
             assert_eq!(level(&mut read, &song), Some(id));
@@ -381,8 +384,18 @@ impl crate::Engine {
     /// Called on the window's playback worker. Unsupported changes go
     /// through the ordinary document follow, including any routing change.
     pub fn hear_step(&self, pair: project::StepView) -> bool {
+        // Only changed item schedules can be swapped. In particular a
+        // fader undo must leave the mix lock free for the next fader move,
+        // without resolving every supplied print before declining the swap.
+        if !may_swap_players(&pair.before, &pair.after) {
+            return false;
+        }
         self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner).hear_step(pair)
     }
+}
+
+fn may_swap_players(before: &ProjectState, after: &ProjectState) -> bool {
+    !before.items.shares(&after.items)
 }
 
 /// Only the availability of supplied prints can affect which of these
