@@ -158,7 +158,7 @@ impl Song {
 
     /// Where every event of `group` plays now, to ask many of.
     #[must_use]
-    pub fn playing(&self, group: &EditGroup) -> Playing {
+    pub fn playing(&self, group: &EditGroup) -> Playing<'_> {
         Playing::of(self, group)
     }
 
