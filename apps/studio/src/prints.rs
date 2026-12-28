@@ -132,15 +132,8 @@ fn print_path_names_unmatched_inserts() {
 pub fn Window() -> Element {
     let screen: Screen = use_context();
     let mut open = screen.print_path;
-    let stale = screen
-        .project
-        .read()
-        .items
-        .all()
-        .iter()
-        .filter(|i| prints::printed(i) && !i.muted && prints::stale(i))
-        .map(|i| i.track)
-        .collect::<Vec<_>>();
+    let items = screen.visible_items();
+    let stale = items.stale();
     let Some(id) = open() else {
         return rsx! {if let Some(&track)=stale.first(){
             button{"data-stale-print":"yes",style:"position:absolute;bottom:32px;right:18px;z-index:31;background:#794517;color:white;border:0;border-radius:4px;padding:6px 10px;",onclick:move |_|open.set(Some(track)),"Out of date · {stale.len()} prints"}
