@@ -313,6 +313,57 @@ impl<K: PartialEq, L, V: Clone> Recent<K, L, V> {
     }
 }
 
+/// A window building in place has the same two layouts as the worker.
+/// Downstream drawing keys still advance on a swap, but stay put when
+/// the window reads its current layout again.
+pub(crate) struct Inline<K, L, V> {
+    recent: Recent<K, L, V>,
+    revision: u64,
+}
+
+impl<K, L, V> Default for Inline<K, L, V> {
+    fn default() -> Self {
+        Self {
+            recent: Recent::default(),
+            revision: 0,
+        }
+    }
+}
+
+impl<K: PartialEq, L, V: Clone> Inline<K, L, V> {
+    pub(crate) fn read(&mut self, key: &K, look: &Arc<L>, build: impl FnOnce(u64) -> V) -> (u64, V)
+    where
+        K: Clone,
+    {
+        if let Some((prior, theme, value)) = self.recent.0.front()
+            && Arc::ptr_eq(theme, look)
+            && key == prior
+        {
+            return (self.revision, value.clone());
+        }
+        self.revision += 1;
+        let value = self.recent.get(key, look).unwrap_or_else(|| {
+            let value = build(self.revision);
+            self.recent.insert(key.clone(), look.clone(), value.clone());
+            value
+        });
+        (self.revision, value)
+    }
+}
+
+#[test]
+fn inline_history_reuses_both_layouts_and_invalidates_drawing_only_on_change() {
+    let mut layouts = Inline::default();
+    let look = Arc::new(());
+    assert_eq!(layouts.read(&1, &look, |_| "original"), (1, "original"));
+    assert_eq!(layouts.read(&1, &look, |_| panic!()), (1, "original"));
+    assert_eq!(layouts.read(&2, &look, |_| "cut"), (2, "cut"));
+    assert_eq!(layouts.read(&1, &look, |_| panic!()), (3, "original"));
+    assert_eq!(layouts.read(&2, &look, |_| panic!()), (4, "cut"));
+    assert_eq!(layouts.read(&2, &Arc::new(()), |_| "new look"), (5, "new look"));
+    assert_eq!(layouts.read(&1, &look, |_| "evicted"), (6, "evicted"));
+}
+
 #[test]
 fn alternating_views_build_twice_and_a_changed_zoom_or_look_rebuilds() {
     let mut recent = Recent::default();

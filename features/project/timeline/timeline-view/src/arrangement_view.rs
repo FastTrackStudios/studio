@@ -856,23 +856,22 @@ pub fn ArrangementView(
         look: std::sync::Arc::as_ptr(&look) as usize,
     };
     let mut derived = {
-        let held = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(DerivedFrom, Derived)>)));
+        let held = use_hook(|| {
+            std::rc::Rc::new(std::cell::RefCell::new(
+                crate::builder::Inline::<DerivedFrom, Look, Derived>::default(),
+            ))
+        });
         // What each item's fields made, kept while they're unchanged.
         let memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::ItemsMemo::default())));
         match built.borrow().as_ref() {
             // Apart: the newest build's.
             Some(made) => made.derived.clone(),
             None => {
-                let mut held = held.borrow_mut();
-                match held.as_ref() {
-                    Some((was, derived)) if *was == derived_from => derived.clone(),
-                    _ => {
-                        let revision = held.as_ref().map_or(1, |(_, derived)| derived.revision + 1);
-                        let derived = Derived::of(&project, &timeline, &look, &tracks, &shut, revision, &mut memo.borrow_mut());
-                        *held = Some((DerivedFrom { ..derived_from.clone() }, derived.clone()));
-                        derived
-                    }
-                }
+                let (revision, mut derived) = held.borrow_mut().read(&derived_from, &look, |revision| {
+                    Derived::of(&project, &timeline, &look, &tracks, &shut, revision, &mut memo.borrow_mut())
+                });
+                derived.revision = revision;
+                derived
             }
         }
     };
