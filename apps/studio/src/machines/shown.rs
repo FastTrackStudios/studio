@@ -4,8 +4,9 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
+use elsewhere_view::{Line, There, line};
 
-use super::{Do, Line, Shown, There, machines};
+use super::{Do, Shown, machines};
 use crate::screen::Screen;
 
 /// How things are, looked at four times a second; none in an app without
@@ -23,33 +24,6 @@ pub(crate) fn use_shown() -> Signal<Option<Shown>> {
         }
     });
     shown
-}
-
-/// The line in a few words.
-pub(super) fn line(there: &There) -> String {
-    match there.line {
-        Line::Connecting => "Connecting…".into(),
-        Line::Dropped => "Connection lost · Joining again…".into(),
-        Line::NotLetIn => "Not paired there".into(),
-        Line::Up if !there.inside => "Connected".into(),
-        Line::Up => {
-            if let Some((theirs, ours)) = there.rates_differ {
-                return format!("No sound: {theirs} Hz there, {ours} Hz here");
-            }
-            match (&there.open, &there.opening) {
-                (_, Some(name)) => return format!("Opening {name}…"),
-                (None, None) => return "No song open there".into(),
-                (Some(_), None) => {}
-            }
-            if !there.sounds {
-                return "Waiting for sound…".into();
-            }
-            let way = there.direct.map(|direct| if direct { "Direct" } else { "Relay" }.to_owned());
-            let delay = there.delay_ms.map(|ms| format!("{ms} ms"));
-            let said: Vec<String> = delay.into_iter().chain(way).collect();
-            if said.is_empty() { "Connected".into() } else { said.join(" · ") }
-        }
-    }
 }
 
 /// What the chip says.
@@ -230,56 +204,5 @@ fn Songs(there: There, open: Signal<bool>) -> Element {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn there() -> There {
-        There {
-            key: String::new(),
-            name: "Studio".into(),
-            line: Line::Up,
-            open: Some("A song".into()),
-            open_id: None,
-            opening: None,
-            projects: Vec::new(),
-            inside: true,
-            closely: false,
-            sounds: true,
-            direct: Some(true),
-            delay_ms: Some(62),
-            round_trip_ms: Some(12),
-            breaks: 0,
-            rates_differ: None,
-        }
-    }
-
-    #[test]
-    fn the_line_is_said_in_a_few_words() {
-        assert_eq!(line(&there()), "62 ms · Direct");
-        let relay = There {
-            direct: Some(false),
-            ..there()
-        };
-        assert_eq!(line(&relay), "62 ms · Relay");
-        let between = There { direct: None, ..there() };
-        assert_eq!(line(&between), "62 ms");
-        let none = There { open: None, ..there() };
-        assert_eq!(line(&none), "No song open there");
-        let silent = There { sounds: false, ..there() };
-        assert_eq!(line(&silent), "Waiting for sound…");
-        let dropped = There {
-            line: Line::Dropped,
-            ..there()
-        };
-        assert_eq!(line(&dropped), "Connection lost · Joining again…");
-        let rates = There {
-            rates_differ: Some((48_000, 44_100)),
-            ..there()
-        };
-        assert_eq!(line(&rates), "No sound: 48000 Hz there, 44100 Hz here");
     }
 }

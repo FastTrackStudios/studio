@@ -634,7 +634,43 @@ chip at the right of the status bar.
 - What each listener's line is like goes to telemetry (`metric::REMOTE_*`):
   numbers and "direct" or "relay", no names, keys or addresses.
 
-Designed, not built: the same in the browser; a link that only listens;
+### The same in a browser
+
+Session's web app does it too, on a computer (Chrome tried) and on a phone
+(WebKit tried, at a phone's size): Home lists **Computers**, one is paired with
+the code it shows in Settings, Devices & Sharing, and its open song or another
+of its projects opens as a set of one song (`another-computer` in the address:
+nothing of the song's or the computer's is there). The pages are the web app's
+own, `session-touch`'s on a phone, the arrangement and the mixer with the
+transport over them on a wide screen.
+
+- **The browser's key** is made in it and kept in its storage, never in the
+  address, history, a log or telemetry; the code is typed, never in a link.
+  Home lists it by what it is ("Safari on iPhone") and forgets it like any
+  computer. Safari deletes a site's storage after seven days of use without a
+  visit, unless the site is on the Home Screen: it's paired again then.
+- **Always through the relay**: a browser has no other way. The line under the
+  song says so, with the delay heard.
+- **Sound** starts in the press that opens the song or plays it, at the song's
+  own rate (nothing to change on the computer), in an AudioWorklet; no
+  SharedArrayBuffer is needed. It plays with the silent switch on, keeps the
+  screen on while it plays, and starts again by itself when the page is seen
+  again or a press is made.
+- **The page takes the song's session and the waveforms it shows**, never the
+  recordings.
+- A tab loaded again comes back to the song. A second tab takes the place of
+  the first: one key is one listener.
+- **Not in the browser yet**: the desktop's docks, menus and plug-in windows; a
+  phone's arrangement is for looking at.
+
+| Part | Where |
+|---|---|
+| The song's copy, the list, the line, waveforms asked for, as plain values | `features/session/remote/elsewhere-view` |
+| The endpoint, the key, pairing and the calls | `apps/studio-web/web-assembly/src/elsewhere.rs` |
+| Taking turns with the page | `apps/studio-web/src/elsewhere.rs`, `elsewhere/sitting.rs` |
+| Decoding and playing | `web/engine/far-sound-module`, `web/engine/js/far-sound*.js` |
+
+Designed, not built: a link that only listens;
 recording from the other computer, which is the same as a second person
 recording in a shared song (the sound's clock, the rights and a reserved
 `fts/session/media/1` leave room for it).

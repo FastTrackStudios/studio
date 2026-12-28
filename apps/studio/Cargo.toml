@@ -335,6 +335,7 @@ launcher-model.workspace = true
 launcher-home.workspace = true
 # The person's other computers: what one says to another, and the sound from there.
 home-machine.workspace = true
+elsewhere-view.workspace = true
 sound-stream.workspace = true
 # Ignition's factory library: looks seeded onto the desk, plans.
 ignition-library.workspace = true

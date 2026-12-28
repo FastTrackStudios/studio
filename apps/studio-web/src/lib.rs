@@ -28,6 +28,8 @@ mod app;
 mod browser;
 mod demo;
 mod device;
+#[cfg(feature = "session-pages")]
+mod elsewhere;
 mod engine;
 mod fixture;
 mod fixture_show;
@@ -73,6 +75,12 @@ pub fn launch(product: Product) {
             // A panic leaves the splash up and says nothing on the page: show it.
             browser::show_panic(shown, &info.to_string());
         }));
+        // Dioxus's own logger, but as shipped only what's wrong: it writes each
+        // span into the browser's timeline, and taking in a long song has
+        // hundreds of thousands (half of the time it took).
+        if cfg!(not(debug_assertions)) {
+            let _ = dioxus::logger::init(dioxus::logger::tracing::Level::WARN);
+        }
         dioxus::launch(app::App);
     }
     // Natively there's no page: only its tests run.

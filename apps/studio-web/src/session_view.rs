@@ -69,6 +69,9 @@ mod views {
 
     use super::{Forward, Keep, Played};
 
+    /// The meters are read this often, ms.
+    const METER_MS: u32 = 45;
+
     /// The loop turns this long before its end, so a late frame doesn't miss it.
     const ROUND_AHEAD: f64 = 0.04;
 
@@ -226,20 +229,29 @@ mod views {
         song: SongOf,
         played: Played,
         touch: Option<crate::session_touched::Touched>,
+        /// The song itself, when it's on another computer: `project` says nothing then.
+        there: Option<crate::elsewhere::SongThere>,
+        /// The line to that computer.
+        line: Option<crate::elsewhere::LineTo>,
     ) -> Element {
         if let Some(touch) = touch {
-            let key = format!("{}-{}", song.setlist, song.song);
+            let key = format!("{}-{}{}", song.setlist, song.song, opened(there.as_ref()));
             return rsx! {
                 for key in [key] {
-                    crate::session_touched::TouchedSession { key: "{key}", tab, project: project.clone(), song: song.clone(), played: played.clone(), touch: touch.clone() }
+                    crate::session_touched::TouchedSession { key: "{key}", tab, project: project.clone(), song: song.clone(), played: played.clone(), touch: touch.clone(), there: there.clone(), line }
                 }
             };
         }
-        rsx! { DeskViews { tab, project, song, played } }
+        rsx! { DeskViews { tab, project, song, played, there } }
+    }
+
+    /// Which of the songs opened elsewhere, for a key.
+    fn opened(there: Option<&crate::elsewhere::SongThere>) -> String {
+        there.map_or_else(String::new, |there| format!("-{}", there.opened()))
     }
 
     #[component]
-    fn DeskViews(tab: Tab, project: ProjectState, song: SongOf, played: Played) -> Element {
+    fn DeskViews(tab: Tab, project: ProjectState, song: SongOf, played: Played, there: Option<crate::elsewhere::SongThere>) -> Element {
         // Made again for each song and view: a one-item keyed list remounts. And again when
         // the project handed down changes: that is another device's edit, read from Drive
         // (the page's own edits are the view's and don't change it), which an open view
@@ -253,25 +265,55 @@ mod views {
             }
             seen.1
         };
-        let key = format!("{}-{}-{}-{revision}", song.setlist, song.song, tab.name());
+        let key = format!("{}-{}-{}-{revision}{}", song.setlist, song.song, tab.name(), opened(there.as_ref()));
+        // The whole song at a glance, as an installed Session has it.
+        let view = match (&there, tab) {
+            (Some(_), Tab::Session) => View::Session,
+            _ => view_of(tab),
+        };
         rsx! {
             for key in [key] {
-                ViewsOf { key: "{key}", view: view_of(tab), project: project.clone(), song: song.clone(), played: played.clone() }
+                ViewsOf { key: "{key}", view, project: project.clone(), song: song.clone(), played: played.clone(), there: there.clone() }
             }
         }
     }
 
     #[component]
-    fn ViewsOf(view: View, project: ProjectState, song: SongOf, played: Played) -> Element {
+    fn ViewsOf(view: View, project: ProjectState, song: SongOf, played: Played, there: Option<crate::elsewhere::SongThere>) -> Element {
         let host = use_hook(|| {
-            let source: Rc<RefCell<dyn Source>> = Rc::new(RefCell::new(SessionSource::new(project.clone(), song.clone(), played.clone())));
-            Host {
+            let source: Rc<RefCell<dyn Source>> = match &there {
+                Some(there) => there.song.clone(),
+                None => Rc::new(RefCell::new(SessionSource::new(project.clone(), song.clone(), played.clone()))),
+            };
+            let host = Host {
                 windowed: true,
                 presents: true,
                 ..Host::new(source, view, crate::show::now_ms, next_frame)
+            };
+            match &there {
+                Some(there) => host.with_peaks(there.shapes.clone()),
+                None => host,
             }
         });
-        use_context_provider(|| host);
+        use_context_provider(|| host.clone());
+        let levels = played.levels.clone();
+        use_future(move || {
+            let (host, levels) = (host.clone(), levels.clone());
+            async move {
+                let Some(levels) = levels else { return };
+                loop {
+                    crate::browser::sleep(METER_MS).await;
+                    let bench = host.bench.borrow().clone();
+                    let Some(mut shown) = bench.map(|bench| bench.strip_levels) else {
+                        continue;
+                    };
+                    let now = levels();
+                    if *shown.peek() != now {
+                        shown.set(now);
+                    }
+                }
+            }
+        });
         rsx! {
             div { "data-session-view": "{view:?}", style: "position:absolute; inset:0 0 96px 0; overflow:hidden;", Shell {} }
         }

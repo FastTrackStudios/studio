@@ -4,6 +4,11 @@
 //! and Signal's rig in the page's worklet reached by messages
 //! (`signal-rig-link`).
 
+#[cfg(target_arch = "wasm32")]
+pub mod elsewhere;
+
+use std::sync::Arc;
+
 use drive_access::{
     ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink,
     ShareRequest, Shared, SignedUrl, Subscription,
@@ -72,6 +77,17 @@ impl RigLink {
     }
 }
 pub use web_drive_access::{Crowd, Heard, WebDrive, sign_in};
+
+/// A new, empty copy of a song on another computer, as its project and as what
+/// the session's copies share. `peer` is its author's ([`undo`] takes back
+/// that author's steps only).
+///
+/// [`undo`]: project::HistoryAction::Undo
+#[must_use]
+pub fn copy(peer: u64) -> (project::ProjectRef, sync::SharedDocumentRef) {
+    let document = Arc::new(architect::Traced(project_document::ProjectDocument::new(peer)));
+    (document.clone(), document)
+}
 
 /// Where this browser keeps the setlist changes Drive doesn't have yet.
 #[cfg(target_arch = "wasm32")]

@@ -108,6 +108,7 @@ deesser-engine = { path = "features/dsp/dynamics/deesser-engine" }
 deesser-view = { path = "features/dsp/dynamics/deesser-view" }
 drive-carrier = { path = "features/session/carriers/drive-carrier" }
 drive-walk = { path = "features/session/drive/drive-walk" }
+elsewhere-view = { path = "features/session/remote/elsewhere-view" }
 home-link = { path = "features/session/remote/home-link" }
 home-machine = { path = "features/session/remote/home-machine" }
 ignition-desk = { path = "features/lighting/ignition/ignition-desk" }

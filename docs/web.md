@@ -639,6 +639,30 @@ Seek), so the arrangement's playhead is where Chart and Lyrics are.
 Not yet: saving edits back to Drive (session documents), waveforms
 (`Host::with_peaks` from Drive's `/sidecar/{key}/waveform`).
 
+### A song on another of the person's computers
+
+The same pages over a song that one of their computers plays
+(`docs/devices-and-modes.md`, section 11, "The same in a browser"). The page
+holds a copy of that computer's session and shows it through the same `Source`;
+its iroh endpoint calls over the relay (a WebSocket), and the sound's packets go
+from the page to a module of its own in an AudioWorklet
+(`engine/far-sound-module.wasm`, `far-sound.js`), which decodes them there. The
+endpoint runs on the page's main thread, so a frame that takes long makes the
+sound's buffer longer; a Worker of its own would end that.
+
+Measured 2026-12-28 against a computer with no sound device, always through the
+public relay (`Unbreakable`: 161 tracks; opening includes that computer loading
+it):
+
+| | Opens in | Longest pause of the page | The page's memory |
+|---|---|---|---|
+| Chrome, 402 x 874 with touch | 15.7 s (10.4 s when loaded again) | 2.9 s | 412 MB |
+| Chrome on a second computer, 1600 x 1000 | 12.5 s | 4.7 s | 568 MB |
+| WebKit 26.4, 402 x 874, already open there | 8 s | 3.7 s | not told by WebKit |
+
+Four seconds of it were compared sample for sample with that computer's own
+render, its effects off: 384,000 of 384,000 the same (24 bit).
+
 ### Signal's tab, mounted
 
 Signal, Switches, Macros and Browser show `signal-live-view`'s pages as

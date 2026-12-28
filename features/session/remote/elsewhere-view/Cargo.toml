@@ -1,0 +1,34 @@
+[package]
+name = "elsewhere-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song on another of a person's computers, on whatever they hold: the list of those computers, the line there in words, and the song as the views' source"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# What's said to that computer and heard from it.
+home-machine.workspace = true
+sound-stream.workspace = true
+# Its song: a copy among that session's, and who else is in it.
+carrier.workspace = true
+session.workspace = true
+session-link.workspace = true
+session-people.workspace = true
+sync.workspace = true
+project.workspace = true
+mixer.workspace = true
+media.workspace = true
+timeline.workspace = true
+timeline-view-model.workspace = true
+track.workspace = true
+transport.workspace = true
+time.workspace = true
+# What the song is a source for.
+view-shell.workspace = true
+serde = { workspace = true, features = ["derive"] }
+

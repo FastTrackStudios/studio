@@ -1,0 +1,219 @@
+//! Listening for as long as somebody wants to: one line after another, one
+//! player all along, so what the last line brought is played while the next
+//! one comes, and that one begins where it ended.
+
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+
+use iroh::{Endpoint, EndpointAddr};
+use n0_future::time;
+use sound_stream::{Buffer, Counts, Depth, Moment, Packet, message::From};
+use web_time::Instant;
+
+use crate::{
+    Line, Route,
+    away::{self, Ear, Mouth, listen},
+};
+
+/// How long the sound waits here before it's heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Listens {
+    /// As little as the line allows.
+    #[default]
+    Mixing,
+    /// A second and a half, so nothing the line does is heard.
+    Closely,
+}
+
+impl Listens {
+    fn buffer(self, rate: u32, round_trip: Duration) -> Buffer {
+        match self {
+            Listens::Mixing => Buffer::mixing(rate, round_trip),
+            Listens::Closely => Buffer::listening(rate),
+        }
+    }
+}
+
+/// Whoever has the loudspeakers.
+pub trait Room {
+    type Player: Player;
+
+    /// What plays `rate` frames a second from now on, holding `buffer`; none
+    /// when they can't, for nothing is resampled in secret.
+    fn player(&self, rate: u32, buffer: Buffer) -> Option<Self::Player>;
+}
+
+/// What plays the packets, each in its turn. None of it waits.
+pub trait Player {
+    fn give(&mut self, packet: Packet);
+    fn set_buffer(&mut self, buffer: Buffer);
+    /// The last of home's frames that was heard, and what has gone wrong.
+    fn heard(&self) -> (Option<Moment>, Counts);
+}
+
+/// How it goes, in numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Told {
+    /// The sound is coming.
+    pub sounds: bool,
+    pub direct: Option<bool>,
+    pub round_trip: Option<Duration>,
+    /// From home's engine making a frame to it being heard here.
+    pub delay: Option<Duration>,
+    pub counts: Counts,
+    /// Frames a second at home, once known.
+    pub rate: u32,
+    /// They can't be played here.
+    pub cannot: bool,
+}
+
+/// What's chosen and told while it goes on.
+#[derive(Default)]
+pub struct Listening {
+    listens: Mutex<Listens>,
+    told: Mutex<Told>,
+}
+
+impl Listening {
+    #[must_use]
+    pub fn new(listens: Listens) -> Listening {
+        Listening {
+            listens: Mutex::new(listens),
+            told: Mutex::default(),
+        }
+    }
+
+    /// From now on.
+    pub fn choose(&self, listens: Listens) {
+        *self.listens.lock().unwrap_or_else(PoisonError::into_inner) = listens;
+    }
+
+    #[must_use]
+    pub fn told(&self) -> Told {
+        *self.told.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn listens(&self) -> Listens {
+        *self.listens.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn tell(&self, tell: impl FnOnce(&mut Told)) {
+        tell(&mut self.told.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+}
+
+struct Playing<P> {
+    player: P,
+    rate: u32,
+    /// Home's frame that comes next.
+    next: u64,
+}
+
+const AT_FIRST: Duration = Duration::from_millis(250);
+const AT_MOST: Duration = Duration::from_secs(5);
+/// How often home is told what's heard, and its clock is asked for.
+const TELLS: Duration = Duration::from_millis(500);
+/// Home sends all the time, its silence too: without a packet for this long
+/// the sound has stopped, though the line isn't given up for another while.
+const QUIET: Duration = Duration::from_millis(1_500);
+
+/// Listen to the machine at `home` in `room`, for as long as this is kept
+/// going.
+pub async fn keep<R: Room>(endpoint: Endpoint, home: EndpointAddr, room: R, listening: Arc<Listening>) {
+    let mut playing: Option<Playing<R::Player>> = None;
+    let mut wait = AT_FIRST;
+    loop {
+        let since = playing.as_ref().map_or(0, |playing| playing.next);
+        let listens = listening.listens();
+        let from = |round_trip| From {
+            // Of a thousand frames a second.
+            back_ms: listens.buffer(1_000, round_trip).least as u32,
+            since,
+        };
+        match listen(&endpoint, home.clone(), Depth::default(), from).await {
+            Ok((ear, mouth)) => {
+                let rate = ear.rate();
+                playing = playing.filter(|playing| playing.rate == rate).or_else(|| {
+                    let buffer = listens.buffer(rate, ear.line().map_or(Duration::ZERO, |line| line.round_trip));
+                    let player = room.player(rate, buffer)?;
+                    Some(Playing { player, rate, next: 0 })
+                });
+                let cannot = playing.is_none();
+                listening.tell(|told| (told.rate, told.cannot, told.sounds) = (rate, cannot, !cannot));
+                match &mut playing {
+                    Some(playing) => {
+                        hear(ear, mouth, playing, &listening).await;
+                        listening.tell(|told| (told.sounds, told.direct, told.round_trip, told.delay) = (false, None, None, None));
+                        wait = AT_FIRST;
+                    }
+                    None => {
+                        drop((ear, mouth));
+                        wait = AT_MOST;
+                    }
+                }
+            }
+            Err(why) => tracing::debug!(%why, "no sound from that machine yet"),
+        }
+        time::sleep(wait).await;
+        wait = (wait * 2).min(AT_MOST);
+    }
+}
+
+/// One line, until it ends.
+async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P>, listening: &Listening) {
+    let rate = f64::from(ear.rate());
+    let mut tells = time::interval(TELLS);
+    let mut asked = (0_u32, Instant::now());
+    let mut buffer = None;
+    let mut came = Instant::now();
+    loop {
+        tokio::select! {
+            heard = ear.next() => match heard {
+                Ok(Some(away::Heard::Sound(packet))) => {
+                    came = Instant::now();
+                    playing.next = packet.end();
+                    playing.player.give(packet);
+                }
+                Ok(Some(away::Heard::Clock { number, clock })) if number == asked.0 => {
+                    let half = asked.1.elapsed() / 2;
+                    let made = clock + (half.as_secs_f64() * rate) as u64;
+                    let behind = playing.player.heard().0.map(|moment| made.saturating_sub(moment.clock));
+                    listening.tell(|told| told.delay = behind.map(|frames| Duration::from_secs_f64(frames as f64 / rate)));
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => return,
+                Err(why) => {
+                    tracing::info!(%why, "the sound from that machine stopped: it's asked for again");
+                    return;
+                }
+            },
+            _ = tells.tick() => {
+                let line = ear.line();
+                let (moment, counts) = playing.player.heard();
+                listening.tell(|told| {
+                    told.sounds = came.elapsed() < QUIET;
+                    told.direct = line.map(|Line { route, .. }| route == Route::Direct);
+                    told.round_trip = line.map(|line| line.round_trip);
+                    told.counts = counts;
+                });
+                // The buffer is as long as was chosen, if that has changed.
+                let chosen = listening.listens();
+                if buffer.replace(chosen).is_some_and(|before| before != chosen) {
+                    let round_trip = line.map_or(Duration::ZERO, |line| line.round_trip);
+                    playing.player.set_buffer(chosen.buffer(ear.rate(), round_trip));
+                }
+                asked = (asked.0.wrapping_add(1), Instant::now());
+                if mouth.ask(asked.0).await.is_err() {
+                    return;
+                }
+                if let Some(moment) = moment
+                    && mouth.heard(moment.clock).await.is_err()
+                {
+                    return;
+                }
+            }
+        }
+    }
+}

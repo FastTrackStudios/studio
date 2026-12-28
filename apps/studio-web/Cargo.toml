@@ -23,7 +23,7 @@ default = ["chart-pages", "session-pages", "signal-pages", "lights-pages"]
 # Chart and Lyrics: the engraver and the lyrics view.
 chart-pages = ["dep:notation-view", "dep:lyrics-view"]
 # Session, Mixer, Editor, FX: the desktop's arrangement and mixer.
-session-pages = ["dep:view-shell", "dep:session-touch", "dep:timeline", "dep:timeline-view-model", "dep:transport"]
+session-pages = ["dep:app-frame", "dep:elsewhere-view", "dep:progress-view-model", "dep:view-shell", "dep:session-touch", "dep:timeline", "dep:timeline-view-model", "dep:transport"]
 # Signal, Switches, Macros, Browser: Signal's pages over the rig's link.
 signal-pages = ["dep:signal-live-view", "dep:signal-performance"]
 # Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
@@ -84,6 +84,9 @@ chart-apply.workspace = true
 notation-view = { workspace = true, optional = true }
 lyrics-view = { workspace = true, optional = true }
 progress-view.workspace = true
+# The transport over a song on another computer.
+app-frame = { workspace = true, optional = true }
+progress-view-model = { workspace = true, optional = true }
 # Ignition's arrangement on a laptop: the desktop's, the song with its lighting lanes.
 song-arrangement.workspace = true
 ignition-arrangement.workspace = true
@@ -92,6 +95,8 @@ signal-live-view = { workspace = true, optional = true }
 signal-performance = { workspace = true, optional = true }
 # The Session set's views: the desktop's arrangement and mixer over the song's session.
 view-shell = { workspace = true, optional = true }
+# A song on another of the person's computers, as the same pages show it.
+elsewhere-view = { workspace = true, optional = true }
 # The same set's pages on a phone and a tablet.
 session-touch = { workspace = true, optional = true }
 timeline = { workspace = true, optional = true }
@@ -112,6 +117,14 @@ web-time.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 telemetry = { workspace = true, features = ["setup"] }
 
+# What another computer says, and who this browser is in its session.
+[target.'cfg(target_arch = "wasm32")'.dependencies.home-machine]
+workspace = true
+[target.'cfg(target_arch = "wasm32")'.dependencies.session]
+workspace = true
+[target.'cfg(target_arch = "wasm32")'.dependencies.sound-stream]
+workspace = true
+
 # The page: dioxus-web, and what the page asks of the browser.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # On `setTimeout`: without this its clock is std's `Instant`, which panics in
@@ -122,9 +135,15 @@ dioxus = { workspace = true, features = ["web", "launch", "logger"] }
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3.104"
-web-sys = { version = "0.3.104", features = ["Window", "BeforeUnloadEvent", "Location", "Response", "WebSocket", "MediaQueryList", "MessageEvent", "HtmlIFrameElement", "console", "Document", "Element", "Node", "HtmlElement", "Storage", "Navigator", "History", "Clipboard"] }
+web-sys = { version = "0.3.104", features = ["Window", "BeforeUnloadEvent", "KeyboardEvent", "Event", "EventTarget", "Location", "Response", "WebSocket", "MediaQueryList", "MessageEvent", "HtmlIFrameElement", "console", "Document", "Element", "Node", "HtmlElement", "Storage", "Navigator", "History", "Clipboard"] }
 
 [dev-dependencies]
+# A song elsewhere, on a line that loses messages.
+carrier.workspace = true
+carrier-fake.workspace = true
+home-machine.workspace = true
+session.workspace = true
+sound-stream.workspace = true
 # The rig's page and the setlists over it, pressed with no screen.
 headless-window.workspace = true
 pollster.workspace = true

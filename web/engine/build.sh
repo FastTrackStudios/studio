@@ -2,19 +2,20 @@
 # Build the web engine's wasm module into web/engine/dist/:
 #   studio-web-engine.wasm  the engine (instantiated in the AudioWorklet)
 #   *.js                    the worklet, the decoder worker, the page's API
+#   far-sound.wasm          the loudspeaker of a song played on another computer (far-sound.js)
 #   media-decoder.wasm      a compressed recording decoded a piece at a time (in the workers)
-# Usage: web/engine/build.sh [--debug] [--module studio|decoder]
-# Both by default; `--module` builds the one named.
+# Usage: web/engine/build.sh [--debug] [--module studio|decoder|far-sound]
+# All by default; `--module` builds the one named.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 profile=release
-modules=(studio decoder)
+modules=(studio decoder far-sound)
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug) profile=dev ;;
-    --module) modules=("${2:?--module studio|decoder}"); shift ;;
-    *) echo "usage: build.sh [--debug] [--module studio|decoder]" >&2; exit 2 ;;
+    --module) modules=("${2:?--module studio|decoder|far-sound}"); shift ;;
+    *) echo "usage: build.sh [--debug] [--module studio|decoder|far-sound]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -70,7 +71,8 @@ for module in "${modules[@]}"; do
   case "$module" in
     studio) build studio-web-engine-module studio_web_engine_module studio-web-engine.wasm ;;
     decoder) build media-decoder-module media_decoder_module media-decoder.wasm ;;
-    *) echo "no module $module: studio or decoder" >&2; exit 2 ;;
+    far-sound) build far-sound-module far_sound_module far-sound.wasm ;;
+    *) echo "no module $module: studio, decoder or far-sound" >&2; exit 2 ;;
   esac
 done
 cp "$here"/js/*.js "$here/dist/"
