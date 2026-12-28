@@ -139,6 +139,7 @@ fn parameters_of(name: &str) -> Result<Option<Vec<Parameter>>, String> {
         "pitch-correction" => pitch_correction::parameters(),
         "transient" => transient::parameters(),
         "bass-enhancer" => bass_enhancer::parameters(),
+        "bass-channel" => bass_channel::parameters(),
         "mic-modeling" => mic_modeling::parameters(),
         "drum-trigger" => drum_trigger::parameters(),
         "nam" => nam::parameters(),
