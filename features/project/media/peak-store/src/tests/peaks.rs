@@ -502,3 +502,24 @@ fn leaving_a_paused_song_does_not_publish_an_incomplete_cache() {
     assert!(!dir.path().join("Media/Peaks/Tone.wav.sessionpeaks").exists());
     assert_eq!(store.version(), 0);
 }
+
+#[test]
+fn large_waveforms_stay_until_the_song_changes_then_reopen_from_disk() {
+    let root = tempfile::tempdir().unwrap();
+    file(root.path());
+    let reads = Arc::new(AtomicU32::new(0));
+    let store = store(root.path(), &reads);
+    let id = media::MediaId("Media/Tone.wav".into());
+    store.build(id.clone()).unwrap();
+    let first = store.peaks(id.clone()).unwrap();
+    // Simulate an album's worth of peak pairs without allocating them.
+    store.held.lock().unwrap().bytes = crate::CLOSED_BYTES + 1;
+    store.set_folder(root.path().display().to_string());
+    assert_eq!(store.build(id.clone()).unwrap(), Built::Held);
+    store.set_folder("elsewhere".into());
+    assert_eq!(Arc::strong_count(&first), 1);
+    store.set_folder(root.path().display().to_string());
+    assert!(matches!(store.build(id.clone()).unwrap(), Built::Cache { .. }));
+    assert_eq!(store.peaks(id).unwrap(), first);
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+}

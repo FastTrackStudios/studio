@@ -45,13 +45,39 @@ use rpp::{
 /// Frames read from the file at a time while computing.
 const PIECE: usize = 65_536;
 
+/// Keep small songs ready to switch back to. Never evict a waveform
+/// while its song is open: the view asks the builder for it only once.
+const CLOSED_BYTES: usize = 128 << 20;
+
+#[derive(Default)]
+struct Waveforms {
+    files: HashMap<PathBuf, Arc<MediaPeaks>>,
+    bytes: usize,
+}
+
+impl Waveforms {
+    fn insert(&mut self, path: PathBuf, peaks: MediaPeaks, current: bool) {
+        let bytes = path.as_os_str().len()
+            + size_of::<MediaPeaks>()
+            + peaks.levels.capacity() * size_of::<PeakLevel>()
+            + peaks.levels.iter().map(|level| level.pairs.reserved_bytes()).sum::<usize>();
+        // A build started before the switch can still finish afterwards.
+        if (current || self.bytes + bytes <= CLOSED_BYTES)
+            && let std::collections::hash_map::Entry::Vacant(entry) = self.files.entry(path)
+        {
+            self.bytes += bytes;
+            entry.insert(Arc::new(peaks));
+        }
+    }
+}
+
 /// The store: peaks by the file they're of, held once built. Two songs may
 /// each have a `Media/Vox.wav`: one id, two files.
 pub struct PeakFiles {
     media: MediaStoreRef,
     jobs: Option<JobsRef>,
     folder: Mutex<PathBuf>,
-    held: Mutex<HashMap<PathBuf, Arc<MediaPeaks>>>,
+    held: Mutex<Waveforms>,
     version: AtomicU64,
 }
 
@@ -119,11 +145,11 @@ impl PeakFiles {
                 return Err(MediaError::NotFound { id });
             };
             let at = at.display().to_string();
-            self.hold(found.path, peaks_of(&peaks));
+            self.hold(&found.folder, found.path, peaks_of(&peaks));
             return Ok(Built::Cache { path: at });
         }
         if let Some((cache, peaks)) = current_cache(&found.path, found.carried.as_deref()) {
-            self.hold(found.path, peaks_of(&peaks));
+            self.hold(&found.folder, found.path, peaks_of(&peaks));
             return Ok(Built::Cache {
                 path: cache.display().to_string(),
             });
@@ -136,7 +162,7 @@ impl PeakFiles {
             return Err(cancelled(&id));
         }
         let written = found.cache(&peaks);
-        self.hold(found.path, peaks_of(&peaks));
+        self.hold(&found.folder, found.path, peaks_of(&peaks));
         Ok(Built::File {
             path: written.map(|path| path.display().to_string()),
         })
@@ -149,7 +175,7 @@ impl PeakFiles {
             media,
             jobs: None,
             folder: Mutex::new(PathBuf::from(".")),
-            held: Mutex::new(HashMap::new()),
+            held: Mutex::default(),
             version: AtomicU64::new(0),
         }
     }
@@ -166,14 +192,15 @@ impl PeakFiles {
     }
 
     fn held(&self, path: &Path) -> Option<Arc<MediaPeaks>> {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner).get(path).cloned()
+        self.held.lock().unwrap_or_else(PoisonError::into_inner).files.get(path).cloned()
     }
 
-    fn hold(&self, path: PathBuf, peaks: MediaPeaks) {
+    fn hold(&self, folder: &Path, path: PathBuf, peaks: MediaPeaks) {
+        let open = self.folder.lock().unwrap_or_else(PoisonError::into_inner);
         self.held
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(path, Arc::new(peaks));
+            .insert(path, peaks, *open == folder);
         self.version.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -232,7 +259,7 @@ impl media::PeakStore for PeakFiles {
     }
 
     fn build_beside(&self, id: MediaId) -> Result<Built, MediaError> {
-        let Found { path, carried, .. } = self.find(&id);
+        let Found { path, carried, folder } = self.find(&id);
         if !path.is_file() {
             return Err(MediaError::NotFound { id });
         }
@@ -259,17 +286,28 @@ impl media::PeakStore for PeakFiles {
             }
         };
         if self.held(&path).is_none() {
-            self.hold(path, peaks_of(&peaks));
+            self.hold(&folder, path, peaks_of(&peaks));
         }
         Ok(built)
     }
 
     fn set_folder(&self, folder: String) {
         let folder = PathBuf::from(folder);
-        let was = std::mem::replace(&mut *self.folder.lock().unwrap_or_else(PoisonError::into_inner), folder.clone());
+        let mut open = self.folder.lock().unwrap_or_else(PoisonError::into_inner);
+        if *open == folder {
+            return;
+        }
+        *open = folder;
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         // What a view has under an id may be another song's now: it asks again.
-        if was != folder && !self.held.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
+        if !held.files.is_empty() {
             self.version.fetch_add(1, Ordering::Relaxed);
+        }
+        if held.bytes > CLOSED_BYTES {
+            let old = std::mem::take(&mut *held);
+            drop(held);
+            drop(open);
+            drop(old);
         }
     }
 
