@@ -38,6 +38,7 @@ mod automate;
 mod effects;
 pub mod freeze;
 pub use render_engine::delivery;
+mod dropouts;
 mod guard;
 mod idle;
 pub mod load_feed;
@@ -386,6 +387,7 @@ pub struct Engine {
     /// How many performance readings were given, and where the last audio
     /// health reading left off.
     readings: Mutex<(u64, engine_readings::Health)>,
+    dropouts: Arc<std::sync::atomic::AtomicU64>,
     effect_load: Mutex<parts::health::EffectLoad>,
     /// What renders and listens play the song through.
     mixdown: Arc<mixdown::EngineMixdown>,
@@ -771,6 +773,10 @@ fn start_shared(
     let transport_node = nodes[&Role::Transport];
     let wake = Arc::new(idle::Wake::default());
     let mut idle = idle::Idle::new(nodes[&Role::Transport], capture, wake.clone(), meters.clone());
+    let mut gaps = dropouts::Dropouts::default();
+    let dropouts = gaps.count.clone();
+    let driver = gaps.driver.clone();
+    let ahead = guard.as_ref().map(|g| g.counters.clone());
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
         if promotes_itself && !PROMOTED.replace(true) {
             // Once a thread, on its first block: its own call. A card opened
@@ -831,6 +837,16 @@ fn start_shared(
         if live_output {
             listening.process(out, block.frames as usize)
         }
+        if live_output {
+            let short = ahead.as_ref().map_or(0, |c| c.underruns.load(std::sync::atomic::Ordering::Relaxed));
+            let playing = guarded.as_ref().is_some_and(guard::Guarded::playing);
+            let sounding = (0..out.channels()).any(|ch| {
+                out.channel(ch)[..block.frames as usize]
+                    .iter()
+                    .any(|s| s.abs() > processor::sleep::SILENCE)
+            });
+            gaps.block(late_nanos > block.budget_nanos(), sounding, short, playing);
+        }
         // What nodes sent to the MIDI ports this block, stamped to it.
         midi_in.after(block.frames, block.rate.hz());
     };
@@ -845,6 +861,7 @@ fn start_shared(
             config
                 .sound_card
                 .map_or_else(SoundCard::new, |choice| SoundCard::choosing(choice.clone()))
+                .with_xruns(driver)
                 .all_outputs(),
         ),
         (Output::Null, _) => Device::Null(
@@ -1239,6 +1256,7 @@ fn start_shared(
         bounces: render_engine::bounce::Bounces::new(jobs.clone()),
         jobs,
         readings: Mutex::new((0, engine_readings::Health::default())),
+        dropouts,
         effect_load: Mutex::default(),
         mixdown,
         song_listening: Mutex::default(),

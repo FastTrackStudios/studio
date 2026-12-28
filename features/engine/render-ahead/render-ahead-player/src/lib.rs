@@ -671,6 +671,14 @@ impl Player {
         self.control.paused.store(true, Ordering::SeqCst);
     }
 
+    /// A device can reclaim an empty run without discarding any
+    /// already-rendered samples. Leave partial blocks and the private
+    /// fill of a pending locate to the normal window path.
+    pub fn empty_at_playhead(&mut self) -> bool {
+        self.take_handed();
+        self.at >= self.lenient && !self.pending.iter().any(|chunk| chunk.end() > self.at)
+    }
+
     /// Whether every frame of the next block of `frames` has been handed
     /// over, of any edition: what a held run still has to play. Real-time
     /// safe.

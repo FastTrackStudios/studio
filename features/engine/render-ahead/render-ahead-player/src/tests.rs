@@ -170,7 +170,7 @@ fn count(of: &AtomicU64) -> u64 {
 }
 
 /// The block plays the frames rendered for where it is, across chunks; the
-/// first block of a run, with nothing ready, is silent and not counted
+/// first block of a run, with nothing ready, is silent and counted
 /// against the render ahead.
 #[test]
 fn a_block_plays_the_chunks_for_where_it_is() {
@@ -816,4 +816,37 @@ fn a_seek_with_little_in_reserve_keeps_the_old_course_until_the_new_one_is_heard
         assert_eq!(player.heard().master[0], at as f32);
     }
     assert_eq!(count(&counters.underruns), 0);
+}
+
+/// Force exactly one device period per worker round. When a short first
+/// block arrives just as its deadline passes, the worker cannot get ahead
+/// again by repeatedly delivering one more expired block.
+#[test]
+fn a_starved_worker_recovers_even_when_it_finishes_exactly_at_the_playhead() {
+    let (asks, asked) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let (mut p, thread, counters, _) = asking(move || {
+        if asks.send(()).is_ok() {
+            let _ = wait.recv();
+        }
+        true
+    });
+    p.restart(0., 128, 0);
+    let mut first = None;
+    for block in 0..200 {
+        asked.recv().unwrap();
+        if p.covers(128) {
+            first = Some(block);
+            break;
+        }
+        p.window((block * 128) as f64, 128, None);
+        go.send(()).unwrap();
+    }
+    drop(asked);
+    drop(go);
+    drop(thread);
+    assert_eq!(first, Some(2));
+    assert_eq!(count(&counters.underruns), 2);
+    assert_eq!(p.window(256., 128, None), Heard::Took(Some(1)));
+    assert_eq!(p.heard().master[0], 256.);
 }

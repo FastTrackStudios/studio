@@ -66,6 +66,8 @@ pub mod metric {
     pub const GRAPH_LATENCY_FRAMES: &str = "gauge.graph_latency_frames";
     /// Glitches the audio device reported, since the last report.
     pub const DEVICE_XRUNS: &str = "monotonic_counter.device_xruns";
+    /// Continuous gaps heard since the output opened, including short Guard feeds.
+    pub const OUTPUT_DROPOUTS: &str = "gauge.output_dropouts";
 
     // ── the lights: what their safety rules held back since the last
     // report, a fixture for a frame counted once; nothing held, no event ──
@@ -191,6 +193,7 @@ pub mod metric {
         PROCESSOR_LATENCY_FRAMES,
         GRAPH_LATENCY_FRAMES,
         DEVICE_XRUNS,
+        OUTPUT_DROPOUTS,
         LIGHT_FLASHES_HELD,
         LIGHT_HEADS_STOPPED,
         LIGHT_HEADS_DARK,

@@ -33,6 +33,7 @@ impl Engine {
                 let mut result = serde_json::to_value(meter).expect("performance meter");
                 // Cumulative processor counters let a profiler subtract its
                 // own interval without resetting the dropout monitor.
+                result["dropouts"] = self.dropouts().into();
                 result["timeline_drops"] = self.timeline_drops().into();
                 result["inserts"] = serde_json::to_value(self.insert_costs()).expect("insert meters");
                 result["processors"] = serde_json::to_value(self.meters()).expect("processor meters");
@@ -41,6 +42,7 @@ impl Engine {
             Action::Read(ReadAction::GetAudioHealth) => {
                 let mut result = answer(serde_json::to_value(self.audio_health()));
                 if let Some(serde_json::Value::Object(fields)) = &mut result {
+                    fields.insert("dropouts".into(), self.dropouts().into());
                     fields.insert("timeline_drops".into(), self.timeline_drops().into());
                 }
                 Ok(result)
@@ -100,6 +102,11 @@ impl Engine {
                 }
             })
             .collect()
+    }
+
+    /// Cumulative output gaps, counted on the device clock.
+    pub fn dropouts(&self) -> u64 {
+        self.dropouts.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub(crate) fn reading_device(&self) -> engine_readings::Device {
@@ -381,6 +388,7 @@ impl Engine {
         let status = self.device_status();
         tracing::info!(
             { telemetry::metric::DEVICE_XRUNS } = status.xruns,
+            { telemetry::metric::OUTPUT_DROPOUTS } = self.dropouts(),
             frames = status.frames,
             "device report"
         );
