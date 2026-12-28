@@ -72,14 +72,42 @@ impl Ids {
 /// Every event of the group that plays, as the solve reads them.
 #[must_use]
 pub fn strokes(song: &Song, group: &EditGroup, base: Base) -> Vec<Stroke> {
-    let playing = song.playing(group);
+    collect_strokes(song, group, base, |_| {})
+}
+
+/// All passes of a quantise use the same reading of the original
+/// performance. The final edit decides which missing strokes to preserve.
+pub(crate) struct Performance<'a> {
+    base: Base,
+    pub strokes: Vec<Stroke>,
+    missing: Vec<&'a editing::Event>,
+}
+
+pub(crate) fn performance<'a>(song: &Song, group: &'a EditGroup, base: Base) -> Performance<'a> {
+    let mut missing = Vec::new();
+    let strokes = collect_strokes(song, group, base, |event| missing.push(event));
+    Performance { base, strokes, missing }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    pub(crate) static STROKE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn collect_strokes<'a>(song: &Song, group: &'a EditGroup, base: Base, mut missing: impl FnMut(&'a editing::Event)) -> Vec<Stroke> {
+    #[cfg(test)]
+    STROKE_READS.set(STROKE_READS.get() + 1);
+    let playing = (base == Base::Now).then(|| song.playing(group));
     group
         .events
         .iter()
         .filter_map(|e| {
-            let now = match base {
-                Base::Now => playing.plays(e)?,
-                Base::Recorded => e.at,
+            let now = match &playing {
+                Some(playing) => playing.plays(e).or_else(|| {
+                    missing(e);
+                    None
+                })?,
+                None => e.at,
             };
             Some(Stroke {
                 id: e.id.0.clone(),
@@ -101,37 +129,30 @@ fn cut_tracks(group: &EditGroup) -> Vec<(&GroupTrack, EditLanes)> {
 /// The slices of an edit lane that lay the recording out: all but a copy, a
 /// stretch of recording that a slice before it plays already (one pasted
 /// past the end, say), which no cut is to lay over.
-fn laying(slices: Vec<item::Item>) -> Vec<item::Item> {
-    let plays = |i: &item::Item| {
-        let (a, b) = (i.content_time(i.position), i.content_time(i.end()));
-        (a.min(b), a.max(b))
-    };
-    let mut played: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
-    slices
-        .into_iter()
-        .filter(|slice| {
-            let Some(file) = source_of(slice) else { return true };
-            let (from, to) = plays(slice);
-            let before = played.entry(file.to_string()).or_default();
-            let again: f64 = before.iter().map(|(a, b)| (b.min(to) - a.max(from)).max(0.0)).sum();
-            before.push((from, to));
-            again <= (to - from) / 2.0
-        })
-        .collect()
+fn laying(lanes: &TrackLanes) -> impl Iterator<Item = &item::Item> {
+    // A pasted slice only matters to the span if it extends the source.
+    let end = lanes.source.iter().map(item::Item::end).fold(0.0, f64::max);
+    let further = lanes.edit.iter().any(|item| item.end() > end);
+    let mut played: BTreeMap<&str, Vec<(f64, f64)>> = BTreeMap::new();
+    lanes.edit.iter().filter(move |&slice| {
+        if !further {
+            return true;
+        }
+        let Some(file) = source_of(slice) else { return true };
+        let (a, b) = (slice.content_time(slice.position), slice.content_time(slice.end()));
+        let (from, to) = (a.min(b), a.max(b));
+        let before = played.entry(file).or_default();
+        let again: f64 = before.iter().map(|(a, b)| (b.min(to) - a.max(from)).max(0.0)).sum();
+        before.push((from, to));
+        again <= (to - from) / 2.0
+    })
 }
 
 /// The stretch every track's lanes cover, together, copies aside.
-fn whole(song: &Song, tracks: &[(&GroupTrack, EditLanes)]) -> Option<(f64, f64)> {
-    tracks
+fn whole(lanes: &[TrackLanes]) -> Option<(f64, f64)> {
+    lanes
         .iter()
-        .flat_map(|(t, lanes)| {
-            let source = song.on_lane(t.track, Some(lanes.source));
-            // Only a slice past the recording's end can carry it further.
-            let end = source.iter().map(item::Item::end).fold(0.0, f64::max);
-            let edit = song.on_lane(t.track, Some(lanes.edit));
-            let further = edit.iter().any(|i| i.end() > end);
-            source.into_iter().chain(if further { laying(edit) } else { edit })
-        })
+        .flat_map(|lane| lane.source.iter().chain(laying(lane)))
         .map(|i| (i.position, i.end()))
         .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
 }
@@ -161,16 +182,26 @@ pub fn settled(
     song: &Song,
     group: &EditGroup,
     settings: &Settings,
-    mut edit: Edit,
+    edit: Edit,
     base: Base,
     staying: &BTreeSet<String>,
     fallback: &BTreeMap<String, f64>,
 ) -> (Edit, Vec<String>) {
     let strokes = strokes(song, group, base);
+    settle_strokes(&strokes, settings, edit, staying, fallback)
+}
+
+pub(crate) fn settle_strokes(
+    strokes: &[Stroke],
+    settings: &Settings,
+    mut edit: Edit,
+    staying: &BTreeSet<String>,
+    fallback: &BTreeMap<String, f64>,
+) -> (Edit, Vec<String>) {
     let of = |id: &str| strokes.iter().find(|s| s.id == id);
     let mut notes = Vec::new();
     for _ in 0..SETTLING {
-        let solution = solve::solve(&strokes, &edit, limits(settings));
+        let solution = solve::solve(strokes, &edit, limits(settings));
         let refused = solution.conflicts.iter().filter_map(|c| match c.ids.as_slice() {
             [a, b, ..] => Some((of(a)?, of(b)?)),
             _ => None,
@@ -181,7 +212,7 @@ pub fn settled(
         for (a, b) in refused.chain(pulled) {
             if (a.now - b.now).abs() > LOOSE {
                 for stroke in [a, b] {
-                    let head = led_by(&strokes, &edit, &stroke.id);
+                    let head = led_by(strokes, &edit, &stroke.id);
                     if let Some(&planned) = fallback.get(&head)
                         && let Some(line) = edit.targets.get_mut(&head)
                         && *line != planned
@@ -197,7 +228,7 @@ pub fn settled(
             }
             // Whole groups are joined, first stroke to first, so a chain
             // never comes back round on itself.
-            let heads = [a, b].map(|s| led_by(&strokes, &edit, &s.id));
+            let heads = [a, b].map(|s| led_by(strokes, &edit, &s.id));
             // One that stays leads, then the lead class, then the louder.
             let rank = |s: &Stroke, head: &String| {
                 (
@@ -249,16 +280,16 @@ fn split(solution: &solve::Solution) -> Vec<(String, String)> {
 
 /// The track every other keeps in phase with where it is drawn out: one
 /// that hears the whole kit (it is no one drum's), else the reference.
-fn guide<'t>(tracks: &'t [(&'t GroupTrack, EditLanes)]) -> Option<&'t (&'t GroupTrack, EditLanes)> {
+fn guide(tracks: &[(&GroupTrack, EditLanes)]) -> Option<usize> {
     if tracks.len() < 2 {
         return None;
     }
     let hears_all = |t: &GroupTrack| !t.key && t.classes.iter().all(|c| c.0 == "Other");
     tracks
         .iter()
-        .find(|(t, _)| hears_all(t))
-        .or_else(|| tracks.iter().find(|(t, _)| t.reference))
-        .or(tracks.first())
+        .position(|(t, _)| hears_all(t))
+        .or_else(|| tracks.iter().position(|(t, _)| t.reference))
+        .or(Some(0))
 }
 
 /// The stroke that leads `id`: what it rides, followed to the end.
@@ -317,11 +348,38 @@ pub fn cut_with(
     stretching: bool,
     ids: &mut Ids,
 ) -> Result<EditOutcome, RequestError> {
-    forwards(song, group)?;
+    cut_performance(song, group, settings, edit, performance(song, group, base), stretching, ids)
+}
+
+pub(crate) fn cut_performance(
+    song: &Song,
+    group: &EditGroup,
+    settings: &Settings,
+    edit: &Edit,
+    performance: Performance<'_>,
+    stretching: bool,
+    ids: &mut Ids,
+) -> Result<EditOutcome, RequestError> {
+    let Performance { base, strokes, missing } = performance;
+    // The span, guide, missing hits and render all use these same
+    // time-ordered lanes. Read them once, in group order.
+    let tracks = cut_tracks(group);
+    let mut lanes = Vec::with_capacity(tracks.len());
+    for (track, pair) in &tracks {
+        let source = song.on_lane(track.track, Some(pair.source));
+        crate::judge::forwards(track.track, &source)?;
+        lanes.push(TrackLanes {
+            track: track.track,
+            edit_lane: pair.edit,
+            edit: song.on_lane(track.track, Some(pair.edit)),
+            source,
+            guide: Vec::new(),
+            ridden: BTreeSet::new(),
+        });
+    }
     let lead = settings.lead_ms / 1000.0;
     let xfade = settings.xfade_ms / 1000.0;
     let cutting = Cut { lead, ..Cut::default() };
-    let strokes = strokes(song, group, base);
     let solution = solve::solve(&strokes, edit, limits(settings));
     let mut report = Report {
         events: strokes.len() as u32,
@@ -342,9 +400,8 @@ pub fn cut_with(
             .notes
             .push(format!("not playing, left alone: {}", solution.unknown.join(", ")));
     }
-    let tracks = cut_tracks(group);
     let moves = solution.moments.iter().any(|m| m.deleted || m.by.abs() > NO_MOVE);
-    let Some(span) = whole(song, &tracks).filter(|_| moves || base == Base::Recorded) else {
+    let Some(span) = whole(&lanes).filter(|_| moves || base == Base::Recorded) else {
         return Ok(EditOutcome {
             report,
             ..EditOutcome::default()
@@ -379,14 +436,15 @@ pub fn cut_with(
             }))
             .collect(),
     );
-    let reference = tracks.iter().find(|(t, _)| t.reference).or(tracks.first());
-    let mut takes = reference.map_or_else(Vec::new, |(t, lanes)| {
-        slicing_dsp::takes::takes_of(&song.on_lane(t.track, Some(lanes.source)))
-    });
+    let reference = tracks.iter().position(|(track, _)| track.reference).unwrap_or(0);
+    let mut takes = slicing_dsp::takes::takes_of(&lanes[reference].source);
     // The last stroke rings for as long as any mic holds it.
     if let Some(last) = takes.iter_mut().max_by(|a, b| a.to.total_cmp(&b.to)) {
-        let sources = tracks.iter().flat_map(|(t, lanes)| song.on_lane(t.track, Some(lanes.source)));
-        last.to = sources.map(|i| i.end()).fold(last.to, f64::max);
+        last.to = lanes
+            .iter()
+            .flat_map(|lane| &lane.source)
+            .map(item::Item::end)
+            .fold(last.to, f64::max);
     }
     let fill = Fill {
         crossfade: xfade,
@@ -400,11 +458,12 @@ pub fn cut_with(
     // What goes: deleted now, and (on top of what plays now) what an
     // earlier edit deleted, which stays out.
     let mut gone: Vec<(f64, bool)> = solution.moments.iter().filter(|m| m.deleted).map(|m| (m.recorded, false)).collect();
-    let silenced = if base == Base::Now {
-        silenced(song, group, edit, &tracks, &hits_now)
-    } else {
-        Silenced::default()
-    };
+    let missing = missing
+        .into_iter()
+        .filter(|e| !edit.remove.contains(&e.id.0))
+        .map(|e| e.at)
+        .collect();
+    let silenced = silenced(missing, &lanes, &hits_now);
     gone.extend(silenced.deleted.iter().map(|at| (*at, true)));
     gone.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut refused: Vec<(f64, RequestError)> = Vec::new();
@@ -428,19 +487,12 @@ pub fn cut_with(
         }
     }
     let joins = Joins { crossfade: xfade };
-    let guide = guide(&tracks).map_or_else(Vec::new, |(track, lanes)| song.on_lane(track.track, Some(lanes.source)));
+    let guide = guide(&tracks).map(|index| lanes[index].source.clone()).unwrap_or_default();
+    for lane in &mut lanes {
+        lane.guide.clone_from(&guide);
+        lane.ridden.clone_from(&song.ridden);
+    }
     let mut items = Vec::new();
-    let lanes: Vec<TrackLanes> = tracks
-        .iter()
-        .map(|(track, lanes)| TrackLanes {
-            track: track.track,
-            edit_lane: lanes.edit,
-            edit: song.on_lane(track.track, Some(lanes.edit)),
-            source: song.on_lane(track.track, Some(lanes.source)),
-            guide: guide.clone(),
-            ridden: song.ridden.clone(),
-        })
-        .collect();
     // What a hand laid over strokes of the kit stays, on every mic.
     let mut kept: Vec<(f64, f64)> = Vec::new();
     if !silenced.replaced.is_empty() {
@@ -528,24 +580,10 @@ struct Silenced {
 /// Which strokes play nowhere, and why. One whose stretch was taken out
 /// (every track silent there) is neither: nothing is drawn over a silence a
 /// hand made.
-fn silenced(song: &Song, group: &EditGroup, edit: &Edit, tracks: &[(&GroupTrack, EditLanes)], hits_now: &[Hit]) -> Silenced {
+fn silenced(gone: Vec<f64>, lanes: &[TrackLanes], hits_now: &[Hit]) -> Silenced {
     /// How far what is drawn on may be from where the strokes say, s.
     const LEEWAY: f64 = 0.050;
-    let playing = song.playing(group);
     let mut out = Silenced::default();
-    let gone = group
-        .events
-        .iter()
-        .filter(|e| !edit.remove.contains(&e.id.0) && playing.plays(e).is_none())
-        .map(|e| e.at)
-        .collect::<Vec<f64>>();
-    if gone.is_empty() {
-        return out;
-    }
-    let lanes: Vec<(Vec<item::Item>, Vec<item::Item>)> = tracks
-        .iter()
-        .map(|(t, lanes)| (song.on_lane(t.track, Some(lanes.edit)), song.on_lane(t.track, Some(lanes.source))))
-        .collect();
     for recorded in gone {
         let at = recorded + shift_at(hits_now, recorded);
         // The strokes that play either side of it.
@@ -554,7 +592,7 @@ fn silenced(song: &Song, group: &EditGroup, edit: &Edit, tracks: &[(&GroupTrack,
         let from = beside[0].map_or(0.0, |h| h.at);
         let to = beside[1].map_or(recorded, |h| h.at);
         let (mut sounds, mut drawn_on) = (false, false);
-        for (edit, source) in &lanes {
+        for TrackLanes { edit, source, .. } in lanes {
             let here: Vec<&item::Item> = edit
                 .iter()
                 .filter(|slice| slice.position <= at + LEEWAY && at < slice.end())
@@ -836,7 +874,7 @@ impl AsCut {
             .map(|(track, lanes)| (on(track, lanes.edit), on(track, lanes.source)))
             .filter(|(slices, whole)| !slices.is_empty() && !whole.is_empty())
             .reduce(|most, next| if held(&next.1) > held(&most.1) + 1e-3 { next } else { most })?;
-        let guide = guide(&tracks).map_or_else(|| whole.clone(), |(track, lanes)| on(track, lanes.source));
+        let guide = guide(&tracks).map_or_else(|| whole.clone(), |i| on(tracks[i].0, tracks[i].1.source));
         Some(AsCut { slices, whole, guide })
     }
 }
