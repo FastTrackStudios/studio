@@ -101,7 +101,7 @@ struct Reader {
 enum Fed {
     PrepareItems(Box<dyn FnOnce() -> usize + Send>),
     /// What the copy has that the reader lacks.
-    Changes(Vec<u8>),
+    Changes(Vec<u8>, Option<std::sync::Weak<ProjectState>>),
     /// The copy itself, folded (a shallow song the reader hasn't reached:
     /// changes would carry none of it): the reader starts again from it.
     Whole(Vec<u8>),
@@ -132,17 +132,22 @@ impl Reader {
                 }
                 while let Ok(first) = fed.recv() {
                     let mut batch: Vec<Vec<u8>> = Vec::new();
+                    let mut retained = None;
                     let mut replaced = false;
                     for next in std::iter::once(first).chain(fed.try_iter()) {
                         match next {
                             Fed::PrepareItems(prepare) => {
                                 prepare();
                             }
-                            Fed::Changes(changes) => batch.push(changes),
+                            Fed::Changes(changes, side) => {
+                                retained = side;
+                                batch.push(changes);
+                            }
                             Fed::Whole(whole) => {
                                 copy = LoroProject::new(peer);
                                 let _ = copy.import_all(&[whole]);
                                 batch.clear();
+                                retained = None;
                                 replaced = true;
                             }
                         }
@@ -155,6 +160,16 @@ impl Reader {
                         let _span = tracing::info_span!("project.read.apart", changes = batch.len()).entered();
                         copy.raw()
                     };
+                    // A reader materialises undo into a new list. Keep the
+                    // window's list if every item matches, so accepting the
+                    // read cannot evict both sides of the displayed edit.
+                    // All other fields always come from this actual read.
+                    let mut project = project;
+                    if let Some(side) = retained.and_then(|side| side.upgrade())
+                        && project.items == side.items
+                    {
+                        project.items = side.items.clone();
+                    }
                     *out.lock().unwrap_or_else(PoisonError::into_inner) = Some((copy.at(), project));
                 }
             })
@@ -170,16 +185,16 @@ impl Reader {
 
     /// Send the reader what `copy` has that it hasn't been sent: the copy
     /// whole when it's a shallow song the reader hasn't reached.
-    fn feed(&self, copy: &LoroProject, step: Option<(&[u8], &[u8])>) {
+    fn feed(&self, copy: &LoroProject, step: Option<(&[u8], &[u8])>, retained: Option<std::sync::Weak<ProjectState>>) {
         let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
         let fed = if copy.is_folded_past(&sent) {
             Fed::Whole(copy.shallow_snapshot())
         } else if let Some((from, bytes)) = step
             && from == *sent
         {
-            Fed::Changes(bytes.to_vec())
+            Fed::Changes(bytes.to_vec(), retained)
         } else {
-            Fed::Changes(copy.missing_from(&sent))
+            Fed::Changes(copy.missing_from(&sent), retained)
         };
         *sent = copy.version();
         if let Some(feed) = &self.feed {
@@ -292,7 +307,7 @@ impl ProjectDocument {
     /// The copy, after a change to it: the reader sent what changed.
     fn fed(&self, copy: &LoroProject) {
         if let Some(reader) = self.reader.get() {
-            reader.feed(copy, None);
+            reader.feed(copy, None, None);
         }
     }
 
@@ -361,7 +376,7 @@ impl ProjectDocument {
             if copy.last_read().is_none() {
                 let _ = copy.state();
             }
-            reader.feed(&copy, None);
+            reader.feed(&copy, None, None);
         });
         // Once it holds the copy: whatever asks next finds it busy.
         spawned.is_ok() && ready.recv().is_ok()
@@ -451,7 +466,19 @@ impl ProjectDocument {
             // no bearing on the two local states it can display.
             let mut change = self.write(&mut copy, &from, actions, publish)?;
             if let Some(reader) = self.reader.get() {
-                reader.feed(&copy, Some((&from, &change)));
+                let retained = if publish && matches!(actions, [ProjectAction::History(_)]) {
+                    self.view
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .as_ref()
+                        .and_then(|(_, pair)| {
+                            (!pair.before.items.shares(&pair.after.items))
+                                .then(|| Arc::downgrade(if pair.undone { &pair.before } else { &pair.after }))
+                        })
+                } else {
+                    None
+                };
+                reader.feed(&copy, Some((&from, &change)), retained);
             }
             let to = copy.version();
             *self.publication.lock().unwrap_or_else(PoisonError::into_inner) = (publish && from != to && change.len() <= 32 * 1024 * 1024)
