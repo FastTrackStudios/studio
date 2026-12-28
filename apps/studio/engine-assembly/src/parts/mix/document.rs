@@ -412,6 +412,15 @@ pub(crate) struct Anticipated {
     kinds: std::sync::Arc<item::ItemKinds>,
 }
 
+/// Both prepared projections were made against this folder and these
+/// file choices. Generated freezes are excluded by Files::unchanged.
+struct Projections {
+    folder: Option<std::path::PathBuf>,
+    files: crate::freeze::Files,
+    before: bool,
+    after: bool,
+}
+
 /// At most the two sides of one step. The authoritative Last remains
 /// untouched until the document catches up or another edit arrives.
 pub(super) struct Audition {
@@ -421,6 +430,7 @@ pub(super) struct Audition {
     tracks: std::collections::BTreeSet<TrackId>,
     before: Option<Inputs>,
     after: Option<Inputs>,
+    projections: Option<Projections>,
 }
 
 impl crate::Engine {
@@ -447,8 +457,10 @@ impl crate::Engine {
     /// Build only immutable inputs on the prediction worker. The active
     /// players, media windows and audio thread never see a speculative edit.
     pub fn prepare_players(&self, pair: project::StepView) {
+        // Detection can still be following its own publication. Only this
+        // worker waits. Take short snapshots and do all work outside the lock.
         let (folder, kinds) = {
-            let Ok(mix) = self.mix.try_lock() else { return };
+            let mix = self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             (mix.song_folder.clone(), mix.kinds.clone())
         };
         let mut files = crate::freeze::Files::default();
@@ -466,7 +478,7 @@ impl crate::Engine {
         let after = player_inputs(&heard.after, &tracks, &kinds, &mut checked);
         let before = player_inputs(&heard.before, &tracks, &kinds, &mut checked);
         let workers = {
-            let Ok(mix) = self.mix.try_lock() else { return };
+            let mix = self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             tracks
                 .iter()
                 .map(|id| mix.players.get(&(*id, audio_item::KIND)).and_then(|p| p.prepare_parts()))
@@ -480,21 +492,27 @@ impl crate::Engine {
         let (after, before) = (Some(after), Some(before));
         let audition = Audition {
             playing_before: false,
+            projections: None,
             pair,
             heard,
             tracks,
             before,
             after,
         };
-        if let Ok(mut mix) = self.mix.try_lock() {
-            mix.anticipated = Some(Box::new(Anticipated {
-                audition,
-                folder,
-                kinds,
-                files,
-            }));
-            tracing::debug!(target:"studio::edits",phase="player inputs prepared","edit");
-        }
+        let next = Box::new(Anticipated {
+            audition,
+            folder,
+            kinds,
+            files,
+        });
+        let previous = self
+            .mix
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .anticipated
+            .replace(next);
+        drop(previous);
+        tracing::debug!(target:"studio::edits",phase="player inputs prepared","edit");
     }
 
     /// Called on the window's playback worker. Unsupported changes go
@@ -653,11 +671,20 @@ impl Mix {
         if !last.files.unchanged() || active.tracks.iter().any(|id| !self.players.contains_key(&(*id, audio_item::KIND))) {
             return false;
         }
-        let mut files = crate::freeze::Files::default();
-        let frozen = crate::freeze::playback_for_mix(project, self.song_folder.as_deref(), &mut files);
-        if !files.unchanged() || frozen.as_ref().unwrap_or(project) != &**heard {
-            return false;
-        }
+        let (frozen, files) = if let Some(views) = &active.projections {
+            if views.folder != self.song_folder || !views.files.unchanged() {
+                return false;
+            }
+            let projected = if before { views.before } else { views.after };
+            (projected.then(|| (**heard).clone()), views.files.clone())
+        } else {
+            let mut files = crate::freeze::Files::default();
+            let frozen = crate::freeze::playback_for_mix(project, self.song_folder.as_deref(), &mut files);
+            if !files.unchanged() || frozen.as_ref().unwrap_or(project) != &**heard {
+                return false;
+            }
+            (frozen, files)
+        };
         let switch = (active.playing_before != before).then(|| project::StepView {
             undone: before,
             ..active.pair.clone()
@@ -690,7 +717,7 @@ impl Mix {
             last.preview = None;
         }
         if last.preview.is_none() {
-            let (heard, tracks, before, after) = if let Some(ready) = self.anticipated.take().filter(|p| {
+            let (heard, tracks, before, after, projections) = if let Some(ready) = self.anticipated.take().filter(|p| {
                 !undo
                     && p.folder == self.song_folder
                     && std::sync::Arc::ptr_eq(&p.kinds, &self.kinds)
@@ -700,7 +727,14 @@ impl Mix {
             }) {
                 tracing::debug!(target:"studio::edits",phase="prepared player inputs","edit");
                 let a = ready.audition;
-                (a.heard, a.tracks, a.before, a.after)
+                // playback_for_mix returns a new handle only when projected.
+                let projections = Projections {
+                    folder: ready.folder,
+                    files: ready.files,
+                    before: !std::sync::Arc::ptr_eq(&a.pair.before, &a.heard.before),
+                    after: !std::sync::Arc::ptr_eq(&a.pair.after, &a.heard.after),
+                };
+                (a.heard, a.tracks, a.before, a.after, Some(projections))
             } else {
                 let Some(heard) = heard_pair(last, &pair, self.song_folder.as_deref()) else {
                     return false;
@@ -709,7 +743,7 @@ impl Mix {
                     tracing::debug!(target:"studio::edits", phase="playback fallback", reason="owners", "edit");
                     return false;
                 };
-                (heard, tracks, None, None)
+                (heard, tracks, None, None, None)
             };
             if tracks.iter().any(|id| !self.players.contains_key(&(*id, audio_item::KIND)))
                 || self.players.keys().any(|(track, _)| {
@@ -722,6 +756,7 @@ impl Mix {
             }
             last.preview = Some(Box::new(Audition {
                 playing_before: undo,
+                projections,
                 pair,
                 heard,
                 tracks,

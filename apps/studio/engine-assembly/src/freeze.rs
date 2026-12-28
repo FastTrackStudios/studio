@@ -96,7 +96,7 @@ pub(crate) fn playback(song: &ProjectState, folder: Option<&Path>) -> Option<Pro
 
 /// Only supplied prints are independent of all upstream fader settings.
 /// Check their availability again even for a fader-only edit.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Files {
     dependent: bool,
     supplied: std::collections::BTreeMap<std::path::PathBuf, bool>,
@@ -135,8 +135,10 @@ fn a_thousand_print_slices_check_one_path_and_notice_a_missing_file() {
     assert!(!files.unchanged());
     let (present, files) = check();
     assert_eq!(present.items.all().len(), 1000);
+    let retained = files.clone();
     std::fs::remove_file(path).unwrap();
     assert!(!files.unchanged());
+    assert!(!retained.unchanged());
 }
 
 pub(crate) fn playback_for_mix(song: &ProjectState, folder: Option<&Path>, files: &mut Files) -> Option<ProjectState> {
