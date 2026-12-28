@@ -3,7 +3,7 @@
 //! never returned to), a signal (a logout, `kill`), or `exit` called from
 //! somewhere. Each finishes the engine first ([`studio_engine::Engine::finish`]):
 //! the recording stopped and in its song, every edit in its file. Once, and
-//! for [`AT_MOST`]: a plug-in or a disk that never answers doesn't keep the
+//! for a bounded time: a plug-in or a disk that never answers doesn't keep the
 //! app from ending.
 
 use std::{
@@ -18,7 +18,8 @@ use std::{
 
 use studio_engine::Engine;
 
-/// The longest the end waits for the engine.
+/// Normal shutdown bound. An outstanding write gets the same grace
+/// period as a control socket confirmation.
 const AT_MOST: Duration = Duration::from_secs(5);
 
 // layout:allow(static) an exit handler is given nothing: what it finishes is found here
@@ -46,16 +47,21 @@ pub fn however_it_ends(engine: Arc<Engine>) {
 /// Finish the engine, if it hasn't been: a second caller waits for the first.
 pub fn finish() {
     let mut engine = ENGINE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(engine) = engine.take()
-        && !within(AT_MOST, move || {
-            crate::screen::pending::drain();
-            super::viewport::finish(&engine);
-            engine.finish();
-        })
-    {
+    let Some(engine) = engine.take() else { return };
+    let limit = if crate::screen::pending::writing() || engine.saving_for().is_some() {
+        eprintln!("studio: waiting for the drive to save recent edits");
+        Duration::from_secs(30)
+    } else {
+        AT_MOST
+    };
+    if !within(limit, move || {
+        crate::screen::pending::drain();
+        super::viewport::finish(&engine);
+        engine.finish();
+    }) {
         eprintln!(
             "studio: ended before everything was written: {} seconds weren't enough",
-            AT_MOST.as_secs()
+            limit.as_secs()
         );
     }
 }

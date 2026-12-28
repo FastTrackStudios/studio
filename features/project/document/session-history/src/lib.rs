@@ -30,6 +30,7 @@
     reason = "SessionError says where and why a session did not read or write"
 )]
 
+mod batch;
 mod disk;
 mod kept;
 mod pending;
@@ -84,6 +85,7 @@ struct Shared {
     /// Held while the song open and one made ready change places: until it's
     /// let go, the one going out is in neither place.
     switching: Mutex<()>,
+    saving: Mutex<()>,
     /// Songs made ready to open ([`SessionHistory::prepare`]), by folder:
     /// each opened whole, its project worked out. Opening one swaps it in.
     prepared: Mutex<std::collections::HashMap<PathBuf, Prepared>>,
@@ -299,6 +301,7 @@ struct Folder {
     /// What's been queued for the history file, so what's appended is
     /// exactly what it lacks.
     kept: Upto,
+    waiting: batch::Waiting,
     /// The number the last append queued was given.
     last_append: u64,
     /// What the history file is known to have: where appending starts
@@ -566,6 +569,7 @@ impl SessionHistory {
                 folder_now: Mutex::new(inner.folder.as_ref().map(|folder| folder.path.clone())),
                 which: Mutex::new(Which::of(&inner)),
                 switching: Mutex::new(()),
+                saving: Mutex::new(()),
                 inner: Mutex::new(inner),
                 prepared: Mutex::new(std::collections::HashMap::new()),
                 told: Mutex::new(None),
@@ -639,6 +643,7 @@ impl SessionHistory {
         for follower in followers.iter() {
             follower(&project);
         }
+        tracing::debug!(target: "studio::edits", phase = "followers updated", "edit");
         *self.shared.told.lock().unwrap_or_else(PoisonError::into_inner) = Some(project);
     }
 
@@ -650,6 +655,7 @@ impl SessionHistory {
         for follower in followers.iter() {
             follower(project);
         }
+        tracing::debug!(target: "studio::edits", phase = "followers updated", "edit");
         *self.shared.told.lock().unwrap_or_else(PoisonError::into_inner) = Some(project.clone());
     }
 
@@ -1559,6 +1565,15 @@ impl SessionHistory {
         Poll::Ready(open.or_else(|| beside.into_iter().next()))
     }
 
+    /// Age of the oldest history write, including one already on the drive.
+    /// A status sample skips a busy document.
+    pub fn saving_for(&self) -> Option<std::time::Duration> {
+        if self.shared.saving.try_lock().is_err() {
+            return Some(std::time::Duration::ZERO);
+        }
+        self.shared.inner.try_lock().ok()?.folder.as_ref()?.waiting.age()
+    }
+
     /// Whether the open song has all of what a copy of it at `version` had.
     /// `Pending` while the session is being changed (ask again): this never
     /// waits.
@@ -1633,45 +1648,47 @@ impl SessionHistory {
     /// doesn't read is kept beside the song.
     #[tracing::instrument(skip(self))]
     pub fn save(&self) -> Result<PathBuf, SessionError> {
-        let (saved, taken) = {
-            let mut inner = self.inner();
-            let id = inner.id;
+        let _saving = self.shared.saving.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut inner = self.inner();
+        let id = inner.id;
+        let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
+        let file = folder.text_file();
+        if folder.show.is_none() {
             let version = inner.doc.version();
-            let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
-            let file = folder.text_file();
-            let mut encoded = None;
-            if folder.show.is_none() {
-                let unchanged = folder
-                    .saved_text
-                    .as_ref()
-                    .is_some_and(|(saved, stamps)| *saved == version && *stamps == Stamps::of(folder));
-                if !unchanged {
-                    // Encoding can take seconds. Let readers and edits proceed,
-                    // then only use the result for this exact song and revision.
-                    let state = inner.doc.state();
-                    drop(inner);
-                    let start = std::time::Instant::now();
-                    let text = session_text::to_text(&state);
-                    tracing::info!(
-                        elapsed_ms = start.elapsed().as_millis() as u64,
-                        bytes = text.len(),
-                        "encoded session"
-                    );
-                    drop(state);
-                    inner = self.inner();
-                    if inner.id != id || inner.folder.as_ref().is_none_or(|folder| folder.text_file() != file) {
-                        return Err(SessionError::File {
-                            path: shown(&file),
-                            why: std::io::Error::other("the open song changed during save"),
-                        });
-                    }
-                    encoded = Some((version, text));
-                }
+            let unchanged = folder
+                .saved_text
+                .as_ref()
+                .is_some_and(|(saved, stamps)| *saved == version && *stamps == folder.seen);
+            let state = (!unchanged).then(|| inner.doc.state());
+            inner.keep();
+            let result = inner.folder.as_mut().expect("open folder").queue_save(state);
+            drop(inner);
+            let stamp = result.recv().map_err(|_| SessionError::File {
+                path: shown(&file),
+                why: std::io::Error::other("history writer stopped during save"),
+            })??;
+            inner = self.inner();
+            if inner.id != id || inner.folder.as_ref().is_none_or(|folder| folder.text_file() != file) {
+                return Err(SessionError::File {
+                    path: shown(&file),
+                    why: std::io::Error::other("the open song changed during save"),
+                });
             }
-            let before = inner.doc.version();
-            let saved = inner.save(encoded);
-            (saved, inner.doc.version() != before)
-        };
+            if let Some(stamp) = stamp {
+                let folder = inner.folder.as_mut().expect("same open folder");
+                folder.seen.song = stamp;
+                folder.saved_text = Some((version, folder.seen));
+                self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                return Ok(file);
+            }
+        }
+        // An outside edit must be imported before writing, and a separate
+        // light show coordinated with the song as a pair.
+        let before = inner.doc.version();
+        let saved = inner.save();
+        let taken = inner.doc.version() != before;
+        drop(inner);
+        drop(_saving);
         if saved.is_ok() {
             self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
@@ -1748,7 +1765,7 @@ impl Inner {
 
     /// [`SessionHistory::save`]'s work: somebody else's changes come in on
     /// the way, whether or not it's then saved.
-    fn save(&mut self, mut encoded: Option<(Vec<u8>, String)>) -> Result<PathBuf, SessionError> {
+    fn save(&mut self) -> Result<PathBuf, SessionError> {
         let Inner { doc, folder, .. } = self;
         let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
         folder.keep(doc);
@@ -1765,8 +1782,7 @@ impl Inner {
             {
                 return Ok(file);
             }
-            let text = encoded.take().filter(|(at, _)| *at == version).map(|(_, text)| text);
-            if folder.write_texts(doc, text)? {
+            if folder.write_texts(doc)? {
                 folder.saved_text = folder.show.is_none().then_some((version, folder.seen));
                 return Ok(file);
             }
@@ -1839,6 +1855,7 @@ impl Folder {
             recovery: None,
             away: Default::default(),
             store: writer::Writer::new(store),
+            waiting: batch::Waiting::default(),
             confirmed: std::sync::Arc::new(Mutex::new(kept.clone())),
             kept,
             last_append: 0,
@@ -1927,7 +1944,7 @@ impl Folder {
     /// own file, the show's; the two joined are what the history notes.
     /// `false` when somebody else wrote one of them meanwhile: what they
     /// wrote is there, to be taken in.
-    fn write_texts(&mut self, doc: &LoroProject, encoded: Option<String>) -> Result<bool, SessionError> {
+    fn write_texts(&mut self, doc: &LoroProject) -> Result<bool, SessionError> {
         let history = self.path.join(HISTORY);
         let (text, joined, show) = match &self.show {
             Some(name) => {
@@ -1939,7 +1956,7 @@ impl Folder {
                 (session_text::light_show::choosing(&song, name), joined, Some((file, show)))
             }
             None => {
-                let text = encoded.unwrap_or_else(|| session_text::to_text(&doc.state()));
+                let text = session_text::to_text(&doc.state());
                 (text.clone(), text, None)
             }
         };
@@ -1973,6 +1990,50 @@ impl Folder {
         self.seen.song = stamp;
         tracing::info!(?recorded, sync = ?(synced-recorded), finish = ?(start.elapsed()-synced), "committed session");
         Ok(true)
+    }
+
+    /// Seal the batch for the encoded revision. Later edits form a new
+    /// batch behind this save, so their sequence numbers cannot leak into
+    /// its save point. Only the writer touches the disk.
+    fn queue_save(&mut self, state: Option<ProjectState>) -> std::sync::mpsc::Receiver<Result<Option<disk::Stamp>, SessionError>> {
+        let file = self.text_file();
+        let history = self.path.join(HISTORY);
+        let opened = self.file;
+        let seen = self.seen.song;
+        let name = format!("{}.{EXTENSION}", self.name);
+        self.waiting = batch::Waiting::default();
+        self.store.at_boundary(move |store| {
+            let store = store.map_err(history_error(&history))?;
+            Self::check_drive(&history, opened).map_err(history_error(&history))?;
+            if stamp(&file) != seen {
+                return Ok(None);
+            }
+            let Some(state) = state else { return Ok(Some(seen)) };
+            let start = std::time::Instant::now();
+            let text = session_text::to_text(&state);
+            tracing::info!(
+                elapsed_ms = start.elapsed().as_millis() as u64,
+                bytes = text.len(),
+                "encoded session"
+            );
+            drop(state);
+            let written = Written {
+                song: hash_of(&text),
+                text,
+                show: None,
+                after: None,
+            };
+            store.put_write(&written).map_err(history_error(&history))?;
+            disk::publish(&file, &written.text, seen, || {
+                let finish = || -> store::StoreResult<()> {
+                    store.save_point(store.last_update()?, &written.song, &name)?;
+                    store.set_saved_by(VERSION)?;
+                    store.write_finished()?;
+                    store.checkpoint()
+                };
+                finish().map_err(history_error(&history))
+            })
+        })
     }
 
     /// Note text files about to be written, or as they were read.
@@ -2011,20 +2072,28 @@ impl Folder {
             version,
         };
         let from = std::mem::replace(&mut self.kept, upto.clone());
-        let missing = doc.missing_from(&from.version);
         self.since_snapshot += 1;
         let snapshot = (self.since_snapshot >= SNAPSHOT_EVERY).then(|| doc.snapshot());
         if snapshot.is_some() {
             self.since_snapshot = 0;
         }
+        if !self.waiting.push(doc, from, upto, retrying, snapshot) {
+            return;
+        }
+        let waiting = self.waiting.clone();
         let (confirmed, failed, once_written) = (self.confirmed.clone(), self.append_failed.clone(), self.once_written.clone());
         let path = self.path.join(HISTORY);
         let opened = self.file;
         let away = self.away.clone();
         self.store.write("a change", move |store| {
-            let appended = store
-                .append(&missing)
-                .and_then(|seq| snapshot.map_or(Ok(()), |snapshot| store.snapshot(seq, &snapshot)));
+            let batch::Batch {
+                from,
+                upto,
+                updates,
+                snapshot,
+                ..
+            } = waiting.take();
+            let appended = store.append_batch(updates, snapshot);
             if appended.is_err() {
                 failed.store(true, Ordering::Release);
                 return appended;
@@ -2039,6 +2108,7 @@ impl Folder {
             }
             *confirmed = upto;
             drop(confirmed);
+            waiting.written();
             let missing = Self::check_drive(&path, opened).is_err();
             away.store(missing, Ordering::Release);
             if missing {
