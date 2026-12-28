@@ -31,6 +31,7 @@ pub mod bounce;
 pub mod delivery;
 pub mod files;
 pub mod hits;
+pub mod levels;
 pub mod live;
 pub mod measure;
 mod space;

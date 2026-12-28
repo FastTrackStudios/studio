@@ -43,33 +43,77 @@ fn loudness_and_short_term(samples: &[f32], rate: u32) -> (Loudness, Vec<f64>) {
 }
 
 pub(crate) fn measure_until(samples: &[f32], rate: u32, cancel: impl Fn() -> bool) -> Result<(Loudness, Vec<f64>), String> {
-    let mut meter = LoudnessMeter::new();
-    meter.update(f64::from(rate));
-    let second = rate as usize;
-    let mut short_term = Vec::new();
-    for block in samples.chunks(second * 2) {
+    let mut meter = Meter::new(rate);
+    for block in samples.chunks(rate as usize * 2) {
         if cancel() {
             return Err("settings changed".into());
         }
-        let (l, r) = planar(block);
-        meter.process(&l, &r);
-        if l.len() == second {
-            short_term.push(floored(meter.short_term()));
+        meter.push(block);
+    }
+    Ok(meter.finish())
+}
+
+/// Measure a rendered point one second at a time. Keep the same block
+/// boundaries as the analyser, even when the renderer uses other blocks.
+pub(crate) struct Meter {
+    meter: LoudnessMeter,
+    second: usize,
+    samples: Vec<f32>,
+    peak: f32,
+    short_term: Vec<f64>,
+}
+
+impl Meter {
+    pub(crate) fn new(rate: u32) -> Self {
+        let mut meter = LoudnessMeter::new();
+        meter.update(f64::from(rate));
+        Self {
+            meter,
+            second: rate as usize * 2,
+            samples: Vec::with_capacity(rate as usize * 2),
+            peak: 0.,
+            short_term: Vec::new(),
         }
     }
-    let peak = samples.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
-    let loudness = Loudness {
-        integrated_lufs: floored(meter.integrated()),
-        short_term_max_lufs: short_term.iter().copied().fold(SILENCE, f64::max),
-        range_lu: if meter.loudness_range().is_finite() {
-            meter.loudness_range()
-        } else {
-            0.0
-        },
-        true_peak_dbtp: floored(meter.true_peak_dbtp()),
-        peak_dbfs: amplitude_db(f64::from(peak)),
-    };
-    Ok((loudness, short_term))
+
+    fn feed(&mut self) {
+        let (left, right) = planar(&self.samples);
+        self.meter.process(&left, &right);
+        if self.samples.len() == self.second {
+            self.short_term.push(floored(self.meter.short_term()));
+        }
+        self.samples.clear();
+    }
+
+    pub(crate) fn push(&mut self, mut samples: &[f32]) {
+        self.peak = samples.iter().fold(self.peak, |m, s| m.max(s.abs()));
+        while !samples.is_empty() {
+            let (take, rest) = samples.split_at((self.second - self.samples.len()).min(samples.len()));
+            self.samples.extend_from_slice(take);
+            if self.samples.len() == self.second {
+                self.feed();
+            }
+            samples = rest;
+        }
+    }
+
+    pub(crate) fn finish(mut self) -> (Loudness, Vec<f64>) {
+        if !self.samples.is_empty() {
+            self.feed();
+        }
+        let loudness = Loudness {
+            integrated_lufs: floored(self.meter.integrated()),
+            short_term_max_lufs: self.short_term.iter().copied().fold(SILENCE, f64::max),
+            range_lu: if self.meter.loudness_range().is_finite() {
+                self.meter.loudness_range()
+            } else {
+                0.0
+            },
+            true_peak_dbtp: floored(self.meter.true_peak_dbtp()),
+            peak_dbfs: amplitude_db(f64::from(self.peak)),
+        };
+        (loudness, self.short_term)
+    }
 }
 
 /// What a file measures: its loudness and peaks.
