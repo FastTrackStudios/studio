@@ -16,6 +16,7 @@ pub trait Event: Copy + Send + 'static {
 #[derive(Debug, PartialEq)]
 pub struct Events<E> {
     list: Vec<E>,
+    before_delay: Option<E>,
     dropped: u64,
 }
 
@@ -27,6 +28,7 @@ impl<E: Event> Clone for Events<E> {
         list.extend_from_slice(&self.list);
         Events {
             list,
+            before_delay: self.before_delay,
             dropped: self.dropped,
         }
     }
@@ -37,6 +39,7 @@ impl<E: Event> Events<E> {
     pub fn with_capacity(capacity: usize) -> Events<E> {
         Events {
             list: Vec::with_capacity(capacity),
+            before_delay: None,
             dropped: 0,
         }
     }
@@ -61,8 +64,28 @@ impl<E: Event> Events<E> {
         }
     }
 
+    /// Copy a single source including its clock stamp. Ordinary fan-in
+    /// has no single clock and continues to use `merge`.
+    pub fn copy_from_source(&mut self, source: &Self) {
+        self.before_delay = source.before_delay;
+        self.merge(source);
+    }
+
+    /// Keep the block's original first event beside the delayed list.
+    /// This does not add an event or consume event capacity.
+    pub fn remember_start(&mut self) {
+        if self.before_delay.is_none() {
+            self.before_delay = self.list.first().copied();
+        }
+    }
+
+    pub fn before_delay(&self) -> Option<E> {
+        self.before_delay
+    }
+
     pub fn clear(&mut self) {
         self.list.clear();
+        self.before_delay = None;
     }
 
     pub fn iter(&self) -> core::slice::Iter<'_, E> {

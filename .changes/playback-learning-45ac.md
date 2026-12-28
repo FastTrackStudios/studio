@@ -14,6 +14,7 @@
 "limiter-engine" = "patch"
 "pitch-correction-engine" = "patch"
 "processor" = "patch"
+"transport" = "patch"
 "saturation-engine" = "patch"
 "silence-watch" = "patch"
 "studio-engine" = "patch"

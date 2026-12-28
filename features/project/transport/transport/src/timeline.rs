@@ -95,12 +95,16 @@ impl Media for Timeline {
     }
     /// With one source per input, this is a copy.
     fn merge(into: &mut Self::Buffer, from: &Self::Buffer, _: u32) {
-        into.merge(from);
+        into.copy_from_source(from);
     }
     fn delay_line(frames: u32, format: &Format) -> Self::Delay {
         EventDelay::new(frames, format.events as usize)
     }
     fn delay(line: &mut Self::Delay, buffer: &mut Self::Buffer, frames: u32) {
+        // Dynamics observe the start of playback even while the first
+        // samples are still travelling to this insert. Automation follows
+        // the compensated events exactly as before.
+        buffer.remember_start();
         line.apply(buffer, frames);
     }
 }
@@ -434,5 +438,29 @@ mod tests {
         block.push(at(0, 0, true));
         Timeline::delay(&mut line, &mut block, 64);
         assert_eq!(block.as_slice(), [at(10, 0, true)]);
+        assert_eq!(block.before_delay(), Some(at(0, 0, true)));
+    }
+
+    #[test]
+    fn the_clock_stamp_survives_a_delay_longer_than_a_block() {
+        let format = Format {
+            max_frames: 128,
+            channels: 2,
+            events: 4,
+        };
+        let mut line = Timeline::delay_line(3968, &format);
+        let mut scratch = Timeline::buffer(&format);
+        let mut input = Timeline::buffer(&format);
+        for index in 0..=31 {
+            Timeline::clear(&mut scratch, 128);
+            Timeline::clear(&mut input, 128);
+            assert_eq!(input.before_delay(), None);
+            let source = at(0, index * 128, index == 31);
+            scratch.push(source);
+            Timeline::delay(&mut line, &mut scratch, 128);
+            Timeline::merge(&mut input, &scratch, 128);
+            assert_eq!(input.before_delay(), Some(source));
+        }
+        assert_eq!(input.as_slice(), [at(0, 0, false)]);
     }
 }

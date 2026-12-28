@@ -289,6 +289,13 @@ struct Learning {
 
 impl Learning {
     fn passage(&mut self, timeline: &processor::Events<transport::TimelineEvent>, frames: u32) -> (bool, bool) {
+        // An insert may be thousands of frames downstream. Start its
+        // detector on the same clock as an export filling those lines.
+        if let Some(clock) = timeline.before_delay() {
+            let restart = clock.playing && self.ran && self.next.is_none_or(|at| (at - clock.exact()).abs() > 0.5);
+            self.next = clock.playing.then(|| clock.exact() + f64::from(frames) * clock.rate);
+            return (clock.playing, restart);
+        }
         let mut playing = false;
         let mut restart = false;
         self.follow.block(timeline, frames, |run| {
