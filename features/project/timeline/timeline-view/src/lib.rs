@@ -31,6 +31,12 @@ pub struct LastTouchedMenu(pub dioxus::prelude::Callback<(), Vec<mixer_view_mode
 /// only while its effect chooser is open.
 #[derive(Clone, Copy)]
 pub struct StripParameters(pub dioxus::prelude::Callback<mixer::StripId, Vec<(String, automation::AutomationAction)>>);
+/// The arrangement and mixer share the same held values and punch action.
+#[derive(Clone, Copy)]
+pub struct PreviewMenu {
+    pub previews: dioxus::prelude::Callback<mixer::StripId, Vec<mixer_view_model::list::Row<mixer_view_model::inserts::Ask>>>,
+    pub punch: dioxus::prelude::Callback<mixer_view_model::inserts::Ask>,
+}
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;

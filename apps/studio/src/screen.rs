@@ -4843,6 +4843,36 @@ pub fn App() -> Element {
             .unwrap_or_default()
     });
     use_context_provider(|| timeline_view::LastTouchedMenu(last));
+    let writing = screen.clone();
+    let window = screen.clone();
+    let previews = use_callback(move |strip| {
+        let owner = match strip {
+            mixer::StripId::Track(id) => automation::ModeOwner::Track(id),
+            mixer::StripId::Master(_) => automation::ModeOwner::Master,
+        };
+        let Some(hub) = &window.platform.hub else { return Vec::new() };
+        let song = window.project.peek();
+        hub.borrow()
+            .engine()
+            .previews()
+            .into_iter()
+            .filter(|a| song.mode_owner(a) == Some(owner))
+            .map(|address| {
+                let label = timeline_view_model::envelope_name(&song, &address);
+                mixer_view_model::list::Row::Pick {
+                    label: format!("Punch preview · {label}"),
+                    checked: false,
+                    edit: mixer_view_model::inserts::Ask::PunchPreview(address),
+                }
+            })
+            .collect()
+    });
+    let punch = use_callback(move |ask| {
+        if let mixer_view_model::inserts::Ask::PunchPreview(address) = ask {
+            let _ = writing.run_on_engine(Action::AutomationWriting(WritingAction::PunchPreview { address, at: None }));
+        }
+    });
+    use_context_provider(|| timeline_view::PreviewMenu { previews, punch });
     let window = screen.clone();
     let parameters = use_callback(move |strip| {
         let owner = match strip {
@@ -8102,38 +8132,10 @@ pub fn MixerPanelHere() -> Element {
     let filter = screen.clone();
     let show_only = use_callback(move |(id, vca)| filter.run_action(mixer::MixerViewAction::ShowOnly { track: Some(id), vca }.into()));
     let all = screen.clone();
-    let writing = screen.clone();
-    let window = screen.clone();
-    let previews = use_callback(move |strip| {
-        let owner = match strip {
-            mixer::StripId::Track(id) => automation::ModeOwner::Track(id),
-            mixer::StripId::Master(_) => automation::ModeOwner::Master,
-        };
-        let Some(hub) = &window.platform.hub else { return Vec::new() };
-        let song = window.project.peek();
-        hub.borrow()
-            .engine()
-            .previews()
-            .into_iter()
-            .filter(|a| song.mode_owner(a) == Some(owner))
-            .map(|address| {
-                let label = timeline_view_model::envelope_name(&song, &address);
-                mixer_view_model::list::Row::Pick {
-                    label: format!("Punch preview · {label}"),
-                    checked: false,
-                    edit: mixer_view_model::inserts::Ask::PunchPreview(address),
-                }
-            })
-            .collect()
-    });
-    let punch = use_callback(move |ask| {
-        if let mixer_view_model::inserts::Ask::PunchPreview(address) = ask {
-            let _ = writing.run_on_engine(Action::AutomationWriting(WritingAction::PunchPreview { address, at: None }));
-        }
-    });
+    let preview = try_consume_context::<timeline_view::PreviewMenu>();
     use_context_provider(|| mixer_view::InsertsHost {
-        punch: Some(punch),
-        previews: Some(previews),
+        punch: preview.map(|p| p.punch),
+        previews: preview.map(|p| p.previews),
         print_path: try_consume_context::<timeline_view::PrintPath>().map(|v| v.0),
         versions: Some(versions),
         compare: Some(compare),

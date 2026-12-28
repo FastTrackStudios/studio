@@ -194,6 +194,7 @@ pub fn show(
             };
             let last = try_consume_context::<crate::LastTouchedMenu>();
             let master = strip == mixer::StripId::MASTER;
+            let preview = try_consume_context::<crate::PreviewMenu>();
             let effects = try_consume_context::<crate::StripParameters>();
             let parameters = if menu.rename {
                 effects.map(|list| list.0.call(strip)).unwrap_or_default()
@@ -247,11 +248,15 @@ pub fn show(
                         button {style:format!("{button}padding:6px;color:{}",if mode==current {"#78d6ef"}else{"#adb1b6"}),onclick:move |_|apply(A::SetTrackMode{owner,mode}),"{mixer_view_model::modes::mode_name(mode)}"}
                     }
                 }
-                if menu.rename{
-                    if parameters.is_empty(){span{"No more parameters available"}}
-                    for (label,action) in parameters{
-                        button{style:button,onclick:move |_|apply(action.clone()),"{label}"}
+                if let Some(held)=preview{
+                    for row in held.previews.call(strip){
+                        if let mixer_view_model::list::Row::Pick{label,edit,..}=row{
+                            button{style:button,onclick:move |_|{held.punch.call(edit.clone());open.set(None);},"{label}"}
+                        }
                     }
+                }
+                if menu.rename{
+                    ParameterChoices { parameters, onpick:move |action|apply(action) }
                 }
                 for (label,id,visible,armed,bypassed,over) in rows {
                     div {style:"display:flex;align-items:center;border-top:1px solid #42454a;",
@@ -385,6 +390,43 @@ pub fn show(
             }
         }
     }
+}
+
+fn matches_parameter(label: &str, query: &str) -> bool {
+    let label = label.to_lowercase();
+    query.split_whitespace().all(|word| label.contains(&word.to_lowercase()))
+}
+
+#[component]
+fn ParameterChoices(
+    parameters: Vec<(String, automation::AutomationAction)>,
+    onpick: EventHandler<automation::AutomationAction>,
+) -> Element {
+    let mut search = use_signal(String::new);
+    let query = search();
+    let mut rows = parameters
+        .into_iter()
+        .filter(|(label, _)| matches_parameter(label, &query))
+        .peekable();
+    let first = rows.peek().map(|(_, action)| action.clone());
+    rsx! {
+        input {autofocus:true,placeholder:"Find effect or parameter…",value:query.clone(),
+            style:"flex:none;margin:3px 6px;padding:5px 7px;background:#15171c;color:#ebedf0;border:1px solid #58606c;border-radius:3px;",
+            oninput:move |e|search.set(e.value()),
+            onkeydown:move |e|{if e.key().to_string()=="Enter" && let Some(action)=first.clone(){onpick.call(action);}}
+        }
+        if rows.peek().is_none(){span{style:"padding:6px 10px;",if query.is_empty(){"No more parameters available"}else{"No matching parameter"}}}
+        for (label,action) in rows{
+            button {style:"flex:none;background:transparent;border:0;color:inherit;text-align:left;padding:6px 10px;cursor:pointer;",onclick:move |_|onpick.call(action.clone()),"{label}"}
+        }
+    }
+}
+
+#[test]
+fn parameter_filter_matches_effect_and_parameter_in_any_order() {
+    assert!(matches_parameter("Delay / Mix", "mix DEL"));
+    assert!(matches_parameter("Delay / Feedback", ""));
+    assert!(!matches_parameter("Mic / Mix", "delay mix"));
 }
 
 #[component]
