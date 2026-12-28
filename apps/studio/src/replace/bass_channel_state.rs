@@ -264,6 +264,7 @@ pub(super) fn carry(data: &[u8], new: &mut Block) -> String {
                 new.params.insert("cab".into(), 0.);
                 return format!("{n} settings carried · no microphone pack selected · cabinet off");
             };
+            new.params.insert("link_cab".into(), 1.);
             new.state = Some(pack::state(&key));
             if pack::load(&key).is_err() {
                 return format!("{n} settings carried · missing microphone pack {key} · cabinet off");
