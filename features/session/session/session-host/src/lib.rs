@@ -861,7 +861,10 @@ impl SessionHost for Host {
 impl Inner {
     fn connect(&mut self, action: &ConnectionAction) -> Result<(), CarrierError> {
         if let ConnectionAction::Connect { invite } = action {
-            invite.local()?;
+            match &self.network {
+                Some(network) => network.reaches(invite)?,
+                None => _ = invite.local()?,
+            }
         }
         let connection = self.status.connection.apply(action)?;
         match action {

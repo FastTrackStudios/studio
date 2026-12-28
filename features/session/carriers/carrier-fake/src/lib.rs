@@ -80,6 +80,11 @@ impl FakeNetwork {
         }
     }
 
+    /// How many events wait to be received, everyone's together.
+    pub fn waiting(&self) -> usize {
+        self.net().inboxes.values().map(Vec::len).sum()
+    }
+
     /// How many messages the network has lost.
     pub fn lost(&self) -> u64 {
         self.net().lost

@@ -197,6 +197,16 @@ pub trait Network: Send + Sync {
     /// [`CarrierError::NotLoopback`] for an invite beyond this machine,
     /// [`CarrierError::Unreachable`] when nothing answers there.
     fn connect(&self, invite: &Invite, me: PeerId) -> Result<CarrierRef, CarrierError>;
+
+    /// Whether an invite is one this network could reach, before anything is
+    /// left for it.
+    ///
+    /// # Errors
+    ///
+    /// [`CarrierError::NoInvite`], [`CarrierError::NotLoopback`].
+    fn reaches(&self, invite: &Invite) -> Result<(), CarrierError> {
+        invite.local().map(drop)
+    }
 }
 
 /// A session being shared: how others reach it, this device's carrier

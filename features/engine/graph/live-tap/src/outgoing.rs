@@ -195,10 +195,22 @@ impl Outgoing {
     /// the last.
     #[must_use]
     pub fn read(&self) -> OutgoingReader {
-        self.0.readers.fetch_add(1, Ordering::AcqRel);
+        self.read_from(0, 0)
+    }
+
+    /// A reader from `back` frames ago, or as many as the ring still has of
+    /// what another reader kept the tap open for; from none before the
+    /// device's frame `since`, unless its clock hasn't got there.
+    #[must_use]
+    pub fn read_from(&self, back: u64, since: u64) -> OutgoingReader {
+        let open = self.0.readers.fetch_add(1, Ordering::AcqRel) > 0;
+        let end = self.0.end.load(Ordering::Acquire);
+        // What an earlier reader left in a closed ring is nobody's. An eighth
+        // of the ring is about to be written over.
+        let kept = if open { self.0.capacity - self.0.capacity / 8 } else { 0 };
+        let since = if since > end { 0 } else { since };
         OutgoingReader {
-            // What an earlier reader left in the ring isn't its.
-            next: self.0.end.load(Ordering::Acquire),
+            next: end.saturating_sub(back.min(kept)).max(since),
             fresh: true,
             ring: Arc::clone(&self.0),
             events: 0,

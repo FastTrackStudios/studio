@@ -1,12 +1,14 @@
 //! The listener's end.
 
+use std::{collections::VecDeque, time::Duration};
+
 use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, ConnectionError, RecvStream, SendStream},
 };
 use sound_stream::{
-    Depth, Packet,
-    message::{Home, Listener},
+    Depth, Packet, Sorter,
+    message::{From, Home, Listener},
 };
 
 use crate::{
@@ -30,6 +32,9 @@ pub struct Ear {
     connection: Connection,
     receiving: Messages<RecvStream>,
     rate: u32,
+    /// What came by either way, once and in order.
+    sorter: Sorter,
+    ready: VecDeque<Packet>,
 }
 
 /// Something heard from home.
@@ -43,13 +48,19 @@ pub enum Heard {
     },
 }
 
-/// Listen to the machine at `home`, sent as exactly as `depth`.
+/// Listen to the machine at `home`, sent as exactly as `depth`, from where
+/// `from` says once it knows how long the line's round trip is.
 ///
 /// # Errors
 ///
 /// [`LinkError::Unreachable`] when it doesn't answer, [`LinkError::NotLetIn`]
 /// when it won't have this device.
-pub async fn listen(endpoint: &Endpoint, home: impl Into<EndpointAddr>, depth: Depth) -> Result<(Ear, Mouth), LinkError> {
+pub async fn listen(
+    endpoint: &Endpoint,
+    home: impl Into<EndpointAddr>,
+    depth: Depth,
+    from: impl FnOnce(Duration) -> From,
+) -> Result<(Ear, Mouth), LinkError> {
     let unreachable = |why: String| LinkError::Unreachable { why };
     let connection = endpoint.connect(home, SOUND).await.map_err(|why| unreachable(why.to_string()))?;
     let (sending, receiving) = connection.open_bi().await.map_err(|why| ended(&connection, wire::dropped(why)))?;
@@ -58,12 +69,15 @@ pub async fn listen(endpoint: &Endpoint, home: impl Into<EndpointAddr>, depth: D
         sending,
         bytes: Vec::new(),
     };
-    mouth.say(Listener::Send { depth }).await?;
+    let from = from(line(&connection).map_or(Duration::ZERO, |line| line.round_trip));
+    mouth.say(Listener::Send { depth, from }).await?;
     let mut ear = Ear {
         _endpoint: endpoint.clone(),
         connection,
         receiving: Messages::new(receiving),
         rate: 0,
+        sorter: Sorter::default(),
+        ready: VecDeque::new(),
     };
     match ear.message().await? {
         Some(Home::Opened { rate }) if rate > 0 => ear.rate = rate,
@@ -91,11 +105,29 @@ impl Ear {
     ///
     /// Why the line ended, if home didn't end it.
     pub async fn next(&mut self) -> Result<Option<Heard>, LinkError> {
-        match self.message().await? {
-            None => Ok(None),
-            Some(Home::Sound(packet)) => Ok(Some(Heard::Sound(packet))),
-            Some(Home::Clock { number, clock }) => Ok(Some(Heard::Clock { number, clock })),
-            Some(Home::Opened { .. }) => Err(sound_stream::StreamError::Garbled.into()),
+        loop {
+            if let Some(packet) = self.ready.pop_front() {
+                return Ok(Some(Heard::Sound(packet)));
+            }
+            let connection = self.connection.clone();
+            let next = tokio::select! {
+                biased;
+                // The line's end is the stream's to tell.
+                Ok(bytes) = connection.read_datagram() => {
+                    let Home::Sound(packet) = Home::read(&bytes)? else {
+                        return Err(sound_stream::StreamError::Garbled.into());
+                    };
+                    self.sorter.alone(packet, &mut self.ready);
+                    continue;
+                }
+                next = self.message() => next?,
+            };
+            match next {
+                None => return Ok(None),
+                Some(Home::Sound(packet)) => self.sorter.in_order(packet, &mut self.ready),
+                Some(Home::Clock { number, clock }) => return Ok(Some(Heard::Clock { number, clock })),
+                Some(Home::Opened { .. }) => return Err(sound_stream::StreamError::Garbled.into()),
+            }
         }
     }
 
@@ -115,7 +147,11 @@ impl Mouth {
     ///
     /// When the line has ended.
     pub async fn choose(&mut self, depth: Depth) -> Result<(), LinkError> {
-        self.say(Listener::Send { depth }).await
+        self.say(Listener::Send {
+            depth,
+            from: From::default(),
+        })
+        .await
     }
 
     /// Ask what time it is on home's device clock.

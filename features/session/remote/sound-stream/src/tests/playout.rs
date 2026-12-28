@@ -1,4 +1,6 @@
-use crate::{Buffer, Packet, Place, Playout};
+use std::time::Duration;
+
+use crate::{Buffer, Packet, Place, Playout, playout::AGAIN};
 
 const RATE: u32 = 48_000;
 /// Frames of a packet here: 5 ms.
@@ -71,7 +73,7 @@ fn assert_whole(heard: &[f32]) -> usize {
 fn small() -> Buffer {
     Buffer {
         catches_up: false,
-        ..Buffer::mixing(RATE)
+        ..Buffer::mixing(RATE, Duration::ZERO)
     }
 }
 
@@ -179,7 +181,7 @@ fn what_home_lost_is_counted() {
 fn mixing_jumps_ahead_once_the_line_has_been_steady() {
     // One break of 0.3 s, a second in; 45 s in all.
     let late = |n: u64| if n == 200 { 14_400 } else { 300 };
-    let mut playout = Playout::new(RATE, Buffer::mixing(RATE));
+    let mut playout = Playout::new(RATE, Buffer::mixing(RATE, Duration::ZERO));
     let heard = listen(&mut playout, 17_000, packet, late);
     let counts = playout.counts();
     assert_eq!(counts.breaks, 1);
@@ -196,8 +198,38 @@ fn mixing_jumps_ahead_once_the_line_has_been_steady() {
 fn a_line_that_breaks_again_and_again_is_jumped_on_ever_less() {
     // 0.1 s late every 40 s, for 20 minutes.
     let late = |n: u64| if n % 8_000 == 7_999 { 4_800 } else { 300 };
-    let mut playout = Playout::new(RATE, Buffer::mixing(RATE));
+    let mut playout = Playout::new(RATE, Buffer::mixing(RATE, Duration::ZERO));
     listen(&mut playout, 450_000, packet, late);
     let breaks = playout.counts().breaks;
     assert!((2..=8).contains(&breaks), "{breaks} breaks of 30 late packets");
+}
+
+#[test]
+fn a_moment_is_played_twice_rather_than_none() {
+    // The listener's sound card is 0.1 % fast for two minutes of music.
+    let tone = |frame: u64| (frame as f64 * 440.0 * std::f64::consts::TAU / f64::from(RATE)).sin() as f32;
+    let song = |n: u64| {
+        let from = n * PACKET as u64;
+        Packet {
+            clock: from,
+            places: vec![],
+            samples: (from..from + PACKET as u64).flat_map(|frame| [tone(frame); 2]).collect(),
+        }
+    };
+    let mut playout = Playout::new(RATE, Buffer::mixing(RATE, Duration::ZERO));
+    let heard = listen(&mut playout, 45_000, song, |n| 300 + n as usize * PACKET / 1_000);
+    let counts = playout.counts();
+    assert_eq!((counts.breaks, counts.late), (0, 0), "{counts:?}");
+    // 5,760 frames apart by then, a moment at a time.
+    assert!((10..=16).contains(&(counts.repeated / AGAIN as u64)), "{counts:?}");
+    let first = heard.iter().position(|sample| *sample != 0.0).expect("sound");
+    let steepest = heard[first..].windows(2).map(|pair| (pair[1] - pair[0]).abs()).fold(0.0, f32::max);
+    assert!(steepest < 0.09, "no click: {steepest}, and the tone's own is 0.058");
+}
+
+#[test]
+fn a_long_line_is_given_more_to_start_with() {
+    let least = |ms| Buffer::mixing(RATE, Duration::from_millis(ms)).least;
+    assert_eq!((least(0), least(1), least(180)), (480, 492, 2_640));
+    assert_eq!(least(60_000), 5_280, "never more than a tenth of a second of it");
 }

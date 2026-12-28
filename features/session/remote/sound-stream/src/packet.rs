@@ -56,6 +56,19 @@ impl Packet {
         self.clock + self.frames() as u64
     }
 
+    /// Its first `frames` frames, and the rest.
+    #[must_use]
+    pub fn split(mut self, frames: usize) -> (Packet, Packet) {
+        let frames = frames.min(self.frames());
+        let clock = self.clock + frames as u64;
+        let second = Packet {
+            clock,
+            places: self.places.split_off(self.places.partition_point(|place| place.clock < clock)),
+            samples: self.samples.split_off(frames * 2),
+        };
+        (self, second)
+    }
+
     /// Write it onto the end of `out`. Changes of place past
     /// [`Self::MOST_PLACES`] are left out, the oldest first: the last is
     /// what holds from there on.

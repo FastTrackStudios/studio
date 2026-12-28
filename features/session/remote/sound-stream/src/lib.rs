@@ -8,8 +8,11 @@
 //! - [`message`]: the few things the two ends say to each other. A listener
 //!   can say nothing but [`message::Listener`]: there is no message that
 //!   edits, plays, or asks what song it is.
+//! - [`Sorter`]: packets sent twice, by two ways, once and in order.
 //! - [`Playout`]: the listener's buffer, which finds the shortest delay the
 //!   line allows and never changes a sample.
+//! - [`speaker()`]: that buffer in a device's callback, fed from anywhere, and
+//!   what is heard of home, for anyone to read.
 #![forbid(unsafe_code)]
 
 mod bits;
@@ -17,10 +20,14 @@ pub mod code;
 pub mod message;
 mod packet;
 mod playout;
+mod sorter;
+mod speaker;
 
 pub use self::code::Depth;
 pub use self::packet::{Packet, Place};
-pub use self::playout::{Buffer, Played, Playout};
+pub use self::playout::{Buffer, Counts, Played, Playout};
+pub use self::sorter::Sorter;
+pub use self::speaker::{Feed, Hearing, Moment, Speaker, speaker};
 
 /// Bytes that don't say what they should.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

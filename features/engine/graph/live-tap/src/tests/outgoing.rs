@@ -228,3 +228,25 @@ fn a_frame_is_never_torn_by_the_callback_writing_over_it() {
     let written = writer.join().expect("the callback ran to its end");
     assert!(taken_frames > 0 && taken_frames + missed <= written);
 }
+
+#[test]
+fn one_may_begin_a_moment_ago_and_where_it_left_off() {
+    let (tap, outgoing) = outgoing(1_024);
+    let mut feed = Feed::new(tap);
+    let from = |back, since| outgoing.read_from(back, since);
+    let _keeper = from(500, 0);
+    feed.block(&[event(0, 5_000, true)], 0);
+    for _ in 0..9 {
+        feed.block(&[], 0);
+    }
+    let taken = exact(&mut from(200, 0), 100);
+    assert_eq!((taken.clock, taken.missed), (440, 0));
+    assert_eq!(taken.marks[0].position, 5_440.0, "and what was said before it holds");
+    assert_eq!(exact(&mut from(200, 500), 64).clock, 500, "no more than it lacks");
+    assert_eq!(exact(&mut from(200, 1 << 40), 64).clock, 440, "a clock that began again");
+    assert_eq!(exact(&mut from(u64::MAX, 0), 64).clock, 0);
+    for _ in 0..90 {
+        feed.block(&[], 0);
+    }
+    assert_eq!(exact(&mut from(u64::MAX, 0), 64).clock, 6_400 - 896);
+}

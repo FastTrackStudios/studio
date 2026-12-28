@@ -11,3 +11,7 @@ kind = "library"
 
 [dependencies]
 thiserror.workspace = true
+rtrb.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }

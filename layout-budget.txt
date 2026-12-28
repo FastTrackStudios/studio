@@ -51,8 +51,8 @@
   10 block-faces
    4 browser
   61 carrier
-   6 carrier-conformance
-  11 carrier-fake
+   7 carrier-conformance
+  12 carrier-fake
   25 changes
    2 changes-conformance
    0 changes-fake

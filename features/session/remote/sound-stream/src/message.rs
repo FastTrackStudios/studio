@@ -3,7 +3,7 @@
 use crate::{Depth, Packet, StreamError, packet::take};
 
 /// This version of all of it. Another is refused, never guessed at.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 
 /// Said by the machine the sound comes from.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,12 +19,23 @@ pub enum Home {
 /// Said by whoever listens. This is all a listener can say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Listener {
-    /// First, and whenever the listener chooses otherwise: how exactly.
-    Send { depth: Depth },
+    /// First, and whenever the listener chooses otherwise: how exactly, and
+    /// (the first time) from where.
+    Send { depth: Depth, from: From },
     /// What time is it on home's device clock?
     Asked { number: u32 },
     /// The frame of home's clock that's leaving the listener's speakers.
     Heard { clock: u64 },
+}
+
+/// Where in the mix a listener begins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct From {
+    /// This many milliseconds of what has just been made, at once: a buffer
+    /// that's full when it starts.
+    pub back_ms: u32,
+    /// But nothing before this frame of home's clock: they have it already.
+    pub since: u64,
 }
 
 impl Home {
@@ -79,7 +90,11 @@ impl Listener {
     /// Written with its length before it, onto the end of `out`.
     pub fn write(&self, out: &mut Vec<u8>) {
         framed(out, |out| match self {
-            Listener::Send { depth } => out.extend([0, VERSION, u8::from(*depth == Depth::Float)]),
+            Listener::Send { depth, from } => {
+                out.extend([0, VERSION, u8::from(*depth == Depth::Float)]);
+                out.extend(from.back_ms.to_le_bytes());
+                out.extend(from.since.to_le_bytes());
+            }
             Listener::Asked { number } => {
                 out.push(1);
                 out.extend(number.to_le_bytes());
@@ -106,7 +121,11 @@ impl Listener {
                     [1] => Depth::Float,
                     _ => return Err(StreamError::Garbled),
                 };
-                Listener::Send { depth }
+                let from = From {
+                    back_ms: u32::from_le_bytes(take(&mut rest)?),
+                    since: u64::from_le_bytes(take(&mut rest)?),
+                };
+                Listener::Send { depth, from }
             }
             [1] => Listener::Asked {
                 number: u32::from_le_bytes(take(&mut rest)?),

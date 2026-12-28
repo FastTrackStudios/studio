@@ -12114,9 +12114,11 @@ version = "26.12.3"
 dependencies = [
  "carrier",
  "carrier-conformance",
+ "carrier-fake",
  "iroh",
  "n0-future",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -23325,6 +23327,8 @@ dependencies = [
 name = "sound-stream"
 version = "26.12.3"
 dependencies = [
+ "architect",
+ "rtrb 0.4.1",
  "thiserror 2.0.21",
 ]
 

@@ -1,179 +1,185 @@
 use std::{
-    collections::BTreeMap,
-    sync::{Arc, Mutex},
-    time::Duration,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
-use carrier::{Carrier, CarrierError, Event, PeerId, Refusal, To};
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, endpoint::presets};
+use carrier::{Carrier, CarrierError, Event, Invite, Network, PeerId, To};
+use carrier_fake::FakeNetwork;
+use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey, endpoint::presets};
 use tokio::runtime::Runtime;
 
-use crate::{Hub, IrohCarrier, SESSION, Traffic, join};
+use crate::{Gate, SESSION, Traffic, Tunnel, Tunnels};
 
-/// A host on this machine and whoever joins it, over real connections. The
-/// first to join is the host itself.
-struct Star {
+/// Home, whose session is a fake one, and devices that take part in it over
+/// real connections on this machine.
+struct Home {
     runtime: Runtime,
-    hub: Option<Hub>,
-    host: Endpoint,
-    known: Arc<Mutex<BTreeMap<EndpointId, PeerId>>>,
+    session: FakeNetwork,
+    gate: Gate,
+    key: SecretKey,
+    host: Option<Endpoint>,
+    address: EndpointAddr,
+    open: Arc<AtomicBool>,
     traffic: Traffic,
-    hosted: bool,
-    /// Every device's endpoint: one that's dropped can't even say goodbye.
-    devices: Vec<Endpoint>,
+    tunnels: Tunnels,
 }
 
-async fn endpoint(protocols: Vec<Vec<u8>>) -> Endpoint {
-    let builder = Endpoint::builder(presets::Minimal)
-        .relay_mode(RelayMode::Disabled)
-        .clear_ip_transports();
-    builder
-        .bind_addr("127.0.0.1:0")
-        .expect("an address")
-        .alpns(protocols)
-        .bind()
-        .await
-        .expect("an endpoint")
+async fn endpoint(key: SecretKey, at: &str, protocols: Vec<Vec<u8>>) -> Endpoint {
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        let builder = Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayMode::Disabled)
+            .clear_ip_transports();
+        let builder = builder.bind_addr(at).expect("an address").alpns(protocols.clone());
+        match builder.secret_key(key.clone()).bind().await {
+            Ok(endpoint) => return endpoint,
+            // The one there before is still letting go of the address.
+            Err(why) => assert!(Instant::now() < until, "{why:?}"),
+        }
+        tokio::task::yield_now().await;
+    }
 }
 
-impl Default for Star {
-    fn default() -> Star {
+fn answer(runtime: &Runtime, host: &Endpoint, gate: &Gate) {
+    let (host, gate) = (host.clone(), gate.clone());
+    runtime.spawn(async move {
+        while let Some(incoming) = host.accept().await {
+            let gate = gate.clone();
+            tokio::spawn(async move {
+                if let Ok(connection) = incoming.await {
+                    gate.answer(connection).await;
+                }
+            });
+        }
+    });
+}
+
+impl Default for Home {
+    fn default() -> Home {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .expect("a runtime");
-        let host = runtime.block_on(endpoint(vec![SESSION.to_vec()]));
-        let known: Arc<Mutex<BTreeMap<EndpointId, PeerId>>> = Arc::default();
-        let traffic = Traffic::default();
-        let at_the_door = Arc::clone(&known);
-        let hub = Hub::new(
-            Arc::new(move |key| at_the_door.lock().expect("whole").get(&key).copied()),
+        let key = SecretKey::generate();
+        let host = runtime.block_on(endpoint(key.clone(), "127.0.0.1:0", vec![SESSION.to_vec()]));
+        let (session, traffic, open) = (FakeNetwork::new(), Traffic::default(), Arc::new(AtomicBool::new(true)));
+        let (inside, door) = (session.clone(), Arc::clone(&open));
+        let gate = Gate::new(
+            Arc::new(move |_| door.load(Ordering::Relaxed)),
+            Arc::new(move |peer| Ok(Arc::new(inside.join(peer)))),
             traffic.clone(),
         );
-        let (answering, there) = (hub.clone(), host.clone());
-        runtime.spawn(async move {
-            while let Some(incoming) = there.accept().await {
-                let hub = answering.clone();
-                tokio::spawn(async move {
-                    if let Ok(connection) = incoming.await {
-                        hub.answer(connection).await;
-                    }
-                });
-            }
-        });
-        Star {
+        answer(&runtime, &host, &gate);
+        let address = EndpointAddr::new(host.id()).with_ip_addr(host.bound_sockets()[0]);
+        let device = runtime.block_on(endpoint(SecretKey::generate(), "127.0.0.1:0", vec![]));
+        let tunnels = {
+            let _in = runtime.enter();
+            Tunnels::new(device, address.clone(), traffic.clone())
+        };
+        Home {
             runtime,
-            hub: Some(hub),
-            host,
-            known,
+            session,
+            gate,
+            key,
+            host: Some(host),
+            address,
+            open,
             traffic,
-            hosted: false,
-            devices: Vec::new(),
+            tunnels,
         }
     }
 }
 
-impl Star {
-    fn address(&self) -> EndpointAddr {
-        EndpointAddr::new(self.host.id()).with_ip_addr(self.host.bound_sockets()[0])
-    }
-
-    /// A device that isn't the host, known as `peer`.
-    fn device(&self, peer: PeerId) -> Endpoint {
-        let device = self.runtime.block_on(endpoint(vec![]));
-        self.known.lock().expect("whole").insert(device.id(), peer);
-        device
-    }
-
-    fn from(&self, device: &Endpoint) -> Result<IrohCarrier, CarrierError> {
-        self.runtime.block_on(join(device, self.address(), self.traffic.clone()))
-    }
-
-    fn settled(&self) {
-        assert!(self.traffic.settle(Duration::from_secs(20)), "everything in flight arrived");
+fn wait(what: &str, mut done: impl FnMut() -> bool) {
+    let until = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        assert!(Instant::now() < until, "never: {what}");
+        std::thread::yield_now();
     }
 }
 
-impl carrier_conformance::Rig for Star {
-    type Carrier = IrohCarrier;
+impl carrier_conformance::Rig for Home {
+    type Carrier = Tunnel;
 
-    fn join(&mut self, peer: PeerId) -> IrohCarrier {
-        if !std::mem::replace(&mut self.hosted, true) {
-            return self.hub.as_ref().expect("not stopped").carrier(peer);
-        }
-        let device = self.device(peer);
-        self.devices.push(device.clone());
-        self.from(&device).expect("the host knows it")
+    fn join(&mut self, peer: PeerId) -> Tunnel {
+        let tunnel = self.tunnels.tunnel(peer);
+        wait("the line is up", || tunnel.is_up());
+        tunnel
     }
 
     fn settle(&mut self) {
-        self.settled();
+        wait("everything in flight arrived", || {
+            let before = self.traffic.counts();
+            before.0 == before.1 && self.session.waiting() == 0 && self.traffic.counts() == before
+        });
     }
 }
 
-carrier_conformance::suite!(Star::default);
+carrier_conformance::suite!(Home::default);
 
-fn hosted() -> (Star, IrohCarrier) {
-    let star = Star::default();
-    let here = star.hub.as_ref().expect("not stopped").carrier(PeerId(1));
-    (star, here)
+fn heard(carrier: &impl Carrier, what: &Event) {
+    let all = Mutex::new(Vec::new());
+    wait(&format!("{what:?}, but {all:?}"), || {
+        let mut all = all.lock().expect("whole");
+        all.extend(carrier.receive());
+        all.contains(what)
+    });
 }
 
 #[test]
-fn a_device_the_host_doesnt_know_hears_nothing_and_isnt_heard_of() {
-    let (star, here) = hosted();
-    let stranger = star.runtime.block_on(endpoint(vec![]));
-    let refused = star.from(&stranger).map(|_| ()).expect_err("unknown");
-    assert_eq!(
-        refused,
-        CarrierError::Refused {
-            reason: Refusal::WrongToken
-        }
+fn a_device_home_doesnt_let_in_hears_nothing_and_isnt_heard_of() {
+    let home = Home::default();
+    home.open.store(false, Ordering::Relaxed);
+    let here = home.session.join(PeerId(1));
+    let tunnel = home.tunnels.tunnel(PeerId(2));
+    tunnel.send(To::Everyone, vec![1]).expect("kept for when it's up");
+    // Let in once the owner says so, and what it said first is heard.
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(here.receive().is_empty() && tunnel.receive().is_empty() && !tunnel.is_up());
+    home.open.store(true, Ordering::Relaxed);
+    let bytes = vec![1];
+    heard(&here, &Event::Received { from: PeerId(2), bytes });
+}
+
+#[test]
+fn a_line_that_drops_is_there_again_by_itself() {
+    let mut home = Home::default();
+    let here = home.session.join(PeerId(1));
+    let connected = home.tunnels.connect(&Invite("home".into()), PeerId(2)).expect("at once");
+    heard(&connected, &Event::Joined { peer: PeerId(1) });
+    heard(&here, &Event::Joined { peer: PeerId(2) });
+    // Home's end goes, without a word to anyone, and comes back.
+    let port = home.address.ip_addrs().next().expect("an address").to_string();
+    home.runtime.block_on(home.host.take().expect("up").close());
+    heard(&connected, &Event::Left { peer: PeerId(1) });
+    assert_eq!(connected.send(To::Everyone, vec![1]), Err(CarrierError::Closed));
+    assert_eq!(connected.peers(), []);
+    let host = home.runtime.block_on(endpoint(home.key.clone(), &port, vec![SESSION.to_vec()]));
+    answer(&home.runtime, &host, &home.gate);
+    heard(&connected, &Event::Joined { peer: PeerId(1) });
+    // Another number each time, so what's left of the last isn't it.
+    let again = PeerId(2 ^ (1 << 48));
+    heard(&here, &Event::Joined { peer: again });
+    connected.send(To::Peer(PeerId(1)), vec![7]).expect("there");
+    heard(
+        &here,
+        &Event::Received {
+            from: again,
+            bytes: vec![7],
+        },
     );
-    star.settled();
-    assert!(here.peers().is_empty() && here.receive().is_empty());
-}
-
-#[test]
-fn a_device_that_comes_back_takes_its_own_place() {
-    let (star, here) = hosted();
-    let device = star.device(PeerId(2));
-    let first = star.from(&device).expect("known");
-    // The line dropped without a word: the host still thinks it's there.
-    let again = star.from(&device).expect("known");
-    assert_eq!(again.me(), PeerId(2), "the host says who it is");
-    here.send(To::Peer(PeerId(2)), vec![7]).expect("there");
-    let heard = std::iter::repeat_with(|| again.receive())
-        .flatten()
-        .find(|event| matches!(event, Event::Received { .. }));
-    assert_eq!(
-        heard,
-        Some(Event::Received {
+    here.send(To::Peer(again), vec![8]).expect("there");
+    heard(
+        &connected,
+        &Event::Received {
             from: PeerId(1),
-            bytes: vec![7]
-        })
+            bytes: vec![8],
+        },
     );
-    let (came, went) = (Event::Joined { peer: PeerId(2) }, Event::Left { peer: PeerId(2) });
-    assert_eq!(here.receive(), [came.clone(), went, came]);
-    while !first.is_closed() {
-        std::thread::yield_now();
-    }
-    drop(first);
-    assert_eq!(here.peers(), [PeerId(2)], "the old line's end isn't the new one's");
-}
-
-#[test]
-fn a_host_that_stops_is_gone_for_everyone() {
-    let (mut star, here) = hosted();
-    let there = star.from(&star.device(PeerId(2))).expect("known");
-    star.settled();
-    assert_eq!(there.receive(), [Event::Joined { peer: PeerId(1) }]);
-    drop((here, star.hub.take()));
-    star.runtime.block_on(star.host.close());
-    while !there.is_closed() {
-        std::thread::yield_now();
-    }
-    assert_eq!(there.receive(), [Event::Left { peer: PeerId(1) }]);
-    assert_eq!(there.send(To::Everyone, vec![1]), Err(CarrierError::Closed));
+    drop(connected);
+    heard(&here, &Event::Left { peer: again });
 }

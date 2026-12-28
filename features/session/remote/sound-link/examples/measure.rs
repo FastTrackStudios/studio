@@ -41,7 +41,7 @@ use sound_link::{
     device::{OUR_RELAY, Reach, open},
     home::{Home, Mix, Source},
 };
-use sound_stream::{Buffer, Depth, Packet, Place, Playout, code::round_to_24};
+use sound_stream::{Buffer, Depth, Packet, Place, Playout, code::round_to_24, message::From};
 
 const RATE: u32 = 48_000;
 const BLOCK: usize = 128;
@@ -73,10 +73,10 @@ impl Source for Live {
         RATE
     }
 
-    fn read(&self) -> Box<dyn Mix> {
+    fn read(&self, back: u64, since: u64) -> Box<dyn Mix> {
         Box::new(Reading {
             began: self.0,
-            next: Self::made(self.0),
+            next: Self::made(self.0).saturating_sub(back).max(since),
         })
     }
 }
@@ -222,8 +222,8 @@ async fn hear(mut ear: Ear, mut mouth: Mouth, seconds: u64, same_clock: bool, su
                     let same = (first..=clock).flat_map(frame).zip(&out).all(|(a, b)| a.to_bits() == b.to_bits());
                     wrong += u64::from(!same);
                 }
-                if counts.skipped > skipped {
-                    (skipped, fading, jumps) = (counts.skipped, 4, jumps + 1);
+                if counts.skipped + counts.repeated > skipped {
+                    (skipped, fading, jumps) = (counts.skipped + counts.repeated, 4, jumps + 1);
                 }
                 if stop.load(Ordering::Relaxed) {
                     return (wrong, broke, jumps);
@@ -343,11 +343,18 @@ async fn main() {
     } else {
         Reach::Local
     };
-    let buffer = if has("listening") {
-        Buffer::listening(RATE)
-    } else {
-        Buffer::mixing(RATE)
+    let buffer = |round_trip: Duration| {
+        if has("listening") {
+            Buffer::listening(RATE)
+        } else {
+            Buffer::mixing(RATE, round_trip)
+        }
     };
+    let from = |round_trip| From {
+        back_ms: (buffer(round_trip).least * 1_000 / RATE as usize) as u32,
+        since: 0,
+    };
+    let here = |ear: &Ear| buffer(ear.line().map_or(Duration::ZERO, |line| line.round_trip));
     let key = SecretKey::generate;
     match said.first().map(String::as_str) {
         Some("line") => {
@@ -367,8 +374,9 @@ async fn main() {
             let away = open(key(), &v6, vec![]).await.expect("away");
             let address = EndpointAddr::new(home.id()).with_ip_addr(line.address);
             let home = serve(home).await;
-            let (ear, mouth) = listen(&away, address, depth).await.expect("let in");
-            let (heard, delays) = tokio::join!(hear(ear, mouth, number(4), true, false, buffer), delays(&home, number(4)));
+            let (ear, mouth) = listen(&away, address, depth, from).await.expect("let in");
+            let held = here(&ear);
+            let (heard, delays) = tokio::join!(hear(ear, mouth, number(4), true, false, held), delays(&home, number(4)));
             println!("{}: {delays}, {heard}", said.join(" "));
         }
         Some("home") => {
@@ -389,8 +397,11 @@ async fn main() {
         Some("away") => {
             let id: EndpointId = said[1].parse().expect("an id");
             let endpoint = open(key(), &reach, vec![]).await.expect("away");
-            let (ear, mouth) = listen(&endpoint, address(id, &said[2], has("relay")), depth).await.expect("let in");
-            println!("{}", hear(ear, mouth, number(3), false, has("sums"), buffer).await);
+            let (ear, mouth) = listen(&endpoint, address(id, &said[2], has("relay")), depth, from)
+                .await
+                .expect("let in");
+            let held = here(&ear);
+            println!("{}", hear(ear, mouth, number(3), false, has("sums"), held).await);
             endpoint.close().await;
         }
         Some("start") => {
@@ -398,9 +409,11 @@ async fn main() {
             for _ in 0..number(3) {
                 let began = Instant::now();
                 let endpoint = open(key(), &reach, vec![]).await.expect("away");
-                let (mut ear, _mouth) = listen(&endpoint, address(id, &said[2], has("relay")), depth).await.expect("let in");
+                let (mut ear, _mouth) = listen(&endpoint, address(id, &said[2], has("relay")), depth, from)
+                    .await
+                    .expect("let in");
                 let let_in = began.elapsed();
-                let mut playout = Playout::new(RATE, buffer);
+                let mut playout = Playout::new(RATE, here(&ear));
                 let mut device = tokio::time::interval(Duration::from_secs(1) * BLOCK as u32 / RATE);
                 // The first block that has sound in it.
                 loop {
