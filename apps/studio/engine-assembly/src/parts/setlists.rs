@@ -175,7 +175,17 @@ impl Engine {
     /// handed down) and play setlists from them. Replaces any before.
     pub fn open_setlists(&self, folders: Folders) {
         let store: SetlistStoreRef = Arc::new(Traced(FolderStore::new(folders)));
-        let ready = Arc::new(Ready::default());
+        let ready = Arc::new(Ready {
+            state: Mutex::default(),
+            opening: Default::default(),
+            folders: Mutex::default(),
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            pages: FreePages {
+                device_busy: self.mixdown.device_busy.clone(),
+                transport: Arc::downgrade(&self.transport),
+                pending: Default::default(),
+            },
+        });
         let (lighting, lighting_plays) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             let plays = mix
@@ -537,23 +547,56 @@ pub struct Readiness {
 }
 
 /// The readiness, and which opening it's for (a later one stops it).
-#[derive(Default)]
 pub(crate) struct Ready {
     pub(crate) state: Mutex<Readiness>,
     pub(crate) opening: std::sync::atomic::AtomicU64,
     /// Its songs, as it was opened.
     folders: Mutex<Vec<std::path::PathBuf>>,
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    pages: FreePages,
 }
 
-/// Switching songs replaces effect buffers. Reopening the set replaces
-/// gigabytes of streaming windows too. glibc keeps free pages in each
-/// worker's arena. Give them back from the preparation threads only,
-/// after the switch and outside the engine locks.
-fn release_free_pages() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: malloc_trim is thread-safe and takes only a padding size.
-    unsafe {
-        libc::malloc_trim(0);
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+struct FreePages {
+    device_busy: Arc<dyn Fn() -> bool + Send + Sync>,
+    transport: std::sync::Weak<dyn transport::DynTransport>,
+    pending: std::sync::atomic::AtomicBool,
+}
+
+impl Ready {
+    /// glibc keeps the departed song's free pages in worker arenas. Trimming
+    /// locks those arenas, including ones a live plug-in might allocate from.
+    /// Coalesce changes until the device is idle, outside the engine locks.
+    fn release_free_pages(self: &Arc<Self>) {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        {
+            use std::sync::atomic::Ordering;
+            if self.pages.pending.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            let ready = Arc::downgrade(self);
+            let spawned = std::thread::Builder::new().name("setlist memory".into()).spawn(move || {
+                loop {
+                    // Let a queued start reach the device before testing for rest.
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    let Some(ready) = ready.upgrade() else { return };
+                    let Some(transport) = ready.pages.transport.upgrade() else { return };
+                    if (ready.pages.device_busy)() || transport.sent().playing || transport.state().playing {
+                        continue;
+                    }
+                    ready.pages.pending.store(false, Ordering::Release);
+                    // SAFETY: malloc_trim is thread-safe and takes only a padding size.
+                    unsafe {
+                        libc::malloc_trim(0);
+                    }
+                    return;
+                }
+            });
+            if let Err(why) = spawned {
+                self.pages.pending.store(false, Ordering::Release);
+                tracing::warn!(%why, "unable to return free setlist memory");
+            }
+        }
     }
 }
 
@@ -666,7 +709,7 @@ fn make_ready(
             mix.follow_prepared(&Cooking::key(&folder), &folder, &project);
         }
         if !over() && opening > 1 {
-            release_free_pages();
+            ready.release_free_pages();
         }
         let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
         if !over() {
@@ -1087,12 +1130,12 @@ impl set_performance::Engine for SetStage {
         // The song left: its lights built again from it as it was left (an
         // edit while it played), replacing those kept.
         if let Some(outgoing) = outgoing.filter(|outgoing| outgoing.as_path() != folder) {
-            let (session, lighting) = (self.session.clone(), self.lighting.clone());
+            let (session, lighting, ready) = (self.session.clone(), self.lighting.clone(), self.ready.clone());
             let spawned = std::thread::Builder::new().name("setlist lights".into()).spawn(move || {
                 if let Some(project) = session.prepared_state(&outgoing) {
                     lighting.cook(&outgoing, &project);
                 }
-                release_free_pages();
+                ready.release_free_pages();
             });
             if let Err(why) = spawned {
                 tracing::warn!(%why, "no thread to build the song's lights again: they're built when it comes back");
