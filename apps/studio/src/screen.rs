@@ -1680,7 +1680,7 @@ impl Screen {
         // An edit the engine works out (from a key, a menu): off this
         // thread, then this window's own step. A refusal is said when it's
         // known.
-        if let Action::Edit(_) | Action::Arrange(_) = &action
+        if (matches!(&action, Action::Edit(_) | Action::Arrange(_)) || self.bulk_edit(&action))
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.platform.studio.borrow().may(action.needs())?;
@@ -2098,6 +2098,26 @@ impl Screen {
         for action in &actions {
             self.hear(|| serde_json::to_value(action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
         }
+        // Copying a track may add thousands of clips. Let the window
+        // display the checked step while its document is still committing.
+        if actions.len() >= 128
+            && actions
+                .iter()
+                .any(|action| matches!(action, Action::Track(track::TrackAction::AddTrack { .. })))
+            && let Some(apart) = self.platform.studio.borrow().apart()
+        {
+            let studio = self.platform.studio.borrow();
+            for action in &actions {
+                if let Err(why) = studio.may(action.needs()) {
+                    let mut refused = self.refused;
+                    refused.set(Some(why.to_string()));
+                    return;
+                }
+            }
+            let actions = actions.into_iter().map(|action| studio.name_ports(action)).collect();
+            drop(studio);
+            return self.send_steps(&apart, vec![(actions, AskedFor::Done)]);
+        }
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
         let done = self.platform.studio.borrow_mut().execute_all(by, actions, now);
@@ -2106,6 +2126,40 @@ impl Screen {
             refused.set(Some(why.to_string()));
         }
         self.redraw();
+    }
+
+    // Keep single gestures on their immediate path. A whole list can
+    // keep the document writer busy for several frames.
+    fn bulk_edit(&self, action: &Action) -> bool {
+        use automation::AutomationAction as A;
+        use editing::EditingAction as E;
+        match action {
+            Action::Automation(A::WritePoints { points, .. } | A::PasteSpan { points, .. } | A::WriteAuthored { points, .. }) => {
+                points.len() >= 128
+            }
+            Action::Automation(
+                A::ThinPoints { id, .. }
+                | A::CutSpan { id, .. }
+                | A::ClearPoints { id, .. }
+                | A::ClearAuthored { id, .. }
+                | A::ClearEnvelope { id },
+            ) => self.project.peek().automation.get(*id).is_some_and(|lane| lane.points.len() >= 128),
+            Action::Editing(E::AddEditGroup { group }) => group.events.len() >= 128,
+            Action::Editing(E::ReplaceFound { events, .. }) if events.len() >= 128 => true,
+            Action::Editing(
+                edit @ (E::RemoveEditGroup { .. }
+                | E::RemoveEditEvents { .. }
+                | E::ForgetEvents { .. }
+                | E::RenameEvents { .. }
+                | E::ReplaceFound { .. }),
+            ) => self
+                .project
+                .peek()
+                .editing
+                .group(edit.group())
+                .is_some_and(|group| group.events.len() >= 128),
+            _ => false,
+        }
     }
 
     fn hit_key(&self, chord: &key_bindings::Chord, repeat: bool) -> bool {

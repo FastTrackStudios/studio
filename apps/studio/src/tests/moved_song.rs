@@ -155,6 +155,12 @@ fn edits_asked_for_together_are_one_step_each_on_the_one_before() {
     assert_eq!(position(), 5.0, "moved, then a second later twice");
     super::common::run(&cody, project::HistoryAction::Undo).expect("undone");
     assert_eq!(position(), 1.0, "all of it by one undo");
+    let batch: Vec<Action> = (2..=1001).map(|n| to(f64::from(n)).into()).collect();
+    let ran = apart.run_together(&batch);
+    assert!(ran.answer.is_ok() && ran.stepped_from.is_some());
+    assert_eq!(position(), 1001.0);
+    super::common::run(&cody, project::HistoryAction::Undo).expect("batch undone");
+    assert_eq!(position(), 1.0);
     // One of them refused: none is made.
     let gone = ItemAction::RemoveItem { id: ItemId(9) };
     assert!(apart.run_together(&[to(3.0).into(), gone.into()]).answer.is_err());
