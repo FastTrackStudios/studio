@@ -100,10 +100,24 @@ impl Lanes {
         let Some(file) = source_of(heard) else { return Some(Vec::new()) };
         // A part pasted together from one recording says the same thing in
         // several places: what plays is the nearest one's, not all of theirs.
-        let twins: Vec<f64> = self.recorded.at(file, content).map(|(t, _)| t).collect();
-        let its = |t: f64| twins.iter().all(|twin| (at - t).abs() <= (twin - t).abs() + ONE_PLACE);
-        Some(self.edit.at(file, content).filter(|(t, _)| its(*t)).collect())
+        let mut twins: Vec<f64> = self.recorded.at(file, content).map(|(t, _)| t).collect();
+        twins.sort_unstable_by(f64::total_cmp);
+        Some(self.edit.at(file, content).filter(|(t, _)| belongs(&twins, at, *t)).collect())
     }
+}
+
+/// The closest copy gives the tightest distance bound. In timeline
+/// order it must be one of the two neighbours of the edited time.
+/// Keep the original comparison (including ties across a crossfade).
+fn neighbours(times: &[f64], t: f64) -> &[f64] {
+    let right = times.partition_point(|time| *time < t);
+    &times[right.saturating_sub(1)..(right + 1).min(times.len())]
+}
+
+fn belongs(times: &[f64], at: f64, t: f64) -> bool {
+    neighbours(times, t)
+        .iter()
+        .all(|twin| (at - t).abs() <= (twin - t).abs() + ONE_PLACE)
 }
 
 impl Playing {
@@ -219,5 +233,22 @@ impl Playing {
             .map(|(t, item)| (t, (t - item.position).min(item.end() - t)))
             .max_by(|(_, a), (_, b)| a.total_cmp(b))
             .map(|(t, _)| t)
+    }
+}
+
+#[test]
+fn a_thousand_copies_check_only_two_neighbours_and_keep_crossfade_ties() {
+    let times: Vec<_> = (0..1000).map(|n| 2.0 + f64::from(n) * 0.875).collect();
+    for copies in [&[][..], &[2.0][..], &[0., 0., 0.03, 0.05, 0.1, 0.1][..], &times[..]] {
+        for at in [0.0_f64, 0.05, 2., 20.375, 875.] {
+            for t in [-1., 0., 0.025, 0.05, 0.075, 1.99, 2., 2.4625, 1000.]
+                .into_iter()
+                .chain(copies.iter().copied())
+            {
+                let reference = copies.iter().all(|twin| (at - t).abs() <= (twin - t).abs() + ONE_PLACE);
+                assert_eq!(belongs(copies, at, t), reference, "{at} → {t}");
+                assert!(neighbours(copies, t).len() <= 2);
+            }
+        }
     }
 }
