@@ -7755,6 +7755,12 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         use_context_provider(|| pictures);
     }
     let project = screen.project.read().clone();
+    #[cfg(feature = "window")]
+    {
+        let drawn = screen.timeline;
+        // Picking a track need not change any hit rectangles.
+        use_effect(move || crate::launch::viewport::drawn(&drawn.read()));
+    }
     let timeline = screen.timeline.read().clone();
     // The Session and the Collaborate windows leave out the key and chord
     // bands, for the lanes' room; the editing ones keep them.
@@ -7824,11 +7830,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             },
             on_geometry: {
                 let geometry = screen.geometry.clone();
-                #[cfg(feature="window")]
-                let drawn=screen.timeline;
                 move |published| {
-                    #[cfg(feature="window")]
-                    crate::launch::viewport::drawn(&drawn.peek().view);
                     *geometry.borrow_mut() = Some(published)
                 }
             },
