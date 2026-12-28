@@ -259,6 +259,7 @@ pub struct Screen {
     /// Whether the project has a video item: only then is the engine asked
     /// for the picture (which reads its whole project).
     has_video: Rc<std::cell::Cell<bool>>,
+    item_views: item_views::Recent,
     pub pointer: Signal<Option<Pointer>>,
     /// The arrangement's view, moved by a scripted run (`studio --bench`).
     pub driver: timeline_view::Driver,
@@ -680,6 +681,7 @@ impl Screen {
         let mode = platform.studio.borrow().workspace().mode;
         Screen {
             freezes: Rc::new(RefCell::new(crate::freezes::Freezes::watching())),
+            item_views: Default::default(),
             has_video: Rc::new(std::cell::Cell::new(project.items.all().iter().any(|item| item.kind == "video"))),
             project_version: Rc::new(RefCell::new(Some(version))),
             project_behind: Rc::new(Cell::new(false)),
@@ -1071,6 +1073,10 @@ impl Screen {
         &self.platform.studio
     }
 
+    pub(crate) fn visible_items(&self) -> Rc<item_views::View> {
+        self.item_views.of(&self.project.read().items)
+    }
+
     /// After anything that may have changed the Studio: update what's
     /// drawn from it, and only the parts that really changed.
     #[tracing::instrument(skip_all, name = "ui.redraw")]
@@ -1159,7 +1165,7 @@ impl Screen {
             && !project.same_as(&project_signal.peek())
         {
             if !project.items.shares(&project_signal.peek().items) {
-                self.has_video.set(project.items.all().iter().any(|item| item.kind == "video"));
+                self.has_video.set(self.item_views.of(&project.items).video());
             }
             let effects_changed = project.effects != project_signal.peek().effects;
             let previous = project_signal.replace(project);
@@ -1369,6 +1375,7 @@ impl Screen {
         }
         *self.presentation.borrow_mut() = Presentation::default();
         self.choices.switched();
+        self.item_views.clear();
         if let Some(queue) = self.engine_asks.borrow_mut().as_mut() {
             queue.lag = None;
         }
@@ -6332,6 +6339,7 @@ fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Opti
     }
 }
 
+pub(crate) mod item_views;
 mod lag;
 pub(crate) mod pending;
 
@@ -7882,11 +7890,12 @@ pub fn MixerPanelHere() -> Element {
     // item moved, a note written, draws no strip again), and the timeline's
     // selected tracks and shut folders (an edit cursor moved neither).
     let (project_now, timeline_now) = (screen.project, screen.timeline);
+    let views = screen.item_views.clone();
     let project = use_memo(move || {
         let project = project_now.read();
         project::ProjectState {
             tracks: project.tracks.clone(),
-            items: item::Items::from_items(project.items.all().iter().filter(|i| project::prints::printed(i)).cloned()),
+            items: views.of(&project.items).mixer(),
             mixer: project.mixer.clone(),
             routing: project.routing.clone(),
             effects: project.effects.clone(),
