@@ -685,10 +685,10 @@ fn pending_insert_silences_the_first_block_and_passes_bypass() {
 fn playback_learns_only_in_the_current_passage_and_monitors_keep_learning() {
     use transport::{Timeline, TimelineEvent};
 
-    struct Learner(u32);
+    struct Learner(u32, &'static str);
     impl Processor for Learner {
         fn name(&self) -> &'static str {
-            "learner"
+            self.1
         }
         fn ports(&self) -> &[Port] {
             THROUGH
@@ -699,40 +699,50 @@ fn playback_learns_only_in_the_current_passage_and_monitors_keep_learning() {
         fn process(&mut self, _: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
             self.0 += 1;
             let audio = inputs.get::<Audio>(0).unwrap();
-            if audio.channel(0)[0] != 0. {
+            if audio.channel(0)[0] != 0. || self.0 == 5 {
                 outputs.get_mut::<Audio>(0).unwrap().channel_mut(0)[0] = self.0 as f32;
             }
         }
     }
-    let (control, mut slot) = EffectSlot::new(Box::new(Learner(0)), RATE, 2, true, 1.);
-    control.playback_learning(true);
-    let mut rig = Rig::new(&slot, &FORMAT);
-    let mut block = Block::new(0, 128, RATE);
-    let mut tick = |position, playing, input| {
-        rig.clear_inputs(128);
-        let mut event = TimelineEvent {
-            playing,
-            ..Default::default()
+    for name in ["learner", "pitch", "reverb"] {
+        let (control, mut slot) = EffectSlot::new(Box::new(Learner(0, name)), RATE, 2, true, 1.);
+        control.playback_learning(true);
+        let mut rig = Rig::new(&slot, &FORMAT);
+        let mut block = Block::new(0, 128, RATE);
+        let mut tick = |position, playing, input| {
+            rig.clear_inputs(128);
+            let mut event = TimelineEvent {
+                playing,
+                ..Default::default()
+            };
+            event.position.0 = position;
+            assert!(rig.input::<Timeline>(1).unwrap().push(event));
+            rig.input::<Audio>(0).unwrap().channel_mut(0)[0] = input;
+            architect::rt::assert_no_alloc(|| rig.run(&mut slot, &block));
+            block = block.next();
+            rig.output::<Audio>(0).unwrap().channel(0)[0]
         };
-        event.position.0 = position;
-        assert!(rig.input::<Timeline>(1).unwrap().push(event));
-        rig.input::<Audio>(0).unwrap().channel_mut(0)[0] = input;
-        architect::rt::assert_no_alloc(|| rig.run(&mut slot, &block));
-        block = block.next();
-        rig.output::<Audio>(0).unwrap().channel(0)[0]
-    };
-    for _ in 0..20 {
-        assert_eq!(tick(10, false, 0.), 0.);
+        for _ in 0..20 {
+            assert_eq!(tick(10, false, 0.), 0.);
+        }
+        assert_eq!(tick(10, true, 1.), 1.);
+        assert_eq!(tick(138, true, 1.), 2.);
+        if name == "learner" {
+            assert_eq!(tick(10, true, 1.), 1.);
+            tick(10, false, 0.);
+        } else {
+            // A locate continues the tail. The delayed reflection lands
+            // after a completely silent block following Stop.
+            assert_eq!(tick(10, true, 1.), 3.);
+            assert_eq!(tick(10, false, 0.), 0.);
+            assert_eq!(tick(10, false, 0.), 5.);
+        }
+        assert_eq!(tick(10, true, 1.), 1.);
+        control.playback_learning(false);
+        tick(10, false, 0.);
+        assert_eq!(tick(10, false, 1.), 3.);
+        assert_eq!(tick(10, true, 1.), 4.);
     }
-    assert_eq!(tick(10, true, 1.), 1.);
-    assert_eq!(tick(138, true, 1.), 2.);
-    assert_eq!(tick(10, true, 1.), 1.);
-    tick(10, false, 0.);
-    assert_eq!(tick(10, true, 1.), 1.);
-    control.playback_learning(false);
-    tick(10, false, 0.);
-    assert_eq!(tick(10, false, 1.), 3.);
-    assert_eq!(tick(10, true, 1.), 4.);
 }
 
 #[test]
