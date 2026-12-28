@@ -1371,7 +1371,8 @@ impl GraphProcessor {
             // SAFETY: read only here; its cells are written by whoever runs them.
             let schedule = unsafe { &*core.schedule.get() };
             let fill = if held { Fill::Live(lanes) } else { Fill::Whole };
-            if pool.workers() == 0 || (schedule.export.is_some() && pool.serial_export()) {
+            let started = pool.begin_block((held && pool.workers() != 0).then(|| core.generation.load(Ordering::Acquire)));
+            if pool.alone() || (schedule.export.is_some() && pool.serial_export()) {
                 let one = |s: usize| {
                     if pumped == Some(s) {
                         return;
@@ -1385,9 +1386,7 @@ impl GraphProcessor {
                 } else {
                     (0..schedule.steps.len()).for_each(one)
                 }
-                return;
-            }
-            if !held
+            } else if !held
                 && pumped.is_none()
                 && let Some(plan) = &schedule.export
             {
@@ -1404,21 +1403,24 @@ impl GraphProcessor {
                     },
                 );
                 pool.end_block();
-                return;
+            } else {
+                for indices in if held { &schedule.live_depths } else { &schedule.depths } {
+                    let depth = Depth {
+                        pumped,
+                        core,
+                        schedule,
+                        indices,
+                        fill: &fill,
+                        block,
+                        budget,
+                    };
+                    pool.run(&depth, indices.len());
+                }
+                pool.end_block();
             }
-            for indices in if held { &schedule.live_depths } else { &schedule.depths } {
-                let depth = Depth {
-                    pumped,
-                    core,
-                    schedule,
-                    indices,
-                    fill: &fill,
-                    block,
-                    budget,
-                };
-                pool.run(&depth, indices.len());
+            if let Some(start) = started {
+                pool.finish_live(start, budget);
             }
-            pool.end_block();
         });
         Ok(())
     }

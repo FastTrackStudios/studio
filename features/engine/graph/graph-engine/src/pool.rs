@@ -43,6 +43,8 @@
 //! which it waited for a worker's step once its own were done, and the
 //! longest such wait ([`WorkerReading`]).
 
+mod live;
+
 use std::{
     cell::UnsafeCell,
     sync::{
@@ -101,6 +103,7 @@ struct Shared {
     /// How long a worker watches for the next job before it parks, ns
     /// ([`HOT`] unless the engine says otherwise).
     watch_ns: AtomicU64,
+    live_pass: AtomicBool,
     /// The priority the workers are to take, counted up at each change.
     priority: Mutex<Option<WorkerPriority>>,
     priority_changes: AtomicU64,
@@ -222,6 +225,8 @@ pub(crate) struct Pool {
     generation: u32,
     /// How long the real-time thread has waited for workers this block, ns.
     block_wait: u64,
+    live: live::Live,
+    limit: usize,
 }
 
 impl Pool {
@@ -235,6 +240,7 @@ impl Pool {
             quit: AtomicBool::new(false),
             serial_export: AtomicBool::new(false),
             parked: AtomicU64::new(0),
+            live_pass: AtomicBool::new(false),
             watch_ns: AtomicU64::new(HOT.as_nanos() as u64),
             priority: Mutex::new(None),
             priority_changes: AtomicU64::new(0),
@@ -260,6 +266,8 @@ impl Pool {
             handles,
             generation: 0,
             block_wait: 0,
+            live: live::Live::default(),
+            limit: workers,
         }
     }
 
@@ -269,6 +277,28 @@ impl Pool {
             shared: Arc::clone(&self.shared),
             threads: self.threads.clone(),
         }
+    }
+
+    /// Only the device side of a split graph adapts. The ahead pass,
+    /// full graph and export keep their own dispatch and watch policies.
+    pub(crate) fn begin_block(&mut self, live: Option<u64>) -> Option<Instant> {
+        // Keep the short watch through the last worker's return to park.
+        if live.is_some() != self.shared.live_pass.load(Ordering::Relaxed) {
+            self.shared.live_pass.store(live.is_some(), Ordering::Relaxed);
+        }
+        self.limit = self.threads.len();
+        let schedule = live?;
+        self.limit = self.live.start(schedule, self.limit);
+        Some(Instant::now())
+    }
+
+    pub(crate) fn finish_live(&mut self, start: Instant, budget: u64) {
+        let elapsed = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.live.observe(elapsed, budget, self.threads.len());
+    }
+
+    pub(crate) fn alone(&self) -> bool {
+        self.limit == 0
     }
 
     /// A block over: whether the real-time thread waited for a worker in
@@ -293,7 +323,7 @@ impl Pool {
     /// Run `count` steps of `steps`, on the workers and this thread, and
     /// return once every one is done. Real-time safe.
     pub(crate) fn run(&mut self, steps: &dyn Steps, count: usize) {
-        if !(2..=MOST).contains(&count) || self.threads.is_empty() {
+        if !(2..=MOST).contains(&count) || self.alone() {
             for index in 0..count {
                 steps.run(index);
             }
@@ -318,7 +348,7 @@ impl Pool {
         shared.claim.store(claim_word(self.generation, count, 0), Ordering::SeqCst);
         let parked = shared.parked.load(Ordering::SeqCst);
         let hot = self.threads.len() - parked.count_ones() as usize;
-        let mut wake = (count - 1).saturating_sub(hot);
+        let mut wake = (count - 1).min(self.limit).saturating_sub(hot);
         for (n, thread) in self.threads.iter().enumerate() {
             if wake == 0 {
                 break;
@@ -449,7 +479,10 @@ fn work(shared: &Shared, n: usize) {
 /// otherwise). Whether one came.
 fn watch(shared: &Shared, seen: u32, asked: u64) -> bool {
     let began = Instant::now();
-    let hot = Duration::from_nanos(shared.watch_ns.load(Ordering::Relaxed));
+    let mut hot = Duration::from_nanos(shared.watch_ns.load(Ordering::Relaxed));
+    if shared.live_pass.load(Ordering::Relaxed) {
+        hot = hot.min(Duration::from_micros(5));
+    }
     loop {
         for _ in 0..64 {
             if (shared.claim.load(Ordering::Acquire) >> 32) as u32 != seen
@@ -486,6 +519,27 @@ mod tests {
         fn run(&self, index: usize) {
             self.0[index].fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    #[test]
+    fn the_live_limit_never_carries_over_to_whole_graph_work() {
+        let mut pool = Pool::new(3);
+        let steps = Counts((0..8).map(|_| AtomicU32::new(0)).collect());
+        for _ in 0..32 {
+            pool.begin_block(Some(1));
+            pool.live.observe(100, 667, 3);
+        }
+        pool.begin_block(Some(1));
+        assert!(pool.alone());
+        let before = pool.generation;
+        architect::rt::assert_no_alloc(|| pool.run(&steps, 8));
+        assert_eq!(pool.generation, before, "no job published");
+        pool.begin_block(None);
+        assert_eq!(pool.limit, 3);
+        assert!(!pool.shared.live_pass.load(Ordering::Relaxed));
+        pool.run(&steps, 8);
+        assert_ne!(pool.generation, before);
+        assert!(steps.0.iter().all(|n| n.load(Ordering::Relaxed) == 2));
     }
 
     struct Panics(Vec<AtomicU32>, usize);
