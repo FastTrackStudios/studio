@@ -334,6 +334,7 @@ impl Learning {
 pub struct EffectSlot {
     playback: Arc<AtomicBool>,
     learning: Learning,
+    prepare_after: usize,
     motion: bool,
     effect: Box<dyn Processor>,
     share: Arc<AtomicU32>,
@@ -361,6 +362,9 @@ pub struct EffectSlot {
     /// The dry sound, one ring per channel, as long as the most latency
     /// the effect can have…
     lines: Vec<Vec<f32>>,
+    /// Frames written since the last restart. An older tap reads silence
+    /// without clearing every reserved lookahead buffer at Play.
+    valid: usize,
     at: usize,
     /// …read this far back: the latency compensated now…
     delay: usize,
@@ -399,6 +403,13 @@ fn sound_port(ports: &[Port], direction: Direction, name: &str) -> Option<usize>
 }
 
 impl EffectSlot {
+    /// Spread stopped playback inserts over the first 2,048 quiet frames.
+    /// The slot number selects a time, never a different reset or sample.
+    pub fn prepare_after_stop(&mut self, id: &str) {
+        let phase = id.bytes().fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(usize::from(b)));
+        self.prepare_after = phase.wrapping_mul(997) % 2048;
+    }
+
     /// `effect` in a slot at `rate`, for up to `channels` channels, its
     /// share starting at `enabled` and `wet` (no fade at the start).
     pub fn new(effect: Box<dyn Processor>, rate: SampleRate, channels: u16, enabled: bool, wet: f64) -> (EffectSlotController, EffectSlot) {
@@ -454,6 +465,7 @@ impl EffectSlot {
         let slot = EffectSlot {
             playback: controller.playback.clone(),
             learning: Learning::default(),
+            prepare_after: 0,
             motion: matches!(effect.name(), "pitch" | "reverb"),
             sound_in: sound_port(ports, Direction::Input, "in"),
             sound_out: sound_port(ports, Direction::Output, "out"),
@@ -471,6 +483,7 @@ impl EffectSlot {
             step: (1.0 / (FADE_SECONDS * f64::from(rate.hz()))).min(1.0) as f32,
             lines: (0..channels).map(|_| vec![0.0; latency]).collect(),
             at: 0,
+            valid: 0,
             delay,
             was: delay,
             fading: 0,
@@ -591,6 +604,7 @@ impl Processor for EffectSlot {
         for (ch, line) in self.lines.iter_mut().enumerate() {
             remember_dry(line, self.at, &dry.channel(ch.min(dry.channels() - 1))[..frames]);
         }
+        self.valid = self.valid.saturating_add(frames).min(length);
         self.at = (self.at + frames) % length;
     }
 
@@ -750,11 +764,14 @@ impl Processor for EffectSlot {
             for (ch, line) in self.lines.iter_mut().enumerate().take(out.channels()) {
                 let source = &input.channel(ch.min(input.channels() - 1))[..frames];
                 if target == 0.0 {
-                    aligned_dry(line, self.at, self.delay, source, &mut out.channel_mut(ch)[..frames]);
+                    let output = &mut out.channel_mut(ch)[..frames];
+                    aligned_dry(line, self.at, self.delay, source, output);
+                    output[..self.delay.saturating_sub(self.valid).min(frames)].fill(0.);
                 }
                 remember_dry(line, self.at, source);
             }
             if length > 0 {
+                self.valid = self.valid.saturating_add(frames).min(length);
                 self.at = (self.at + frames) % length;
             }
             return;
@@ -780,6 +797,8 @@ impl Processor for EffectSlot {
                     let read = |delay: usize| {
                         if delay == 0 {
                             input
+                        } else if delay > self.valid {
+                            0.
                         } else {
                             line[(self.at + length - delay) % length]
                         }
@@ -809,6 +828,7 @@ impl Processor for EffectSlot {
                 };
             }
             if length > 0 {
+                self.valid = self.valid.saturating_add(1).min(length);
                 self.at = (self.at + 1) % length;
             }
             if !filling {
@@ -819,6 +839,12 @@ impl Processor for EffectSlot {
 }
 
 impl EffectSlot {
+    fn restart(&mut self, rolling: bool) {
+        self.effect.restart_dynamics(rolling);
+        self.valid = 0;
+        self.sleep = SleepState::default();
+    }
+
     /// Drain a previous passage before parking. Never swallow a sidechain,
     /// a live signal, a note or a delayed output during the stopped interval.
     fn hold_detector(&mut self, block: &Block, inputs: &Inputs<'_>) -> bool {
@@ -830,14 +856,15 @@ impl EffectSlot {
         };
         let rolling = self.learning.next.is_some();
         let (playing, restart) = self.learning.passage(events, block.frames);
+        // Bypassed inserts can carry delayed dry audio even if their
+        // detector never ran. A fresh performance must not replay it.
+        if playing && !rolling {
+            self.valid = 0;
+        }
         // A rolling locate keeps the overlap and tail, including
         // the delayed dry path. A new Play starts a new performance.
         if restart && !(rolling && self.motion) {
-            self.effect.restart_dynamics(rolling);
-            for line in &mut self.lines {
-                line.fill(0.);
-            }
-            self.sleep = SleepState::default();
+            self.restart(rolling);
         }
         // A silent block can be a gap in a predelay or an FFT
         // window. After Stop let the normal graph tail policy decide
@@ -860,6 +887,12 @@ impl EffectSlot {
             return false;
         }
         let drained = !self.learning.ran || self.learning.quiet > self.delay;
+        // Only prepare a slot the stopped graph would already park.
+        // A new input makes it run again and re-arms the Play fallback.
+        if drained && self.learning.ran && self.learning.quiet >= self.prepare_after {
+            self.restart(false);
+            self.learning.ran = false;
+        }
         self.learning.quiet = self.learning.quiet.saturating_add(block.frames as usize);
         drained
     }

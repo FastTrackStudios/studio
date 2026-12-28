@@ -462,9 +462,15 @@ impl Guarded {
         let wanted = on && !graph.changes_waiting();
         match self.mode {
             Mode::Whole => {
+                // Keep the first block of a new performance whole. It
+                // resets processors and can leave little of the period
+                // for the worker to deliver its first block. Hand over
+                // after a normal block, without delaying any sound.
+                let continuing = self.next.is_some_and(|(_, playing)| playing);
                 let _ = graph.process_into::<Audio>(block, outlet, out);
                 self.follow(graph, block);
                 if let Some((at, true)) = self.next
+                    && continuing
                     && wanted
                     // This block can announce a locate. Handing over before
                     // it lands would advance the delay lines past the frame

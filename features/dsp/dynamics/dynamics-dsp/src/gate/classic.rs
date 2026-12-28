@@ -48,6 +48,7 @@ pub struct Gate {
     sample_rate: f64,
     detector: f64,
     gain: f64,
+    opening_gain: f64,
     open: bool,
     hold_left: usize,
     attack_coeff: f64,
@@ -64,6 +65,7 @@ impl Gate {
             sample_rate: sample_rate.max(1.0),
             detector: 0.0,
             gain: db_to_linear(cfg.range_db),
+            opening_gain: db_to_linear(cfg.range_db),
             open: false,
             hold_left: 0,
             attack_coeff: 0.0,
@@ -98,6 +100,14 @@ impl Gate {
         self.gain = self.floor;
         self.open = false;
         self.hold_left = 0;
+    }
+
+    /// Start like a fresh instance. A preset applied after construction
+    /// changes the target floor, while the first attack starts at the
+    /// construction gain. Keep that same opening on repeated playback.
+    pub fn restart(&mut self) {
+        self.reset();
+        self.gain = self.opening_gain;
     }
 
     /// Enter a sustained sound at its current gain on a rolling seek.
@@ -156,4 +166,20 @@ impl Gate {
     pub fn gain(&self) -> f64 {
         self.gain
     }
+}
+
+#[cfg(test)]
+#[test]
+fn restart_matches_a_fresh_preset_even_if_its_floor_changed() {
+    let mut gate = Gate::new(48_000., GateConfig::default());
+    gate.set_config(GateConfig {
+        range_db: -45.,
+        ..GateConfig::default()
+    });
+    let first = gate.process_sample_keyed(0.3, 0.3);
+    for _ in 0..512 {
+        gate.process_sample_keyed(0.7, 0.7);
+    }
+    gate.restart();
+    assert_eq!(gate.process_sample_keyed(0.3, 0.3), first);
 }

@@ -797,3 +797,80 @@ fn an_enable_waits_for_the_schedule_that_restores_the_delay() {
         assert_eq!(wet[frame], -input(frame - 64, 0));
     }
 }
+
+#[test]
+fn a_drained_playback_insert_resets_once_before_the_next_play() {
+    use std::sync::atomic::AtomicUsize;
+    use transport::{Timeline, TimelineEvent};
+
+    struct Detector(Arc<AtomicUsize>, usize);
+    impl Processor for Detector {
+        fn name(&self) -> &'static str {
+            "learner"
+        }
+        fn ports(&self) -> &[Port] {
+            THROUGH
+        }
+        fn restart_dynamics(&mut self, _: bool) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            self.1 = 0;
+        }
+        fn process(&mut self, _: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+            self.1 += 1;
+            outputs.get_mut::<Audio>(0).unwrap().channel_mut(0)[0] = inputs.get::<Audio>(0).unwrap().channel(0)[0] * self.1 as f32;
+        }
+    }
+    let resets = Arc::new(AtomicUsize::new(0));
+    let (control, mut slot) = EffectSlot::new(Box::new(Detector(resets.clone(), 0)), RATE, 2, true, 1.);
+    control.playback_learning(true);
+    slot.prepare_after_stop("5031");
+    let mut rig = Rig::new(&slot, &FORMAT);
+    let mut block = Block::new(0, 128, RATE);
+    let mut tick = |playing, input| {
+        rig.clear_inputs(128);
+        assert!(rig.input::<Timeline>(1).unwrap().push(TimelineEvent {
+            playing,
+            ..Default::default()
+        }));
+        rig.input::<Audio>(0).unwrap().channel_mut(0)[0] = input;
+        architect::rt::assert_no_alloc(|| rig.run(&mut slot, &block));
+        block = block.next();
+        rig.output::<Audio>(0).unwrap().channel(0)[0]
+    };
+    assert_eq!(tick(true, 1.), 1.);
+    for _ in 0..24 {
+        tick(false, 0.);
+    }
+    assert_eq!(resets.load(Ordering::Relaxed), 1);
+    assert_eq!(tick(true, 1.), 1.);
+    assert_eq!(resets.load(Ordering::Relaxed), 1);
+    tick(false, 1.);
+    assert_eq!(tick(true, 1.), 1.);
+    assert_eq!(resets.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn new_play_cannot_read_the_previous_dry_delay_even_across_short_blocks() {
+    use transport::{Timeline, TimelineEvent};
+    let (control, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, false, 1.);
+    control.playback_learning(true);
+    let mut rig = Rig::new(&slot, &FORMAT);
+    let mut tick = |position, playing, value| {
+        rig.clear_inputs(32);
+        assert!(rig.input::<Timeline>(1).unwrap().push(TimelineEvent {
+            position: time::Samples(position),
+            playing,
+            ..Default::default()
+        }));
+        rig.input::<Audio>(0).unwrap().channel_mut(0).fill(value);
+        rig.run(&mut slot, &Block::new(0, 32, RATE));
+        rig.output::<Audio>(0).unwrap().channel(0)[0]
+    };
+    for n in 0..7 {
+        tick(n * 32, true, 1.);
+    }
+    tick(224, false, 1.);
+    assert_eq!(tick(0, true, 0.5), 0.);
+    assert_eq!(tick(32, true, 0.5), 0.);
+    assert_eq!(tick(64, true, 0.5), 0.5);
+}

@@ -198,6 +198,7 @@ struct Worker {
 
 impl Worker {
     fn run(mut self) {
+        let _ = self.control.worker.set(std::thread::current());
         let mut spare: Vec<Box<Chunk>> = Vec::new();
         let mut made = 0usize;
         let mut generation = u64::MAX;

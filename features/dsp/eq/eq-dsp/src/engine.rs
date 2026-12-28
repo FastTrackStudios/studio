@@ -1002,7 +1002,11 @@ impl FtsEq {
             lp.reset();
         }
         self.splitter.reset();
-        self.spectral.reset();
+        // Processing only ticks spectral dynamics while in the path.
+        // Leaving the path already cleared its FFT and detector history.
+        if self.spectral.in_path() {
+            self.spectral.reset();
+        }
         self.solo_filter.reset();
         for b in &mut self.dyn_bands {
             b.reset();

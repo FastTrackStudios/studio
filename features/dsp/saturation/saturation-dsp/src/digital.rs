@@ -75,6 +75,12 @@ impl DigitalStage {
         self.bits >= BITS_OFF && self.rate <= 1.0
     }
 
+    /// Start a fresh performance, including the original dither sequence.
+    pub const fn restart(&mut self) {
+        self.reset();
+        self.rng = Self::new().rng;
+    }
+
     pub const fn reset(&mut self) {
         self.hold.fill(0.0);
         self.phase.fill(0.0);
