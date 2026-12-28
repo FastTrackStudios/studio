@@ -453,7 +453,7 @@ impl LoroProject {
             return None;
         }
         let copy = Self::observe(self.doc.fork(), peer);
-        (copy.version() == self.version() && copy.adopt(&self.at(), self.raw())).then_some(copy)
+        (copy.doc.oplog_vv() == self.doc.oplog_vv() && copy.adopt(&self.at(), self.raw())).then_some(copy)
     }
 
     fn observe(doc: LoroDoc, peer: u64) -> Self {
@@ -4660,6 +4660,26 @@ mod items_read_again {
             assert_eq!(remote, view(&peer.doc));
         }
         assert_eq!(host.state(), before);
+    }
+
+    #[test]
+    fn a_window_can_fork_a_song_after_many_authors_have_edited_it() {
+        let mut host = imported_song();
+        for peer in 2..24 {
+            let mut window = host.for_window(peer).expect("a complete history");
+            assert_eq!(window.state(), host.state());
+            assert_eq!(window.undo_count(), 0);
+            window
+                .execute_all(&[ItemAction::MoveItem {
+                    id: ItemId(1),
+                    track: TrackId(1),
+                    position: peer as f64 + 0.5,
+                }
+                .into()])
+                .unwrap();
+            host.receive(&[window.missing_from(&host.version())]).unwrap();
+            assert_eq!(host.state(), window.state());
+        }
     }
 
     #[test]
