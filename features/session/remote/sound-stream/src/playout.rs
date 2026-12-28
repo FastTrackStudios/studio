@@ -13,8 +13,16 @@
 //! one break long ago still costs a delay the line has done without since.
 //! Then it jumps ahead once, faded over [`FADE`] frames. A line that breaks
 //! again soon after is given twice as long before the next jump.
+//!
+//! There, too, it doesn't run dry when it can help it: about to, it plays the
+//! last [`AGAIN`] frames once more, faded, and is that much further behind
+//! ([`Counts::repeated`]). Two sound cards that don't run alike meet that way
+//! while the music plays, every few minutes and hardly heard.
+//!
+//! Nothing here allocates or frees once it's made ([`Playout::spent`] hands
+//! back what's been played), so a device's callback may own it.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, time::Duration};
 
 use crate::{Packet, Place};
 
@@ -25,17 +33,20 @@ pub struct Buffer {
     pub least: usize,
     /// Past this it catches up with home.
     pub most: usize,
-    /// It jumps ahead when the delay has long been longer than it need be.
+    /// It jumps ahead when the delay has long been longer than it need be,
+    /// and plays a moment twice rather than run dry.
     pub catches_up: bool,
 }
 
 impl Buffer {
-    /// For mixing: 10 ms to start with, longer only as the line proves it
-    /// needs to be.
+    /// For mixing over a line that takes `round_trip`: 10 ms to start with
+    /// and a quarter of that, for the longer the line the more it wavers;
+    /// longer only as the line proves it needs to be.
     #[must_use]
-    pub fn mixing(rate: u32) -> Buffer {
+    pub fn mixing(rate: u32, round_trip: Duration) -> Buffer {
+        let wavers = (round_trip / 4).min(Duration::from_millis(100)).as_secs_f64() * f64::from(rate);
         Buffer {
-            least: rate as usize / 100,
+            least: rate as usize / 100 + wavers as usize,
             most: rate as usize,
             catches_up: true,
         }
@@ -54,6 +65,12 @@ impl Buffer {
 
 /// A jump ahead is faded over this many frames.
 pub const FADE: usize = 240;
+
+/// Frames played twice rather than run dry.
+pub const AGAIN: usize = 480;
+
+/// Packets held at most: past that it catches up, whatever the buffer.
+const MOST_PACKETS: usize = 4_096;
 
 /// What [`Playout::fill`] played.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -74,6 +91,8 @@ pub struct Counts {
     /// Silence of the mix's own left out, and played longer.
     pub trimmed: u64,
     pub padded: u64,
+    /// Sound played twice rather than run dry.
+    pub repeated: u64,
     /// Sound left out to catch up, and lost at home before it was sent.
     pub skipped: u64,
     pub lost: u64,
@@ -108,6 +127,54 @@ pub struct Playout {
     /// Frames between looks at how much is spare.
     window: usize,
     jump: Jump,
+    past: Past,
+    /// Played, or left out, and not yet handed back.
+    spent: Vec<Packet>,
+}
+
+/// What was just played, to play again.
+struct Past {
+    /// The last [`AGAIN`] frames, `at` the oldest.
+    frames: [f32; AGAIN * 2],
+    at: usize,
+    /// Frames in it since the last time.
+    fresh: usize,
+    /// What's being played again, and how much of it has been.
+    again: [f32; AGAIN * 2],
+    done: usize,
+}
+
+impl Past {
+    fn new() -> Past {
+        Past {
+            frames: [0.0; AGAIN * 2],
+            at: 0,
+            fresh: 0,
+            again: [0.0; AGAIN * 2],
+            done: AGAIN,
+        }
+    }
+
+    fn keep(&mut self, played: &[f32]) {
+        for frame in played.as_chunks::<2>().0 {
+            self.frames[self.at * 2..][..2].copy_from_slice(frame);
+            self.at = (self.at + 1) % AGAIN;
+        }
+        self.fresh += played.len() / 2;
+    }
+
+    /// Play it again, faded over from what would have come, `next`.
+    fn begin(&mut self, next: impl Iterator<Item = f32>) {
+        let (newer, older) = self.frames.split_at(self.at * 2);
+        let (first, second) = self.again.split_at_mut(older.len());
+        first.copy_from_slice(older);
+        second.copy_from_slice(newer);
+        for (n, (sample, next)) in self.again[..FADE * 2].iter_mut().zip(next).enumerate() {
+            let old = (n / 2) as f32 / FADE as f32;
+            *sample = *sample * old + next * (1.0 - old);
+        }
+        (self.done, self.fresh) = (0, 0);
+    }
 }
 
 /// When to jump ahead, and the jump being faded.
@@ -167,7 +234,7 @@ impl Playout {
         let window = rate as usize * 5;
         Playout {
             buffer,
-            queue: VecDeque::new(),
+            queue: VecDeque::with_capacity(MOST_PACKETS),
             at: 0,
             held: 0,
             playing: false,
@@ -181,6 +248,8 @@ impl Playout {
             counts: Counts::default(),
             window,
             jump: Jump::new(window * 6),
+            past: Past::new(),
+            spent: Vec::with_capacity(MOST_PACKETS + 1),
         }
     }
 
@@ -200,6 +269,12 @@ impl Playout {
         self.buffer = buffer;
     }
 
+    /// The packets that are done with, for whoever frees them off the
+    /// device's thread.
+    pub fn spent(&mut self) -> impl Iterator<Item = Packet> {
+        self.spent.drain(..)
+    }
+
     /// `packet` arrived: in the order it was sent.
     pub fn arrive(&mut self, packet: Packet) {
         if let Some(next) = self.next {
@@ -207,7 +282,12 @@ impl Playout {
         }
         self.next = Some(packet.end());
         if packet.frames() == 0 {
+            self.done_with(packet);
             return;
+        }
+        if self.queue.len() == MOST_PACKETS {
+            let first = self.queue[0].packet.frames() - self.at;
+            self.counts.skipped += self.leave_out(first) as u64;
         }
         self.held += packet.frames();
         let silent = packet.samples.iter().all(|sample| *sample == 0.0);
@@ -228,7 +308,17 @@ impl Playout {
             self.begun = true;
             self.lowest = usize::MAX;
         }
+        self.look_at_running_dry(frames);
         while self.playing && done < frames {
+            if self.past.done < AGAIN {
+                let now = (AGAIN - self.past.done).min(frames - done);
+                let again = &self.past.again[self.past.done * 2..][..now * 2];
+                out[done * 2..][..now * 2].copy_from_slice(again);
+                self.past.done += now;
+                self.counts.repeated += now as u64;
+                done += now;
+                continue;
+            }
             self.trim();
             let Some(front) = self.queue.front() else {
                 self.playing = false;
@@ -249,6 +339,7 @@ impl Playout {
             let out = &mut out[done * 2..(done + now) * 2];
             out.copy_from_slice(&front.packet.samples[from..from + now * 2]);
             self.jump.fade(out);
+            self.past.keep(out);
             played.clock = Some(self.pass(now));
             self.counts.played += now as u64;
             done += now;
@@ -262,6 +353,16 @@ impl Playout {
         played.place = played.clock.and_then(|clock| self.place.map(|place| place.at(clock)));
         self.look(frames);
         played
+    }
+
+    /// Whether these `frames` leave less than there should be, where a moment
+    /// twice is better than a gap.
+    fn look_at_running_dry(&mut self, frames: usize) {
+        let low = (FADE..frames + FADE).contains(&self.held);
+        if self.playing && self.buffer.catches_up && low && self.past.fresh >= AGAIN && self.past.done == AGAIN {
+            let ahead = self.queue.iter().flat_map(|held| &held.packet.samples).skip(self.at * 2);
+            self.past.begin(ahead.copied());
+        }
     }
 
     /// Every few seconds: what was in hand all along is more than the line
@@ -348,8 +449,17 @@ impl Playout {
         self.held -= frames;
         if self.at >= front.frames() {
             self.at = 0;
-            self.queue.pop_front();
+            if let Some(held) = self.queue.pop_front() {
+                self.done_with(held.packet);
+            }
         }
         last
+    }
+
+    /// Kept for [`Self::spent`]; freed here only if nobody ever asks.
+    fn done_with(&mut self, packet: Packet) {
+        if self.spent.len() < self.spent.capacity() {
+            self.spent.push(packet);
+        }
     }
 }

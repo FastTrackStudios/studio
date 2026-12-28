@@ -8,7 +8,7 @@ use std::{
 };
 
 use iroh::{Endpoint, EndpointAddr, SecretKey};
-use sound_stream::{Depth, Packet, Place, code::round_to_24};
+use sound_stream::{Depth, Packet, Place, code::round_to_24, message::From};
 use tokio::task::JoinHandle;
 
 use super::proxy::{Bad, Dice, proxy};
@@ -54,10 +54,10 @@ impl Source for Whole {
         48_000
     }
 
-    fn read(&self) -> Box<dyn Mix> {
+    fn read(&self, _back: u64, since: u64) -> Box<dyn Mix> {
         self.readers.fetch_add(1, Ordering::Relaxed);
         Box::new(Reading {
-            next: 0,
+            next: since,
             whole: self.clone(),
         })
     }
@@ -141,21 +141,26 @@ impl Rig {
     }
 }
 
-/// Every packet comes, once, in order, as it was: rounded once if at 24 bits.
-async fn assert_whole(ear: &mut Ear, depth: Depth, packets: u64) {
-    for n in 0..packets {
-        let Ok(Some(Heard::Sound(heard))) = ear.next().await else {
-            panic!("packet {n} of {packets}")
-        };
+/// Every packet comes, once, in order, as it was: rounded once if at 24
+/// bits, some in two halves.
+async fn assert_whole(ear: &mut Ear, depth: Depth, packets: std::ops::Range<u64>) {
+    for n in packets {
         let mut sent = packet(n, 240);
         if depth == Depth::Bits24 {
             sent.samples.iter_mut().for_each(|sample| *sample = round_to_24(*sample));
         }
-        assert_eq!((heard.clock, &heard.places), (sent.clock, &sent.places));
-        assert!(
-            heard.samples.iter().zip(&sent.samples).all(|(a, b)| a.to_bits() == b.to_bits()),
-            "packet {n}"
-        );
+        while sent.frames() > 0 {
+            let Ok(Some(Heard::Sound(heard))) = ear.next().await else {
+                panic!("packet {n}")
+            };
+            let (now, rest) = sent.split(heard.frames());
+            assert_eq!((heard.clock, &heard.places), (now.clock, &now.places));
+            assert!(
+                heard.samples.iter().zip(&now.samples).all(|(a, b)| a.to_bits() == b.to_bits()),
+                "packet {n}"
+            );
+            sent = rest;
+        }
     }
 }
 
@@ -164,9 +169,11 @@ async fn what_arrives_is_what_was_sent_bit_for_bit() {
     let rig = rig(600, None).await;
     for depth in [Depth::Float, Depth::Bits24] {
         let away = endpoint("127.0.0.1:0", vec![]).await;
-        let (mut ear, mut mouth) = listen(&away, rig.address(rig.port()), depth).await.expect("let in");
+        let (mut ear, mut mouth) = listen(&away, rig.address(rig.port()), depth, |_| From::default())
+            .await
+            .expect("let in");
         assert_eq!(ear.rate(), 48_000);
-        assert_whole(&mut ear, depth, 600).await;
+        assert_whole(&mut ear, depth, 0..600).await;
         // What time it is there, and how far behind this ear is.
         mouth.ask(7).await.expect("asked");
         let Ok(Some(Heard::Clock { number: 7, clock })) = ear.next().await else {
@@ -203,15 +210,26 @@ async fn a_line_that_loses_and_reorders_changes_nothing() {
     };
     let line = proxy(rig.port(), bad, 1).await;
     let away = endpoint("[::1]:0", vec![]).await;
-    let (mut ear, _mouth) = listen(&away, rig.address(line.address), Depth::Float).await.expect("let in");
-    assert_whole(&mut ear, Depth::Float, 400).await;
+    let (mut ear, _mouth) = listen(&away, rig.address(line.address), Depth::Float, |_| From::default())
+        .await
+        .expect("let in");
+    assert_whole(&mut ear, Depth::Float, 0..400).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_listener_who_comes_back_goes_on_where_they_were() {
+    let rig = rig(100, None).await;
+    let away = endpoint("127.0.0.1:0", vec![]).await;
+    let from = |_| From { back_ms: 0, since: 40 };
+    let (mut ear, _mouth) = listen(&away, rig.address(rig.port()), Depth::Float, from).await.expect("let in");
+    assert_whole(&mut ear, Depth::Float, 40..100).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_closed_door_says_so_and_nothing_more() {
     let away = endpoint("127.0.0.1:0", vec![]).await;
     let rig = rig(10, Some(&away)).await;
-    let refused = listen(&away, rig.address(rig.port()), Depth::Float)
+    let refused = listen(&away, rig.address(rig.port()), Depth::Float, |_| From::default())
         .await
         .map(|_| ())
         .expect_err("shut");
@@ -223,7 +241,9 @@ async fn a_closed_door_says_so_and_nothing_more() {
 async fn a_listener_who_says_anything_else_is_gone_and_the_others_hear_on() {
     let rig = rig(300, None).await;
     let good = endpoint("127.0.0.1:0", vec![]).await;
-    let (mut ear, _mouth) = listen(&good, rig.address(rig.port()), Depth::Float).await.expect("let in");
+    let (mut ear, _mouth) = listen(&good, rig.address(rig.port()), Depth::Float, |_| From::default())
+        .await
+        .expect("let in");
     let bad = endpoint("127.0.0.1:0", vec![]).await;
     // Another protocol: there is none.
     assert!(bad.connect(rig.address(rig.port()), b"fts/session/1").await.is_err());
@@ -241,14 +261,17 @@ async fn a_listener_who_says_anything_else_is_gone_and_the_others_hear_on() {
         let (mut sending, mut receiving) = connection.open_bi().await.expect("a stream");
         sending.write_all(bytes).await.expect("sent");
         // Home hangs up without sending a byte.
-        assert!(receiving.read_to_end(1 << 20).await.is_err(), "{bytes:?}");
+        let answer = receiving.read_to_end(1 << 20).await;
+        assert!(answer.is_err() || answer.is_ok_and(|said| said.is_empty()), "{bytes:?}");
         connection.closed().await;
     }
     // Let in first, then something else.
-    let (mut heard, mouth) = listen(&bad, rig.address(rig.port()), Depth::Float).await.expect("let in");
+    let (mut heard, mouth) = listen(&bad, rig.address(rig.port()), Depth::Float, |_| From::default())
+        .await
+        .expect("let in");
     mouth.raw(b"\x02\0\0\0\x07\x07").await;
     while matches!(heard.next().await, Ok(Some(_))) {}
-    assert_whole(&mut ear, Depth::Float, 300).await;
+    assert_whole(&mut ear, Depth::Float, 0..300).await;
     drop((ear, _mouth));
     good.close().await;
     rig.wait_empty().await;

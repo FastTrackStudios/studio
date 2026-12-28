@@ -160,8 +160,9 @@ pub enum Output {
 }
 
 /// How long the finished sound waits for whoever sends it on: longer than a
-/// thread that isn't real-time is ever held up.
-const OUTGOING_SECONDS: usize = 2;
+/// thread that isn't real-time is ever held up, and all that a listener's
+/// buffer holds, so one who comes back lost nothing.
+const OUTGOING_SECONDS: usize = 4;
 
 /// Where the lighting outlet's DMX goes, unless [`Engine::set_dmx_out`] says otherwise.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -2,34 +2,38 @@
 //! from one to the other where it can be, else through a relay that can't
 //! read it.
 //!
-//! A star: the machine the song is on holds the [`Hub`], every other device
-//! has one connection to it, and the hub passes on what's for the others,
-//! as the socket carrier's relay does on one machine.
+//! The song is on one machine, home, whose session its own processes share
+//! already. A device elsewhere takes part as one more of them:
 //!
-//! - **Who's who is the connection's word, not the device's.** iroh proves
-//!   the key a device came with; the hub's [`Door`] says which peer that
-//!   key is, so nobody can call themselves someone else.
-//! - A device whose line dropped comes back as the same peer, and takes the
-//!   place of what's left of its old connection; what it missed, the
-//!   session repairs (`sync`'s version exchange).
-//! - [`SESSION`] is this protocol's name: a connection that asked for
-//!   another (a listener's, for sound) never gets here.
+//! - [`Tunnels`], on the device: a `carrier::Network` whose only session is
+//!   home's. Each carrier it makes ([`Tunnel`]) lasts: when the line drops,
+//!   everyone else has left as far as it knows, and it goes on trying until
+//!   they're there again; what was missed, the session repairs (`sync`'s
+//!   version exchange).
+//! - [`Gate`], at home: gives each a carrier of its own into the session,
+//!   and passes on what goes either way.
 //!
-//! `send` and `receive` never wait: each connection is written by a task of
-//! its own. A device that takes nothing for so long that [`MOST_WAITING`]
-//! bytes wait for it is let go; it comes back when it can.
+//! Who may come in is settled by the key a connection proved ([`Door`]), and
+//! what for by the protocol it asked for: one that didn't ask for
+//! [`SESSION`] never gets here.
+//!
+//! `send` and `receive` never wait. A device that takes nothing for so long
+//! that [`MOST_WAITING`] bytes wait for it is let go; it comes back when it
+//! can.
 //!
 //! Only an assembly depends on it.
 #![forbid(unsafe_code)]
 
-mod hub;
-mod peer;
+#[cfg(not(target_family = "wasm"))]
+mod gate;
 mod traffic;
+mod tunnel;
 mod wire;
 
-pub use self::hub::{Door, Hub};
-pub use self::peer::{IrohCarrier, join};
+#[cfg(not(target_family = "wasm"))]
+pub use self::gate::{Door, Gate, Inside};
 pub use self::traffic::Traffic;
+pub use self::tunnel::{Tunnel, Tunnels};
 pub use self::wire::MAX_MESSAGE;
 
 /// The protocol a paired device's connection asks for.
@@ -37,6 +41,10 @@ pub const SESSION: &[u8] = b"fts/session/document/1";
 
 /// Bytes that may wait for one device: four of the largest messages.
 pub const MOST_WAITING: usize = 4 * MAX_MESSAGE;
+
+/// Closed because the door is.
+const NOT_LET_IN: u32 = 1;
+const DONE: u32 = 0;
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests;

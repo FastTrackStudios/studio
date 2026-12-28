@@ -1,7 +1,7 @@
 use super::{Dice, mix};
 use crate::{
     Depth, Packet, Place, StreamError,
-    message::{Home, Listener, VERSION},
+    message::{From, Home, Listener, VERSION},
 };
 
 fn packet() -> Packet {
@@ -35,8 +35,17 @@ fn every_message_comes_back_as_it_was_said() {
         assert_eq!(Home::read(unframed(&bytes)), Ok(home));
     }
     for listener in [
-        Listener::Send { depth: Depth::Bits24 },
-        Listener::Send { depth: Depth::Float },
+        Listener::Send {
+            depth: Depth::Bits24,
+            from: From::default(),
+        },
+        Listener::Send {
+            depth: Depth::Float,
+            from: From {
+                back_ms: 1_500,
+                since: u64::MAX,
+            },
+        },
         Listener::Asked { number: u32::MAX },
         Listener::Heard { clock: 12 },
     ] {
@@ -57,7 +66,15 @@ fn another_version_is_refused_by_name() {
 
 #[test]
 fn a_message_that_isnt_one_is_refused() {
-    for bytes in [&[][..], &[3], &[0], &[0, VERSION, 2], &[1, 0, 0], &[2, 0, 0, 0, 0, 0, 0, 0, 0, 0]] {
+    for bytes in [
+        &[][..],
+        &[3],
+        &[0],
+        &[0, VERSION, 2],
+        &[0, VERSION, 0],
+        &[1, 0, 0],
+        &[2, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ] {
         assert!(Listener::read(bytes).is_err(), "{bytes:?}");
     }
     let mut good = Vec::new();

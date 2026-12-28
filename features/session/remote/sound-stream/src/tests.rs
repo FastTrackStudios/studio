@@ -1,6 +1,10 @@
 mod code;
 mod message;
 mod playout;
+mod sorter;
+mod speaker;
+
+architect::rt::count_allocations!();
 
 /// Numbers that look random and are the same every run.
 pub struct Dice(pub u64);

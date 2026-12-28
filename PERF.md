@@ -1645,3 +1645,31 @@ clock at both ends:
 | 1 % | 80 ms | 10 ms | listening | 1,550 ms | 0 |
 
 It takes 1.6 to 1.7 Mbit/s: 12 to 13 MB a minute.
+
+**Since then** (later the same day): the buffer starts from the round trip,
+every packet on a direct line goes twice, a buffer about to run dry plays 10 ms
+again with a crossfade, and the first answer brings the last 1.5 s at once.
+`line`, 25 s each, before and after on the idle virtual machine:
+
+| Line | Delay | Breaks |
+|---|---:|---:|
+| Clean | 13 → 27 ms | 1 → 0 |
+| 1 % lost, 30 ms, 5 ms jitter | 109 → 84 ms | 5 → 1 |
+| 1 % lost, 80 ms | 146 → 233 ms | 5 → 2 |
+| 1 % lost, 80 ms, 10 ms jitter | 164 → 172 ms | 6 → 1 |
+
+| First sound | Mixing | Listening |
+|---|---:|---:|
+| Direct | 22 to 31 ms | 1.5 s → 22 to 33 ms |
+| Relay | 0.85 to 0.99 s | 2.3 → 1.3 to 1.5 s |
+
+An hour each, all five at once, before these changes. No wrong sample and
+nothing lost at home in any of them. In an hour, once the first minute is over:
+
+| Line | Buffer | Delay | Breaks |
+|---|---|---:|---:|
+| Clean (made in the process) | mixing | 64 ms | 8 |
+| 1 % lost, 80 ms, 10 ms jitter | mixing | 362 ms | 13 |
+| 1 % lost, 80 ms, 10 ms jitter | listening | 1,554 ms | 0 |
+| Relay | mixing | 792 ms | 17 |
+| Relay | listening | 1,595 ms | 0 |

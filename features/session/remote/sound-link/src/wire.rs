@@ -5,7 +5,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use crate::LinkError;
 
 /// Bytes a length is.
-const LENGTH: usize = 4;
+pub const LENGTH: usize = 4;
 
 /// The messages that come down `stream`.
 pub struct Messages<S> {

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "A carrier between machines over iroh: the host in the middle of a star, each device known by its key"
+description = "A carrier between machines over iroh: devices elsewhere take part in the session of the machine the song is on"
 
 [package.metadata.style]
 kind = "impl"
@@ -13,8 +13,10 @@ kind = "impl"
 carrier.workspace = true
 iroh.workspace = true
 n0-future.workspace = true
-tokio = { workspace = true, features = ["sync", "macros"] }
+tracing.workspace = true
+tokio = { workspace = true, features = ["sync", "macros", "rt"] }
 
 [dev-dependencies]
 carrier-conformance.workspace = true
+carrier-fake.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }

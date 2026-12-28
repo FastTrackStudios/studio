@@ -1,7 +1,7 @@
 //! Home's end: the mix to everyone who is let in.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -18,7 +18,7 @@ use sound_stream::{
 use tokio::sync::watch;
 
 use crate::{
-    Line, LinkError, line,
+    Line, LinkError, Route, line,
     wire::{self, Messages},
 };
 
@@ -33,8 +33,9 @@ pub trait Mix: Send + 'static {
 pub trait Source: Send + Sync + 'static {
     /// Frames a second.
     fn rate(&self) -> u32;
-    /// Someone new listens.
-    fn read(&self) -> Box<dyn Mix>;
+    /// Someone new listens: from `back` frames ago if they're still here, but
+    /// from none before the frame `since`.
+    fn read(&self, back: u64, since: u64) -> Box<dyn Mix>;
 }
 
 /// Who is let in, by the key their connection proved.
@@ -114,7 +115,7 @@ impl Home {
         let mut receiving = Messages::new(receiving);
         let first = time::timeout(PATIENCE, receiving.next(Listener::MOST_BYTES)).await;
         let first = first.map_err(wire::dropped)??.ok_or_else(|| wire::dropped("they left"))?;
-        let Listener::Send { depth } = Listener::read(first)? else {
+        let Listener::Send { depth, from } = Listener::read(first)? else {
             return Err(sound_stream::StreamError::Garbled.into());
         };
         let who = connection.remote_id();
@@ -132,8 +133,10 @@ impl Home {
         let (depth, wanted) = watch::channel(depth);
         let (asked, answers) = tokio::sync::mpsc::channel(8);
         let now = Arc::new(HomeClock::default());
+        let back = u64::from(from.back_ms) * u64::from(self.source.rate()) / 1_000;
+        let mix = self.source.read(back, from.since);
         tokio::select! {
-            ended = self.pour(connection, sending, wanted, answers, &now) => ended,
+            ended = self.pour(connection, sending, mix, wanted, answers, &now) => ended,
             ended = self.hear(connection, receiving, depth, asked, &now) => ended,
         }
     }
@@ -143,15 +146,16 @@ impl Home {
         &self,
         connection: &Connection,
         mut sending: SendStream,
+        mut mix: Box<dyn Mix>,
         depth: watch::Receiver<Depth>,
         mut asked: tokio::sync::mpsc::Receiver<u32>,
         now: &HomeClock,
     ) -> Result<(), LinkError> {
         let rate = self.source.rate();
         let frames = (rate / PACKETS) as usize;
-        let mut mix = self.source.read();
         let mut out = Vec::new();
         Say::Opened { rate }.write(Depth::default(), &mut out);
+        let mut twice = Twice::default();
         // The engine can't wake anyone from its audio thread, so its ring is
         // looked at twice a packet.
         let mut look = time::interval(Duration::from_secs(1) / PACKETS / 2);
@@ -161,18 +165,22 @@ impl Home {
             look.tick().await;
             let depth = *depth.borrow();
             let mut missed = 0;
-            while let Some(packet) = mix.take(frames) {
+            let packets: Vec<Packet> = std::iter::from_fn(|| mix.take(frames)).take(MOST_AT_ONCE).collect();
+            let late = if packets.len() < MOST_AT_ONCE {
+                packets.len().saturating_sub(NEW)
+            } else {
+                MOST_AT_ONCE
+            };
+            for (n, packet) in packets.into_iter().enumerate() {
                 now.set(packet.end(), rate);
                 missed += due.map_or(0, |due| packet.clock.saturating_sub(due));
                 due = Some(packet.end());
-                Say::Sound(packet).write(depth, &mut out);
-                if out.len() > MOST_AT_ONCE {
-                    break;
-                }
+                twice.send(connection, packet, n >= late, depth, &mut out);
             }
             while let Ok(number) = asked.try_recv() {
                 Say::Clock { number, clock: now.get() }.write(depth, &mut out);
             }
+            twice.due(&mut out);
             if out.is_empty() {
                 continue;
             }
@@ -200,7 +208,7 @@ impl Home {
         while let Some(bytes) = receiving.next(Listener::MOST_BYTES).await? {
             let said = Listener::read(bytes)?;
             match said {
-                Listener::Send { depth: wanted } => depth.send_replace(wanted),
+                Listener::Send { depth: wanted, .. } => depth.send_replace(wanted),
                 Listener::Asked { number } => {
                     // One who asks faster than they're answered isn't owed one.
                     let _: Result<(), _> = asked.try_send(number);
@@ -225,10 +233,74 @@ impl Home {
     }
 }
 
+/// Sends sound twice where that helps: straight from machine to machine, a
+/// packet goes at once on its own, where it may be lost, and [`LATER`] in the
+/// stream, where it can't be. The two aren't lost together, and a lost one
+/// costs that long and not a round trip. A relay's line loses nothing on the
+/// way, so there it goes once, at once.
+#[derive(Default)]
+struct Twice {
+    /// Written, and when they go into the stream.
+    later: VecDeque<(Instant, Vec<u8>)>,
+}
+
+impl Twice {
+    fn send(&mut self, connection: &Connection, packet: Packet, new: bool, depth: Depth, out: &mut Vec<u8>) {
+        let direct = new && line(connection).is_some_and(|line| line.route == Route::Direct);
+        let most = connection.max_datagram_size().filter(|_| direct);
+        let Some(most) = most else {
+            // Behind what still waits, never past it.
+            let mut bytes = Vec::new();
+            Say::Sound(packet).write(depth, &mut bytes);
+            if self.later.is_empty() {
+                out.append(&mut bytes);
+            } else {
+                self.later.push_back((Instant::now(), bytes));
+            }
+            return;
+        };
+        let mut bytes = Vec::new();
+        Say::Sound(packet.clone()).write(depth, &mut bytes);
+        let halves = bytes.len() > most + wire::LENGTH && packet.frames() > 1;
+        let pieces = if halves {
+            let half = packet.frames() / 2;
+            let (first, second) = packet.split(half);
+            [Some(first), Some(second)]
+        } else {
+            [Some(packet), None]
+        };
+        let at = Instant::now() + LATER;
+        for piece in pieces.into_iter().flatten() {
+            if halves {
+                bytes = Vec::new();
+                Say::Sound(piece).write(depth, &mut bytes);
+            }
+            // One that doesn't go this way comes by the other.
+            if bytes.len() <= most + wire::LENGTH {
+                let _: Result<(), _> = connection.send_datagram(bytes[wire::LENGTH..].to_vec().into());
+            }
+            self.later.push_back((at, std::mem::take(&mut bytes)));
+        }
+    }
+
+    /// Those whose time it is, onto the end of `out`.
+    fn due(&mut self, out: &mut Vec<u8>) {
+        let now = Instant::now();
+        while let Some((_, bytes)) = self.later.pop_front_if(|(at, _)| *at <= now) {
+            out.extend(bytes);
+        }
+    }
+}
+
+/// How long after a packet its second copy goes: two packets.
+const LATER: Duration = Duration::from_millis(10);
 /// How long a caller has to say what they want.
 const PATIENCE: Duration = Duration::from_secs(10);
-/// Written in one go before looking at anything else.
-const MOST_AT_ONCE: usize = 64 * 1024;
+/// Packets written in one go before looking at anything else.
+const MOST_AT_ONCE: usize = 64;
+/// Of those taken at once, the last so many are sent twice: the rest were
+/// made a while ago (a listener's start) and gain nothing by it.
+const NEW: usize = 4;
 /// Closed because the door is.
 pub(crate) const NOT_LET_IN: u32 = 1;
 const DONE: u32 = 0;
