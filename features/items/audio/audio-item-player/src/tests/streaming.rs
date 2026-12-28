@@ -487,6 +487,7 @@ fn store_at(rate: u32) -> Arc<Store> {
 fn follower(store: &Arc<Store>) -> (crate::Follower, AudioItemPlayerProcessor) {
     let (controller, processor) = AudioItemPlayer::pair();
     let follower = crate::Follower {
+        retained: Default::default(),
         cursor: processor.cursor.clone(),
         playing: Default::default(),
         controller,
@@ -546,7 +547,7 @@ fn every_pass_of_a_long_loop_starts_at_once() {
 
 /// The window each clip `processor` plays is read through.
 fn windows_of(processor: &mut AudioItemPlayerProcessor) -> Vec<Arc<Window>> {
-    let schedule = &processor.schedule.read().clips;
+    let schedule = &processor.schedule.read().contents.clips;
     schedule
         .iter()
         .map(|entry| match &entry.clip.media {
@@ -612,7 +613,7 @@ fn looped_slices_of_one_take_share_its_window_and_play_unlooped() {
         .collect();
     let mut processor = follow_with(&store, &slices.iter().collect::<Vec<_>>());
     assert_eq!(store.streams.load(Ordering::Relaxed), 1, "one window for the take");
-    let schedule = &processor.schedule.read().clips;
+    let schedule = &processor.schedule.read().contents.clips;
     assert_eq!(schedule.len(), 268);
     assert!(
         schedule.iter().all(|entry| !entry.clip.looped),
@@ -639,7 +640,14 @@ fn a_cut_to_another_place_in_the_file_plays_from_its_first_frame() {
         let store = counting_store();
         let mut processor = follow_with(&store, &items.each_ref());
         let windows = windows_of(&mut processor);
-        let streamed: Vec<Clip> = processor.schedule.read().clips.iter().map(|entry| entry.clip.clone()).collect();
+        let streamed: Vec<Clip> = processor
+            .schedule
+            .read()
+            .contents
+            .clips
+            .iter()
+            .map(|entry| entry.clip.clone())
+            .collect();
         let held: Vec<Clip> = items
             .iter()
             .filter_map(|item| clip(item, RATE, |_| Some(Source::Resident(decoded()))))
@@ -786,11 +794,23 @@ fn a_guide_further_on_in_the_file_is_read_through_a_window_of_its_own() {
     .to_data();
     let store = counting_store();
     let mut processor = follow_with(&store, &[&guided]);
-    let schedule = &processor.schedule.read().clips;
+    let schedule = &processor.schedule.read().contents.clips;
     let (Source::Streamed(own), Some((Source::Streamed(guide), _))) = (&schedule[0].clip.media, &schedule[0].clip.guide) else {
         panic!("both streamed");
     };
     assert!(!Arc::ptr_eq(own, guide));
+}
+
+#[test]
+fn a_landing_claims_its_actual_window_and_respects_an_existing_writer() {
+    use item::ItemPlayer as _;
+
+    let (player, mut processor) = follower(&store_at(HZ));
+    follow(&player, &[&cut(1, 1.0, 8.0, 0.5)]);
+    let window = windows_of(&mut processor).remove(0);
+    let id = Arc::as_ptr(&window) as usize;
+    assert!(player.claim_landing(&mut |key| key == id));
+    assert!(!player.claim_landing(&mut |key| key != id));
 }
 
 /// A locate read the file's own frames into a window at the engine's rate:
@@ -1090,4 +1110,43 @@ fn a_cut_just_after_a_seek_can_read_earlier_in_the_file() {
     let next = first - 1920;
     assert!(windows[0].read(first, first + 1025).is_some());
     assert!(windows[0].read(next, next + 1025).is_some());
+}
+
+#[test]
+fn reversing_a_cut_restores_the_prepared_landings_until_a_normal_follow() {
+    use item::ItemPlayer as _;
+    let (follower, mut processor) = follower(&store_at(HZ));
+    let part = |at| {
+        let mut piece = item();
+        piece.position = at;
+        Arc::new(item::PlayerPart {
+            pieces: vec![piece],
+            song: Arc::new(item::PlayerSong {
+                tempo: Default::default(),
+                timebases: Default::default(),
+                envelopes: Default::default(),
+            }),
+        })
+    };
+    let before = part(0.5);
+    let after = part(1.0);
+    let play = |part: &Arc<item::PlayerPart>| {
+        follower.follow_part(part);
+        follower.landings.lock().unwrap().clone()
+    };
+    let first = play(&before);
+    let earlier = processor.schedule.read().clone();
+    let second = play(&after);
+    assert!(!Arc::ptr_eq(&first, &second));
+    assert!(Arc::ptr_eq(&first, &play(&before)));
+    let restored = processor.schedule.read().clone();
+    assert!(Arc::ptr_eq(&earlier.contents, &restored.contents));
+    assert_ne!(earlier.activation, restored.activation);
+    assert_eq!(processor.schedule.read().contents.clips[0].clip.start, i64::from(HZ) / 2);
+    assert!(Arc::ptr_eq(&second, &play(&after)));
+    assert_eq!(processor.schedule.read().contents.clips[0].clip.start, i64::from(HZ));
+    assert!(!Arc::ptr_eq(&second, &play(&part(1.0))));
+    follow(&follower, &[&item()]);
+    assert!(follower.retained.lock().unwrap().is_empty());
+    assert!(!Arc::ptr_eq(&second, &play(&after)));
 }

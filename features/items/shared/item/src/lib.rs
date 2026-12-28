@@ -1832,6 +1832,30 @@ impl Song<'_> {
     }
 }
 
+/// A track's immutable inputs for one side of an edit. Sharing the same
+/// allocation lets a player recognise a return to these exact cuts and rides.
+pub struct PlayerPart {
+    pub pieces: Vec<Item>,
+    pub song: Arc<PlayerSong>,
+}
+
+/// The values shared by every track on one side of an edit.
+pub struct PlayerSong {
+    pub tempo: TempoMap,
+    pub timebases: Timebases,
+    pub envelopes: ItemEnvelopes,
+}
+
+impl PlayerSong {
+    pub fn as_song(&self) -> Song<'_> {
+        Song {
+            tempo: &self.tempo,
+            timebases: &self.timebases,
+            envelopes: &self.envelopes,
+        }
+    }
+}
+
 /// Tells one player what to play. Called on the control side whenever the
 /// project changes; it never waits for the real-time side.
 // conformance:none. What a player plays is checked frame by frame in its
@@ -1840,6 +1864,19 @@ pub trait ItemPlayer: Send + Sync {
     /// Play these items from now on: one track's items of this kind, on
     /// `song`'s tempo map.
     fn follow(&self, items: &[&Item], song: &Song<'_>);
+
+    /// Follow inputs the editor keeps for a possible reversal.
+    fn follow_part(&self, part: &Arc<PlayerPart>) {
+        let song = part.song.as_song();
+        self.follow(&part.pieces.iter().collect::<Vec<_>>(), &song);
+    }
+
+    /// Can this player land alongside others? Claim each window by its
+    /// identity while the set of players is fixed. A refused claim means
+    /// another player writes the same window, so keep the calls serial.
+    fn claim_landing(&self, _claim: &mut dyn FnMut(usize) -> bool) -> bool {
+        false
+    }
 
     /// A locate to `seconds` is about to be made while playing: read now,
     /// on the control side, what the first moments there need (media

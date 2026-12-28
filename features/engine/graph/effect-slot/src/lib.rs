@@ -274,6 +274,7 @@ pub struct EffectSlot {
     bypass_lane: Option<bool>,
     /// The share heard on the last frame.
     now: f32,
+    started: bool,
     /// After a bypass rest, keep the aligned dry path until the insert
     /// has filled its delay again. Never advance the fade on skipped audio.
     priming: usize,
@@ -389,6 +390,7 @@ impl EffectSlot {
                 .collect(),
             share_out: None,
             now: f32::from_bits(controller.share.load(Ordering::Relaxed)),
+            started: false,
             priming: 0,
             resting: false,
             step: (1.0 / (FADE_SECONDS * f64::from(rate.hz()))).min(1.0) as f32,
@@ -497,6 +499,7 @@ impl Processor for EffectSlot {
     }
 
     fn batch_finished(&mut self, block: &Block, inputs: &Inputs<'_>) {
+        self.started |= block.frames != 0;
         self.effect.batch_finished(block, inputs);
         let length = self.lines.first().map_or(0, Vec::len);
         if length == 0 {
@@ -593,6 +596,12 @@ impl Processor for EffectSlot {
             Some(false) => f32::from_bits(self.wet.load(Ordering::Relaxed)),
             None => share,
         };
+        // The first automation value and any controls sent before
+        // processing define the opening mix. Only later edits fade.
+        if !self.started && block.frames != 0 {
+            self.now = target;
+            self.started = true;
+        }
         if let Some(out) = self.share_out {
             if let Some(share) = outputs.get_mut::<Audio>(out) {
                 let frames = (block.frames as usize).min(share.frames());

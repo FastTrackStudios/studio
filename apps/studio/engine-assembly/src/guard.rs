@@ -459,13 +459,17 @@ impl Guarded {
     fn block_inner(&mut self, graph: &mut GraphProcessor, block: &Block, outlet: NodeId, out: &mut AudioBuffer) {
         let frames = block.frames as usize;
         let on = self.shared.on.load(Ordering::Relaxed);
-        let wanted = on && !graph.changes_waiting() && self.locating == 0;
+        let wanted = on && !graph.changes_waiting();
         match self.mode {
             Mode::Whole => {
                 let _ = graph.process_into::<Audio>(block, outlet, out);
                 self.follow(graph, block);
                 if let Some((at, true)) = self.next
                     && wanted
+                    // This block can announce a locate. Handing over before
+                    // it lands would advance the delay lines past the frame
+                    // where the whole graph resumes.
+                    && self.locating == 0
                     && graph.holds_everything()
                     && graph.has_ahead()
                     && graph.hand_over()
@@ -608,9 +612,11 @@ impl Guarded {
         // plus the graph's latency); else, or refused, the steps come back
         // and the block runs whole through it.
         self.locating = self.locating.saturating_sub(u64::from(block.frames));
+        // A play fade also arrives here, with playing=false. It has no
+        // second position to land on and must never recall the ahead pass.
         let declick = graph
             .output::<Timeline>(self.transport, 1)
-            .and_then(|events| events.iter().next().copied());
+            .and_then(|events| events.iter().find(|event| event.playing).copied());
         if let Some(event) = declick {
             let declick = transport::DECLICK_FRAMES;
             let landing = block.start + declick;

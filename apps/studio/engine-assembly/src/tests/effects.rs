@@ -2378,3 +2378,5 @@ fn a_rolling_bypass_retires_only_on_a_fresh_start() {
     set_on(&engine, 10, true);
     assert_eq!(engine.latency().unwrap(), 96);
 }
+
+mod startup;
