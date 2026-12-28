@@ -129,6 +129,54 @@ struct Out {
     owner: u32,
 }
 
+/// FFT plans and the Hann window depend only on the frame length.
+/// Keep one size per builder thread, even when a song uses many voices.
+/// The overlap, phase, scratch and sample buffers belong to each voice.
+#[derive(Clone)]
+struct Plans {
+    fft: Arc<dyn RealToComplex<f32>>,
+    ifft: Arc<dyn ComplexToReal<f32>>,
+    window: Arc<[f32]>,
+}
+
+impl Plans {
+    fn for_frame(n: usize) -> Self {
+        thread_local! {
+            static LAST: std::cell::RefCell<Option<Plans>> = const { std::cell::RefCell::new(None) };
+        }
+        LAST.with_borrow_mut(|last| {
+            if let Some(plans) = last.as_ref().filter(|plans| plans.window.len() == n) {
+                return plans.clone();
+            }
+            let mut planner = RealFftPlanner::<f32>::new();
+            let plans = Self {
+                fft: planner.plan_fft_forward(n),
+                ifft: planner.plan_fft_inverse(n),
+                // Periodic Hann: analysis × synthesis overlap-adds to a constant at 75 %.
+                window: (0..n)
+                    .map(|i| 0.5f32.mul_add(-(core::f32::consts::TAU * count_to_f32(i) / count_to_f32(n)).cos(), 0.5))
+                    .collect(),
+            };
+            *last = Some(plans.clone());
+            plans
+        })
+    }
+}
+
+#[test]
+fn only_the_immutable_parts_of_equal_frames_are_shared() {
+    let config = Config::for_sample_rate(48000.);
+    let a = Stretcher::new(config);
+    let b = Stretcher::new(Config { overlap: 2, ..config });
+    assert!(Arc::ptr_eq(&a.fft, &b.fft));
+    assert!(Arc::ptr_eq(&a.ifft, &b.ifft));
+    assert!(Arc::ptr_eq(&a.window, &b.window));
+    assert_ne!(a.hop, b.hop);
+    assert_ne!(a.time.as_ptr(), b.time.as_ptr());
+    let c = Stretcher::new(Config::for_sample_rate(96000.));
+    assert_ne!(a.window.len(), c.window.len());
+}
+
 /// One stereo voice of the stretcher.
 pub struct Stretcher {
     n: usize,
@@ -137,7 +185,7 @@ pub struct Stretcher {
     ifft: Arc<dyn ComplexToReal<f32>>,
     fft_scratch: Vec<Complex32>,
     ifft_scratch: Vec<Complex32>,
-    window: Vec<f32>,
+    window: Arc<[f32]>,
     /// Time-domain frame being transformed.
     time: Vec<f32>,
     /// Frames read from the source, per channel: now, and one hop before.
@@ -176,16 +224,9 @@ impl Stretcher {
         let n = config.frame.max(64);
         let hop = n.checked_div(config.overlap.max(2)).unwrap_or(n).max(1);
         let bins = (n >> 1).saturating_add(1);
-        let mut planner = RealFftPlanner::<f32>::new();
-        let fft = planner.plan_fft_forward(n);
-        let ifft = planner.plan_fft_inverse(n);
+        let Plans { fft, ifft, window } = Plans::for_frame(n);
         let fft_scratch = fft.make_scratch_vec();
         let ifft_scratch = ifft.make_scratch_vec();
-        // Periodic Hann: analysis × synthesis overlap-adds to a constant
-        // at 75 %.
-        let window = (0..n)
-            .map(|i| 0.5f32.mul_add(-(core::f32::consts::TAU * count_to_f32(i) / count_to_f32(n)).cos(), 0.5))
-            .collect();
         let zeros = |len: usize| vec![0.0f32; len];
         let czeros = |len: usize| vec![Complex32::new(0.0, 0.0); len];
         Self {
