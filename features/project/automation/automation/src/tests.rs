@@ -1688,6 +1688,22 @@ mod following {
     }
 
     #[test]
+    fn a_copy_inside_a_ramp_carries_the_curve_between_clip_edges() {
+        let start = two_tracks();
+        let copied = ItemMove {
+            from_track: 1,
+            to_track: 1,
+            span: Span { from: 2.25, to: 2.75 },
+            by: 4.,
+            copy: true,
+        };
+        let after = applied(&start, &follow(&start, &copied).actions);
+        for at_source in [2.26, 2.5, 2.74] {
+            assert!((at(&after, 1, at_source + 4.) - at(&start, 1, at_source)).abs() < 1e-9);
+        }
+    }
+
+    #[test]
     fn a_copy_leaves_the_source_points() {
         let start = two_tracks();
         let copied = ItemMove {
