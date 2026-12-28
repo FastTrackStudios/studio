@@ -720,7 +720,9 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
         .map(|db| f64::from(db) / 10.);
     let lookup = screen.clone();
     let requested = id.clone();
-    use_effect(use_reactive!(|(requested)| {
+    let edited = revision();
+    use_effect(use_reactive!(|(requested, edited)| {
+        let _ = edited;
         *generation.write() += 1;
         let ticket = *generation.peek();
         stored.set(None);
@@ -778,17 +780,18 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
         .and_then(|(id, t, _)| timeline.iter().find(|(e, _, _)| Some(e.0) == id).map(|(_, p, _)| p + t))
         .unwrap_or_default();
     let elapsed = clock(head);
-    let length = if ready { clock(report.duration) } else { "—".into() };
+    let has_levels = ready || recalled;
+    let length = if has_levels { clock(report.duration) } else { "—".into() };
     let percent = if ready { head / report.duration.max(0.001) * 100. } else { 0. };
     let level = report
         .album
         .as_ref()
-        .filter(|_| ready)
+        .filter(|_| has_levels)
         .map_or_else(|| "—".into(), |l| format!("{:.1}", l.integrated_lufs));
     let peak = report
         .album
         .as_ref()
-        .filter(|_| ready)
+        .filter(|_| has_levels)
         .map_or_else(|| "—".into(), |l| format!("{:.1}", l.true_peak_dbtp));
     let mut play = move |entry: Option<u64>, offset_s: f64, matched: bool| {
         paused.set(None);
