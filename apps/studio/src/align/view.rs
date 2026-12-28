@@ -12,6 +12,7 @@ pub(crate) fn Window() -> Element {
 #[component]
 fn Choose() -> Element {
     let screen: Screen = use_context();
+    let mut open = screen.align;
     let mode = use_signal(|| {
         !samples::groups(
             &screen.project.peek(),
@@ -20,6 +21,7 @@ fn Choose() -> Element {
         .is_empty()
     });
     rsx! {div{style:"position:absolute;inset:0;z-index:800;background:#080a0ec9;display:flex;align-items:center;justify-content:center;",
+        crate::dialogs::Escape {close:move |_|open.set(false)}
         if mode(){samples::Panel{mode}}else{Load{}}
     }}
 }

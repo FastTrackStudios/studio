@@ -1521,9 +1521,9 @@ impl IntoEdit for ItemAction {
     }
 }
 
-/// A take lane's height as a share of its track's head (22 px at the
-/// default 70: old Studio's `LANE_H`).
-pub const TAKE_LANE_SHARE: f64 = 22.0 / 70.0;
+/// A take lane's height as a share of its track's head (40 px at the
+/// default 70 so the waveform and swipe target stay readable).
+pub const TAKE_LANE_SHARE: f64 = 40.0 / 70.0;
 
 /// How a row `height` tall with `count` take lanes shown is stacked (old
 /// Studio's lane stack): its head, what plays, at the track's own height
@@ -2843,15 +2843,15 @@ mod tests {
 
     #[test]
     fn lanes_are_stacked_under_the_head() {
-        // A 70 px head and two lanes of 22 under it: 114 px.
+        // A 70 px head and two lanes of 40 under it: 150 px.
         let lanes = [LaneId(1), LaneId(2)];
         let row = 70.0 * (1.0 + 2.0 * TAKE_LANE_SHARE);
-        assert!((row - 114.0).abs() < 1e-9);
-        assert_eq!(lane_stack(row, 2), (70.0, 22.0));
+        assert!((row - 150.0).abs() < 1e-9);
+        assert_eq!(lane_stack(row, 2), (70.0, 40.0));
         assert_eq!(lane_at(10.0, row, &lanes), None, "the head: what plays");
         assert_eq!(lane_at(80.0, row, &lanes), Some(LaneId(1)));
-        assert_eq!(lane_at(100.0, row, &lanes), Some(LaneId(2)));
-        assert_eq!(lane_at(120.0, row, &lanes), None);
+        assert_eq!(lane_at(120.0, row, &lanes), Some(LaneId(2)));
+        assert_eq!(lane_at(151.0, row, &lanes), None);
         assert_eq!(lane_at(10.0, row, &[]), None);
     }
 

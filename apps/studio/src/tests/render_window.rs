@@ -88,6 +88,15 @@ fn album_window_reads_the_saved_order_and_entry_controls() {
     let mut window = Window::open_on(studio, Some(room.hub.clone()), "Session");
     window.does(|screen| {
         let mut sheet = screen.render_sheet;
+        sheet.set(RenderSheet::default().opened());
+    });
+    window.settle();
+    let setup = window.html();
+    let (_, inside) = setup.split_once("data-render-window").expect("song render");
+    assert!(inside.contains("Export masters"));
+    assert_eq!(setup.matches("Export masters").count(), 1);
+    window.does(|screen| {
+        let mut sheet = screen.render_sheet;
         sheet.set(RenderSheet::default().opened().after(&Ask::Album, None));
     });
     window.settle();

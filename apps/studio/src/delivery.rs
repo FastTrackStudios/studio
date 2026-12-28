@@ -137,7 +137,7 @@ pub fn Masters(
         });
     });
     rsx! {
-        button { style:"position:absolute;top:8px;left:12px;background:#252831;color:white;padding:6px 12px;z-index:2",
+        button { style:"background:#252831;color:white;padding:6px 12px",
             onclick:move |_| {
                 if !busy(){
                     sequence.set(album_page);
@@ -153,6 +153,7 @@ pub fn Masters(
                     e.stop_propagation();
                     if e.key().to_string()=="Escape" { open.set(false) }
                 },
+        crate::dialogs::Escape {close:move |_|open.set(false)}
                 div { style:"background:#1b1d21;color:#ddd;padding:20px;width:min(860px,92%);max-height:90%;overflow:auto;display:grid;gap:10px;font:14px sans-serif",
                     strong { "WAV masters · 24-bit native + 16-bit 44.1 kHz" }
                     div { style:"display:flex;gap:8px",
