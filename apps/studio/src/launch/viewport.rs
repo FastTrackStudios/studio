@@ -1,4 +1,4 @@
-//! Remember only the viewport. The opening window uses the verified
+//! Personal arrangement state for the launching window. The opening window uses the verified
 //! project read and the arrangement's own waveform cache.
 use crate::keys::zoom::Framed;
 use std::{
@@ -11,19 +11,69 @@ use std::{
 use studio_engine::Engine;
 use transport::Transport as _;
 
-fn read(mut source: impl Read, expected: &str) -> Option<Framed> {
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Place {
+    #[serde(flatten)]
+    frame: Framed,
+    #[serde(default)]
+    personal: Option<Personal>,
+    #[serde(default)]
+    seconds: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Personal {
+    folded: Vec<track::TrackId>,
+    heights: Vec<(track::TrackId, u32)>,
+    lanes: Vec<track::TrackId>,
+    selection: timeline::Presence,
+}
+
+impl Place {
+    fn of(t: &timeline::Timeline) -> Self {
+        Self {
+            frame: Framed::of(&t.view),
+            seconds: None,
+            personal: Some(Personal {
+                folded: t.view.folded.clone(),
+                heights: t.view.heights.clone(),
+                lanes: t.view.lanes_shown.clone(),
+                selection: t.presence.clone(),
+            }),
+        }
+    }
+
+    fn apply(&self, timeline: &mut timeline::Timeline) {
+        let view = &mut timeline.view;
+        view.zoom = self.frame.zoom;
+        view.scroll = self.frame.scroll;
+        view.top = self.frame.top;
+        view.rows = self.frame.rows;
+        if let Some(saved) = &self.personal {
+            view.folded.clone_from(&saved.folded);
+            view.heights.clone_from(&saved.heights);
+            view.lanes_shown.clone_from(&saved.lanes);
+            timeline.presence.clone_from(&saved.selection);
+        }
+    }
+}
+
+fn read(mut source: impl Read, expected: &str) -> Option<Place> {
+    const LIMIT: usize = 1024 * 1024;
     let mut bytes = Vec::new();
-    source.by_ref().take(1025).read_to_end(&mut bytes).ok()?;
-    if bytes.len() > 1024 {
+    source.by_ref().take((LIMIT + 1) as u64).read_to_end(&mut bytes).ok()?;
+    if bytes.len() > LIMIT {
         return None;
     }
-    let (stamp, view): (String, Framed) = serde_json::from_slice(&bytes).ok()?;
+    let (stamp, place): (String, Place) = serde_json::from_slice(&bytes).ok()?;
+    let view = place.frame;
     (stamp == expected
         && (timeline::MIN_ZOOM..=timeline::MAX_ZOOM).contains(&view.zoom)
         && (timeline::MIN_ROWS..=timeline::MAX_ROWS).contains(&view.rows)
+        && place.seconds.is_none_or(|s| s >= 0.)
         && view.scroll >= 0.
         && view.top >= 0.)
-        .then_some(view)
+        .then_some(place)
 }
 thread_local! {
     // layout:allow(static) initial camera of the main window only
@@ -33,39 +83,56 @@ pub(crate) fn take_view() -> Option<Framed> {
     POSITION.with(|p| p.take())
 }
 struct Recent {
-    latest: Mutex<Option<Framed>>,
+    writing: Mutex<()>,
+    latest: Mutex<Option<Place>>,
     changed: std::sync::mpsc::SyncSender<()>,
 }
 thread_local! {
     // layout:allow(static) only the launching window publishes its arrangement geometry
     static LAYOUT:RefCell<Option<Arc<Recent>>>=const {RefCell::new(None)};
 }
-pub(crate) fn drawn(view: &timeline::View) {
+// layout:allow(static) the exit handler runs on another thread
+static LAST: Mutex<Option<Arc<Recent>>> = Mutex::new(None);
+
+pub(crate) fn drawn(timeline: &timeline::Timeline) {
     LAYOUT.with(|slot| {
         if let Some(recent) = slot.borrow().as_ref() {
-            *recent.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(Framed::of(view));
+            *recent.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(Place::of(timeline));
             let _ = recent.changed.try_send(());
         }
     });
 }
+
+pub(super) fn finish(engine: &Engine) {
+    if let Some(recent) = LAST.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        save(engine, &recent);
+    }
+}
+
 pub(crate) fn keep(engine: &Arc<Engine>, platform: &crate::screen::Platform) {
     if let Some((path, stamp)) = engine.picture_cache()
         && let Ok(file) = fs::File::open(path)
     {
         if let Some(view) = read(file, &stamp) {
             let mut studio = platform.studio.borrow_mut();
-            let by = studio.who().author;
-            for action in view.actions(&Framed::of(&studio.timeline().view)) {
-                let _ = studio.execute(actions::Request { by, action: action.into() }, (platform.now_ms)());
+            let mut restored = studio.timeline().clone();
+            view.apply(&mut restored);
+            studio.restore_arrangement(restored);
+            if let Some(seconds) = view.seconds
+                && !engine.transport.state().playing
+            {
+                let _ = engine.transport.execute(transport::TransportAction::Seek { seconds });
             }
-            POSITION.with(|p| *p.borrow_mut() = Some(view));
+            POSITION.with(|p| *p.borrow_mut() = Some(view.frame));
         }
     }
     let (changed, changes) = std::sync::mpsc::sync_channel(1);
     let recent = Arc::new(Recent {
+        writing: Mutex::new(()),
         latest: Mutex::new(None),
         changed,
     });
+    *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(recent.clone());
     let latest = Arc::downgrade(&recent);
     LAYOUT.with(|slot| *slot.borrow_mut() = Some(recent));
     let weak = Arc::downgrade(engine);
@@ -76,19 +143,18 @@ pub(crate) fn keep(engine: &Arc<Engine>, platform: &crate::screen::Platform) {
             while changes.recv_timeout(Duration::from_secs(2)).is_ok() {}
             let Some(engine) = weak.upgrade() else { break };
             let Some(recent) = latest.upgrade() else { break };
-            let layout = recent.latest.lock().unwrap_or_else(PoisonError::into_inner).take();
-            if let Some(layout) = layout {
-                save(&engine, layout);
-            }
+            save(&engine, &recent);
         }
     });
 }
-fn save(engine: &Engine, layout: Framed) {
+fn save(engine: &Engine, recent: &Recent) {
+    let _writing = recent.writing.lock().unwrap_or_else(PoisonError::into_inner);
+    let state = engine.transport.state();
     let Some((path, stamp)) = engine.picture_cache() else { return };
-    if engine.transport.state().playing {
+    let Some(mut layout) = recent.latest.lock().unwrap_or_else(PoisonError::into_inner).clone() else {
         return;
-    }
-
+    };
+    layout.seconds = Some(state.rate.seconds(state.position_at(engine.transport.now())).0);
     let Ok(bytes) = serde_json::to_vec(&(stamp, layout)) else { return };
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -115,9 +181,27 @@ fn viewport_requires_the_same_document_and_valid_scale() {
         rows: 1.,
     };
     let bytes = serde_json::to_vec(&("v1", view)).unwrap();
-    assert_eq!(read(bytes.as_slice(), "v1"), Some(view));
+    assert_eq!(read(bytes.as_slice(), "v1").map(|place| place.frame), Some(view));
     assert_eq!(read(bytes.as_slice(), "v2"), None);
     assert_eq!(read(&bytes[..4], "v1"), None);
     let invalid = serde_json::to_vec(&("v1", Framed { zoom: 0., ..view })).unwrap();
     assert_eq!(read(invalid.as_slice(), "v1"), None);
+}
+
+#[test]
+fn reopening_restores_expanded_folders_and_selection_together() {
+    let mut t = timeline::Timeline::default();
+    t.view.folded.push(track::TrackId(3));
+    t.presence.tracks.push(track::TrackId(9));
+    t.view.top = 123.;
+    t.presence.edit_cursor = 42.;
+    let mut place = Place::of(&t);
+    place.seconds = Some(23.);
+    let bytes = serde_json::to_vec(&("song", place)).unwrap();
+    let saved = read(bytes.as_slice(), "song").unwrap();
+    let mut opened = timeline::Timeline::default();
+    opened.view.folded.push(track::TrackId(1));
+    saved.apply(&mut opened);
+    assert_eq!(opened, t);
+    assert_eq!(saved.seconds, Some(23.));
 }

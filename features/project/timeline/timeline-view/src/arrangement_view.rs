@@ -601,7 +601,7 @@ pub fn ArrangementView(
         let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
         use_callback(move |action: timeline::TimelineAction| {
             let current = scene.borrow().timeline.view.clone();
-            let Some(next) = moving.borrow_mut().apply(&current, &action) else {
+            let Some(mut next) = moving.borrow_mut().apply(&current, &action) else {
                 return;
             };
             let zooms = (next.zoom, next.rows);
@@ -610,6 +610,14 @@ pub fn ArrangementView(
             let rows = next.rows / rows_laid.get().max(f64::EPSILON);
             let across = (next.scroll * next.zoom).max(0.0);
             let down = next.top.clamp(0.0, furthest * rows);
+            // Keep the pending view and the camera together. Otherwise
+            // overscrolling takes just as many notches to unwind.
+            if down != next.top {
+                next.top = down;
+                moving
+                    .borrow_mut()
+                    .apply(&next, &timeline::TimelineAction::ScrollTracks { top: down });
+            }
             scrolled.set((across, down));
             if let Some(handler) = on_scroll {
                 handler.call((across, next.zoom));
@@ -1414,7 +1422,7 @@ pub fn ArrangementView(
     // natively), the rows no further than the last at the top (REAPER's).
     let rows_total = plan.iter().map(|(_, top, height)| top + height).fold(0.0f32, f32::max);
     let across = (view.scroll * view.zoom).max(0.0);
-    let down = view.top.clamp(0.0, f64::from((rows_total - row_h).max(0.0)));
+    let down = view.top.clamp(0.0, f64::from((rows_total - lanes_h).max(0.0)));
     scrolled.set((across, down));
     aim_at((across, down));
     // The view moved by the document (a zoom button, a key): the host told,
@@ -1432,7 +1440,7 @@ pub fn ArrangementView(
     bounds.set((
         f64::from(arrange_w),
         f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H),
-        f64::from((rows_total - row_h).max(0.0)),
+        f64::from((rows_total - lanes_h).max(0.0)),
     ));
     let (across_px, down_px) = (across as f32, down as f32);
     // The geometry: what the tools read (the host's), and what's published

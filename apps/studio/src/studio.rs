@@ -363,6 +363,7 @@ pub struct Studio {
     workspace: workspace::Workspace,
     /// Our presence changed since it was last sent.
     presence_changed: bool,
+    private_selection: Option<timeline::Presence>,
     /// Our playhead as it was last sent: who has our song's chart open
     /// follows it, and works out where it is between sends.
     playhead: Option<session::Playhead>,
@@ -783,6 +784,7 @@ impl Studio {
             midi_view: midi_editor::MidiView::default(),
             midi_selection: midi_selection::MidiSelection::default(),
             presence_changed: false,
+            private_selection: None,
             playhead: None,
             shut_once: std::collections::HashSet::new(),
             shut_looked: None,
@@ -831,6 +833,9 @@ impl Studio {
         self.transport = parts.transport;
         // Stretches of the song before: Loop pressed in this one goes round its own bars.
         self.left_loop = self.transport.state().loop_range;
+        if self.private_selection.take().is_some() {
+            self.timeline.presence = timeline::Presence::default();
+        }
         self.timeline.presence.time_selection = None;
         self.gesture = None;
         self.shut_once.clear();
@@ -841,7 +846,7 @@ impl Studio {
         // heartbeat: the engine sends the song to everyone as it opens it,
         // and a version said before our carrier's arrival reaches it would
         // be answered to a peer it doesn't know yet.
-        self.host.set_presence(self.presence(), now_ms);
+        self.publish_presence(now_ms);
     }
 
     /// This window's copy is of `document` (the engine's song, as the hub
@@ -923,6 +928,15 @@ impl Studio {
     /// The notes this person has selected in the MIDI editor.
     pub fn midi_selection(&self) -> &midi_selection::MidiSelection {
         &self.midi_selection
+    }
+
+    #[cfg(feature = "window")]
+    pub(crate) fn restore_arrangement(&mut self, restored: Timeline) {
+        // Apply the first-open defaults before replacing them with the
+        // user's choices. No action, history step or peer update.
+        self.shut_on_open(&self.project());
+        self.private_selection = Some(restored.presence.clone());
+        self.timeline = restored;
     }
 
     pub fn timeline(&self) -> &Timeline {
@@ -1603,6 +1617,16 @@ impl Studio {
         }
     }
 
+    fn publish_presence(&mut self, now_ms: f64) {
+        let mut presence = self.presence();
+        if self.private_selection.as_ref() == Some(&presence.timeline) {
+            presence.timeline = timeline::Presence::default();
+        } else {
+            self.private_selection = None;
+        }
+        self.host.set_presence(presence, now_ms);
+    }
+
     /// Send our presence if it changed. Called at a steady rate (30 times a
     /// second), however often the pointer moves.
     pub fn send_presence(&mut self, now_ms: f64) {
@@ -1611,7 +1635,7 @@ impl Studio {
             return;
         }
         self.presence_changed = false;
-        self.host.set_presence(self.presence(), now_ms);
+        self.publish_presence(now_ms);
     }
 
     fn playhead_now(&self, now_ms: f64) -> session::Playhead {
@@ -1650,7 +1674,7 @@ impl Studio {
     /// come, or has another clock, goes by when it reaches them.
     pub fn heartbeat(&mut self, now_ms: f64) {
         self.playhead = Some(self.playhead_now(now_ms)).filter(|here| here.playing).or(self.playhead);
-        self.host.set_presence(self.presence(), now_ms);
+        self.publish_presence(now_ms);
         self.host.heartbeat(now_ms);
     }
 }

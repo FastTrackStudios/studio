@@ -49,6 +49,7 @@ pub fn finish() {
     if let Some(engine) = engine.take()
         && !within(AT_MOST, move || {
             crate::screen::pending::drain();
+            super::viewport::finish(&engine);
             engine.finish();
         })
     {
