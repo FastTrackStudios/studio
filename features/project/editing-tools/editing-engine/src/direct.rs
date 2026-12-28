@@ -18,6 +18,28 @@ pub struct Direct {
 }
 
 impl Direct {
+    pub fn snapshot(&self, folder: &std::sync::Mutex<String>) -> Option<render::SongNow> {
+        let state = self.project.state();
+        let key = direct_key(&state)?;
+        let items = state.items.all();
+        let media = audio_item::sources(items)
+            .filter(|s| !s.is_empty())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        Some(render::SongNow {
+            key,
+            media,
+            title: String::new(),
+            folder: folder.lock().ok()?.clone(),
+            items_end: items.iter().map(|item| item.end()).fold(0., f64::max),
+            selection: None,
+            tracks: state.tracks,
+            marks: state.marks,
+        })
+    }
+
     pub fn stream(&self, track: TrackId, after: bool, end: f64, consume: &mut Block<'_>) -> Option<()> {
         let state = self.project.state();
         let (trim, [ll, lr, rl, rr]) = (self.gains)(&state, track, after)?;
@@ -81,4 +103,40 @@ impl Direct {
         .ok()?;
         silence(remaining, consume)
     }
+}
+
+/// The inputs to the direct player and the strip. Serializing a
+/// ProjectState first converts it to owned Parts, copying every item.
+/// Borrow the slices and feed the cache key without that conversion.
+fn direct_key(state: &project::ProjectState) -> Option<u64> {
+    use std::io::Write as _;
+    let mut hash = blake3::Hasher::new();
+    let fields = (
+        state.items.all(),
+        state.tracks.all(),
+        &state.tempo,
+        &state.marks,
+        state.compings.all(),
+        &state.automation,
+        &state.automation_items,
+        &state.groups,
+        &state.mixer,
+        &state.routing,
+        &state.effects,
+    );
+    {
+        let mut writer = std::io::BufWriter::new(&mut hash);
+        serde_json::to_writer(&mut writer, &fields).ok()?;
+        writer.flush().ok()?;
+    }
+    Some(u64::from_le_bytes(hash.finalize().as_bytes()[..8].try_into().ok()?))
+}
+
+#[cfg(test)]
+#[test]
+fn direct_key_follows_a_strip_change() {
+    let mut state = project::ProjectState::default();
+    let before = direct_key(&state).unwrap();
+    state.mixer.master.gain = 0.75;
+    assert_ne!(direct_key(&state).unwrap(), before);
 }

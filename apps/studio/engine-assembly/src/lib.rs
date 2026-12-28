@@ -1148,21 +1148,25 @@ fn start_shared(
     let peaks = Arc::new(Traced(peak_store::PeakFiles::new(media.clone()).with_jobs(jobs.clone())));
     let preparation = editing_engine::Preparation::new(media.clone(), config.rate.hz(), media_folder.clone());
     let sources = preparation.clone();
-    let direct = editing_engine::Direct {
+    let direct = Arc::new(editing_engine::Direct {
         project: Arc::new(Traced(session.clone())),
         media: media.clone(),
         rate: config.rate,
         gains: strip_fader::strips::direct_gains,
         curves: strip_fader::strips::item_envelopes,
         play: audio_item_player::glue::ranges,
-    };
+    });
     let levels = Arc::new(
         render_engine::levels::Levels::new(
             mixdown.clone(),
             jobs.clone(),
             Arc::new(move |media, resume| sources.fingerprint(media, resume)),
         )
-        .with_project(direct.project.clone(), media_folder.clone())
+        .with_song({
+            let source = direct.clone();
+            let folder = media_folder.clone();
+            Arc::new(move || source.snapshot(&folder))
+        })
         .with_direct(Arc::new(move |track, after, end, feed| direct.stream(track, after, end, feed))),
     );
     let peak_builder = Arc::new(peaks::Builder::start(

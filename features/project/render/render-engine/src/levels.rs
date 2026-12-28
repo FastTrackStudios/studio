@@ -8,38 +8,11 @@ use track::TrackId;
 
 use crate::{JobsRef, Work, measure::Meter};
 
-/// The inputs to the direct player and the strip. Serializing a
-/// ProjectState first converts it to owned Parts, copying every item.
-/// Borrow the slices and feed the cache key without that conversion.
-fn direct_key(state: &project::ProjectState) -> Option<u64> {
-    use std::io::Write as _;
-    let mut hash = blake3::Hasher::new();
-    let fields = (
-        state.items.all(),
-        state.tracks.all(),
-        &state.tempo,
-        &state.marks,
-        state.compings.all(),
-        &state.automation,
-        &state.automation_items,
-        &state.groups,
-        &state.mixer,
-        &state.routing,
-        &state.effects,
-    );
-    {
-        let mut writer = std::io::BufWriter::new(&mut hash);
-        serde_json::to_writer(&mut writer, &fields).ok()?;
-        writer.flush().ok()?;
-    }
-    Some(u64::from_le_bytes(hash.finalize().as_bytes()[..8].try_into().ok()?))
-}
-
 /// Measurements for the currently open mix. The caller provides the
 /// recording fingerprint from the same worker that measures clips.
 pub struct Levels {
     direct: Option<Direct>,
-    project: Option<(project::ProjectRef, Arc<Mutex<String>>)>,
+    snapshot: Option<Snapshot>,
     fingerprint: Fingerprint,
     mix: Arc<dyn Mixdown>,
     jobs: JobsRef,
@@ -49,6 +22,7 @@ pub struct Levels {
 type Block<'a> = dyn FnMut(&[f32]) -> bool + 'a;
 pub type Direct = Arc<dyn Fn(TrackId, bool, f64, &mut Block<'_>) -> Option<()> + Send + Sync>;
 
+pub type Snapshot = Arc<dyn Fn() -> Option<render::SongNow> + Send + Sync>;
 pub type Fingerprint = Arc<dyn Fn(&[String], &dyn Fn() -> bool) -> Option<[u8; 32]> + Send + Sync>;
 
 struct Ready {
@@ -62,7 +36,7 @@ impl Levels {
         Self {
             mix,
             direct: None,
-            project: None,
+            snapshot: None,
             jobs,
             fingerprint,
             ready: Mutex::new(None),
@@ -70,35 +44,16 @@ impl Levels {
     }
 
     #[must_use]
-    pub fn with_project(mut self, project: project::ProjectRef, folder: Arc<Mutex<String>>) -> Self {
-        self.project = Some((project, folder));
+    pub fn with_song(mut self, snapshot: Snapshot) -> Self {
+        self.snapshot = Some(snapshot);
         self
     }
 
     fn song(&self) -> Option<render::SongNow> {
-        use project::Project as _;
-        let Some((project, folder)) = &self.project else {
-            return Some(self.mix.song());
-        };
-        let state = project.state();
-        let key = direct_key(&state)?;
-        let items = state.items.all();
-        let media = audio_item::sources(items)
-            .filter(|s| !s.is_empty())
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        Some(render::SongNow {
-            key,
-            media,
-            title: String::new(),
-            folder: folder.lock().ok()?.clone(),
-            items_end: items.iter().map(|item| item.end()).fold(0., f64::max),
-            selection: None,
-            tracks: state.tracks,
-            marks: state.marks,
-        })
+        match &self.snapshot {
+            Some(current) => current(),
+            None => Some(self.mix.song()),
+        }
     }
 
     #[must_use]
@@ -324,14 +279,6 @@ mod tests {
     use super::*;
     use crate::tests::support::{RATE, Tones, tone};
     use track::Track;
-
-    #[test]
-    fn direct_key_follows_a_strip_change() {
-        let mut state = project::ProjectState::default();
-        let before = direct_key(&state).unwrap();
-        state.mixer.master.gain = 0.75;
-        assert_ne!(direct_key(&state).unwrap(), before);
-    }
 
     #[test]
     fn prepared_taps_match_the_original_render_and_follow_the_mix_and_recording() {
