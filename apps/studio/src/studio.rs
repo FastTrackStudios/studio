@@ -418,6 +418,7 @@ pub trait Recording {
     }
 
     /// In-process playback of a validated window edit, before publication.
+    fn prepare_players(&self, _pair: project::StepView) {}
     fn hear_step(&self, _pair: project::StepView) {}
     fn dismiss_step(&self) {}
 
@@ -485,6 +486,10 @@ impl Recording for studio_engine::Engine {
 
     fn confirmed(&self, version: &sync::Version) -> bool {
         self.wait_for_history(version, std::time::Duration::from_secs(30)).is_ok()
+    }
+
+    fn prepare_players(&self, pair: project::StepView) {
+        self.prepare_players(pair);
     }
 
     fn hear_step(&self, pair: project::StepView) {

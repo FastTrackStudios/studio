@@ -624,7 +624,7 @@ fn preparing_a_batch_changes_nothing_and_checks_both_version_and_actions() {
     };
     let (window, peer) = two_copies();
     let base = window.version();
-    window.prepare_batch(moves(5.));
+    assert_eq!(window.prepare_batch(moves(5.)), Some(song().apply_all(&moves(5.)).unwrap()));
     assert_eq!(window.version(), base);
     assert_eq!(window.state(), song());
     assert!(window.step_view().is_none());
@@ -634,11 +634,11 @@ fn preparing_a_batch_changes_nothing_and_checks_both_version_and_actions() {
     assert_eq!(window.state(), song().apply_all(&moves(5.)).unwrap());
     window.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
     assert_eq!(window.state(), song());
-    window.prepare_batch(moves(5.));
+    let _ = window.prepare_batch(moves(5.));
     project::Project::execute_all(&window, moves(6.)).unwrap();
     assert_eq!(window.state(), song().apply_all(&moves(6.)).unwrap());
     sync(&window, &peer);
-    window.prepare_batch(moves(7.));
+    let _ = window.prepare_batch(moves(7.));
     peer.execute_all(&[MixerAction::SetVolume {
         id: TrackId(2).into(),
         gain: 0.5,

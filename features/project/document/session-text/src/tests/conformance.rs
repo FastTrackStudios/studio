@@ -59,7 +59,9 @@ impl Project for Recorder {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner).now.clone()
     }
 
-    fn prepare_batch(&self, _actions: Vec<ProjectAction>) {}
+    fn prepare_batch(&self, _actions: Vec<ProjectAction>) -> Option<project::ProjectState> {
+        None
+    }
 
     fn step_view(&self) -> Option<project::StepView> {
         None

@@ -1032,10 +1032,18 @@ fn confirmation_keeps_an_empty_player_for_the_reverse_step() {
         undone: false,
         writing: true,
     };
+    engine.prepare_players(pair.clone());
+    assert!(audible(), "preparing must not mute the playing side");
+    assert!(engine.mix.lock().unwrap().anticipated.is_some());
     assert!(engine.hear_step(pair.clone()));
-    engine.shared().receive(vec![sync::Update(bytes)]).unwrap();
+    assert!(engine.mix.lock().unwrap().anticipated.is_none());
     assert!(!audible());
     pair.undone = true;
+    assert!(engine.hear_step(pair.clone()));
+    assert!(audible());
+    // The earlier removal reaches the document while its undo is playing.
+    engine.shared().receive(vec![sync::Update(bytes)]).unwrap();
+    assert!(!audible());
     assert!(engine.hear_step(pair));
     assert!(audible());
 }

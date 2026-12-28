@@ -488,6 +488,7 @@ fn follower(store: &Arc<Store>) -> (crate::Follower, AudioItemPlayerProcessor) {
     let (controller, processor) = AudioItemPlayer::pair();
     let follower = crate::Follower {
         retained: Default::default(),
+        anticipated: Default::default(),
         cursor: processor.cursor.clone(),
         playing: Default::default(),
         controller,
@@ -1134,7 +1135,12 @@ fn reversing_a_cut_restores_the_prepared_landings_until_a_normal_follow() {
         follower.follow_part(part);
         follower.landings.lock().unwrap().clone()
     };
+    let initial = processor.schedule.read().clone();
+    follower.prepare_parts().unwrap()(&after, &before);
+    assert!(Arc::ptr_eq(&initial.contents, &processor.schedule.read().contents));
+    let warmed = follower.anticipated.lock().unwrap().ready[1].landings.clone();
     let first = play(&before);
+    assert!(Arc::ptr_eq(&first, &warmed));
     let earlier = processor.schedule.read().clone();
     let second = play(&after);
     assert!(!Arc::ptr_eq(&first, &second));
@@ -1146,7 +1152,10 @@ fn reversing_a_cut_restores_the_prepared_landings_until_a_normal_follow() {
     assert!(Arc::ptr_eq(&second, &play(&after)));
     assert_eq!(processor.schedule.read().contents.clips[0].clip.start, i64::from(HZ));
     assert!(!Arc::ptr_eq(&second, &play(&part(1.0))));
+    let late = follower.prepare_parts().unwrap();
     follow(&follower, &[&item()]);
+    late(&after, &before);
+    assert!(follower.anticipated.lock().unwrap().ready.is_empty());
     assert!(follower.retained.lock().unwrap().is_empty());
     assert!(!Arc::ptr_eq(&second, &play(&after)));
 }

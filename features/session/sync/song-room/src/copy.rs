@@ -199,9 +199,11 @@ impl Project for Song {
         self.shown(self.copy().project.state())
     }
 
-    fn prepare_batch(&self, actions: Vec<ProjectAction>) {
+    fn prepare_batch(&self, actions: Vec<ProjectAction>) -> Option<project::ProjectState> {
         if self.form.is_none() {
-            self.copy().project.prepare_batch(actions);
+            self.copy().project.prepare_batch(actions)
+        } else {
+            None
         }
     }
 

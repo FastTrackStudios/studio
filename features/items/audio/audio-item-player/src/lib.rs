@@ -1073,22 +1073,13 @@ impl KindPlayer for AudioItems {
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
         let (controller, processor) = AudioItemPlayer::pair();
         let processor = processor.keeping_pitch(&self.keep_pitch);
-        let follower = Follower {
-            cursor: processor.cursor.clone(),
+        let follower = Follower::new(
             controller,
-            media: self.media.clone(),
-            rate: self.rate,
-            windows: Mutex::new(HashMap::new()),
-            shared: Mutex::new(HashMap::new()),
-            retained: Mutex::default(),
-            landings: Mutex::default(),
-            voices: Mutex::new(HashMap::new()),
-            playing: Mutex::default(),
-            missing: Mutex::new(HashMap::new()),
-            tuner: self.tuner.clone(),
-            tuned: Mutex::new(HashMap::new()),
-            room: std::sync::OnceLock::new(),
-        };
+            processor.cursor.clone(),
+            self.media.clone(),
+            self.rate,
+            self.tuner.clone(),
+        );
         (Box::new(processor), Box::new(follower))
     }
 }
@@ -1156,6 +1147,7 @@ struct Follower {
     /// ([`ItemPlayer::land`]).
     landings: Mutex<Arc<Vec<Landing>>>,
     retained: Mutex<Vec<Prepared>>,
+    anticipated: Arc<Mutex<Anticipated>>,
     /// Each vocoder-played item's voice, kept while it plays the same.
     voices: Mutex<HashMap<ItemId, Arc<Voice>>>,
     /// The items played as of the last follow, each with its own media.
@@ -1174,6 +1166,26 @@ struct Follower {
 }
 
 impl Follower {
+    fn new(controller: AudioItemPlayerController, cursor: Arc<AtomicI64>, media: MediaStoreRef, rate: SampleRate, tuner: TunerRef) -> Self {
+        Self {
+            cursor,
+            controller,
+            media,
+            rate,
+            windows: Mutex::new(HashMap::new()),
+            shared: Mutex::new(HashMap::new()),
+            retained: Mutex::default(),
+            anticipated: Arc::default(),
+            landings: Mutex::default(),
+            voices: Mutex::new(HashMap::new()),
+            playing: Mutex::default(),
+            missing: Mutex::new(HashMap::new()),
+            tuner,
+            tuned: Mutex::new(HashMap::new()),
+            room: std::sync::OnceLock::new(),
+        }
+    }
+
     /// What plays `item` tuned, if any of its notes are and its recording
     /// has been heard; `before` was made when it was last followed.
     fn tuned(&self, item: &Item, before: Option<(KindData, Arc<dyn vocal_tuning::TunedTake>)>) -> Option<Arc<dyn vocal_tuning::TunedTake>> {
@@ -1258,6 +1270,13 @@ struct Prepared {
     playing: Arc<HashSet<(ItemId, MediaId)>>,
 }
 
+/// Invalidate an unfinished prediction when a track or its media changes.
+#[derive(Default)]
+struct Anticipated {
+    generation: u64,
+    ready: Vec<Prepared>,
+}
+
 impl ItemPlayer for Follower {
     fn claim_landing(&self, claim: &mut dyn FnMut(usize) -> bool) -> bool {
         self.landings
@@ -1301,7 +1320,38 @@ impl ItemPlayer for Follower {
     fn follow(&self, items: &[&Item], song: &Song<'_>) {
         let mut retained = self.retained.lock().unwrap_or_else(PoisonError::into_inner);
         retained.clear();
+        {
+            let mut slot = self.anticipated.lock().unwrap_or_else(PoisonError::into_inner);
+            slot.generation = slot.generation.wrapping_add(1);
+            slot.ready.clear();
+        }
         self.prepare(items, song, None);
+    }
+
+    fn prepare_parts(&self) -> Option<item::PrepareParts> {
+        let slot = self.anticipated.clone();
+        let generation = slot.lock().unwrap_or_else(PoisonError::into_inner).generation;
+        let (media, rate, tuner) = (self.media.clone(), self.rate, self.tuner.clone());
+        Some(Box::new(move |after, before| {
+            // Private controller, no output or render callback. The two sides
+            // can share read-ahead windows but never move a live reader.
+            let (controller, processor) = AudioItemPlayer::pair();
+            let spare = Self::new(controller, processor.cursor.clone(), media, rate, tuner);
+            let mut ready = Vec::with_capacity(2);
+            for part in [after, before] {
+                if Arc::strong_count(&slot) == 1 {
+                    return;
+                }
+                let items = part.pieces.iter().collect::<Vec<_>>();
+                if let Some(entry) = spare.prepare(&items, &part.song.as_song(), Some(part)) {
+                    ready.push(entry);
+                }
+            }
+            let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+            if slot.generation == generation {
+                slot.ready = ready;
+            }
+        }))
     }
 
     fn follow_part(&self, part: &Arc<item::PlayerPart>) {
@@ -1309,6 +1359,13 @@ impl ItemPlayer for Follower {
         // includes the curves, even if none of the cuts themselves moved.
         let mut retained = self.retained.lock().unwrap_or_else(PoisonError::into_inner);
         retained.retain(|entry| entry.part.strong_count() != 0);
+        {
+            let mut slot = self.anticipated.lock().unwrap_or_else(PoisonError::into_inner);
+            let ready = &mut slot.ready;
+            if ready.iter().any(|entry| std::ptr::eq(entry.part.as_ptr(), Arc::as_ptr(part))) {
+                *retained = std::mem::take(ready);
+            }
+        }
         if let Some(entry) = retained
             .iter_mut()
             .find(|entry| std::ptr::eq(entry.part.as_ptr(), Arc::as_ptr(part)))

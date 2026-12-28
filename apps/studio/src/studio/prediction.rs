@@ -75,13 +75,27 @@ impl Apart {
                 return;
             };
             if apart.still_open().is_ok() && apart.shared.version() == version {
-                apart.project.prepare_batch(result.actions.clone());
+                let prepared = apart.project.prepare_batch(result.actions.clone());
                 *apart.preparation.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Ready {
                     request,
                     version,
-                    on,
+                    on: on.clone(),
                     result,
                 });
+                if let Some(after) = prepared {
+                    // SAFETY: Linux PRIO_PROCESS with id zero names only this
+                    // disposable worker. No GUI or audio thread changes priority.
+                    #[cfg(target_os = "linux")]
+                    unsafe {
+                        libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+                    }
+                    apart.engine.prepare_players(project::StepView {
+                        before: on.into(),
+                        after: after.into(),
+                        undone: false,
+                        writing: true,
+                    });
+                }
             }
         });
     }

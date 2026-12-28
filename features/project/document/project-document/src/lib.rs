@@ -595,12 +595,14 @@ impl project::Project for ProjectDocument {
         ProjectDocument::latest(self)
     }
 
-    fn prepare_batch(&self, actions: Vec<ProjectAction>) {
+    fn prepare_batch(&self, actions: Vec<ProjectAction>) -> Option<project::ProjectState> {
         // Take the reads under the lock. The work itself leaves the
         // writer free to accept another action or a collaborator's edit.
         let prepare = self.read_copy().prepare_batch(actions);
-        let Some(batch) = prepare() else { return };
+        let batch = prepare()?;
+        let state = batch.result().clone();
         *self.prepared.lock().unwrap_or_else(PoisonError::into_inner) = Some(batch);
+        Some(state)
     }
 
     fn step_view(&self) -> Option<project::StepView> {
