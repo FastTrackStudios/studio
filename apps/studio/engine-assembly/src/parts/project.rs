@@ -375,14 +375,17 @@ impl Engine {
 
     /// What works out an edit of items that listens to them.
     fn arranger(&self) -> editing_engine::EditingEngine {
-        editing_engine::EditingEngine::new(self.media.clone())
-            .with_jobs(self.jobs.clone())
-            .with_glue(
-                self.config.rate,
-                self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone().into(),
-                strip_fader::strips::item_envelopes,
-                audio_item_player::glue::render,
-            )
+        let editor = editing_engine::EditingEngine::new(self.media.clone());
+        let editor = match &self.peak_builder.analysis {
+            Some(worker) => editor.with_preparation(worker.preparation.clone()),
+            None => editor,
+        };
+        editor.with_jobs(self.jobs.clone()).with_glue(
+            self.config.rate,
+            self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone().into(),
+            strip_fader::strips::item_envelopes,
+            audio_item_player::glue::render,
+        )
     }
 
     /// What a computed edit comes to for `project`, with nothing changed:

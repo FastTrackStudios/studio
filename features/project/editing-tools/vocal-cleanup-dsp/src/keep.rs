@@ -50,40 +50,67 @@ fn loud_and_quiet(levels: &[f64]) -> Option<(f64, f64)> {
 /// loudest of them, or well under it and never any louder than it ever is.
 #[must_use]
 pub fn played(parts: &[(&[f32], f64)]) -> Vec<bool> {
-    let measured: Vec<Option<(f64, f64, f64)>> = parts
+    let measured = parts
         .iter()
         .map(|(samples, rate)| {
-            let levels = crate::readable(samples, *rate).then(|| levels(samples, *rate))?;
-            let (loud, quiet) = loud_and_quiet(&levels)?;
-            Some((loud, quiet, levels.into_iter().fold(FLOOR_DB, f64::max)))
+            let levels = envelope(samples, *rate);
+            playing_levels(&levels)
         })
-        .collect();
+        .collect::<Vec<_>>();
+    played_from(&measured)
+}
+
+/// The 5 ms RMS envelope shared by all silence thresholds.
+#[must_use]
+pub fn envelope(samples: &[f32], rate: f64) -> Vec<f64> {
+    if crate::readable(samples, rate) {
+        levels(samples, rate)
+    } else {
+        Vec::new()
+    }
+}
+
+/// Loud, quiet and highest levels, to compare microphones after analysis.
+#[must_use]
+pub fn playing_levels(levels: &[f64]) -> Option<(f64, f64, f64)> {
+    let (loud, quiet) = loud_and_quiet(levels)?;
+    Some((loud, quiet, levels.iter().copied().fold(FLOOR_DB, f64::max)))
+}
+
+/// Choose the played parts using only the measurements of each.
+#[must_use]
+pub fn played_from(measured: &[Option<(f64, f64, f64)>]) -> Vec<bool> {
     let most = |of: fn(&(f64, f64, f64)) -> f64| measured.iter().flatten().map(of).fold(f64::NEG_INFINITY, f64::max);
     let (loudest, highest) = (most(|part| part.0), most(|part| part.2));
     // One stroke in a whole song is no part of how loud it is: its own
     // loudest moment says it was hit.
     let heard = |(loud, quiet, high): (f64, f64, f64)| loudest - loud < 20.0 || (highest - high < 40.0 && high - quiet > STEADY_DB);
-    measured.into_iter().map(|part| part.is_some_and(heard)).collect()
+    measured.iter().map(|part| part.is_some_and(heard)).collect()
 }
 
 /// The stretches worth keeping, seconds, in order and apart: every sound
 /// with its quiet start and ending, `before` and `after` around it.
 #[must_use]
 pub fn sounding(samples: &[f32], rate: f64, settings: &Settings) -> Vec<(f64, f64)> {
-    if !crate::readable(samples, rate) {
+    sounding_from(&envelope(samples, rate), rate, samples.len(), settings)
+}
+
+/// Apply the threshold and timing choices to an existing 5 ms envelope.
+#[must_use]
+pub fn sounding_from(levels: &[f64], rate: f64, samples: usize, settings: &Settings) -> Vec<(f64, f64)> {
+    if levels.is_empty() {
         return Vec::new();
     }
-    let levels = levels(samples, rate);
-    let Some(range) = Range::of(&levels, settings.threshold_db) else {
+    let Some(range) = Range::of(levels, settings.threshold_db) else {
         return Vec::new();
     };
     let frame = hop(rate) as f64 / rate;
-    let long = samples.len() as f64 / rate;
+    let long = samples as f64 / rate;
 
     // Runs over the closing level that reach the opening one; near ones
     // joined, with how much of each is sound.
     let mut kept: Vec<(f64, f64, f64)> = Vec::new();
-    for (from, to) in runs(&levels, |l| *l >= range.open - HOLD_DB) {
+    for (from, to) in runs(levels, |l| *l >= range.open - HOLD_DB) {
         if !levels[from..to].iter().any(|l| *l >= range.open) {
             continue;
         }

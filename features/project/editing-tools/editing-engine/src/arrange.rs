@@ -7,6 +7,8 @@
 //! the ones named, and cut alike. A kit is heard on every mic: what is
 //! silence on one is a stroke on another.
 
+pub(crate) mod analysis;
+pub(crate) mod prepare;
 use std::collections::BTreeMap;
 
 use editing::{DetectSettings, EditGroupId, Song};
@@ -234,11 +236,13 @@ impl EditingEngine {
         };
         let items: Vec<Item> = reached(project, on)?.into_iter().filter(is_audio).collect();
         let sets = together(project, on, items);
+        let mut request_engine = self.clone();
+        request_engine.prepare_missing(&project.tempo, &sets)?;
         let mut edited = Edited::new(project);
         let to = &mut edited;
         match request {
-            ArrangeRequest::NormalizeItems { db, by, together, .. } => self.normalize(to, project, &sets, *db, *by, *together)?,
-            ArrangeRequest::SplitAtAttacks { sensitivity, .. } => self.split_at_attacks(to, on, &sets, *sensitivity)?,
+            ArrangeRequest::NormalizeItems { db, by, together, .. } => request_engine.normalize(to, project, &sets, *db, *by, *together)?,
+            ArrangeRequest::SplitAtAttacks { sensitivity, .. } => request_engine.split_at_attacks(to, on, &sets, *sensitivity)?,
             ArrangeRequest::StripSilence {
                 threshold_db,
                 least_silence,
@@ -254,7 +258,7 @@ impl EditingEngine {
                     after: *after,
                     ..cleanup::Settings::default()
                 };
-                self.strip(to, on, &sets, &settings, *fade)?;
+                request_engine.strip(to, on, &sets, &settings, *fade)?;
             }
             ArrangeRequest::CleanUp {
                 breaths,
@@ -269,7 +273,7 @@ impl EditingEngine {
                     click_sensitivity: *sensitivity,
                     ..cleanup::Settings::default()
                 };
-                self.clean_up(to, on, &sets, &settings, (*breaths, *clicks, *noise), leave)?;
+                request_engine.clean_up(to, on, &sets, &settings, (*breaths, *clicks, *noise), leave)?;
             }
             ArrangeRequest::Tighten {
                 to: against,
@@ -290,7 +294,7 @@ impl EditingEngine {
                     },
                     ..tightening::Settings::default()
                 };
-                self.tighten(project, to, on, &sets, against, *method, &settings, (*sensitivity, leave))?;
+                request_engine.tighten(project, to, on, &sets, against, *method, &settings, (*sensitivity, leave))?;
             }
             _ => {}
         }
@@ -356,10 +360,14 @@ impl EditingEngine {
         for set in sets {
             let mut level = 0.0_f64;
             for item in &set.heard {
-                let heard = whole(&self.media, item)?;
-                let recorded = match by {
-                    Measure::Peak => heard.samples.iter().fold(0.0_f64, |peak, s| peak.max(f64::from(s.abs()))),
-                    Measure::Average => average(&heard),
+                let recorded = if let Some(data) = self.measured(item) {
+                    data.level(by)
+                } else {
+                    let heard = whole(&self.media, item)?;
+                    match by {
+                        Measure::Peak => heard.samples.iter().fold(0.0_f64, |peak, s| peak.max(f64::from(s.abs()))),
+                        Measure::Average => average(&heard),
+                    }
                 };
                 level = level.max(recorded * gain_of(item));
             }
@@ -416,12 +424,21 @@ impl EditingEngine {
     /// track that hears it first, when, and the quiet place before it.
     fn attacks(&self, items: &[Item], sensitivity: f64) -> Result<Vec<(TrackId, f64, f64)>, ArrangeError> {
         let mut found = Vec::new();
-        for (item, heard) in self.played(items)? {
-            found.extend(cleanup::attacks(&heard.samples, heard.rate, sensitivity).into_iter().map(|attack| {
-                let before = (attack - BEFORE_ATTACK).max(0.0);
-                let cut = cleanup::zero_near(&heard.samples, heard.rate, before, BEFORE_ATTACK / 2.0);
-                (item.track, item.position + attack, item.position + cut)
-            }));
+        if let Some(prepared) = self.played_measurements(items).filter(|_| sensitivity == 0.5) {
+            for (item, data) in prepared {
+                found.extend(
+                    data.attacks()
+                        .map(|[attack, cut, _]| (item.track, item.position + attack, item.position + cut)),
+                );
+            }
+        } else {
+            for (item, heard) in self.played(items)? {
+                found.extend(cleanup::attacks(&heard.samples, heard.rate, sensitivity).into_iter().map(|attack| {
+                    let before = (attack - BEFORE_ATTACK).max(0.0);
+                    let cut = cleanup::zero_near(&heard.samples, heard.rate, before, BEFORE_ATTACK / 2.0);
+                    (item.track, item.position + attack, item.position + cut)
+                }));
+            }
         }
         found.sort_by(|(_, a, _), (_, b, _)| a.total_cmp(b));
         let mut first: Vec<(TrackId, f64, f64)> = Vec::with_capacity(found.len());
@@ -432,6 +449,27 @@ impl EditingEngine {
             }
         }
         Ok(first)
+    }
+
+    fn played_measurements<'a>(&self, items: &'a [Item]) -> Option<Vec<(&'a Item, std::sync::Arc<analysis::Analysis>)>> {
+        let measured = items
+            .iter()
+            .map(|item| Some((item, self.measured(item)?)))
+            .collect::<Option<Vec<_>>>()?;
+        if items.len() < 2 {
+            return Some(measured);
+        }
+        let parts = measured
+            .iter()
+            .map(|(_, data)| cleanup::playing_levels(&data.levels()))
+            .collect::<Vec<_>>();
+        Some(
+            measured
+                .into_iter()
+                .zip(cleanup::played_from(&parts))
+                .filter_map(|(part, played)| played.then_some(part))
+                .collect(),
+        )
     }
 
     /// `items` as recorded, without the mics nobody hit: their hiss is no
@@ -451,10 +489,20 @@ impl EditingEngine {
     /// with the track it's on.
     fn sounds(&self, items: &[Item], settings: &cleanup::Settings) -> Result<Vec<(TrackId, f64, f64)>, ArrangeError> {
         let mut all = Vec::new();
-        for (item, heard) in self.played(items)? {
-            let sounding = cleanup::sounding(&heard.samples, heard.rate, settings);
-            let on = item.track;
-            all.extend(sounding.into_iter().map(|(a, b)| (on, item.position + a, item.position + b)));
+        if let Some(prepared) = self.played_measurements(items) {
+            for (item, data) in prepared {
+                all.extend(
+                    data.sounding(settings)
+                        .into_iter()
+                        .map(|(a, b)| (item.track, item.position + a, item.position + b)),
+                );
+            }
+        } else {
+            for (item, heard) in self.played(items)? {
+                let sounding = cleanup::sounding(&heard.samples, heard.rate, settings);
+                let on = item.track;
+                all.extend(sounding.into_iter().map(|(a, b)| (on, item.position + a, item.position + b)));
+            }
         }
         all.sort_by(|(_, a, _), (_, b, _)| a.total_cmp(b));
         Ok(all)
@@ -512,8 +560,14 @@ impl EditingEngine {
             elsewhere.retain(|(track, ..)| *track != set.first().track);
             let mut found = Vec::new();
             for item in set.own() {
-                let heard = whole(&self.media, item)?;
-                let here = cleanup::between_phrases(&heard.samples, heard.rate, settings);
+                let here = if *settings == cleanup::Settings::default()
+                    && let Some(data) = self.measured(item)
+                {
+                    data.between().collect()
+                } else {
+                    let heard = whole(&self.media, item)?;
+                    cleanup::between_phrases(&heard.samples, heard.rate, settings)
+                };
                 found.extend(here.into_iter().map(|found| Found {
                     start: item.position + found.start,
                     end: item.position + found.end,
@@ -557,8 +611,10 @@ impl EditingEngine {
                 turn_down(to, item, &lower, &mut groups)?;
             }
             // What was turned down cut the items up: the cuts are made in the pieces.
-            let ids: Vec<Item> = pieces_of(to, &set.items);
-            take_out(to, &ids, &cut, 0.005)?;
+            if !cut.is_empty() {
+                let ids = pieces_of(to, &set.items);
+                take_out(to, &ids, &cut, 0.005)?;
+            }
         }
         if to.report.spots.is_empty() {
             Err(nothing("no breath, click or noise was found between the phrases"))
@@ -597,13 +653,31 @@ impl EditingEngine {
                 if span.1 - span.0 < 0.1 {
                     continue;
                 }
-                // Heard whole, with the tail of what's before the stretch.
-                let part = listen(&self.media, &[as_recorded(item)], span)?;
-                let notes = notes_of(&part, sensitivity);
+                let prepared = if span == (item.position, item.end()) && sensitivity == 0.5 && !matches!(against, Against::Lead(_)) {
+                    self.measured(item)
+                } else {
+                    None
+                };
+                let read = || listen(&self.media, &[as_recorded(item)], span);
+                let mut part = None;
+                let notes = if let Some(data) = &prepared {
+                    data.notes(span.0)
+                } else {
+                    let audio = read()?;
+                    let notes = notes_of(&audio, sensitivity)
+                        .into_iter()
+                        .map(|note| tightening::Note {
+                            at: span.0 + note.at,
+                            ..note
+                        })
+                        .collect();
+                    part = Some(audio);
+                    notes
+                };
                 if notes.is_empty() {
                     continue;
                 }
-                let moves = self.moves(project, against, &part, &notes, span, settings, sensitivity)?;
+                let moves = self.moves(project, against, part.as_ref(), &notes, span, settings, sensitivity)?;
                 let moves: Vec<tightening::Move> = moves
                     .into_iter()
                     .map(|m| {
@@ -631,16 +705,38 @@ impl EditingEngine {
                     mics = pieces_of(to, &set.items);
                     mics.retain(mostly);
                 }
-                for item in &mics {
-                    match method {
-                        Method::Slice => sliced(
-                            to,
-                            item,
-                            &tightening::pieces(&moves, span, &|a, b| quietest(&part, a, b), settings),
+                match method {
+                    Method::Slice => {
+                        // A different grid, strength or excluded note can ask for
+                        // a different cut. Never approximate an unmeasured gap.
+                        let missing = std::cell::Cell::new(false);
+                        let mut slices = tightening::pieces(
+                            &moves,
                             span,
-                            &mut groups,
-                        )?,
-                        Method::Stretch => stretched(to, item, &tightening::markers(&moves, span, settings), span, &mut groups)?,
+                            &|a, b| {
+                                if let Some(audio) = &part {
+                                    return quietest(audio, a, b);
+                                }
+                                prepared.as_ref().and_then(|data| data.quiet(a, b)).unwrap_or_else(|| {
+                                    missing.set(true);
+                                    a
+                                })
+                            },
+                            settings,
+                        );
+                        if missing.get() {
+                            let audio = read()?;
+                            slices = tightening::pieces(&moves, span, &|a, b| quietest(&audio, a, b), settings);
+                        }
+                        for mic in &mics {
+                            sliced(to, mic, &slices, span, &mut groups)?;
+                        }
+                    }
+                    Method::Stretch => {
+                        let markers = tightening::markers(&moves, span, settings);
+                        for mic in &mics {
+                            stretched(to, mic, &markers, span, &mut groups)?;
+                        }
                     }
                 }
                 all.extend(moves);
@@ -669,7 +765,7 @@ impl EditingEngine {
         &self,
         project: &ProjectState,
         against: &Against,
-        part: &Heard,
+        part: Option<&Heard>,
         notes: &[tightening::Note],
         span: (f64, f64),
         settings: &tightening::Settings,
@@ -686,6 +782,7 @@ impl EditingEngine {
                 tightening::against_hits(notes, &hits, None, settings)
             }
             Against::Lead(track) => {
+                let part = part.ok_or(ArrangeError::NothingThere)?;
                 let lead = self.track_heard(project, *track, span)?;
                 let lead = if lead.rate == part.rate {
                     lead.samples
@@ -704,15 +801,7 @@ impl EditingEngine {
                     })
                     .collect()
             }
-            Against::Grid(steps) => {
-                let steps = f64::from((*steps).clamp(1, 32));
-                let tempo = &project.tempo;
-                let (first, last) = (tempo.beats_at(Seconds(around.0)).0, tempo.beats_at(Seconds(around.1)).0);
-                let lines: Vec<f64> = ((first * steps).floor() as i64..=(last * steps).ceil() as i64)
-                    .map(|n| tempo.seconds_at(Beats(n as f64 / steps)).0)
-                    .collect();
-                tightening::against_hits(notes, &[], Some(&lines), settings)
-            }
+            Against::Grid(steps) => grid_moves(&project.tempo, *steps, around, notes, settings),
         })
     }
 
@@ -845,7 +934,7 @@ fn average(heard: &Heard) -> f64 {
     (sounding.iter().sum::<f64>() / sounding.len().max(1) as f64).sqrt()
 }
 
-/// The notes heard, in song time, each as strong as its first 30 ms.
+/// The notes heard, in clip time, each as strong as its first 30 ms.
 fn notes_of(heard: &Heard, sensitivity: f64) -> Vec<tightening::Note> {
     let window = (heard.rate * 0.03) as usize;
     let peak = |at: f64| {
@@ -862,7 +951,7 @@ fn notes_of(heard: &Heard, sensitivity: f64) -> Vec<tightening::Note> {
     attacks
         .into_iter()
         .map(|(at, peak)| tightening::Note {
-            at: heard.from + at,
+            at,
             strength: (peak / loudest).clamp(0.0, 1.0),
         })
         .collect()
@@ -911,7 +1000,9 @@ fn pieces_of(to: &Edited, items: &[Item]) -> Vec<Item> {
         })
     };
     let mine = |piece: &&Item| items.iter().any(|item| item.id == piece.id) || to.report.made.contains(&piece.id);
-    to.items.all().iter().filter(mine).filter(|piece| within(piece)).cloned().collect()
+    // Only overlapping items can belong to this cut. Testing membership
+    // in every preceding cut first makes a cleanup cubic in the clip count.
+    to.items.all().iter().filter(|piece| within(piece)).filter(mine).cloned().collect()
 }
 
 /// Each of `spans` (in order) taken out of `items`, the ends it leaves faded.
@@ -1109,4 +1200,20 @@ fn stretched(
         })?;
     }
     Ok(())
+}
+
+fn grid_moves(
+    tempo: &tempo_map::TempoMap,
+    steps: u32,
+    around: (f64, f64),
+    notes: &[tightening::Note],
+    settings: &tightening::Settings,
+) -> Vec<tightening::Move> {
+    let steps = f64::from(steps.clamp(1, 32));
+
+    let (first, last) = (tempo.beats_at(Seconds(around.0)).0, tempo.beats_at(Seconds(around.1)).0);
+    let lines: Vec<f64> = ((first * steps).floor() as i64..=(last * steps).ceil() as i64)
+        .map(|n| tempo.seconds_at(Beats(n as f64 / steps)).0)
+        .collect();
+    tightening::against_hits(notes, &[], Some(&lines), settings)
 }
