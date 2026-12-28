@@ -76,6 +76,9 @@ pub struct Low {
 }
 
 impl Low {
+    pub fn reset_reduction(&mut self) {
+        self.reduction = 0.;
+    }
     pub fn new(rate: f64, hz: f64, amount: f64) -> Result<Self, Error> {
         let low = crossover(rate, hz)?;
         Ok(Self {

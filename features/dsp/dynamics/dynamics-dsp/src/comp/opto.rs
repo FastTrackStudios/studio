@@ -115,6 +115,10 @@ impl OptoCell {
     pub const fn set_sample_rate(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate.max(1.0);
     }
+    pub(super) fn land(&mut self, target: f64) {
+        self.gr_db = target.max(0.);
+        self.release_from_db = self.gr_db;
+    }
     pub const fn reset(&mut self) {
         self.gr_db = 0.0;
         self.release_from_db = 0.0;

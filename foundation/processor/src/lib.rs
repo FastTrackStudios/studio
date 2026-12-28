@@ -418,6 +418,12 @@ pub trait Processor: Send {
     /// A short name for meters and reports: "gain", "cue player".
     fn name(&self) -> &'static str;
 
+    /// A new playback passage, without the preceding detector history.
+    /// Leave the controls in place. Real-time safe. Monitored tracks and
+    /// offline graphs never receive this call. On a rolling seek the
+    /// key at the landing can initialize gain without a new attack.
+    fn restart_dynamics(&mut self, _rolling: bool) {}
+
     /// Its ports. Read once, when it's added to a graph.
     fn ports(&self) -> &[Port];
 

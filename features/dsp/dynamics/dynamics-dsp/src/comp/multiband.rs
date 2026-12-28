@@ -231,6 +231,13 @@ impl MultiBandCompressor {
             .map(|b| if b.bypass { 0. } else { (b.mix * self.config.mix).min(1.) });
     }
 
+    /// Each band hears its own key on a rolling seek.
+    pub fn land(&mut self) {
+        for processor in &mut self.processors {
+            processor.land();
+        }
+    }
+
     pub fn reset(&mut self) {
         self.splitter.reset();
         for processor in &mut self.processors {

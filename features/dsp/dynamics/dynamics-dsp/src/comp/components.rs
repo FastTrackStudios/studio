@@ -8,6 +8,7 @@ use crate::comp::styles::{PeakResponse, StyleCurveBehavior};
 
 /// A detector owns the history needed to turn audio into a level.
 pub trait LevelDetector {
+    fn land(&mut self, _sample: f64) {}
     fn level_db(&mut self, sample: f64) -> f64;
     /// [`Self::level_db`], or `None` when the level is surely under
     /// `quiet` (a linear amplitude): the detector's history moves the
@@ -32,6 +33,7 @@ pub trait GainComputer {
 
 /// A gain element's response to requested attenuation/boost, in dB.
 pub trait Envelope {
+    fn land(&mut self, _target_db: f64) {}
     /// Optional per-sample level observation (dBFS) for program-dependent
     /// auto-release and crest-factor tracking.
     fn observe_level_db(&mut self, _level_db: f64) {}
@@ -232,6 +234,12 @@ impl PeakRmsDetector {
 }
 
 impl LevelDetector for PeakRmsDetector {
+    fn land(&mut self, sample: f64) {
+        self.peak = sample.abs();
+        self.ballistics.smoothed_peak = self.peak;
+        self.rms_power = sample * sample;
+    }
+
     #[inline]
     fn level_db(&mut self, sample: f64) -> f64 {
         let amp = self.track_amplitude(sample);
@@ -591,6 +599,9 @@ impl AttackRelease {
     }
 }
 impl Envelope for AttackRelease {
+    fn land(&mut self, target_db: f64) {
+        self.reduction = target_db;
+    }
     fn reduction_db(&mut self, target_db: f64) -> f64 {
         let coefficient = if target_db > self.reduction { self.attack } else { self.release };
         self.reduction = coefficient.mul_add(self.reduction, (1.0 - coefficient) * target_db);
@@ -601,6 +612,9 @@ impl Envelope for AttackRelease {
     }
 }
 impl Envelope for crate::comp::opto::OptoCell {
+    fn land(&mut self, target_db: f64) {
+        Self::land(self, target_db);
+    }
     fn reduction_db(&mut self, target_db: f64) -> f64 {
         self.process(target_db)
     }
@@ -788,6 +802,14 @@ impl AdaptiveEnvelope {
 }
 
 impl Envelope for AdaptiveEnvelope {
+    fn land(&mut self, target_db: f64) {
+        self.reduction_db = target_db;
+        self.slow_tail_db = target_db;
+        if let Some(tail) = &mut self.sustained {
+            tail.db = target_db;
+        }
+    }
+
     #[inline]
     fn observe_level_db(&mut self, level_db: f64) {
         if !self.auto_release && self.inertia <= 1e-6 {
@@ -1133,6 +1155,8 @@ fn hard_clip_antiderivative_raw(x: f64) -> f64 {
 /// A model with feedback or a different stage order can implement its own topology.
 #[derive(Debug, Clone)]
 pub struct Compressor<D, G, E, C = Transparent> {
+    landing: u8,
+    landing_peak: f64,
     pub detector: D,
     pub gain_computer: G,
     pub envelope: E,
@@ -1156,6 +1180,8 @@ const QUIET_MARGIN: f64 = 1.0 - 1e-9;
 impl<D: LevelDetector, G: GainComputer, E: Envelope, C: Coloration> Compressor<D, G, E, C> {
     pub const fn new(detector: D, gain_computer: G, envelope: E, coloration: C) -> Self {
         Self {
+            landing: 0,
+            landing_peak: 0.,
             detector,
             gain_computer,
             envelope,
@@ -1190,7 +1216,21 @@ impl<D: LevelDetector, G: GainComputer, E: Envelope, C: Coloration> Compressor<D
             self.quiet = (quiet_db, linear);
         }
     }
+    pub(super) fn land(&mut self) {
+        // A seek can land at a zero crossing. Follow rising peaks for
+        // the first 32 keyed samples, independent of callback size.
+        self.landing = 32;
+        self.landing_peak = 0.;
+    }
+
     pub fn process_with_sidechain(&mut self, input: f64, sidechain: f64) -> f64 {
+        // Use the key after sidechain filtering and channel linking.
+        let landing = self.landing > 0 && sidechain.abs() > self.landing_peak;
+        self.landing = self.landing.saturating_sub(1);
+        if landing {
+            self.landing_peak = sidechain.abs();
+            self.detector.land(sidechain);
+        }
         self.update_quiet();
         // Under the threshold the law asks for nothing: what it would
         // have said, without the `log10`.
@@ -1201,6 +1241,9 @@ impl<D: LevelDetector, G: GainComputer, E: Envelope, C: Coloration> Compressor<D
             }
             None => 0.0,
         };
+        if landing {
+            self.envelope.land(target);
+        }
         self.reduction_db = self.envelope.reduction_db(target);
         let gain_db = self.makeup_db - self.reduction_db;
         let (before, after) = if self.gain_first.rests_at(1.0) {
@@ -1225,6 +1268,7 @@ impl<D: LevelDetector, G: GainComputer, E: Envelope, C: Coloration> Compressor<D
         self.reduction_db
     }
     pub fn reset(&mut self) {
+        self.landing = 0;
         self.detector.reset();
         self.envelope.reset();
         self.coloration.reset();
@@ -1250,7 +1294,9 @@ impl Compressor<PeakRmsDetector, DynamicsCurve, AdaptiveEnvelope, CharacterStage
     #[inline]
     pub(super) fn linked_level(left: &mut Self, right: &mut Self, input: [f64; 2], key: f64) -> Option<([f64; 2], [f64; 2])> {
         let (a, b) = (&left.detector, &right.detector);
-        if a.ballistics.max_fall > 0.
+        if left.landing > 0
+            || right.landing > 0
+            || a.ballistics.max_fall > 0.
             || b.ballistics.max_fall > 0.
             || a.suppress_silent_boost
             || b.suppress_silent_boost

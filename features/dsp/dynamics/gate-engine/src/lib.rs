@@ -179,6 +179,7 @@ pub struct Gate {
     playing: (Style, Values),
     gate: Box<DrumGate>,
     classic: Box<ClassicGate>,
+    landing: u8,
     /// What its envelopes hold.
     automated: Automated,
 }
@@ -226,6 +227,7 @@ impl Gate {
             (style(&values), values),
             Box::new(gate),
             Box::new(classic),
+            0,
             Automated::new(gate::parameters()),
         )
     }
@@ -337,6 +339,12 @@ impl GateProcessor {
 }
 
 impl Processor for GateProcessor {
+    fn restart_dynamics(&mut self, rolling: bool) {
+        self.gate.reset();
+        self.classic.reset();
+        self.landing = if rolling { 32 } else { 0 };
+    }
+
     fn name(&self) -> &'static str {
         "gate"
     }
@@ -406,6 +414,12 @@ impl Processor for GateProcessor {
                         None if keyed => {}
                         None => (0..input.channels()).for_each(|c| level = level.max(input.channel(c)[k].abs())),
                     }
+                    if self.landing > 0 {
+                        self.landing -= 1;
+                        if self.classic.land(f64::from(level)) {
+                            self.landing = 0;
+                        }
+                    }
                     let _ = self.classic.process_sample_keyed(0.0, f64::from(level));
                     let gain = self.classic.gain() as f32;
                     for channel in 0..out.channels() {
@@ -414,6 +428,7 @@ impl Processor for GateProcessor {
                 }
             }
             Style::Drum => {
+                self.landing = 0;
                 let key = if drum_keyed(&values) { sidechain } else { None };
                 let right_out = out.channels() > 1;
                 for k in 0..frames {

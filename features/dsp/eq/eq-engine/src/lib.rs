@@ -415,6 +415,13 @@ impl EqController {
 }
 
 impl Processor for EqProcessor {
+    fn restart_dynamics(&mut self, _rolling: bool) {
+        self.stage.reset();
+        if let Some(bus) = &mut self.surround {
+            bus.reset();
+        }
+    }
+
     fn batch(&self) -> Option<processor::Batch> {
         (self.surround.is_none() && self.stage.can_group(self.left.len())).then(|| processor::Batch::new::<Self>(Self::process_group))
     }

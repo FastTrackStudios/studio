@@ -479,3 +479,32 @@ fn bypass_rest_keeps_gate_latency_and_refuses_automation() {
         assert!(gate.skip_bypassed(true));
     }
 }
+
+#[test]
+fn level_on_landing_matches_a_sustained_signal_even_at_a_zero_crossing() {
+    let (_controller, mut effect) = Gate::new(RATE);
+    let mut rig = Rig::new(&effect, &FORMAT);
+    let mut block = Block::new(0, 128, RATE);
+    let mut previous = 0.;
+    for i in 0..=401 {
+        rig.clear_inputs(128);
+        let zeros = usize::from(i == 401);
+        for c in 0..2 {
+            rig.input::<Audio>(0).unwrap().channel_mut(c)[zeros..128].fill(0.75);
+        }
+        architect::rt::assert_no_alloc(|| {
+            if i >= 400 {
+                effect.restart_dynamics(true);
+            }
+            rig.run(&mut effect, &block);
+        });
+        let y = &rig.output::<Audio>(0).unwrap().channel(0)[..128];
+        if i >= 400 {
+            assert!(previous > 0.);
+            assert!(y[..zeros].iter().all(|&x| x == 0.));
+            assert!(y[zeros..].iter().all(|&x| x == previous), "{previous} -> {}", y[zeros]);
+        }
+        previous = y[127];
+        block = block.next();
+    }
+}

@@ -54,6 +54,10 @@ impl MasterLimiterProcessor {
     }
 }
 impl Processor for MasterLimiterProcessor {
+    fn restart_dynamics(&mut self, _rolling: bool) {
+        self.engine.reset();
+    }
+
     fn name(&self) -> &'static str {
         "master-limiter"
     }

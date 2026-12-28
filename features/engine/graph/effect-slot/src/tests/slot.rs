@@ -682,6 +682,89 @@ fn pending_insert_silences_the_first_block_and_passes_bypass() {
 }
 
 #[test]
+fn playback_learns_only_in_the_current_passage_and_monitors_keep_learning() {
+    use transport::{Timeline, TimelineEvent};
+
+    struct Learner(u32);
+    impl Processor for Learner {
+        fn name(&self) -> &'static str {
+            "learner"
+        }
+        fn ports(&self) -> &[Port] {
+            THROUGH
+        }
+        fn restart_dynamics(&mut self, _rolling: bool) {
+            self.0 = 0;
+        }
+        fn process(&mut self, _: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+            self.0 += 1;
+            let audio = inputs.get::<Audio>(0).unwrap();
+            if audio.channel(0)[0] != 0. {
+                outputs.get_mut::<Audio>(0).unwrap().channel_mut(0)[0] = self.0 as f32;
+            }
+        }
+    }
+    let (control, mut slot) = EffectSlot::new(Box::new(Learner(0)), RATE, 2, true, 1.);
+    control.playback_learning(true);
+    let mut rig = Rig::new(&slot, &FORMAT);
+    let mut block = Block::new(0, 128, RATE);
+    let mut tick = |position, playing, input| {
+        rig.clear_inputs(128);
+        let mut event = TimelineEvent {
+            playing,
+            ..Default::default()
+        };
+        event.position.0 = position;
+        assert!(rig.input::<Timeline>(1).unwrap().push(event));
+        rig.input::<Audio>(0).unwrap().channel_mut(0)[0] = input;
+        architect::rt::assert_no_alloc(|| rig.run(&mut slot, &block));
+        block = block.next();
+        rig.output::<Audio>(0).unwrap().channel(0)[0]
+    };
+    for _ in 0..20 {
+        assert_eq!(tick(10, false, 0.), 0.);
+    }
+    assert_eq!(tick(10, true, 1.), 1.);
+    assert_eq!(tick(138, true, 1.), 2.);
+    assert_eq!(tick(10, true, 1.), 1.);
+    tick(10, false, 0.);
+    assert_eq!(tick(10, true, 1.), 1.);
+    control.playback_learning(false);
+    tick(10, false, 0.);
+    assert_eq!(tick(10, false, 1.), 3.);
+    assert_eq!(tick(10, true, 1.), 4.);
+}
+
+#[test]
+fn a_loop_keeps_the_detector_across_and_inside_callbacks() {
+    use time::Samples;
+    use transport::{LoopRange, TimelineEvent};
+    for delayed in [false, true] {
+        for end in [128, 192, 30] {
+            let mut learning = crate::Learning::default();
+            let mut events = processor::Events::with_capacity(2);
+            for start in (0..512).step_by(128) {
+                events.clear();
+                assert!(events.push(TimelineEvent {
+                    position: Samples(start % end),
+                    playing: true,
+                    looping: Some(LoopRange {
+                        start: Samples(0),
+                        end: Samples(end)
+                    }),
+                    ..Default::default()
+                }));
+                if delayed {
+                    events.remember_start();
+                }
+                assert_eq!(learning.passage(&events, 128), (true, false));
+                learning.ran = true;
+            }
+        }
+    }
+}
+
+#[test]
 fn retiring_a_dry_delay_before_start_keeps_frame_zero() {
     let (_, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, false, 1.0);
     slot.compensate(0);

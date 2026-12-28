@@ -211,6 +211,10 @@ fn frame(a: &audio::AudioBuffer, i: usize) -> [f64; 2] {
     [a.channel(0)[i] as f64, a.channel(1.min(a.channels() - 1))[i] as f64]
 }
 impl Processor for DeesserProcessor {
+    fn restart_dynamics(&mut self, _rolling: bool) {
+        self.dsp.reset();
+    }
+
     fn name(&self) -> &'static str {
         "de-esser"
     }

@@ -663,6 +663,7 @@ pub struct Comp {
     stage: Box<Stage>,
     levels: levels::Levels,
     started: bool,
+    landing: bool,
     pace: Pace,
     measuring: Box<live::Measuring>,
     playing: Values,
@@ -710,6 +711,7 @@ impl Comp {
             Box::new(stage),
             levels::Levels::new(&values, f64::from(rate.hz())),
             false,
+            false,
             Pace::new(f64::from(rate.hz())),
             Box::new(live::Measuring::new(f64::from(rate.hz()))),
             values,
@@ -738,6 +740,7 @@ impl Comp {
             Box::new(stage),
             levels::Levels::new(&Values::default(), rate),
             true,
+            false,
             Pace::new(rate),
             Box::new(live::Measuring::new(rate)),
             Values::default(),
@@ -832,6 +835,11 @@ impl CompController {
 }
 
 impl Processor for CompProcessor {
+    fn restart_dynamics(&mut self, rolling: bool) {
+        self.started = false;
+        self.landing = rolling;
+    }
+
     fn skip_bypassed(&mut self, entering: bool) -> bool {
         if self.meters.meter_watch.is_watched()
             || self.meters.live.is_watched()
@@ -950,6 +958,10 @@ impl CompProcessor {
             }
             self.stage.chain.reset();
             self.stage.bank.reset();
+            if std::mem::take(&mut self.landing) {
+                self.stage.chain.land();
+                self.stage.bank.land();
+            }
             self.levels = levels::Levels::new(&self.playing, self.stage.rate);
             self.started = true;
         }
