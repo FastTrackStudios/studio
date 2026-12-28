@@ -22,6 +22,8 @@ pub struct Preparation {
     rate: f64,
     folder: Arc<Mutex<String>>,
     cache: Cache,
+    // A request only consults the original items from its immutable snapshot.
+    hits: std::collections::HashMap<item::ItemId, std::sync::Weak<Analysis>>,
 }
 
 impl Preparation {
@@ -32,6 +34,7 @@ impl Preparation {
             rate: f64::from(rate),
             folder,
             cache: Cache::default(),
+            hits: Default::default(),
         }
     }
 
@@ -95,16 +98,26 @@ impl EditingEngine {
 
     pub(crate) fn measured(&self, item: &Item) -> Option<Arc<Analysis>> {
         let prep = self.prepared.as_ref()?;
+        if let Some(hit) = prep.hits.get(&item.id).and_then(std::sync::Weak::upgrade) {
+            return Some(hit);
+        }
         prep.get(&prep.folder(), item, &|| true)
     }
 
-    pub(super) fn prepare_missing(&self, tempo: &tempo_map::TempoMap, sets: &[Together]) -> Result<(), ArrangeError> {
-        let Some(prep) = &self.prepared else { return Ok(()) };
+    pub(super) fn prepare_missing(&mut self, tempo: &tempo_map::TempoMap, sets: &[Together]) -> Result<(), ArrangeError> {
+        let Some(prep) = &mut self.prepared else { return Ok(()) };
         let folder = prep.folder();
         let missing: Vec<_> = sets
             .iter()
             .flat_map(|set| &set.heard)
-            .filter(|item| prep.eligible(item) && prep.get(&folder, item, &|| false).is_none())
+            .filter(|item| {
+                if let Some(hit) = prep.get(&folder, item, &|| false) {
+                    prep.hits.insert(item.id, Arc::downgrade(&hit));
+                    false
+                } else {
+                    prep.eligible(item)
+                }
+            })
             .collect();
         if missing.is_empty() {
             return Ok(());

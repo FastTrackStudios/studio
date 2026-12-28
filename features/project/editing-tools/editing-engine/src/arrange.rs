@@ -236,12 +236,13 @@ impl EditingEngine {
         };
         let items: Vec<Item> = reached(project, on)?.into_iter().filter(is_audio).collect();
         let sets = together(project, on, items);
-        self.prepare_missing(&project.tempo, &sets)?;
+        let mut request_engine = self.clone();
+        request_engine.prepare_missing(&project.tempo, &sets)?;
         let mut edited = Edited::new(project);
         let to = &mut edited;
         match request {
-            ArrangeRequest::NormalizeItems { db, by, together, .. } => self.normalize(to, project, &sets, *db, *by, *together)?,
-            ArrangeRequest::SplitAtAttacks { sensitivity, .. } => self.split_at_attacks(to, on, &sets, *sensitivity)?,
+            ArrangeRequest::NormalizeItems { db, by, together, .. } => request_engine.normalize(to, project, &sets, *db, *by, *together)?,
+            ArrangeRequest::SplitAtAttacks { sensitivity, .. } => request_engine.split_at_attacks(to, on, &sets, *sensitivity)?,
             ArrangeRequest::StripSilence {
                 threshold_db,
                 least_silence,
@@ -257,7 +258,7 @@ impl EditingEngine {
                     after: *after,
                     ..cleanup::Settings::default()
                 };
-                self.strip(to, on, &sets, &settings, *fade)?;
+                request_engine.strip(to, on, &sets, &settings, *fade)?;
             }
             ArrangeRequest::CleanUp {
                 breaths,
@@ -272,7 +273,7 @@ impl EditingEngine {
                     click_sensitivity: *sensitivity,
                     ..cleanup::Settings::default()
                 };
-                self.clean_up(to, on, &sets, &settings, (*breaths, *clicks, *noise), leave)?;
+                request_engine.clean_up(to, on, &sets, &settings, (*breaths, *clicks, *noise), leave)?;
             }
             ArrangeRequest::Tighten {
                 to: against,
@@ -293,7 +294,7 @@ impl EditingEngine {
                     },
                     ..tightening::Settings::default()
                 };
-                self.tighten(project, to, on, &sets, against, *method, &settings, (*sensitivity, leave))?;
+                request_engine.tighten(project, to, on, &sets, against, *method, &settings, (*sensitivity, leave))?;
             }
             _ => {}
         }
@@ -610,8 +611,10 @@ impl EditingEngine {
                 turn_down(to, item, &lower, &mut groups)?;
             }
             // What was turned down cut the items up: the cuts are made in the pieces.
-            let ids: Vec<Item> = pieces_of(to, &set.items);
-            take_out(to, &ids, &cut, 0.005)?;
+            if !cut.is_empty() {
+                let ids = pieces_of(to, &set.items);
+                take_out(to, &ids, &cut, 0.005)?;
+            }
         }
         if to.report.spots.is_empty() {
             Err(nothing("no breath, click or noise was found between the phrases"))
@@ -997,7 +1000,9 @@ fn pieces_of(to: &Edited, items: &[Item]) -> Vec<Item> {
         })
     };
     let mine = |piece: &&Item| items.iter().any(|item| item.id == piece.id) || to.report.made.contains(&piece.id);
-    to.items.all().iter().filter(mine).filter(|piece| within(piece)).cloned().collect()
+    // Only overlapping items can belong to this cut. Testing membership
+    // in every preceding cut first makes a cleanup cubic in the clip count.
+    to.items.all().iter().filter(|piece| within(piece)).filter(mine).cloned().collect()
 }
 
 /// Each of `spans` (in order) taken out of `items`, the ends it leaves faded.
