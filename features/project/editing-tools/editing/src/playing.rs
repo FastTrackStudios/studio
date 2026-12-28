@@ -5,7 +5,9 @@
 
 use alloc::{collections::BTreeMap, vec::Vec};
 
+use comping::LaneId;
 use item::Item;
+use track::TrackId;
 
 use crate::{ClassLabel, EditGroup, Event, GroupTrack, Song, service::source_of};
 
@@ -16,39 +18,39 @@ const ONE_PLACE: f64 = 0.050;
 const EDGE: f64 = 1e-9;
 
 /// One item by the stretch of its recording it plays.
-struct Slice {
+struct Slice<'a> {
     from: f64,
     to: f64,
-    item: Item,
+    item: &'a Item,
 }
 
 /// One track's two lanes.
-struct Lanes {
+struct Lanes<'a> {
     /// In time order.
-    source: Vec<Item>,
+    source: Vec<&'a Item>,
     // Only needed if the edit has its own placements.
-    recorded: Option<ByRecording>,
-    edit: ByRecording,
+    recorded: Option<ByRecording<'a>>,
+    edit: ByRecording<'a>,
 }
 
 /// A lane's items by recording; each in order of `from`, with the furthest
 /// `to` of it and every one before.
-struct ByRecording(BTreeMap<alloc::string::String, Vec<(Slice, f64)>>);
+struct ByRecording<'a>(BTreeMap<&'a str, Vec<(Slice<'a>, f64)>>);
 
-impl ByRecording {
-    fn of(items: &[Item]) -> ByRecording {
-        let mut out: BTreeMap<alloc::string::String, Vec<(Slice, f64)>> = BTreeMap::new();
-        for item in items {
+impl<'a> ByRecording<'a> {
+    fn of(items: &[&'a Item]) -> Self {
+        let mut out = Self(BTreeMap::new());
+        for &item in items {
             let Some(file) = source_of(item) else { continue };
             let (a, b) = (item.content_time(item.position), item.content_time(item.end()));
             let slice = Slice {
                 from: a.min(b),
                 to: a.max(b),
-                item: item.clone(),
+                item,
             };
-            out.entry(file.into()).or_default().push((slice, 0.0));
+            out.0.entry(file).or_default().push((slice, 0.0));
         }
-        for slices in out.values_mut() {
+        for slices in out.0.values_mut() {
             slices.sort_by(|(a, _), (b, _)| a.from.total_cmp(&b.from));
             let mut furthest = f64::NEG_INFINITY;
             for (slice, till) in slices {
@@ -56,7 +58,7 @@ impl ByRecording {
                 *till = furthest;
             }
         }
-        ByRecording(out)
+        out
     }
 
     /// Can a timeline interval be looked up in the recording index too?
@@ -84,7 +86,7 @@ impl ByRecording {
             .iter()
             .rev()
             .take_while(move |(_, furthest)| *furthest >= content - EDGE)
-            .map(move |(slice, _)| (slice.item.timeline_time(content), &slice.item))
+            .map(move |(slice, _)| (slice.item.timeline_time(content), slice.item))
             .filter(move |(t, item)| {
                 *t >= item.position - EDGE && *t < item.end() - EDGE && near.is_none_or(|at| (at - t).abs() <= ONE_PLACE)
             })
@@ -92,22 +94,51 @@ impl ByRecording {
 }
 
 /// A group's lanes, read once.
-pub struct Playing {
+pub struct Playing<'a> {
     /// Each class, the tracks that say where it plays, the first first.
     order: BTreeMap<ClassLabel, Vec<usize>>,
     /// What a class no track is a source for goes by.
     any: Vec<usize>,
-    tracks: Vec<Lanes>,
+    tracks: Vec<Lanes<'a>>,
 }
 
-impl Lanes {
-    fn of(song: &Song, track: &GroupTrack) -> Option<Lanes> {
+/// Keep lane order independent of document order. Read the item list
+/// once even when a kit spans dozens of tracks.
+struct LaneItems<'a>(BTreeMap<(TrackId, LaneId), Vec<&'a Item>>);
+
+impl<'a> LaneItems<'a> {
+    fn read(items: impl IntoIterator<Item = &'a Item>, tracks: &[&GroupTrack]) -> Self {
+        let mut lanes = BTreeMap::new();
+        for track in tracks {
+            if let Some(pair) = track.lanes {
+                lanes.insert((track.track, pair.source), Vec::new());
+                lanes.insert((track.track, pair.edit), Vec::new());
+            }
+        }
+        if !lanes.is_empty() {
+            for item in items {
+                if let Some(lane) = item.lane
+                    && let Some(row) = lanes.get_mut(&(item.track, lane))
+                {
+                    row.push(item);
+                }
+            }
+            for row in lanes.values_mut() {
+                row.sort_by(|a, b| a.position.total_cmp(&b.position).then(a.id.cmp(&b.id)));
+            }
+        }
+        Self(lanes)
+    }
+}
+
+impl<'a> Lanes<'a> {
+    fn of(items: &LaneItems<'a>, track: &GroupTrack) -> Option<Self> {
         let lanes = track.lanes?;
-        let source = song.on_lane(track.track, Some(lanes.source));
-        let pieces = song.on_lane(track.track, Some(lanes.edit));
-        let edit = ByRecording::of(&pieces);
+        let source = items.0[&(track.track, lanes.source)].clone();
+        let pieces = &items.0[&(track.track, lanes.edit)];
+        let edit = ByRecording::of(pieces);
         let aligned = source.len() == pieces.len()
-            && source.iter().zip(&pieces).all(|(a, b)| {
+            && source.iter().zip(pieces).all(|(a, b)| {
                 a.position == b.position
                     && a.length == b.length
                     && a.rate == b.rate
@@ -154,17 +185,17 @@ fn belongs(times: &[f64], at: f64, t: f64) -> bool {
         .all(|twin| (at - t).abs() <= (twin - t).abs() + ONE_PLACE)
 }
 
-impl Playing {
+impl<'a> Playing<'a> {
     /// The lanes of every track of `group` that has them.
     #[must_use]
-    pub fn of(song: &Song, group: &EditGroup) -> Playing {
+    pub fn of(song: &'a Song, group: &EditGroup) -> Self {
         let classes: Vec<ClassLabel> = group.tracks.iter().flat_map(|t| t.classes.iter().cloned()).collect();
         Playing::for_classes(song, group, &classes)
     }
 
     /// The lanes that say where events of `classes` play.
     #[must_use]
-    pub fn for_classes(song: &Song, group: &EditGroup, classes: &[ClassLabel]) -> Playing {
+    pub fn for_classes(song: &'a Song, group: &EditGroup, classes: &[ClassLabel]) -> Self {
         let with_lanes: Vec<&GroupTrack> = group.tracks.iter().filter(|t| t.lanes.is_some()).collect();
         let order_of = |class: Option<&ClassLabel>| -> Vec<usize> {
             let source = |t: &&GroupTrack| class.is_some_and(|c| t.classes.contains(c));
@@ -172,10 +203,11 @@ impl Playing {
             let rest = with_lanes.iter().enumerate().filter(|(_, t)| !source(t));
             own.chain(rest).map(|(i, _)| i).collect()
         };
+        let items = LaneItems::read(song.items.all().iter(), &with_lanes);
         Playing {
             order: classes.iter().map(|c| (c.clone(), order_of(Some(c)))).collect(),
             any: order_of(None),
-            tracks: with_lanes.iter().filter_map(|t| Lanes::of(song, t)).collect(),
+            tracks: with_lanes.iter().filter_map(|t| Lanes::of(&items, t)).collect(),
         }
     }
 
@@ -285,4 +317,33 @@ fn a_thousand_copies_check_only_two_neighbours_and_keep_crossfade_ties() {
             }
         }
     }
+}
+
+#[test]
+fn a_kit_reads_every_item_once_and_borrows_the_lane_in_time_order() {
+    let tracks: Vec<_> = (1..=32)
+        .map(|i| {
+            let mut track = GroupTrack::new(TrackId(i), []);
+            track.lanes = Some(crate::EditLanes {
+                source: LaneId(1),
+                edit: LaneId(2),
+            });
+            track
+        })
+        .collect();
+    let items: Vec<_> = (1..=1000)
+        .rev()
+        .map(|i| {
+            let mut item = Item::new(item::ItemId(i), TrackId(1), "audio", (i / 3) as f64, 1.);
+            item.lane = Some(LaneId(1));
+            item
+        })
+        .collect();
+    let mut visits = 0;
+    let lanes = LaneItems::read(items.iter().inspect(|_| visits += 1), &tracks.iter().collect::<Vec<_>>());
+    assert_eq!(visits, items.len());
+    let first = Lanes::of(&lanes, &tracks[0]).unwrap();
+    assert!(first.source.iter().zip(items.iter().rev()).all(|(a, b)| core::ptr::eq(*a, b)));
+    assert_eq!(first.source.len(), items.len());
+    assert!(Lanes::of(&lanes, &tracks[1]).unwrap().source.is_empty());
 }
