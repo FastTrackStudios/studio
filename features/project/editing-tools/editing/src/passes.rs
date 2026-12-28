@@ -132,7 +132,7 @@ impl Editing {
                 add(item.clone());
             }
         }
-        for group in &mut self.groups {
+        for group in Arc::make_mut(&mut self.groups) {
             if let Some(mic) = group.tracks.iter().find(|t| t.track == track) {
                 let edit = segments
                     .iter()

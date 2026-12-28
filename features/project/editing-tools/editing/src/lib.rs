@@ -54,6 +54,7 @@ mod tests;
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     string::String,
+    sync::Arc,
     vec::Vec,
 };
 
@@ -591,7 +592,8 @@ impl EditGroup {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Editing {
     #[serde(default)]
-    groups: Vec<EditGroup>,
+    // A project snapshot shares the detections until a group changes.
+    groups: Arc<Vec<EditGroup>>,
 }
 
 /// How far a move goes: to a time, or by some milliseconds.
@@ -911,7 +913,7 @@ impl Editing {
             let mut zones = BTreeSet::new();
             group.zones.retain(|zone| check_zone(zone).is_ok() && zones.insert(zone.id));
             group.sort();
-            kept.groups.push(group);
+            Arc::make_mut(&mut kept.groups).push(group);
         }
         kept
     }
@@ -920,7 +922,7 @@ impl Editing {
     #[must_use]
     pub fn without_track(&self, track: TrackId) -> Editing {
         let mut next = self.clone();
-        for group in &mut next.groups {
+        for group in Arc::make_mut(&mut next.groups) {
             group.tracks.retain(|t| t.track != track);
         }
         next
@@ -931,7 +933,7 @@ impl Editing {
     #[must_use]
     pub fn retain_lanes(&self, keep: impl Fn(TrackId, &EditLanes) -> bool) -> Editing {
         let mut next = self.clone();
-        for t in next.groups.iter_mut().flat_map(|group| group.tracks.iter_mut()) {
+        for t in Arc::make_mut(&mut next.groups).iter_mut().flat_map(|group| group.tracks.iter_mut()) {
             if t.lanes.as_ref().is_some_and(|lanes| !keep(t.track, lanes)) {
                 t.lanes = None;
             }
@@ -957,7 +959,10 @@ impl Editing {
     }
 
     fn group_mut(&mut self, id: EditGroupId) -> Result<&mut EditGroup, EditingError> {
-        self.groups.iter_mut().find(|g| g.id == id).ok_or(EditingError::NoSuchGroup { id })
+        Arc::make_mut(&mut self.groups)
+            .iter_mut()
+            .find(|g| g.id == id)
+            .ok_or(EditingError::NoSuchGroup { id })
     }
 
     fn check_tracks(&self, id: EditGroupId, tracks: &[GroupTrack]) -> Result<(), EditingError> {
@@ -1026,11 +1031,11 @@ impl Editing {
                 let mut group = group.clone();
                 group.sort();
                 group.sort_judged();
-                next.groups.push(group);
+                Arc::make_mut(&mut next.groups).push(group);
             }
             EditingAction::RemoveEditGroup { id } => {
                 next.group_mut(*id)?;
-                next.groups.retain(|g| g.id != *id);
+                Arc::make_mut(&mut next.groups).retain(|g| g.id != *id);
             }
             EditingAction::RenameEditGroup { id, name } => next.group_mut(*id)?.name.clone_from(name),
             EditingAction::SetGroupTracks { id, tracks } => {
