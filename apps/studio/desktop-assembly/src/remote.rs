@@ -6,22 +6,25 @@
 //! key that calls: the sound (`sound-link`), the session itself
 //! (`iroh-carrier`) and the desk (`home-link`). There is no endpoint, and
 //! nothing listens, until a person turns [`Remote::turn_on`] on here or opens
-//! something elsewhere ([`journey`]).
+//! something elsewhere ([`journey`]). They're known by a code, or by the
+//! account a person is signed in with ([`account`]).
 //!
 //! The app gives what a home needs ([`Offer`]) and draws what [`Status`] has.
 
+pub mod account;
+mod around;
 pub mod journey;
 
 use std::{
     collections::BTreeMap,
     io,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
     time::{Duration, Instant},
 };
 
 use carrier::{CarrierError, CarrierRef, PeerId};
-use home_link::{DESK, PAIRING, pair};
+use home_link::{DESK, HELLO, PAIRING, hello, pair};
 use home_machine::{
     code::{Code, LASTS},
     desk::House,
@@ -55,6 +58,10 @@ struct Inner {
     folder: PathBuf,
     name: String,
     relay: String,
+    /// What everything here runs on, made when first needed.
+    runtime: OnceLock<Arc<Runtime>>,
+    account: OnceLock<account::Account>,
+    around: around::Around,
     now: Mutex<Now>,
 }
 
@@ -62,19 +69,14 @@ struct Inner {
 struct Now {
     machines: Machines,
     offer: Option<Arc<Offer>>,
-    device: Option<Device>,
+    /// Made when first needed.
+    endpoint: Option<Endpoint>,
     /// Being a home: the task that answers, and who listens.
     answering: Option<Answering>,
     code: Option<Shown>,
     /// Lines from others, by the connection's own number.
     lines: BTreeMap<usize, (EndpointId, &'static str, Connection)>,
     problem: Option<String>,
-}
-
-/// The endpoint, and what its tasks run on: made when first needed.
-struct Device {
-    runtime: Arc<Runtime>,
-    endpoint: Endpoint,
 }
 
 struct Answering {
@@ -122,7 +124,12 @@ pub struct Status {
     /// The code shown, and how long it's still good for.
     pub code: Option<(String, u64)>,
     pub known: Vec<Machine>,
+    /// Whether each of them, by its key, is there: those that were asked
+    /// ([`Remote::look_around`]).
+    pub there: BTreeMap<String, bool>,
     pub here_now: Vec<Guest>,
+    /// The account this device is signed in with; none where nobody can.
+    pub account: Option<account::Signed>,
 }
 
 impl Remote {
@@ -142,6 +149,9 @@ impl Remote {
             folder,
             name,
             relay: OUR_RELAY.into(),
+            runtime: OnceLock::new(),
+            account: OnceLock::new(),
+            around: around::Around::default(),
             now: Mutex::new(Now {
                 machines,
                 problem,
@@ -156,6 +166,7 @@ impl Remote {
 
     #[must_use]
     pub fn status(&self) -> Status {
+        let (account, there) = (self.signed(), self.there());
         let mut now = self.now();
         if now
             .code
@@ -195,7 +206,9 @@ impl Remote {
                 )
             }),
             known: now.machines.known.clone(),
+            there,
             here_now: here.into_values().collect(),
+            account,
         }
     }
 
@@ -286,19 +299,31 @@ impl Remote {
         Ok(())
     }
 
-    /// This device's endpoint, opened if it isn't.
-    fn device(&self) -> Result<(Arc<Runtime>, Endpoint), String> {
-        let mut now = self.now();
-        if let Some(device) = &now.device {
-            return Ok((Arc::clone(&device.runtime), device.endpoint.clone()));
+    fn runtime(&self) -> Result<Arc<Runtime>, String> {
+        if let Some(runtime) = self.0.runtime.get() {
+            return Ok(Arc::clone(runtime));
         }
-        let key = device::key(&self.0.folder.join(KEY)).map_err(|why| why.to_string())?;
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let made = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("other machines")
             .enable_all()
             .build()
             .map_err(|why| why.to_string())?;
+        Ok(Arc::clone(self.0.runtime.get_or_init(|| Arc::new(made))))
+    }
+
+    /// This device's own lasting key, made if there's none.
+    fn key(&self) -> Result<SecretKey, String> {
+        device::key(&self.0.folder.join(KEY)).map_err(|why| why.to_string())
+    }
+
+    /// This device's endpoint, opened if it isn't.
+    fn device(&self) -> Result<(Arc<Runtime>, Endpoint), String> {
+        let runtime = self.runtime()?;
+        let mut now = self.now();
+        if let Some(endpoint) = &now.endpoint {
+            return Ok((runtime, endpoint.clone()));
+        }
         // Only our relay: where a machine is found is then known without
         // asking anyone else.
         let reach = Reach::Anywhere {
@@ -306,13 +331,9 @@ impl Remote {
             public: false,
         };
         let endpoint = runtime
-            .block_on(device::open(key, &reach, Vec::new()))
+            .block_on(device::open(self.key()?, &reach, Vec::new()))
             .map_err(|why| why.to_string())?;
-        let runtime = Arc::new(runtime);
-        now.device = Some(Device {
-            runtime: Arc::clone(&runtime),
-            endpoint: endpoint.clone(),
-        });
+        now.endpoint = Some(endpoint.clone());
         Ok((runtime, endpoint))
     }
 
@@ -360,7 +381,7 @@ impl Remote {
             ),
             desk: home_link::home::Home::new(Arc::clone(&offer.house), Arc::new(may)),
         };
-        endpoint.set_alpns([SOUND, SESSION, DESK].map(<[u8]>::to_vec).into());
+        endpoint.set_alpns([SOUND, SESSION, DESK, HELLO].map(<[u8]>::to_vec).into());
         let task = runtime.spawn(answer_all(self.clone(), endpoint, answers));
         now.answering = Some(Answering {
             task,
@@ -374,8 +395,8 @@ impl Remote {
     /// Nobody is answered any more, and whoever is here is sent away.
     fn stop(&self) {
         let mut now = self.now();
-        if let Some(device) = &now.device {
-            device.endpoint.set_alpns(Vec::new());
+        if let Some(endpoint) = &now.endpoint {
+            endpoint.set_alpns(Vec::new());
         }
         if let Some(answering) = now.answering.take() {
             answering.task.abort();
@@ -476,9 +497,18 @@ async fn answer_all(remote: Remote, endpoint: Endpoint, answers: Answers) {
                 SOUND => "sound",
                 SESSION => "session",
                 DESK => "desk",
+                HELLO => "hello",
                 _ => return,
             };
             let (who, number) = (connection.remote_id(), connection.stable_id());
+            remote.look_first(&who.to_string()).await;
+            if what == "hello" {
+                let known = remote.now().machines.may(&who.to_string()).listen;
+                if hello::answer(connection, known).await {
+                    remote.look_again().await;
+                }
+                return;
+            }
             // One not let in is told so by whichever answers it.
             if remote.now().machines.may(&who.to_string()).listen {
                 remote.now().lines.insert(number, (who, what, connection.clone()));

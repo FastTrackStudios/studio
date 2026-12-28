@@ -10,6 +10,7 @@ is `account-local`.
 | `account-local` | impl | One person named from the configuration (`studio-config`'s `person`), no network; signing in is refused. The default |
 | `account-auth` | impl | Signing in at the FastTrackStudio account server, over the auth repository's `auth-client` |
 | `account-fake` | fake | Signs in as whoever a test says |
+| `account-devices` | library | The account's own devices, each speaking by its key: what's asked of the account server, what it answers, when to ask. No network (`docs/devices-and-modes.md`, section 12) |
 | `account-conformance` | conformance | `suite!` for every implementation, `signing_in!` for those that sign in |
 
 **One identity.** The account's person *is* the session's person: `Me::person`

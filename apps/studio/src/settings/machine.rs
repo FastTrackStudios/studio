@@ -1,5 +1,9 @@
 use super::*;
-use crate::machines::{Do, Pairing, machines, use_shown};
+use crate::machines::{
+    Do, Pairing,
+    account::{self, Ask},
+    machines, use_shown,
+};
 use crate::show_follow;
 use device_settings::{DeviceAction, Display, Following};
 use serde_json::{Value, json};
@@ -251,7 +255,10 @@ pub(super) fn Computers() -> Element {
         }
     };
     let Some(s) = shown() else { return rsx! {} };
-    let home = s.home;
+    let on_account = account::devices(&s);
+    let signed = s.home.account.clone();
+    let mut home = s.home;
+    home.known.retain(|machine| machine.by_account.is_none());
     let label = match (home.on, home.listening) {
         (false, _) => "Off",
         (true, true) => "On",
@@ -263,8 +270,14 @@ pub(super) fn Computers() -> Element {
         });
         typed.set(String::new());
     };
+    let others = if signed.is_some() {
+        "Other computers, with a code"
+    } else {
+        "Your other computers"
+    };
     rsx! {
-        Group {title:"Your other computers",
+        if signed.is_some() { YourDevices {devices:on_account} }
+        Group {title:others,
             Field {label:"Open this computer's projects from them",
                 Toggle {mark:"offer",on:home.on,ontoggle:move|on|act(Do::Offer{on})}
                 span {style:"margin-left:10px;color:{DIM};","{label}"}
@@ -315,6 +328,46 @@ pub(super) fn Computers() -> Element {
                     {format!("{} is here now{}{}", guest.name, match guest.direct {Some(true)=>", directly",Some(false)=>", through the relay",None=>""},
                         guest.delay.map_or_else(String::new,|delay|format!(", {} ms behind",delay.as_millis())))}
                 }
+            }
+        }
+    }
+}
+
+/// Signed in with the account, or how to; and the devices that are.
+#[component]
+fn YourDevices(devices: Vec<home_machine::machines::Machine>) -> Element {
+    let shown = use_shown();
+    let mut offer = use_signal(|| true);
+    account::use_looking();
+    let Some(s) = shown() else { return rsx! {} };
+    let Some(signed) = s.home.account.clone() else { return rsx! {} };
+    let words = account::words(&signed);
+    rsx! {
+        Group {title:"Your devices",
+            if signed.signed_in {
+                Field {label:"FastTrackStudio account",
+                    span {"data-testid":"account-address",style:"flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;",
+                        {signed.address.clone().map_or_else(|| "Signed in".to_owned(), |address| format!("Signed in as {address}"))}}
+                    Press {"data-testid":"account-out",style:BUTTON,onclick:move|()|account::ask(Ask::SignOut),"Sign out"}
+                }
+                if !words.is_empty() { Note {"{words}"} }
+                for device in devices {
+                    Field {key:"{device.key}",label:"{device.name}",
+                        span {"data-testid":"account-device",style:"flex:1;color:{DIM};",
+                            {[account::kind(&device), account::there(&s, &device)].iter().filter(|words| !words.is_empty()).copied().collect::<Vec<_>>().join(" · ")}}
+                        Press {"data-testid":"account-remove",style:BUTTON,onclick:{let key=device.key.clone();move|()|account::ask(Ask::Remove{key:key.clone()})},"Remove this device"}
+                    }
+                }
+                Note {"Every device signed in with your account is here by itself. One you remove, or sign out, is let in no more."}
+            } else {
+                Field {label:"Let your devices open this computer's projects",
+                    Toggle {mark:"offer-signed-in",on:offer(),ontoggle:move|on|offer.set(on)}
+                }
+                Note {"Whoever is signed in with your account can then open, change and hear this computer's projects. Don't sign in on a computer you share."}
+                Field {label:"FastTrackStudio account",
+                    Press {"data-testid":"account-in",style:BUTTON,onclick:move|()|account::ask(Ask::SignIn{offer:offer()}),"Sign in…"}
+                }
+                if !words.is_empty() { Note {"{words}"} }
             }
         }
     }
