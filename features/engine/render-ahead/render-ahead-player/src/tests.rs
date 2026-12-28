@@ -112,6 +112,27 @@ fn chunks_start_small_and_grow() {
     assert_eq!(chunk_size(9500, 128, 1024, 9600), 128);
 }
 
+#[test]
+fn a_late_worker_can_get_out_of_the_one_block_trap() {
+    let prefs = Prefs::at(48_000);
+    for block in [32, 64] {
+        let mut place = Place::new(course(0., block));
+        let mut played = 0;
+        for round in 0..2 {
+            let missed = place.produced < played;
+            place.catch_up(played, None);
+            let frames = prefs.next_chunk(0, block, 9600, missed);
+            assert_eq!(frames, if round == 0 { block } else { 1024 });
+            let (_, next) = place.course.next(frames, None);
+            place.advance(frames, next);
+            // Two blocks of fixed work plus 25% per sample.
+            played += (2 * block + frames / 4) as u64;
+        }
+        assert!(place.produced > played);
+        assert_eq!(prefs.next_chunk(0, block, 3 * block, true), 3 * block);
+    }
+}
+
 fn player(fade_len: usize) -> (Player, Rings, Arc<Control>, Arc<Counters>) {
     let (control, counters) = (Arc::new(Control::default()), Arc::new(Counters::default()));
     let (p, rings) = Player::new(control.clone(), counters.clone(), 128, fade_len);
