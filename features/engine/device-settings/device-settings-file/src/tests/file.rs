@@ -48,6 +48,18 @@ fn a_change_is_a_readable_file_that_reads_back_the_same() {
 }
 
 #[test]
+fn the_look_of_each_effect_reads_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("device.styx");
+    let looks: std::collections::BTreeMap<String, String> = [("de-esser".into(), "someone.de-esser.night".into())].into();
+    let store = SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION);
+    store.change(DeviceAction::EffectLooks(looks.clone())).unwrap();
+    let again = SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION);
+    assert_eq!(again.settings().effect_looks, looks);
+    assert_eq!(again.trouble(), None);
+}
+
+#[test]
 fn a_group_that_doesn_t_read_is_its_default_and_the_file_is_kept_aside() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("device.styx");

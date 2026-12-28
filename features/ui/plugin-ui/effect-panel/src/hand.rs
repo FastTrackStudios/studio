@@ -73,6 +73,10 @@ pub struct Hand {
     last: Option<(f64, (f64, f64))>,
     /// The left button is down on the face.
     holds: bool,
+    /// The control whose value is typed once the button comes up. Not
+    /// before: the click gives the panel the keyboard as it ends, and would
+    /// take it from a field already open.
+    types: Option<String>,
     /// Where the pointer last was.
     at: (f64, f64),
     mods: Modifiers,
@@ -89,6 +93,7 @@ impl Hand {
             Button::Right => return changed(panel.context_click(x, y, t)),
             Button::Middle => return Heard::default(),
         }
+        self.types = None;
         let double = self
             .last
             .is_some_and(|(at, (lx, ly))| t - at <= DOUBLE_MS && (x - lx).hypot(y - ly) <= DOUBLE_PX);
@@ -100,7 +105,7 @@ impl Hand {
         };
         if double && let Some(address) = parameter {
             if press.mods.option {
-                heard.entry = Some(address);
+                self.types = Some(address);
             } else {
                 // One with nothing to write has nothing to reset.
                 heard.changes = panel.reset(&address).unwrap_or_default();
@@ -138,7 +143,10 @@ impl Hand {
         match button {
             Button::Right => changed(panel.context_release(x, y, t)),
             Button::Middle => Heard::default(),
-            Button::Left if !self.holds => Heard::default(),
+            Button::Left if !self.holds => Heard {
+                entry: self.types.take(),
+                ..Heard::default()
+            },
             Button::Left => {
                 self.holds = false;
                 let mut changes = panel.pointer(Pointer::Up { x, y, button }, t);
@@ -165,6 +173,7 @@ impl Hand {
     /// The gesture was taken away (a touch the system claimed): a drag puts
     /// back what it moved.
     pub fn cancel(&mut self, panel: &mut PanelSurface, t: f64) -> Heard {
+        self.types = None;
         let held = std::mem::take(&mut self.holds).then_some(false);
         Heard {
             changes: panel.pointer(Pointer::Leave, t),
@@ -184,6 +193,7 @@ impl Hand {
     /// what is pressed on it is let go where it is, and its last changes are
     /// these.
     pub fn close(&mut self, panel: &mut PanelSurface, t: f64) -> Heard {
+        self.types = None;
         let mut heard = self.release(panel, self.at, Button::Left, t);
         heard.and(changed(panel.close(t)));
         heard

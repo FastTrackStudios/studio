@@ -52,6 +52,26 @@ pub(crate) fn serve(engine: &Engine, args: &Value) -> Result<Value, String> {
                     .change_settings(DeviceAction::PluginFolders(folders))
                     .map_err(|e| e.to_string())?;
             }
+            "effect_looks" => {
+                // One effect at a time or several; null takes a choice away,
+                // and on its own all of them.
+                let mut looks = engine.device_settings().effect_looks;
+                if value.is_null() {
+                    looks.clear();
+                } else {
+                    let changes: std::collections::BTreeMap<String, Option<String>> =
+                        serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                    for (effect, look) in changes {
+                        match look {
+                            Some(look) => looks.insert(effect, look),
+                            None => looks.remove(&effect),
+                        };
+                    }
+                }
+                engine
+                    .change_settings(DeviceAction::EffectLooks(looks))
+                    .map_err(|e| e.to_string())?;
+            }
             "rescan" => {
                 if boolean()? {
                     return engine

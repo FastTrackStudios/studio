@@ -69,7 +69,7 @@ fn a_new_compressor_shows_its_pro() {
 #[test]
 fn the_views_are_the_pro_and_the_faces() {
     let library = library();
-    let choices = view::choices(&library, "comp", &Held::new());
+    let choices = view::choices(&library, &Looks::default(), "comp", &Held::new());
     assert_eq!(choices[0].id, None);
     assert!(
         choices
@@ -289,7 +289,7 @@ fn the_de_esser_shows_its_pro() {
 fn a_narrow_place_names_the_view_and_the_algorithm() {
     let library = library();
     let held: Held = [("profile".to_string(), 2.0), ("lookahead".to_string(), 4.0)].into_iter().collect();
-    let on_face = view::label(&library, "comp", Some(LA2A), &held).unwrap();
+    let on_face = view::label(&library, &Looks::default(), "comp", Some(LA2A), &held).unwrap();
     assert_eq!(
         on_face,
         view::Label {
@@ -298,7 +298,7 @@ fn a_narrow_place_names_the_view_and_the_algorithm() {
             pro_settings: 1
         }
     );
-    let on_pro = view::label(&library, "comp", None, &held).unwrap();
+    let on_pro = view::label(&library, &Looks::default(), "comp", None, &held).unwrap();
     assert_eq!(on_pro.view, "Pro");
     assert_eq!(on_pro.algorithm.as_deref(), Some("LA-2A"));
     assert_eq!(on_pro.pro_settings, 0);

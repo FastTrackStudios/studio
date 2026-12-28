@@ -23,6 +23,7 @@
 
 extern crate alloc;
 
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 
 use audio_device::{OutputAction, OutputChoice};
@@ -208,6 +209,10 @@ pub struct DeviceSettings {
     pub open_home: bool,
     #[serde(default)]
     pub plugin_folders: alloc::vec::Vec<String>,
+    /// The look each effect opens with, by the effect's id: an installed
+    /// look's id. An effect left out opens with the factory's.
+    #[serde(default)]
+    pub effect_looks: BTreeMap<String, String>,
 }
 
 impl DeviceSettings {
@@ -271,6 +276,7 @@ pub enum DeviceAction {
     Midi(midi_device::MidiState),
     OpenHome(bool),
     PluginFolders(alloc::vec::Vec<String>),
+    EffectLooks(BTreeMap<String, String>),
     Import(alloc::boxed::Box<DeviceSettings>),
 }
 
@@ -305,6 +311,7 @@ impl DeviceSettings {
             DeviceAction::PluginFailure(value) => next.plugin_failure = *value,
             DeviceAction::OpenHome(on) => next.open_home = *on,
             DeviceAction::PluginFolders(folders) => next.plugin_folders = folders.clone(),
+            DeviceAction::EffectLooks(looks) => next.effect_looks = looks.clone(),
             DeviceAction::Midi(state) => {
                 next.midi = state.clone();
                 next.midi.ports.clear();

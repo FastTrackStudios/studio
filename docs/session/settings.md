@@ -12,7 +12,7 @@ Open **View → Settings** with **Ctrl+,** or **⌘,**. Add Shift to go straight
 | Recording | Choose the file depth, take name, folder, low-space warning, input labels and monitoring for new tracks. Count-in, pre-roll and post-roll belong to the song. |
 | Editing | Set snap, ripple, item double-click, split fades and crossfades. Choose which point stays still during horizontal or vertical zoom. Dragging at the edge normally scrolls. Enable drag zoom for either direction to zoom out instead. |
 | Keyboard & Mouse | Open the Action List to choose bindings or preview and import REAPER keyboard and mouse configuration files. |
-| Appearance | Show a line under the pointer and set the meter update rate. The default is 60 Hz. |
+| Appearance | Show a line under the pointer and set the meter update rate. The default is 60 Hz. Choose the look each effect opens with when more than the factory's is installed. |
 | Plug-ins | Inspect the default search paths, add full folder paths and rescan CLAP and VST3 bundles. The scan lists failed bundles with reasons. |
 | Export | Set WAV or AIFF format, depth, sample rate, channels, dither, level, folder and file name for Render. Choose how to handle a plug-in that stops processing during an offline print. |
 | Devices & Sharing | Allow following, identify connected peers, reveal the pass or replace it. Available when the app hosts the show link. |
@@ -69,6 +69,7 @@ Start `session mcp --tools window` and call `studio_settings` (the served `studi
 | `{"open_home":true}` | Start at Home. |
 | `{"sample_rate":44100}` | Request 44.1 kHz on the next audio start. Use 0 for the device default. |
 | `{"plugin_folders":["/absolute/path"]}` | Replace additional search folders. Use an empty array to clear them. |
+| `{"effect_looks":{"eq":"someone.eq.look"}}` | Open an effect with an installed look, for every slot that has no view of its own. `null` for one effect returns it to the factory look, `{"effect_looks":null}` returns all. |
 | `{"stop":"stay"}` | Leave the cursor in place on stop. Use `return` to restore the default. |
 | `{"display":{"meter_hz":30,"pointer_line":true}}` | Change only those display fields. Zoom anchors are numbered from 0 in the order shown. |
 | `{"plugin_failure":"warn"}` | Choose `warn`, `stop` or `report`. |

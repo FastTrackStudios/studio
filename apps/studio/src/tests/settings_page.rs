@@ -27,6 +27,7 @@ fn Page() -> Element {
     });
     let view = View {
         engine: None,
+        looks: Default::default(),
         command: Default::default(),
         zooming: timeline_view_model::tools::ZoomingCell::default(),
         pointer_line: Rc::new(Cell::new(false)),
