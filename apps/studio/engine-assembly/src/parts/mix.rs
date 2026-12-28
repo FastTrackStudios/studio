@@ -1959,6 +1959,34 @@ impl Mix {
         (tracks, master)
     }
 
+    /// A missing insert already has the right ports and pass-through
+    /// processor. Release its temporary silence permanently, including on
+    /// later bypass changes, and refresh any muted tracks, sends and master.
+    pub(super) fn finish_missing(&mut self, project: &ProjectState, slots: &[Effect], rebuilding: bool) {
+        for &id in slots {
+            let Some(node) = self.effects.get_mut(&id) else { continue };
+            if let Some(waiting) = node.pending_insert.take() {
+                waiting.store(false, std::sync::atomic::Ordering::Relaxed);
+            }
+            let why = effects::Unmade::Host {
+                error: plugin_host::PluginError::NoSuchPlugin {
+                    id: node.made.kind.processor().to_string(),
+                },
+            };
+            if let Some(run) = project_graph::effects::find(&project.effects, id) {
+                let (stage, shown) = loaded_as(&node.made, &self.built_ins, self.hosting.as_deref(), run.owner, project);
+                self.loading
+                    .problem_once(stage, &shown, loading::ProblemKind::Unavailable, why.to_string());
+                self.loading.item_once(stage, &shown, 0);
+            }
+            node.status = EffectStatus::Unavailable { why };
+        }
+        if !rebuilding {
+            self.follow_levels(project);
+            self.follow_sides(project);
+        }
+    }
+
     fn follow_levels(&mut self, project: &ProjectState) {
         let (loading, waiting) = self.loading_strips(project);
         self.metronome.follow(&project.tempo);

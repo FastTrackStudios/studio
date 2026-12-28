@@ -548,6 +548,45 @@ fn unrelated_scan_progress_does_not_retry_unavailable_slots() {
 }
 
 #[test]
+fn a_final_miss_releases_the_strip_without_remaking_the_insert() {
+    use transport::Transport as _;
+    let scan = Arc::new(Scan::default());
+    let engine = engine_holding(&scan, &PluginId::new(Format::Clap, "missing"), "Absent");
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("tone.wav");
+    super::loading::tone(&path, 48_000);
+    let tone = audio_item::AudioItem::new(path.to_string_lossy().into_owned());
+    engine
+        .project
+        .execute(
+            item::ItemAction::AddItem {
+                item: tone.item(item::ItemId(1), TrackId(1), 0.0, 1.0),
+            }
+            .into(),
+        )
+        .unwrap();
+    engine
+        .transport
+        .execute(transport::TransportAction::SetMetronome { on: false })
+        .unwrap();
+    engine.transport.execute(transport::TransportAction::Play).unwrap();
+    let sounds = || {
+        let mut samples = Vec::new();
+        engine.render_part(4096, &mut samples).unwrap();
+        samples.iter().any(|sample| sample.abs() > 0.01)
+    };
+    assert!(!sounds());
+    let made = engine.mix.lock().unwrap().made_effects;
+    let described = scan.refused.load(Ordering::SeqCst);
+    scan.finish();
+    engine.wait_for_plugins(Duration::from_secs(10)).unwrap();
+    assert_eq!(engine.mix.lock().unwrap().made_effects, made);
+    assert_eq!(scan.refused.load(Ordering::SeqCst), described);
+    assert!(!waiting(&engine));
+    assert!(sounds());
+}
+
+#[test]
 fn a_matching_bundle_plays_before_the_rest_of_the_scan_ends() {
     for id in [plugin_host_fake::gain(), PluginId::new(Format::Vst, "Gain.vst")] {
         let scan = Arc::new(Scan::default());
