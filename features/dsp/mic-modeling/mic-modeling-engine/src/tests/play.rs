@@ -321,8 +321,8 @@ fn no_parameter_in_any_mode_allocates_on_the_audio_thread() {
 
 #[test]
 fn one_insert_at_playback_and_export_sizes_plays_the_same_samples() {
-    fn play(sizes: &[u32]) -> [Vec<u32>; 2] {
-        let (controller, mut mic) = Mic::insert(RATE, common::models(), "5031").unwrap();
+    fn play(slot: &str, sizes: &[u32]) -> [Vec<u32>; 2] {
+        let (controller, mut mic) = Mic::insert(RATE, common::models(), slot).unwrap();
         let mut rig = Rig::new(
             &mic,
             &Format {
@@ -360,10 +360,18 @@ fn one_insert_at_playback_and_export_sizes_plays_the_same_samples() {
         }
         out
     }
-    let export = play(&[1024]);
+    let export = play("5031", &[1024]);
     assert!(export[0].iter().any(|&bits| f32::from_bits(bits).abs() > 0.01));
+    // Copying the insert or duplicating its track assigns a fresh block ID.
+    for duplicate in ["5032", "5052", "track-copy-1"] {
+        let copy = play(duplicate, &[32]);
+        for (a, b) in copy.iter().zip(&export) {
+            assert_eq!(a.len(), b.len());
+            assert_eq!(a.iter().zip(b).position(|(x, y)| x != y), None, "copy {duplicate}");
+        }
+    }
     for sizes in [&[16][..], &[32], &[64], &[128], &[256], &[512], &[17, 32, 511, 1024, 127]] {
-        let playback = play(sizes);
+        let playback = play("5031", sizes);
         for (channel, (a, b)) in playback.iter().zip(&export).enumerate() {
             assert_eq!(a.len(), b.len());
             assert_eq!(a.iter().zip(b).position(|(x, y)| x != y), None, "{sizes:?}, channel {channel}");
