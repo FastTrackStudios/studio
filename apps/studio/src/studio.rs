@@ -137,7 +137,23 @@ impl Apart {
     /// one before makes, as one step: all of them, or none when one is
     /// refused. The answer is the last one's.
     pub fn run_together(&self, edits: &[Action]) -> RanApart {
-        self.ran(self.still_open().and_then(|()| self.work_out(edits)))
+        self.ran(self.still_open().and_then(|()| {
+            // A resolved batch (such as a copied track and its clips) needs
+            // no intermediate song per action. Apply the same checks and
+            // linked edits as Studio::execute_all, then publish one step.
+            if !edits.is_empty()
+                && let Some(actions) = edits.iter().map(Action::project).collect::<Option<Vec<_>>>()
+            {
+                let state = self.project.state();
+                studio_engine::unless_compared(&state, &actions)?;
+                let actions = studio_engine::with_following_edits(&state, actions);
+                self.still_open()?;
+                let before = self.shared.version();
+                self.project.execute_all(actions)?;
+                return Ok((Some(Value::Null), Some(before)));
+            }
+            self.work_out(edits)
+        }))
     }
 
     pub(crate) fn hear(&self, state: Arc<ProjectState>) {
@@ -982,7 +998,7 @@ impl Studio {
     /// `action`, a MIDI input or output set by its number alone with the
     /// port at that number beside it: the engine's rule
     /// (`studio_engine::Engine::run`), for what this copy does itself.
-    fn name_ports(&self, action: Action) -> Action {
+    pub(crate) fn name_ports(&self, action: Action) -> Action {
         match action {
             Action::Mixer(
                 change @ (mixer::MixerAction::SetInput { port: None, .. } | mixer::MixerAction::SetMidiOutput { port: None, .. }),
