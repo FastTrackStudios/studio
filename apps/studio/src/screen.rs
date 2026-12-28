@@ -6302,6 +6302,21 @@ impl Reversal {
         }
     }
 
+    fn same_pair(&self, other: &Self) -> bool {
+        self.before.ptr_eq(&other.before) && self.after.ptr_eq(&other.after)
+    }
+
+    // After a costly reversal, the next key may already be on its way
+    // as we claim the tail. Give it one repeat interval to cancel. Any
+    // other request ends the wait at once, preserving queue order.
+    fn wait_for_opposite(&self, previous: Option<&(Self, std::time::Instant)>, now: std::time::Instant) -> Option<std::time::Duration> {
+        let (last, finished) = previous?;
+        if !self.same_pair(last) || self.direction == last.direction || self.claimed.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        std::time::Duration::from_millis(650).checked_sub(now.saturating_duration_since(*finished))
+    }
+
     fn claim(&self) -> bool {
         !self.claimed.swap(true, std::sync::atomic::Ordering::Relaxed)
     }
@@ -6309,8 +6324,7 @@ impl Reversal {
     fn enqueue(&self, tail: &mut Option<Self>) {
         if let Some(previous) = tail.take()
             && self.direction != previous.direction
-            && self.before.ptr_eq(&previous.before)
-            && self.after.ptr_eq(&previous.after)
+            && self.same_pair(&previous)
             && previous.claim()
         {
             // Both still get answers, so the window drains its busy count
@@ -6344,9 +6358,19 @@ fn a_burst_writes_only_the_unmatched_reversal_after_a_started_write() {
         .collect();
     assert_eq!(burst.iter().filter(|key| key.claim()).count(), 0);
     let redo = Reversal::new(&view, Redo);
+    let now = std::time::Instant::now();
+    let costly = (first, now);
+    assert!(redo.wait_for_opposite(None, now).is_none());
+    assert!(redo.wait_for_opposite(Some(&costly), now).is_some());
+    assert!(
+        redo.wait_for_opposite(Some(&costly), now + std::time::Duration::from_secs(1))
+            .is_none()
+    );
+    assert!(burst[0].wait_for_opposite(Some(&costly), now).is_none());
     redo.enqueue(&mut tail);
     view.after = Default::default();
     let other = Reversal::new(&view, Undo);
+    assert!(other.wait_for_opposite(Some(&costly), now).is_none());
     other.enqueue(&mut tail);
     assert!(redo.claim());
     assert!(other.claim());
@@ -6371,7 +6395,28 @@ impl EngineAsks {
         let (asks, asked) = std::sync::mpsc::channel::<(crate::studio::Apart, Vec<Action>, AskedFor, crate::studio::Source)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (apart, mut actions, wanted, source) in asked {
+            let mut next = None;
+            let mut costly = None;
+            while let Some((apart, mut actions, wanted, source)) = next.take().or_else(|| asked.recv().ok()) {
+                if let AskedFor::Reverse(key) = &wanted
+                    && let Some(interval) = key.wait_for_opposite(costly.as_ref(), std::time::Instant::now())
+                {
+                    next = asked.recv_timeout(interval).ok();
+                }
+                // Keep the repeat interval across cancelled pairs, even
+                // when the worker catches up between adjacent keys.
+                if let AskedFor::Reverse(key) = &wanted {
+                    if let Some((last, time)) = &mut costly {
+                        if key.same_pair(last) {
+                            *last = key.clone();
+                            *time = std::time::Instant::now();
+                        } else {
+                            costly = None;
+                        }
+                    }
+                } else {
+                    costly = None;
+                }
                 if let AskedFor::Staging(_, token) = &wanted
                     && std::sync::Arc::strong_count(token) == 1
                 {
@@ -6384,6 +6429,7 @@ impl EngineAsks {
                     let _ = answer.send((apart.cancelled(), wanted, source));
                     continue;
                 }
+                let started = std::time::Instant::now();
                 let ran = match actions.pop() {
                     Some(action) if actions.is_empty() => apart.run(action),
                     last => {
@@ -6391,6 +6437,14 @@ impl EngineAsks {
                         apart.run_together(&actions)
                     }
                 };
+                if let AskedFor::Reverse(key) = &wanted
+                    && started.elapsed() > std::time::Duration::from_millis(500)
+                    && ran.answer.is_ok()
+                    && let (Some(before), Some(after)) = (key.before.upgrade(), key.after.upgrade())
+                    && after.items.changed_since(&before.items).len() >= 1000
+                {
+                    costly = Some((key.clone(), std::time::Instant::now()));
+                }
                 if let AskedFor::Save(Some(reply)) = &wanted {
                     let _ = reply.send(ran.answer.clone());
                 }
