@@ -482,3 +482,68 @@ fn a_locate_is_declicked_where_it_is_heard_rendered_whole() {
 fn a_locate_is_declicked_where_it_is_heard_rendered_ahead() {
     a_locate_is_declicked_where_it_is_heard("heard-ahead", true);
 }
+
+/// What leaves for another machine says where in the song each frame is:
+/// the snare's samples are their own places, so a frame that says it's
+/// sample 96,000 must hold 96,000. With 200 frames of latency beside it,
+/// through a locate and a stop, whole and ahead; and it's what the device
+/// was handed, bit for bit.
+#[test]
+fn the_sound_that_leaves_says_which_sample_of_the_song_each_frame_is() {
+    const SCALE: f32 = 1.0 / (1 << 20) as f32;
+    let places: Vec<f32> = (0..5 * SR).map(|n| n as f32 * SCALE).collect();
+    let silence = vec![0.0; places.len()];
+    for ahead in [false, true] {
+        let song = song(
+            &format!("outgoing-{ahead}"),
+            &[("Kick", silence.clone()), ("Snare", places.clone())],
+            &["Kick"],
+            200,
+        );
+        let mut reader = song.engine.outgoing.read();
+        let mut pieces = Vec::new();
+        let device = play(&song, ahead, 600, &mut |song, b| {
+            match b {
+                200 => song.transport(TransportAction::Seek { seconds: 2.0 }),
+                500 => song.transport(TransportAction::Stop),
+                _ => {}
+            }
+            pieces.extend(std::iter::from_fn(|| reader.take(BLOCK)));
+        });
+        pieces.extend(std::iter::from_fn(|| reader.take(BLOCK)));
+        assert!(pieces.iter().all(|piece| piece.missed == 0));
+        let left: Vec<f32> = pieces.iter().flat_map(|piece| piece.samples.iter().step_by(2).copied()).collect();
+        assert_eq!(left.len(), device.len(), "ahead {ahead}");
+        assert!(
+            left.iter().zip(&device).all(|(a, b)| a.to_bits() == b.to_bits()),
+            "ahead {ahead}: what leaves is what the device was handed"
+        );
+        let marks: Vec<live_tap::Mark> = pieces.iter().flat_map(|piece| piece.marks.iter().copied()).collect();
+        let begun = pieces[0].clock;
+        // Fading at a start, a jump and a stop, a sample isn't its place.
+        let fades: Vec<u64> = marks
+            .windows(2)
+            .filter(|pair| pair[0].at(pair[1].clock) != pair[1])
+            .map(|pair| pair[1].clock)
+            .chain([marks[0].clock])
+            .collect();
+        let (mut checked, mut after_the_jump) = (0, 0);
+        for (k, sample) in left.iter().enumerate() {
+            let clock = begun + k as u64;
+            let Some(mark) = marks.iter().rfind(|mark| mark.clock <= clock) else {
+                continue;
+            };
+            let near = |at: &u64| clock.abs_diff(*at) <= 2 * transport::DECLICK_FRAMES;
+            if !mark.playing() || fades.iter().any(near) {
+                continue;
+            }
+            assert_eq!(f64::from(sample / SCALE), mark.at(clock).position, "ahead {ahead}, frame {clock}");
+            checked += 1;
+            after_the_jump += usize::from(mark.position >= 96_000.0);
+        }
+        assert!(
+            checked > 450 * BLOCK && after_the_jump > 280 * BLOCK,
+            "ahead {ahead}: {checked}, {after_the_jump}"
+        );
+    }
+}

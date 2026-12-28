@@ -13,6 +13,8 @@ kind = "impl"
 processor.workspace = true
 audio.workspace = true
 time.workspace = true
+# Where in the song each outgoing frame is (`outgoing`).
+transport.workspace = true
 
 [dev-dependencies]
 # The processor contract's promises (tests/conformance.rs).

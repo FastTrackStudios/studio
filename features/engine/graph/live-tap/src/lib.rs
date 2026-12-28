@@ -17,6 +17,10 @@
 //! copies, loads it again and keeps only the frames the node can't have
 //! written over while it copied. Nothing waits on either side.
 
+mod outgoing;
+
+pub use outgoing::{Mark, Outgoing, OutgoingReader, OutgoingTap, Taken, outgoing};
+
 use std::sync::{
     Arc,
     atomic::{AtomicU32, AtomicU64, Ordering},
