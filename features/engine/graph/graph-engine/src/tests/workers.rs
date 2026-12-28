@@ -167,6 +167,28 @@ fn a_render_on_any_number_of_workers_is_the_render_on_one_thread_bit_for_bit() {
     }
 }
 
+#[test]
+fn short_device_blocks_run_once_in_order_without_allocating() {
+    let mut one = song(0);
+    let mut many = song(7);
+    many.graph.set_event_block_frames(32);
+    many.graph.commit().unwrap();
+    let mut block = Block::new(0, 32, RATE);
+    for _ in 0..200 {
+        one.player.process(&block).unwrap();
+        architect::rt::assert_no_alloc(|| many.player.process(&block).unwrap());
+        let a = one.player.output::<Audio>(one.master, 0).unwrap();
+        let b = many.player.output::<Audio>(many.master, 0).unwrap();
+        for channel in 0..2 {
+            for (x, y) in a.channel(channel).iter().zip(b.channel(channel)).take(32) {
+                assert_eq!(x.to_bits(), y.to_bits());
+            }
+        }
+        block = block.next();
+    }
+    assert_eq!(one.runs.load(Ordering::Relaxed), many.runs.load(Ordering::Relaxed));
+}
+
 /// Old `cells_hand_out_one_index_each` (the scheduler's cells, each index
 /// reached by one thread at a time): every processor is run once a block,
 /// and never by two threads at once.

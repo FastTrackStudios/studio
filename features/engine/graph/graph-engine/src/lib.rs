@@ -115,7 +115,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
     let (thread_meter, thread) = rt::block_meter("graph");
     let (late_meter, late) = rt::block_meter("wake-up lateness");
     let controller = GraphController {
-        event_block_frames: format.max_frames.max(1),
+        device_frames: format.max_frames.max(1),
         timeline_drops: Arc::new(AtomicU64::new(0)),
         format,
         nodes: BTreeMap::new(),
@@ -181,7 +181,8 @@ struct Node {
 #[derive(Default)]
 struct Schedule {
     order: Vec<NodeId>,
-    export: Option<export::Plan>,
+    whole_plan: Option<export::Plan>,
+    export: bool,
     hardware: Vec<(NodeId, DeviceOutput)>,
     monitor_generation: u64,
     steps: Vec<UnsafeCell<Step>>,
@@ -403,7 +404,7 @@ struct Edge {
 /// change is checked as it's made.
 pub struct GraphController {
     format: Format,
-    event_block_frames: u32,
+    device_frames: u32,
     timeline_drops: Arc<AtomicU64>,
     nodes: BTreeMap<NodeId, NodeInfo>,
     edges: Vec<Edge>,
@@ -443,10 +444,10 @@ impl GraphController {
         self.timeline_drops.load(Ordering::Relaxed)
     }
 
-    /// Size new event delay lines for the device cadence even when the
-    /// ahead pass uses a longer block. Set before the first commit.
+    /// Set the device cadence for event delay lines and whole-graph scheduling
+    /// even when the ahead pass uses a longer block. Set before the first commit.
     pub fn set_event_block_frames(&mut self, frames: u32) {
-        self.event_block_frames = frames.max(1);
+        self.device_frames = frames.max(1);
     }
 
     /// Schedule whole offline blocks by dependency from the next commit.
@@ -936,7 +937,10 @@ impl GraphController {
                 .collect();
             (step.slot, from)
         });
-        let export = self.export.then(|| export::Plan::new(fed.clone()));
+        // At 32 frames, simultaneous long convolution partitions can use
+        // the entire period if unrelated tracks wait at every depth. Use
+        // the same ready queue as export for these short device blocks.
+        let whole_plan = (self.export || self.device_frames <= 32).then(|| export::Plan::new(fed.clone()));
         for (s, depth) in depths_of(fed).into_iter().enumerate() {
             if depths.len() <= depth {
                 depths.resize_with(depth + 1, Vec::new);
@@ -978,7 +982,8 @@ impl GraphController {
             inserts,
             schedule: Schedule {
                 order: plan.order.clone(),
-                export,
+                whole_plan,
+                export: self.export,
                 monitor_generation: 0,
                 hardware: self
                     .nodes
@@ -1053,7 +1058,7 @@ impl GraphController {
             (1.., Some(kind)) => {
                 running.insert((*edge, delay), at);
                 let delayed = Delayed {
-                    line: EventLine::new(kind, delay, &self.format, self.event_block_frames, &self.timeline_drops),
+                    line: EventLine::new(kind, delay, &self.format, self.device_frames, &self.timeline_drops),
                     scratch: PortBuffer::new(kind, &self.format),
                 };
                 (Some(delayed), self.running.get(&(*edge, delay)).copied())
@@ -1292,7 +1297,7 @@ struct Depth<'a> {
 // SAFETY: the steps of one depth touch disjoint data: each its own node
 // (`slots[step.slot]`, mutably), its own links and feeds, and the outputs
 // of the nodes feeding it (earlier depths, read only); a node is in one
-// step only. During export and ahead processing the ready bits replace the depth barrier:
+// step only. In a dependency plan the ready bits replace the depth barrier:
 // a step is claimed once and only after acquiring every producer's
 // writes, including those through feeds (see export::Plan).
 unsafe impl Sync for Depth<'_> {}
@@ -1372,7 +1377,7 @@ impl GraphProcessor {
             let schedule = unsafe { &*core.schedule.get() };
             let fill = if held { Fill::Live(lanes) } else { Fill::Whole };
             let started = pool.begin_block((held && pool.workers() != 0).then(|| core.generation.load(Ordering::Acquire)));
-            if pool.alone() || (schedule.export.is_some() && pool.serial_export()) {
+            if pool.alone() || (schedule.export && pool.serial_export()) {
                 let one = |s: usize| {
                     if pumped == Some(s) {
                         return;
@@ -1387,15 +1392,15 @@ impl GraphProcessor {
                     (0..schedule.steps.len()).for_each(one)
                 }
             } else if !held
-                && pumped.is_none()
-                && let Some(plan) = &schedule.export
+                && (!schedule.export || pumped.is_none())
+                && let Some(plan) = &schedule.whole_plan
             {
                 plan.process(
                     pool,
                     Depth {
                         core,
                         schedule,
-                        pumped: None,
+                        pumped,
                         indices: &plan.order,
                         fill: &fill,
                         block,
