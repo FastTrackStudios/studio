@@ -191,6 +191,8 @@ impl std::fmt::Debug for PanelWriter {
 #[derive(Debug, Clone, Default)]
 pub struct Scene {
     pub writer: Option<PanelWriter>,
+    /// The visible positions, independent of values sent to the writer.
+    pub knobs: Rc<RefCell<Option<HeldControls>>>,
     pub project: ProjectState,
     pub timeline: Timeline,
     pub pixels_per_second: f64,
@@ -2237,6 +2239,11 @@ impl KnobDrag {
         let value = turn(self.value, self.y, at.y as f32, fine, Feel::DEFAULT);
         let picked = &scene.timeline.presence.tracks;
         let moved = gang::held_selection(&scene.project, &self.rides, self.id, self.drag, value, self.alone, picked);
+        *scene.knobs.borrow_mut() = Some(if release {
+            Vec::new()
+        } else {
+            moved.iter().map(|m| (m.id, self.drag, m.seen)).collect()
+        });
         let written = scene
             .writer
             .as_ref()
@@ -2471,10 +2478,12 @@ impl Tool for Panel {
                 }
             }
             Input::Cancel => {
-                if self.knob.take().is_some()
-                    && let Some(writer) = &self.scene.borrow().writer
-                {
-                    (writer.touch)(None);
+                if self.knob.take().is_some() {
+                    let scene = self.scene.borrow();
+                    *scene.knobs.borrow_mut() = Some(Vec::new());
+                    if let Some(writer) = &scene.writer {
+                        (writer.touch)(None);
+                    }
                 }
                 (self.row, self.select_on_release) = (None, None);
                 self.scene.borrow_mut().gesture = None;

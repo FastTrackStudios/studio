@@ -14,6 +14,7 @@ fn two_tracks() -> Lanes {
     (lanes.panel, lanes.top) = (200.0, 40.0);
     for (n, name) in ["Kick", "Snare"].into_iter().enumerate() {
         let head = Some(Head {
+            strip: None,
             page: "tcp.row",
             values: Values::new().text("track.name", name),
             key: n as u64,

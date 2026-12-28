@@ -723,7 +723,31 @@ pub fn ArrangementView(
             (writer.touch)(None);
         }
     });
+    let knobs = scene.borrow().knobs.clone();
+    let panel = levels.clone();
+    let show_knobs = use_callback(move |()| {
+        if let Some(held) = knobs.take() {
+            panel.hold(
+                held.into_iter()
+                    .filter_map(|(id, drag, value)| {
+                        use arrangement_canvas::Knob;
+                        use mixer_view_model::hit::Drag;
+                        let knob = match drag {
+                            Drag::Volume => Knob::Volume {
+                                gain: value,
+                                fader: mixer_view_model::fader::fader_position(value),
+                            },
+                            Drag::Pan => Knob::Pan(value),
+                            _ => return None,
+                        };
+                        Some((mixer_view_model::guid_of(id), knob))
+                    })
+                    .collect(),
+            );
+        }
+    });
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
+        show_knobs.call(());
         // An envelope lane under the hand, drawn as it goes; gone once the
         // drag says nothing of it (let go, cancelled).
         let draft = acts.iter().find_map(|act| match act {

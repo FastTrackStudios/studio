@@ -173,6 +173,7 @@ pub fn lanes(look: &Look, song: &Song, lanes: &[Lane], layout: Layout) -> Lanes 
             .flag("lane.alt", n % 2 == 1);
         let head_values = Values::new().text("band.label", &lane.name);
         let head = Some(Head {
+            strip: None,
             page: "band.head",
             key: key_of(head_values.key()),
             values: head_values,

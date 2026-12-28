@@ -183,6 +183,7 @@ pub(crate) fn lanes(
                 strip: track.guid.clone(),
             });
         let head = Some(arrangement_canvas::Head {
+            strip: Some(track.guid.clone()),
             page: "tcp.row",
             key: key_of(head_values.key()),
             values: head_values,
@@ -258,6 +259,7 @@ pub(crate) fn lanes(
     }
     // The panel under the last row, where a double-click adds a track.
     lanes.foot = Some(arrangement_canvas::Head {
+        strip: None,
         page: "tcp.empty",
         values: Values::new(),
         key: 0,
@@ -1174,6 +1176,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         .text("envelope.readout", &view.readout)
         .color("lane.tint", tint);
     let head = Some(arrangement_canvas::Head {
+        strip: None,
         page: "tcp.envelope",
         key: key_of(head_values.key()),
         values: head_values,

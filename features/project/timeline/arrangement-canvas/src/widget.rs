@@ -44,7 +44,7 @@ impl Aim {
 /// identity, held: an address alone is handed to the next lanes made once
 /// these are freed, and those were never drawn; the camera), at what size
 /// in device pixels, and the scene.
-type Frame = ((Rc<Lanes>, Camera), (u32, u32), anyrender::Scene);
+type Frame = ((Rc<Lanes>, Camera, u64), (u32, u32), anyrender::Scene);
 
 /// A frame of what moves painted: what it was drawn from (the lanes frame
 /// it's over, the camera, the play cursor, the meters' and the overlay's
@@ -118,7 +118,7 @@ impl Widget {
     /// Keeps `scene`, painted from `lanes` as `camera` sees them at `size`
     /// device pixels: drawn again only when one of them changes.
     fn keep(&mut self, lanes: &Rc<Lanes>, camera: Camera, size: (u32, u32), scene: anyrender::Scene) {
-        self.kept = Some(((lanes.clone(), camera), size, scene));
+        self.kept = Some(((lanes.clone(), camera, self.painter.borrow().turns()), size, scene));
     }
 
     /// What of `camera` this layer shows: the panel, only down.
@@ -153,7 +153,8 @@ impl blitz_dom::Widget for Widget {
         let Some((lanes, camera)) = self.wanted(logical) else {
             return anyrender::Scene::new();
         };
-        if let Some(((was, seen), size, scene)) = &self.kept
+        if let Some(((was, seen, turns), size, scene)) = &self.kept
+            && (self.layer != Layer::Panel || *turns == self.painter.borrow().turns())
             && !self.pending
             && Rc::ptr_eq(was, &lanes)
             && *seen == camera
@@ -236,7 +237,8 @@ impl blitz_dom::Widget for Widget {
                 .zip(self.aim.get().map(|camera| self.seen(camera)))
                 .is_some_and(|((from, _, _), camera)| {
                     // New lanes (an edit), or the view moved since the last frame.
-                    lanes.as_ref().is_none_or(|lanes| !Rc::ptr_eq(&from.0, lanes))
+                    (self.layer == Layer::Panel && from.2 != self.painter.borrow().turns())
+                        || lanes.as_ref().is_none_or(|lanes| !Rc::ptr_eq(&from.0, lanes))
                         || (from.1.scroll, from.1.zoom, from.1.top, from.1.rows) != (camera.scroll, camera.zoom, camera.top, camera.rows)
                 })
     }
@@ -730,6 +732,38 @@ mod tests {
     /// A song opened after the window: the first, empty lanes painted and
     /// dropped, the song's made where they were (the allocator hands the
     /// freed place back). The window drew the empty lanes on for good.
+    #[test]
+    fn a_knob_invalidates_the_panel_but_keeps_the_lanes() {
+        let lanes = Rc::new(Lanes::empty(theme::pages::Pages::fts()));
+        let shared = Rc::new(RefCell::new(Some(lanes.clone())));
+        let aim = Aim::new();
+        let camera = Camera {
+            scroll: 0.,
+            zoom: 100.,
+            top: 0.,
+            width: 800.,
+            height: 400.,
+            rows: 1.,
+        };
+        aim.set(camera);
+        let levels = crate::Levels::new();
+        let mut items = widget(&shared, &aim);
+        items.painter.borrow_mut().show_levels(levels.clone());
+        let mut panel = widget(&shared, &aim);
+        panel.layer = Layer::Panel;
+        panel.painter = items.painter.clone();
+        items.keep(&lanes, camera, (800, 400), anyrender::Scene::new());
+        panel.keep(&lanes, panel.seen(camera), (800, 400), anyrender::Scene::new());
+        assert!(!panel.needs_redraw());
+        levels.hold([("5".into(), crate::Knob::Pan(0.3))].into());
+        assert!(panel.needs_redraw());
+        assert!(!items.needs_redraw());
+        panel.keep(&lanes, panel.seen(camera), (800, 400), anyrender::Scene::new());
+        levels.hold(Default::default());
+        assert!(panel.needs_redraw());
+        assert!(!items.needs_redraw());
+    }
+
     #[test]
     fn new_lanes_where_the_painted_ones_were_are_painted() {
         let (shared, aim) = (Rc::new(RefCell::new(None)), Aim::new());

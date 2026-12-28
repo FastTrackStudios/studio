@@ -1224,6 +1224,26 @@ fn an_armed_rows_input_field_opens_its_list_and_its_monitor_steps() {
 }
 
 #[test]
+fn a_knob_shows_the_drag_without_writing_and_clears_on_cancel_or_release() {
+    let scene = scene();
+    let mut panel = Panel::new(scene.clone());
+    let held = tool::Held::default();
+    let knobs = scene.borrow().knobs.clone();
+    let at = Point { x: -110., y: 33. };
+    let gain = scene.borrow().project.mixer.strip(GUITAR).gain;
+    for end in [Input::Cancel, Input::Release { at, held }] {
+        panel.input(&panel_geometry(), &press(Point { x: -110., y: 14. }, held));
+        panel.input(&panel_geometry(), &Input::Move { at, held });
+        let shown = knobs.take().unwrap();
+        assert_eq!(shown[0].0, mixer::StripId::Track(GUITAR));
+        assert_ne!(shown[0].2, gain);
+        assert_eq!(scene.borrow().project.mixer.strip(GUITAR).gain, gain);
+        panel.input(&panel_geometry(), &end);
+        assert_eq!(knobs.take(), Some(Vec::new()));
+    }
+}
+
+#[test]
 fn a_knob_dragged_is_one_edit_when_let_go() {
     let scene = scene();
     let mut panel = Panel::new(scene.clone());
