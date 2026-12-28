@@ -2959,11 +2959,23 @@ fn owner(key: &str) -> Option<project::lanes::Owner> {
 
 // ── writing ─────────────────────────────────────────────────────────────
 
-fn track_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+/// Both sides must select the same records when the track list is
+/// unchanged. A master move has none, a strip move just its own. Adding,
+/// removing or renaming tracks still compares the complete records.
+fn track_records(project: &ProjectState, other: &ProjectState) -> BTreeMap<String, Fields> {
+    let all = project.tracks != other.tracks;
     project
         .tracks
         .all()
         .iter()
+        .filter(|track| {
+            let id = track.id;
+            all || project.mixer.strip(id) != other.mixer.strip(id)
+                || project.mixer.look(id) != other.mixer.look(id)
+                || project.mixer.ports(id) != other.mixer.ports(id)
+                || project.routing.parent_send(id) != other.routing.parent_send(id)
+                || project.timebases.track(id) != other.timebases.track(id)
+        })
         .map(|track| {
             let record = TrackRecord {
                 name: track.name.clone(),
@@ -3070,7 +3082,9 @@ fn write_changed(doc: &LoroDoc, before: &ProjectState, after: &ProjectState, cha
         || before.timebases != after.timebases;
     let first = doc.get_map(TRACKS).is_empty();
     if tracks_changed || first {
-        write_records(&doc.get_map(TRACKS), &track_records(before), &track_records(after))?;
+        write_records(&doc.get_map(TRACKS), &track_records(before, after), &track_records(after, before))?;
+    }
+    if before.tracks != after.tracks || first {
         write_order(
             &doc.get_movable_list(ORDER),
             &after.tracks.all().iter().map(|track| track.id.0.to_string()).collect::<Vec<_>>(),
@@ -4477,6 +4491,32 @@ mod items_read_again {
             ])
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_master_move_encodes_no_tracks_and_a_strip_move_only_its_own() {
+        use mixer::{MixerAction, StripId};
+        let mut host = imported_song();
+        host.execute_all(&[track::TrackAction::AddTrack {
+            track: Track::new(TrackId(2), "Room"),
+        }
+        .into()])
+            .unwrap();
+        let before = host.state();
+        let mut peer = host.for_window(2).unwrap();
+        for (id, count) in [(StripId::MASTER, 0), (TrackId(2).into(), 1)] {
+            let change = host.execute_all(&[MixerAction::SetVolume { id, gain: 0.5 }.into()]).unwrap();
+            let after = host.state();
+            assert_ne!(before, after);
+            assert_eq!(track_records(&before, &after).len(), count);
+            assert_eq!(track_records(&after, &before).len(), count);
+            peer.receive(&[change]).unwrap();
+            assert_eq!(peer.state(), after);
+            let undo = host.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+            peer.receive(&[undo]).unwrap();
+            assert_eq!(host.state(), before);
+            assert_eq!(peer.state(), before);
+        }
     }
 
     #[test]

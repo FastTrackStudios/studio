@@ -1270,6 +1270,12 @@ impl Screen {
         if let Action::History(direction) = action
             && let Some(view) = studio.step_view()
         {
+            // A single mixer control already runs in one window turn.
+            // Its inverse can too. Handing it to the socket worker here
+            // makes confirmation wait behind drawing the preview.
+            if studio_engine::Engine::single_fader_step(&view, *direction) {
+                return None;
+            }
             self.presentation.borrow_mut().reverse(&view, *direction, 0);
         }
         self.hear(|| serde_json::to_value(action).unwrap_or_default());
