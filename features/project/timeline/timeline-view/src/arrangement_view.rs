@@ -2882,7 +2882,7 @@ pub fn ArrangementView(
                         title:"Show Master track", "aria-pressed":"{master_shown}",
                         style:"flex:none; height:22px; padding:0 7px; border:0; border-radius:4px; font:600 12px sans-serif; cursor:pointer; color:white;",
                         background: if master_shown { "#3b82f6" } else { "#2a2d33" },
-                        onclick:move |_| move_view.call(timeline::TimelineAction::ShowMaster{on:!master_shown}),
+                        onclick:move |_| run(Some(Edit::Timeline(timeline::TimelineAction::ShowMaster{on:!master_shown}))),
                         "Master"
                     }
                     button {
