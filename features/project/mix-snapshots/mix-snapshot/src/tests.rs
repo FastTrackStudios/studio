@@ -1060,3 +1060,23 @@ fn volume_lock_is_recalled_with_the_fader_and_only_with_volume() {
     assert!(track.volume_locked);
     assert_eq!(track.gain, 0.5);
 }
+
+#[test]
+fn project_copies_share_saved_mixes_and_a_rename_detaches_only_its_own() {
+    let song = Song::new();
+    let first = take(&MixSnapshots::default(), &song, 1, "Rough");
+    let saved = take(&first, &song, 2, "Vocal up");
+    let copy = saved.clone();
+    assert!(Arc::ptr_eq(&saved.snapshots, &copy.snapshots));
+    let rename = RenameSnapshot {
+        id: s(1),
+        name: "Drums".into(),
+    };
+    let (changed, _) = copy.apply(&rename, song.mix()).unwrap();
+    assert_eq!(saved.named("Rough"), Some(s(1)));
+    assert_eq!(changed.named("Drums"), Some(s(1)));
+    assert!(Arc::ptr_eq(&saved.snapshots[&s(2)], &changed.snapshots[&s(2)]));
+    let json = serde_json::to_value(&changed).unwrap();
+    assert_eq!(json["snapshots"]["1"]["name"], "Drums");
+    assert_eq!(serde_json::from_value::<MixSnapshots>(json).unwrap(), changed);
+}

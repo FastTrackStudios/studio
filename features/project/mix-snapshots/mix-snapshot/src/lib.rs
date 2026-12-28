@@ -39,6 +39,7 @@ extern crate alloc;
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     string::{String, ToString},
+    sync::Arc,
     vec::Vec,
 };
 
@@ -986,7 +987,9 @@ pub fn differences(a: &Snapshot, b: &Snapshot, only: Option<&BTreeSet<Category>>
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct MixSnapshots {
     #[serde(default)]
-    snapshots: BTreeMap<SnapshotId, Snapshot>,
+    // A project copy shares the saved mixes. A snapshot edit detaches
+    // the index and just the entries that change, including their FX.
+    snapshots: Arc<BTreeMap<SnapshotId, Arc<Snapshot>>>,
     /// Their order, as a list shows them.
     #[serde(default)]
     order: Vec<SnapshotId>,
@@ -1002,18 +1005,18 @@ pub struct MixSnapshots {
 impl MixSnapshots {
     /// The project supplies the automation owned by the captured strips.
     pub fn keep_rides(&mut self, id: SnapshotId, rides: Rides) {
-        if let Some(s) = self.snapshots.get_mut(&id) {
-            s.rides = Some(rides)
+        if let Some(s) = Arc::make_mut(&mut self.snapshots).get_mut(&id) {
+            Arc::make_mut(s).rides = Some(rides)
         }
     }
 
     /// The snapshots in their order.
     pub fn all(&self) -> impl Iterator<Item = (SnapshotId, &Snapshot)> {
-        self.order.iter().map(|id| (*id, &self.snapshots[id]))
+        self.order.iter().map(|id| (*id, self.snapshots[id].as_ref()))
     }
 
     pub fn get(&self, id: SnapshotId) -> Option<&Snapshot> {
-        self.snapshots.get(&id)
+        self.snapshots.get(&id).map(Arc::as_ref)
     }
 
     /// The one called `name`.
@@ -1042,7 +1045,7 @@ impl MixSnapshots {
         for (id, snapshot) in snapshots {
             if !out.snapshots.contains_key(&id) && check_name(&snapshot.name).is_ok() && out.named(&snapshot.name).is_none() {
                 out.order.push(id);
-                out.snapshots.insert(id, snapshot);
+                Arc::make_mut(&mut out.snapshots).insert(id, Arc::new(snapshot));
             }
         }
         out.head = head.filter(|head| out.snapshots.contains_key(head));
@@ -1061,7 +1064,7 @@ impl MixSnapshots {
     pub fn apply(&self, action: &SnapshotAction, mix: Mix) -> Result<(MixSnapshots, Recall), SnapshotError> {
         let mut next = self.clone();
         let mut recalled = Recall::default();
-        let get = |id: SnapshotId| self.snapshots.get(&id).ok_or(SnapshotError::NoSuchSnapshot { id });
+        let get = |id: SnapshotId| self.get(id).ok_or(SnapshotError::NoSuchSnapshot { id });
         match action {
             SnapshotAction::TakeSnapshot {
                 id,
@@ -1085,7 +1088,7 @@ impl MixSnapshots {
                 // A snapshot of that name is replaced, in its place.
                 let at = match self.named(name) {
                     Some(old) => {
-                        next.snapshots.remove(&old);
+                        Arc::make_mut(&mut next.snapshots).remove(&old);
                         let at = next.order.iter().position(|id| *id == old).expect("ordered");
                         next.order.remove(at);
                         at
@@ -1093,7 +1096,7 @@ impl MixSnapshots {
                     None => next.order.len(),
                 };
                 next.order.insert(at, *id);
-                next.snapshots.insert(*id, snapshot);
+                Arc::make_mut(&mut next.snapshots).insert(*id, Arc::new(snapshot));
                 next.head = Some(*id);
             }
             SnapshotAction::RecallSnapshot { id, only, scope } => {
@@ -1107,7 +1110,7 @@ impl MixSnapshots {
                 let roots = old.scope.clone();
                 let mut snapshot = capture(old.name.clone(), roots.as_ref(), Some(&old.only), mix);
                 snapshot.parent = old.parent;
-                next.snapshots.insert(*id, snapshot);
+                Arc::make_mut(&mut next.snapshots).insert(*id, Arc::new(snapshot));
                 next.head = Some(*id);
             }
             SnapshotAction::RenameSnapshot { id, name } => {
@@ -1116,11 +1119,12 @@ impl MixSnapshots {
                 if self.named(name).is_some_and(|other| other != *id) {
                     return Err(SnapshotError::NameTaken);
                 }
-                next.snapshots.get_mut(id).expect("there").name.clone_from(name);
+                let saved = Arc::make_mut(&mut next.snapshots).get_mut(id).expect("there");
+                Arc::make_mut(saved).name.clone_from(name);
             }
             SnapshotAction::DeleteSnapshot { id } => {
                 get(*id)?;
-                next.snapshots.remove(id);
+                Arc::make_mut(&mut next.snapshots).remove(id);
                 next.order.retain(|other| other != id);
                 if next.head == Some(*id) {
                     next.head = None;
@@ -1128,9 +1132,9 @@ impl MixSnapshots {
                 if next.comparing.as_ref().is_some_and(|(comparing, _)| comparing == id) {
                     next.comparing = None;
                 }
-                for snapshot in next.snapshots.values_mut() {
+                for snapshot in Arc::make_mut(&mut next.snapshots).values_mut() {
                     if snapshot.parent == Some(*id) {
-                        snapshot.parent = None;
+                        Arc::make_mut(snapshot).parent = None;
                     }
                 }
             }
@@ -1152,7 +1156,7 @@ impl MixSnapshots {
                     return Err(SnapshotError::NameTaken);
                 }
                 next.order.push(*id);
-                next.snapshots.insert(*id, snapshot.clone());
+                Arc::make_mut(&mut next.snapshots).insert(*id, Arc::new(snapshot.clone()));
                 if *head {
                     next.head = Some(*id);
                 }
