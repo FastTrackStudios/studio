@@ -64,6 +64,7 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
         lights_left: crate::tab_strip::LIGHTS_LEFT,
         // The Mac's menu bar, its picks run by the main window (`menus`).
         menu: Some(crate::menus::bar(&keys)),
+        on_close: Some(app_shell_native::CloseGuard(std::rc::Rc::new(crate::menus::can_close))),
         on_menu: Some(app_shell_native::MenuHandler(std::rc::Rc::new(crate::menus::picked))),
         ..app_shell_native::Config::default()
     };
@@ -116,7 +117,11 @@ fn main_window() -> Element {
     // An effect panel's key held as the window loses the keyboard is let
     // go: it comes up in another window. (A pop-out isn't told, as above.)
     let mut focus = effect_panel::window::use_window_focus();
-    dioxus_native::use_window_event(move |event, _| {
+    dioxus_native::use_window_event(move |event, event_loop| {
+        if crate::closing::approved() {
+            event_loop.exit();
+            return;
+        }
         if let dioxus_native::winit::event::WindowEvent::Focused(has) = event {
             focus.set(effect_panel::window::WindowFocus(*has));
         }

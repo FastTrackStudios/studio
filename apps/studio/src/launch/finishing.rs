@@ -48,21 +48,69 @@ pub fn however_it_ends(engine: Arc<Engine>) {
 pub fn finish() {
     let mut engine = ENGINE.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(engine) = engine.take() else { return };
-    let limit = if crate::screen::pending::writing() || engine.saving_for().is_some() {
-        eprintln!("studio: waiting for the drive to save recent edits");
+    let folder = engine.session_folder().unwrap_or_default();
+    let choice = crate::screen::pending::shown();
+    let pending = choice.is_some() || crate::screen::pending::writing() || engine.saving_for().is_some() || !engine.safe_to_close();
+    let discard = crate::closing::approved() && pending;
+    let limit = if discard {
+        Duration::from_secs(1)
+    } else if pending {
+        eprintln!("studio: waiting for the drive to save recent edits in {}", folder.display());
         Duration::from_secs(30)
     } else {
         AT_MOST
     };
-    if !within(limit, move || {
+    let (send, received) = mpsc::channel();
+    if pending && !discard {
+        let saving = engine.clone();
+        let song = folder.clone();
+        // Preserve the in-memory choice before finish can block on a flush.
+        // A stalled state drive must not consume the song's entire grace time.
+        within(Duration::from_secs(2), move || {
+            let result = (|| -> std::io::Result<_> {
+                let root = dirs::state_dir()
+                    .or_else(dirs::data_local_dir)
+                    .ok_or_else(|| std::io::Error::other("no local state folder"))?
+                    .join("Session/Recovery");
+                std::fs::create_dir_all(&root)?;
+                let name = song.file_name().unwrap_or_default().to_string_lossy();
+                let dir = tempfile::Builder::new().prefix(&format!("{name} ")).tempdir_in(&root)?;
+                let record =
+                    saving.emergency_record(dir.path(), choice.as_ref().map(|(base, state)| (base.0.as_slice(), state.as_ref())))?;
+                let path = dir.keep();
+                std::fs::File::open(&root)?.sync_all()?;
+                eprintln!("studio: shutdown recovery for {} in {}", song.display(), path.display());
+                Ok((record, path))
+            })();
+            let _ = send.send(result);
+        });
+    }
+    let last = engine.clone();
+    let ended = within(limit, move || {
         crate::screen::pending::drain();
-        super::viewport::finish(&engine);
-        engine.finish();
-    }) {
-        eprintln!(
-            "studio: ended before everything was written: {} seconds weren't enough",
-            limit.as_secs()
-        );
+        super::viewport::finish(&last);
+        last.finish();
+    });
+    let saved = ended && engine.safe_to_close() && crate::screen::pending::shown().is_none();
+    match received.try_recv() {
+        Ok(Ok((record, path))) if saved => {
+            if record.retire().is_ok() {
+                let _ = std::fs::remove_dir(path);
+            }
+        }
+        Ok(Ok((_, path))) => eprintln!("studio: latest edits to {} remain in {}", folder.display(), path.display()),
+        result if !saved => {
+            let why = match result {
+                Ok(Err(why)) => why.to_string(),
+                _ if discard => "close confirmed".to_owned(),
+                _ => "shutdown deadline reached".to_owned(),
+            };
+            eprintln!(
+                "studio: edits since the last confirmed write to {} may have been lost ({why})",
+                folder.display()
+            );
+        }
+        _ => {}
     }
 }
 

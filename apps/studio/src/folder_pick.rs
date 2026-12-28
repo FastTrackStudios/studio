@@ -23,6 +23,7 @@ pub enum For {
     OpenProject,
     /// A render destination, returned to the open export sheet.
     Masters(EventHandler<PathBuf>),
+    Recovery(EventHandler<PathBuf>),
     BassPresets(EventHandler<PathBuf>),
     /// The song's missing files are looked for in it.
     MissingMedia,
@@ -46,7 +47,7 @@ impl Pick {
     pub fn takes(&self) -> Option<PathBuf> {
         match &self.what {
             For::OpenProject => (project_file(&self.at) && self.at.is_file()).then(|| self.at.clone()),
-            For::MissingMedia | For::BassPresets(_) | For::Masters(_) => Some(self.at.clone()),
+            For::MissingMedia | For::BassPresets(_) | For::Masters(_) | For::Recovery(_) => Some(self.at.clone()),
             For::FirstSave { name } => {
                 let name = name.trim();
                 let sound = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\']);
@@ -126,6 +127,7 @@ pub fn FolderPickHere() -> Element {
     let (title, button) = match pick.what {
         For::OpenProject => ("Open Session or REAPER project", "Open"),
         For::BassPresets(_) => ("Bass Channel folder", "Open folder"),
+        For::Recovery(_) => ("Save a copy elsewhere", "Save a copy"),
         For::Masters(_) => ("Output folder", "Use folder"),
         For::MissingMedia => ("Find the missing files in", "Look here"),
         For::FirstSave { .. } => ("Save the song in", "Save"),
