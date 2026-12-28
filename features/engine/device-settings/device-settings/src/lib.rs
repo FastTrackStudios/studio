@@ -97,7 +97,7 @@ impl Default for RecordingDefaults {
             folder: String::new(),
             warn_minutes: 1,
             monitor: 0,
-            low_latency: 2,
+            low_latency: 0,
         }
     }
 }

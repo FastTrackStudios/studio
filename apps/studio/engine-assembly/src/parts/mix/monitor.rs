@@ -4,9 +4,9 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum LowLatency {
+    #[default]
     Automatic,
     Always,
-    #[default]
     Off,
 }
 
@@ -22,6 +22,7 @@ pub(crate) struct Monitoring {
     loopback: bool,
     mode: LowLatency,
     pending: Option<LowLatency>,
+    decisions: BTreeMap<TrackId, bool>,
     paths: BTreeMap<TrackId, Path>,
     reasons: BTreeMap<TrackId, String>,
 }
@@ -179,7 +180,15 @@ impl Path {
                 .map(|c| (c.to, c.input))
                 .collect();
             for (role, port) in targets {
-                if matches!(role, Role::Meter(_) | Role::LiveTap(_) | Role::MasterMeter) {
+                // A meter is a sink. Tapping it here never returns the
+                // microphone to the compensated master or the recording.
+                if let Role::Meter(_) = role {
+                    let meter = *mix.nodes.get(&role).ok_or("Missing meter")?;
+                    mix.graph.connect(previous, "out", meter, "in").map_err(problem)?;
+                    self.roles.insert(role);
+                    continue;
+                }
+                if matches!(role, Role::LiveTap(_) | Role::MasterMeter) {
                     continue;
                 }
                 if port != "in" || self.nodes.len() > 256 {
@@ -235,7 +244,7 @@ impl Path {
             .iter()
             .filter(|c| c.from == source && c.input == "in" && !matches!(c.to, Role::LiveTap(_)))
         {
-            let to = mix.nodes[&edge.to];
+            let to = *mix.nodes.get(&edge.to).ok_or("Missing input destination")?;
             mix.graph.disconnect(input, "out", to, "in").map_err(problem)?;
             self.sources.push((input, to));
         }
@@ -312,13 +321,19 @@ impl Mix {
                         > u64::from(self.rate.hz()) * 3
                 }
             };
-        if !enabled {
+        // An unrelated latency edit must not change an already armed
+        // musician's route mid-pass. Newly armed tracks use today's delay.
+        let rolling = self.transport_clock.sent().playing;
+        self.monitoring.decisions.retain(|id, _| rolling && self.inputs.contains_key(id));
+        if !enabled && self.monitoring.decisions.is_empty() {
             if let Err(e) = self.clear_monitors() {
                 self.fault(&e);
             }
-            return;
         }
         for track in self.inputs.keys().copied().collect::<Vec<_>>() {
+            if !*self.monitoring.decisions.entry(track).or_insert(enabled) {
+                continue;
+            }
             if let Some(path) = self.monitoring.paths.get_mut(&track) {
                 for insert in &mut path.inserts {
                     if let Some(run) = project_graph::effects::find(&project.effects, insert.id) {
@@ -374,11 +389,12 @@ impl LowLatency {
 }
 impl Monitoring {
     pub(crate) fn take_pending(&mut self) -> bool {
+        let reassess = self.mode == LowLatency::Automatic && !self.decisions.is_empty();
         if let Some(mode) = self.pending.take() {
             self.mode = mode;
             true
         } else {
-            false
+            reassess
         }
     }
 }

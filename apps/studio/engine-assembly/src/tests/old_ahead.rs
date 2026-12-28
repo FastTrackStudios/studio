@@ -822,7 +822,7 @@ fn four_direct_inputs_arrive_once_before_the_unrelated_lookahead() {
             song.track(3, "Bus", None);
             song.act(MixerAction::SetVolume { id: strip(3), gain: 0.5 });
             let engine = song.engine();
-            assert!(engine.set_low_latency(crate::LowLatency::Automatic));
+            // Automatic is the default above three milliseconds.
             for number in 4..8 {
                 let id = TrackId(number);
                 song.track(number, "Input", Some(3));
@@ -928,4 +928,85 @@ fn direct_reverb_branches_at_the_send_and_a_hosted_insert_falls_back() {
     let route = song.engine().monitor_route(id);
     assert!(!route.direct && route.reason.is_some(), "{route:?}");
     assert_eq!(engine.graph_fault(), None);
+}
+
+#[test]
+fn a_constant_monitor_survives_loop_punch_and_bypass_and_fades_at_the_edges() {
+    for guard in [false, true] {
+        let song = Song::configured(
+            "direct-edges",
+            None,
+            Config {
+                output: Output::Offline,
+                block_frames: 32,
+                loopback: Some(audio_device::Latency {
+                    input_frames: 32,
+                    output_frames: 32,
+                }),
+                buffer_guard: Some(BufferGuard {
+                    block: 1024,
+                    window_ms: 200,
+                }),
+                ..Default::default()
+            },
+        );
+        set_render_ahead(&song, guard);
+        let id = TrackId(1);
+        song.track(1, "Input", None);
+        song.act(MixerAction::SetInput {
+            id,
+            input: Some(Input::Audio { channel: 0 }),
+            port: None,
+        });
+        song.act(MixerAction::SetMonitoring {
+            id,
+            monitoring: Monitoring::On,
+        });
+        song.effect(Owner::Track(id), 10, "fts:eq", &[]);
+        let engine = song.engine();
+        engine.set_low_latency(crate::LowLatency::Always);
+        engine.play_at_inputs(vec![vec![0.125; 128]]).unwrap();
+        song.transport(TransportAction::SetLoopRange { start: 0., end: 0.25 });
+        song.transport(TransportAction::SetLooping { on: true });
+        song.play_from(0.);
+        let mut tape = song.render_left(1024);
+        song.act(MixerAction::SetRecordArm { id, armed: true });
+        tape.extend(song.render_left(24000));
+        assert!(engine.monitor_route(id).direct);
+        for bypass in [true, false] {
+            song.act(ProjectAction::Effects(effect_chains::EffectsAction {
+                owner: Owner::Track(id),
+                action: signal::ChainAction::BypassBlock {
+                    layer: signal::MAIN.into(),
+                    block: "10".into(),
+                    bypass,
+                },
+            }));
+            tape.extend(song.render_left(1024));
+        }
+        for action in [recording::RecorderAction::StartRecording, recording::RecorderAction::StopRecording] {
+            engine.run_recorder(action, session::Author::LOCAL).unwrap();
+            tape.extend(song.render_left(4096));
+        }
+        song.act(MixerAction::SetRecordArm { id, armed: false });
+        tape.extend(song.render_left(16384));
+        let start = tape.iter().position(|v| v.abs() > 0.00001).unwrap();
+        let end = tape.iter().rposition(|v| v.abs() > 0.00001).unwrap();
+        assert!(start < 12000 && end >= 35000 && end < tape.len() - 1, "{guard} {start} {end}");
+        for (i, pair) in tape.windows(2).enumerate() {
+            assert!((pair[0] - pair[1]).abs() < 0.003, "step {guard} {i} {pair:?}");
+            if (start + 64..end - 64).contains(&i) {
+                assert!((pair[0] - 0.125).abs() < 0.00001, "level {guard} {i} {pair:?}");
+            }
+        }
+        song.act(MixerAction::SetRecordArm { id, armed: true });
+        song.render_left(16384);
+        assert!(engine.monitor_route(id).direct);
+        let next = tempfile::tempdir().unwrap();
+        engine.new_session(next.path()).unwrap();
+        let switched = song.render_left(16384);
+        assert!(!engine.monitor_route(id).direct);
+        assert!(switched[12000..].iter().all(|v| *v == 0.));
+        assert!(switched.windows(2).all(|p| (p[0] - p[1]).abs() < 0.003));
+    }
 }
