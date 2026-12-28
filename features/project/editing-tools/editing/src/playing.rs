@@ -26,7 +26,8 @@ struct Slice {
 struct Lanes {
     /// In time order.
     source: Vec<Item>,
-    recorded: ByRecording,
+    // Only needed if the edit has its own placements.
+    recorded: Option<ByRecording>,
     edit: ByRecording,
 }
 
@@ -58,16 +59,35 @@ impl ByRecording {
         ByRecording(out)
     }
 
-    /// Every item playing `content` of `file`, with where it plays it.
-    fn at(&self, file: &str, content: f64) -> impl Iterator<Item = (f64, &Item)> {
+    /// Can a timeline interval be looked up in the recording index too?
+    fn chronological(&self) -> bool {
+        self.0
+            .values()
+            .all(|slices| slices.is_sorted_by(|(a, _), (b, _)| a.item.position <= b.item.position && a.item.end() <= b.item.end()))
+    }
+
+    /// Every item playing `content` of `file`, optionally limited to
+    /// one place on the timeline when both lanes have the same timing.
+    fn at(&self, file: &str, content: f64, near: Option<f64>) -> impl Iterator<Item = (f64, &Item)> {
         let slices = self.0.get(file).map_or(&[][..], Vec::as_slice);
         let last = slices.partition_point(|(slice, _)| slice.from <= content + EDGE);
-        slices[..last]
+        let mut slices = &slices[..last];
+        if let Some(at) = near {
+            // Use the same edges as the final item test, including the
+            // tolerance at the start of an overlapping item.
+            let first = slices.partition_point(|(s, _)| at - (s.item.end() - EDGE) > ONE_PLACE);
+            slices = &slices[first..];
+            let count = slices.partition_point(|(s, _)| s.item.position - EDGE - at <= ONE_PLACE);
+            slices = &slices[..count];
+        }
+        slices
             .iter()
             .rev()
             .take_while(move |(_, furthest)| *furthest >= content - EDGE)
             .map(move |(slice, _)| (slice.item.timeline_time(content), &slice.item))
-            .filter(|(t, item)| *t >= item.position - EDGE && *t < item.end() - EDGE)
+            .filter(move |(t, item)| {
+                *t >= item.position - EDGE && *t < item.end() - EDGE && near.is_none_or(|at| (at - t).abs() <= ONE_PLACE)
+            })
     }
 }
 
@@ -84,11 +104,20 @@ impl Lanes {
     fn of(song: &Song, track: &GroupTrack) -> Option<Lanes> {
         let lanes = track.lanes?;
         let source = song.on_lane(track.track, Some(lanes.source));
-        Some(Lanes {
-            recorded: ByRecording::of(&source),
-            source,
-            edit: ByRecording::of(&song.on_lane(track.track, Some(lanes.edit))),
-        })
+        let pieces = song.on_lane(track.track, Some(lanes.edit));
+        let edit = ByRecording::of(&pieces);
+        let aligned = source.len() == pieces.len()
+            && source.iter().zip(&pieces).all(|(a, b)| {
+                a.position == b.position
+                    && a.length == b.length
+                    && a.rate == b.rate
+                    && a.offset == b.offset
+                    && a.backwards() == b.backwards()
+                    && source_of(a) == source_of(b)
+            })
+            && edit.chronological();
+        let recorded = (!aligned).then(|| ByRecording::of(&source));
+        Some(Lanes { recorded, source, edit })
     }
 
     /// Every edit item playing what the source lane plays at `at`, with
@@ -100,10 +129,29 @@ impl Lanes {
         let Some(file) = source_of(heard) else { return Some(Vec::new()) };
         // A part pasted together from one recording says the same thing in
         // several places: what plays is the nearest one's, not all of theirs.
-        let twins: Vec<f64> = self.recorded.at(file, content).map(|(t, _)| t).collect();
-        let its = |t: f64| twins.iter().all(|twin| (at - t).abs() <= (twin - t).abs() + ONE_PLACE);
-        Some(self.edit.at(file, content).filter(|(t, _)| its(*t)).collect())
+        let Some(recorded) = &self.recorded else {
+            // Every edit placement is its own nearest recorded copy,
+            // at distance zero. Only the crossfade tolerance remains.
+            return Some(self.edit.at(file, content, Some(at)).collect());
+        };
+        let mut twins: Vec<f64> = recorded.at(file, content, None).map(|(t, _)| t).collect();
+        twins.sort_unstable_by(f64::total_cmp);
+        Some(self.edit.at(file, content, None).filter(|(t, _)| belongs(&twins, at, *t)).collect())
     }
+}
+
+/// The closest copy gives the tightest distance bound. In timeline
+/// order it must be one of the two neighbours of the edited time.
+/// Keep the original comparison (including ties across a crossfade).
+fn neighbours(times: &[f64], t: f64) -> &[f64] {
+    let right = times.partition_point(|time| *time < t);
+    &times[right.saturating_sub(1)..(right + 1).min(times.len())]
+}
+
+fn belongs(times: &[f64], at: f64, t: f64) -> bool {
+    neighbours(times, t)
+        .iter()
+        .all(|twin| (at - t).abs() <= (twin - t).abs() + ONE_PLACE)
 }
 
 impl Playing {
@@ -219,5 +267,22 @@ impl Playing {
             .map(|(t, item)| (t, (t - item.position).min(item.end() - t)))
             .max_by(|(_, a), (_, b)| a.total_cmp(b))
             .map(|(t, _)| t)
+    }
+}
+
+#[test]
+fn a_thousand_copies_check_only_two_neighbours_and_keep_crossfade_ties() {
+    let times: Vec<_> = (0..1000).map(|n| 2.0 + f64::from(n) * 0.875).collect();
+    for copies in [&[][..], &[2.0][..], &[0., 0., 0.03, 0.05, 0.1, 0.1][..], &times[..]] {
+        for at in [0.0_f64, 0.05, 2., 20.375, 875.] {
+            for t in [-1., 0., 0.025, 0.05, 0.075, 1.99, 2., 2.4625, 1000.]
+                .into_iter()
+                .chain(copies.iter().copied())
+            {
+                let reference = copies.iter().all(|twin| (at - t).abs() <= (twin - t).abs() + ONE_PLACE);
+                assert_eq!(belongs(copies, at, t), reference, "{at} → {t}");
+                assert!(neighbours(copies, t).len() <= 2);
+            }
+        }
     }
 }

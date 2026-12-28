@@ -829,3 +829,32 @@ fn a_text_in_another_songs_folder_is_refused_and_a_renamed_folders_own_opens() {
     std::fs::rename(&folder, &renamed).unwrap();
     assert_eq!(opening(&renamed.join("Song.session")).unwrap(), ["Bass"]);
 }
+
+#[test]
+fn a_temporary_lane_audition_is_not_the_reopened_choice() {
+    use comping::{CompingAction, Lane, LaneId};
+    use project::lanes::{LaneAction, Owner};
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let song = in_folder(&folder);
+    add(&song, 1, "Guitar");
+    let owner = Owner::Track(TrackId(1));
+    let on = |action| ProjectAction::from(LaneAction { owner, action });
+    let lane = |id| {
+        on(CompingAction::AddLane {
+            lane: Lane::new(LaneId(id), "Take"),
+            at: None,
+        })
+    };
+    song.execute_all(&[lane(1), lane(2), on(CompingAction::PlayLane { lane: LaneId(1) })])
+        .unwrap();
+    let chosen = song.state();
+    song.execute_all(&[on(CompingAction::AuditionLane { lane: Some(LaneId(2)) })])
+        .unwrap();
+    assert_ne!(song.state(), chosen);
+    assert_eq!(session_text::to_text(&song.state()), session_text::to_text(&chosen));
+    song.save().unwrap();
+    let song = reopened(song, &folder);
+    assert_eq!(song.state(), chosen);
+    assert_eq!(reopened(song, &folder).state(), chosen);
+}

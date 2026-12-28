@@ -294,8 +294,7 @@ impl ChangedRoots {
         {
             #[cfg(test)]
             let count = PART_READS.get();
-            let mut reference = view(doc);
-            keep_comparing(Some(was), &mut reference);
+            let reference = view(doc);
             #[cfg(test)]
             PART_READS.set(count);
             assert!(reference == project, "incremental project differs from the full read");
@@ -453,7 +452,7 @@ impl LoroProject {
             return None;
         }
         let copy = Self::observe(self.doc.fork(), peer);
-        (copy.version() == self.version() && copy.adopt(&self.at(), self.raw())).then_some(copy)
+        (copy.doc.oplog_vv() == self.doc.oplog_vv() && copy.adopt(&self.at(), self.raw())).then_some(copy)
     }
 
     fn observe(doc: LoroDoc, peer: u64) -> Self {
@@ -563,8 +562,7 @@ impl LoroProject {
                     return project;
                 }
                 tracing::debug!(target: "project::changes", full_parts = 1, "validate changed owners");
-                let mut project = ProjectState::from_parts_with_items(read_parts(&self.doc, Vec::new()), items);
-                keep_comparing(Some(was), &mut project);
+                let project = ProjectState::from_parts_with_items(read_parts(&self.doc, Vec::new()), items);
                 *seen = Some((now, project.clone()));
                 return project;
             }
@@ -581,7 +579,6 @@ impl LoroProject {
         {
             project.items = was.items.clone();
         }
-        keep_comparing(seen.as_ref().map(|(_, was)| was), &mut project);
         *seen = Some((now, project.clone()));
         project
     }
@@ -624,14 +621,13 @@ impl LoroProject {
     /// `project`, [read](Self::raw) by another copy at `at` (its [`at`](Self::at)), taken as
     /// this copy's read when this copy is at the same state: a read made on
     /// another thread saves this one making it. Whether it was taken.
-    pub fn adopt(&self, at: &[u8], mut project: ProjectState) -> bool {
+    pub fn adopt(&self, at: &[u8], project: ProjectState) -> bool {
         let now = self.doc.state_frontiers();
         if loro::Frontiers::decode(at).ok().as_ref() != Some(&now) {
             return false;
         }
         self.start_from_read();
         let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        keep_comparing(seen.as_ref().map(|(_, was)| was), &mut project);
         *seen = Some((now, project));
         true
     }
@@ -744,10 +740,6 @@ impl LoroProject {
                 });
                 if !done {
                     return Err(nothing_to(*history));
-                }
-                // It may have been the compare, or what it was on.
-                if let Some((_, was)) = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
-                    was.snapshots.comparing = None;
                 }
             }
             _ => {
@@ -1007,17 +999,6 @@ impl LoroProject {
     pub fn end_group(&mut self) {
         self.undo.group_end();
         self.grouping = false;
-    }
-}
-
-/// `read` with the compare of mix snapshots `was` had in progress: the mix
-/// as it was before it is this copy's alone and in no document, so reading
-/// again what somebody else changed meanwhile would lose it.
-fn keep_comparing(was: Option<&ProjectState>, read: &mut ProjectState) {
-    if let Some((id, before)) = was.and_then(|was| was.snapshots.comparing.as_ref())
-        && read.snapshots.get(*id).is_some()
-    {
-        read.snapshots.comparing = Some((*id, before.clone()));
     }
 }
 
@@ -4663,6 +4644,26 @@ mod items_read_again {
     }
 
     #[test]
+    fn a_window_can_fork_a_song_after_many_authors_have_edited_it() {
+        let mut host = imported_song();
+        for peer in 2..24 {
+            let mut window = host.for_window(peer).expect("a complete history");
+            assert_eq!(window.state(), host.state());
+            assert_eq!(window.undo_count(), 0);
+            window
+                .execute_all(&[ItemAction::MoveItem {
+                    id: ItemId(1),
+                    track: TrackId(1),
+                    position: peer as f64 + 0.5,
+                }
+                .into()])
+                .unwrap();
+            host.receive(&[window.missing_from(&host.version())]).unwrap();
+            assert_eq!(host.state(), window.state());
+        }
+    }
+
+    #[test]
     fn preparing_the_parent_index_writes_no_history_and_needs_no_item_read() {
         let host = imported_song();
         let mut window = host.for_window(2).unwrap();
@@ -5081,14 +5082,21 @@ mod declared_findings {
             only: None,
             parent: None,
         };
-        project
-            .execute_all(&[take.into(), SnapshotAction::CompareSnapshot { id }.into()])
-            .unwrap();
+        project.execute_all(&[take.into()]).unwrap();
+        project.execute_all(&[SnapshotAction::CompareSnapshot { id }.into()]).unwrap();
         let mut copy = LoroProject::new(2);
         copy.import_all(&[project.snapshot()]).unwrap();
         let comparing = |project: &LoroProject| project.state().snapshots.comparing.clone();
         assert_eq!(comparing(&copy).map(|(id, _)| id), Some(id));
         assert_eq!(comparing(&copy), comparing(&project));
+        // The original mix now travels in SNAPSHOT_COMPARING. A peer's
+        // cached read must never put it back after the author ends it.
+        for step in [project::HistoryAction::Undo, project::HistoryAction::Redo] {
+            let change = project.execute_all(&[ProjectAction::History(step)]).unwrap();
+            copy.receive(&[change]).unwrap();
+            assert_eq!(comparing(&copy), comparing(&project));
+            assert_eq!(comparing(&copy).is_some(), step == project::HistoryAction::Redo);
+        }
         copy.execute_all(&[SnapshotAction::CompareSnapshot { id }.into()]).unwrap();
         assert!(comparing(&copy).is_none());
     }

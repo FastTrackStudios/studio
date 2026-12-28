@@ -2330,4 +2330,53 @@ fn a_window_tick_that_finishes_in_another_song_cannot_write_there() {
     assert_eq!(engine.project.state(), before);
 }
 
+#[test]
+fn a_stopped_bypass_drops_its_delay_until_an_enable_is_scheduled() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    let at = comp::position(comp::id::LOOKAHEAD).unwrap();
+    let mut block = with_values(slot(10, "fts:comp"), &[value_of(&comp::parameters(), at, 2.0)]);
+    block.bypass = true;
+    add(&engine, 1, block);
+    assert_eq!(engine.latency().unwrap(), 0);
+    assert!(from_the_start(&engine, 48000) == dry(48000));
+    engine.transport.execute(TransportAction::Stop).unwrap();
+    let envelope = automation::Envelope {
+        points: vec![curve::Point::new(0.0, 1.), curve::Point::new(1., 0.)],
+        ..automation::Envelope::new(
+            automation::EnvelopeId(1),
+            automation::Target::Parameter {
+                slot: effect_chains::BlockId(10),
+                index: automation::SLOT_BYPASS,
+            },
+        )
+    };
+    engine
+        .project
+        .execute(ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }))
+        .unwrap();
+    assert_eq!(engine.latency().unwrap(), 96);
+}
+
+#[test]
+fn a_rolling_bypass_retires_only_on_a_fresh_start() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    let at = comp::position(comp::id::LOOKAHEAD).unwrap();
+    add(
+        &engine,
+        1,
+        with_values(slot(10, "fts:comp"), &[value_of(&comp::parameters(), at, 2.0)]),
+    );
+    from_the_start(&engine, 36000);
+    set_on(&engine, 10, false);
+    assert_eq!(engine.latency().unwrap(), 96);
+    engine.execute(crate::EngineAction::Transport(TransportAction::Stop)).unwrap();
+    engine.render_wav(48000).unwrap();
+    engine.execute(crate::EngineAction::Transport(TransportAction::Play)).unwrap();
+    assert_eq!(engine.latency().unwrap(), 0);
+    set_on(&engine, 10, true);
+    assert_eq!(engine.latency().unwrap(), 96);
+}
+
 mod startup;

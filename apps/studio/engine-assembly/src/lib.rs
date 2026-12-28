@@ -918,6 +918,7 @@ fn start_shared(
     };
     let lighting_read = lighting.clone();
     let mix = Arc::new(Mutex::new(Mix {
+        transport_clock: transport.clone(),
         opening_at: None,
         remaining: Default::default(),
         preparing: None,

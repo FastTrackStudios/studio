@@ -114,6 +114,7 @@ impl Mix {
 
 /// The graph, and the processors in it by what each is for.
 pub(crate) struct Mix {
+    pub(crate) transport_clock: transport_engine::TransportController,
     pub(crate) previous: Option<Box<document::Last>>,
     /// Only during the interactive launch, before the first window.
     pub(crate) opening_at: Option<f64>,
@@ -344,6 +345,10 @@ pub(crate) struct EffectNode {
     /// instance's as its host reports it): what the graph compensates
     /// while the slot is on; none while it's bypassed.
     pub(crate) latency: u32,
+    /// A playing bypass lane may turn a dry slot on at any sample.
+    bypass_lane: bool,
+    /// Once used during a pass, keep compensating until a stopped boundary.
+    held_delay: bool,
     /// Whether its slot is on, as last followed.
     pub(crate) on: bool,
     /// Frees what its audio side has finished with (on the report timer).
@@ -399,6 +404,14 @@ impl Laid {
 }
 
 impl EffectNode {
+    fn compensated(&self) -> u32 {
+        if self.on || self.bypass_lane || self.held_delay {
+            self.latency
+        } else {
+            0
+        }
+    }
+
     /// Play `lanes` on its slot, sent when they changed: a hosted plug-in is
     /// told its ramps in steps, not on every frame.
     fn play(&mut self, lanes: Vec<(u32, Vec<curve::Point>)>) {
@@ -1002,10 +1015,31 @@ impl Mix {
                 continue;
             };
             node.latency = said.latency;
-            let compensated = node.latency;
+            let compensated = node.compensated();
             if let Some(at) = self.nodes.get(&Role::Effect(*id))
                 && self.graph.latency_of(*at) != Some(compensated)
                 && self.graph.set_latency(*at, compensated).is_ok()
+            {
+                self.uncommitted = true;
+            }
+        }
+        if self.uncommitted && self.commit() {
+            self.uncommitted = false;
+        }
+    }
+
+    /// A bypass during playback kept the dry path aligned. Only retire
+    /// that delay before a fresh start, after the previous tail.
+    pub(crate) fn settle_bypass(&mut self) {
+        for (id, node) in &mut self.effects {
+            if !node.held_delay {
+                continue;
+            }
+            node.held_delay = false;
+            if node.compensated() == 0
+                && let Some(at) = self.nodes.get(&Role::Effect(*id))
+                && self.graph.latency_of(*at) != Some(0)
+                && self.graph.set_latency(*at, 0).is_ok()
             {
                 self.uncommitted = true;
             }
@@ -1312,6 +1346,7 @@ impl Mix {
         by_track: &document::ByTrack,
     ) {
         let shared = |id: &Effect| made.is_some_and(|made| !made.contains(id));
+        let rolling = self.transport_clock.sent().playing;
         let effects_span = tracing::info_span!("mix.effects", effects = self.effects.len()).entered();
         for (id, node) in &mut self.effects {
             if shared(id) {
@@ -1324,7 +1359,6 @@ impl Mix {
                 if self.rendering == effect_making::Rendering::Live {
                     controller.playback_learning(playback_detector(project, run.owner, &node.made));
                 }
-                controller.follow(run.on, run.wet);
                 controller.collect();
             }
             let mut told = false;
@@ -1375,6 +1409,8 @@ impl Mix {
                 Some(_) => envelopes_of(project, *id, node),
                 None => Vec::new(),
             };
+            node.held_delay = rolling && node.compensated() != 0;
+            node.bypass_lane = envelopes.iter().any(|(place, _)| *place == effect_slot::BYPASS_LANE);
             let hosted = node.instance.zip(self.hosting.as_ref());
             let automated: std::collections::BTreeSet<String> = match hosted {
                 Some(_) => envelopes.iter().map(|(place, _)| place.to_string()).collect(),
@@ -1446,11 +1482,10 @@ impl Mix {
                 pending.store(run.on, std::sync::atomic::Ordering::Relaxed);
             }
             node.on = run.on;
-            // The latency compensated for the slot: its effect's, on or
-            // bypassed, as REAPER keeps a bypassed effect's (bypassing moves
-            // nothing in time). A change is compensated from the commit
-            // below, the slot and the paths around it moving on the same block.
-            let compensated = node.latency;
+            let compensated = node.compensated();
+            if let Some(controller) = &node.controller {
+                controller.follow_compensated(run.on, run.wet, compensated);
+            }
             if let Some(at) = self.nodes.get(&Role::Effect(*id))
                 && self.graph.latency_of(*at) != Some(compensated)
                 && self.graph.set_latency(*at, compensated).is_ok()
@@ -2738,6 +2773,8 @@ impl Mix {
                                 controller: Some(controller),
                                 parameters: made.parameters,
                                 latency,
+                                bypass_lane: false,
+                                held_delay: false,
                                 on: run.on,
                                 compressor_meters: made.compressor_meters,
                                 feeds: made.feeds,
@@ -2810,6 +2847,8 @@ impl Mix {
                                 controller,
                                 parameters: Box::new(|_| None),
                                 latency: 0,
+                                bypass_lane: false,
+                                held_delay: false,
                                 on: run.on,
                                 compressor_meters: None,
                                 feeds: None,
