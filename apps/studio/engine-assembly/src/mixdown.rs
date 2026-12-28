@@ -54,6 +54,14 @@ pub struct EngineMixdown {
     pub(crate) live: bool,
 }
 
+/// FNV-1a over the project as JSON: changes with anything in it.
+fn key_of(state: &ProjectState) -> u64 {
+    let bytes = serde_json::to_vec(state).unwrap_or_default();
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
 impl EngineMixdown {
     fn folder(&self) -> String {
         self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone()
@@ -742,7 +750,7 @@ fn song_of(state: &ProjectState, session: Option<PathBuf>, media: String) -> Son
             .filter(|source| !source.is_empty())
             .map(str::to_owned)
             .collect(),
-        key: render_engine::levels::song_key(state),
+        key: key_of(state),
     }
 }
 

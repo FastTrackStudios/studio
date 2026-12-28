@@ -13,6 +13,8 @@ kind = "impl"
 audio.workspace = true
 rtrb.workspace = true
 render.workspace = true
+project.workspace = true
+audio-item.workspace = true
 track.workspace = true
 # A song's sections (its regions), for its analysis; the analysis kept beside the song.
 marker.workspace = true

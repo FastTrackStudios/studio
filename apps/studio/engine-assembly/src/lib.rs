@@ -1162,6 +1162,7 @@ fn start_shared(
             jobs.clone(),
             Arc::new(move |media, resume| sources.fingerprint(media, resume)),
         )
+        .with_project(direct.project.clone(), media_folder.clone())
         .with_direct(Arc::new(move |track, after, end, feed| direct.stream(track, after, end, feed))),
     );
     let peak_builder = Arc::new(peaks::Builder::start(

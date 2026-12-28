@@ -8,34 +8,38 @@ use track::TrackId;
 
 use crate::{JobsRef, Work, measure::Meter};
 
-/// Preserve the mixer's FNV-1a key without holding a serialized second
-/// copy of the project while the idle worker checks an open song.
-pub fn song_key(song: &impl serde::Serialize) -> u64 {
+/// The inputs to the direct player and the strip. Serializing a
+/// ProjectState first converts it to owned Parts, copying every item.
+/// Borrow the slices and feed the cache key without that conversion.
+fn direct_key(state: &project::ProjectState) -> Option<u64> {
     use std::io::Write as _;
-    const EMPTY: u64 = 0xcbf2_9ce4_8422_2325;
-    struct Key(u64);
-    impl std::io::Write for Key {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            for &byte in bytes {
-                self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
-            }
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
+    let mut hash = blake3::Hasher::new();
+    let fields = (
+        state.items.all(),
+        state.tracks.all(),
+        &state.tempo,
+        &state.marks,
+        state.compings.all(),
+        &state.automation,
+        &state.automation_items,
+        &state.groups,
+        &state.mixer,
+        &state.routing,
+        &state.effects,
+    );
+    {
+        let mut writer = std::io::BufWriter::new(&mut hash);
+        serde_json::to_writer(&mut writer, &fields).ok()?;
+        writer.flush().ok()?;
     }
-    let mut writer = std::io::BufWriter::new(Key(EMPTY));
-    if serde_json::to_writer(&mut writer, song).is_err() || writer.flush().is_err() {
-        return EMPTY;
-    }
-    writer.get_ref().0
+    Some(u64::from_le_bytes(hash.finalize().as_bytes()[..8].try_into().ok()?))
 }
 
 /// Measurements for the currently open mix. The caller provides the
 /// recording fingerprint from the same worker that measures clips.
 pub struct Levels {
     direct: Option<Direct>,
+    project: Option<(project::ProjectRef, Arc<Mutex<String>>)>,
     fingerprint: Fingerprint,
     mix: Arc<dyn Mixdown>,
     jobs: JobsRef,
@@ -58,10 +62,43 @@ impl Levels {
         Self {
             mix,
             direct: None,
+            project: None,
             jobs,
             fingerprint,
             ready: Mutex::new(None),
         }
+    }
+
+    #[must_use]
+    pub fn with_project(mut self, project: project::ProjectRef, folder: Arc<Mutex<String>>) -> Self {
+        self.project = Some((project, folder));
+        self
+    }
+
+    fn song(&self) -> Option<render::SongNow> {
+        use project::Project as _;
+        let Some((project, folder)) = &self.project else {
+            return Some(self.mix.song());
+        };
+        let state = project.state();
+        let key = direct_key(&state)?;
+        let items = state.items.all();
+        let media = audio_item::sources(items)
+            .filter(|s| !s.is_empty())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        Some(render::SongNow {
+            key,
+            media,
+            title: String::new(),
+            folder: folder.lock().ok()?.clone(),
+            items_end: items.iter().map(|item| item.end()).fold(0., f64::max),
+            selection: None,
+            tracks: state.tracks,
+            marks: state.marks,
+        })
     }
 
     #[must_use]
@@ -98,7 +135,7 @@ impl Levels {
     fn key(&self, song: &render::SongNow, resume: &dyn Fn() -> bool) -> Option<[u8; 32]> {
         let recordings = (self.fingerprint)(&song.media, resume)?;
         let mut hash = blake3::Hasher::new();
-        hash.update(b"session-gain-staging-2");
+        hash.update(b"session-gain-staging-3");
         hash.update(&recordings);
         hash.update(&self.mix.rate().to_le_bytes());
         hash.update(&song.key.to_le_bytes());
@@ -110,7 +147,7 @@ impl Levels {
         if tracks.is_empty() || !resume() {
             return;
         }
-        let song = self.mix.song();
+        let Some(song) = self.song() else { return };
         let span = Span {
             from: 0.,
             to: render::song_end(song.items_end, &song.marks),
@@ -147,7 +184,7 @@ impl Levels {
                     continue;
                 }
                 let level = meter.finish().0;
-                if !resume() || self.key(&self.mix.song(), &|| false) != Some(key) {
+                if !resume() || self.song().and_then(|now| self.key(&now, &|| false)) != Some(key) {
                     return;
                 }
                 if let Some(path) = path {
@@ -251,12 +288,15 @@ impl Levels {
     /// Invalid points, a failed render or cancellation.
     pub fn get(&self, request: &Listen) -> Result<Vec<Loudness>, ListenError> {
         request.check()?;
-        let song = self.mix.song();
-        let key = if !request.fresh && request.span.from == 0. && request.span.to == render::song_end(song.items_end, &song.marks) {
-            self.key(&song, &|| false)
-        } else {
-            None
-        };
+        let ready = self.song();
+        let can_reuse = ready.is_some();
+        let song = ready.unwrap_or_else(|| self.mix.song());
+        let key =
+            if can_reuse && !request.fresh && request.span.from == 0. && request.span.to == render::song_end(song.items_end, &song.marks) {
+                self.key(&song, &|| false)
+            } else {
+                None
+            };
         let mut job = None;
         let mut levels = Vec::with_capacity(request.points.len());
         for point in &request.points {
@@ -286,14 +326,11 @@ mod tests {
     use track::Track;
 
     #[test]
-    fn song_key_matches_the_original_json_across_buffers() {
-        let song = vec![("Trím\n", 0.03125, vec![0, 1, 3]); 2048];
-        let bytes = serde_json::to_vec(&song).unwrap();
-        assert!(bytes.len() > 32 * 1024);
-        let original = bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-            (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
-        });
-        assert_eq!(song_key(&song), original);
+    fn direct_key_follows_a_strip_change() {
+        let mut state = project::ProjectState::default();
+        let before = direct_key(&state).unwrap();
+        state.mixer.master.gain = 0.75;
+        assert_ne!(direct_key(&state).unwrap(), before);
     }
 
     #[test]
