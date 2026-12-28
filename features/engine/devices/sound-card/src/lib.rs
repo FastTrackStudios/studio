@@ -239,6 +239,13 @@ impl SoundCard {
         Self { choice, ..Self::default() }
     }
 
+    /// Share the driver's error count with the output callback so
+    /// overlapping device and graph failures form a single incident.
+    #[must_use]
+    pub fn with_xruns(self, xruns: Arc<AtomicU64>) -> Self {
+        Self { xruns, ..self }
+    }
+
     /// Negotiate the device width again on every open, including hot swaps.
     #[must_use]
     pub fn all_outputs(self) -> Self {

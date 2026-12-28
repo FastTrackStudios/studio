@@ -433,6 +433,10 @@ pub(crate) struct Guarded {
 }
 
 impl Guarded {
+    pub(crate) fn playing(&self) -> bool {
+        self.next.is_some_and(|(_, playing)| playing)
+    }
+
     pub(crate) fn can_sleep(&self) -> bool {
         self.mode == Mode::Whole && self.locating == 0
     }
@@ -505,7 +509,11 @@ impl Guarded {
                     }
                     self.mode = Mode::Draining;
                 }
-                if self.mode == Mode::Ahead && !wanted {
+                // No queued audio and no worker scheduled? Render this
+                // block whole. If the worker is already inside the graph,
+                // drain its last publication before reclaiming the steps.
+                // Never wait for it on the device thread.
+                if self.mode == Mode::Ahead && (!wanted || (!self.offline && self.player.empty_at_playhead())) {
                     let _ = graph.take_back();
                     self.player.hold();
                     self.mode = Mode::Draining;
@@ -652,5 +660,68 @@ struct NoLanes;
 impl LaneSource for NoLanes {
     fn lane(&self, _: usize) -> Option<&[f32]> {
         None
+    }
+}
+
+#[cfg(test)]
+mod starvation {
+    use super::*;
+    use processor::{Format, Inputs, Outputs, Port, Processor};
+
+    struct Ramp(u32);
+
+    impl Processor for Ramp {
+        fn name(&self) -> &'static str {
+            "ramp"
+        }
+
+        fn ports(&self) -> &[Port] {
+            const PORTS: &[Port] = &[Port::output::<Audio>("out")];
+            PORTS
+        }
+
+        fn process(&mut self, block: &Block, _: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+            let out = outputs.get_mut::<Audio>(0).unwrap();
+            for sample in &mut out.channel_mut(0)[..block.frames as usize] {
+                self.0 += 1;
+                *sample = self.0 as f32;
+            }
+        }
+    }
+
+    #[test]
+    fn a_starved_guard_leaves_the_callback_the_unclaimed_work() {
+        let format = Format {
+            max_frames: 128,
+            channels: 2,
+            events: 8,
+        };
+        let (mut control, mut graph) = graph_engine::graph(format, 8);
+        let source = control.add(Ramp(0)).unwrap();
+        let outlet = control.add_outlet::<Audio>().unwrap();
+        control.connect(source, "out", outlet, "in").unwrap();
+        control.set_ahead(source, true).unwrap();
+        control.commit().unwrap();
+
+        let shared = Arc::new(Shared::default());
+        shared.on.store(true, Ordering::Relaxed);
+        let counters = Arc::new(render_ahead_player::Counters::default());
+        // No thread consumes the ring. The device must never wait or
+        // lose a sample, including on successive attempts to hand over.
+        let (player, _rings) = Player::new(Arc::default(), counters.clone(), 128, 16);
+        let mut guard = Guarded::new(shared, player, outlet, false);
+        let mut out = AudioBuffer::new(2, 128);
+        let mut handed = 0;
+        for k in 0..400 {
+            let block = Block::new(k * 128, 128, time::SampleRate::constant(48000));
+            guard.next = Some((block.start as f64, true));
+            architect::rt::assert_no_alloc(|| guard.block(&mut graph, &block, outlet, &mut out));
+            handed += usize::from(guard.mode == Mode::Ahead);
+            for (j, &sample) in out.channel(0).iter().enumerate() {
+                assert_eq!(sample, (block.start + j as u64 + 1) as f32);
+            }
+        }
+        assert!(handed > 0);
+        assert_eq!(counters.underruns.load(Ordering::Relaxed), 0);
     }
 }

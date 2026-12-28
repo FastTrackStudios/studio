@@ -265,7 +265,10 @@ impl Worker {
             // Behind the playhead: on past what is played, but never past a
             // jump's new place before it is heard: those frames fill the
             // graph's delays with it (rendered, not heard).
-            let missed = place.produced >= hidden_until && place.produced < played;
+            // A chunk ending exactly at the playhead is also expired.
+            // At one period per round, asking for just one more block
+            // would otherwise deliver expired audio indefinitely.
+            let missed = played != 0 && place.produced >= hidden_until && place.produced <= played;
             if place.produced >= hidden_until {
                 place.catch_up(played, wrap);
             }
