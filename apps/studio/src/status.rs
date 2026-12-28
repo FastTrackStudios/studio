@@ -82,7 +82,16 @@ fn job_text(job: &Job) -> String {
     format!("{}  {:.0}%", job.label, 100. * job.done as f64 / job.total as f64)
 }
 
+fn measurement(jobs: &[Job]) -> Option<&Job> {
+    jobs.iter()
+        .rev()
+        .find(|job| matches!(job.label.as_str(), "Analysing audio" | "Measuring loudness"))
+}
+
 fn newest(jobs: &[Job]) -> String {
+    if let Some(job) = measurement(jobs) {
+        return job_text(job);
+    }
     // Each uncached file also has its own cancel button inside the list.
     let batch = jobs.iter().any(|j| j.label == "Loading waveforms");
     let mut visible = jobs.iter().rev().filter(|j| !batch || !j.label.starts_with("Peaks for "));
@@ -223,7 +232,9 @@ fn Activity() -> Element {
         jobs.iter().find(|job| job.label == "Loading waveforms").map(|job| job.id)
     });
     let jobs = screen.status.jobs.read();
-    let text = if screen.status.read_until.read().is_some() {
+    let text = if let Some(job) = measurement(&jobs) {
+        job_text(job)
+    } else if screen.status.read_until.read().is_some() {
         "Read · returns to the curve on release".into()
     } else {
         let title = newest(&jobs);
@@ -234,6 +245,23 @@ fn Activity() -> Element {
         }
     };
     rsx! {span{style:"flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;","{text}"}}
+}
+
+#[component]
+fn CancelMeasurement() -> Element {
+    let screen: Screen = use_context();
+    let job = measurement(&screen.status.jobs.read())
+        .filter(|job| job.cancellable && !job.cancelled)
+        .map(|job| job.id);
+    rsx! {
+        if let Some(id) = job {
+            button { "data-testid": "cancel-measurement",
+                style:"flex:none;padding:0 12px;font-size:12px;color:inherit;background:transparent;cursor:pointer;",
+                onclick: move |_| screen.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob { id })),
+                "Cancel"
+            }
+        }
+    }
 }
 
 #[component]
@@ -309,7 +337,7 @@ pub(crate) fn Bar() -> Element {
                     "data-testid": "status-toggle",
                     title: "Status (F8)",
                     aria_expanded: open(),
-                    style: "width:100%; display:flex; align-items:center; gap:18px; padding:0 10px; white-space:nowrap; \
+                    style: "flex:1; min-width:0; display:flex; align-items:center; gap:18px; padding:0 10px; white-space:nowrap; \
                             font-size:12px; color:{chrome.text_dim.css()}; background:transparent; cursor:pointer;",
                     onclick: move |_| open.toggle(),
                     if !stage { Activity {} }
@@ -318,6 +346,7 @@ pub(crate) fn Bar() -> Element {
                     }
                     if !stage { Numbers { compact:true } }
                 }
+                if !stage { CancelMeasurement {} }
             }
         }
         div {

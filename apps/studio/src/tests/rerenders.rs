@@ -393,6 +393,33 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
 }
 
 #[test]
+fn a_measurement_stays_visible_and_cancellable_during_other_jobs() {
+    use jobs::Jobs as _;
+    let mut room = Room::new(engine(), 0);
+    let person = room.join(1, "Editor");
+    room.pump();
+    let mut window = Window::open(person, Some(room.hub.clone()));
+    let board = room.engine.jobs.clone();
+    for label in ["Analysing audio", "Measuring loudness"] {
+        let id = board.start(label.into(), 100, true);
+        board.progress(id, 37, 100).unwrap();
+        let other = board.start("Loading waveforms".into(), 12, false);
+        window.does(|s| s.status.sample(s, false));
+        window.settle();
+        let html = window.html();
+        assert!(html.contains("cancel-measurement"));
+        assert!(html.contains(&format!("{label}  37%")));
+        window.does(|s| s.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob { id })));
+        assert!(board.is_cancelled(id));
+        window.does(|s| s.status.sample(s, false));
+        window.settle();
+        assert!(!window.html().contains("cancel-measurement"));
+        board.finish(id);
+        board.finish(other);
+    }
+}
+
+#[test]
 fn status_keeps_the_page_still_as_a_job_advances() {
     use jobs::Jobs as _;
     let mut room = Room::new(engine(), 0);

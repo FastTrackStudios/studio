@@ -237,7 +237,10 @@ impl EditingEngine {
         let items: Vec<Item> = reached(project, on)?.into_iter().filter(is_audio).collect();
         let sets = together(project, on, items);
         let mut request_engine = self.clone();
-        request_engine.prepare_missing(&project.tempo, &sets)?;
+        // Register before looking up the first clip. This yields the idle
+        // reader to the selection and covers uncached long takes too.
+        let mut work = crate::Work::start(self.jobs.as_ref(), "Analysing audio".into(), 0);
+        request_engine.prepare_missing(&project.tempo, &sets, &mut work)?;
         let mut edited = Edited::new(project);
         let to = &mut edited;
         match request {
@@ -299,6 +302,9 @@ impl EditingEngine {
             _ => {}
         }
         let outcome = edited.outcome();
+        // Never publish a partial plan, even if the last clip was analysed
+        // by the long-take fallback rather than a preparation worker.
+        work.step().map_err(|_| nothing("Analysis cancelled"))?;
         let span = tracing::Span::current();
         span.record("changed", outcome.report.changed);
         span.record("spots", outcome.report.spots.len());
