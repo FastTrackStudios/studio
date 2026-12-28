@@ -464,9 +464,13 @@ pub(crate) fn local_media(doc: &mut LoroProject, folder: &mut Folder) -> Result<
         }
         Some(tail.to_string_lossy().into_owned())
     };
-    let edits: Vec<_> = audio_item::sources_changed(doc.state().items.all(), relative)
+    // History synchronises what everybody is hearing, including temporary
+    // auditions. Like the song text, reopen on the chosen take instead.
+    let state = doc.state();
+    let edits: Vec<_> = audio_item::sources_changed(state.items.all(), relative)
         .into_iter()
-        .map(Into::into)
+        .map(project::ProjectAction::from)
+        .chain(state.end_lane_auditions().map(Into::into))
         .collect();
     if !edits.is_empty() {
         doc.mend(&edits).map_err(|why| SessionError::Refused {
