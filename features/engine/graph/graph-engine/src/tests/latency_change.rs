@@ -235,3 +235,43 @@ fn an_effect_at_rest_leaves_what_is_heard_where_it_was() {
     clicks_in(&mut player);
     assert_eq!(player.latency(), 0, "parked: nothing waits for it");
 }
+
+#[test]
+fn monitor_paths_keep_their_own_delays_without_moving_playback() {
+    for frames in [32, 64] {
+        let (mut graph, mut player) = graph(FORMAT, 12);
+        let clicks = graph.add(Clicks).unwrap();
+        let main = graph.add_outlet::<Audio>().unwrap();
+        graph.connect(clicks, "out", main, "in").unwrap();
+        for delay in [7, 241, 431] {
+            let effect = graph
+                .add(Lookahead {
+                    wanted: Arc::new(AtomicU32::new(delay)),
+                    granted: None,
+                    line: vec![0.0; 512],
+                    at: 0,
+                })
+                .unwrap();
+            let out = if delay == 241 {
+                graph.add_outlet::<Audio>().unwrap()
+            } else {
+                graph.add_monitor_output(0, 1, 1.0).unwrap()
+            };
+            graph.connect(clicks, "out", effect, "in").unwrap();
+            graph.connect(effect, "out", out, "in").unwrap();
+        }
+        graph.commit().unwrap();
+        assert_eq!(graph.latency(), 241);
+        let mut out = audio::AudioBuffer::new(1, frames);
+        architect::rt::assert_no_alloc(|| {
+            for start in (0..512).step_by(frames as usize) {
+                let block = Block::new(start, frames, RATE);
+                player.process_into::<Audio>(&block, main, &mut out).unwrap();
+                player.mix_device_outputs(&mut out, frames);
+                for (i, &v) in out.channel(0).iter().enumerate() {
+                    assert_eq!(v, if matches!(start + i as u64, 7 | 241 | 431) { 1.0 } else { 0.0 });
+                }
+            }
+        });
+    }
+}

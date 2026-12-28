@@ -408,7 +408,18 @@ impl GraphController {
     /// A live outlet mapped to one physical channel or a pair. Its
     /// destination changes atomically with the schedule that feeds it.
     pub fn add_device_output(&mut self, start: u32, count: u32, gain: f32) -> Result<NodeId, GraphError> {
-        let id = self.add_outlet::<Audio>()?;
+        self.physical_output(start, count, gain, true)
+    }
+
+    /// A single monitor path, summed at the device after compensated playback.
+    /// Give each dry path and wet return its own output. Joining them earlier
+    /// would make the shortest path wait for the longest one.
+    pub fn add_monitor_output(&mut self, start: u32, count: u32, gain: f32) -> Result<NodeId, GraphError> {
+        self.physical_output(start, count, gain, false)
+    }
+
+    fn physical_output(&mut self, start: u32, count: u32, gain: f32, aligned: bool) -> Result<NodeId, GraphError> {
+        let id = self.insert(Box::new(Outlet::<Audio>::default()), aligned)?;
         self.nodes.get_mut(&id).expect("just added").never_ahead = true;
         self.nodes.get_mut(&id).expect("just added").hardware = Some(DeviceOutput {
             start: start as usize,
