@@ -7962,14 +7962,19 @@ pub fn MixerPanelHere() -> Element {
     });
     // Each FX slot's embedded face: its block in the strip form.
     let chains = use_memo(move || screen.project.read().effects.clone());
-    let (registry, catalog) = use_hook(signal_parts);
     let (signal_execute, hold) = use_face_hand(&screen);
     use_context_provider(|| signal_view::Holding(hold));
-    use_context_provider(|| signal_view::strip::StripFaces {
-        chains: chains.into(),
-        registry,
-        catalog,
-        execute: signal_execute,
+    // Hooks clone their return value on each render. Install the strip
+    // context once and keep its whole catalogue out of that return value.
+    // The chains still update through their signal.
+    use_hook(move || {
+        let (registry, catalog) = signal_parts();
+        provide_context(signal_view::strip::StripFaces {
+            chains: chains.into(),
+            registry,
+            catalog,
+            execute: signal_execute,
+        });
     });
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
