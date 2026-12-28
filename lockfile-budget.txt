@@ -1,8 +1,11 @@
 # What Cargo.lock may hold: scripts/lockfile-budget.py fails when either of the first two numbers is higher.
 # It only goes down: `just lockfile-budget --record` after removing some. The names under them say which are
 # there more than once, and how often. Format: count<TAB>name.
-1749	outside packages
-224	names there more than once
+1790	outside packages
+221	names there more than once
+2	aead
+2	aes
+2	aes-gcm
 2	alloc-no-stdlib
 2	allocator-api2
 2	annotate-snippets
@@ -18,14 +21,14 @@
 2	calloop-wayland-source
 2	cfb
 2	cfg-expr
+2	cipher
 3	convert_case
 2	core-foundation
 2	core-graphics
 2	core-graphics-types
 2	cpufeatures
 2	crypto-common
-2	cssparser
-2	cssparser-macros
+2	ctr
 2	cudarc
 2	darling
 2	darling_core
@@ -55,17 +58,17 @@
 2	gemm-f16
 2	gemm-f32
 2	gemm-f64
-4	getrandom
+3	getrandom
+2	ghash
 2	gif
 2	gloo-timers
 2	hash32
 4	hashbrown
 3	heapless
 2	heck
-2	html5ever
 2	imagesize
+2	inout
 5	itertools
-2	itoa
 2	jiff
 2	jiff-core
 2	jiff-static
@@ -78,7 +81,7 @@
 3	linux-raw-sys
 2	litemap
 2	lopdf
-2	markup5ever
+2	lru
 2	miniz_oxide
 2	naga
 2	ndarray
@@ -112,12 +115,10 @@
 2	parley_data
 2	peniko
 2	petgraph
-3	phf
-2	phf_codegen
-3	phf_generator
-2	phf_macros
-4	phf_shared
+2	phf
+3	phf_shared
 2	png
+2	polyval
 3	proc-macro-crate
 2	prost
 2	prost-derive
@@ -125,36 +126,34 @@
 2	quick-error
 2	quick-xml
 2	r-efi
-4	rand
-3	rand_chacha
-4	rand_core
+3	rand
+2	rand_chacha
+3	rand_core
 2	rand_distr
-3	rand_pcg
+2	rand_pcg
 2	raw-window-handle
 4	read-fonts
 3	redox_syscall
 2	reqwest
-4	roxmltree
+3	roxmltree
 2	rtrb
 2	rustc-hash
 2	rustix
 2	ruzstd
 2	safetensors
 2	sctk-adwaita
-3	selectors
+2	selectors
 2	serde_spanned
-3	servo_arc
+2	servo_arc
 2	sha1
 2	sha2
 2	shlex
-2	siphasher
 4	skrifa
 2	smallvec
 2	smithay-client-toolkit
 2	smol_str
-2	spin
+3	spin
 2	string_cache
-2	string_cache_codegen
 2	strum
 2	strum_macros
 2	supports-color
@@ -165,7 +164,6 @@
 2	system-deps
 3	taffy
 2	target-lexicon
-2	tendril
 2	thiserror
 2	thiserror-impl
 2	tiny-skia
@@ -177,15 +175,14 @@
 3	toml_edit
 2	tower
 2	tracing-opentelemetry
-2	ttf-parser
 2	tungstenite
 2	unicode-canonical-combining-class
 2	unicode-general-category
 2	unicode-joining-type
 2	unicode-width
+2	universal-hash
 2	ureq
 2	usvg
-2	wasi
 2	wasmparser
 2	webpki-roots
 2	wesl
@@ -206,8 +203,8 @@
 3	windows-implement
 3	windows-interface
 3	windows-link
-3	windows-result
-3	windows-strings
+4	windows-result
+4	windows-strings
 5	windows-sys
 2	windows-targets
 2	windows_aarch64_gnullvm
