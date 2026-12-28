@@ -202,11 +202,17 @@ const BIG_ICON_TOP: f32 = 58.0;
 const BIG_ICON_LEAST: f32 = 56.0;
 const BIG_ICON_MOST: f32 = 160.0;
 
+pub(crate) fn name_start(height: f32, depth: u32, look: &Look, track: &Track) -> f32 {
+    let indent = depth.min(3) as f32 * INDENT;
+    let limit = if track.is_folder { FOLDER_ICON_MOST } else { BIG_ICON_MOST };
+    line_lead(placed_icon(height, indent, panel_width(look), limit), indent)
+}
+
 /// `track`'s fields for `tcp.row`: what the spec lists for it.
 pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
     let own = track.color.map(painted::rgb);
     let colour = look.track(own);
-    let indent = at.depth as f32 * INDENT;
+    let indent = at.depth.min(3) as f32 * INDENT;
     let number = (at.index + 1).to_string();
     // The number's box, centred in the rail (an em of Inter is about 0.6
     // of the size across a digit).
@@ -786,6 +792,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_name_fits_the_phone_and_full_panel_without_covering_the_knobs() {
+        let look = Look::fts();
+        every_row(|track, at| {
+            for width in [150., 343.] {
+                let places = look
+                    .pages
+                    .places("tcp.row", (width, at.height.into()), &row_values(&look, track, at));
+                let name = places.target("name").unwrap();
+                assert!(
+                    name.width() >= 30. && name.x1 <= width,
+                    "{at_height} {width} {name:?}",
+                    at_height = at.height
+                );
+                if at.height >= 40. {
+                    assert!(name.y1 <= places.target("volume").unwrap().y0);
+                }
+            }
+        });
     }
 
     /// The automation button was drawn over the inline icon (#1672).
