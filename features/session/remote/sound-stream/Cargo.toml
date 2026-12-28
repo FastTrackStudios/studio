@@ -1,0 +1,13 @@
+[package]
+name = "sound-stream"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The finished mix on its way to another machine: coded without loss, each frame with its place in the song, and the listener's buffer"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+thiserror.workspace = true

@@ -1,0 +1,20 @@
+[package]
+name = "iroh-carrier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A carrier between machines over iroh: the host in the middle of a star, each device known by its key"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+carrier.workspace = true
+iroh.workspace = true
+n0-future.workspace = true
+tokio = { workspace = true, features = ["sync", "macros"] }
+
+[dev-dependencies]
+carrier-conformance.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }

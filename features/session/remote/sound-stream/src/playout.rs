@@ -1,0 +1,355 @@
+//! The listener's buffer.
+//!
+//! What arrives is played once, in order, and never changed: no sample is
+//! resampled, faded or made up. When the line is late there is silence, and
+//! the delay is that much longer from then on, which is exactly what this
+//! line needed. It's only made shorter again where the mix is silent, by
+//! playing less of the silence; the same silence, played longer, takes up
+//! two machines' clocks that don't run alike.
+//!
+//! Sound is left out in two cases, both counted ([`Counts::skipped`]): the
+//! delay has passed [`Buffer::most`], after a long break in the line; and,
+//! where a short delay matters more than every note ([`Buffer::catches_up`]),
+//! one break long ago still costs a delay the line has done without since.
+//! Then it jumps ahead once, faded over [`FADE`] frames. A line that breaks
+//! again soon after is given twice as long before the next jump.
+
+use std::collections::VecDeque;
+
+use crate::{Packet, Place};
+
+/// How long the delay may be, in frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Buffer {
+    /// Held before the first sound, and what trimming leaves in hand.
+    pub least: usize,
+    /// Past this it catches up with home.
+    pub most: usize,
+    /// It jumps ahead when the delay has long been longer than it need be.
+    pub catches_up: bool,
+}
+
+impl Buffer {
+    /// For mixing: 10 ms to start with, longer only as the line proves it
+    /// needs to be.
+    #[must_use]
+    pub fn mixing(rate: u32) -> Buffer {
+        Buffer {
+            least: rate as usize / 100,
+            most: rate as usize,
+            catches_up: true,
+        }
+    }
+
+    /// For listening: a second and a half, so a break in the line is not heard.
+    #[must_use]
+    pub fn listening(rate: u32) -> Buffer {
+        Buffer {
+            least: rate as usize * 3 / 2,
+            most: rate as usize * 10,
+            catches_up: false,
+        }
+    }
+}
+
+/// A jump ahead is faded over this many frames.
+pub const FADE: usize = 240;
+
+/// What [`Playout::fill`] played.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Played {
+    /// Home's frame that is the last of these, if any of home's was played.
+    pub clock: Option<u64>,
+    /// Where the song is on that frame.
+    pub place: Option<Place>,
+}
+
+/// What has gone wrong, or been put right, since it began: in frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub played: u64,
+    /// Silence because nothing had arrived in time, and how often that began.
+    pub late: u64,
+    pub breaks: u64,
+    /// Silence of the mix's own left out, and played longer.
+    pub trimmed: u64,
+    pub padded: u64,
+    /// Sound left out to catch up, and lost at home before it was sent.
+    pub skipped: u64,
+    pub lost: u64,
+}
+
+struct Held {
+    packet: Packet,
+    silent: bool,
+}
+
+pub struct Playout {
+    buffer: Buffer,
+    queue: VecDeque<Held>,
+    /// Frames of the first in the queue already played.
+    at: usize,
+    /// Frames in the queue still to play.
+    held: usize,
+    playing: bool,
+    /// It has played before: a break counts as one.
+    begun: bool,
+    /// The least held after a fill, since the last look; frames until the next.
+    lowest: usize,
+    look_in: usize,
+    /// Frames of the mix's own silence to leave out.
+    spare: usize,
+    /// Frames to play it longer by.
+    owed: usize,
+    place: Option<Place>,
+    /// The frame that should arrive next.
+    next: Option<u64>,
+    counts: Counts,
+    /// Frames between looks at how much is spare.
+    window: usize,
+    jump: Jump,
+}
+
+/// When to jump ahead, and the jump being faded.
+struct Jump {
+    /// How long the line must have been steady: frames, and those left.
+    patience: usize,
+    wait: usize,
+    /// The least held in all that time.
+    lowest: usize,
+    /// Frames since the last one.
+    since: usize,
+    /// What was about to be played, for [`FADE`] frames, and how many of
+    /// them have been.
+    old: [f32; FADE * 2],
+    faded: usize,
+}
+
+impl Jump {
+    fn new(patience: usize) -> Jump {
+        Jump {
+            patience,
+            wait: patience,
+            lowest: usize::MAX,
+            since: usize::MAX,
+            old: [0.0; FADE * 2],
+            faded: FADE,
+        }
+    }
+
+    /// The line broke: it wasn't steady after all.
+    fn broke(&mut self, most: usize) {
+        if self.since < self.patience {
+            self.patience = (self.patience * 2).min(most);
+        }
+        (self.wait, self.lowest) = (self.patience, usize::MAX);
+    }
+
+    /// Fade what was about to be played into `out`, which is played instead.
+    fn fade(&mut self, out: &mut [f32]) {
+        for frame in out.chunks_mut(2) {
+            if self.faded == FADE {
+                return;
+            }
+            let new = self.faded as f32 / FADE as f32;
+            for (side, sample) in frame.iter_mut().enumerate() {
+                *sample = *sample * new + self.old[self.faded * 2 + side] * (1.0 - new);
+            }
+            self.faded += 1;
+        }
+    }
+}
+
+impl Playout {
+    /// An empty one for sound at `rate` frames a second.
+    #[must_use]
+    pub fn new(rate: u32, buffer: Buffer) -> Playout {
+        let window = rate as usize * 5;
+        Playout {
+            buffer,
+            queue: VecDeque::new(),
+            at: 0,
+            held: 0,
+            playing: false,
+            begun: false,
+            lowest: usize::MAX,
+            look_in: window,
+            spare: 0,
+            owed: 0,
+            place: None,
+            next: None,
+            counts: Counts::default(),
+            window,
+            jump: Jump::new(window * 6),
+        }
+    }
+
+    #[must_use]
+    pub fn counts(&self) -> Counts {
+        self.counts
+    }
+
+    /// Frames that have arrived and aren't played.
+    #[must_use]
+    pub fn held(&self) -> usize {
+        self.held
+    }
+
+    /// Longer or shorter from now on.
+    pub fn set_buffer(&mut self, buffer: Buffer) {
+        self.buffer = buffer;
+    }
+
+    /// `packet` arrived: in the order it was sent.
+    pub fn arrive(&mut self, packet: Packet) {
+        if let Some(next) = self.next {
+            self.counts.lost += packet.clock.saturating_sub(next);
+        }
+        self.next = Some(packet.end());
+        if packet.frames() == 0 {
+            return;
+        }
+        self.held += packet.frames();
+        let silent = packet.samples.iter().all(|sample| *sample == 0.0);
+        self.queue.push_back(Held { packet, silent });
+        if self.held > self.buffer.most.max(self.buffer.least) {
+            let behind = self.held - self.buffer.least;
+            self.counts.skipped += self.leave_out(behind) as u64;
+        }
+    }
+
+    /// The next frames for the listener's device, interleaved stereo.
+    pub fn fill(&mut self, out: &mut [f32]) -> Played {
+        let frames = out.len() / 2;
+        let mut played = Played::default();
+        let mut done = 0;
+        if !self.playing && self.held >= self.buffer.least.max(frames) {
+            self.playing = true;
+            self.begun = true;
+            self.lowest = usize::MAX;
+        }
+        while self.playing && done < frames {
+            self.trim();
+            let Some(front) = self.queue.front() else {
+                self.playing = false;
+                self.counts.breaks += 1;
+                self.jump.broke(self.window * 120);
+                break;
+            };
+            if front.silent && self.owed > 0 {
+                let now = self.owed.min(frames - done);
+                out[done * 2..(done + now) * 2].fill(0.0);
+                self.owed -= now;
+                self.counts.padded += now as u64;
+                done += now;
+                continue;
+            }
+            let now = (front.packet.frames() - self.at).min(frames - done);
+            let from = self.at * 2;
+            let out = &mut out[done * 2..(done + now) * 2];
+            out.copy_from_slice(&front.packet.samples[from..from + now * 2]);
+            self.jump.fade(out);
+            played.clock = Some(self.pass(now));
+            self.counts.played += now as u64;
+            done += now;
+        }
+        if done < frames {
+            out[done * 2..].fill(0.0);
+            if self.begun {
+                self.counts.late += (frames - done) as u64;
+            }
+        }
+        played.place = played.clock.and_then(|clock| self.place.map(|place| place.at(clock)));
+        self.look(frames);
+        played
+    }
+
+    /// Every few seconds: what was in hand all along is more than the line
+    /// needs, or hardly anything.
+    fn look(&mut self, frames: usize) {
+        if !self.playing {
+            return;
+        }
+        self.look_at_jumping(frames);
+        self.lowest = self.lowest.min(self.held);
+        self.look_in = self.look_in.saturating_sub(frames);
+        if self.look_in == 0 {
+            self.spare = self.lowest.saturating_sub(self.buffer.least);
+            let low = self.lowest < self.buffer.least / 4;
+            self.owed = if low { self.buffer.least / 2 - self.lowest } else { 0 };
+            self.lowest = usize::MAX;
+            self.look_in = self.window;
+        }
+    }
+
+    /// Whether the line has been steady for long enough, all that time with
+    /// more in hand than a jump is worth.
+    fn look_at_jumping(&mut self, frames: usize) {
+        self.jump.since = self.jump.since.saturating_add(frames);
+        self.jump.lowest = self.jump.lowest.min(self.held);
+        self.jump.wait = self.jump.wait.saturating_sub(frames);
+        if self.jump.wait > 0 {
+            return;
+        }
+        // What the line has needed since then, and half as much again.
+        let ahead = self
+            .jump
+            .lowest
+            .saturating_sub(self.buffer.least.max((self.held - self.jump.lowest) / 2));
+        (self.jump.wait, self.jump.lowest) = (self.jump.patience, usize::MAX);
+        if !self.buffer.catches_up || ahead < self.window / 100 {
+            return;
+        }
+        self.keep_for_fading();
+        self.jump.since = 0;
+        self.counts.skipped += self.leave_out(ahead) as u64;
+    }
+
+    /// The next [`FADE`] frames, which a jump leaves out.
+    fn keep_for_fading(&mut self) {
+        let front = self.at * 2;
+        let ahead = self.queue.iter().flat_map(|held| &held.packet.samples).skip(front);
+        self.jump.old.iter_mut().zip(ahead).for_each(|(old, sample)| *old = *sample);
+        self.jump.faded = 0;
+    }
+
+    /// Leave out silence there's no need to wait through.
+    fn trim(&mut self) {
+        while self.spare > 0 && self.queue.front().is_some_and(|front| front.silent) {
+            let left = self.queue[0].packet.frames() - self.at;
+            let now = left.min(self.spare);
+            self.pass(now);
+            self.spare -= now;
+            self.counts.trimmed += now as u64;
+        }
+    }
+
+    /// Go past `frames` frames without playing them; how many there were.
+    fn leave_out(&mut self, frames: usize) -> usize {
+        let mut left = frames;
+        while left > 0 {
+            let Some(front) = self.queue.front() else { break };
+            let now = (front.packet.frames() - self.at).min(left);
+            self.pass(now);
+            left -= now;
+        }
+        frames - left
+    }
+
+    /// Go past `frames` of the first packet, and the packet when that's all
+    /// of it. The last frame passed.
+    fn pass(&mut self, frames: usize) -> u64 {
+        let front = &self.queue[0].packet;
+        let last = front.clock + (self.at + frames).saturating_sub(1) as u64;
+        if let Some(place) = front.places.iter().rfind(|place| place.clock <= last) {
+            self.place = Some(*place);
+        }
+        self.at += frames;
+        self.held -= frames;
+        if self.at >= front.frames() {
+            self.at = 0;
+            self.queue.pop_front();
+        }
+        last
+    }
+}
