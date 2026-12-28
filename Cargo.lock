@@ -15477,6 +15477,7 @@ dependencies = [
  "audio",
  "audio-device",
  "audio-device-conformance",
+ "processor",
  "realtime-thread",
  "time 26.12.3",
 ]

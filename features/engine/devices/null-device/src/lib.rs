@@ -73,7 +73,7 @@ impl Counts {
     fn finished(&self, late: bool, previous: f32, peak: f32) {
         if late {
             self.xruns.fetch_add(1, Relaxed);
-            if previous > 0. || peak > 0. {
+            if previous.max(peak) > processor::sleep::SILENCE {
                 self.late_audio.fetch_add(1, Relaxed);
             }
         }
@@ -81,7 +81,7 @@ impl Counts {
 }
 
 impl Heard {
-    /// Late wakes bordering non-silent output. Device status retains
+    /// Late wakes bordering output above the processor sleep floor. Device status retains
     /// every late wake, including silent ones during startup or at rest.
     pub fn late_audio(&self) -> u64 {
         self.counts.late_audio.load(Relaxed)
