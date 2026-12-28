@@ -6314,7 +6314,10 @@ impl Reversal {
         if !self.same_pair(last) || self.direction == last.direction || self.claimed.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
-        std::time::Duration::from_millis(650).checked_sub(now.saturating_duration_since(*finished))
+        // Age decides whether this is still a burst. The next key has
+        // a full interval from *this* arrival, even at a steady cadence.
+        let interval = std::time::Duration::from_millis(650);
+        (now.saturating_duration_since(*finished) < interval).then_some(interval)
     }
 
     fn claim(&self) -> bool {
@@ -6362,6 +6365,8 @@ fn a_burst_writes_only_the_unmatched_reversal_after_a_started_write() {
     let costly = (first, now);
     assert!(redo.wait_for_opposite(None, now).is_none());
     assert!(redo.wait_for_opposite(Some(&costly), now).is_some());
+    let next = now + std::time::Duration::from_millis(500);
+    assert!(redo.wait_for_opposite(Some(&costly), next).unwrap() > next - now);
     assert!(
         redo.wait_for_opposite(Some(&costly), now + std::time::Duration::from_secs(1))
             .is_none()
