@@ -124,6 +124,19 @@ pub enum TakesAction {
 }
 
 impl ProjectState {
+    /// End every temporary lane comparison when reopening a song.
+    /// The chosen comp or take underneath it is unchanged.
+    pub fn end_lane_auditions(&self) -> impl Iterator<Item = LaneAction> + '_ {
+        self.compings
+            .all()
+            .iter()
+            .filter(|held| held.comping.auditioned().is_some())
+            .map(|held| LaneAction {
+                owner: held.owner,
+                action: CompingAction::AuditionLane { lane: None },
+            })
+    }
+
     /// The kits' mics heard as they were recorded for now, to compare with
     /// their edits, each with its recording's lane.
     pub fn compared(&self) -> Vec<(TrackId, LaneId)> {

@@ -875,3 +875,15 @@ fn compare_mixes_a_variant_a_snapshot_and_the_mix_as_it_stands() {
     );
     assert!(serde_json::to_string(&read_action_schema()).unwrap().contains("compare_mixes"));
 }
+
+#[test]
+fn variant_loudness_reads_its_own_json_keys() {
+    let action = MixVariantAction::SetMixVariantLoudness {
+        group: None,
+        lufs: alloc::collections::BTreeMap::from([(VariantId(2), Some(-14.5)), (VariantId(u64::MAX), None)]),
+    };
+    let text = serde_json::to_string(&action).unwrap();
+    assert_eq!(serde_json::from_str::<MixVariantAction>(&text).unwrap(), action);
+    let bad = text.replace("\"2\"", "\"bad\"");
+    assert!(serde_json::from_str::<MixVariantAction>(&bad).is_err());
+}

@@ -1090,6 +1090,7 @@ pub enum MixVariantAction {
     SetMixVariantLoudness {
         #[serde(default)]
         group: Option<VariantGroupId>,
+        #[serde(deserialize_with = "loudness_by_id")]
         lufs: BTreeMap<VariantId, Option<f64>>,
     },
     /// Stop applying the loudness trims.
@@ -1187,6 +1188,28 @@ pub fn action_schema() -> schemars::Schema {
 mod compare;
 
 pub use self::compare::{MixReadAction, MixRef, read_action_schema};
+
+/// An internally tagged action buffers its fields before decoding them.
+/// At that point JSON object keys are strings, even for numeric IDs.
+fn loudness_by_id<'de, D: serde::Deserializer<'de>>(input: D) -> Result<BTreeMap<VariantId, Option<f64>>, D::Error> {
+    #[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+    #[serde(untagged)]
+    enum Key {
+        Id(VariantId),
+        Text(String),
+    }
+    let mut result = BTreeMap::new();
+    for (key, value) in BTreeMap::<Key, Option<f64>>::deserialize(input)? {
+        let id = match key {
+            Key::Id(id) => id,
+            Key::Text(text) => VariantId(text.parse().map_err(serde::de::Error::custom)?),
+        };
+        if result.insert(id, value).is_some() {
+            return Err(serde::de::Error::custom("duplicate variant id"));
+        }
+    }
+    Ok(result)
+}
 
 #[cfg(test)]
 mod tests;
