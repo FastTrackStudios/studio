@@ -98,6 +98,7 @@ fn a_cursor_gives_exactly_what_value_at_gives_for_every_shape_and_tension() {
         }
         // Jumps back (a loop's wrap) and forward (a locate).
         for at in [0.5, end * 0.9, 0.1, end * 0.3, end * 0.2, -3.0, end + 5.0] {
+            cursor = Cursor::from_segment(cursor.segment());
             assert_eq!(
                 cursor.value(&points, at).map(f64::to_bits),
                 value_at(&points, at).map(f64::to_bits),

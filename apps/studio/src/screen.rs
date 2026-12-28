@@ -251,6 +251,7 @@ pub struct Screen {
     project_behind: Rc<Cell<bool>>,
     /// Only the presentation moves ahead of the serial edit queue.
     presentation: Rc<RefCell<Presentation>>,
+    listening: Rc<std::cell::OnceCell<Auditions>>,
     /// When everyone's presence was last looked at, and how much had been
     /// heard then ([`Studio::heard`]).
     people_looked: Rc<Cell<Option<(f64, u64)>>>,
@@ -682,6 +683,7 @@ impl Screen {
             project_version: Rc::new(RefCell::new(Some(version))),
             project_behind: Rc::new(Cell::new(false)),
             presentation: Rc::default(),
+            listening: Rc::default(),
             people_looked: Rc::new(Cell::new(None)),
             project: Signal::new(project),
             timeline: Signal::new(timeline),
@@ -1099,6 +1101,9 @@ impl Screen {
                 self.project_behind.set(true);
                 fresh.then(|| {
                     tracing::debug!(target: "studio::edits", phase = "step shown", "edit");
+                    if let Some(apart) = studio.apart() {
+                        self.listening.get_or_init(Auditions::start).send(apart, view.clone());
+                    }
                     (*view).clone()
                 })
             } else if changed {
@@ -1469,9 +1474,12 @@ impl Screen {
                 let studio = self.platform.studio.borrow();
                 studio.apart().zip(studio.step_view())
             }
-            && self.presentation.borrow_mut().reverse(&view, *direction, self.working.get())
+            && { self.presentation.borrow_mut().reverse(&view, *direction, self.working.get()) }
         {
             self.send_asks(&apart, vec![(action, AskedFor::Done)]);
+            // Read the requested side in this input turn. The player worker
+            // and the arrangement can start before the next display tick.
+            self.redraw();
             return Ok(None);
         }
         self.waits(&action)?;
@@ -8808,4 +8816,37 @@ fn presentation_keeps_the_last_key_ahead_of_the_writer() {
     assert!(display.show(Some(view.clone())).is_none());
     assert!(!display.reverse(&view, Redo, 1));
     assert!(display.reverse(&view, Redo, 0));
+}
+
+type Audition = (crate::studio::Apart, std::sync::Arc<project::ProjectState>);
+
+/// Playback never queues behind document encoding. A burst has only one
+/// pending presentation, and never waits on player preparation.
+struct Auditions {
+    next: std::sync::Arc<std::sync::Mutex<Option<Audition>>>,
+    wake: std::sync::mpsc::SyncSender<()>,
+}
+
+impl Auditions {
+    fn start() -> Self {
+        let (wake, wait) = std::sync::mpsc::sync_channel(1);
+        let next = std::sync::Arc::new(std::sync::Mutex::new(None::<Audition>));
+        let pending = next.clone();
+        if let Err(error) = std::thread::Builder::new().name("edit playback".into()).spawn(move || {
+            while wait.recv().is_ok() {
+                let request = pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+                if let Some((apart, state)) = request {
+                    apart.hear(state);
+                }
+            }
+        }) {
+            tracing::warn!(%error, "edits will play on document confirmation");
+        }
+        Self { next, wake }
+    }
+
+    fn send(&self, apart: crate::studio::Apart, state: std::sync::Arc<project::ProjectState>) {
+        *self.next.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((apart, state));
+        let _ = self.wake.try_send(());
+    }
 }

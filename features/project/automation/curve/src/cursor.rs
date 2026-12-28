@@ -22,6 +22,13 @@ impl Cursor {
         Cursor { after: 0 }
     }
 
+    /// Resume from a saved [segment](Self::segment). As with a seek, the
+    /// next read checks the hint against the points and the time.
+    #[must_use]
+    pub const fn from_segment(after: usize) -> Cursor {
+        Cursor { after }
+    }
+
     /// The index of the first point after the time last asked: which
     /// segment it was on (0 before the first point, the number of points
     /// after the last).

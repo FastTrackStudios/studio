@@ -816,9 +816,13 @@ pub fn ArrangementView(
     let asked_for = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(DerivedFrom, u64, u64)>)));
     if let Some(builder) = &builder
         && let Some(made) = builder.take()
-        && let Some(old) = built.borrow_mut().replace(made)
     {
-        builder.retire(old);
+        if built.borrow().as_ref().is_some_and(|seen| seen.asked >= made.asked) {
+            // A late completion must not overwrite a newer cache hit.
+            builder.retire(made);
+        } else if let Some(old) = built.borrow_mut().replace(made) {
+            builder.retire(old);
+        }
     }
     // An item let go where it was dragged stays drawn there (the drag's
     // ghost) until the build that has it moved is drawn: never back where
@@ -851,7 +855,7 @@ pub fn ArrangementView(
         shut: shut.clone(),
         look: std::sync::Arc::as_ptr(&look) as usize,
     };
-    let derived = {
+    let mut derived = {
         let held = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(DerivedFrom, Derived)>)));
         // What each item's fields made, kept while they're unchanged.
         let memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::ItemsMemo::default())));
@@ -880,8 +884,6 @@ pub fn ArrangementView(
     let hit_guide = use_signal(|| None::<f64>);
     let hit_drag = use_hook(|| Rc::new(std::cell::RefCell::new(None::<hits::Drag>)));
     let hit_snap = timeline_view_model::snapping::Snapping::of(&view, timeline_view_model::ruler(&project), false);
-    let spans = derived.spans.clone();
-    let item_list = derived.items.clone();
     let preview = mark_draft().and_then(|change| project.apply(&change.into()).ok());
     let shown = preview.as_ref().unwrap_or(&project);
     let markers = timeline_view_model::markers(shown, Some(&timeline));
@@ -916,7 +918,7 @@ pub fn ArrangementView(
         .iter()
         .filter_map(|track| {
             let comping = timeline_view_model::folds::stack(&project, &view.folded, *track);
-            let lanes = visible_lanes(*track, &comping, &spans, window);
+            let lanes = visible_lanes(*track, &comping, &derived.spans, window);
             if lanes.is_empty() {
                 return None;
             }
@@ -979,6 +981,69 @@ pub fn ArrangementView(
     let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
     // The canvas's rows, at the look's height: its camera scales them.
     let base_plan = plan_rows(&tracks, &env_lanes_snapshot, (crate::tcp::row_height(&look), 1.0), &take_counts);
+
+    let waves: Option<Waves> = try_use_context();
+    let pictures: Option<ItemPictures> = try_use_context();
+    let zoom = try_use_context::<PeakZoom>().map_or(0, |w| *w.0.read());
+    let scale = 2.0_f64.powf(f64::from(zoom) / 2.0);
+    let wave_version = waves.as_ref().map_or(0, |waves| key_of_parts((*waves.version.read(), zoom)));
+    // Apart: a build asked for whenever what it's made from changed.
+    if let Some(builder) = &builder {
+        let envelope_rows: Vec<(&String, usize)> = env_lanes_snapshot.iter().map(|(guid, lanes)| (guid, lanes.len())).collect();
+        let items_from_now = key_of_parts((
+            format!("{base_plan:?}"),
+            format!("{lane_bands:?}"),
+            format!("{envelope_rows:?}"),
+            wave_version,
+            view.concert,
+        ));
+        let mut asked = asked_for.borrow_mut();
+        let changed = asked
+            .as_ref()
+            .is_none_or(|(from, key, _)| *from != derived_from || *key != items_from_now);
+        if changed {
+            let number = asked.as_ref().map_or(1, |(_, _, number)| number + 1);
+            // Open take lanes use spans from the preceding build to plan
+            // the rows. Keep their ordinary handoff and drag completion.
+            if ghost.get() == Ghost::Gone
+                && timeline.view.lanes_shown.is_empty()
+                && let Some(made) = builder.reuse(&derived_from, items_from_now, &look, number)
+            {
+                derived = made.derived.clone();
+                *built.borrow_mut() = Some(made);
+            } else {
+                builder.ask(crate::builder::Job {
+                    inputs: (derived_from.clone(), items_from_now),
+                    asked: number,
+                    project: project.clone(),
+                    timeline: timeline.clone(),
+                    look: look.clone(),
+                    tracks: tracks.clone(),
+                    shut: shut.clone(),
+                    plan: base_plan.clone(),
+                    takes: lane_bands.clone(),
+                    envelopes: env_lanes_snapshot.clone(),
+                    waves: waves
+                        .as_ref()
+                        .map(|waves| (waves.store.clone(), waves.media.clone(), wave_version, scale)),
+                    pictures: pictures.clone(),
+                });
+            }
+            *asked = Some((derived_from.clone(), items_from_now, number));
+            if ghost.get() == Ghost::Asked {
+                ghost.set(Ghost::Until(number));
+            }
+        } else if ghost.get() == Ghost::Asked {
+            // Let go, and nothing to build: the ghost goes now.
+            ghost.set(Ghost::Gone);
+            let mut mine = mine_signal;
+            if mine.peek().is_some() {
+                mine.set(None);
+            }
+        }
+    }
+    let spans = derived.spans.clone();
+    let item_list = derived.items.clone();
 
     let arrange_w = (w - row_w).max(0.0);
     // Each lane's track (none for an envelope lane), top and height: what
@@ -1138,11 +1203,6 @@ pub fn ArrangementView(
     // changes (an edit, a fold, new peaks, another look; never a scroll or
     // a zoom), and where the view is, which a scroll moves between renders.
     let previews = derived.previews.clone();
-    let waves: Option<Waves> = try_use_context();
-    let pictures: Option<ItemPictures> = try_use_context();
-    let zoom = try_use_context::<PeakZoom>().map_or(0, |w| *w.0.read());
-    let scale = 2.0_f64.powf(f64::from(zoom) / 2.0);
-    let wave_version = waves.as_ref().map_or(0, |waves| key_of_parts((*waves.version.read(), zoom)));
     // The bars as far as the song and as long again (ten minutes at least):
     // never read from the zoom, so a zoom never lays the lanes out again.
     let bars_to = (derived.end * 2.0).max(600.0);
@@ -1196,51 +1256,6 @@ pub fn ArrangementView(
                 }
             }
         };
-        // Apart: a build asked for whenever what it's made from changed.
-        if let Some(builder) = &builder {
-            let envelope_rows: Vec<(&String, usize)> = env_lanes_snapshot.iter().map(|(guid, lanes)| (guid, lanes.len())).collect();
-            let items_from_now = key_of_parts((
-                format!("{base_plan:?}"),
-                format!("{lane_bands:?}"),
-                format!("{envelope_rows:?}"),
-                wave_version,
-                view.concert,
-            ));
-            let mut asked = asked_for.borrow_mut();
-            let changed = asked
-                .as_ref()
-                .is_none_or(|(from, key, _)| *from != derived_from || *key != items_from_now);
-            if changed {
-                let number = asked.as_ref().map_or(1, |(_, _, number)| number + 1);
-                builder.ask(crate::builder::Job {
-                    inputs: (derived_from.clone(), items_from_now),
-                    asked: number,
-                    project: project.clone(),
-                    timeline: timeline.clone(),
-                    look: look.clone(),
-                    tracks: tracks.clone(),
-                    shut: shut.clone(),
-                    plan: base_plan.clone(),
-                    takes: lane_bands.clone(),
-                    envelopes: env_lanes_snapshot.clone(),
-                    waves: waves
-                        .as_ref()
-                        .map(|waves| (waves.store.clone(), waves.media.clone(), wave_version, scale)),
-                    pictures: pictures.clone(),
-                });
-                *asked = Some((derived_from.clone(), items_from_now, number));
-                if ghost.get() == Ghost::Asked {
-                    ghost.set(Ghost::Until(number));
-                }
-            } else if ghost.get() == Ghost::Asked {
-                // Let go, and nothing to build: the ghost goes now.
-                ghost.set(Ghost::Gone);
-                let mut mine = mine_signal;
-                if mine.peek().is_some() {
-                    mine.set(None);
-                }
-            }
-        }
         let given = built.borrow().as_ref().map(|made| (made.items.clone(), made.runs.clone()));
         let from = CanvasFrom {
             selected_hits: selection.read().clone(),
