@@ -67,6 +67,18 @@ impl Prefs {
         Aim::new(self.floor.saturating_add(self.chunk.saturating_mul(3)), self.depth)
     }
 
+    /// After falling behind, a one-block render can take longer than
+    /// the very block it is trying to cover. Amortize the graph walk
+    /// over a full batch. A normal start still hands over one block first.
+    pub(crate) fn next_chunk(&self, ready: usize, block: usize, depth: usize, missed: bool) -> usize {
+        if missed {
+            let block = block.max(1);
+            (self.chunk.min(depth) / block).max(1) * block
+        } else {
+            chunk_size(ready, block, self.chunk, depth)
+        }
+    }
+
     /// Once the window is comfortably filled, wait until a whole guard
     /// block fits. Topping it up at each wake would run the graph at the
     /// device's block size. A shallow window still takes what fits now.
@@ -252,6 +264,7 @@ impl Worker {
             // Behind the playhead: on past what is played, but never past a
             // jump's new place before it is heard: those frames fill the
             // graph's delays with it (rendered, not heard).
+            let missed = place.produced >= hidden_until && place.produced < played;
             if place.produced >= hidden_until {
                 place.catch_up(played, wrap);
             }
@@ -325,7 +338,7 @@ impl Worker {
             };
             // Small chunks while little is ready (the frames nearest the
             // playhead first), big ones once there is slack.
-            let mut want = chunk_size(ahead_by, place.course.block, self.prefs.chunk, depth);
+            let mut want = self.prefs.next_chunk(ahead_by, place.course.block, depth, missed);
             // End both courses on the frame the new place is heard.
             for edge in [jump.map(|(_, _, heard)| heard), Some(hidden_until)].into_iter().flatten() {
                 if edge > place.produced {
