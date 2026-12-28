@@ -3734,3 +3734,52 @@ fn adding_slice_envelopes_matches_individual_edits_and_the_first_refusal() {
         actions.pop();
     }
 }
+
+#[test]
+fn cuts_between_removals_keep_rides_and_refuse_in_order() {
+    let project = ProjectState::from_parts([track(1)], (1..=64).map(|id| Item::new(ItemId(id), TrackId(1), "audio", 0., 5.)));
+    let project = project
+        .apply_all(
+            &(1..=64)
+                .map(|id| {
+                    AutomationAction::AddEnvelope {
+                        envelope: Envelope::new(EnvelopeId(id), Target::ItemVolume(ItemId(id))),
+                    }
+                    .into()
+                })
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+    let mut actions = Vec::new();
+    for id in (1..=64).step_by(2) {
+        actions.push(ItemAction::RemoveItem { id: ItemId(id) }.into());
+        let id = ItemId(id + 1);
+        actions.push(ItemAction::TrimItem { id, start: 1., end: 4. }.into());
+        actions.push(
+            ItemAction::SetFades {
+                id,
+                fade_in: 0.1,
+                fade_out: 0.2,
+            }
+            .into(),
+        );
+    }
+    let expected = |actions: &[ProjectAction]| actions.iter().try_fold(project.clone(), |state, action| state.apply(action));
+    let cut = project.apply_all(&actions).unwrap();
+    assert_eq!(Ok(cut), expected(&actions));
+    for next in [
+        ItemAction::TrimItem {
+            id: ItemId(1),
+            start: 1.,
+            end: 2.,
+        },
+        ItemAction::RemoveItem { id: ItemId(1) },
+        ItemAction::AddItem {
+            item: Item::new(ItemId(1), TrackId(1), "audio", 4., 2.),
+        },
+    ] {
+        actions.push(next.into());
+        assert_eq!(project.apply_all(&actions), expected(&actions));
+        actions.pop();
+    }
+}
