@@ -48,7 +48,7 @@ impl Preparation {
         let folder = self.folder();
         let mut hash = blake3::Hasher::new();
         for source in sources.iter().collect::<std::collections::BTreeSet<_>>() {
-            hash.update(&self.cache.digest(&folder.join(source), resume)?);
+            hash.update(&self.cache.digest(&folder, &folder.join(source), resume)?);
         }
         Some(*hash.finalize().as_bytes())
     }
@@ -188,6 +188,7 @@ impl EditingEngine {
 pub struct Worker {
     pending: Arc<Mutex<Option<(item::Items, tempo_map::TempoMap)>>>,
     seen: Mutex<Option<item::Items>>,
+    last_change: Arc<Mutex<std::time::Instant>>,
     wake: std::sync::mpsc::SyncSender<()>,
     pub preparation: Preparation,
 }
@@ -195,6 +196,7 @@ pub struct Worker {
 impl Preparation {
     pub fn start(
         &self,
+        jobs: jobs::JobsRef,
         idle: impl Fn() -> bool + Send + 'static,
         lower: fn() -> bool,
         levels: impl Fn(&[track::TrackId], &dyn Fn() -> bool) + Send + 'static,
@@ -202,9 +204,13 @@ impl Preparation {
         let (wake, receiver) = std::sync::mpsc::sync_channel(1);
         let pending = Arc::new(Mutex::new(None::<(item::Items, tempo_map::TempoMap)>));
         let weak = Arc::downgrade(&pending);
+        let last_change = Arc::new(Mutex::new(std::time::Instant::now()));
+        let changed = last_change.clone();
         let preparation = self.clone();
         let _ = std::thread::Builder::new().name("clip analysis".into()).spawn(move || {
-            let _ = lower();
+            if !lower() {
+                tracing::debug!("clip analysis priority unavailable");
+            }
             while receiver.recv().is_ok() {
                 let Some((items, tempo)) = weak.upgrade().and_then(|p| p.lock().ok()?.take()) else {
                     continue;
@@ -213,7 +219,7 @@ impl Preparation {
                     if !weak.upgrade().is_some_and(|p| p.lock().is_ok_and(|latest| latest.is_none())) {
                         return false;
                     }
-                    if idle() {
+                    if idle() && available(&changed, &jobs) {
                         return true;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(100));
@@ -238,6 +244,7 @@ impl Preparation {
         Worker {
             pending,
             seen: Mutex::default(),
+            last_change,
             wake,
             preparation: self.clone(),
         }
@@ -246,6 +253,9 @@ impl Preparation {
 
 impl Worker {
     pub fn want(&self, project: &project::ProjectState) {
+        // Even a fader gesture should pause a running measurement. Only
+        // replacing items schedules another pass.
+        *self.last_change.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = std::time::Instant::now();
         let items = &project.items;
         let Ok(mut seen) = self.seen.lock() else { return };
         if seen.as_ref().is_some_and(|old| old.shares(items)) {
@@ -260,4 +270,27 @@ impl Worker {
         self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         self.preparation.clear();
     }
+}
+
+/// Let a series of gestures finish. An export or any other foreground
+/// job owns the disk until it releases its progress entry.
+fn available(last_change: &Mutex<std::time::Instant>, jobs: &jobs::JobsRef) -> bool {
+    use jobs::Jobs as _;
+    let age = last_change.lock().unwrap_or_else(std::sync::PoisonError::into_inner).elapsed();
+    age >= std::time::Duration::from_millis(300) && jobs.list().is_empty()
+}
+
+#[test]
+fn clip_preparation_yields_to_edits_and_foreground_jobs() {
+    use jobs::Jobs as _;
+    let jobs: jobs::JobsRef = Arc::new(jobs_fake::BoardJobs::new());
+    let now = std::time::Instant::now();
+    let change = Mutex::new(now);
+    assert!(!available(&change, &jobs));
+    *change.lock().unwrap() = now - std::time::Duration::from_secs(1);
+    assert!(available(&change, &jobs));
+    let id = jobs.start("Rendering".into(), 100, true);
+    assert!(!available(&change, &jobs));
+    jobs.finish(id);
+    assert!(available(&change, &jobs));
 }

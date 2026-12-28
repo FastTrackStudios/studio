@@ -215,7 +215,11 @@ fn prepared_edits_match_the_original_mics_even_after_reopening() {
     for item in song.items.all().iter() {
         prep.prepare(item, &song.tempo, &|| true);
     }
-    let count = std::fs::read_dir(folder.path().join("Peaks")).unwrap().count();
+    let count = std::fs::read_dir(folder.path().join("Peaks"))
+        .unwrap()
+        .flatten()
+        .filter(|f| f.path().extension().is_some_and(|x| x == "analysis"))
+        .count();
     assert_eq!(count, 3);
     // No audio is available from the second reader. Even the choice of
     // which microphones heard a stroke must come back from disk.

@@ -43,6 +43,7 @@ impl Builder {
         let analysis = on.then(|| {
             let playing = busy.clone();
             preparation.start(
+                jobs.clone(),
                 move || !playing(),
                 realtime_thread::lower_current,
                 move |tracks, idle| {
