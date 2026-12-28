@@ -229,4 +229,34 @@ mod project_chains {
             panic!("first difference at sample {k}: {} against {}", heard[k], in_one[k]);
         }
     }
+
+    /// A window's meters move wherever its effect plays: on a track, on the
+    /// master, in one lane of several. Reading them makes nothing again.
+    #[test]
+    fn an_effects_levels_are_heard_on_the_master_and_in_parallel_lanes() {
+        let quiet = |id: u64| BlockSpec::signal(id.to_string(), "gain").param("gain", -20.0);
+        let beside = || layers(vec![("Main", vec![quiet(12)]), ("Beside", vec![quiet(13)])]);
+        for (owner, chain, slots) in [
+            (Owner::Master, layers(vec![("Main", vec![quiet(12)])]), vec![12]),
+            (Owner::Master, beside(), vec![12, 13]),
+        ] {
+            let engine = with_chain(owner, chain);
+            let levels = |slot: u64| {
+                let feeds = engine.effect_feeds(slot).unwrap().expect("it plays");
+                let level = |name: &str| feeds.iter().find(|(fed, _)| fed == name).expect(name).1[0];
+                level("output") - level("input")
+            };
+            let made = engine.mix.lock().unwrap().made_effects;
+            for slot in &slots {
+                let _ = levels(*slot);
+            }
+            let _ = render(&engine);
+            for slot in &slots {
+                let gain = levels(*slot);
+                assert!((gain + 20.0).abs() < 0.5, "{owner:?} {slot}: {gain} dB");
+            }
+            assert_eq!(engine.mix.lock().unwrap().made_effects, made);
+            assert!(engine.effect_feeds(99).unwrap().is_none());
+        }
+    }
 }

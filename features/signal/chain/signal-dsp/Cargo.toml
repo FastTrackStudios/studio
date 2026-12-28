@@ -13,7 +13,7 @@ kind = "library"
 [features]
 default = ["std", "fx", "nam", "offline"]
 # The in-process session registry and `std::error::Error` impls.
-std = ["plugin-processors/std"]
+std = ["plugin-processors/std", "dsp-core/std"]
 # The plugins' effects as blocks (plugin-processors). Gain is always there.
 fx = ["std", "plugin-processors/files", "plugin-processors/gate", "plugin-processors/saturate", "plugin-processors/eq", "plugin-processors/comp", "plugin-processors/delay", "plugin-processors/reverb", "plugin-processors/trigger", "plugin-processors/transient"]
 # Offline blocks' analyses (the vocal leveler's, the aligner's search), run on

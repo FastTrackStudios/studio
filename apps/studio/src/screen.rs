@@ -2878,16 +2878,7 @@ impl Screen {
             }
             Opens::Item(item) => (vec![item], None),
             Opens::Folder(folder) => (Vec::new(), Some(folder)),
-            Opens::Effects(track) => {
-                self.run(Edit::Timeline(timeline::TimelineAction::SelectTracks {
-                    tracks: vec![track],
-                    how: timeline::Pick::Only,
-                }));
-                if !self.dock.get().is_some_and(|dock| dock.shows("fx-row")) {
-                    let _ = self.toggle_panel("fx-row");
-                }
-                return;
-            }
+            Opens::Effects(track) => return self.open_effects_of(track),
         };
         // An item's kind with no editor of its own here opens nothing.
         let known = items.iter().all(|item| {
@@ -2907,6 +2898,36 @@ impl Screen {
         if self.dock.get().is_some_and(|dock| !dock.shows(EDITOR)) {
             // It's in this window's catalog.
             let _ = self.toggle_panel(EDITOR);
+        }
+    }
+
+    /// A track's FX button: its first effect that plays, opened as its strip
+    /// in the mixer opens it, the track picked so the chain, when it's
+    /// shown, is its. With none to open, the chain itself, to add one.
+    fn open_effects_of(&self, track: track::TrackId) {
+        self.pick_track(track);
+        let first = first_playing(
+            &self.project.peek().effects,
+            effect_chains::Owner::Track(track),
+            &self.unavailable_slots.peek(),
+        );
+        match first {
+            Some(block) => self.open_effect(block),
+            None => self.show_chain_panel(),
+        }
+    }
+
+    fn pick_track(&self, track: track::TrackId) {
+        self.run(Edit::Timeline(timeline::TimelineAction::SelectTracks {
+            tracks: vec![track],
+            how: timeline::Pick::Only,
+        }));
+    }
+
+    /// The panel with the picked track's whole chain, never hidden by this.
+    fn show_chain_panel(&self) {
+        if !self.dock.get().is_some_and(|dock| dock.shows("fx-row")) {
+            let _ = self.toggle_panel("fx-row");
         }
     }
 
@@ -4353,18 +4374,20 @@ impl Screen {
         }
     }
 
-    /// The Signal panel shows `shown`'s chain now (none: it's gone).
-    pub fn show_chain(&self, shown: Option<crate::live::Shown>) {
+    /// The Signal panel shows the chain of the track `shown` now (none: it's gone).
+    pub fn show_chain(&self, shown: Option<track::TrackId>) {
         self.taps.borrow_mut().want(shown);
     }
 
-    /// The Signal panel's taps opened, closed and read (with an engine here).
+    /// The Signal panel's tap put on its chain and read (with an engine here).
     #[tracing::instrument(skip_all, name = "ui.follow_live")]
     fn follow_live(&self) {
         let Some(hub) = &self.platform.hub else { return };
         let read = {
             let engine = hub.borrow().engine().clone();
-            self.taps.borrow_mut().follow(&engine, &self.project.peek())
+            self.taps
+                .borrow_mut()
+                .follow(&engine, &self.project.peek(), !self.platform.presents)
         };
         let mut live = self.live;
         if *live.peek() != read {
@@ -4813,6 +4836,54 @@ pub fn heard(now: u64, late: u32) -> u64 {
 
 // ── the window ──────────────────────────────────────────────────────────
 
+/// How often [`looks_ahead`] looks whether a song has opened.
+const OPENED_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How often it looks whether an effect's looks are read.
+const LOOK_READ_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Once the song is open and nothing else is opening, what its effects are
+/// drawn with is read and made, off this thread: the first one opened is
+/// there at once. Effects it hasn't are read when they're opened.
+async fn looks_ahead(screen: Screen, library: effect_panel::window::PanelLibrary) {
+    let used = loop {
+        futures_timer::Delay::new(OPENED_EVERY).await;
+        let opening = screen.platform.hub.as_ref().is_none_or(|hub| hub.borrow().opening_in_window());
+        if opening {
+            continue;
+        }
+        let used = drawn_effects(&screen.project.peek());
+        if !used.is_empty() {
+            break used;
+        }
+    };
+    for (effect, _) in &used {
+        library.want(effect);
+    }
+    for (effect, face) in &used {
+        while library.is_loading(effect) {
+            futures_timer::Delay::new(LOOK_READ_EVERY).await;
+        }
+        let looks = screen.effect_looks.peek().clone();
+        library.make_ahead(&looks, effect, face.as_deref());
+    }
+}
+
+/// The effects of the song we draw, each once with every look its blocks
+/// were set to show.
+fn drawn_effects(project: &ProjectState) -> std::collections::BTreeSet<(String, Option<String>)> {
+    let lanes = project.effects.chains().iter().flat_map(|owned| &owned.chain.lanes);
+    lanes
+        .flat_map(|lane| &lane.blocks)
+        .filter_map(|block| {
+            Some((
+                block.kind.processor().to_string().strip_prefix("fts:")?.to_owned(),
+                block.face.clone(),
+            ))
+        })
+        .collect()
+}
+
 /// The window's root. Its body reads no signal, so nothing that changes
 /// re-renders it.
 #[component]
@@ -4847,9 +4918,12 @@ pub fn App() -> Element {
     // Every effect panel draws from the faces library, and opens with the
     // look this person chose for its effect.
     let faces = if crate::launch::product() == crate::launch::Product::Session && !cfg!(target_arch = "wasm32") {
-        effect_panel::window::use_faces_on_demand(crate::faces::library)
+        let faces = effect_panel::window::use_faces_on_demand(crate::faces::library);
+        let (opened, library) = (screen.clone(), faces.library.clone());
+        use_future(move || looks_ahead(opened.clone(), library.clone()));
+        faces
     } else {
-        effect_panel::window::use_faces_provider(crate::faces::library)
+        effect_panel::window::use_faces_provider(crate::faces::library_read)
     };
     use_hook(|| screen.installed_looks.library.set(faces.library.clone()).ok());
     use_context_provider(|| effect_panel::window::OpensWith(screen.effect_looks));
@@ -7448,20 +7522,8 @@ pub(crate) fn SignalPanelHere() -> Element {
     let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
     let (execute, hold) = use_face_hand(&screen);
     use_context_provider(|| signal_view::Holding(hold));
-    // The chain shown, for the taps: a plain chain is tapped out of each
-    // block; one the engine runs as one node only before its effects.
-    let shown = track.map(|track| {
-        let chain = project.effects.chain(effect_chains::Owner::Track(track));
-        let plain = chain.is_some_and(|chain| chain.lanes.len() == 1 && chain.lanes[0].modules.is_empty());
-        let blocks = if plain {
-            chain.map_or(0, |chain| chain.lanes[0].blocks.len() as u32)
-        } else {
-            0
-        };
-        crate::live::Shown { track, blocks }
-    });
     let wanting = screen.clone();
-    use_effect(use_reactive!(|shown| wanting.show_chain(shown)));
+    use_effect(use_reactive!(|track| wanting.show_chain(track)));
     let leaving = screen.clone();
     use_drop(move || leaving.show_chain(None));
     let live = screen.live;
@@ -7472,7 +7534,7 @@ pub(crate) fn SignalPanelHere() -> Element {
         let reading = screen.clone();
         let of = use_callback(move |block: String| {
             let hub = reading.platform.hub.as_ref()?.borrow();
-            hub.engine().effect_feeds(block.parse().ok()?)
+            hub.engine().effect_feeds(block.parse().ok()?).ok()?
         });
         let beat = screen.live_beat;
         use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
@@ -7530,18 +7592,36 @@ fn fit_effect(mut rect: dock_model::dockspace::Rect, (width, height): (f32, f32)
     rect
 }
 
+/// The first effect of `owner`'s that's loaded and on this computer.
+fn first_playing(chains: &effect_chains::EffectChains, owner: effect_chains::Owner, unavailable: &[u64]) -> Option<effect_chains::BlockId> {
+    let lanes = chains.chain(owner)?.lanes.iter();
+    lanes
+        .flat_map(|lane| &lane.blocks)
+        .filter(|block| !block.unloaded)
+        .filter_map(|block| block.id.parse().ok())
+        .find(|block| !unavailable.contains(block))
+        .map(effect_chains::BlockId)
+}
+
 #[derive(Clone, Copy)]
 struct InsertMeters {
     enabled: Signal<bool>,
+    /// Whether there are levels to show: asked before they're wanted, so
+    /// nothing is drawn again at every beat for a button.
+    any: Memo<bool>,
     readings: Memo<Option<[[f32; 2]; 2]>>,
 }
 
 #[component]
 fn InsertLevels(id: u64) -> Element {
-    let Some(InsertMeters { mut enabled, readings }) = try_use_context() else {
+    let Some(InsertMeters {
+        mut enabled,
+        any,
+        readings,
+    }) = try_use_context()
+    else {
         return rsx! {};
     };
-    let screen: Screen = use_context();
     let live = use_context::<signal_view::LiveTaps>();
     let taps = live.0.read();
     let comp = taps
@@ -7559,13 +7639,14 @@ fn InsertLevels(id: u64) -> Element {
     };
     let label = if let Some(c) = comp {
         format!("In {}  Out {}  GR {:.1} dB", peak(c.input_peak_db), peak(c.output_peak_db), c.gr_db)
-    } else if let Some([input, output]) = readings() {
-        format!("In {}  Out {} dB", peak(input), peak(output))
     } else {
-        if crate::live::insert_points(&screen.project.read(), id).is_none() {
+        if !any() {
             return rsx! {};
         }
-        "I/O".into()
+        match enabled().then(|| readings()).flatten() {
+            Some([input, output]) => format!("In {}  Out {} dB", peak(input), peak(output)),
+            None => "I/O".into(),
+        }
     };
     rsx! {
         if comp.is_some(){
@@ -7588,6 +7669,11 @@ fn EffectTools(id: u64) -> Element {
     // The limiter precedes the fader. An imported post-gain can undo
     // its ceiling and prevents album mastering until explicitly reset.
     let reset = screen.clone();
+    let chained = screen.clone();
+    let track = use_memo(move || match project.read().effects.block(id)? {
+        (effect_chains::Owner::Track(track), ..) => Some(track),
+        _ => None,
+    })();
     let keys = try_use_context::<components::WindowKeys>();
     let post_gain = use_memo(move || {
         let project = project.read();
@@ -7660,6 +7746,10 @@ fn EffectTools(id: u64) -> Element {
                     }
                 }
             }
+        }
+        if let Some(track)=track {
+            button{"data-effect-chain":"",style:"{style}",title:"The track's whole chain: add effects and put them in order",
+                onclick:move |_|{chained.pick_track(track);chained.show_chain_panel();},"Chain"}
         }
         button{style:"{style}",title:"Keep this window open",onclick:move |_|if pinned{pins.write().retain(|other|*other!=id)}else{pins.write().push(id)},if pinned{"Unpin"}else{"Pin"}}
     }
@@ -7764,42 +7854,40 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     if let Some(listening) = screen.platform.hub.clone() {
         let beat = screen.live_beat;
         let enabled = use_signal(|| false);
-        // The levels either side of the effect, for the meters its look
-        // draws. The compressor and the de-esser read their own.
-        let points = use_memo(move || {
-            let own = matches!(kind().as_deref(), Some("fts:comp" | "fts:de-esser"));
-            (!own).then(|| crate::live::insert_points(&moved.read(), block())).flatten()
-        });
-        let meters = use_hook(|| Rc::new(RefCell::new(crate::live::InsertTaps::default())));
-        let (closing, engine) = (meters.clone(), listening.clone());
-        use_drop(move || closing.borrow_mut().close(engine.borrow().engine()));
+        // What the effect shows of itself, its levels in and out with it:
+        // measured in its own slot, whosever it is, the graph left alone.
         let reading = listening.clone();
-        let levels = use_memo(move || {
-            let Some(points) = points() else {
-                meters.borrow_mut().close(reading.borrow().engine());
-                return None;
-            };
+        // While the engine changes its mix, what was read last.
+        let mut last = (0, None);
+        let fed = use_memo(move || {
             let _ = beat.read();
-            meters.borrow_mut().read(reading.borrow().engine(), &points)
-        });
-        // Said in the header too, once asked for.
-        let readings = use_memo(move || enabled().then(|| levels()).flatten());
-        use_context_provider(|| InsertMeters { enabled, readings });
-        let reading = listening.clone();
-        let of = use_callback(move |block: String| {
-            let mut feeds = reading.borrow().engine().effect_feeds(block.parse().ok()?).unwrap_or_default();
-            if let Some(levels) = levels() {
-                for (key, pair) in ["input", "output"].into_iter().zip(levels) {
-                    if !feeds.iter().any(|(name, _)| name == key) {
-                        feeds.push((key.into(), pair.map(f64::from).to_vec()));
-                    }
-                }
+            match reading.borrow().engine().effect_feeds(block()) {
+                Ok(feeds) => last = (block(), feeds),
+                Err(_) if last.0 != block() => last = (block(), None),
+                Err(_) => {}
             }
-            Some(feeds)
+            last.1.clone()
         });
+        let readings = use_memo(move || {
+            let fed = fed.read();
+            let pair = |name: &str| {
+                let (_, db) = fed.as_ref()?.iter().find(|(fed, _)| fed == name)?;
+                Some([*db.first()? as f32, *db.get(1)? as f32])
+            };
+            Some([pair("input")?, pair("output")?])
+        });
+        let any = use_memo(move || readings.read().is_some());
+        use_context_provider(|| InsertMeters { enabled, any, readings });
+        let of = use_callback(move |asked: String| (asked == block().to_string()).then(|| fed.read().clone()).flatten());
+        let mut last = (0, signal_view::Live::default());
         let tapped = use_memo(move || {
             let _ = beat.read();
-            crate::live::effect(listening.borrow().engine(), block())
+            match crate::live::effect(listening.borrow().engine(), block()) {
+                Some(live) => last = (block(), live),
+                None if last.0 != block() => last = (block(), signal_view::Live::default()),
+                None => {}
+            }
+            last.1.clone()
         });
         use_context_provider(|| signal_view::LiveTaps(tapped.into()));
         use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });

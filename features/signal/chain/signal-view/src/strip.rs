@@ -97,6 +97,7 @@ fn StripFace(fx: EmbeddedFx) -> Element {
     let packaged = try_use_context::<effect_panel::window::Faces>().and_then(|faces| {
         let effect = block.processor.strip_prefix("fts:")?.to_string();
         let _ = faces.generation.read();
+        faces.library.want(&effect);
         let library = faces.library.read().ok()?;
         let shown = looks.shown(&library, &effect, block.view.as_deref())?;
         let is_face = shown.face.kind() == effect_face::PackageKind::Face;

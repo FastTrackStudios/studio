@@ -41,6 +41,10 @@
 //!   says so (every built-in today) runs every block. `FTS_PLUGIN_SLEEP=0`
 //!   turns it off, for an A/B.
 //!
+//! - **Levels** ([`EffectSlotController::levels`]): the peaks into and out of
+//!   the effect, measured while a window reads them, wherever the effect
+//!   plays, with nothing added to the graph.
+//!
 //! An instrument takes no sound in, so its dry sound is silence: bypassed,
 //! it fades out. [`Unavailable`] is the node for an effect the engine
 //! couldn't make (not found, its host gone): it passes its sound through,
@@ -57,6 +61,7 @@ use curve::Point;
 use transport::{Follow, Run, Timeline};
 
 use audio::Audio;
+use dsp_core::levels::{Levels, Reader, Side};
 use midi::Midi;
 use processor::sleep::{Heard, SILENCE, SleepState};
 use processor::{Direction, Inputs, Outputs, Port, Processor};
@@ -93,6 +98,7 @@ pub struct EffectSlotController {
     touched: Arc<AtomicU64>,
     /// Blocks its effect slept through, all told.
     slept: Arc<AtomicU64>,
+    levels: Arc<Reader>,
     /// Envelopes on their way to the slot, and those coming back.
     lanes: Arc<Mutex<LanesOut>>,
 }
@@ -277,6 +283,14 @@ impl EffectSlotController {
     pub fn slept(&self) -> u64 {
         self.slept.load(Ordering::Relaxed)
     }
+
+    /// The peaks into and out of its effect as heard (its wet and its bypass
+    /// in them), dB: in then out, left and right. Reading is what keeps the
+    /// slot measuring.
+    #[must_use]
+    pub fn levels(&self) -> [[f32; 2]; 2] {
+        self.levels.read()
+    }
 }
 
 /// The transport of a playback-only detector. Carry the last event
@@ -387,6 +401,7 @@ pub struct EffectSlot {
     sleeps: bool,
     touched: Arc<AtomicU64>,
     slept: Arc<AtomicU64>,
+    levels: Arc<Levels>,
 }
 
 /// Whether effects may sleep in this process (`FTS_PLUGIN_SLEEP=0`: no):
@@ -430,6 +445,7 @@ impl EffectSlot {
     ) -> (EffectSlotController, EffectSlot) {
         let (sender, arriving) = rtrb::RingBuffer::new(IN_FLIGHT);
         let (collector, returns) = rt::give_back(IN_FLIGHT);
+        let levels = Arc::new(Levels::default());
         let controller = EffectSlotController {
             playback: Arc::new(AtomicBool::new(false)),
             share: Arc::new(AtomicU32::new(0)),
@@ -438,6 +454,7 @@ impl EffectSlot {
             bypassed: Arc::new(AtomicBool::new(!enabled)),
             touched: Arc::new(AtomicU64::new(0)),
             slept: Arc::new(AtomicU64::new(0)),
+            levels: Arc::new(Reader::new(levels.clone())),
             lanes: Arc::new(Mutex::new(LanesOut {
                 sender,
                 collector,
@@ -495,6 +512,7 @@ impl EffectSlot {
             sleeps: sleep_allowed(),
             touched: controller.touched.clone(),
             slept: controller.slept.clone(),
+            levels,
             ports: all,
             timeline,
             playing: Box::new(Lanes::default()),
@@ -581,6 +599,8 @@ impl Processor for EffectSlot {
             || !self.arriving.is_empty()
             || self.sleep.asleep()
             || self.effect.status() != processor::sleep::Status::Continue
+            // Its output is only here to measure in `process`.
+            || self.levels.watched()
         {
             return None;
         }
@@ -659,6 +679,40 @@ impl Processor for EffectSlot {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        self.play(block, inputs, outputs);
+        if self.levels.watched() {
+            self.measure(block.frames as usize, inputs, outputs);
+        }
+    }
+}
+
+impl EffectSlot {
+    /// Its levels this block, for whoever reads them. Real-time safe.
+    fn measure(&self, frames: usize, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let hear = |side: Side, sound: &audio::AudioBuffer| {
+            let frames = frames.min(sound.frames());
+            for channel in 0..2.min(sound.channels() * 2) {
+                self.levels
+                    .hear(side, channel, &sound.channel(channel.min(sound.channels() - 1))[..frames]);
+            }
+        };
+        let sound_in = self.sound_in.and_then(|n| inputs.get::<Audio>(n));
+        if let Some(sound) = sound_in {
+            hear(Side::In, sound);
+        }
+        // Over a wide chain it's the wide slot that passes the dry sound.
+        if self.share_out.is_some() && self.now == 0.0 {
+            if let Some(sound) = sound_in {
+                hear(Side::Out, sound);
+            }
+        } else if let Some(sound) = self.sound_out.and_then(|n| outputs.get_mut::<Audio>(n)) {
+            hear(Side::Out, sound);
+        }
+        self.levels.passed(frames);
+    }
+
+    /// The effect run and mixed with its dry sound.
+    fn play(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         // Decide once per block. An enable racing a skipped block is
         // heard next block, never as a fade towards an empty buffer.
         let share = f32::from_bits(self.share.load(Ordering::Acquire));

@@ -219,3 +219,57 @@ fn two_windows_on_one_chain_keep_their_meters_as_it_grows() {
         }
     }
 }
+
+/// The FX button of a track in the arrangement opens an effect of the track
+/// as its slot in the mixer does: its first that plays, in its own window.
+/// The chain is a press away, and is what opens where there's no effect.
+#[test]
+fn fx_in_the_arrangement_opens_the_first_effect_and_the_chain_stays_near() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut room, cody, _ana, mut chain) = live_room(dir.path());
+    let first = Block {
+        unloaded: true,
+        ..Block::new("9", BlockKind::Signal("eq".into()))
+    };
+    chain.lanes[0].blocks.insert(0, first);
+    let mut window = Window::open_on(cody.clone(), Some(room.hub.clone()), "Session");
+    let effects = |window: &mut Window| -> Vec<String> {
+        window.does(|screen| {
+            let dock = screen.dock().expect("its dock");
+            let open: Vec<String> = dock.space().of_kind("effect").map(|panel| panel.state.clone()).collect();
+            open
+        })
+    };
+    let chain_shown = |window: &mut Window| window.does(|screen| screen.dock().is_some_and(|dock| dock.shows("fx-row")));
+    let press = |window: &mut Window| {
+        window.does(|screen| screen.open_editor(timeline_view_model::tools::Opens::Effects(GUITAR)));
+        window.settle();
+    };
+    if chain_shown(&mut window) {
+        window.does(|screen| screen.toggle_panel("fx-row")).expect("it hides");
+        window.settle();
+    }
+    press(&mut window);
+    assert!(
+        effects(&mut window).is_empty() && chain_shown(&mut window),
+        "none to open: the chain, to add one"
+    );
+    window.does(|screen| screen.toggle_panel("fx-row")).expect("it hides");
+
+    run(
+        &cody,
+        Action::Effects(EffectsAction {
+            owner: Owner::Track(GUITAR),
+            action: ChainAction::ReplaceChain { chain },
+        }),
+    )
+    .expect("the chain");
+    play(&mut room, &mut window, 4);
+    press(&mut window);
+    assert_eq!(effects(&mut window), ["10"], "past the one that's offline");
+    assert!(!chain_shown(&mut window));
+    assert!(window.html().contains("data-effect-chain"), "the chain is a press away");
+    // Pressed again it's the same window, not another.
+    press(&mut window);
+    assert_eq!(effects(&mut window), ["10"]);
+}

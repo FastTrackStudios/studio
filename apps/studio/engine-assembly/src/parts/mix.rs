@@ -335,6 +335,9 @@ pub(crate) struct EffectNode {
     pub(crate) ticket: Option<Arc<super::prepare::Ticket>>,
     pub(crate) compressor_meters: Option<effect_making::CompressorMeters>,
     pub(crate) feeds: Option<effect_making::EffectFeeds>,
+    /// The blocks a whole chain runs, whose feeds are in its own; none for
+    /// one block's node.
+    pub(crate) blocks: Vec<String>,
     /// The block its effect was made from (its processor and state), its
     /// values as last followed.
     pub(crate) made: signal::Block,
@@ -2718,6 +2721,13 @@ impl Mix {
                     },
                     None => block,
                 };
+                let blocks = match id {
+                    Effect::Block(_) => Vec::new(),
+                    Effect::Chain(owner) => {
+                        let lanes = project.effects.chain(owner).into_iter().flat_map(|chain| &chain.lanes);
+                        lanes.flat_map(|lane| &lane.blocks).map(|block| block.id.clone()).collect()
+                    }
+                };
                 let making = effects::Making {
                     rate: self.rate,
                     max_frames: self.max_frames,
@@ -2852,6 +2862,7 @@ impl Mix {
                                 on: run.on,
                                 compressor_meters: made.compressor_meters,
                                 feeds: made.feeds,
+                                blocks,
                                 collect: made.collect,
                                 chords: made.chords,
                                 chords_given: false,
@@ -2926,6 +2937,7 @@ impl Mix {
                                 on: run.on,
                                 compressor_meters: None,
                                 feeds: None,
+                                blocks: Vec::new(),
                                 collect: Box::new(|| {}),
                                 chords: None,
                                 chords_given: false,

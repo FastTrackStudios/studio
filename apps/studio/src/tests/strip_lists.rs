@@ -233,7 +233,7 @@ fn on_the_face(window: &Headless, address: &str) -> (f32, f32) {
         .iter()
         .find_map(|element| element.attr("data-package"))
         .expect("a face");
-    let library = crate::faces::library();
+    let library = crate::faces::library_read();
     let panel = effect_panel::PanelSurface::new(library.find(id).expect("its package").clone());
     let (cx, cy) = panel.centre_of(address).expect("a control of it");
     let (w, h) = panel.size();
@@ -501,7 +501,7 @@ fn the_faders_are_the_sends_to_a_reverb() {
 fn the_floating_meter_follows_the_effect_shown_without_a_chain_panel() {
     let (mut room, _studio, _window, _screen) = an_effects_window();
     room.pump();
-    let read = |slot| crate::live::effect(&room.engine, slot).compressors;
+    let read = |slot| crate::live::effect(&room.engine, slot).unwrap().compressors;
     assert!(read(1).is_empty(), "the EQ has no compressor meter");
     let comp = read(2);
     assert_eq!(comp.len(), 1);

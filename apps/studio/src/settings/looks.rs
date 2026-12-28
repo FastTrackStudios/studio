@@ -25,6 +25,7 @@ impl Installed {
     fn dressed(&self) -> Vec<Dressed> {
         self.library
             .get()
+            .inspect(|library| library.want_all())
             .and_then(|library| library.read().ok().map(|library| dressed(&library)))
             .unwrap_or_default()
     }

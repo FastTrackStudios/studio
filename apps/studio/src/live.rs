@@ -1,124 +1,159 @@
-//! The Signal panel, live: the engine's taps between the blocks of the
-//! chain shown (before its effects, then out of each block), opened while
-//! the panel shows it and read a few times a second into what the chain
-//! view draws (`signal_view::Live`); the presets the engine keeps; what's
-//! coming in and how late it's heard. Only with the engine in this process.
+//! The Signal panel, live: the levels between the blocks of the chain shown
+//! (into its first, then out of each), as the slots measure them while
+//! they're read; the spectrum of what leaves it, from one tap of the
+//! engine's; what's coming in and how late it's heard. Read a few times a
+//! second into what the chain view draws (`signal_view::Live`). Only with
+//! the engine in this process.
+
+use std::thread::JoinHandle;
 
 use project::ProjectState;
-use render::{Listening as _, Point, ReadTaps, Tap};
+use render::{Listening as _, ListeningRef, Point, ReadTaps, Tap};
 use studio_engine::Engine;
 use track::TrackId;
 
-/// A floating effect can show a different slot from the Signal panel.
-/// Read only that slot, without moving the chain's taps.
-pub fn effect(engine: &Engine, slot: u64) -> signal_view::Live {
+/// What a floating effect's slot shows of itself, without the panel's
+/// chain; `None` while the engine is changing its mix (ask again).
+pub fn effect(engine: &Engine, slot: u64) -> Option<signal_view::Live> {
     let mut live = signal_view::Live::default();
-    if let Some(readings) = engine.compressor_meters(slot) {
+    if let Some(readings) = engine.compressor_meters(slot).ok()? {
         live.compressors.push((slot.to_string(), readings));
     }
-    live
+    Some(live)
 }
 
-/// The chain the panel shows: whose track, and how many blocks it has (a
-/// tap out of each).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Shown {
-    pub track: TrackId,
-    pub blocks: u32,
-}
-
-/// How much each reading measures: short, so a meter follows a knob.
+/// How much each reading of the tap measures: short, so it follows a knob.
 const READ_SECONDS: f64 = 0.15;
 
-/// The points tapped for `shown`: before its effects, then out of each block.
-fn points(shown: Shown) -> Vec<Point> {
-    let mut points = vec![Point {
-        track: shown.track,
-        at: Tap::PreFx,
-    }];
-    points.extend((1..=shown.blocks).map(|place| Point {
-        track: shown.track,
-        at: Tap::FxOut { place },
-    }));
-    points
+/// Where `track`'s chain is tapped: what leaves it. One place, however the
+/// chain grows.
+fn leaving(track: TrackId) -> Point {
+    Point { track, at: Tap::PostFx }
 }
 
-/// The taps the panel has open, and the chain it wants them on.
+/// The levels between a chain's blocks, dB: into the first, then out of
+/// each, from what each block's slot measured (in, out). A block that
+/// doesn't play passes on what it was given; with none playing, what
+/// `leaves` the chain is what comes in.
+fn between(blocks: &[Option<(f32, f32)>], leaves: f32) -> Vec<f32> {
+    let into = blocks.iter().flatten().next().map_or(leaves, |(into, _)| *into);
+    let out = blocks.iter().scan(into, |level, block| {
+        *level = block.map_or(*level, |(_, out)| out);
+        Some(*level)
+    });
+    std::iter::once(into).chain(out).collect()
+}
+
+/// The slots of `track`'s chain in order; none of one the engine runs as
+/// one node (more layers, modules), which the panel shows no levels in.
+fn slots(project: &ProjectState, track: TrackId) -> Vec<u64> {
+    let chain = project.effects.chain(effect_chains::Owner::Track(track));
+    let plain = chain.filter(|chain| chain.lanes.len() == 1 && chain.lanes[0].modules.is_empty());
+    let blocks = plain.into_iter().flat_map(|chain| &chain.lanes[0].blocks);
+    blocks.map(|block| block.id.parse().unwrap_or_default()).collect()
+}
+
+/// What a slot measured, in and out, dB: the louder of its two sides.
+fn in_and_out(feeds: &[(String, Vec<f64>)]) -> Option<(f32, f32)> {
+    let level = |name: &str| {
+        let (_, db) = feeds.iter().find(|(fed, _)| fed == name)?;
+        db.iter().copied().reduce(f64::max).map(|db| db as f32)
+    };
+    Some((level("input")?, level("output")?))
+}
+
+/// The tap the panel has open, and the track it wants it on.
 #[derive(Debug, Default)]
 pub struct Taps {
-    wanted: Option<Shown>,
-    open: Option<Shown>,
+    wanted: Option<TrackId>,
+    open: Option<TrackId>,
+    /// The tap being moved: the engine works its whole mix out for it, up
+    /// to half a second in a big song, so never on the window's thread.
+    moving: Option<JoinHandle<()>>,
+    /// What was read last, shown while the engine is busy.
+    last: Option<signal_view::Live>,
 }
 
 impl Taps {
-    /// The panel shows `shown` now (none: it's closed).
-    pub fn want(&mut self, shown: Option<Shown>) {
-        self.wanted = shown;
+    /// The panel shows `track`'s chain now (none: it's closed).
+    pub fn want(&mut self, track: Option<TrackId>) {
+        self.wanted = track;
     }
 
-    /// Open and close taps so they're on what's wanted, then read them.
-    /// Only the points no longer wanted are closed and only new ones
-    /// opened (another window may be reading the same points); one that
-    /// reads as not open (closed by another window) is opened again.
-    pub fn follow(&mut self, engine: &Engine, project: &ProjectState) -> Option<signal_view::Live> {
-        if self.open != self.wanted {
-            let (before, after) = (
-                self.open.map(points).unwrap_or_default(),
-                self.wanted.map(points).unwrap_or_default(),
-            );
-            for point in before.iter().filter(|point| !after.contains(point)) {
-                engine.listening.close_live_tap(point.clone());
-            }
-            for point in after.iter().filter(|point| !before.contains(point)) {
-                // A track that's gone between frames: nothing to tap, said by the empty meter.
-                let _ = engine.listening.open_live_tap(point.clone(), Some(1.0));
-            }
-            self.open = self.wanted;
+    /// Put the tap where it's wanted and read the chain. `wait`: until it's
+    /// there (a window nobody looks at, driven frame by frame).
+    pub fn follow(&mut self, engine: &Engine, project: &ProjectState, wait: bool) -> Option<signal_view::Live> {
+        if self.moving.as_ref().is_some_and(|moving| !moving.is_finished()) {
+            return self.last.clone();
         }
-        let shown = self.open?;
-        let readings: Vec<Option<render::Figures>> = points(shown)
+        self.moving = None;
+        if self.open != self.wanted {
+            let (from, to) = (self.open, self.wanted);
+            self.open = to;
+            self.last = None;
+            self.go(&engine.listening, from, to, wait);
+        }
+        let track = self.open?;
+        if self.moving.is_none()
+            && let Some(live) = self.read(engine, project, track, wait)
+        {
+            self.last = Some(live);
+        }
+        self.last.clone()
+    }
+
+    /// Close the tap on `from`'s chain and open one on `to`'s.
+    fn go(&mut self, listening: &ListeningRef, from: Option<TrackId>, to: Option<TrackId>, wait: bool) {
+        let listening = listening.clone();
+        let moved = move || {
+            if let Some(from) = from {
+                listening.close_live_tap(leaving(from));
+            }
+            if let Some(to) = to {
+                // A track that's gone between frames: nothing to tap, said by the empty meter.
+                let _ = listening.open_live_tap(leaving(to), Some(1.0));
+            }
+        };
+        if wait {
+            moved();
+        } else {
+            // Not started: no tap, so no spectrum, and the levels all the same.
+            self.moving = std::thread::Builder::new().name("chain tap".into()).spawn(moved).ok();
+        }
+    }
+
+    /// `track`'s chain as it's heard now; `None` while the engine is
+    /// changing its mix.
+    fn read(&mut self, engine: &Engine, project: &ProjectState, track: TrackId, wait: bool) -> Option<signal_view::Live> {
+        let blocks = slots(project, track)
             .into_iter()
-            .map(|point| {
-                match engine
-                    .listening
-                    .read_live_taps(ReadTaps {
-                        point: Some(point.clone()),
-                        seconds: Some(READ_SECONDS),
-                    })
-                    .into_iter()
-                    .next()
-                {
-                    Some(read) => read.figures,
-                    None => {
-                        // Not open: closed by another window. Open again, read next time.
-                        let _ = engine.listening.open_live_tap(point, Some(1.0));
-                        None
-                    }
-                }
-            })
-            .collect();
-        let levels = readings
-            .iter()
-            .map(|figures| figures.as_ref().map_or(-120.0, |figures| figures.rms_dbfs.max(-120.0) as f32))
-            .collect();
-        let spectrum = readings
-            .last()
-            .cloned()
-            .flatten()
-            .map(|figures| figures.bands_db.iter().map(|db| (*db).max(-120.0) as f32).collect())
-            .unwrap_or_default();
-        let (status, note) = heard(engine, project, shown.track);
+            .map(|slot| Some(engine.effect_feeds(slot).ok()?.as_deref().and_then(in_and_out)))
+            .collect::<Option<Vec<_>>>()?;
         let compressors = project
             .effects
-            .chain(effect_chains::Owner::Track(shown.track))
+            .chain(effect_chains::Owner::Track(track))
             .into_iter()
             .flat_map(|chain| &chain.lanes)
             .flat_map(|lane| &lane.blocks)
             .filter(|block| matches!(block.kind.processor().to_string().as_str(), "fts:comp" | "fts:de-esser"))
-            .filter_map(|block| Some((block.id.clone(), engine.compressor_meters(block.id.parse().ok()?)?)))
+            .filter_map(|block| Some((block.id.clone(), engine.compressor_meters(block.id.parse().ok()?).ok()??)))
             .collect();
+        let tapped = engine.listening.read_live_taps(ReadTaps {
+            point: Some(leaving(track)),
+            seconds: Some(READ_SECONDS),
+        });
+        if tapped.is_empty() {
+            // Closed by another window on the same chain: open again, read next time.
+            self.go(&engine.listening, None, Some(track), wait);
+        }
+        let figures = tapped.into_iter().next().and_then(|read| read.figures);
+        let leaves = figures.as_ref().map_or(-120.0, |figures| figures.rms_dbfs.max(-120.0) as f32);
+        let spectrum = figures
+            .map(|figures| figures.bands_db.iter().map(|db| (*db).max(-120.0) as f32).collect())
+            .unwrap_or_default();
+        let (status, note) = heard(engine, project, track);
         Some(signal_view::Live {
-            levels,
+            levels: between(&blocks, leaves),
             spectrum,
             status,
             note,
@@ -169,80 +204,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_chain_is_tapped_before_its_effects_and_out_of_each_block() {
-        let track = TrackId(3);
-        assert_eq!(points(Shown { track, blocks: 0 }), [Point { track, at: Tap::PreFx }]);
-        let three = points(Shown { track, blocks: 2 });
+    fn a_chains_levels_are_into_its_first_block_and_out_of_each() {
+        let loud = Some((-20.0, -6.0));
+        assert_eq!(between(&[loud, Some((-6.0, -9.0))], -9.5), [-20.0, -6.0, -9.0]);
         assert_eq!(
-            three.iter().map(|point| point.at.clone()).collect::<Vec<_>>(),
-            [Tap::PreFx, Tap::FxOut { place: 1 }, Tap::FxOut { place: 2 }]
+            between(&[None, loud, None], -7.0),
+            [-20.0, -20.0, -6.0, -6.0],
+            "one that doesn't play passes on"
         );
+        assert_eq!(between(&[], -12.0), [-12.0], "no block: what comes in leaves");
     }
-}
-
-/// A floating window can ask for the two peak meters around its own
-/// insert. Opening the window alone must not rebuild the playback graph.
-#[derive(Default)]
-pub(crate) struct InsertTaps {
-    open: Vec<Point>,
-}
-
-pub(crate) fn insert_points(song: &ProjectState, id: u64) -> Option<[Point; 2]> {
-    let (owner, _, block) = song.effects.block(id)?;
-    let effect_chains::Owner::Track(track) = owner else { return None };
-    let [lane] = song.effects.chain(owner)?.lanes.as_slice() else {
-        return None;
-    };
-    let place = lane.blocks.iter().filter(|b| !b.unloaded).position(|b| b.id == block.id)? as u32 + 1;
-    Some([
-        Point {
-            track,
-            at: Tap::FxIn { place },
-        },
-        Point {
-            track,
-            at: Tap::FxOut { place },
-        },
-    ])
-}
-
-impl InsertTaps {
-    pub(crate) fn close(&mut self, engine: &Engine) {
-        for point in self.open.drain(..) {
-            engine.live_taps.close(&point)
-        }
-    }
-
-    pub(crate) fn read(&mut self, engine: &Engine, points: &[Point; 2]) -> Option<[[f32; 2]; 2]> {
-        if self.open.iter().any(|p| !points.contains(p)) {
-            self.close(engine)
-        }
-        let mut out = [[-120.; 2]; 2];
-        for (i, p) in points.iter().enumerate() {
-            if let Some(audio) = engine.live_taps.heard(p, READ_SECONDS) {
-                out[i] = peaks(&audio.samples);
-            } else if !self.open.contains(p) {
-                engine.live_taps.open(p, 1.).ok()?;
-                self.open.push(p.clone());
-            }
-        }
-        Some(out)
-    }
-}
-
-fn peaks(stereo: &[f32]) -> [f32; 2] {
-    let mut peak = [1e-6_f32; 2];
-    for frame in stereo.chunks_exact(2) {
-        for i in 0..2 {
-            peak[i] = peak[i].max(frame[i].abs());
-        }
-    }
-    peak.map(|sample| 20. * sample.log10())
-}
-
-#[test]
-fn insert_peaks_are_dbfs_per_channel() {
-    let [l, r] = peaks(&[0., -0.25, -0.5, 0.1]);
-    assert!((l + 6.0206).abs() < 0.001 && (r + 12.0412).abs() < 0.001);
-    assert_eq!(peaks(&[]), [-120.; 2]);
 }

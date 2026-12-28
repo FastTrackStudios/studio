@@ -1359,6 +1359,17 @@ impl Graph {
         self.lanes.get(lane)?.blocks.get(block)
     }
 
+    /// Each block, by id, with the levels into and out of it: to read them
+    /// while the graph plays.
+    #[cfg(feature = "std")]
+    #[must_use]
+    pub fn levels(&self) -> Vec<(String, dsp_core::levels::Reader)> {
+        let blocks = self.lanes.iter().flat_map(|lane| &lane.blocks);
+        blocks
+            .map(|block| (block.id.clone(), dsp_core::levels::Reader::new(block.levels().clone())))
+            .collect()
+    }
+
     /// How many lanes, and how many blocks lane `lane` has.
     #[must_use]
     pub fn lane_count(&self) -> usize {
@@ -1734,7 +1745,7 @@ impl Graph {
                         ring.push(self.clock.saturating_sub(la as u64), l, r);
                     }
                     if off {
-                        block.skip();
+                        block.pass(l, r);
                     } else {
                         block.process(l, r);
                     }

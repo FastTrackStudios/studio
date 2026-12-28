@@ -154,6 +154,37 @@ fn the_dry_sound_is_delayed_by_the_effects_latency_so_half_wet_lines_up() {
     assert!(left.iter().all(|sample| *sample == 0.0), "{:?}", left.iter().find(|s| **s != 0.0));
 }
 
+/// A window reads the levels off the slot: nothing is measured before it
+/// does, a group of slots runs apart only while it does, and a bypassed
+/// effect's sound comes out as it went in.
+#[test]
+fn a_slots_levels_are_measured_while_they_are_read() {
+    let (controller, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 0.5);
+    let _ = run(&mut slot, 2, |_| {});
+    assert_eq!(controller.levels(), [[-120.0; 2]; 2]);
+    // Half wet it cancels: silence out, the ramp's top in.
+    let _ = run(&mut slot, 2, |_| {});
+    let [into, out] = controller.levels();
+    let top = 20.0 * (100.0_f32 / 101.0 + 0.1).log10();
+    assert!((into[0] - top).abs() < 0.01 && (into[1] - top).abs() < 0.01, "{into:?}");
+    assert_eq!(out, [-120.0; 2]);
+
+    let (controller, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 1.0);
+    let _ = run(&mut slot, 1, |_| {});
+    assert!(slot.batch_state().is_some());
+    let _ = controller.levels();
+    assert!(slot.batch_state().is_none(), "its output is only seen in `process`");
+    controller.follow(false, 1.0);
+    let _ = run(&mut slot, 4, |_| {});
+    let [into, out] = controller.levels();
+    assert!((into[0] - out[0]).abs() < 0.01 && into[0] > -1.0, "{into:?} {out:?}");
+    // Nobody reads any more: it goes back to its group.
+    let _ = run(&mut slot, 1 + dsp_core::levels::WATCH_FRAMES as usize / 256, |_| {});
+    controller.follow(true, 1.0);
+    let _ = run(&mut slot, 4, |_| {});
+    assert!(slot.batch_state().is_some());
+}
+
 #[test]
 fn wet_and_bypass_sent_before_the_first_block_are_immediate() {
     for (enabled, wet) in [(true, 0.5), (false, 1.0)] {

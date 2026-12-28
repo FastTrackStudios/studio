@@ -36,6 +36,7 @@ pub mod broken;
 pub mod channel;
 pub mod convolution;
 pub mod glide;
+pub mod levels;
 pub mod num;
 pub mod rate_match;
 pub mod resample;

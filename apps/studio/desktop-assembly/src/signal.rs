@@ -9,20 +9,19 @@
 
 use std::sync::Arc;
 
-use effect_making::{LivePatches, Made, MakeBlock, Making, Values, slot_values};
+use effect_making::{EffectFeeds, LivePatches, Made, MakeBlock, Making, Values, slot_values};
 use signal::{Chain, Patches, PatchesError};
 use signal_engine::patches::{MadeBlock, PatchesControl, PatchesProcessor};
 
-/// A chain's slot: its processor, and its parameters set through the
-/// chain's slot every time.
-fn chain_made(pair: (signal_engine::SlotParameters, signal_engine::SignalChain)) -> Made {
-    let (controller, processor) = pair;
+/// A chain's slot: its processor, its parameters set through the chain's
+/// slot every time, and its blocks' levels.
+fn chain_made((controller, processor, feeds): (signal_engine::SlotParameters, signal_engine::SignalChain, EffectFeeds)) -> Made {
     let controller = Arc::new(controller);
     let kept = Arc::clone(&controller);
     let most_latency = processor::Processor::latency(&processor);
     Made {
         compressor_meters: None,
-        feeds: None,
+        feeds: Some(feeds),
         processor: Box::new(processor),
         parameters: Box::new(move |values: &Values| {
             #[allow(clippy::let_unit_value)]
@@ -73,10 +72,26 @@ impl signal_dsp::SignalHost for Files {
     }
 }
 
-/// `preset` built and installed in a signal chain on the engine, and its
-/// slot's parameters. Every block must build: one that doesn't is a
+/// The levels into and out of each of `graph`'s blocks, as feeds of the
+/// whole chain.
+fn block_levels(graph: &signal_dsp::Graph) -> EffectFeeds {
+    let levels = graph.levels();
+    let feed = |id: &str, name: &str, db: [f32; 2]| (effect_making::block_feed(id, name), db.map(f64::from).to_vec());
+    Arc::new(move || {
+        let blocks = levels.iter().map(|(id, reader)| (id, reader.read()));
+        blocks
+            .flat_map(|(id, [into, out])| [feed(id, "input", into), feed(id, "output", out)])
+            .collect()
+    })
+}
+
+/// `preset` built and installed in a signal chain on the engine, its
+/// slot's parameters and its blocks' levels. Every block must build: one that doesn't is a
 /// failure, not a quieter chain.
-fn signal_chain(preset: &Chain, making: Making) -> Result<(signal_engine::SlotParameters, signal_engine::SignalChain), String> {
+fn signal_chain(
+    preset: &Chain,
+    making: Making,
+) -> Result<(signal_engine::SlotParameters, signal_engine::SignalChain, EffectFeeds), String> {
     let factories: [&dyn signal_dsp::BlockFactory; 1] = [&signal_dsp::BuiltinFactory];
     let options = signal_dsp::BuildOptions {
         sample_rate: making.rate.hz() as f32,
@@ -89,7 +104,9 @@ fn signal_chain(preset: &Chain, making: Making) -> Result<(signal_engine::SlotPa
     if !report.all_active() {
         return Err(format!("{:?}", report.blocks));
     }
-    Ok(signal_engine::with_slot(making.max_frames, graph))
+    let feeds = block_levels(&graph);
+    let (parameters, chain) = signal_engine::with_slot(making.max_frames, graph);
+    Ok((parameters, chain, feeds))
 }
 
 /// The patches of `patches` built for `making`, each block made by
