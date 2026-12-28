@@ -273,7 +273,7 @@ pub fn render_changed(
             .flat_map(|item| in_parts(item, &seams))
             .filter(|item| item.end() >= from - EDGE && item.position <= to + EDGE)
             .collect();
-        for slice in spliced(touched, &here, (from, to), joins.crossfade, &lanes.ridden)
+        for slice in spliced(&touched, here, (from, to), joins.crossfade, &lanes.ridden)
             .into_iter()
             .rev()
         {
@@ -601,6 +601,7 @@ fn in_parts(item: Item, seams: &[Seam]) -> Vec<Item> {
 }
 
 /// One slice of a lane being changed.
+#[derive(Clone)]
 struct Slice {
     item: Item,
     /// Made by the change: not one of the lane's, no id of its own yet.
@@ -637,13 +638,9 @@ fn continues(held: &Item, new: &Item, at: f64) -> bool {
 /// Whether two items sound the same, wherever and whatever they play.
 fn alike(a: &Item, b: &Item) -> bool {
     // What it keeps in phase with is worked out from its place.
-    let own = |item: &Item| -> Vec<(String, item::KindValue)> {
-        item.data
-            .iter()
-            .filter(|(name, _)| !name.starts_with("guide"))
-            .map(|(name, value)| (name.clone(), value.clone()))
-            .collect()
-    };
+    fn own(item: &Item) -> impl Iterator<Item = (&String, &item::KindValue)> {
+        item.data.iter().filter(|(name, _)| !name.starts_with("guide"))
+    }
     // A drawn piece may preserve pitch just to compensate for its rate.
     // Compare both at the same rate before deciding this was a hand cut.
     let (pitch, preserve_pitch) = carried_pitch(b, a);
@@ -664,21 +661,24 @@ fn alike(a: &Item, b: &Item) -> bool {
         stretch_markers: b.stretch_markers.clone(),
         ..a.clone()
     };
-    like == *b && own(a) == own(b)
+    like == *b && own(a).eq(own(b))
 }
 
 /// The slice of `had` that played most of what `new` plays from `from` to
 /// `to`: at least half of it.
-fn owner<'i>(new: &Item, (from, to): (f64, f64), had: &'i [Item]) -> Option<&'i Item> {
+fn owner<'i>(new: &Item, (from, to): (f64, f64), had: &'i [Slice]) -> Option<&'i Item> {
     let (a, b) = (new.content_time(from), new.content_time(to));
+    let recording = source_of(new);
     had.iter()
-        .filter(|held| source_of(held) == source_of(new))
+        .map(|slice| &slice.item)
         .map(|held| {
             let (from, to) = content_of(held);
             (to.min(b) - from.max(a), held)
         })
+        // Only compare recording names for plausible owners. Keep lane
+        // order so the last equally good match still wins.
+        .filter(|(shared, held)| *shared >= (b - a) / 2.0 && source_of(held) == recording)
         .max_by(|(one, _), (other, _)| one.total_cmp(other))
-        .filter(|(shared, _)| *shared >= (b - a) / 2.0)
         .map(|(_, held)| held)
 }
 
@@ -694,13 +694,12 @@ fn carried_pitch(new: &Item, held: &Item) -> (f64, bool) {
 }
 
 /// `new` with what a hand set on `held`, whose sound it plays.
-fn carried(new: &Item, held: &Item) -> Item {
-    let mut item = new.clone();
+fn carry(item: &mut Item, held: &Item) {
     item.muted = held.muted;
     item.color = held.color;
     item.notes.clone_from(&held.notes);
-    (item.pitch, item.preserve_pitch) = carried_pitch(new, held);
-    if let (Some(own), Some(set)) = (AudioItem::from_data(&new.data), AudioItem::from_data(&held.data))
+    (item.pitch, item.preserve_pitch) = carried_pitch(item, held);
+    if let (Some(own), Some(set)) = (AudioItem::from_data(&item.data), AudioItem::from_data(&held.data))
         && (own.gain, own.channels, own.pan) != (set.gain, set.channels, set.pan)
     {
         let audio = AudioItem {
@@ -709,26 +708,24 @@ fn carried(new: &Item, held: &Item) -> Item {
             pan: set.pan,
             ..own
         };
-        item.data = audio.write_into(&new.data);
+        item.data = audio.write_into(&item.data);
     }
     // Its tuned notes, at seconds of the recording: right wherever it's cut.
     if let Some(tuning) = Tuning::from_data(&held.data) {
         item.data = tuning.write_into(&item.data);
     }
-    item
 }
 
 /// The slices `touched` with `new` played from `from` to `to`: what reaches
 /// in from outside plays on where `new` goes on with it, else crossfades
 /// into it over `crossfade`. One of the `ridden` stays a slice of its own.
-fn spliced(touched: Vec<Slice>, new: &[Item], (from, to): (f64, f64), crossfade: f64, ridden: &BTreeSet<ItemId>) -> Vec<Slice> {
-    let had: Vec<Item> = touched.iter().map(|slice| slice.item.clone()).collect();
+fn spliced(touched: &[Slice], new: Vec<Item>, (from, to): (f64, f64), crossfade: f64, ridden: &BTreeSet<ItemId>) -> Vec<Slice> {
     let mut out = Vec::new();
     let (mut before, mut after): (Vec<Side>, Vec<Side>) = (Vec::new(), Vec::new());
     for slice in touched {
         let (at, till) = (slice.item.position, slice.item.end());
         if till < from - EDGE || at > to + EDGE {
-            out.push(slice);
+            out.push(slice.clone());
             continue;
         }
         let (head, tail) = (at < from - EDGE, till > to + EDGE);
@@ -740,7 +737,10 @@ fn spliced(touched: Vec<Slice>, new: &[Item], (from, to): (f64, f64), crossfade:
             after.push(Side { slice, met: false });
         }
         if head {
-            before.push(Side { slice, met: false });
+            before.push(Side {
+                slice: slice.clone(),
+                met: false,
+            });
         }
     }
     // How far what is new goes past an end of the change, and its fade there.
@@ -755,16 +755,19 @@ fn spliced(touched: Vec<Slice>, new: &[Item], (from, to): (f64, f64), crossfade:
         let (enters, leaves) = (item.position < from - EDGE, item.end() > to + EDGE);
         let inside = (if enters { from } else { item.position }, if leaves { to } else { item.end() });
         let length = inside.1 - inside.0;
-        let on = |sides: &[Side], at: f64| sides.iter().position(|side| !side.met && continues(&side.slice.item, item, at));
+        let on = |sides: &[Side], at: f64| sides.iter().position(|side| !side.met && continues(&side.slice.item, &item, at));
         let left = if enters { on(&before, from) } else { None };
         let right = if leaves { on(&after, to) } else { None };
         // A scrap past a seam is the slice's it runs on from.
-        let held = if length > NEAR { owner(item, inside, &had) } else { None };
+        let held = if length > NEAR { owner(&item, inside, touched) } else { None };
         let held = held
             .or_else(|| left.map(|k| &before[k].slice.item))
             .or_else(|| right.map(|k| &after[k].slice.item))
-            .or_else(|| owner(item, inside, &had));
-        let mut made = held.map_or_else(|| item.clone(), |held| carried(item, held));
+            .or_else(|| owner(&item, inside, touched));
+        let mut made = item;
+        if let Some(held) = held {
+            carry(&mut made, held);
+        }
         let of = held.map(|held| held.id);
         let same_ride = |side: &Side| {
             let id = side.slice.item.id;
@@ -775,13 +778,13 @@ fn spliced(touched: Vec<Slice>, new: &[Item], (from, to): (f64, f64), crossfade:
         let (start, fade_in) = if enters {
             (from, Fade::linear(past(&before).1))
         } else {
-            (item.position, item.fade_in)
+            (made.position, made.fade_in)
         };
         let (end, fade_out) = if leaves {
             let (reach, fade) = past(&after);
-            ((to + reach).min(item.end()), Fade::linear(fade))
+            ((to + reach).min(made.end()), Fade::linear(fade))
         } else {
-            (item.end(), item.fade_out)
+            (made.end(), made.fade_out)
         };
         match (left, right) {
             // One slice again.
@@ -945,4 +948,18 @@ fn clear(item: &Item, (start, end): (f64, f64), new_id: &mut dyn FnMut() -> Item
         out.push(ItemAction::RemoveItem { id: item.id });
     }
     out
+}
+
+#[test]
+fn a_splice_uses_the_last_tied_owner_of_at_least_half_the_audio() {
+    let audio = |id, length, file: &str| {
+        let mut item = Item::new(ItemId(id), track::TrackId(1), "audio", 0., length);
+        item.data.insert("source".into(), item::KindValue::Text(file.into()));
+        Slice { item, made: false }
+    };
+    let new = audio(4, 2., "one");
+    let had = [audio(1, 1., "one"), audio(2, 1., "one"), audio(3, 2., "two")];
+    let found = owner(&new.item, (0., 2.), &had).unwrap();
+    assert!(core::ptr::eq(found, &had[1].item));
+    assert!(owner(&new.item, (0.1, 2.), &had).is_none());
 }
