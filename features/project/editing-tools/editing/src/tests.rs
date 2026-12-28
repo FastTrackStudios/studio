@@ -2131,9 +2131,10 @@ fn what_a_group_keeps_goes_with_the_songs_time() {
 #[test]
 fn what_a_hand_did_to_a_found_event_or_zone_outlives_the_next_search() {
     let mut e = with_events(vec![ev("a@1000.0", "A", 1.0)]);
-    e.groups[0].events[0].velocity = Some(90);
-    e.groups[0].events[0].note = "rim".into();
-    e.groups[0].zones = vec![Zone {
+    let group = &mut Arc::make_mut(&mut e.groups)[0];
+    group.events[0].velocity = Some(90);
+    group.events[0].note = "rim".into();
+    group.zones = vec![Zone {
         origin: ZoneOrigin::Auto,
         ..zone(1, 2.0, 3.0, ZoneKind::Fill)
     }];
@@ -2194,4 +2195,26 @@ fn a_hand_s_own_event_moved_is_found_there_once() {
         })
         .expect("found again");
     assert_eq!(g(&found).events.iter().map(|e| e.at).collect::<Vec<_>>(), [1.04]);
+}
+
+#[test]
+fn snapshots_share_detections_until_a_group_changes_and_keep_the_same_wire_format() {
+    let before = with_events(vec![ev("kick", "A", 1.)]);
+    let snapshot = before.clone();
+    assert!(Arc::ptr_eq(&before.groups, &snapshot.groups));
+    let old = serde_json::json!({"groups": before.groups()});
+    assert_eq!(serde_json::to_value(&snapshot).unwrap(), old);
+    assert_eq!(serde_json::from_value::<Editing>(old.clone()).unwrap(), before);
+    let renamed = snapshot
+        .apply(&EditingAction::RenameEditGroup {
+            id: G,
+            name: "Drums".into(),
+        })
+        .unwrap();
+    assert_eq!(g(&renamed).name, "Drums");
+    assert_eq!(g(&before).name, "Kit");
+    assert_eq!(g(&before).events, g(&renamed).events);
+    assert_eq!(serde_json::to_value(&before).unwrap(), old);
+    assert!(Arc::ptr_eq(&before.groups, &snapshot.groups));
+    assert!(!Arc::ptr_eq(&before.groups, &renamed.groups));
 }
