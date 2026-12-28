@@ -3143,76 +3143,29 @@ mod tests {
 #[cfg(test)]
 mod loop_tests {
     use crate::{BufferGuard, Config, Engine, Output};
-    use audio::Audio;
     use effect_chains::{EffectsAction, Owner};
     use item::{ItemAction, ItemId};
-    use midi_item::{MidiItem, Note, NoteId};
-    use plugin_host::{InstanceId, PluginError, TimelineFeed, TrackTimeline};
-    use processor::{Inputs, Outputs, Port, Processor};
+    use midi_item::{Body, CurveShape, Event, EventId, Message, MidiItem};
     use project::{Project, ProjectAction};
-    use std::sync::{
-        Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
-    };
+    use std::sync::{Arc, atomic::Ordering};
     use track::{Track, TrackAction, TrackId};
     use transport::{Transport, TransportAction::*};
 
-    // The test host passes a timeline to the processor just as an instrument
-    // would: the audio block reads the current boundaries without a lock.
-    #[derive(Default)]
-    struct Reader {
-        ranges: Mutex<Vec<Option<(f64, f64)>>>,
-        gain: AtomicU32,
-        processed: AtomicU32,
-    }
-
-    impl TimelineFeed for Reader {
-        fn set_timeline(&self, _: InstanceId, timeline: Option<TrackTimeline>) -> Result<(), PluginError> {
-            let Some(timeline) = timeline else { return Ok(()) };
-            assert!(!timeline.notes.is_empty());
-            let range = timeline.loop_qn;
-            self.ranges.lock().unwrap().push(range);
-            let gain = range.map_or(0.25, |(a, b)| (0.5 + a * 0.1 + b * 0.2) as f32);
-            self.gain.store(gain.to_bits(), Ordering::Release);
-            Ok(())
-        }
-
-        fn playback_claimed(&self, _: InstanceId) -> Result<bool, PluginError> {
-            Ok(false)
-        }
-    }
-
-    struct Hosted(Arc<Reader>);
-
-    impl Processor for Hosted {
-        fn name(&self) -> &'static str {
-            "timeline gain"
-        }
-        fn ports(&self) -> &[Port] {
-            const THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
-            THROUGH
-        }
-        fn process(&mut self, block: &time::Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-            let input = inputs.get::<Audio>(0).unwrap();
-            let output = outputs.get_mut::<Audio>(0).unwrap();
-            let gain = f32::from_bits(self.0.gain.load(Ordering::Acquire));
-            for ch in 0..output.channels() {
-                let source = input.channel(ch.min(input.channels() - 1));
-                for (out, sample) in output.channel_mut(ch).iter_mut().zip(source).take(block.frames as usize) {
-                    *out = sample * gain;
-                }
-            }
-            self.0.processed.fetch_add(block.frames, Ordering::Release);
-        }
-    }
-
-    fn song(folder: &std::path::Path, guard: bool, reader: Arc<Reader>) -> Engine {
-        let host = Arc::new(plugin_host_fake::FakeHost::new());
-        let sound = reader.clone();
+    fn song(folder: &std::path::Path, guard: bool) -> Engine {
+        // A real CLAP. Its left output reports the number of notes, its
+        // right the revision of the timeline it sees on each audio block.
+        let host = clap_host::ClapHost::new(clap_host::Setup {
+            folders: vec![test_plugins::bundles().reading.clone()],
+            helper: Some(test_plugins::binary("clap-host", "clap-scan")),
+            editors: clap_host::main_thread::Editors::default(),
+            actions: None,
+            offline: true,
+        });
+        let sound = host.clone();
         let hosting = effect_making::Hosting {
-            host,
-            sound: Box::new(move |_, _, _| Ok(Box::new(Hosted(sound.clone())))),
-            feed: Some(reader),
+            host: Arc::new(architect::Traced(host.clone())),
+            sound: Box::new(move |instance, _, _| sound.processor(instance)),
+            feed: Some(Arc::new(host)),
             reloading: None,
             catalog: None,
             prepare_apart: None,
@@ -3251,8 +3204,22 @@ mod loop_tests {
         clip.rate = 1.25;
         clip.preserve_pitch = true;
         let mut notes = MidiItem::new();
-        notes.notes.insert(NoteId(1), Note::new(0, 120, 60, 100));
-        let block = signal::Block::new("1", signal::BlockKind::from_processor(&plugin_host_fake::gain(), String::new()));
+        // A controller lane keeps the note count zero even while the
+        // plug-in's main thread is catching up with the audio thread.
+        notes.events.insert(
+            EventId(1),
+            Event {
+                at: 0,
+                body: Body::Channel {
+                    channel: 0,
+                    message: Message::Controller { controller: 1, value: 100 },
+                    shape: CurveShape::default(),
+                },
+            },
+        );
+        let instrument = TrackId(2);
+        let id = plugin_host::PluginId::new(plugin_host::Format::Clap, test_plugins::TIMELINE);
+        let block = signal::Block::new("1", signal::BlockKind::from_processor(&id, String::new()));
         engine
             .project
             .execute_all(vec![
@@ -3261,12 +3228,21 @@ mod loop_tests {
                 }
                 .into(),
                 ItemAction::AddItem { item: clip }.into(),
+                TrackAction::AddTrack {
+                    track: Track::new(instrument, "Timeline"),
+                }
+                .into(),
+                mixer::MixerAction::SetVolume {
+                    id: mixer::StripId::Track(instrument),
+                    gain: 0.05,
+                }
+                .into(),
                 ItemAction::AddItem {
-                    item: notes.item(ItemId(2), track, 0., 1.5),
+                    item: notes.item(ItemId(2), instrument, 0., 1.5),
                 }
                 .into(),
                 ProjectAction::Effects(EffectsAction {
-                    owner: Owner::Track(track),
+                    owner: Owner::Track(instrument),
                     action: signal::ChainAction::AddBlock {
                         layer: signal::MAIN.into(),
                         block,
@@ -3282,14 +3258,16 @@ mod loop_tests {
                 action: actions::Action::from_value(body).unwrap(),
             })
             .unwrap();
+        engine.report();
+        let effects = engine.effects();
+        assert!(effects.iter().any(|r| r.plays_from_timeline), "{effects:?}");
         engine.transport.execute(SetMetronome { on: false }).unwrap();
         engine
     }
 
     fn passes(guard: bool, full: bool) -> Vec<Vec<u8>> {
         let folder = tempfile::tempdir().unwrap();
-        let reader = Arc::new(Reader::default());
-        let engine = song(folder.path(), guard, reader.clone());
+        let engine = song(folder.path(), guard);
         let change = |action| {
             if full {
                 engine.transport.execute(action).unwrap();
@@ -3308,23 +3286,23 @@ mod loop_tests {
             })
         };
         let mut audio = Vec::new();
-        let mut required = 512;
+        let mut required = 0;
         let mut render = |frames| {
             audio.push(engine.render_wav(frames).unwrap());
-            required += frames as u32;
+            required += frames;
             // Stop the offline device between gestures. Otherwise a different
-            // number of blocks can already be processed at the old gain,
+            // number of blocks can already be processed with the old timeline,
             // even between two identical full follows. One guard quantum
             // is the whole reserve here. Wait until it is full.
             if let Some(guard) = &engine.guard {
                 let c = &guard.counters;
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-                while c.fill_frames.load(Ordering::Acquire) < 512 || reader.processed.load(Ordering::Acquire) < required {
+                while c.fill_frames.load(Ordering::Acquire) < 512 || c.frames.load(Ordering::Acquire) < required {
                     assert!(std::time::Instant::now() < deadline, "Guard did not refill after {frames} frames");
                     std::thread::yield_now();
                 }
                 // A rewind after an edit may have rendered some frames twice.
-                required = reader.processed.load(Ordering::Acquire);
+                required = c.frames.load(Ordering::Acquire);
             }
         };
         range(2048, 10240);
@@ -3365,17 +3343,23 @@ mod loop_tests {
         change(SetLooping { on: false });
         render(12288);
         assert!(head() > 9216);
-        let mut ranges = reader.ranges.lock().unwrap();
-        ranges.dedup();
-        assert_eq!(ranges.iter().flatten().count(), 5, "{ranges:?}");
-        assert_eq!(ranges.last(), Some(&None));
-        assert!(audio.iter().all(|wav| {
-            hound::WavReader::new(std::io::Cursor::new(wav))
-                .unwrap()
-                .samples::<f32>()
-                .any(|x| x.unwrap().abs() > 0.001)
-        }));
-        drop(ranges);
+        // The mono clip reaches both sides. Subtract it to hear the
+        // instrument alone at the end of each pass, after Guard drains.
+        for (number, wav) in (2..).zip(&audio) {
+            let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap();
+            assert_eq!(reader.spec().channels, 2);
+            let samples = reader.samples::<f32>().map(Result::unwrap).collect::<Vec<_>>();
+            let end = &samples[samples.len() - 256..];
+            assert!(
+                end.windows(3).any(|w| (w[0] - w[2]).abs() > 0.0001),
+                "the stretched clip must sound"
+            );
+            let revision = (end[1] - end[0]) / 0.05;
+            assert!(
+                (revision - number as f32).abs() < 0.001,
+                "expected timeline revision {number}, got {revision}"
+            );
+        }
         change(SetLooping { on: true });
         let (export, frames) = engine.render_song_wav().unwrap();
         assert!(frames > 48000, "the loop did not truncate the song");
