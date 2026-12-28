@@ -2709,6 +2709,11 @@ impl Mix {
                         };
                         let (controller, processor) =
                             EffectSlot::with_most_latency(effect, self.rate, self.channels, run.on, run.wet, made.most_latency);
+                        // A device may process the graph as soon as commit
+                        // returns, before follow_values reaches this insert.
+                        if self.rendering == effect_making::Rendering::Live {
+                            controller.playback_learning(playback_detector(project, owner, &block));
+                        }
                         let status = EffectStatus::Ready {
                             name: processor::Processor::name(&processor),
                             latency,
