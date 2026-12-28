@@ -199,3 +199,7 @@ mod tests;
 
 #[derive(Clone, Copy)]
 pub struct PrintPath(pub dioxus::prelude::Callback<track::TrackId>);
+
+/// A local insertion waiting for the new track's first laid-out row.
+#[derive(Clone, Copy)]
+pub struct NewTrack(pub dioxus::prelude::Signal<Option<track::TrackId>>);

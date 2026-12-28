@@ -111,6 +111,47 @@ pub fn ticks(bars: &[f64], beats: &[u32], (from, to): (f64, f64), zoom: f64) -> 
     out
 }
 
+/// A magnified ruler can show less than one beat. Subdivide only
+/// visible beats, keeping the musical location even between grid lines.
+pub fn labels(bars: &[f64], beats: &[u32], (from, to): (f64, f64), zoom: f64) -> Vec<Tick> {
+    let mut labels = Vec::new();
+    for tick in ticks(bars, beats, (from, to), zoom) {
+        if tick.level > 1 {
+            continue;
+        }
+        let i = bars.partition_point(|at| *at <= tick.at).saturating_sub(1);
+        let bar = bars
+            .get(i + 1)
+            .map_or_else(|| if i == 0 { 2. } else { bars[i] - bars[i - 1] }, |end| end - bars[i]);
+        let beat = bar / f64::from(beats.get(i).or(beats.last()).copied().unwrap_or(4).max(1));
+        let px = beat * zoom;
+        if tick.level == 0 || px >= 100. {
+            labels.push(tick.clone());
+        }
+        if px < 200. || tick.at + beat < from {
+            continue;
+        }
+        let parts = 2f64.powf((px / 100.).log2().floor()).min(65536.);
+        let start = ((from - tick.at) * parts / beat).ceil().max(1.) as u32;
+        let end = (((to - tick.at) * parts / beat).floor() + 1.).min(parts) as u32;
+        for part in start..end {
+            let at = tick.at + f64::from(part) * beat / parts;
+            labels.push(Tick {
+                at,
+                level: 1,
+                label: Some(format!("{at:.4}s")),
+            });
+        }
+    }
+    labels
+}
+
+#[test]
+fn a_window_between_beats_still_has_a_scale() {
+    let shown = labels(&[0., 2.], &[4], (0.211, 0.217), 200_000.);
+    assert!(shown.iter().filter(|tick| (0.211..0.217).contains(&tick.at)).count() >= 5);
+}
+
 /// What the ruler row shows besides its ticks (Logic's bar ruler): the
 /// meter changes, the loop range and where the project ends.
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -5,6 +5,7 @@ bindings (
     {keys "<A-left>", action "perform.previous_song", desc "The song before, in the setlist shown"}
     {keys "h", action "command.move_cursor_bars by=-1", desc "Move edit cursor to current/previous measure (no seek)"}
     {keys "l", action "command.move_cursor_bars by=1", desc "Move edit cursor to next measure (no seek)"}
+    {keys "<C-t>", action "command.insert_track", desc "Insert track"}
     {keys "j", action "command.step_track by=1 extend=false", desc "Select next track"}
     {keys "k", action "command.step_track by=-1 extend=false", desc "Select previous track"}
     {keys "<C-h>", action "command.move_cursor_beats by=-1", desc "Move cursor left to grid division"}

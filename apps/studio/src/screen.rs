@@ -229,6 +229,7 @@ pub struct Screen {
     pub(crate) platform: Platform,
     pub project: Signal<ProjectState>,
     pub timeline: Signal<Timeline>,
+    new_track: Signal<Option<track::TrackId>>,
     pub hit_selection: Signal<timeline_view_model::hits::Selection>,
     pub hit_quantize: Signal<timeline_view_model::hits::Quantize>,
     /// The notes this person has selected in the MIDI editor, and what
@@ -784,6 +785,7 @@ impl Screen {
             frames: Rc::new(Cell::new(0)),
             scroll: Signal::new((0.0, 0.0)),
             geometry: Rc::default(),
+            new_track: Signal::new(None),
             mixer_geometry: Rc::default(),
             keys: Rc::new(RefCell::new(key_files.profiles.configured(None, None))),
             keys_from: Rc::default(),
@@ -2630,6 +2632,12 @@ impl Screen {
             self.ask_engine(asks);
         }
         // Nothing to do it to (no track past the last, nothing selected): nothing.
+        if matches!(command, key_bindings::Command::InsertTrack)
+            && let [Action::Track(track::TrackAction::AddTrack { track })] = actions.as_slice()
+        {
+            self.run(Edit::Project(track::TrackAction::AddTrack { track: track.clone() }.into()));
+            return;
+        }
         if !actions.is_empty() {
             self.run_actions(actions);
         }
@@ -2818,6 +2826,16 @@ impl Screen {
             }
             Opens::Item(item) => (vec![item], None),
             Opens::Folder(folder) => (Vec::new(), Some(folder)),
+            Opens::Effects(track) => {
+                self.run(Edit::Timeline(timeline::TimelineAction::SelectTracks {
+                    tracks: vec![track],
+                    how: timeline::Pick::Only,
+                }));
+                if !self.dock.get().is_some_and(|dock| dock.shows("fx-row")) {
+                    let _ = self.toggle_panel("fx-row");
+                }
+                return;
+            }
         };
         // An item's kind with no editor of its own here opens nothing.
         let known = items.iter().all(|item| {
@@ -2931,6 +2949,10 @@ impl Screen {
 
     /// A panel's edit, as the named action it is.
     pub fn run(&self, edit: Edit) {
+        if let Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit {
+            let mut requested = self.new_track;
+            requested.set(Some(track.id));
+        }
         if let Edit::Project(action @ project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit
             && let Some(hub) = &self.platform.hub
         {
@@ -5392,6 +5414,14 @@ fn catalog() -> Catalog {
             |_| rsx! { ArrangementPanel {} },
         ),
         kind(
+            "fx-row",
+            "FX",
+            "FX",
+            Place::Edge(Side::Bottom),
+            Chrome::Bare,
+            |_| rsx! { SignalPanelHere {} },
+        ),
+        kind(
             "mixer",
             "Mixer",
             "MIX",
@@ -7720,6 +7750,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     // The arrangement always controls the tracks, even while the mixer
     // controls a return's sends. Keep the same writer and release rules.
     let panel = screen.clone();
+    use_context_provider(|| timeline_view::NewTrack(screen.new_track));
     use_context_provider(move || {
         let hand = std::cell::RefCell::new(FaderTouches::default());
         timeline_view_model::tools::PanelWriter {

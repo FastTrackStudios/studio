@@ -594,3 +594,16 @@ mod tests {
         }
     }
 }
+
+#[test]
+fn ctrl_t_in_the_arrangement_inserts_a_track() {
+    let keys = bindings(None, None);
+    let key = key_bindings::Keys::parse("<C-t>").unwrap();
+    let key_bindings::Lookup::Run(binding) = keys.lookup(&key_bindings::Context::Main, &key) else {
+        panic!("unbound")
+    };
+    assert_eq!(
+        key_bindings::Command::of_call(&binding.run),
+        Some(key_bindings::Command::InsertTrack)
+    );
+}

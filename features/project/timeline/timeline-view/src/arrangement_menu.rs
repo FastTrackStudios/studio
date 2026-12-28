@@ -24,7 +24,7 @@ pub fn show(
     let Some(menu) = open() else { return rsx! {} };
     let selection = &presence.tracks;
     let target = menu.target;
-    let manager = matches!(target, Target::Automation(_) | Target::Curve(..));
+    let manager = matches!(target, Target::Automation(_) | Target::Curve(..) | Target::Sends(_));
     let height = if matches!(target, Target::Curve(..)) { 550. } else { 380. };
     let width = if manager { 324. } else { 184. };
     let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
@@ -252,6 +252,32 @@ pub fn show(
                             },if checked {"✓ "}"{label}"}
                         }
                     }
+                }
+            }
+        }
+        Target::Sends(id) => {
+            use mixer_view_model::sends;
+            let destinations = sends::targets(song, id);
+            let existing = sends::out_of(song, id);
+            let parent = mixer_view_model::strips(song, None)
+                .into_iter()
+                .find(|strip| strip.id == mixer::StripId::Track(id));
+            let song = song.clone();
+            rsx! {
+                if let Some(strip)=parent && let Some(action)=mixer_view_model::gesture::toggle_parent_send(&strip) {
+                    button { style:button, onclick:move |_|finish(action.clone().into()), if strip.parent_send {"✓ "} "Parent send" }
+                }
+                for row in existing {
+                    div { style:"display:flex;align-items:center;padding-left:10px;gap:4px;",
+                        span {style:"flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;","{row.name}"}
+                        button {style:button,onclick:move |_|finish(sends::toggle_mute(&row).into()),if row.muted {"Unmute"}else{"Mute"}}
+                    }
+                }
+                div {style:"padding:7px 9px;color:#adc8d6;","Add send"}
+                for target in destinations.into_iter().filter(|t|t.refused.is_none()){
+                    {let edit=sends::add(&song,id,target.track);rsx!{
+                        button{style:button,onclick:move |_|finish(edit.clone().into()),"{target.name}"}
+                    }}
                 }
             }
         }
