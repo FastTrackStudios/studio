@@ -16,7 +16,7 @@ mixer.workspace = true
 routing.workspace = true
 effect-chains.workspace = true
 signal.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 schemars.workspace = true
 thiserror.workspace = true
 
