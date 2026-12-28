@@ -147,6 +147,7 @@ fn Panel() -> Element {
                     }
                 }
             },
+        crate::dialogs::Escape {close:move |_|open.set(false)}
             div{style:"background:#1b1e24;padding:18px;border-radius:7px;display:flex;flex-direction:column;gap:12px;max-width:100%;",
                 div{style:"display:flex;align-items:center;justify-content:space-between;",
                     strong{"Master loudness"}

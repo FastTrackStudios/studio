@@ -96,19 +96,65 @@ pub fn go_along(project: &ProjectState, landed: &[Landed]) -> Vec<ProjectAction>
                 })
             })
             .collect();
-        let key = |m: &automation::follow::ItemMove| (m.from_track, m.to_track, m.copy);
-        moves.sort_by(|a, b| key(a).cmp(&key(b)).then(a.span.from.total_cmp(&b.span.from)));
-        moves.dedup_by(|next, prev| {
-            if key(next) == key(prev) && (next.by - prev.by).abs() < 1e-9 && next.span.from <= prev.span.to {
-                prev.span.to = prev.span.to.max(next.span.to);
-                true
-            } else {
-                false
-            }
-        });
+        unite(&mut moves);
         out.extend(project.track_rides(&moves).into_iter().map(ProjectAction::from));
     }
     out
+}
+
+/// A plain move, including a linked group, has no arrangement plan.
+/// Trims, time edits, placements and plans with explicit curve edits
+/// already decide what to carry and must never be expanded a second time.
+pub fn carry_plain_moves(project: &ProjectState, actions: &mut Vec<ProjectAction>) {
+    use item::ItemAction::MoveItem;
+    if project.automation.leave_points
+        || project.automation.envelopes().is_empty()
+        || !actions.iter().all(|a| matches!(a, ProjectAction::Item(MoveItem { .. })))
+    {
+        return;
+    }
+    // A batch can reposition the same item more than once. Plan from its
+    // original span to its final location only.
+    let mut latest = BTreeMap::new();
+    for action in actions.iter() {
+        if let ProjectAction::Item(MoveItem { id, track, position }) = action {
+            latest.insert(*id, (*track, *position));
+        }
+    }
+    let mut moves: Vec<_> = latest
+        .into_iter()
+        .filter_map(|(id, (track, position))| {
+            let was = project.items.get(id)?;
+            Some(automation::follow::ItemMove {
+                from_track: was.track.0,
+                to_track: track.0,
+                by: position - was.position,
+                span: automation::Span {
+                    from: was.position,
+                    to: was.end(),
+                },
+                copy: false,
+            })
+        })
+        .collect();
+    unite(&mut moves);
+    actions.extend(project.track_rides(&moves).into_iter().map(ProjectAction::from));
+}
+
+fn unite(moves: &mut Vec<automation::follow::ItemMove>) {
+    let key = |m: &automation::follow::ItemMove| (m.from_track, m.to_track, m.copy);
+    moves.sort_by(|a, b| key(a).cmp(&key(b)).then(a.by.total_cmp(&b.by)));
+    for group in moves.chunk_by_mut(|a, b| key(a) == key(b) && (a.by - b.by).abs() < 1e-9) {
+        group.sort_by(|a, b| a.span.from.total_cmp(&b.span.from));
+    }
+    moves.dedup_by(|next, prev| {
+        if key(next) == key(prev) && (next.by - prev.by).abs() < 1e-9 && next.span.from <= prev.span.to {
+            prev.span.to = prev.span.to.max(next.span.to);
+            true
+        } else {
+            false
+        }
+    });
 }
 
 /// The comps of the tracks `landed` came from and went to, their areas gone
@@ -326,4 +372,37 @@ impl Rows {
         went.retain(|went| went.until > went.from);
         went
     }
+}
+
+#[test]
+fn plain_moves_union_overlaps_and_carry_each_ride_once() {
+    use automation::{Automation, Envelope, EnvelopeId, Target};
+    use item::{ItemAction, ItemId};
+    let track = TrackId(1);
+    let mut song = ProjectState::from_parts(
+        [track::Track::new(track, "Guitar")],
+        [
+            Item::new(ItemId(1), track, "audio", 1., 3.),
+            Item::new(ItemId(2), track, "audio", 3., 2.),
+        ],
+    );
+    let mut ride = Envelope::new(EnvelopeId(1), Target::Volume(track));
+    ride.points = vec![curve::Point::new(0., 1.), curve::Point::new(3.5, 0.25), curve::Point::new(5., 1.)];
+    song.automation = Automation::from_envelopes([ride]);
+    let place = |id, position| {
+        ProjectAction::Item(ItemAction::MoveItem {
+            id: ItemId(id),
+            track,
+            position,
+        })
+    };
+    let mut moves = vec![place(1, 6.), place(1, 9.), place(2, 11.)];
+    carry_plain_moves(&song, &mut moves);
+    assert_eq!(moves.len(), 5, "one cut and one paste");
+    carry_plain_moves(&song, &mut moves);
+    assert_eq!(moves.len(), 5);
+    let after = song.apply_all(&moves).unwrap();
+    let lane = after.automation.get(EnvelopeId(1)).unwrap();
+    assert_eq!(lane.value_at(11.5), Some(0.25));
+    assert_ne!(lane.value_at(3.5), Some(0.25));
 }

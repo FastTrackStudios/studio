@@ -57,7 +57,7 @@ use crate::screen::{Platform, Screen};
     reason = "a request is built once and sent; boxing a variant would change every caller"
 )]
 enum Ask {
-    HistoryReady,
+    HistoryReady(bool),
     Run(Request),
     Freeze(Box<project::ProjectState>, item::ItemAction),
     InsertSong,
@@ -81,7 +81,7 @@ enum Ask {
     /// (undo waits for it then).
     Apart(Arc<Engine>, Option<session::Permission>, bool),
     /// A step made that way on a song since a version: to be sent to everyone.
-    Stepped(u64, sync::Version),
+    Stepped(u64, sync::Version, Option<Arc<()>>),
     /// How many edits it's still working out, and what it last refused.
     Working,
 }
@@ -235,7 +235,7 @@ impl Slot {
         for job in jobs {
             let before = platform.studio.borrow().published_version();
             let answer = match job.ask {
-                Ask::HistoryReady => Answer::HistoryReady(platform.studio.borrow().song(), screen.history_wait()),
+                Ask::HistoryReady(disk) => Answer::HistoryReady(platform.studio.borrow().song(), screen.history_wait(disk)),
                 Ask::InsertSong => Answer::InsertSong(Box::new(platform.studio.borrow().state())),
                 Ask::Inserts(before, actions) => {
                     if platform.studio.borrow().state() != *before {
@@ -301,7 +301,7 @@ impl Slot {
                     let studio = platform.studio.borrow();
                     Answer::Apart(studio.may(needed).map(|()| studio.apart_on(engine)), at_work)
                 }
-                Ask::Stepped(song, before) => {
+                Ask::Stepped(song, before, _at_work) => {
                     // The control socket's edit, as one it runs here is.
                     screen.from(crate::studio::Source::Socket, || {
                         platform.studio.borrow_mut().stepped_apart(song, before)
@@ -1128,7 +1128,9 @@ impl agent_socket::Host for Host {
             let started = Instant::now();
             let mut opened = None;
             loop {
-                let Some(Answer::HistoryReady(song, pending)) = self.ask(window, Ask::HistoryReady) else {
+                let Some(Answer::HistoryReady(song, pending)) =
+                    self.ask(window, Ask::HistoryReady(crate::screen::wait_for_disk(&request.action)))
+                else {
                     return unanswered();
                 };
                 if *opened.get_or_insert(song) != song {
@@ -1168,12 +1170,12 @@ impl agent_socket::Host for Host {
             self.ask_timed(window, Ask::Run(request.clone()), edit)
         };
         let ran = match answer {
-            // Hold the work token through publication and confirmation, so a
-            // subsequent undo or save cannot pass this edit.
-            Some(Answer::Apart(apart, _at_work)) => {
+            // Hand the token to the window until publication. The socket can
+            // then wait for disk without refusing undo of an already visible step.
+            Some(Answer::Apart(apart, at_work)) => {
                 let ran = apart?.run(request.action);
                 if let Some(before) = ran.stepped_from {
-                    match self.ask_timed(window, Ask::Stepped(ran.song, before), edit) {
+                    match self.ask_timed(window, Ask::Stepped(ran.song, before, at_work), edit) {
                         Some(Answer::Stepped) => {}
                         Some(Answer::Ran(Err(why))) => return Err(why),
                         _ => return unanswered(),

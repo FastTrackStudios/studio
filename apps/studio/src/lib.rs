@@ -52,12 +52,15 @@ pub mod benchrun;
 pub mod bounce_command;
 /// What Studio's browser shows: the selected track's rig, the Songs folder, recent sessions.
 pub mod browse;
+#[cfg(feature = "window")]
+mod closing;
 pub mod control;
 #[cfg(feature = "showcase")]
 pub mod counts;
 pub mod crowd;
 mod delivery;
 pub mod devices;
+mod dialogs;
 pub mod dmx_blind;
 pub mod dock_actions;
 pub mod effects_not_running;

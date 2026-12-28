@@ -230,6 +230,10 @@ impl Mics {
     ///
     /// [`MicError::NoModel`] when neither it nor the default mic is there.
     pub fn new(want: Want, rate: SampleRate, models: &Models) -> Result<Mics, MicError> {
+        Self::at_phase(want, rate, models, 0)
+    }
+
+    fn at_phase(want: Want, rate: SampleRate, models: &Models, phase: usize) -> Result<Mics, MicError> {
         let model = |mic: usize, backward: bool| {
             let wanted = |mic| Wanted {
                 mic,
@@ -241,11 +245,12 @@ impl Mics {
                 .or_else(|| models(wanted(DEFAULT_MIC)))
                 .ok_or(MicError::NoModel { mic, rate: rate.hz() })
         };
-        let first = MicChain::new(model(want.mic1, false)?);
+        let first = MicChain::offset(model(want.mic1, false)?, phase);
+        let other = phase.wrapping_add(109);
         Ok(if want.stereo {
-            Mics::Stereo(StereoMic::new(first, MicChain::new(model(want.mic2, true)?)))
+            Mics::Stereo(StereoMic::new(first, MicChain::offset(model(want.mic2, true)?, other)))
         } else if want.dual {
-            Mics::Dual(DualMic::new(first, MicChain::new(model(want.mic2, false)?)))
+            Mics::Dual(DualMic::new(first, MicChain::offset(model(want.mic2, false)?, other)))
         } else {
             Mics::Single(first)
         })
@@ -301,7 +306,11 @@ impl Mics {
 ///
 /// As [`Mics::new`].
 pub fn mics(values: &Values, rate: SampleRate, models: &Models) -> Result<Mics, MicError> {
-    let mut mics = Mics::new(values.want(), rate, models)?;
+    at_phase(values, rate, models, 0)
+}
+
+fn at_phase(values: &Values, rate: SampleRate, models: &Models, phase: usize) -> Result<Mics, MicError> {
+    let mut mics = Mics::at_phase(values.want(), rate, models, phase)?;
     mics.sync(values);
     Ok(mics)
 }
@@ -383,7 +392,7 @@ pub struct Mic {
     held: (Values, Vec<Parameter>),
     /// Where models come from, and the rate they're wanted at.
     #[control]
-    models: (Models, SampleRate),
+    models: (Models, SampleRate, usize),
     /// Replaced mics, back to the control side to be freed.
     returns: GiveBack<Box<Mics>>,
     #[control]
@@ -420,13 +429,31 @@ impl Mic {
     ///
     /// As [`Mic::new`].
     pub fn with_values(values: Values, rate: SampleRate, models: Models) -> Result<(MicController, MicProcessor), MicError> {
-        let mics = mics(&values, rate, &models)?;
+        Self::at_phase(values, rate, models, 0)
+    }
+
+    /// Schedule an insert from its persistent ID. A fresh render, a seek
+    /// and a model replacement all use the same phase for this insert.
+    ///
+    /// # Errors
+    ///
+    /// As [`Mic::new`].
+    pub fn insert(rate: SampleRate, models: Models, slot: &str) -> Result<(MicController, MicProcessor), MicError> {
+        let phase = slot
+            .bytes()
+            .fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(usize::from(b)))
+            .wrapping_mul(173);
+        Self::at_phase(Values::default(), rate, models, phase)
+    }
+
+    fn at_phase(values: Values, rate: SampleRate, models: Models, phase: usize) -> Result<(MicController, MicProcessor), MicError> {
+        let mics = at_phase(&values, rate, &models, phase)?;
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let latency = u32::try_from(mic_modeling_dsp::latency(f64::from(rate.hz()))).unwrap_or(0);
         // The mics are made with `values`: nothing is published until a value is set.
         Ok(Mic::pair(
             (values, mic_modeling::parameters()),
-            (models, rate),
+            (models, rate, phase),
             returns,
             collector,
             Box::new(mics),
@@ -515,8 +542,8 @@ impl MicController {
         }
         if values.want() != before.want() {
             let made = {
-                let (models, rate) = &*self.models.lock();
-                mics(&values, *rate, models)?
+                let (models, rate, phase) = &*self.models.lock();
+                at_phase(&values, *rate, models, *phase)?
             };
             let mut collector = self.collector.lock();
             collector.reserve()?;

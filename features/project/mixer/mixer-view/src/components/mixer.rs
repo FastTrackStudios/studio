@@ -254,6 +254,27 @@ pub fn MixerPanel(
     let mut measured_w = use_signal(|| 0.0f64);
     let _ = measured_w();
     let reveal = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
+    // A keyboard insertion comes through the window command, outside
+    // the strip menu. Selection can arrive one publication after the row.
+    let appended = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((track_list.len(), None))));
+    let last = track_list.last().and_then(|strip| match strip.id {
+        StripId::Track(id) => Some(id),
+        _ => None,
+    });
+    let (count, pending) = appended.get();
+    let pending = if track_list.len() == count + 1 {
+        last
+    } else {
+        pending.filter(|id| Some(*id) == last)
+    };
+    if let Some(id) = pending
+        && selected.as_slice() == [id]
+    {
+        reveal.set(Some(id));
+        appended.set((track_list.len(), None));
+    } else {
+        appended.set((track_list.len(), pending));
+    }
     let length = canvas_strips.length();
     if let Some(id) = reveal.get()
         && project.tracks.get(id).is_some()

@@ -730,3 +730,49 @@ fn monitor_controls_leave_render_bounce_freeze_and_album_samples_unchanged() {
         assert!(baseline.3 == heard.3, "album {setting:?}");
     }
 }
+
+#[test]
+fn album_readings_require_the_same_song_recording_and_order() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = engine();
+    let folder = make_song(&engine, &folders.songs, 1);
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("remembered".into());
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Album".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    store
+        .execute(SetlistAction::AddEntry {
+            setlist: id.clone(),
+            piece: Piece::song(SongId("song-1".into()), "Song 1"),
+            at: None,
+        })
+        .unwrap();
+    let run = |body| engine.run(request(body)).unwrap();
+    run(serde_json::json!({"action":"listen.album","command":{"op":"prepare","setlist":"remembered"}}));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let old = loop {
+        if let Some(saved) = engine.previous_album("remembered") {
+            break saved;
+        }
+        assert!(std::time::Instant::now() < deadline, "{:?}", engine.album.read().error);
+        std::thread::yield_now();
+    };
+    assert_eq!(old.measured.len(), 1);
+    let wav = folder.join("Media/song1.wav");
+    write_wav(&wav, 0.5, SONG);
+    assert!(engine.previous_album("remembered").is_none());
+    write_wav(&wav, 0.125, SONG);
+    assert!(engine.previous_album("remembered").is_some());
+    run(serde_json::json!({"action":"item.set_rate","id":1,"rate":0.85}));
+    assert!(engine.previous_album("remembered").is_none());
+}

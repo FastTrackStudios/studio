@@ -33,6 +33,7 @@
 //! - <https://github.com/tiagolr/reevr> — modulated-convolution design
 //!   the mod-source option mirrors.
 
+use dsp_core::convolution::{STEP, Sweep};
 use dsp_core::num;
 
 use std::f64::consts::{FRAC_PI_2, PI};
@@ -162,6 +163,7 @@ struct PartitionedConv {
     /// Reusable scratch.
     spectrum_scratch: Vec<Complex<f64>>,
     accumulator: Vec<Complex<f64>>,
+    sweep: Sweep,
     ifft_out: [f64; FFT_LEN],
 
     gain: f64,
@@ -195,6 +197,7 @@ impl PartitionedConv {
             output_block: [0.0; BLOCK],
             output_block_read: BLOCK, // empty initially
             spectrum_scratch: vec![Complex::new(0.0, 0.0); SPECTRUM_LEN],
+            sweep: Sweep::default(),
             accumulator: vec![Complex::new(0.0, 0.0); SPECTRUM_LEN],
             ifft_out: [0.0; FFT_LEN],
             gain: 1.0,
@@ -268,6 +271,7 @@ impl PartitionedConv {
         if !self.fits(ir.len()) {
             return false;
         }
+        self.restart_sum();
         let n = ir.len().div_ceil(BLOCK);
         while self.ir_partitions.len() > n {
             if let Some(spare) = self.ir_partitions.pop() {
@@ -327,6 +331,7 @@ impl PartitionedConv {
     /// tails exact against the shared history). Fresh IR LOADS pass
     /// false: a new impulse is a musical event and replaces instantly.
     fn swap_prepared_ext(&mut self, mut prepared: PreparedIr, crossfade: bool) -> PreparedIr {
+        self.restart_sum();
         let n = prepared.partitions.len();
         if crossfade && n <= self.input_history.len() && !self.ir_partitions.is_empty() {
             // Crossfade path: retire the current IR into old_partitions
@@ -367,6 +372,7 @@ impl PartitionedConv {
     }
 
     fn reset(&mut self) {
+        self.restart_sum();
         for h in &mut self.input_history {
             h.fill(Complex::new(0.0, 0.0));
         }
@@ -404,6 +410,7 @@ impl PartitionedConv {
     /// the staged input samples alone. Used when a gated-off slot B
     /// re-engages, so seconds-old audio doesn't burst out of its tail.
     fn clear_history(&mut self) {
+        self.restart_sum();
         for h in &mut self.input_history {
             h.fill(Complex::new(0.0, 0.0));
         }
@@ -412,6 +419,55 @@ impl PartitionedConv {
         self.output_block.fill(0.0);
         self.heard_peak = 0.0;
         self.xfade_pos = 0;
+    }
+
+    fn restart_sum(&mut self) {
+        self.sweep = Sweep::default();
+        self.accumulator.fill(Complex::new(0.0, 0.0));
+    }
+
+    fn weights(&self) -> (f64, f64) {
+        if self.xfade_pos == 0 {
+            return (1.0, 0.0);
+        }
+        let t = 1.0 - f64::from(self.xfade_pos) / f64::from(self.xfade_len);
+        (t * core::f64::consts::FRAC_PI_2).sin_cos()
+    }
+
+    fn count(&self) -> usize {
+        let old = if self.xfade_pos > 0 { self.old_partitions.len() } else { 0 };
+        self.ir_partitions.len().max(old).min(self.input_history.len())
+    }
+
+    /// Each lag uses the same input for the incoming and outgoing IRs.
+    /// Keep the addition order independent of how the work was split.
+    fn accumulate(&mut self, parts: core::ops::Range<usize>, (new, old): (f64, f64)) {
+        let len = self.input_history.len();
+        let new = Complex::new(new * self.gain, 0.0);
+        let old = Complex::new(old * self.old_gain, 0.0);
+        for part in parts {
+            let index = self.history_head.saturating_add(len).saturating_sub(part) % len.max(1);
+            let Some(input) = self.input_history.get(index) else { continue };
+            if let Some(ir) = self.ir_partitions.get(part) {
+                for ((sum, tap), x) in self.accumulator.iter_mut().zip(ir).zip(input) {
+                    *sum += *tap * *x * new;
+                }
+            }
+            if old.re > 0.0
+                && let Some(ir) = self.old_partitions.get(part)
+            {
+                for ((sum, tap), x) in self.accumulator.iter_mut().zip(ir).zip(input) {
+                    *sum += *tap * *x * old;
+                }
+            }
+        }
+    }
+
+    fn share(&mut self, at: usize) {
+        let parts = self.sweep.share(at, BLOCK, self.count());
+        if !parts.is_empty() {
+            self.accumulate(parts, self.weights());
+        }
     }
 
     /// Process one block of size BLOCK in/out.
@@ -435,60 +491,19 @@ impl PartitionedConv {
             let _ = self.fft_fwd.process(&mut self.input_block.clone(), spec);
         }
 
-        // Accumulate Σ_k IR[k] * Input[t - k]. Ring modulus is the
-        // history length so differently-sized partition sets (during a
-        // crossfade) index consistently.
-        for s in &mut self.accumulator {
-            *s = Complex::new(0.0, 0.0);
-        }
+        // All older inputs were available as the block filled. A preset
+        // change can leave a partial sum to finish at the boundary.
         let hist_len = self.input_history.len();
-        let n_parts = self.ir_partitions.len();
-        let (mut w_new, mut w_old) = (1.0f64, 0.0f64);
-        if self.xfade_pos > 0 {
-            // Equal-power fade, advanced per block.
-            let t = 1.0 - f64::from(self.xfade_pos) / f64::from(self.xfade_len);
-            let theta = t * core::f64::consts::FRAC_PI_2;
-            w_new = theta.sin();
-            w_old = theta.cos();
-            self.xfade_pos = self.xfade_pos.saturating_sub(1);
-        }
-        self.heard_peak = w_new.mul_add(self.peak, w_old * self.old_peak);
-        let w = Complex::new(w_new * self.gain, 0.0);
-        for (p, ir_p) in self.ir_partitions.iter().enumerate().take(n_parts) {
-            let hist_idx = self
-                .history_head
-                .saturating_add(hist_len)
-                .saturating_sub(p)
-                .checked_rem(hist_len)
-                .unwrap_or(0);
-            let Some(in_p) = self.input_history.get(hist_idx) else {
-                continue;
-            };
-            for ((acc, ir), inp) in self.accumulator.iter_mut().zip(ir_p.iter()).zip(in_p.iter()).take(SPECTRUM_LEN) {
-                *acc += *ir * *inp * w;
-            }
-        }
-        if w_old > 0.0 {
-            let n_old = self.old_partitions.len().min(hist_len);
-            let w = Complex::new(w_old * self.old_gain, 0.0);
-            for (p, ir_p) in self.old_partitions.iter().enumerate().take(n_old) {
-                let hist_idx = self
-                    .history_head
-                    .saturating_add(hist_len)
-                    .saturating_sub(p)
-                    .checked_rem(hist_len)
-                    .unwrap_or(0);
-                let Some(in_p) = self.input_history.get(hist_idx) else {
-                    continue;
-                };
-                for ((acc, ir), inp) in self.accumulator.iter_mut().zip(ir_p.iter()).zip(in_p.iter()).take(SPECTRUM_LEN) {
-                    *acc += *ir * *inp * w;
-                }
-            }
-        }
+        let weights = self.weights();
+        let remaining = self.sweep.finish(self.count());
+        self.accumulate(remaining, weights);
+        self.accumulate(0..1, weights);
+        self.xfade_pos = self.xfade_pos.saturating_sub(1);
+        self.heard_peak = weights.0.mul_add(self.peak, weights.1 * self.old_peak);
 
         // Inverse FFT.
         self.spectrum_scratch.copy_from_slice(&self.accumulator);
+        self.accumulator.fill(Complex::new(0.0, 0.0));
         // Fixed-length buffers; cannot fail. Never panic on the render path.
         let _ = self.fft_inv.process(&mut self.spectrum_scratch, &mut self.ifft_out);
 
@@ -1324,6 +1339,18 @@ impl Convolution {
             self.cross.l.push_input(fill, in_l);
             self.cross.r.push_input(fill, in_r);
         }
+        if fill.is_multiple_of(STEP) {
+            self.direct_a.l.share(fill);
+            self.direct_a.r.share(fill);
+            if self.true_stereo {
+                self.cross.l.share(fill);
+                self.cross.r.share(fill);
+            }
+            if self.b_engaged {
+                self.direct_b.l.share(fill);
+                self.direct_b.r.share(fill);
+            }
+        }
         let new_fill = fill.saturating_add(1);
 
         if new_fill >= BLOCK {
@@ -1678,6 +1705,9 @@ mod tests {
         let mut out = Vec::with_capacity(input.len());
         for (n, x) in input.iter().enumerate() {
             out.push(conv.next_output());
+            if n.is_multiple_of(STEP) {
+                conv.share(n % BLOCK);
+            }
             block[n % BLOCK] = *x;
             if n % BLOCK == BLOCK - 1 {
                 conv.process_block(&block);
@@ -1685,6 +1715,36 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn sharing_the_tail_survives_a_mid_block_ir_swap_and_reset() {
+        let mut planner = RealFftPlanner::new();
+        let mut spread = PartitionedConv::new(&mut planner);
+        let mut reference = PartitionedConv::new(&mut planner);
+        let ir = widen(&noise(63 * BLOCK + 14, 10));
+        for conv in [&mut spread, &mut reference] {
+            conv.load_ir(&ir);
+        }
+        for round in 0..40 {
+            let input = [f64::from(round) * 0.01; BLOCK];
+            for at in (0..BLOCK).step_by(STEP) {
+                if at == BLOCK - STEP && round == 12 {
+                    for conv in [&mut spread, &mut reference] {
+                        let next = PreparedIr::build_with_planner(&ir[..21 * BLOCK], &mut planner);
+                        conv.swap_prepared_ext(next, true);
+                    }
+                }
+                if at == 64 && round == 27 {
+                    spread.reset();
+                    reference.reset();
+                }
+                spread.share(at);
+            }
+            spread.process_block(&input);
+            reference.process_block(&input);
+            assert_eq!(spread.output_block, reference.output_block, "round {round}");
+        }
     }
 
     /// Whichever way the IR was loaded, and wherever in its partition a tap

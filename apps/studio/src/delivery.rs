@@ -14,9 +14,17 @@ pub(crate) fn browse_from(path: &Path, home: Option<PathBuf>) -> PathBuf {
 }
 
 #[component]
-pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
+pub fn Masters(
+    bounce: Option<render::BounceReport>,
+    #[props(default)] album_page: bool,
+    planned_limit: Option<f64>,
+    #[props(default)] album_ready: bool,
+) -> Element {
     let screen: crate::screen::Screen = use_context();
-    let mut sequence = use_signal(|| false);
+    let mut sequence = use_signal(|| album_page);
+    let for_open = screen.clone();
+    let mut album_limit = use_signal(|| None::<f64>);
+    let mut custom = use_signal(|| false);
     let mut open = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut fields = use_signal(|| ["", "", "", "", "", "1", "", "-1"].map(String::from));
@@ -61,7 +69,16 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
             status.set("Check number and ceiling".into());
             return;
         };
+        let ceiling = if sequence() && !custom() {
+            album_limit().unwrap_or(ceiling)
+        } else {
+            ceiling
+        };
         let prepared = if sequence() {
+            if album_page && !album_ready {
+                status.set("Prepare this album first".into());
+                return;
+            }
             let Some(ready) = screen.platform.hub.as_ref().and_then(|h| h.borrow().engine().prepared_album()) else {
                 status.set("Prepare the album first".into());
                 return;
@@ -72,9 +89,12 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
         };
         busy.set(true);
         status.set("Writing masters…".into());
+        let (sent, progress) = std::sync::mpsc::channel();
         let job = std::thread::spawn(move || {
             if let Some(source) = prepared {
-                return studio_engine::delivery::export_album(&source, folder.as_ref(), &album, &artist, ceiling);
+                return studio_engine::delivery::export_album_progress(&source, folder.as_ref(), &album, &artist, ceiling, |n, total| {
+                    let _ = sent.send((n, total));
+                });
             }
             deliver(
                 path.as_ref(),
@@ -90,7 +110,13 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
             )
         });
         spawn(async move {
+            let since = std::time::Instant::now();
+            let mut count = String::new();
             while !job.is_finished() {
+                if let Some((n, total)) = progress.try_iter().last() {
+                    count = format!(" {n}/{total}");
+                }
+                status.set(format!("Writing masters{count} · {} s", since.elapsed().as_secs()));
                 futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
             }
             busy.set(false);
@@ -111,8 +137,15 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
         });
     });
     rsx! {
-        button { style:"position:absolute;top:8px;left:12px;background:#252831;color:white;padding:6px 12px;z-index:2",
-            onclick:move |_| open.set(true), "Export masters…"
+        button { style:"background:#252831;color:white;padding:6px 12px",
+            onclick:move |_| {
+                if !busy(){
+                    sequence.set(album_page);
+                    let actual=if album_page && !album_ready {None}else{for_open.platform.hub.as_ref().and_then(|h|h.borrow().engine().prepared_album()).and_then(|album|album.ceiling())};
+                    album_limit.set(actual.or(planned_limit));
+                }
+                open.set(true);
+            }, "Export masters…"
         }
         if open() {
             div { style:"position:absolute;inset:0;background:#0009;display:grid;place-items:center;z-index:3",
@@ -120,7 +153,8 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
                     e.stop_propagation();
                     if e.key().to_string()=="Escape" { open.set(false) }
                 },
-                div { style:"background:#1b1d21;color:#ddd;padding:20px;width:min(560px,90%);max-height:90%;overflow:auto;display:grid;gap:10px;font:14px sans-serif",
+        crate::dialogs::Escape {close:move |_|open.set(false)}
+                div { style:"background:#1b1d21;color:#ddd;padding:20px;width:min(860px,92%);max-height:90%;overflow:auto;display:grid;gap:10px;font:14px sans-serif",
                     strong { "WAV masters · 24-bit native + 16-bit 44.1 kHz" }
                     div { style:"display:flex;gap:8px",
                         for (mode,name) in [(false,"Float bounce"),(true,"Prepared album + cue + tracks")] {
@@ -141,11 +175,14 @@ pub fn Masters(bounce: Option<render::BounceReport>) -> Element {
                             }
                         }
                     }
+                    if sequence() && let Some(limit)=album_limit(){
+                        div { "Album ceiling {limit:.1} dBTP" }
+                    }
                     for (i,label) in ["Float WAV","Output folder","Title","Artist","Album","Track","ISRC","Ceiling dBTP"].into_iter().enumerate().filter(|(i,_)|!sequence()||matches!(*i,1|3|4|7)) {
-                        label { key:"{i}", style:"display:grid;grid-template-columns:115px 1fr;align-items:center", "{label}"
-                            input { style:"background:#111316;color:white;padding:5px;border:1px solid #474950",
-                                disabled:busy(), value:"{fields.read()[i]}",
-                                oninput:move |e| fields.write()[i]=e.value(),
+                        label { key:"{i}", style:"display:grid;grid-template-columns:140px minmax(0,1fr);align-items:center", "{label}"
+                            input { style:"width:100%;min-width:0;box-sizing:border-box;background:#111316;color:white;padding:5px;border:1px solid #474950",
+                                disabled:busy(), value:if i==7&&sequence()&&!custom()&&let Some(limit)=album_limit(){format!("{limit:.1}")}else{fields.read()[i].clone()},
+                                oninput:move |e| {if i==7{custom.set(true);} fields.write()[i]=e.value();},
                                 onkeydown:move |e| if e.key().to_string()=="Enter" { e.prevent_default(); start.call(()) }
                             }
                             if i == 1 {

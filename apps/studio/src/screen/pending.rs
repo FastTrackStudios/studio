@@ -13,6 +13,15 @@ use std::time::Instant;
 // layout:allow(static) process exit runs after the last window has gone
 static WRITES: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
 
+// layout:allow(static) the signal thread cannot read the window's signals
+#[cfg(feature = "window")]
+static SHOWN: Mutex<Option<(sync::Version, Arc<project::ProjectState>)>> = Mutex::new(None);
+
+#[cfg(feature = "window")]
+pub(crate) fn shown() -> Option<(sync::Version, Arc<project::ProjectState>)> {
+    SHOWN.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 struct Writing(Instant);
 
 impl Writing {
@@ -30,6 +39,11 @@ impl Drop for Writing {
             WRITES.1.notify_all();
         }
     }
+}
+
+#[cfg(feature = "window")]
+pub(crate) fn writing() -> bool {
+    *WRITES.0.lock().unwrap_or_else(PoisonError::into_inner) != 0
 }
 
 /// Only used on the existing bounded exit thread. A choice dropped because
@@ -54,7 +68,7 @@ enum Job {
 
 #[derive(Default)]
 pub(super) struct Choices {
-    writer: OnceCell<mpsc::Sender<Job>>,
+    writer: OnceCell<Writer>,
     base: RefCell<Option<sync::Version>>,
     number: Cell<u64>,
     waiting: Arc<AtomicU64>,
@@ -84,13 +98,19 @@ impl Choices {
         self.waiting.store(number, Ordering::Release);
         let base = self.base.borrow_mut().get_or_insert(version).clone();
         let writer = self.writer.get_or_init(start);
-        let _ = writer.send(Job::Shown(number, apart, base, state, target, Writing::start()));
+        #[cfg(feature = "window")]
+        {
+            *SHOWN.lock().unwrap_or_else(PoisonError::into_inner) = Some((base.clone(), state.clone()));
+        }
+        writer.send(Job::Shown(number, apart, base, state, target, Writing::start()));
     }
 
     pub(super) fn settled(&self, studio: &crate::studio::Studio, version: &sync::Version) {
         if self.base.take().is_none() {
             return;
         }
+        #[cfg(feature = "window")]
+        SHOWN.lock().unwrap_or_else(PoisonError::into_inner).take();
         let Some(apart) = studio.apart() else {
             self.waiting.store(u64::MAX, Ordering::Release);
             return;
@@ -102,7 +122,7 @@ impl Choices {
         let started = std::thread::Builder::new().name("pending-confirm".into()).spawn(move || {
             let confirmed = apart.confirmed(&version);
             if confirmed {
-                let _ = writer.send(Job::Written(number));
+                writer.send(Job::Written(number));
             }
             finish(&waiting, number, confirmed);
         });
@@ -120,6 +140,8 @@ impl Choices {
     }
 
     pub(super) fn switched(&self) {
+        #[cfg(feature = "window")]
+        SHOWN.lock().unwrap_or_else(PoisonError::into_inner).take();
         self.waiting.store(0, Ordering::Release);
         self.sides.borrow_mut().clear();
         self.base.take();
@@ -144,17 +166,63 @@ fn only_the_current_confirmation_can_release_a_save() {
     assert_eq!(choices.waiting(), Ok(false));
 }
 
-fn start() -> mpsc::Sender<Job> {
-    let (send, jobs) = mpsc::channel();
+impl Job {
+    fn number(&self) -> u64 {
+        match self {
+            Self::Shown(n, ..) | Self::Written(n) => *n,
+        }
+    }
+}
+
+/// While the disk is stalled retain only the newest pending choice and
+/// one wakeup. A delayed confirmation cannot evict a more recent choice.
+#[derive(Clone)]
+struct Writer {
+    next: Arc<Mutex<Option<Job>>>,
+    wake: mpsc::SyncSender<()>,
+}
+
+impl Writer {
+    fn send(&self, job: Job) {
+        let mut next = self.next.lock().unwrap_or_else(PoisonError::into_inner);
+        if next.as_ref().is_none_or(|old| old.number() <= job.number()) {
+            *next = Some(job);
+            if let Err(mpsc::TrySendError::Disconnected(())) = self.wake.try_send(()) {
+                next.take();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_stalled_writer_keeps_one_wakeup_and_the_latest_choice() {
+    let (wake, receive) = mpsc::sync_channel(1);
+    let writer = Writer {
+        next: Arc::default(),
+        wake,
+    };
+    for number in 0..1000 {
+        writer.send(Job::Written(number));
+    }
+    writer.send(Job::Written(1));
+    assert_eq!(receive.try_iter().count(), 1);
+    assert!(matches!(writer.next.lock().unwrap().take(), Some(Job::Written(999))));
+}
+
+fn start() -> Writer {
+    let (wake, ready) = mpsc::sync_channel(1);
+    let writer = Writer {
+        next: Arc::default(),
+        wake,
+    };
+    let next = writer.next.clone();
     let started = std::thread::Builder::new().name("pending-edit".into()).spawn(move || {
         let mut saved: Option<(u64, studio_engine::Pending)> = None;
-        while let Ok(job) = jobs.recv() {
-            // A slow confirmation of an earlier write may arrive after
-            // the next key. Prefer its sequence number to arrival order.
-            let latest = std::iter::once(job).chain(jobs.try_iter()).max_by_key(|job| match job {
-                Job::Shown(n, ..) | Job::Written(n) => *n,
-            });
-            match latest.expect("received one job") {
+        while ready.recv().is_ok() {
+            let Some(job) = next.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+                continue;
+            };
+            match job {
                 Job::Shown(number, apart, base, state, target, writing) => match apart.remember(&base, &state, target.as_ref()) {
                     Ok(Some(record)) => {
                         saved = Some((number, record));
@@ -183,5 +251,5 @@ fn start() -> mpsc::Sender<Job> {
     if let Err(why) = started {
         tracing::warn!(%why, "cannot start recovery writer");
     }
-    send
+    writer
 }

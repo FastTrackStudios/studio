@@ -38,6 +38,10 @@ New Render setups start with stereo 24-bit WAV at 48 kHz, as mixed. AIFF support
 
 Autosave starts off. When enabled, Session periodically writes changed, named songs to **Backups** inside the song folder or to the full path you choose. Each snapshot has its own folder. Open its `.session` file to recover it. The snapshot references the original media, so keep those files available. The default retention is ten copies per song. Manual saves and the undo history are separate. The undo limit starts at 100 steps.
 
+If you close a song while its drive is unavailable, **Wait** leaves the song open and Session keeps trying. **Save a copy elsewhere** writes the current song into a new folder on the drive you choose. The copy links to the original recordings. It contains no undo history. **Close anyway** asks for confirmation because changes since the last successful write can be lost.
+
+During system shutdown, Session tries to keep an outstanding edit in the local state folder under `Session/Recovery` when that folder is on a separate volume. The shutdown log names the song and recovery folder. To try a retained record, close Session, duplicate the original song folder, then copy the hidden `.session-pending` file into that duplicate and open it. Keep any existing pending file separate. Session applies the record only to its exact base version and sets a conflicting record aside.
+
 ## When a plug-in stops
 
 **Warn me** is the default. A warning names the plug-in, track and song position. Choose **Cancel** within six seconds to stop the print. Otherwise it continues with the affected slot bypassed. **Stop the export** stops at the first failure. **Finish and report** continues without prompting.

@@ -46,6 +46,7 @@ use time::Block;
 struct Counts {
     frames: AtomicU64,
     xruns: AtomicU64,
+    late_audio: AtomicU64,
     /// The loudest sample's magnitude, as `f32` bits (for magnitudes, the
     /// bits order as the numbers do).
     loudest: AtomicU32,
@@ -68,7 +69,24 @@ pub struct Heard {
     counts: Arc<Counts>,
 }
 
+impl Counts {
+    fn finished(&self, late: bool, previous: f32, peak: f32) {
+        if late {
+            self.xruns.fetch_add(1, Relaxed);
+            if previous.max(peak) > processor::sleep::SILENCE {
+                self.late_audio.fetch_add(1, Relaxed);
+            }
+        }
+    }
+}
+
 impl Heard {
+    /// Late wakes bordering output above the processor sleep floor. Device status retains
+    /// every late wake, including silent ones during startup or at rest.
+    pub fn late_audio(&self) -> u64 {
+        self.counts.late_audio.load(Relaxed)
+    }
+
     /// Frames it has asked the engine for: its clock.
     /// The scheduling the clock thread was given (none before it started):
     /// real-time where the system allows it, else normal and why.
@@ -198,6 +216,7 @@ impl AudioDevice for NullDevice {
                 }
                 let started = Instant::now();
                 let mut frames = 0u64;
+                let mut previous = 0.;
                 while !stopping.load(Relaxed) {
                     let due = started + Duration::from_nanos(u64::try_from(u128::from(frames) * 1_000_000_000 / hz).unwrap_or(u64::MAX));
                     let now = Instant::now();
@@ -206,9 +225,7 @@ impl AudioDevice for NullDevice {
                     }
                     let woke = Instant::now();
                     let late = woke.saturating_duration_since(due);
-                    if late > block {
-                        counts.xruns.fetch_add(1, Relaxed);
-                    }
+
                     let late_ns = u64::try_from(late.as_nanos()).unwrap_or(u64::MAX);
                     callback.block(&Block::new(frames, config.block_frames, config.rate), late_ns, &input, &mut out);
                     let took = u64::try_from(woke.elapsed().as_nanos()).unwrap_or(u64::MAX);
@@ -235,6 +252,8 @@ impl AudioDevice for NullDevice {
                             loudest = loudest.max(sample.abs());
                         }
                     }
+                    counts.finished(late > block, previous, loudest);
+                    previous = loudest;
                     if loudest.is_finite() {
                         counts.loudest.fetch_max(loudest.to_bits(), Relaxed);
                     }

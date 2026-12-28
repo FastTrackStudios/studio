@@ -40,7 +40,7 @@ mod rides;
 #[cfg(test)]
 mod tests;
 
-pub use comped::{Landed, areas_as, comps_along, go_along};
+pub use comped::{Landed, areas_as, carry_plain_moves, comps_along, go_along};
 pub use copied::hangs_on;
 pub use edited::{Edited, Groups, from_db, gain_of};
 pub use kits::{groups_replaced, hits_go_along};

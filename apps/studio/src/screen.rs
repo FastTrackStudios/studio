@@ -412,7 +412,9 @@ pub struct Screen {
     /// What the open song is called: its folder's name, or the project
     /// file's it was opened from. None until it has one.
     pub song_name: Signal<Option<String>>,
-    /// The folder chooser, while it's open.
+    #[cfg(feature = "window")]
+    pub(crate) closing: Signal<Option<crate::closing::Prompt>>,
+    /// The folder chooser, while it is open.
     pub picking: Signal<Option<crate::folder_pick::Pick>>,
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
@@ -524,6 +526,11 @@ pub struct Screen {
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
+    /// In-place saves have their own serial worker. Save As changes
+    /// the open folder and still runs in order with song edits.
+    saves: Rc<RefCell<Option<EngineAsks>>>,
+    saving_since: Rc<Cell<Option<std::time::Instant>>>,
+    save_count: Rc<Cell<usize>>,
     /// Dry measurements have their own queue so an undone request still
     /// filling the listen cache cannot hold up Save or the next edit.
     measurements: Rc<RefCell<Option<EngineAsks>>>,
@@ -779,6 +786,8 @@ impl Screen {
             kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
             song_name: Signal::new(None),
+            #[cfg(feature = "window")]
+            closing: Signal::new(None),
             picking: Signal::new(None),
             renders: Rc::new(Renders::default()),
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
@@ -831,6 +840,9 @@ impl Screen {
             staging: Signal::new(Vec::new()),
             measurements: Rc::default(),
             engine_asks: Rc::default(),
+            saves: Rc::default(),
+            saving_since: Rc::default(),
+            save_count: Rc::default(),
             engine_busy: Signal::new(0),
             working: Rc::default(),
             work_started: Rc::default(),
@@ -1210,10 +1222,10 @@ impl Screen {
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
-        if needs_written_song(&action) && self.history_wait() != Ok(false) {
+        if needs_written_song(&action) && self.history_wait(wait_for_disk(&action)) != Ok(false) {
             let screen = self.clone();
             spawn(async move {
-                if screen.await_history().await {
+                if screen.await_history(wait_for_disk(&action)).await {
                     screen.run_action(action);
                 }
             });
@@ -1319,7 +1331,23 @@ impl Screen {
                 .any(|group| group.events.len().saturating_mul(group.tracks.len()) >= 4096)
     }
 
-    pub(crate) fn history_wait(&self) -> Result<bool, &'static str> {
+    pub(crate) fn history_wait(&self, disk: bool) -> Result<bool, &'static str> {
+        if self.choice_wait()? {
+            return Ok(true);
+        }
+        if disk && let Some(hub) = &self.platform.hub {
+            let engine = hub.borrow().engine().clone();
+            if engine.saving_for().is_some() {
+                if self.unwritten.peek().is_some() {
+                    return Err("The drive could not save the latest edit. Reconnect it or save a copy.");
+                }
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn choice_wait(&self) -> Result<bool, &'static str> {
         if self.choices.waiting()? {
             return Ok(true);
         }
@@ -1332,13 +1360,13 @@ impl Screen {
 
     /// Wait off the event loop. A switched song cannot inherit a save
     /// destination or render settings meant for its predecessor.
-    pub(crate) async fn await_history(&self) -> bool {
+    pub(crate) async fn await_history(&self, disk: bool) -> bool {
         let song = self.studio().borrow().song();
         let why = loop {
             if self.studio().borrow().song() != song {
                 return false;
             }
-            match self.history_wait() {
+            match self.history_wait(disk) {
                 Ok(false) => return true,
                 Ok(true) => futures_timer::Delay::new(std::time::Duration::from_millis(16)).await,
                 Err(why) => break why,
@@ -1351,7 +1379,7 @@ impl Screen {
 
     fn progress(&self, now: f64) {
         let busy = self.working.get() != 0 || std::sync::Arc::strong_count(&self.agents_at_work.borrow()) > 1;
-        let pending = self.history_wait() == Ok(true);
+        let pending = self.choice_wait() == Ok(true);
         let (started, show) = work_progress(self.work_started.get(), busy || pending, now);
         let show = show.then_some(if pending { "Saving recent edits…" } else { "Working…" });
         self.work_started.set(started);
@@ -1390,6 +1418,8 @@ impl Screen {
         let mut failure = self.status.save_error;
         failure.set(None);
         let mut saving = self.status.saving;
+        self.saving_since.set(None);
+        self.save_count.set(0);
         saving.set(false);
         let mut staging = self.staging;
         staging.write().clear();
@@ -1477,12 +1507,28 @@ impl Screen {
         Ok(())
     }
 
+    fn send_save(&self, apart: &crate::studio::Apart, action: Action, reply: Option<SaveReply>) {
+        let asked = if matches!(
+            &action,
+            Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: None })
+        ) {
+            AskedFor::Save(reply)
+        } else {
+            AskedFor::SaveAs(reply)
+        };
+        self.send_asks(apart, vec![(action, asked)]);
+    }
+
+    pub(crate) fn slow_save(&self) -> bool {
+        self.saving_since.get().is_some_and(|started| started.elapsed().as_secs() >= 3)
+    }
+
     /// Accept a save on this frame. Only its requester waits for the durable write.
     pub(crate) fn socket_save(&self, action: Action, reply: SaveReply) -> Result<(), actions::Refusal> {
         self.waits(&action)?;
         self.hear(|| serde_json::to_value(&action).unwrap_or_default());
         if let Some(apart) = self.platform.studio.borrow().apart() {
-            self.send_asks(&apart, vec![(action, AskedFor::Save(Some(reply)))]);
+            self.send_save(&apart, action, Some(reply));
         } else {
             return Err(actions::Refusal::Action(actions::ActionError::NotServed {
                 name: action.name().to_string(),
@@ -1569,7 +1615,7 @@ impl Screen {
                 ))
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
-            self.send_asks(&apart, vec![(action, AskedFor::Save(None))]);
+            self.send_save(&apart, action, None);
             return Ok(None);
         }
         // A kit or section can change thousands of items in one step.
@@ -3311,11 +3357,17 @@ impl Screen {
         let steps = asks.iter().filter(|(_, asked)| asked.changes_the_song()).count();
         self.working.set(self.working.get() + steps);
         for (actions, asked) in asks {
-            if matches!(asked, AskedFor::Save(_)) {
+            if matches!(asked, AskedFor::Save(_) | AskedFor::SaveAs(_)) {
                 let mut saving = self.status.saving;
+                if self.save_count.get() == 0 {
+                    self.saving_since.set(Some(std::time::Instant::now()));
+                }
+                self.save_count.set(self.save_count.get() + 1);
                 saving.set(true);
             }
-            let queue = if matches!(asked, AskedFor::Staging(..)) {
+            let queue = if matches!(asked, AskedFor::Save(_)) {
+                &self.saves
+            } else if matches!(asked, AskedFor::Staging(..)) {
                 &self.measurements
             } else {
                 &self.engine_asks
@@ -3419,6 +3471,9 @@ impl Screen {
     fn take_engine_answers(&self) {
         self.follow_open_song();
         let mut answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
+        if let Some(queue) = self.saves.borrow().as_ref() {
+            answers.extend(queue.answers());
+        }
         if let Some(queue) = self.measurements.borrow().as_ref() {
             answers.extend(queue.answers());
         }
@@ -3511,9 +3566,14 @@ impl Screen {
             let left = hearing.peek().saturating_sub(1);
             hearing.set(left);
         }
-        if matches!(asked, AskedFor::Save(_)) {
+        if matches!(asked, AskedFor::Save(_) | AskedFor::SaveAs(_)) {
             let mut saving = self.status.saving;
-            saving.set(false);
+            let left = self.save_count.get().saturating_sub(1);
+            self.save_count.set(left);
+            if left == 0 {
+                self.saving_since.set(None);
+                saving.set(false);
+            }
             let mut failure = self.status.save_error;
             failure.set(ran.answer.err().map(|why| why.to_string()));
             return;
@@ -3839,7 +3899,9 @@ impl Screen {
                 };
                 crate::launcher::press_open(self, &path.display().to_string());
             }
-            crate::folder_pick::For::BassPresets(chosen) | crate::folder_pick::For::Masters(chosen) => chosen.call(folder.to_owned()),
+            crate::folder_pick::For::BassPresets(chosen)
+            | crate::folder_pick::For::Masters(chosen)
+            | crate::folder_pick::For::Recovery(chosen) => chosen.call(folder.to_owned()),
             crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
             crate::folder_pick::For::FirstSave { .. } => {
                 // Use the same folder lock and recent-project registration as
@@ -4877,6 +4939,10 @@ pub fn App() -> Element {
         }
     });
     use_context_provider(|| components::WindowKeys(keys_home));
+    #[cfg(feature = "window")]
+    let close_prompt = rsx! {crate::closing::ConfirmClose {}};
+    #[cfg(not(feature = "window"))]
+    let close_prompt = rsx! {};
 
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
@@ -4946,6 +5012,7 @@ pub fn App() -> Element {
             crate::settings::ExportWarning {}
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
+            {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).
             crate::title_bar::TitleMenuHere {}
@@ -6194,6 +6261,7 @@ enum AskedFor {
     Done,
     Reverse(Reversal),
     Save(Option<SaveReply>),
+    SaveAs(Option<SaveReply>),
     /// The engine did it to these items: what it made is selected with them.
     Pieces(Vec<item::ItemId>),
     /// The best comp proposed is made, of this editing group.
@@ -6248,7 +6316,8 @@ impl AskedFor {
     /// Whether a step of the song's comes of it.
     fn changes_the_song(&self) -> bool {
         match self {
-            AskedFor::Save(_)
+            AskedFor::Save(_) => false,
+            AskedFor::SaveAs(_)
             | AskedFor::Done
             | AskedFor::Reverse(_)
             | AskedFor::Pieces(_)
@@ -6543,7 +6612,7 @@ impl EngineAsks {
                 {
                     costly = Some((key.clone(), std::time::Instant::now()));
                 }
-                if let AskedFor::Save(Some(reply)) = &wanted {
+                if let AskedFor::Save(Some(reply)) | AskedFor::SaveAs(Some(reply)) = &wanted {
                     let _ = reply.send(ran.answer.clone());
                 }
                 // The window may have closed: nobody to tell is fine.
@@ -8494,6 +8563,12 @@ fn KeyLine() -> Element {
             "{text}"
         }
     }
+}
+
+pub(crate) fn wait_for_disk(action: &Action) -> bool {
+    // In-place save has its own writer barrier. Save As must also work
+    // when the original drive has failed. Reads can use the live copy.
+    !matches!(action, Action::Read(_) | Action::ProjectFile(_))
 }
 
 pub(crate) fn needs_written_song(action: &Action) -> bool {

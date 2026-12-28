@@ -203,12 +203,19 @@ type Target = Rc<dyn Fn(&str)>;
 
 thread_local! {
     // layout:allow(static) the main window's screen, for the menu bar the app made before any window (a pick arrives from the app's loop, outside every window's runtime)
+    // layout:allow(static) consulted on the main thread before the native window is destroyed
+    static CLOSE: RefCell<Option<Rc<dyn Fn() -> bool>>> = const { RefCell::new(None) };
     static TARGET: RefCell<Option<Target>> = const { RefCell::new(None) };
 }
 
 /// A compositor disconnect can skip the window close event.
 pub(crate) fn clear_target() {
     drop(TARGET.take());
+    drop(CLOSE.take());
+}
+
+pub(crate) fn can_close() -> bool {
+    CLOSE.with(|slot| slot.borrow().as_ref().is_none_or(|ask| ask()))
 }
 
 /// What the menu bar tells of each pick: the main window runs it.
@@ -225,6 +232,9 @@ pub fn use_menu_target(screen: &Screen) {
     let screen = screen.clone();
     use_hook(move || {
         let runtime = dioxus::dioxus_vdom::Runtime::current();
+        let main = screen.clone();
+        let root = runtime.clone();
+        CLOSE.with(|slot| *slot.borrow_mut() = Some(Rc::new(move || root.in_scope(ScopeId::ROOT, || crate::closing::request(&main)))));
         let run: Target = Rc::new(move |id: &str| {
             let screen = screen.clone();
             runtime.in_scope(ScopeId::ROOT, || screen.from(crate::studio::Source::Menu, || screen.run_named(id)));

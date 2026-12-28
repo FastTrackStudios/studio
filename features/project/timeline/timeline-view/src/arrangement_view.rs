@@ -723,6 +723,18 @@ pub fn ArrangementView(
             (writer.touch)(None);
         }
     });
+    // Motion may arrive faster than frames. Keep one range for the
+    // next render. A release commits immediately and supersedes it.
+    let pending_loop = use_signal(RulerPreview::default);
+    let send_loop = use_effect(move || {
+        let mut pending = pending_loop;
+        let latest = pending.write().0.take();
+        if let Some(edits) = latest {
+            for edit in edits {
+                run(Some(edit));
+            }
+        }
+    });
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
         // An envelope lane under the hand, drawn as it goes; gone once the
         // drag says nothing of it (let go, cancelled).
@@ -741,6 +753,12 @@ pub fn ArrangementView(
         let mut drafting = drafting;
         if *drafting.peek() != draft {
             drafting.set(draft);
+        }
+        let mut pending = pending_loop;
+        if !acts.is_empty() && pending.write().replace(&acts) {
+            let mut send = send_loop;
+            send.mark_dirty();
+            return;
         }
         for act in acts {
             match act {
@@ -2824,14 +2842,14 @@ pub fn ArrangementView(
                             border-bottom:1px solid {TOOLBAR_SEAM}; background:{TOOLBAR_GROUND};",
                     div { style: "flex:1 1 0; min-width:0; overflow:hidden; display:flex; align-items:center; gap:6px;", {bar} }
                     button {
-                        title: "Move automation with items (Ctrl+Alt+P)",
+                        title: "Automation follows clips (Ctrl+Alt+P)",
                         "aria-pressed": "{follow_automation}",
                         "data-follow-automation": "{follow_automation}",
                         style: "flex:none; height:22px; padding:0 7px; border:0; border-radius:4px; font:600 12px sans-serif; cursor:pointer;",
                         background: if follow_automation { "#3b82f6" } else { "#2a2d33" },
                         color: if follow_automation { "#ffffff" } else { "#c8ccd4" },
                         onclick: move |_| run(Some(project::ProjectAction::from(automation::AutomationAction::SetAutomationFollowsItems { on: !follow_automation }).into())),
-                        "Follow items"
+                        "Automation follows clips"
                     }
                     crate::snap_controls::SnapControls {
                         ripple: view.ripple,
@@ -3449,6 +3467,45 @@ struct Pointing {
     release: ReleaseFn,
     motion: MoveFn,
     wheel: WheelFn,
+}
+
+#[derive(Default)]
+struct RulerPreview(Option<[Edit; 3]>);
+
+impl RulerPreview {
+    fn replace(&mut self, acts: &[timeline_view_model::tools::Act]) -> bool {
+        use timeline_view_model::tools::Act;
+        match acts {
+            [
+                Act::View(selection @ Edit::Timeline(timeline::TimelineAction::SetTimeSelection { .. })),
+                Act::View(range @ Edit::Transport(_)),
+                Act::View(on @ Edit::Transport(_)),
+            ] => {
+                self.0 = Some([selection.clone(), range.clone(), on.clone()]);
+                true
+            }
+            _ => {
+                if acts.iter().any(|act| matches!(act, Act::Edit(Edit::Transport(_)))) {
+                    self.0 = None;
+                }
+                false
+            }
+        }
+    }
+}
+
+#[test]
+fn ruler_motion_keeps_only_the_newest_range_and_never_runs_after_release() {
+    use timeline_view_model::tools::Act;
+    let mut pending = RulerPreview::default();
+    let drag = |x| timeline_view_model::gesture::loop_drag(100., x, 100., None);
+    for x in 200..=300 {
+        assert!(pending.replace(&drag(f64::from(x)).into_iter().map(Act::View).collect::<Vec<_>>()));
+    }
+    assert_eq!(pending.0.take().unwrap().to_vec(), drag(300.));
+    assert!(pending.replace(&drag(350.).into_iter().map(Act::View).collect::<Vec<_>>()));
+    assert!(!pending.replace(&drag(400.).into_iter().map(Act::Edit).collect::<Vec<_>>()));
+    assert!(pending.0.is_none());
 }
 
 /// What the view does with a tool's effects now: what it commits, and the

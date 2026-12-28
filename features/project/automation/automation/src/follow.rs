@@ -85,7 +85,13 @@ pub fn follow_all(automation: &Automation, moves: &[ItemMove], tempo: &TempoMap,
                 from: count(envelope.time, moved.span.from),
                 to: count(envelope.time, moved.span.to),
             };
-            if span.check().is_err() || !envelope.points.iter().any(|p| p.at >= span.from && p.at <= span.to) {
+            if span.check().is_err() || envelope.points.is_empty() {
+                continue;
+            }
+            // A ride crossing both edges has no point inside the clip.
+            // Avoid creating new seams on an untouched flat extension.
+            let first = envelope.points.partition_point(|p| p.at < span.from);
+            if envelope.points.get(first).is_none_or(|p| p.at > span.to) && envelope.value_at(span.from) == envelope.value_at(span.to) {
                 continue;
             }
             let destination = if same {

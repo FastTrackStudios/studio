@@ -721,6 +721,7 @@ fn changes_places(state: &ProjectState, action: &ProjectAction) -> bool {
 /// Track colours follow names and written notes follow the kit's hits.
 #[must_use]
 pub fn with_following_edits(state: &ProjectState, mut actions: Vec<ProjectAction>) -> Vec<ProjectAction> {
+    item_editing::carry_plain_moves(state, &mut actions);
     track_colours::follow_renames(state, &mut actions);
     let moves_hits = |action: &ProjectAction| changes_places(state, action);
     if !actions.iter().any(moves_hits) || !editing_engine::follow::any_written(&state.items) {

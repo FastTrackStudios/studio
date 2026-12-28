@@ -905,7 +905,7 @@ dependencies = [
 [[package]]
 name = "app-shell"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=0328f2975a0f3d5cf7ffe10883bed7035b003796#0328f2975a0f3d5cf7ffe10883bed7035b003796"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=bedba8b10ee0747690a7243d86a64c3eb8037517#bedba8b10ee0747690a7243d86a64c3eb8037517"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -920,7 +920,7 @@ dependencies = [
 [[package]]
 name = "app-shell-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=0328f2975a0f3d5cf7ffe10883bed7035b003796#0328f2975a0f3d5cf7ffe10883bed7035b003796"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=bedba8b10ee0747690a7243d86a64c3eb8037517#bedba8b10ee0747690a7243d86a64c3eb8037517"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -15477,6 +15477,7 @@ dependencies = [
  "audio",
  "audio-device",
  "audio-device-conformance",
+ "processor",
  "realtime-thread",
  "time 26.12.3",
 ]

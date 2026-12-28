@@ -461,11 +461,11 @@ pub fn RenderHere() -> Element {
     };
     let waiting = screen.clone();
     let on = move |ask: Ask| {
-        if matches!(ask, Ask::Render(_) | Ask::Bounce(_)) && waiting.history_wait() != Ok(false) {
+        if matches!(ask, Ask::Render(_) | Ask::Bounce(_)) && waiting.history_wait(true) != Ok(false) {
             let waiting = waiting.clone();
             let mut start = start.clone();
             spawn(async move {
-                if waiting.await_history().await && sheet.peek().open {
+                if waiting.await_history(true).await && sheet.peek().open {
                     start(ask);
                 }
             });
@@ -477,14 +477,14 @@ pub fn RenderHere() -> Element {
         // Centred by the backdrop's flex, not a transform: what finds an
         // element to point at places it where it's drawn.
         div { style: "position:absolute; inset:0 0 22px; z-index:60; background:rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center;",
-            if now.page != Page::Album {crate::delivery::Masters { bounce: bounce() }}
+            if now.page!=Page::Album {crate::dialogs::Escape{close:move |_|sheet.write().open=false}}
             div {
                 "data-render-sheet": "",
                 style: if now.page==Page::Album {"width:100%;height:100%;overflow:hidden;"}else{"width:min(1240px, calc(100% - 32px)); height:min(810px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);"},
                 if now.page == Page::Album {
                     album::AlbumPage { on,bounce:bounce() }
                 } else {
-                RenderWindow { defaults:defaults(&screen),page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+                RenderWindow { masters: rsx!{crate::delivery::Masters { bounce: bounce() }}, defaults:defaults(&screen),page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
                 }
             }
         }

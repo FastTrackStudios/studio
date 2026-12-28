@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use comping::{Area, Choice, CompId, CompingAction, Edge, LaneId};
 use item::{Item, ItemAction, ItemId, Items};
-use item_editing::{ArrangeError, Edited, Landed, go_along};
+use item_editing::{ArrangeError, Edited, Landed, comps_along};
 use project::{ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, Range, RazorArea, Spot, Timeline, TimelineAction, Tool, View};
 use track::TrackId;
@@ -1388,8 +1388,29 @@ fn razored(project: &ProjectState, timeline: &Timeline, by: f64, copy: bool) -> 
             })?;
         }
     }
-    let along = go_along(project, &edited.landed);
-    edited.carried.extend(along);
+    edited.carried.extend(comps_along(project, &edited.landed));
+    // The razor selects time, including the space between clips. Plan
+    // from the uncut lanes once, even where two clips overlap.
+    if !project.automation.leave_points && !project.automation.envelopes().is_empty() {
+        let moves: Vec<_> = stretches
+            .iter()
+            .flat_map(|(range, tracks)| {
+                tracks.iter().map(move |track| automation::follow::ItemMove {
+                    from_track: track.0,
+                    to_track: track.0,
+                    copy,
+                    by,
+                    span: automation::Span {
+                        from: range.start,
+                        to: range.end,
+                    },
+                })
+            })
+            .collect();
+        edited
+            .carried
+            .extend(project.track_rides(&moves).into_iter().map(ProjectAction::from));
+    }
     let outcome = edited.outcome();
     Ok(outcome.items.into_iter().map(ProjectAction::from).chain(outcome.carried).collect())
 }
@@ -1521,9 +1542,9 @@ impl IntoEdit for ItemAction {
     }
 }
 
-/// A take lane's height as a share of its track's head (22 px at the
-/// default 70: old Studio's `LANE_H`).
-pub const TAKE_LANE_SHARE: f64 = 22.0 / 70.0;
+/// A take lane's height as a share of its track's head (40 px at the
+/// default 70 so the waveform and swipe target stay readable).
+pub const TAKE_LANE_SHARE: f64 = 40.0 / 70.0;
 
 /// How a row `height` tall with `count` take lanes shown is stacked (old
 /// Studio's lane stack): its head, what plays, at the track's own height
@@ -2843,15 +2864,15 @@ mod tests {
 
     #[test]
     fn lanes_are_stacked_under_the_head() {
-        // A 70 px head and two lanes of 22 under it: 114 px.
+        // A 70 px head and two lanes of 40 under it: 150 px.
         let lanes = [LaneId(1), LaneId(2)];
         let row = 70.0 * (1.0 + 2.0 * TAKE_LANE_SHARE);
-        assert!((row - 114.0).abs() < 1e-9);
-        assert_eq!(lane_stack(row, 2), (70.0, 22.0));
+        assert!((row - 150.0).abs() < 1e-9);
+        assert_eq!(lane_stack(row, 2), (70.0, 40.0));
         assert_eq!(lane_at(10.0, row, &lanes), None, "the head: what plays");
         assert_eq!(lane_at(80.0, row, &lanes), Some(LaneId(1)));
-        assert_eq!(lane_at(100.0, row, &lanes), Some(LaneId(2)));
-        assert_eq!(lane_at(120.0, row, &lanes), None);
+        assert_eq!(lane_at(120.0, row, &lanes), Some(LaneId(2)));
+        assert_eq!(lane_at(151.0, row, &lanes), None);
         assert_eq!(lane_at(10.0, row, &[]), None);
     }
 
@@ -2970,6 +2991,41 @@ mod tests {
                 how: Pick::Only,
             })
             .unwrap()
+    }
+
+    #[test]
+    fn razor_areas_take_rides_across_gaps_and_empty_tracks_in_the_same_step() {
+        use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+        use curve::Point;
+        let mut song = project();
+        for track in [GUITAR, BASS] {
+            let mut envelope = Envelope::new(EnvelopeId(track.0), Target::Pan(track));
+            envelope.points = vec![Point::new(0., 0.), Point::new(6.5, 0.75), Point::new(7., 0.)];
+            song = song
+                .apply(&ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }))
+                .unwrap();
+        }
+        let areas = [GUITAR, BASS]
+            .map(|track| RazorArea {
+                track,
+                range: Range { start: 3., end: 7.5 },
+            })
+            .to_vec();
+        let timeline = Timeline::default()
+            .apply(&TimelineAction::SetRazor { areas, how: Pick::Only })
+            .unwrap();
+        for copy in [false, true] {
+            let edits = move_razor(&song, &timeline, 8., copy);
+            let [Edit::Together(actions), Edit::Timeline(_)] = edits.as_slice() else {
+                panic!("{edits:?}")
+            };
+            let moved = song.apply_all(actions).unwrap();
+            for track in [GUITAR, BASS] {
+                let lane = moved.automation.get(EnvelopeId(track.0)).unwrap();
+                assert_eq!(lane.value_at(14.5), Some(0.75));
+                assert_eq!(lane.value_at(6.5) == Some(0.75), copy);
+            }
+        }
     }
 
     #[test]

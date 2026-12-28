@@ -1080,7 +1080,7 @@ impl Engine {
         ) {
             let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             if mix.set_looping(super::health::looping_of(&self.transport.sent())) {
-                mix.follow(&self.project.state());
+                mix.follow_loop(|| self.project.state());
             }
         }
         // Stopped as the next one comes in: at that one's start, never as far

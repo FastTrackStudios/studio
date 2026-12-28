@@ -426,6 +426,7 @@ pub fn ConnectSheet() -> Element {
     let field = "display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border:1px solid #2c2f36; border-radius:8px; font:15px 'JetBrains Mono', monospace; color:#e8eaee; background:#121318;";
     let on = "border-color:#f0a63c;";
     rsx! {
+        crate::dialogs::Escape {close:move |_|sheet.set(false)}
         div { "data-link-sheet": "", style: "position:absolute; inset:0; z-index:30; background:rgba(4,4,6,.92); display:flex; flex-direction:column; gap:12px; padding:20px 16px; box-sizing:border-box; font:14px system-ui, sans-serif; color:#cfd3da;",
             div { style: "display:flex; justify-content:space-between; align-items:center;",
                 span { style: "font-weight:700; font-size:16px; color:#f2f3f5;", "Connect to Voyager" }

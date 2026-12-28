@@ -822,7 +822,7 @@ fn built_in(
             // The models are private files, installed where old Studio put them.
             let env = std::env::var_os;
             let folder = mic_modeling_engine::models_folder(env("FTS_MIC_MODELS"), env("XDG_DATA_HOME"), env("HOME"));
-            let pair = mic_modeling_engine::Mic::new(making.rate, mic_modeling_engine::installed(folder))
+            let pair = mic_modeling_engine::Mic::insert(making.rate, mic_modeling_engine::installed(folder), &block.id)
                 .map_err(|why| failed(why.to_string()))?;
             made!(pair, collect)
         }

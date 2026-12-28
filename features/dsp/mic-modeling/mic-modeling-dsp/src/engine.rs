@@ -98,10 +98,10 @@ struct Path {
 }
 
 impl Path {
-    fn new(taps: usize) -> Self {
+    fn new(taps: usize, phase: usize) -> Self {
         Self {
-            conv_p: Convolver::new(taps),
-            conv_g: Convolver::new(taps),
+            conv_p: Convolver::offset(taps, phase),
+            conv_g: Convolver::offset(taps, phase.wrapping_add(223)),
             proximity: [CornerShift::identity(); 3],
             cross: [CornerShift::identity(); 3],
             gradient_own: LowChain::identity(),
@@ -368,10 +368,16 @@ fn shift(kernel: &mut [f64], scratch: &mut [f64], samples: f64) {
 impl MicChain {
     #[must_use]
     pub fn new(model: MicModel) -> Self {
+        Self::offset(model, 0)
+    }
+
+    /// Stagger a capsule pair relative to the other mics in this session.
+    #[must_use]
+    pub fn offset(model: MicModel, phase: usize) -> Self {
         let taps = model.taps;
         let has_curve = (0..crate::model::LOW_CUTS).any(|k| model.stage(k).is_some_and(|s| s.poly.iter().any(|&a| a != 0.0)));
         let mut chain = Self {
-            linear: Path::new(taps),
+            linear: Path::new(taps, phase),
             inverse: [Biquad::identity(); MAX_POST],
             low_cut: CornerShift::identity(),
             low_own: LowChain::identity(),
