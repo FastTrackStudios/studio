@@ -559,3 +559,66 @@ fn a_step_in_a_window_is_ended_by_its_name_or_by_being_left() {
     run(&cody, HistoryAction::Undo).expect("undone");
     assert_eq!(gain(), 1.0, "and the agent's two as the one step they were");
 }
+
+#[test]
+fn item_commands_undo_in_the_requesting_window_and_reach_the_other_copy() {
+    use serde_json::json;
+    let mut room = room(0);
+    let editor = room.join(1, "Editor");
+    let peer = room.join(2, "Peer");
+    room.pump();
+    let ask = |value| {
+        run(
+            &editor,
+            actions::Action::from_value(serde_json::from_value(value).unwrap()).unwrap(),
+        )
+        .unwrap()
+    };
+    for (id, kind, source, edit) in [
+        (
+            11,
+            "audio",
+            "take.wav",
+            json!({"action":"audio_item.set_item_gain","id":11,"gain":0.5}),
+        ),
+        (
+            12,
+            "video",
+            "take.mp4",
+            json!({"action":"video_item.set_opacity","id":12,"opacity":0.5}),
+        ),
+    ] {
+        ask(json!({"action":"item.add_item","item":{"id":id,"track":1,"kind":kind,"position":3.0,"length":1.0,"data":{"source":source}}}));
+        let before = editor.borrow().project();
+        ask(edit);
+        let after = editor.borrow().project();
+        assert_ne!(before, after);
+        for (step, expected) in [(HistoryAction::Undo, before), (HistoryAction::Redo, after)] {
+            run(&editor, step).unwrap();
+            room.pump();
+            assert_eq!(editor.borrow().project(), expected);
+            assert_eq!(peer.borrow().project(), expected);
+            assert_eq!(room.engine.project.state(), expected);
+        }
+    }
+}
+
+#[test]
+fn rename_undo_restores_the_absence_of_a_colour() {
+    let mut room = room(0);
+    let editor = room.join(1, "Editor");
+    room.pump();
+    let before = editor.borrow().project();
+    let id = TrackId(2);
+    assert_eq!(before.mixer.look(id).color, None);
+    run(&editor, TrackAction::RenameTrack { id, name: "Drums".into() }).unwrap();
+    room.pump();
+    let after = room.engine.project.state();
+    assert!(after.mixer.look(id).color.is_some());
+    for (step, expected) in [(HistoryAction::Undo, before), (HistoryAction::Redo, after)] {
+        run(&editor, step).unwrap();
+        room.pump();
+        assert_eq!(room.engine.project.state(), expected);
+        assert_eq!(editor.borrow().project(), expected);
+    }
+}

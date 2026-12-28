@@ -6,15 +6,12 @@
 //! engine is told directly (the command line, HTTP, MCP) goes out to every
 //! window on the next frame.
 
-use song_template::SongTemplate as _;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use setlist::{EntryId, PerformAction, SetlistId};
-
-use project::Project as _;
 
 use carrier::{CarrierRef, Connection, Invite};
 use session_link::link::Arrived;
@@ -49,11 +46,6 @@ pub struct Hub {
     /// How many seconds the offline engine renders for each second of the
     /// clock: 1, or more where a showcase speeds a recording up.
     speed: f64,
-    /// Every track's name when last looked: a rename since recolours it.
-    names: Vec<(track::TrackId, String)>,
-    /// The golden template over the engine's project: what recolours a
-    /// renamed track.
-    template: song_template::SongTemplateRef,
     /// Signal Live on this engine: started at launch (`studio signal`) or
     /// when its screenset is first shown, the same for every window.
     signal_live: crate::signal_live::Rig,
@@ -131,12 +123,8 @@ impl Hub {
     }
 
     fn on(engine: Arc<Engine>, host: Host) -> Hub {
-        let names = track_colours::names(&engine.project.state());
-        let template = studio_assembly::song_template(engine.project.clone(), engine.media.clone());
         Hub {
             speed: 1.0,
-            names,
-            template,
             engine,
             host,
             kept: None,
@@ -663,24 +651,15 @@ impl Hub {
         }
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let folder = Arc::new(std::sync::Mutex::new(self.engine.session_folder()));
-        let (engine, host, names, stopping, folder_now) = (
-            self.engine.clone(),
-            self.host.clone(),
-            self.names.clone(),
-            stop.clone(),
-            folder.clone(),
-        );
-        let template = self.template.clone();
+        let (engine, host, stopping, folder_now) = (self.engine.clone(), self.host.clone(), stop.clone(), folder.clone());
         let thread = std::thread::Builder::new()
             .name("engine-receive".into())
             .spawn(move || {
-                let (mut names, mut beat) = (names, f64::NEG_INFINITY);
+                let mut beat = f64::NEG_INFINITY;
                 while !stopping.load(std::sync::atomic::Ordering::Acquire) {
                     let now = now_ms();
                     host.announce();
-                    if host.receive(now).changed {
-                        recolour(&engine, &template, &host, &mut names);
-                    }
+                    host.receive(now);
                     if now - beat >= HEARTBEAT_EVERY_MS {
                         beat = now;
                         host.heartbeat(now);
@@ -711,11 +690,7 @@ impl Hub {
             return Arrived::default();
         }
         self.host.announce();
-        let arrived = self.host.receive(now_ms);
-        if arrived.changed {
-            recolour(&self.engine, &self.template, &self.host, &mut self.names);
-        }
-        arrived
+        self.host.receive(now_ms)
     }
 
     /// Everyone gets what the engine's document gained that they weren't
@@ -928,20 +903,6 @@ fn outline_of(folder: &std::path::Path) -> Option<setlist_bar::model::Outline> {
     let actions = session_text::import(&text, &project::ProjectState::default()).ok()?;
     let project = project::ProjectState::default().apply_all(&actions).ok()?;
     setlist_bar::model::outline(&project)
-}
-
-/// Tracks renamed since `names` was taken get their name's colour (the
-/// engine's rule), sent at once with what made it.
-fn recolour(engine: &Engine, template: &song_template::SongTemplateRef, host: &Host, names: &mut Vec<(track::TrackId, String)>) {
-    let now = track_colours::names(&engine.project.state());
-    if now == *names {
-        return;
-    }
-    if let Err(why) = template.recolour(names.clone(), false) {
-        tracing::warn!(error = %why, "renamed tracks weren't recoloured");
-    }
-    *names = track_colours::names(&engine.project.state());
-    host.announce();
 }
 
 /// The engine's receiving thread, stopped when the hub goes.
