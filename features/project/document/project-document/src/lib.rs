@@ -443,7 +443,10 @@ impl ProjectDocument {
         let change = {
             let mut copy = self.read_copy();
             let from = copy.version();
-            let mut change = self.write(&mut copy, &from, actions, publish && self.reader.get().is_some())?;
+            // A step belongs to the window that publishes it. Whether that
+            // window reads remote updates in place or on another thread has
+            // no bearing on the two local states it can display.
+            let mut change = self.write(&mut copy, &from, actions, publish)?;
             if let Some(reader) = self.reader.get() {
                 reader.feed(&copy, Some((&from, &change)));
             }
