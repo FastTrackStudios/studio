@@ -2622,6 +2622,15 @@ pub fn ArrangementView(
                         }
                         return;
                     }
+                    // Right-click can leave focus on the arrangement, outside the menu.
+                    let key = evt.key().to_string();
+                    let mut menu = menu;
+                    if key == "Escape" && menu.peek().is_some() {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        menu.set(None);
+                        return;
+                    }
                     // `z` held, the zoom tool, is the keymap's: a held binding
                     // (`arrangement.arm_tool`, armed as it goes down and let
                     // go as it comes up), beside the zoom group it starts.
@@ -2631,16 +2640,11 @@ pub fn ArrangementView(
                     let Some(geometry) = drawn_geometry() else { return };
                     let held = evt.modifiers();
                     let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
-                    let key = evt.key().to_string();
                     if let Some(timeline_view_model::tools::Target::Curve(id,seconds))=menu().map(|m|m.target) {
                         evt.prevent_default();
                         evt.stop_propagation();
-                        let mut menu=menu;
-                        if key=="Escape"{menu.set(None);}
-                        else {
-                            let edit=curve_menu.write().key(&project,&presence,id,seconds,&key,keys.shift);
-                            if edit.is_some(){menu.set(None);run(edit);}
-                        }
+                        let edit=curve_menu.write().key(&project,&presence,id,seconds,&key,keys.shift);
+                        if edit.is_some(){menu.set(None);run(edit);}
                         return;
                     }
                     if (keys.ctrl || keys.meta) && keys.alt && matches!(key.as_str(),"a"|"l"|"p") {
