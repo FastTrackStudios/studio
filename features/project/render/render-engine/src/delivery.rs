@@ -177,6 +177,17 @@ pub fn export_album(
     artist: &str,
     ceiling: f64,
 ) -> Result<Vec<Report>, String> {
+    export_album_progress(prepared, folder, name, artist, ceiling, |_, _| {})
+}
+
+pub fn export_album_progress(
+    prepared: &crate::album::Prepared,
+    folder: &Path,
+    name: &str,
+    artist: &str,
+    ceiling: f64,
+    progress: impl FnMut(usize, usize),
+) -> Result<Vec<Report>, String> {
     let album = Tags {
         track: 0,
         title: name.into(),
@@ -206,10 +217,21 @@ pub fn export_album(
     if songs.is_empty() {
         return Err("Prepare the album first".into());
     }
-    program(prepared.samples(), prepared.rate(), folder, &album, ceiling, &songs)
+    writing(prepared.samples(), prepared.rate(), folder, &album, ceiling, &songs, progress)
 }
 
 fn program(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64, songs: &[Song]) -> Result<Vec<Report>, String> {
+    writing(audio, rate, folder, tags, ceiling, songs, |_, _| {})
+}
+fn writing(
+    audio: &[f32],
+    rate: u32,
+    folder: &Path,
+    tags: &Tags,
+    ceiling: f64,
+    songs: &[Song],
+    mut progress: impl FnMut(usize, usize),
+) -> Result<Vec<Report>, String> {
     if !folder.is_absolute() || !(-20.0..=0.).contains(&ceiling) {
         return Err("Check output folder and ceiling (−20 to 0 dBTP)".into());
     }
@@ -235,7 +257,9 @@ fn program(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64, s
     crate::space::require(folder, bytes)?;
     let mut staged = Vec::new();
     let mut reports = Vec::new();
+    let total = 2 * (songs.len() + 1);
     for (bits, to) in [(24, rate), (16, 44100)] {
+        progress(reports.len() + 1, total);
         let convert = |frame: usize| ((frame as u64 * u64::from(to) + u64::from(rate) / 2) / u64::from(rate)) as usize;
         let frames = convert(audio.len() / 2);
         let mut samples = files::resample(audio, rate, to, frames).map_err(|e| format!("{e:?}"))?;
@@ -246,6 +270,7 @@ fn program(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64, s
         quantize(&mut samples, bits, tags.track, 10f64.powf(gain_db / 20.))?;
         let splits = songs.iter().map(|s| (&s.tags, convert(s.frames.start)..convert(s.frames.end)));
         for (part, range) in std::iter::once((tags, 0..frames)).chain(splits) {
+            progress(reports.len() + 1, total);
             let pcm = samples
                 .get(range.start * 2..range.end * 2)
                 .filter(|s| !s.is_empty())

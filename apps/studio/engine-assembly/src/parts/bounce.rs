@@ -137,6 +137,46 @@ impl Engine {
         }
     }
 
+    fn album_readings(&self, set: &setlist::Resolved, recalling: bool) -> Option<render_engine::album::measurements::Lookup> {
+        let (path, _) = self.picture_cache()?;
+        let folder = path.parent()?.to_owned();
+        let plan = serde_json::to_vec(&set.setlist).ok()?;
+        // A new plan cannot have saved meters. Do not read all media
+        // simply because the Album page was opened.
+        if recalling && !render_engine::album::measurements::directory(&folder, &plan).is_dir() {
+            return None;
+        }
+        let mut songs = Vec::new();
+        for (entry, availability) in set.setlist.entries.iter().zip(&set.availability) {
+            if entry.song().is_none() {
+                continue;
+            }
+            let setlist::Availability::Here { folder, .. } = availability else {
+                return None;
+            };
+            songs.push(PathBuf::from(folder));
+        }
+        let reader = self.mixdown.clone();
+        let levels = self.levels.clone();
+        Some(Box::new(move || {
+            render_engine::album::measurements::location(
+                &folder,
+                &plan,
+                songs.iter().map(|path| {
+                    use render::Mixdown as _;
+                    levels.album_key(&reader.song_in(path).ok()?.song())
+                }),
+            )
+        }))
+    }
+
+    /// Called off the window thread. No prepared samples are read from disk.
+    pub fn previous_album(&self, id: &str) -> Option<render::AlbumReport> {
+        let set = self.resolved_setlist(Some(id), "listen.album").ok()?;
+        let path = self.album_readings(&set, true)?()?;
+        render_engine::album::measurements::read(&path)
+    }
+
     pub(crate) fn album_command(&self, command: &render::AlbumCommand) -> Result<render::AlbumReport, Refusal> {
         use render::AlbumCommand;
         let failed = |why| Refusal::Listen(render::ListenError::Failed { why });
@@ -148,6 +188,11 @@ impl Engine {
                 self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)
                     .map_err(|why| failed(why.to_string()))?;
                 let resolved = self.resolved_setlist(Some(setlist), "listen.album")?;
+                let remember = if reference.is_none() {
+                    self.album_readings(&resolved, false)
+                } else {
+                    None
+                };
                 let mut sources = Vec::new();
                 for (entry, availability) in resolved.setlist.entries.into_iter().zip(resolved.availability) {
                     let setlist::Piece::Song {
@@ -220,7 +265,7 @@ impl Engine {
                     });
                 }
                 self.album
-                    .prepare(resolved.setlist.id.0, sources, reference.clone())
+                    .prepare_remembering(resolved.setlist.id.0, sources, reference.clone(), remember)
                     .map_err(failed)?;
             }
         }
