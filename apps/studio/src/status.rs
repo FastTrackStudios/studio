@@ -41,7 +41,11 @@ impl Status {
         if let Some(cpu) = engine.audio_load() {
             parts.push(format!("CPU {cpu:.0}%"));
         }
-        parts.push(count(status.xruns as usize, "dropout", "dropouts"));
+        // Null has a software clock, including on empty, silent blocks.
+        // A hardware driver's own count remains authoritative.
+        let dropouts = engine.device_heard().map_or(status.xruns, |clock| clock.late_audio());
+        parts.push(count(dropouts as usize, "dropout", "dropouts"));
+        tracing::trace!(target:"studio::device_clock",frames=status.frames,late=status.xruns,dropouts,playing=screen.transport.peek().playing,guard=engine.device_settings().render_ahead.on,"device clock");
         if *self.saving.peek() {
             parts.push("Saving…".into());
         } else if let Some(saved) = engine.song_saved() {
