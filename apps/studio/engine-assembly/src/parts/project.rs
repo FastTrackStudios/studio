@@ -264,7 +264,7 @@ impl Engine {
         let state = self.project.state();
         let mut actions = document_actions(&self.parts(), &state, &action)?;
         unless_compared(&state, &actions).map_err(|why| EngineError::Refused(Box::new(why)))?;
-        actions = with_written_notes(&state, actions);
+        actions = with_following_edits(&state, actions);
         match actions.len() {
             1 => Ok(self.project.execute(actions.remove(0))?),
             _ => Ok(self.project.execute_all(actions)?),
@@ -304,7 +304,7 @@ impl Engine {
         }
         let last = batch.actions.len() - 1;
         // Once, over the whole: a step that moves the notes themselves is one of them.
-        let all = with_written_notes(&before, all);
+        let all = with_following_edits(&before, all);
         self.project.execute_all(all).map_err(|why| refused(last, why.into()))?;
         let names = batch.actions.iter().map(|action| action.name().to_string());
         Ok(self.record(batch.by, names.collect(), batch.label))
@@ -376,7 +376,7 @@ impl Engine {
                 let actions = outcome.items.into_iter().map(ProjectAction::Item).chain(outcome.carried);
                 return Ok(WorkedOut {
                     answer: serde_json::to_value(outcome.report).expect("our own values serialize"),
-                    actions: with_written_notes(&project, actions.collect()),
+                    actions: with_following_edits(&project, actions.collect()),
                 });
             }
             actions::Action::Presets(preset) if preset.loads() => return self.preset_loaded(&project, preset),
@@ -688,11 +688,11 @@ fn changes_places(state: &ProjectState, action: &ProjectAction) -> bool {
     }
 }
 
-/// `actions`, by hand or by name, with what they come to for the notes
-/// written from a kit's hits: a hit deleted takes its sample's note away,
-/// one dragged takes it along.
+/// Changes that must follow the edit in the same undo step on any copy.
+/// Track colours follow names and written notes follow the kit's hits.
 #[must_use]
-pub fn with_written_notes(state: &ProjectState, mut actions: Vec<ProjectAction>) -> Vec<ProjectAction> {
+pub fn with_following_edits(state: &ProjectState, mut actions: Vec<ProjectAction>) -> Vec<ProjectAction> {
+    track_colours::follow_renames(state, &mut actions);
     let moves_hits = |action: &ProjectAction| changes_places(state, action);
     if !actions.iter().any(moves_hits) || !editing_engine::follow::any_written(&state.items) {
         return actions;

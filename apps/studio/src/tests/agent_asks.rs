@@ -239,7 +239,7 @@ fn listening_is_apart_from_the_window() {
     assert!(answered.expect("measured").is_some());
 }
 
-/// A match renders the mix, and gain staging and a search for missing files
+/// A match renders the mix, and measuring gain and a search for missing files
 /// take as long as the song may: the window has no part in them, so with
 /// none of its frames coming each is answered.
 #[test]
@@ -258,6 +258,7 @@ fn what_waits_on_the_song_never_waits_on_the_window() {
     }));
     assert_eq!(matched, Err(actions::Refusal::Reference(reference_compare::Refused::NoReference)));
     let nothing = gain_staging::MatchLoudness {
+        dry_run: true,
         tracks: BTreeSet::from([SNARE]),
         ..serde_json::from_value(serde_json::json!({ "tracks": [] })).expect("a staging")
     };

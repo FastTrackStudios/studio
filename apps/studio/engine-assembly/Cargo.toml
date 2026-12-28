@@ -31,6 +31,7 @@ audio.workspace = true
 transport.workspace = true
 audio-device.workspace = true
 track.workspace = true
+track-colours.workspace = true
 mixer.workspace = true
 group.workspace = true
 # A track's colour by its name: the template's rules.

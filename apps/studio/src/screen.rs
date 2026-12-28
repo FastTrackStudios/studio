@@ -1658,6 +1658,15 @@ impl Screen {
         if let Action::Dock(dock) = &action {
             return self.run_dock(dock).map(|()| None);
         }
+        // A named match uses the panel's cancellable measurement. The
+        // controls change only when this window receives the answer.
+        if let Action::GainStaging(gain_staging::GainStagingAction::MatchLoudness(wanted)) = &action
+            && !wanted.dry_run
+        {
+            self.platform.studio.borrow().may(action.needs())?;
+            self.stage_gains(wanted.clone());
+            return Ok(None);
+        }
         // An edit the engine works out (from a key, a menu): off this
         // thread, then this window's own step. A refusal is said when it's
         // known.
@@ -1699,7 +1708,9 @@ impl Screen {
         let done = match here {
             // Not this window's copy's to do (saving the session, a render, a
             // device's setting): the engine's, as a request from outside goes.
-            Err(actions::Refusal::Action(actions::ActionError::NotServed { .. })) => self.run_on_engine(action),
+            Err(actions::Refusal::Action(actions::ActionError::NotServed { .. })) if !action.is_document_edit() => {
+                self.run_on_engine(action)
+            }
             done => done,
         };
         if let (Ok(_), Some(edge), Some(dock)) = (&done, edge, self.dock.get()) {

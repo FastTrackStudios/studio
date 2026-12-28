@@ -173,6 +173,33 @@ impl Apart {
             Action::Edit(_) | Action::Arrange(_) | Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. }) => {
                 self.work_out(std::slice::from_ref(&action))
             }
+            Action::GainStaging(gain_staging::GainStagingAction::MatchLoudness(mut asked)) => {
+                // Only measure on the engine. The same check as the staging
+                // panel skips controls moved while it was listening.
+                let apply = !asked.dry_run;
+                asked.dry_run = true;
+                let answer = self.engine.serve(Request {
+                    by: self.by,
+                    action: gain_staging::GainStagingAction::MatchLoudness(asked).into(),
+                })?;
+                if !apply {
+                    return Ok((answer, None));
+                }
+                self.still_open()?;
+                let mut staged: gain_staging::Staged = answer
+                    .and_then(|value| serde_json::from_value(value).ok())
+                    .ok_or_else(|| refused("No loudness measurement was returned"))?;
+                let changes = studio_engine::gain_staged(&staged, &self.project.state());
+                let before = if changes.is_empty() {
+                    None
+                } else {
+                    let before = self.shared.version();
+                    self.project.execute_all(changes)?;
+                    Some(before)
+                };
+                staged.done = true;
+                Ok((Some(serde_json::json!(staged)), before))
+            }
             Action::Read(ReadAction::GetProject) => {
                 let _span = tracing::info_span!("project.encode").entered();
                 let project = self.project.state();
@@ -991,8 +1018,10 @@ impl Studio {
         }
         // A synchronous caller can read or undo the notes immediately,
         // without waiting for an engine-side change to reach this copy.
-        if matches!(action, Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. }))
-            && let Some(apart) = self.apart()
+        if matches!(
+            action,
+            Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. })
+        ) && let Some(apart) = self.apart()
         {
             let ran = apart.run(action);
             if let Some(before) = ran.stepped_from {
@@ -1015,7 +1044,7 @@ impl Studio {
             } else {
                 None
             };
-            let mut actions = studio_engine::with_written_notes(&state, vec![project]);
+            let mut actions = studio_engine::with_following_edits(&state, vec![project]);
             if let Some(edit) = edit {
                 edit.mark("document");
             }
@@ -1042,13 +1071,21 @@ impl Studio {
                 self.stepped(before);
                 Ok(None)
             }
-            // A MIDI edit comes to edits of its item (the engine's rule,
-            // `studio_engine`'s `EngineAction::MidiItem`), run as one step.
-            Action::MidiItem(action) => {
+            // Lower item commands against this person's copy. Sending them
+            // to the engine would give the undo step to another author.
+            Action::AudioItem(_) | Action::VideoItem(_) | Action::MidiItem(_) | Action::LightingItem(_) => {
                 let state = self.project.state();
-                let edits = action.to_item_actions(&state.items, &state.tempo)?;
-                self.project
-                    .execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
+                let edits = match action {
+                    Action::AudioItem(edit) => edit.to_item_actions(&state.items)?,
+                    Action::VideoItem(edit) => edit.to_item_actions(&state.items)?,
+                    Action::MidiItem(edit) => edit.to_item_actions(&state.items, &state.tempo)?,
+                    Action::LightingItem(edit) => edit.to_item_actions(&state.items)?,
+                    _ => unreachable!(),
+                };
+                let changes: Vec<_> = edits.into_iter().map(ProjectAction::from).collect();
+                studio_engine::unless_compared(&state, &changes)?;
+                self.project.execute_all(studio_engine::with_following_edits(&state, changes))?;
+                self.named = self.named.joined(now);
                 self.stepped(before);
                 Ok(None)
             }
@@ -1074,16 +1111,6 @@ impl Studio {
             | Action::Presets(_)
             | Action::DmxOutputRead(_)
             | Action::LightsRead(_) => self.serve(action),
-            // A lighting item's edit comes to edits of its item (its
-            // contract's rule), run as one step, as a MIDI edit does.
-            Action::LightingItem(action) => {
-                let state = self.project.state();
-                let edits = action.to_item_actions(&state.items)?;
-                self.project
-                    .execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
-                self.stepped(before);
-                Ok(None)
-            }
             // A chart edit is its chart item's MIDI written again (the song
             // laid out by it), as the engine does it: one step.
             Action::Chart(action) => {
@@ -1313,7 +1340,7 @@ impl Studio {
         }
         let state = self.project.state();
         studio_engine::unless_compared(&state, &project)?;
-        let project = studio_engine::with_written_notes(&state, project);
+        let project = studio_engine::with_following_edits(&state, project);
         let before = self.shared.version();
         self.project.execute_all(project)?;
         self.stepped(before);

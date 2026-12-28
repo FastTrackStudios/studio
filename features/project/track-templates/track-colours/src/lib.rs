@@ -22,6 +22,19 @@ pub fn names(state: &ProjectState) -> Vec<(TrackId, String)> {
     state.tracks.all().iter().map(|track| (track.id, track.name.clone())).collect()
 }
 
+/// Append automatic colours before committing a rename or batch. A peer
+/// receiving it cannot tell a rename from an undo to an uncoloured track.
+pub fn follow_renames(state: &ProjectState, actions: &mut Vec<ProjectAction>) {
+    if actions
+        .iter()
+        .any(|action| matches!(action, ProjectAction::Track(track::TrackAction::RenameTrack { .. })))
+        && let Ok(after) = state.apply_all(actions)
+        && let Ok(template) = golden_template::golden().template()
+    {
+        actions.extend(recolour(&names(state), &after, &template, false));
+    }
+}
+
 /// The colours tracks renamed since `before` take from `template` (and,
 /// with `new_too`, tracks new since then with no colour): one `set_color`
 /// each that changes something.

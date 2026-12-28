@@ -852,7 +852,11 @@ fn waits_on_the_song(action: &actions::Action) -> bool {
     use reference_compare::ReferenceAction;
     matches!(
         action,
-        Action::GainStaging(_) | Action::MediaFinding(_) | Action::Reference(ReferenceAction::Match { .. })
+        Action::GainStaging(gain_staging::GainStagingAction::MatchLoudness(gain_staging::MatchLoudness {
+            dry_run: true,
+            ..
+        })) | Action::MediaFinding(_)
+            | Action::Reference(ReferenceAction::Match { .. })
     )
 }
 
@@ -863,6 +867,7 @@ fn runs_apart(action: &actions::Action) -> bool {
     matches!(
         action,
         Action::Read(ReadAction::GetProject)
+            | Action::GainStaging(_)
             | Action::Edit(_)
             | Action::EditRead(_)
             | Action::Arrange(_)
@@ -1150,7 +1155,10 @@ impl agent_socket::Host for Host {
         // goes on drawing, and answering, meanwhile.
         let edit = crate::meter::EditTime::begin(&request.action);
         let answer = if runs_apart(&request.action) {
-            let edits = matches!(request.action, actions::Action::Edit(_) | actions::Action::Arrange(_));
+            let edits = matches!(
+                request.action,
+                actions::Action::Edit(_) | actions::Action::Arrange(_) | actions::Action::GainStaging(_)
+            );
             self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs(), edits))
         } else {
             self.ask_timed(window, Ask::Run(request.clone()), edit)
@@ -1178,7 +1186,7 @@ impl agent_socket::Host for Host {
         };
         let result = match ran {
             // Not the window's: the engine's (renders, listens, the set).
-            Err(Refusal::Action(ActionError::NotServed { .. })) => self.engine.run(request),
+            Err(Refusal::Action(ActionError::NotServed { .. })) if !request.action.is_document_edit() => self.engine.run(request),
             Ok(answer) if matches!(request.action, actions::Action::AudioEditor(_)) => self.when_done(window, &request.action, answer),
             ran => ran,
         };

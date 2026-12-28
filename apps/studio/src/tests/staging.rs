@@ -28,6 +28,15 @@ fn sine(path: &std::path::Path) {
 
 #[test]
 fn a_track_staged_in_a_window_is_the_windows_own_step() {
+    staged(false);
+}
+
+#[test]
+fn a_track_staged_by_command_is_the_windows_own_step() {
+    staged(true);
+}
+
+fn staged(command: bool) {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("sine.wav");
     sine(&file);
@@ -63,6 +72,10 @@ fn a_track_staged_in_a_window_is_the_windows_own_step() {
             together: false,
             dry_run: false,
         };
+        if command {
+            screen.run_action(gain_staging::GainStagingAction::MatchLoudness(request).into());
+            return;
+        }
         screen.stage_gains(request.clone());
         screen.run_named("history.undo");
         assert_eq!(screen.still_working().0, 0);
