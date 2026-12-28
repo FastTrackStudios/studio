@@ -176,7 +176,7 @@ fn count(of: &AtomicU64) -> u64 {
 fn a_block_plays_the_chunks_for_where_it_is() {
     let (mut p, mut rings, _, counters) = player(4);
     assert_eq!(p.window(0.0, 4, None), Heard::Took(None), "nothing ready yet");
-    assert_eq!(count(&counters.underruns), 0);
+    assert_eq!(count(&counters.underruns), 1);
     assert_eq!(p.heard().master, vec![0.0; 8]);
     let generation = p.generation();
     let _ = rings.filled.push(chunk(generation, 0, 4, 6, 1.0));
@@ -369,7 +369,10 @@ fn played_ahead(offset: &Arc<AtomicU64>) -> (Player, AheadThread, Arc<Counters>)
         48_000,
         Box::new(|| {}),
     );
-    assert_eq!(p.window(0.0, 128, None), Heard::Took(None), "a run's first block: nothing yet");
+    // The device renders the opening block whole before handing over.
+    p.begin_run(0.0, 128, 0);
+    p.skip_whole(128, None);
+    p.hand_over();
     (p, thread, counters)
 }
 

@@ -341,7 +341,11 @@ impl GateProcessor {
 impl Processor for GateProcessor {
     fn restart_dynamics(&mut self, rolling: bool) {
         self.gate.reset();
-        self.classic.reset();
+        if rolling {
+            self.classic.reset();
+        } else {
+            self.classic.restart();
+        }
         self.landing = if rolling { 32 } else { 0 };
     }
 

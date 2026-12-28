@@ -310,7 +310,7 @@ pub const CUTS: usize = 64;
 /// player holds, stale ones kept until passed or replaced.
 pub const POOL: usize = 256;
 
-/// Frames into a run before a block short of the render ahead counts as an
+/// Frames into a run before a block short of the render ahead fades on an
 /// underrun (about 85 ms): until then the first chunks are on their way.
 pub const STARTUP: u64 = 4096;
 
@@ -321,6 +321,8 @@ pub const UNDERRUN_FADE: usize = 64;
 /// player: all atomics.
 #[derive(Debug)]
 pub struct Control {
+    /// A new run needs its first block before the very next device tick.
+    worker: std::sync::OnceLock<std::thread::Thread>,
     /// The run the render ahead follows; the player moves it on to start
     /// the render ahead again.
     pub generation: AtomicU64,
@@ -359,6 +361,7 @@ pub struct Control {
 impl Default for Control {
     fn default() -> Self {
         Self {
+            worker: std::sync::OnceLock::new(),
             generation: AtomicU64::new(0),
             restart_at: AtomicU64::new(0),
             block: AtomicUsize::new(0),
@@ -612,6 +615,9 @@ impl Player {
         c.restart_frame.store(prime.produced, Ordering::Relaxed);
         c.generation.store(self.generation, Ordering::Release);
         c.paused.store(false, Ordering::SeqCst);
+        if let Some(worker) = c.worker.get() {
+            worker.unpark();
+        }
     }
 
     /// [`begin_run`](Self::begin_run) handed over at once: the render ahead
@@ -837,10 +843,10 @@ impl Player {
         let mut print = None;
         while frame < end {
             let Some(pick) = self.pick(frame) else {
-                // A run's first blocks find nothing yet: that is its start,
-                // not a dropout.
+                // Even the first block is audible when the whole graph
+                // has handed off to us. Count every missing block.
+                self.counters.underruns.fetch_add(1, Ordering::Relaxed);
                 if self.at >= STARTUP {
-                    self.counters.underruns.fetch_add(1, Ordering::Relaxed);
                     // Short: a quick fade to silence from where it was, and
                     // a fade back in when the render ahead catches up.
                     let gap = self.window.frames();

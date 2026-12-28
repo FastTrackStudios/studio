@@ -2815,11 +2815,12 @@ impl Mix {
                             }
                             _ => (None, made.processor),
                         };
-                        let (controller, processor) =
+                        let (controller, mut processor) =
                             EffectSlot::with_most_latency(effect, self.rate, self.channels, run.on, run.wet, made.most_latency);
                         // A device may process the graph as soon as commit
                         // returns, before follow_values reaches this insert.
                         if self.rendering == effect_making::Rendering::Live {
+                            processor.prepare_after_stop(&block.id);
                             controller.playback_learning(follows_playback(project, owner, &block));
                         }
                         let status = EffectStatus::Ready {

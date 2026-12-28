@@ -440,3 +440,27 @@ fn bypass_rest_resets_the_saturator_without_allocating() {
     assert!(architect::rt::assert_no_alloc(|| effect.skip_bypassed(true)));
     assert!(architect::rt::assert_no_alloc(|| effect.skip_bypassed(false)));
 }
+
+#[test]
+fn play_after_stop_matches_the_first_pass() {
+    for name in ["tape", "crush", "fuzz", "bluebox_alt_low", "deluxe"] {
+        let (controller, mut stage) = Saturation::new(RATE, FRAMES);
+        controller
+            .set(&ParameterId::name(id::PROFILE), Normalized::new(profile(name)))
+            .unwrap();
+        let mut rig = Rig::new(&stage, &FORMAT);
+        let mut pass = |stage: &mut crate::SaturationProcessor| {
+            rig.clear_inputs(FRAMES);
+            let audio = rig.input::<Audio>(0).unwrap();
+            for (k, sample) in audio.channel_mut(0).iter_mut().enumerate() {
+                *sample = input(k, 0);
+            }
+            rig.run(stage, &Block::new(0, FRAMES, RATE));
+            rig.output::<Audio>(0).unwrap().channel(0).to_vec()
+        };
+        let first = pass(&mut stage);
+        pass(&mut stage);
+        stage.restart_dynamics(false);
+        assert_eq!(pass(&mut stage), first, "{name}");
+    }
+}

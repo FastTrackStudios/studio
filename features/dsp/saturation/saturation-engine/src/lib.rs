@@ -165,6 +165,17 @@ pub struct Stage {
 }
 
 impl Stage {
+    fn reset_filters(&mut self) {
+        self.deluxe.reset();
+        self.bluebox.reset();
+        for pre in &mut self.pre {
+            pre.reset();
+        }
+        for eq in &mut self.emphasis {
+            eq.reset();
+        }
+    }
+
     /// A stage at `rate`, every part at its own defaults (not yet synced).
     /// Allocates (the Bluebox's tables): build it off the audio thread.
     #[must_use]
@@ -525,8 +536,17 @@ impl SaturationController {
 }
 
 impl Processor for SaturationProcessor {
-    fn restart_dynamics(&mut self, _rolling: bool) {
+    fn restart_dynamics(&mut self, rolling: bool) {
         self.bands.reset();
+        if !rolling {
+            self.stage.reset_filters();
+            let glide = Glide::new(f64::from(self.stage.rate.hz()));
+            self.stage.glides.fill(glide);
+            self.stage.knobs.fill(glide);
+            for quantiser in &mut self.stage.quantiser {
+                quantiser.restart();
+            }
+        }
     }
     fn skip_bypassed(&mut self, entering: bool) -> bool {
         if self.live.is_watched() || self.values.updated() || self.automated.holds() || self.stage.crushing {
@@ -535,14 +555,7 @@ impl Processor for SaturationProcessor {
         if entering {
             self.live.rest();
             self.bands.reset();
-            self.stage.deluxe.reset();
-            self.stage.bluebox.reset();
-            for pre in &mut self.stage.pre {
-                pre.reset();
-            }
-            for eq in &mut self.stage.emphasis {
-                eq.reset();
-            }
+            self.stage.reset_filters();
         }
         true
     }
