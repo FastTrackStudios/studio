@@ -26,7 +26,8 @@ struct Slice {
 struct Lanes {
     /// In time order.
     source: Vec<Item>,
-    recorded: ByRecording,
+    // Only needed if the edit has its own placements.
+    recorded: Option<ByRecording>,
     edit: ByRecording,
 }
 
@@ -58,16 +59,35 @@ impl ByRecording {
         ByRecording(out)
     }
 
-    /// Every item playing `content` of `file`, with where it plays it.
-    fn at(&self, file: &str, content: f64) -> impl Iterator<Item = (f64, &Item)> {
+    /// Can a timeline interval be looked up in the recording index too?
+    fn chronological(&self) -> bool {
+        self.0
+            .values()
+            .all(|slices| slices.is_sorted_by(|(a, _), (b, _)| a.item.position <= b.item.position && a.item.end() <= b.item.end()))
+    }
+
+    /// Every item playing `content` of `file`, optionally limited to
+    /// one place on the timeline when both lanes have the same timing.
+    fn at(&self, file: &str, content: f64, near: Option<f64>) -> impl Iterator<Item = (f64, &Item)> {
         let slices = self.0.get(file).map_or(&[][..], Vec::as_slice);
         let last = slices.partition_point(|(slice, _)| slice.from <= content + EDGE);
-        slices[..last]
+        let mut slices = &slices[..last];
+        if let Some(at) = near {
+            // Use the same edges as the final item test, including the
+            // tolerance at the start of an overlapping item.
+            let first = slices.partition_point(|(s, _)| at - (s.item.end() - EDGE) > ONE_PLACE);
+            slices = &slices[first..];
+            let count = slices.partition_point(|(s, _)| s.item.position - EDGE - at <= ONE_PLACE);
+            slices = &slices[..count];
+        }
+        slices
             .iter()
             .rev()
             .take_while(move |(_, furthest)| *furthest >= content - EDGE)
             .map(move |(slice, _)| (slice.item.timeline_time(content), &slice.item))
-            .filter(|(t, item)| *t >= item.position - EDGE && *t < item.end() - EDGE)
+            .filter(move |(t, item)| {
+                *t >= item.position - EDGE && *t < item.end() - EDGE && near.is_none_or(|at| (at - t).abs() <= ONE_PLACE)
+            })
     }
 }
 
@@ -84,11 +104,20 @@ impl Lanes {
     fn of(song: &Song, track: &GroupTrack) -> Option<Lanes> {
         let lanes = track.lanes?;
         let source = song.on_lane(track.track, Some(lanes.source));
-        Some(Lanes {
-            recorded: ByRecording::of(&source),
-            source,
-            edit: ByRecording::of(&song.on_lane(track.track, Some(lanes.edit))),
-        })
+        let pieces = song.on_lane(track.track, Some(lanes.edit));
+        let edit = ByRecording::of(&pieces);
+        let aligned = source.len() == pieces.len()
+            && source.iter().zip(&pieces).all(|(a, b)| {
+                a.position == b.position
+                    && a.length == b.length
+                    && a.rate == b.rate
+                    && a.offset == b.offset
+                    && a.backwards() == b.backwards()
+                    && source_of(a) == source_of(b)
+            })
+            && edit.chronological();
+        let recorded = (!aligned).then(|| ByRecording::of(&source));
+        Some(Lanes { recorded, source, edit })
     }
 
     /// Every edit item playing what the source lane plays at `at`, with
@@ -100,9 +129,14 @@ impl Lanes {
         let Some(file) = source_of(heard) else { return Some(Vec::new()) };
         // A part pasted together from one recording says the same thing in
         // several places: what plays is the nearest one's, not all of theirs.
-        let mut twins: Vec<f64> = self.recorded.at(file, content).map(|(t, _)| t).collect();
+        let Some(recorded) = &self.recorded else {
+            // Every edit placement is its own nearest recorded copy,
+            // at distance zero. Only the crossfade tolerance remains.
+            return Some(self.edit.at(file, content, Some(at)).collect());
+        };
+        let mut twins: Vec<f64> = recorded.at(file, content, None).map(|(t, _)| t).collect();
         twins.sort_unstable_by(f64::total_cmp);
-        Some(self.edit.at(file, content).filter(|(t, _)| belongs(&twins, at, *t)).collect())
+        Some(self.edit.at(file, content, None).filter(|(t, _)| belongs(&twins, at, *t)).collect())
     }
 }
 
