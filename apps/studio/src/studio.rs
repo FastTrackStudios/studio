@@ -152,6 +152,14 @@ impl Apart {
         }
     }
 
+    pub(crate) fn confirmed(&self, version: &sync::Version) -> bool {
+        self.still_open().is_ok() && self.engine.confirmed(version) && self.still_open().is_ok()
+    }
+
+    pub(crate) fn cancelled(&self) -> RanApart {
+        self.ran(Ok((None, None)))
+    }
+
     fn ran(&self, stepped: Result<Stepped, Refusal>) -> RanApart {
         if stepped.is_err() && self.still_open().is_ok() && self.project.step_view().is_none() {
             self.engine.dismiss_step();
@@ -363,6 +371,11 @@ pub struct Studio {
 /// Recording, as a window drives it: the engine's recorder
 /// (`studio_engine::Engine::run_recorder`), in this process.
 pub trait Recording {
+    /// Wait off the window thread for the engine to persist this version.
+    fn confirmed(&self, _version: &sync::Version) -> bool {
+        false
+    }
+
     /// In-process playback of a validated window edit, before publication.
     fn hear_step(&self, _pair: project::StepView) {}
     fn dismiss_step(&self) {}
@@ -420,6 +433,10 @@ pub trait Recording {
 }
 
 impl Recording for studio_engine::Engine {
+    fn confirmed(&self, version: &sync::Version) -> bool {
+        self.wait_for_history(version, std::time::Duration::from_secs(30)).is_ok()
+    }
+
     fn hear_step(&self, pair: project::StepView) {
         self.hear_step(pair);
     }

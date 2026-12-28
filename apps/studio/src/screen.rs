@@ -1317,6 +1317,9 @@ impl Screen {
             return;
         }
         *self.presentation.borrow_mut() = Presentation::default();
+        if let Some(queue) = self.engine_asks.borrow_mut().as_mut() {
+            queue.lag = None;
+        }
         self.mixer_scope.clone().set(None);
         self.insert_panel.clone().set(None);
         self.print_path.clone().set(None);
@@ -1482,7 +1485,8 @@ impl Screen {
             }
             && { self.presentation.borrow_mut().reverse(&view, *direction, self.working.get()) }
         {
-            self.send_asks(&apart, vec![(action, AskedFor::Done)]);
+            let request = Reversal::new(&view, *direction);
+            self.send_asks(&apart, vec![(action, AskedFor::Reverse(request))]);
             // Read the requested side in this input turn. The player worker
             // and the arrangement can start before the next display tick.
             self.redraw();
@@ -3353,6 +3357,15 @@ impl Screen {
         }
         if let Some(before) = ran.stepped_from {
             self.platform.studio.borrow_mut().stepped_apart(ran.song, before);
+        }
+        if let AskedFor::Reverse(key) = &asked
+            && let Some(queue) = self.engine_asks.borrow().as_ref()
+            && let Some(lag) = &queue.lag
+        {
+            let studio = self.platform.studio.borrow();
+            if let Some(apart) = studio.apart() {
+                lag.observe(key.number, apart, studio.version());
+            }
         }
         if let AskedFor::Notes = asked {
             let mut hearing = self.tuning_hearing;
@@ -6031,6 +6044,7 @@ pub(crate) type SaveReply = std::sync::mpsc::Sender<Result<Option<serde_json::Va
 enum AskedFor {
     /// Nothing: the engine did it.
     Done,
+    Reverse(Reversal),
     Save(Option<SaveReply>),
     /// The engine did it to these items: what it made is selected with them.
     Pieces(Vec<item::ItemId>),
@@ -6086,7 +6100,12 @@ impl AskedFor {
     /// Whether a step of the song's comes of it.
     fn changes_the_song(&self) -> bool {
         match self {
-            AskedFor::Save(_) | AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging(..) => true,
+            AskedFor::Save(_)
+            | AskedFor::Done
+            | AskedFor::Reverse(_)
+            | AskedFor::Pieces(_)
+            | AskedFor::BestComp(_)
+            | AskedFor::Staging(..) => true,
             AskedFor::CleanUp(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
@@ -6202,6 +6221,80 @@ fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Opti
     }
 }
 
+mod lag;
+
+/// A keyboard reversal of one validated pair. The writer and the next
+/// key race to claim the queued request. A started write always finishes.
+#[derive(Debug, Clone)]
+struct Reversal {
+    number: u64,
+    before: std::sync::Weak<project::ProjectState>,
+    after: std::sync::Weak<project::ProjectState>,
+    direction: project::HistoryAction,
+    claimed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Reversal {
+    fn new(view: &project::StepView, direction: project::HistoryAction) -> Self {
+        Self {
+            number: 0,
+            before: std::sync::Arc::downgrade(&view.before),
+            after: std::sync::Arc::downgrade(&view.after),
+            direction,
+            claimed: Default::default(),
+        }
+    }
+
+    fn claim(&self) -> bool {
+        !self.claimed.swap(true, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn enqueue(&self, tail: &mut Option<Self>) {
+        if let Some(previous) = tail.take()
+            && self.direction != previous.direction
+            && self.before.ptr_eq(&previous.before)
+            && self.after.ptr_eq(&previous.after)
+            && previous.claim()
+        {
+            // Both still get answers, so the window drains its busy count
+            // in order. Neither touches the document or its undo stack.
+            self.claim();
+        } else {
+            *tail = Some(self.clone());
+        }
+    }
+}
+
+#[test]
+fn a_burst_writes_only_the_unmatched_reversal_after_a_started_write() {
+    use project::HistoryAction::{Redo, Undo};
+    let mut view = project::StepView {
+        before: Default::default(),
+        after: Default::default(),
+        undone: false,
+        writing: false,
+    };
+    let mut tail = None;
+    let first = Reversal::new(&view, Undo);
+    first.enqueue(&mut tail);
+    assert!(first.claim());
+    let burst: Vec<_> = (0..20)
+        .map(|i| {
+            let key = Reversal::new(&view, if i % 2 == 0 { Redo } else { Undo });
+            key.enqueue(&mut tail);
+            key
+        })
+        .collect();
+    assert_eq!(burst.iter().filter(|key| key.claim()).count(), 0);
+    let redo = Reversal::new(&view, Redo);
+    redo.enqueue(&mut tail);
+    view.after = Default::default();
+    let other = Reversal::new(&view, Undo);
+    other.enqueue(&mut tail);
+    assert!(redo.claim());
+    assert!(other.claim());
+}
+
 /// What an engine ask comes back with, what it was asked for, and by whom.
 type EngineAnswer = (crate::studio::RanApart, AskedFor, crate::studio::Source);
 
@@ -6212,6 +6305,8 @@ type EngineAnswer = (crate::studio::RanApart, AskedFor, crate::studio::Source);
 struct EngineAsks {
     asks: std::sync::mpsc::Sender<(crate::studio::Apart, Vec<Action>, AskedFor, crate::studio::Source)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
+    tail: Option<Reversal>,
+    lag: Option<lag::Lag>,
 }
 
 impl EngineAsks {
@@ -6226,6 +6321,12 @@ impl EngineAsks {
                     continue;
                 }
 
+                if let AskedFor::Reverse(key) = &wanted
+                    && !key.claim()
+                {
+                    let _ = answer.send((apart.cancelled(), wanted, source));
+                    continue;
+                }
                 let ran = match actions.pop() {
                     Some(action) if actions.is_empty() => apart.run(action),
                     last => {
@@ -6243,10 +6344,22 @@ impl EngineAsks {
         if let Err(why) = started {
             tracing::warn!(%why, "no thread to ask the engine on: its asks go unanswered");
         }
-        EngineAsks { asks, answers }
+        EngineAsks {
+            asks,
+            answers,
+            tail: None,
+            lag: None,
+        }
     }
 
-    fn ask(&self, apart: crate::studio::Apart, actions: Vec<Action>, asked: AskedFor, source: crate::studio::Source) {
+    fn ask(&mut self, apart: crate::studio::Apart, actions: Vec<Action>, mut asked: AskedFor, source: crate::studio::Source) {
+        if let AskedFor::Reverse(key) = &mut asked {
+            key.number = self.lag.get_or_insert_with(lag::Lag::start).shown();
+            key.enqueue(&mut self.tail);
+        } else {
+            // Never fold across a save, read, or another edit.
+            self.tail = None;
+        }
         // The thread ends only with this: sending can't fail while it's here.
         let _ = self.asks.send((apart, actions, asked, source));
     }
