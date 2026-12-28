@@ -285,9 +285,12 @@ pub struct Carried {
 ///
 /// An action the document refuses.
 pub fn carried(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, RequestError> {
-    let after = song.after(outcome)?;
+    Ok(from_source(song, outcome, &song.after(outcome)?))
+}
+
+fn from_source(song: &Song, outcome: &EditOutcome, after: &Song) -> Vec<Carried> {
     if !outcome.items.iter().any(|action| matches!(action, ItemAction::AddItem { .. })) {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     let lanes: BTreeMap<_, _> = after
         .editing
@@ -319,7 +322,7 @@ pub fn carried(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, Reque
         ItemAction::AddItem { item } => after.items.get(item.id),
         _ => None,
     });
-    Ok(added
+    added
         .filter_map(|item| {
             let edit = lanes.get(&item.track)?.edit;
             if item.lane != Some(edit) {
@@ -328,9 +331,9 @@ pub fn carried(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, Reque
             let content = item.content_time(item.position + item.length / 2.0);
             let cut_from = source
                 .candidates(item)
-                .filter(|from| from.data.get(SOURCE) == item.data.get(SOURCE))
                 .map(|from| (from, from.timeline_time(content)))
                 .filter(|(from, at)| from.position <= *at && *at <= from.end())
+                .filter(|(from, _)| from.data.get(SOURCE) == item.data.get(SOURCE))
                 .min_by(|(_, a), (_, b)| (a - item.position).abs().total_cmp(&(b - item.position).abs()))
                 .map(|(from, _)| from)?;
             // The source lane's may be new too, laid out from an older one.
@@ -348,7 +351,18 @@ pub fn carried(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, Reque
                 rate,
             })
         })
-        .collect())
+        .collect()
+}
+
+/// Both the source and the previous edit for hand-drawn automation.
+/// Apply the proposed cuts once so both searches see the same final trims.
+///
+/// # Errors
+///
+/// An action the document refuses.
+pub fn carried_and_previous(song: &Song, outcome: &EditOutcome) -> Result<(Vec<Carried>, Vec<Carried>), RequestError> {
+    let after = song.after(outcome)?;
+    Ok((from_source(song, outcome, &after), from_edit(song, outcome, &after)))
 }
 
 /// Every slice `outcome` makes, with the slice of `song`'s edit lane that
@@ -360,7 +374,10 @@ pub fn carried(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, Reque
 ///
 /// An action the document refuses.
 pub fn played_before(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, RequestError> {
-    let after = song.after(outcome)?;
+    Ok(from_edit(song, outcome, &song.after(outcome)?))
+}
+
+fn from_edit(song: &Song, outcome: &EditOutcome, after: &Song) -> Vec<Carried> {
     // Each track's slices as they were, by what of the recording they start with.
     let mut had: BTreeMap<TrackId, (LaneId, Vec<(f64, f64, &Item)>)> = BTreeMap::new();
     for track in song.editing.groups().iter().flat_map(|group| &group.tracks) {
@@ -378,34 +395,33 @@ pub fn played_before(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>,
         ItemAction::AddItem { item } => after.items.get(item.id),
         _ => None,
     });
-    Ok(made
-        .filter_map(|item| {
-            let (edit, slices) = had.get(&item.track)?;
-            if item.lane != Some(*edit) || item.backwards() {
-                return None;
-            }
-            let (from, to) = (item.content_time(item.position), item.content_time(item.end()));
-            // In the order of the recording, one overlaps only its
-            // neighbours: the few that start before this one ends.
-            let near = slices.partition_point(|(start, _, _)| *start < to);
-            let (shared, was) = slices[near.saturating_sub(NEIGHBOURS)..near]
-                .iter()
-                .filter(|(_, _, was)| was.data.get(SOURCE) == item.data.get(SOURCE))
-                .map(|(start, end, was)| (end.min(to) - start.max(from), *was))
-                .max_by(|(a, _), (b, _)| a.total_cmp(b))?;
-            if shared < (to - from) / 2.0 {
-                return None;
-            }
-            let rate = item.rate / was.rate;
-            Some(Carried {
-                from: was.id,
-                to: item.id,
-                starts: was.timeline_time(from) - was.position,
-                lasts: item.length * rate,
-                rate,
-            })
+    made.filter_map(|item| {
+        let (edit, slices) = had.get(&item.track)?;
+        if item.lane != Some(*edit) || item.backwards() {
+            return None;
+        }
+        let (from, to) = (item.content_time(item.position), item.content_time(item.end()));
+        // In the order of the recording, one overlaps only its
+        // neighbours: the few that start before this one ends.
+        let near = slices.partition_point(|(start, _, _)| *start < to);
+        let (shared, was) = slices[near.saturating_sub(NEIGHBOURS)..near]
+            .iter()
+            .filter(|(_, _, was)| was.data.get(SOURCE) == item.data.get(SOURCE))
+            .map(|(start, end, was)| (end.min(to) - start.max(from), *was))
+            .max_by(|(a, _), (b, _)| a.total_cmp(b))?;
+        if shared < (to - from) / 2.0 {
+            return None;
+        }
+        let rate = item.rate / was.rate;
+        Some(Carried {
+            from: was.id,
+            to: item.id,
+            starts: was.timeline_time(from) - was.position,
+            lasts: item.length * rate,
+            rate,
         })
-        .collect())
+    })
+    .collect()
 }
 
 /// How many slices, in the order of the recording, may play one moment of

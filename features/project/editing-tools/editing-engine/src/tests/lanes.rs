@@ -140,6 +140,10 @@ fn what_plays_backwards_gets_no_lanes() {
 fn carries(song: &Song, outcome: &EditOutcome) -> Vec<(ItemId, f64, f64, f64)> {
     let after = song.after(outcome).unwrap();
     let mut found: Vec<Carried> = carried(song, outcome).unwrap();
+    let previous = crate::comps::played_before(song, outcome).unwrap();
+    let together = crate::comps::carried_and_previous(song, outcome).unwrap();
+    assert_eq!(together.0, found);
+    assert_eq!(together.1, previous);
     let edit = after.group(GROUP).unwrap().tracks[0].lanes.unwrap().edit;
     found.retain(|one| after.items.get(one.to).unwrap().lane == Some(edit));
     found.iter().map(|one| (one.from, one.starts, one.lasts, one.rate)).collect()
