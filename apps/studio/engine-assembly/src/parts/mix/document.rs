@@ -61,6 +61,29 @@ impl Last {
         Some((item.track, kind))
     }
 
+    /// A pure move keeps the same track index on both sides. Apply the
+    /// same check as a confirmed move, without touching the confirmed read.
+    fn slide(&self, pair: &project::StepView) -> Option<(project::StepView, TrackId)> {
+        let mut projection = Last {
+            original: self.original.clone(),
+            frozen: self.frozen.clone(),
+            files: self.files.clone(),
+            preview: None,
+            by_track: ByTrack::default(),
+        };
+        let target = if pair.undone { &pair.before } else { &pair.after };
+        let (track, kind) = projection.moved(target)?;
+        if kind != audio_item::KIND {
+            return None;
+        }
+        let mut heard = pair.clone();
+        if let (Some(from), Some(to)) = (&self.frozen, projection.frozen) {
+            let sides = (from.clone().into(), to.into());
+            (heard.before, heard.after) = if pair.undone { (sides.1, sides.0) } else { sides };
+        }
+        Some((heard, track))
+    }
+
     fn level(&mut self, now: &ProjectState) -> Option<StripId> {
         let (id, action) = level(&mut self.original, now)?;
         if !self.files.unchanged() {
@@ -134,6 +157,7 @@ impl Mix {
                         envelopes: &strips::item_envelopes(project),
                     };
                     player.follow(&items.iter().collect::<Vec<_>>(), &song);
+                    tracing::debug!(target: "studio::edits", phase = "player swap", source = "document", "edit");
                     if let Some((start, _)) = self.looping {
                         player.land_loop(start);
                     }
@@ -297,6 +321,53 @@ mod tests {
     }
 
     #[test]
+    fn sliding_an_audible_piece_keeps_the_print_choices_and_rejects_other_changes() {
+        let track = TrackId(1);
+        let id = item::ItemId(1);
+        let song = ProjectState::from_parts(
+            [Track::new(track, "Guide")],
+            [1, 2].map(|n| item::Item::new(item::ItemId(n), track, audio_item::KIND, n as f64, 1.0)),
+        );
+        let mut projected = song.clone();
+        projected.items.restore(item::ItemId(2), None);
+        let mut last = Last {
+            preview: None,
+            original: song.clone(),
+            by_track: ByTrack::new(&projected),
+            frozen: Some(projected.clone()),
+            files: Default::default(),
+        };
+        let mut next = song.clone();
+        next.items.update_one(id, |i| Some(item::Item { position: 7., ..i.clone() }));
+        let mut step = project::StepView {
+            before: song.clone().into(),
+            after: next.clone().into(),
+            undone: false,
+            writing: true,
+        };
+        let (heard, owner) = last.slide(&step).unwrap();
+        assert_eq!(owner, track);
+        assert_eq!(*heard.before, projected);
+        assert_eq!(heard.after.items.get(id).unwrap().position, 7.);
+        assert_eq!(heard.after.items.all().len(), 1);
+        assert_eq!(last.original, song);
+        assert_eq!(last.frozen, Some(projected));
+        let mut other = next.clone();
+        other
+            .items
+            .update_one(item::ItemId(2), |i| Some(item::Item { muted: true, ..i.clone() }));
+        step.after = other.into();
+        assert!(last.slide(&step).is_none());
+        step.after = next.clone().into();
+        last.original = next;
+        last.frozen = Some((*heard.after).clone());
+        step.undone = true;
+        let (reverse, _) = last.slide(&step).unwrap();
+        assert_eq!(reverse.before, heard.before);
+        assert_eq!(reverse.after, heard.after);
+    }
+
+    #[test]
     fn movement_visits_only_the_destination_player_and_its_items() {
         let one = TrackId(1);
         let two = TrackId(2);
@@ -375,6 +446,16 @@ fn player_inputs(
     kinds: &item::ItemKinds,
     checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>,
 ) -> Inputs {
+    indexed_inputs(target, tracks, kinds, checked, &ByTrack::new(target))
+}
+
+fn indexed_inputs(
+    target: &ProjectState,
+    tracks: &std::collections::BTreeSet<TrackId>,
+    kinds: &item::ItemKinds,
+    checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>,
+    by_track: &ByTrack,
+) -> Inputs {
     let plays = kinds
         .players()
         .map(|part| Plays {
@@ -382,7 +463,6 @@ fn player_inputs(
             outputs: part.outputs(),
         })
         .collect::<Vec<_>>();
-    let by_track = ByTrack::new(target);
     let song = std::sync::Arc::new(item::PlayerSong {
         tempo: target.tempo.clone(),
         timebases: target.timebases.clone(),
@@ -415,6 +495,7 @@ pub(crate) struct Anticipated {
 /// Both prepared projections were made against this folder and these
 /// file choices. Generated freezes are excluded by Files::unchanged.
 struct Projections {
+    same_members: bool,
     folder: Option<std::path::PathBuf>,
     files: crate::freeze::Files,
     before: bool,
@@ -524,7 +605,10 @@ impl crate::Engine {
         if !may_swap_players(&pair.before, &pair.after) {
             return false;
         }
-        self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner).hear_step(pair)
+        tracing::debug!(target: "studio::edits", phase = "player requested", "edit");
+        let mut mix = self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        tracing::debug!(target: "studio::edits", phase = "player lock", "edit");
+        mix.hear_step(pair)
     }
 }
 
@@ -689,7 +773,9 @@ impl Mix {
             undone: before,
             ..active.pair.clone()
         });
-        last.by_track = ByTrack::new(heard);
+        if !active.projections.as_ref().is_some_and(|views| views.same_members) {
+            last.by_track = ByTrack::new(heard);
+        }
         last.original = project.clone();
         last.frozen = frozen;
         last.files = files;
@@ -729,12 +815,22 @@ impl Mix {
                 let a = ready.audition;
                 // playback_for_mix returns a new handle only when projected.
                 let projections = Projections {
+                    same_members: false,
                     folder: ready.folder,
                     files: ready.files,
                     before: !std::sync::Arc::ptr_eq(&a.pair.before, &a.heard.before),
                     after: !std::sync::Arc::ptr_eq(&a.pair.after, &a.heard.after),
                 };
                 (a.heard, a.tracks, a.before, a.after, Some(projections))
+            } else if let Some((heard, track)) = last.slide(&pair) {
+                let projections = Projections {
+                    same_members: true,
+                    before: last.frozen.is_some(),
+                    after: last.frozen.is_some(),
+                    files: last.files.clone(),
+                    folder: self.song_folder.clone(),
+                };
+                (heard, [track].into_iter().collect(), None, None, Some(projections))
             } else {
                 let Some(heard) = heard_pair(last, &pair, self.song_folder.as_deref()) else {
                     return false;
@@ -775,8 +871,13 @@ impl Mix {
         };
         let inputs = if undo { &mut preview.before } else { &mut preview.after };
         if inputs.is_none() {
-            *inputs = Some(player_inputs(&target, &preview.tracks, &self.kinds, &mut self.checked));
+            *inputs = Some(if preview.projections.as_ref().is_some_and(|views| views.same_members) {
+                indexed_inputs(&target, &preview.tracks, &self.kinds, &mut self.checked, &last.by_track)
+            } else {
+                player_inputs(&target, &preview.tracks, &self.kinds, &mut self.checked)
+            });
         }
+        tracing::debug!(target: "studio::edits", phase = "player ready", "edit");
         for (id, part) in inputs.as_ref().expect("prepared above") {
             let Some(player) = self.players.get(&(*id, audio_item::KIND)) else {
                 return false;
@@ -786,6 +887,7 @@ impl Mix {
                 player.land_loop(start);
             }
         }
+        tracing::debug!(target: "studio::edits", phase = "player swap", source = "preview", undo, "edit");
         preview.playing_before = undo;
         self.follow_sides(&target);
         tracing::debug!(target: "studio::edits", phase = "players updated", undo, "edit");
