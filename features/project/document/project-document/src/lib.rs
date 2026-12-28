@@ -43,6 +43,7 @@ pub struct ProjectDocument {
     /// A worker already encoded this step. Hand the bytes to the window
     /// once, and only for this exact version interval.
     publication: Mutex<Option<Publication>>,
+    prepared: Mutex<Option<loro_project::PreparedBatch>>,
     /// One reversible presentation, keyed by the last completed write.
     view: Arc<View>,
     inner: Arc<Mutex<LoroProject>>,
@@ -223,6 +224,7 @@ impl ProjectDocument {
             reader: OnceLock::new(),
             waiting: Arc::default(),
             publication: Mutex::default(),
+            prepared: Mutex::default(),
             view: Arc::default(),
             answered: Mutex::default(),
             taken: Mutex::default(),
@@ -415,7 +417,8 @@ impl ProjectDocument {
             }
         };
         drop(discarded);
-        let result = copy.execute_showing(actions, |before, after| {
+        let prepared = self.prepared.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let result = copy.execute_showing(actions, prepared, |before, after| {
             if window && before.snapshots.comparing.is_none() && after.snapshots.comparing.is_none() {
                 let pair = project::StepView {
                     before: Arc::new(before.clone()),
@@ -590,6 +593,14 @@ impl project::Project for ProjectDocument {
 
     fn latest(&self) -> Latest {
         ProjectDocument::latest(self)
+    }
+
+    fn prepare_batch(&self, actions: Vec<ProjectAction>) {
+        // Take the reads under the lock. The work itself leaves the
+        // writer free to accept another action or a collaborator's edit.
+        let prepare = self.read_copy().prepare_batch(actions);
+        let Some(batch) = prepare() else { return };
+        *self.prepared.lock().unwrap_or_else(PoisonError::into_inner) = Some(batch);
     }
 
     fn step_view(&self) -> Option<project::StepView> {

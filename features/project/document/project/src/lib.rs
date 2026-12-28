@@ -747,6 +747,12 @@ pub trait Project {
     #[traced(skip)]
     fn step_view(&self) -> Option<StepView>;
 
+    /// Optionally do the validation of one likely batch ahead of time.
+    /// No change, publication or undo entry. Only the same actions on the
+    /// same copy at the same version may reuse the result.
+    #[traced(skip)]
+    fn prepare_batch(&self, actions: Vec<ProjectAction>);
+
     /// From now until [`end_group`](Project::end_group), this copy's steps
     /// undo and redo as one: a script's run, an agent's batch of calls. A
     /// group begun while one is open joins it. Undo is per copy (each

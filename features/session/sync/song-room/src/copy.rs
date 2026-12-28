@@ -199,6 +199,12 @@ impl Project for Song {
         self.shown(self.copy().project.state())
     }
 
+    fn prepare_batch(&self, actions: Vec<ProjectAction>) {
+        if self.form.is_none() {
+            self.copy().project.prepare_batch(actions);
+        }
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         // A chart with a local spelling needs the translated read.
         if self.form.is_some() {

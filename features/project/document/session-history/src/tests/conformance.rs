@@ -31,6 +31,8 @@ impl Project for InAFolder {
         self.session.state()
     }
 
+    fn prepare_batch(&self, _actions: Vec<ProjectAction>) {}
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }
