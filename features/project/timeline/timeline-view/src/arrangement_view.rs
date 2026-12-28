@@ -2842,14 +2842,14 @@ pub fn ArrangementView(
                             border-bottom:1px solid {TOOLBAR_SEAM}; background:{TOOLBAR_GROUND};",
                     div { style: "flex:1 1 0; min-width:0; overflow:hidden; display:flex; align-items:center; gap:6px;", {bar} }
                     button {
-                        title: "Move automation with items (Ctrl+Alt+P)",
+                        title: "Automation follows clips (Ctrl+Alt+P)",
                         "aria-pressed": "{follow_automation}",
                         "data-follow-automation": "{follow_automation}",
                         style: "flex:none; height:22px; padding:0 7px; border:0; border-radius:4px; font:600 12px sans-serif; cursor:pointer;",
                         background: if follow_automation { "#3b82f6" } else { "#2a2d33" },
                         color: if follow_automation { "#ffffff" } else { "#c8ccd4" },
                         onclick: move |_| run(Some(project::ProjectAction::from(automation::AutomationAction::SetAutomationFollowsItems { on: !follow_automation }).into())),
-                        "Follow items"
+                        "Automation follows clips"
                     }
                     crate::snap_controls::SnapControls {
                         ripple: view.ripple,
