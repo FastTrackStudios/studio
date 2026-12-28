@@ -142,7 +142,7 @@ impl BassEnhancerController {
 }
 
 impl Processor for BassEnhancerProcessor {
-    fn restart_dynamics(&mut self) {
+    fn restart_dynamics(&mut self, _rolling: bool) {
         self.dsp.restart_dynamics();
     }
 

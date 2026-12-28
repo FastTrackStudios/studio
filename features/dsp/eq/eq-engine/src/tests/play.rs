@@ -842,7 +842,7 @@ fn a_new_passage_forgets_auto_threshold_history_and_sampling_phase() {
     let mut rig = Rig::new(&eq, &FORMAT);
     let mut passage = |restart| {
         if restart {
-            architect::rt::assert_no_alloc(|| eq.restart_dynamics());
+            architect::rt::assert_no_alloc(|| eq.restart_dynamics(false));
         }
         let mut heard = Vec::new();
         for n in 0..101 {

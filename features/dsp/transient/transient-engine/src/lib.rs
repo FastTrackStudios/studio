@@ -224,7 +224,7 @@ impl TransientController {
 }
 
 impl Processor for TransientProcessor {
-    fn restart_dynamics(&mut self) {
+    fn restart_dynamics(&mut self, _rolling: bool) {
         self.shaper.reset();
     }
 

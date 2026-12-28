@@ -195,6 +195,9 @@ impl La2a {
     pub const fn gain_reduction_db(&self) -> f64 {
         self.core.gain_reduction_db()
     }
+    pub(super) fn land(&mut self) {
+        self.core.land();
+    }
     pub fn reset(&mut self) {
         self.core.reset();
     }

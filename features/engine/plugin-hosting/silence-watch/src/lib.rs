@@ -161,8 +161,8 @@ fn loudest(audio: &<Audio as processor::Media>::Buffer, frames: usize) -> f32 {
 }
 
 impl Processor for Watched {
-    fn restart_dynamics(&mut self) {
-        self.inner.restart_dynamics();
+    fn restart_dynamics(&mut self, rolling: bool) {
+        self.inner.restart_dynamics(rolling);
     }
 
     fn name(&self) -> &'static str {

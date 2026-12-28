@@ -373,7 +373,7 @@ const IN_FLIGHT: usize = 4;
 const LOOK: usize = 64;
 
 impl Processor for PitchCorrectionProcessor {
-    fn restart_dynamics(&mut self) {
+    fn restart_dynamics(&mut self, _rolling: bool) {
         self.dsp.reset();
         self.dry.samples.fill([0.; 2]);
         self.dry.at = 0;

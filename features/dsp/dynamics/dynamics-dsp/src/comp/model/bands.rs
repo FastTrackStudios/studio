@@ -156,6 +156,12 @@ impl ThreeBands {
         result
     }
 
+    pub(super) fn land(&mut self) {
+        for cell in self.channels.iter_mut().flatten() {
+            cell.land();
+        }
+    }
+
     pub(super) fn reset(&mut self) {
         self.audio = Splitter::new(self.sr);
         self.key = self.audio.clone();

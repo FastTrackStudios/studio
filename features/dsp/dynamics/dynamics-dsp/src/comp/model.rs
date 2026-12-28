@@ -1369,6 +1369,19 @@ impl CompressorProcessor {
         }
     }
 
+    pub(super) fn land(&mut self) {
+        if let Some(bands) = &mut self.bands {
+            bands.land();
+        }
+        for channel in &mut self.channels {
+            match channel {
+                ChannelModel::Generic(core) => core.land(),
+                ChannelModel::La2a(core) => core.land(),
+                ChannelModel::ProC(core) => core.land(),
+            }
+        }
+    }
+
     /// Per-channel gain reduction in dB (positive = attenuation, negative = boost).
     #[must_use]
     pub fn gain_reduction_db(&self) -> [f64; 2] {

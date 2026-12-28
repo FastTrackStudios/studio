@@ -693,7 +693,7 @@ fn playback_learns_only_in_the_current_passage_and_monitors_keep_learning() {
         fn ports(&self) -> &[Port] {
             THROUGH
         }
-        fn restart_dynamics(&mut self) {
+        fn restart_dynamics(&mut self, _rolling: bool) {
             self.0 = 0;
         }
         fn process(&mut self, _: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
@@ -733,4 +733,33 @@ fn playback_learns_only_in_the_current_passage_and_monitors_keep_learning() {
     tick(10, false, 0.);
     assert_eq!(tick(10, false, 1.), 3.);
     assert_eq!(tick(10, true, 1.), 4.);
+}
+
+#[test]
+fn a_loop_keeps_the_detector_across_and_inside_callbacks() {
+    use time::Samples;
+    use transport::{LoopRange, TimelineEvent};
+    for delayed in [false, true] {
+        for end in [128, 192, 30] {
+            let mut learning = crate::Learning::default();
+            let mut events = processor::Events::with_capacity(2);
+            for start in (0..512).step_by(128) {
+                events.clear();
+                assert!(events.push(TimelineEvent {
+                    position: Samples(start % end),
+                    playing: true,
+                    looping: Some(LoopRange {
+                        start: Samples(0),
+                        end: Samples(end)
+                    }),
+                    ..Default::default()
+                }));
+                if delayed {
+                    events.remember_start();
+                }
+                assert_eq!(learning.passage(&events, 128), (true, false));
+                learning.ran = true;
+            }
+        }
+    }
 }

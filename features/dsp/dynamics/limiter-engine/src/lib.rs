@@ -194,7 +194,7 @@ impl LimiterController {
 }
 
 impl Processor for LimiterProcessor {
-    fn restart_dynamics(&mut self) {
+    fn restart_dynamics(&mut self, _rolling: bool) {
         self.limiter.reset();
     }
 

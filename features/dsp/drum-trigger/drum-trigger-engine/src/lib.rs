@@ -525,7 +525,7 @@ impl TriggerProcessor {
 }
 
 impl Processor for TriggerProcessor {
-    fn restart_dynamics(&mut self) {
+    fn restart_dynamics(&mut self, _rolling: bool) {
         self.chain.reset();
     }
 

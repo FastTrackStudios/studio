@@ -297,6 +297,14 @@ impl CompChain {
         self.sync_override_filters(&controls);
     }
 
+    /// Use the first keyed level for gain after a rolling seek.
+    pub fn land(&mut self) {
+        self.pro_c.land();
+        if let Some(model) = &mut self.override_model {
+            model.land();
+        }
+    }
+
     /// Reset all internal audio state without allocating.
     pub fn reset(&mut self) {
         self.pro_c.reset();

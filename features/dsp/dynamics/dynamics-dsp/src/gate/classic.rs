@@ -100,6 +100,14 @@ impl Gate {
         self.hold_left = 0;
     }
 
+    /// Enter a sustained sound at its current gain on a rolling seek.
+    pub fn land(&mut self, key: f64) -> bool {
+        self.detector = key.abs();
+        self.open = linear_to_db(self.detector) >= self.cfg.threshold_db;
+        self.gain = if self.open { 1.0 } else { self.floor };
+        self.open
+    }
+
     /// Process one sample, keyed on `key` (pass `input` for self-keying).
     #[inline]
     pub fn process_sample_keyed(&mut self, input: f64, key: f64) -> f64 {

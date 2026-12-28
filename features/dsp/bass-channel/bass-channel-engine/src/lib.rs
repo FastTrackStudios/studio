@@ -114,7 +114,7 @@ fn spectral(v: &Values) -> bool {
 }
 
 impl Processor for BassChannelProcessor {
-    fn restart_dynamics(&mut self) {
+    fn restart_dynamics(&mut self, _rolling: bool) {
         self.channel.restart_dynamics();
     }
 

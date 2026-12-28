@@ -288,12 +288,26 @@ struct Learning {
 }
 
 impl Learning {
+    // A wrap continues the same performance. Predict the next clock
+    // even when a compensated insert sees only the original block start.
+    fn advance(end: f64, looping: Option<transport::LoopRange>) -> f64 {
+        if let Some(range) = looping
+            && range.length() > 0
+            && end >= range.end.0 as f64
+        {
+            return range.start.0 as f64 + (end - range.end.0 as f64) % range.length() as f64;
+        }
+        end
+    }
+
     fn passage(&mut self, timeline: &processor::Events<transport::TimelineEvent>, frames: u32) -> (bool, bool) {
         // An insert may be thousands of frames downstream. Start its
         // detector on the same clock as an export filling those lines.
         if let Some(clock) = timeline.before_delay() {
             let restart = clock.playing && self.ran && self.next.is_none_or(|at| (at - clock.exact()).abs() > 0.5);
-            self.next = clock.playing.then(|| clock.exact() + f64::from(frames) * clock.rate);
+            self.next = clock
+                .playing
+                .then(|| Self::advance(clock.exact() + f64::from(frames) * clock.rate, clock.looping));
             return (clock.playing, restart);
         }
         let mut playing = false;
@@ -304,7 +318,7 @@ impl Learning {
                     restart = true;
                 }
                 playing = true;
-                self.next = Some(run.exact(run.frames));
+                self.next = Some(Self::advance(run.exact(run.frames), run.looping));
             } else {
                 self.next = None;
             }
@@ -783,9 +797,10 @@ impl EffectSlot {
         let Some(events) = inputs.get::<Timeline>(self.timeline) else {
             return false;
         };
+        let rolling = self.learning.next.is_some();
         let (playing, restart) = self.learning.passage(events, block.frames);
         if restart {
-            self.effect.restart_dynamics();
+            self.effect.restart_dynamics(rolling);
             for line in &mut self.lines {
                 line.fill(0.);
             }

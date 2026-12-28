@@ -525,7 +525,7 @@ impl SaturationController {
 }
 
 impl Processor for SaturationProcessor {
-    fn restart_dynamics(&mut self) {
+    fn restart_dynamics(&mut self, _rolling: bool) {
         self.bands.reset();
     }
     fn skip_bypassed(&mut self, entering: bool) -> bool {

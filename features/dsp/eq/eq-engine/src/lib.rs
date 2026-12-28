@@ -415,7 +415,7 @@ impl EqController {
 }
 
 impl Processor for EqProcessor {
-    fn restart_dynamics(&mut self) {
+    fn restart_dynamics(&mut self, _rolling: bool) {
         self.stage.reset();
         if let Some(bus) = &mut self.surround {
             bus.reset();
