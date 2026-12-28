@@ -807,13 +807,8 @@ pub fn ArrangementView(
     let row_h = crate::tcp::row_height(&look) * view.rows as f32;
 
     let (mut tracks, mut depths) = mixer_view_model::visible(&strips, &view.folded);
-    if view.automation
-        && project
-            .automation
-            .envelopes()
-            .iter()
-            .any(|env| env.visible && project.mode_owner(&env.target) == Some(automation::ModeOwner::Master))
-    {
+    let master_shown = timeline_view_model::envelope::master_shown(&project, &view);
+    if master_shown {
         tracks.push(mixer_view_model::master(&project));
         depths.push(0);
     }
@@ -1460,6 +1455,35 @@ pub fn ArrangementView(
         f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H),
         f64::from((rows_total - lanes_h).max(0.0)),
     ));
+    // Master follows every track. Bring a newly shown lane into view,
+    // without jumping there when restoring the saved viewport on open.
+    let shown_master = env_lanes_snapshot
+        .get("master")
+        .into_iter()
+        .flatten()
+        .filter(|lane| !lane.over_media)
+        .map(|lane| lane.id)
+        .collect::<Vec<_>>();
+    let previous = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(shown_master.clone())));
+    let opened = shown_master.iter().position(|id| !previous.borrow().contains(id));
+    *previous.borrow_mut() = shown_master;
+    let was_master = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(master_shown)));
+    let just_shown = !was_master.replace(master_shown) && master_shown;
+    let reveal_row = if let Some(index) = opened {
+        plan.iter()
+            .filter(|(kind, _, _)| matches!(kind,ArrangeRowKind::EnvelopeLane{track,..} if tracks[*track].id==mixer::StripId::MASTER))
+            .nth(index)
+    } else if just_shown {
+        plan.last()
+    } else {
+        None
+    };
+    if let Some((_, top, height)) = reveal_row
+        && f64::from(top + height) > down + f64::from(lanes_h)
+    {
+        let reveal = f64::from((top + height - lanes_h).max(0.));
+        spawn(async move { move_view.call(timeline::TimelineAction::ScrollTracks { top: reveal }) });
+    }
     if let Some(crate::NewTrack(mut pending)) = try_use_context::<crate::NewTrack>()
         && let Some(id) = pending()
         && let Some((_, top, height)) = plan
@@ -1613,9 +1637,22 @@ pub fn ArrangementView(
                                 )),
                             };
                             now.insert(track, (from, targets.clone()));
-                            Some((track, *top, *height, targets))
+                            Some((tracks[*i].id, *top, *height, targets))
                         }
-                        mixer::StripId::Master(_) => None,
+                        mixer::StripId::Master(_) => Some((
+                            tracks[*i].id,
+                            *top,
+                            *height,
+                            std::sync::Arc::new(crate::tcp::row_targets(
+                                &look,
+                                &tracks[*i],
+                                *i as u32,
+                                row_h,
+                                0,
+                                false,
+                                (false, view.automation),
+                            )),
+                        )),
                     },
                     ArrangeRowKind::EnvelopeLane { .. } => None,
                 })
@@ -2841,6 +2878,13 @@ pub fn ArrangementView(
                     style: "position:relative; z-index:20; flex:0 0 auto; height:{HEADER_H}px; display:flex; align-items:center; gap:8px; padding:0 10px; overflow:visible; \
                             border-bottom:1px solid {TOOLBAR_SEAM}; background:{TOOLBAR_GROUND};",
                     div { style: "flex:1 1 0; min-width:0; overflow:hidden; display:flex; align-items:center; gap:6px;", {bar} }
+                    button {
+                        title:"Show Master track", "aria-pressed":"{master_shown}",
+                        style:"flex:none; height:22px; padding:0 7px; border:0; border-radius:4px; font:600 12px sans-serif; cursor:pointer; color:white;",
+                        background: if master_shown { "#3b82f6" } else { "#2a2d33" },
+                        onclick:move |_| move_view.call(timeline::TimelineAction::ShowMaster{on:!master_shown}),
+                        "Master"
+                    }
                     button {
                         title: "Automation follows clips (Ctrl+Alt+P)",
                         "aria-pressed": "{follow_automation}",

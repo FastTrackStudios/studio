@@ -577,13 +577,17 @@ fn write(engine: &Engine, action: automation_writing::WritingAction) -> Option<V
 /// Playing (a set's next song plays on by itself), track 1's fader ridden
 /// from 0.2 s to a quarter at 0.3 s, and still in the hand.
 fn ride(engine: &Engine) -> automation_writing::Touch {
+    ride_control(engine, automation::Target::Volume(TrackId(1)))
+}
+
+fn ride_control(engine: &Engine, target: automation::Target) -> automation_writing::Touch {
     use automation_writing::WritingAction::{BeginTouch, TouchValue};
     // As sent: a stop no block has taken up yet is a stop.
     if !transport::Transport::sent(&engine.transport).playing {
         engine.transport.execute(transport::TransportAction::Play).unwrap();
     }
     engine.render_wav(48_000).unwrap();
-    let address = automation::Target::Volume(TrackId(1)).address();
+    let address = target.address();
     let touch = write(engine, BeginTouch { address, at: Some(0.2) }).unwrap();
     let touch = serde_json::from_value(touch).unwrap();
     let (value, at) = (0.25, Some(0.3));
@@ -672,18 +676,42 @@ fn a_ride_ends_with_its_song_in_a_set_and_goes_on_while_it_plays() {
 
 #[test]
 fn an_armed_track_ride_is_one_undo_step_in_each_writing_mode() {
+    check_ride_undo(false);
+}
+
+#[test]
+fn master_volume_ride_is_one_undo_step_in_each_writing_mode() {
+    check_ride_undo(true);
+}
+
+fn check_ride_undo(master: bool) {
     use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
     for mode in [Mode::Touch, Mode::Latch, Mode::Write] {
         let engine = bare();
         in_mode(&engine, "Ridden", mode);
+        let target = if master {
+            engine
+                .project
+                .execute(
+                    AutomationAction::SetTrackMode {
+                        owner: automation::ModeOwner::Master,
+                        mode,
+                    }
+                    .into(),
+                )
+                .unwrap();
+            Target::MasterVolume
+        } else {
+            Target::Volume(TrackId(1))
+        };
         let envelope = Envelope {
             armed: true,
             points: vec![curve::Point::new(0.0, 1.0)],
-            ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
+            ..Envelope::new(EnvelopeId(1), target.clone())
         };
         engine.project.execute(AutomationAction::AddEnvelope { envelope }.into()).unwrap();
         let before = engine.project.state().automation.clone();
-        let touch = ride(&engine);
+        let touch = ride_control(&engine, target);
         write(&engine, automation_writing::WritingAction::EndTouch { touch, at: Some(0.4) });
         engine.transport.execute(transport::TransportAction::Stop).unwrap();
         engine.render_wav(u64::from(BLOCK)).unwrap();
@@ -699,11 +727,60 @@ fn an_armed_track_ride_is_one_undo_step_in_each_writing_mode() {
                 .any(|point| point.value == 0.25),
             "{mode:?}"
         );
+        assert_eq!(after.mixer.master.gain, 1.0);
         assert_eq!(after.mixer.strip(TrackId(1)).gain, 1.0);
         engine
             .project
             .execute(ProjectAction::History(project::HistoryAction::Undo))
             .unwrap();
         assert_eq!(engine.project.state().automation, before, "{mode:?}");
+    }
+}
+
+#[test]
+fn preview_holds_without_writing_then_one_punch_takes_one_undo() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
+    use automation_writing::WritingAction::{EndTouch, PunchPreview};
+    for existing in [false, true] {
+        let engine = bare();
+        in_mode(&engine, "Preview", Mode::LatchPreview);
+        let target = Target::Volume(TrackId(1));
+        if existing {
+            let envelope = Envelope {
+                armed: true,
+                points: vec![curve::Point::new(0., 1.), curve::Point::new(3., 0.75)],
+                ..Envelope::new(EnvelopeId(1), target.clone())
+            };
+            engine.project.execute(AutomationAction::AddEnvelope { envelope }.into()).unwrap();
+        }
+        let before = engine.project.state().automation.clone();
+        let touch = ride(&engine);
+        write(&engine, EndTouch { touch, at: Some(0.4) });
+        assert_eq!(engine.project.state().automation, before);
+        write(
+            &engine,
+            PunchPreview {
+                address: target.address(),
+                at: Some(1.),
+            },
+        );
+        engine.transport.execute(transport::TransportAction::Stop).unwrap();
+        engine.render_wav(u64::from(BLOCK)).unwrap();
+        engine.writing_tick();
+        let after = engine.project.state();
+        let env = after.automation.on(&target.address()).expect("punched");
+        // Pinning the line at the punch splits its interpolation into
+        // two intervals. Allow one rounding step before the seam.
+        let original = before.on(&target.address()).and_then(|old| old.value_at(0.9)).unwrap_or(1.);
+        assert!((env.value_at(0.9).unwrap() - original).abs() <= f64::EPSILON);
+        assert_eq!(env.value_at(1.1), Some(0.25));
+        if existing {
+            assert_eq!(env.value_at(3.1), Some(0.75));
+        }
+        engine
+            .project
+            .execute(ProjectAction::History(project::HistoryAction::Undo))
+            .unwrap();
+        assert_eq!(engine.project.state().automation, before);
     }
 }

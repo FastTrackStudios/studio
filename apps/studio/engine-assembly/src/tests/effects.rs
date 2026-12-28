@@ -1393,8 +1393,6 @@ fn an_envelope_on_our_own_effect_moves_it() {
         let execute = |action| engine.project.execute(ProjectAction::Automation(action)).unwrap();
         execute(automation::AutomationAction::AddEnvelope { envelope });
         let moved = from_the_start(&engine, 24_000);
-        let loudest = |heard: &[f32]| heard.iter().fold(0f32, |most, sample| most.max(sample.abs()));
-        let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).fold(0f32, |most, (a, b)| most.max((a - b).abs()));
         assert!(loudest(&set) > 0.01, "{effect}: the click sounds");
         assert!(apart(&moved, &set) > 0.01, "{effect}'s {name}: its envelope isn't heard");
         execute(automation::AutomationAction::RemoveEnvelope {
@@ -2380,3 +2378,64 @@ fn a_rolling_bypass_retires_only_on_a_fresh_start() {
 }
 
 mod startup;
+
+#[test]
+fn master_volume_and_named_insert_lanes_are_heard_and_bypass_independently() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, ModeOwner, Target};
+    let engine = engine(None);
+    click_track(&engine, 1, 0.);
+    run(
+        &engine,
+        Owner::Master,
+        ChainAction::AddBlock {
+            layer: MAIN.into(),
+            block: slot(10, "fts:comp"),
+            at: None,
+        },
+    );
+    let listen = || from_the_start(&engine, 90000);
+    let execute = |action| engine.project.execute(ProjectAction::Automation(action)).unwrap();
+    let set = listen();
+    assert!(loudest(&set) > 0.01);
+    let ride = |id, target: parameters::Address, value| {
+        assert_eq!(engine.project.state().mode_owner(&target), Some(ModeOwner::Master));
+        execute(AutomationAction::AddEnvelope {
+            envelope: Envelope {
+                points: vec![curve::Point::new(0., value)],
+                visible: true,
+                ..Envelope::new(EnvelopeId(id), target)
+            },
+        });
+    };
+    ride(1, Target::MasterVolume.address(), 0.5);
+    let quieter = listen();
+
+    ride(2, parameters::Address::new(parameters::Holder::Slot(10), "makeup"), 0.1);
+    let changed = listen();
+
+    execute(AutomationAction::SetEnvelopeBypassed {
+        id: EnvelopeId(2),
+        bypassed: true,
+    });
+    let back = listen();
+
+    execute(AutomationAction::SetEnvelopeBypassed {
+        id: EnvelopeId(1),
+        bypassed: true,
+    });
+    let restored = listen();
+    // These are changes to a running graph. Let the first click
+    // finish the glide before comparing the next full beat.
+    let peak = |s: &[f32]| loudest(&s[48000..]);
+    assert!((peak(&quieter) / peak(&set) - 0.5).abs() < 0.01);
+    assert!(apart(&changed[48000..], &quieter[48000..]) > 0.005);
+    assert!(apart(&back[48000..], &quieter[48000..]) < 0.001);
+    assert!(apart(&restored[48000..], &set[48000..]) < 0.001);
+}
+
+fn loudest(heard: &[f32]) -> f32 {
+    heard.iter().fold(0f32, |most, sample| most.max(sample.abs()))
+}
+fn apart(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).fold(0f32, |most, (a, b)| most.max((a - b).abs()))
+}

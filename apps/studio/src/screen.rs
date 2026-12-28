@@ -4843,6 +4843,33 @@ pub fn App() -> Element {
             .unwrap_or_default()
     });
     use_context_provider(|| timeline_view::LastTouchedMenu(last));
+    let window = screen.clone();
+    let parameters = use_callback(move |strip| {
+        let owner = match strip {
+            mixer::StripId::Track(id) => effect_chains::Owner::Track(id),
+            mixer::StripId::Master(_) => effect_chains::Owner::Master,
+        };
+        let mut rows = Vec::new();
+        let song = window.project.peek();
+        let Some(hub) = &window.platform.hub else { return rows };
+        let built_ins = hub.borrow().engine().built_ins();
+        for fx in mixer_view_model::fx_rows(&song, owner) {
+            let Some((_, _, block)) = song.effects.block(fx.slot.0) else {
+                continue;
+            };
+            let Some(listed) = studio_engine::rig::parameters_of(block, &built_ins) else {
+                continue;
+            };
+            for parameter in listed.into_iter().filter(|p| p.automatable) {
+                let address = parameters::Address::new(parameters::Holder::Slot(fx.slot.0), parameter.id);
+                if let Some(action) = timeline_view_model::envelope::reveal(&song, address) {
+                    rows.push((format!("{} / {}", fx.name, parameter.name), action));
+                }
+            }
+        }
+        rows
+    });
+    use_context_provider(|| timeline_view::StripParameters(parameters));
     // And the song's tempo: their pictures' beat grids, synced times and a
     // note value typed on a time follow it (read in an effect, not here).
     let transport = screen.transport;
@@ -8007,9 +8034,16 @@ pub fn MixerPanelHere() -> Element {
     let running = screen.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| {
         let hidden = !running.timeline.peek().view.automation;
-        if hidden && let Some(show) = mixer_view_model::passes::reveal(&edit) {
-            running.run(timeline::TimelineAction::ShowAllAutomation { on: true }.into());
-            if !show {
+        if let Some(show) = mixer_view_model::passes::reveal(&edit) {
+            let master = mixer_view_model::passes::on_master(&running.project.peek(), &edit);
+            let tucked = master && !timeline_view_model::envelope::master_shown(&running.project.peek(), &running.timeline.peek().view);
+            if master && (show || tucked || hidden) {
+                running.run(timeline::TimelineAction::ShowMaster { on: true }.into());
+            }
+            if hidden {
+                running.run(timeline::TimelineAction::ShowAllAutomation { on: true }.into());
+            }
+            if !show && (hidden || tucked) {
                 return Ok(());
             }
         }
@@ -8068,7 +8102,38 @@ pub fn MixerPanelHere() -> Element {
     let filter = screen.clone();
     let show_only = use_callback(move |(id, vca)| filter.run_action(mixer::MixerViewAction::ShowOnly { track: Some(id), vca }.into()));
     let all = screen.clone();
+    let writing = screen.clone();
+    let window = screen.clone();
+    let previews = use_callback(move |strip| {
+        let owner = match strip {
+            mixer::StripId::Track(id) => automation::ModeOwner::Track(id),
+            mixer::StripId::Master(_) => automation::ModeOwner::Master,
+        };
+        let Some(hub) = &window.platform.hub else { return Vec::new() };
+        let song = window.project.peek();
+        hub.borrow()
+            .engine()
+            .previews()
+            .into_iter()
+            .filter(|a| song.mode_owner(a) == Some(owner))
+            .map(|address| {
+                let label = timeline_view_model::envelope_name(&song, &address);
+                mixer_view_model::list::Row::Pick {
+                    label: format!("Punch preview · {label}"),
+                    checked: false,
+                    edit: mixer_view_model::inserts::Ask::PunchPreview(address),
+                }
+            })
+            .collect()
+    });
+    let punch = use_callback(move |ask| {
+        if let mixer_view_model::inserts::Ask::PunchPreview(address) = ask {
+            let _ = writing.run_on_engine(Action::AutomationWriting(WritingAction::PunchPreview { address, at: None }));
+        }
+    });
     use_context_provider(|| mixer_view::InsertsHost {
+        punch: Some(punch),
+        previews: Some(previews),
         print_path: try_consume_context::<timeline_view::PrintPath>().map(|v| v.0),
         versions: Some(versions),
         compare: Some(compare),
@@ -8485,7 +8550,10 @@ fn ParameterEnvelopeMenu() -> Element {
                                 let screen=screen.clone();
                                 move |_|{
                                     menu.set(None);
-                                    if mixer_view_model::passes::reveal(&edit)==Some(true){screen.run(timeline::TimelineAction::ShowAllAutomation{on:true}.into());}
+                                    if mixer_view_model::passes::reveal(&edit)==Some(true){
+                                        if mixer_view_model::passes::on_master(&screen.project.peek(),&edit){screen.run(timeline::TimelineAction::ShowMaster{on:true}.into());}
+                                        screen.run(timeline::TimelineAction::ShowAllAutomation{on:true}.into());
+                                    }
                                     screen.run(edit.clone().into());
                                 }
                             },if checked {"✓ "}"{label}"}

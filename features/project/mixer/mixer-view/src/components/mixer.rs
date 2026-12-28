@@ -1097,7 +1097,23 @@ fn rows_of(
                     track,
                 ));
             }
-            edits(rows)
+            let mut entries: Vec<_> = edits(rows);
+            if let (Some(host), StripId::Master(_)) = (host, strip) {
+                for (label, control) in [
+                    ("Volume", hit::Control::Fader),
+                    ("Balance", hit::Control::Pan),
+                    ("Mute", hit::Control::Mute),
+                ] {
+                    entries.push(Row::Sub(
+                        label.into(),
+                        edits(mixer_view_model::passes::control_rows(&host.song.read(), strip, control, None)),
+                    ));
+                }
+            }
+            if let Some(previews) = host.and_then(|h| h.previews) {
+                entries.extend(previews.call(strip));
+            }
+            entries
         }
         (hit::Menu::PanMode, _) => edits(modes::pan_menu(project, strip, picked)),
         (hit::Menu::Fx, _) => inserts::chain_menu(project, owner_of(strip), picked, &super::rack::presets()),

@@ -26,7 +26,13 @@ pub fn show(
     let target = menu.target;
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..) | Target::Sends(_));
     let height = if matches!(target, Target::Curve(..)) { 550. } else { 380. };
-    let width = if manager { 324. } else { 184. };
+    let width = if matches!(target, Target::Automation(_)) {
+        410.
+    } else if manager {
+        324.
+    } else {
+        184.
+    };
     let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
     let top = (origin.1 + menu.at.y as f32).clamp(
         0.,
@@ -42,7 +48,7 @@ pub fn show(
         open.set(None);
         run(Some(edit))
     };
-    let button = "background:transparent;border:0;color:inherit;text-align:left;padding:6px 10px;cursor:pointer;";
+    let button = "flex-shrink:0;background:transparent;border:0;color:inherit;text-align:left;padding:6px 10px;cursor:pointer;";
     let contents = match target {
         Target::Curve(envelope, seconds) => {
             let (buttons, sections) = curve.read().buttons(song, presence, envelope, seconds);
@@ -133,6 +139,9 @@ pub fn show(
                         button {style:button,onclick:{let set=set.clone();move |_|finish(Edit::Project(A::ScalePoints{set:set.clone(),factor,pivot:automation::Pivot::Centre}.into()))},"{label}"}
                     }
                     if set.ids.len()>1 {
+                        for (label,direction) in [("Tilt end up",1.),("Tilt end down",-1.)] {
+                            button {style:button,onclick:{let set=set.clone();move |_|finish(Edit::Project(A::TiltPoints{set:set.clone(),left_by:0.,right_by:direction*if gain{0.5}else{0.01}}.into()))},"{label}"}
+                        }
                         button {style:button,onclick:move |_|finish(timeline_view_model::automation_items::action(timeline::ItemCurve::Capture{envelope:id,points:true})),"Make automation item"}
                     }
                     button {style:button,onclick:move |_|finish(Edit::Together(set.ids.iter().map(|&point|A::DeletePoint{id,point}.into()).collect())),"Delete points"}
@@ -176,12 +185,22 @@ pub fn show(
             let current = song.automation.mode_of(owner);
             let apply = move |action: A| {
                 if matches!(action, A::ShowEnvelope { visible: true, .. } | A::Automate { .. }) {
+                    if strip == mixer::StripId::MASTER {
+                        run(Some(Edit::Timeline(timeline::TimelineAction::ShowMaster { on: true })));
+                    }
                     run(Some(Edit::Timeline(timeline::TimelineAction::ShowAllAutomation { on: true })));
                 }
                 run(Some(Edit::Project(action.into())));
             };
             let last = try_consume_context::<crate::LastTouchedMenu>();
-            let picks = if menu.rename {
+            let master = strip == mixer::StripId::MASTER;
+            let effects = try_consume_context::<crate::StripParameters>();
+            let parameters = if menu.rename {
+                effects.map(|list| list.0.call(strip)).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let picks = if menu.rename && !master {
                 last.map(|last| last.0.call(())).unwrap_or_default()
             } else {
                 Vec::new()
@@ -202,23 +221,36 @@ pub fn show(
                     )
                 })
                 .collect::<Vec<_>>();
-            let controls = [("Volume", volume), ("Pan", pan)]
-                .into_iter()
-                .filter_map(|(label, target)| Some((label, envelope::reveal(song, target.into())?)))
-                .collect::<Vec<_>>();
+            let controls = [
+                ("Volume", volume.address()),
+                (if master { "Balance" } else { "Pan" }, pan.address()),
+                ("Mute", envelope::mute_address(strip)),
+            ]
+            .into_iter()
+            .filter_map(|(label, target)| Some((label, envelope::reveal(song, target)?)))
+            .collect::<Vec<_>>();
             rsx! {
                 div {style:"padding:7px 9px;color:#adc8d6;","Automation · {name}"}
                 div {style:"display:flex;",
                     for (label,action) in controls {
                         button {style:button,onclick:move |_|apply(action.clone()),"+ {label}"}
                     }
+                    if effects.is_some(){
+                        button {style:button,onclick:move |_|open.set(Some(Menu{rename:!menu.rename,..menu})),"+ FX parameter…"}
+                    }
                     if strip!=mixer::StripId::MASTER {
                         button {style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(mixer::StripId::MASTER),..menu})),"MASTER"}
                     }
                 }
                 div {style:"display:flex;",
-                    for mode in [automation::Mode::TrimRead,automation::Mode::Read,automation::Mode::Touch,automation::Mode::Latch,automation::Mode::Write] {
-                        button {style:format!("{button}padding:6px;color:{}",if mode==current {"#78d6ef"}else{"#adb1b6"}),onclick:move |_|apply(A::SetTrackMode{owner,mode}),"{mode:?}"}
+                    for mode in [automation::Mode::TrimRead,automation::Mode::Read,automation::Mode::Touch,automation::Mode::Latch,automation::Mode::LatchPreview,automation::Mode::Write] {
+                        button {style:format!("{button}padding:6px;color:{}",if mode==current {"#78d6ef"}else{"#adb1b6"}),onclick:move |_|apply(A::SetTrackMode{owner,mode}),"{mixer_view_model::modes::mode_name(mode)}"}
+                    }
+                }
+                if menu.rename{
+                    if parameters.is_empty(){span{"No more parameters available"}}
+                    for (label,action) in parameters{
+                        button{style:button,onclick:move |_|apply(action.clone()),"{label}"}
                     }
                 }
                 for (label,id,visible,armed,bypassed,over) in rows {
@@ -445,6 +477,23 @@ impl CurveMenu {
         ] {
             if allowed {
                 buttons.push((label.into(), Choice::Commit(action(ItemCurve::Capture { envelope, points }))));
+            }
+        }
+        if let Some(env) = song.automation.get(envelope)
+            && let Some(range) = presence.time_selection
+            && automation::edits::is_gain(&env.target)
+            && !env.points.is_empty()
+            && items::at(song, envelope, seconds).is_none()
+        {
+            sections.push((buttons.len(), "Trim selected time"));
+            for by in [-1., 1., -0.5, 0.5] {
+                let span = automation::Span {
+                    from: range.start,
+                    to: range.end,
+                };
+                if let Some(action) = automation::edits::trim_seconds(env, &song.tempo, span, by) {
+                    buttons.push((format!("{by:+} dB"), Choice::Commit(Edit::Project(action.into()))));
+                }
             }
         }
         let Some(i) = items::at(song, envelope, seconds).copied() else {

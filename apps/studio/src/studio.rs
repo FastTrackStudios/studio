@@ -1269,7 +1269,11 @@ impl Studio {
             Action::Timeline(timeline::TimelineAction::PasteEnvelopePoints) => {
                 let copy = self.copied_points.as_ref().ok_or(timeline::TimelineError::NoEnvelopePoints)?;
                 let action = copy
-                    .paste(&self.project.state(), self.timeline.presence.edit_cursor)
+                    .paste_into(
+                        &self.project.state(),
+                        self.timeline.presence.envelope_points.as_ref().map_or(copy.id, |set| set.envelope),
+                        self.timeline.presence.edit_cursor,
+                    )
                     .ok_or(timeline::TimelineError::NoEnvelopePoints)?;
                 self.execute_here(
                     edit,
@@ -1283,6 +1287,7 @@ impl Studio {
             Action::Timeline(timeline::TimelineAction::ShowLastTouched) => {
                 let address = self.touched_control.clone().ok_or(timeline::TimelineError::NoTouchedControl)?;
                 let state = self.project.state();
+                let master = state.mode_owner(&address) == Some(automation::ModeOwner::Master);
                 let action = timeline_view_model::envelope::reveal(&state, address);
                 if let Some(action) = action {
                     self.execute_here(
@@ -1295,6 +1300,9 @@ impl Studio {
                     )?;
                 }
                 self.timeline.view.automation = true;
+                if master {
+                    self.timeline.view.master = Some(true);
+                }
                 self.presence_changed = true;
                 Ok(None)
             }

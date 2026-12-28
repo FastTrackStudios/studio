@@ -119,6 +119,19 @@ pub fn shortcut(song: &ProjectState, track: TrackId, key: &str, shift: bool) -> 
     Some(toggle(song, address(track, name)))
 }
 
+/// A strip or plug-in menu can expose a master lane while the track is hidden.
+pub fn on_master(song: &ProjectState, edit: &Edit) -> bool {
+    let Edit::Project(project::ProjectAction::Automation(action)) = edit else {
+        return false;
+    };
+    let target = match action {
+        Action::ShowEnvelope { id, .. } => song.automation.get(*id).map(|lane| &lane.target),
+        Action::AddEnvelope { envelope } => Some(&envelope.target),
+        _ => None,
+    };
+    target.and_then(|address| song.mode_owner(address)) == Some(automation::ModeOwner::Master)
+}
+
 /// A lane stored as visible can still be hidden by the window's automation switch.
 /// In that case the first toggle reveals it rather than clearing its saved flag.
 pub fn reveal(edit: &Edit) -> Option<bool> {
@@ -153,32 +166,23 @@ pub fn menu(song: &ProjectState, here: &Presence, track: TrackId) -> Vec<Row> {
     };
     let mut edits = Vec::new();
     let range = here.time_selection;
-    let seconds = volume.points_in_seconds(&song.tempo);
     for (label, selection) in std::iter::once(("Trim all points", None)).chain(range.map(|r| ("Trim selected time", Some(r)))) {
-        let ids: Vec<_> = volume
-            .identified()
-            .zip(&seconds)
-            .filter(|(_, p)| selection.is_none_or(|r| r.start <= p.at && p.at < r.end))
-            .map(|((id, _), _)| id)
-            .collect();
-        if ids.is_empty() {
-            continue;
-        }
         edits.push(Row::Sub(
             label.into(),
             [-6., -3., -2., -1., -0.5, 0.5, 1., 2., 3., 6.]
                 .into_iter()
-                .map(|by| {
-                    pick(
-                        format!("{by:+} dB"),
-                        Action::OffsetPoints {
+                .filter_map(|by| {
+                    let action = match selection {
+                        Some(r) => automation::edits::trim_seconds(volume, &song.tempo, Span { from: r.start, to: r.end }, by)?,
+                        None => Action::OffsetPoints {
                             set: PointSet {
                                 envelope: volume.id,
-                                ids: ids.clone(),
+                                ids: volume.point_ids.clone(),
                             },
                             by,
                         },
-                    )
+                    };
+                    Some(pick(format!("{by:+} dB"), action))
                 })
                 .collect(),
         ));
@@ -304,6 +308,9 @@ mod tests {
         let value = |s: &ProjectState, t| s.automation.get(EnvelopeId(1)).unwrap().value_at(t).unwrap();
         let trimmed = choose(&song, &["Volume ride", "Trim selected", "-6"]);
         assert_eq!(value(&trimmed, 0.), 1.);
+        for t in [0.999, 3.001] {
+            assert!((value(&trimmed, t) - value(&song, t)).abs() < 1e-12);
+        }
         assert!((value(&trimmed, 2.) - 0.250594).abs() < 0.00001);
         let all = choose(&trimmed, &["Volume ride", "Trim all", "+1 "]);
         assert!((value(&all, 0.) - 1.122018).abs() < 0.00001);

@@ -317,6 +317,8 @@ pub enum Command {
     ZoomBack,
     /// `z r`: forward to the view zoomed back from (40762).
     ZoomForward,
+    /// Show or hide the master in the arrangement.
+    ToggleMasterTrack,
     /// Snapping on or off (1157).
     ToggleSnap,
     /// The workspace's screenset in slot `slot` (40454 to 40463).
@@ -670,6 +672,7 @@ impl Command {
             Command::ZoomItems => "command.zoom_items",
             Command::ZoomBack => "command.zoom_back",
             Command::ZoomForward => "command.zoom_forward",
+            Command::ToggleMasterTrack => "command.toggle_master_track",
             Command::ToggleSnap => "command.toggle_snap",
             Command::RecallScreenset { .. } => "command.recall_screenset",
             Command::ToggleMixer => "command.toggle_mixer",
@@ -843,6 +846,7 @@ impl Command {
             | Command::ZoomItems
             | Command::ZoomBack
             | Command::ZoomForward
+            | Command::ToggleMasterTrack
             | Command::ToggleSnap
             | Command::ToggleMixer
             | Command::ToggleStage3d

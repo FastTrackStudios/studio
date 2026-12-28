@@ -27,6 +27,10 @@ mod arrangement_menu;
 /// the user opens the menu, without subscribing every track to touches.
 #[derive(Clone, Copy)]
 pub struct LastTouchedMenu(pub dioxus::prelude::Callback<(), Vec<mixer_view_model::list::Row>>);
+/// Parameters available to a strip, resolved by the window
+/// only while its effect chooser is open.
+#[derive(Clone, Copy)]
+pub struct StripParameters(pub dioxus::prelude::Callback<mixer::StripId, Vec<(String, automation::AutomationAction)>>);
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;

@@ -164,7 +164,9 @@ fn latch_preview_writes_nothing_until_punch() {
     let touch = ride(&writer);
     writer.end(touch, 3.0).unwrap();
     assert!(actions(&writer).is_empty());
+    assert_eq!(writer.previews(), [volume()]);
     writer.punch(volume(), 4.0).unwrap();
+    assert!(writer.previews().is_empty());
     let written = actions(&writer);
     let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else {
         panic!("{written:?}")

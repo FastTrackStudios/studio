@@ -1084,8 +1084,10 @@ impl Engine {
     fn make_ready(&self, address: &Address) {
         let state = self.project.state();
         let mode = self.writing.writer.overriding().unwrap_or_else(|| state.mode_for(address));
-        if !matches!(mode, automation::Mode::Touch | automation::Mode::Latch | automation::Mode::Write)
-            || state.automation.on(address).is_some_and(|envelope| !nothing_on(&state, envelope))
+        if !matches!(
+            mode,
+            automation::Mode::Touch | automation::Mode::Latch | automation::Mode::LatchPreview | automation::Mode::Write
+        ) || state.automation.on(address).is_some_and(|envelope| !nothing_on(&state, envelope))
         {
             return;
         }
@@ -1159,8 +1161,10 @@ impl Engine {
         let state = self.project.state();
         let mode = self.writing.writer.overriding().unwrap_or_else(|| state.mode_for(address));
         let ready = |envelope: &automation::Envelope| envelope.armed || nothing_on(&state, envelope);
-        if !matches!(mode, automation::Mode::Touch | automation::Mode::Latch | automation::Mode::Write)
-            || !state.automation.on(address).is_none_or(ready)
+        if !matches!(
+            mode,
+            automation::Mode::Touch | automation::Mode::Latch | automation::Mode::LatchPreview | automation::Mode::Write
+        ) || !state.automation.on(address).is_none_or(ready)
         {
             return false;
         }
@@ -1195,6 +1199,12 @@ impl Engine {
             .filter(|(address, _)| address.holder == Holder::Slot(block))
             .map(|(address, value)| (address.parameter.clone(), *value))
             .collect()
+    }
+
+    /// Latch previews that can be punched now, including a first ride
+    /// that has no envelope in the document yet.
+    pub fn previews(&self) -> Vec<Address> {
+        self.writing.writer.previews()
     }
 
     /// This song is left ([`Writing::end_rides`]).

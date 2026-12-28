@@ -505,13 +505,22 @@ pub fn regions(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Regio
 
 /// What an envelope is called on its lane.
 pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
+    if let (parameters::Holder::Slot(id), parameters::ParameterId::Name(key)) = (address.holder, &address.parameter)
+        && let Some((_, _, block)) = project.effects.block(id)
+    {
+        return format!("{} / {}", mixer_view_model::inserts::block_name(block), key.replace('_', " "));
+    }
+    if address.holder == parameters::Holder::Master && is_mute(address) {
+        return "Mute".into();
+    }
     let Some(target) = Target::from_address(address) else {
         return alloc_name(address);
     };
     match &target {
         Target::Volume(_) | Target::MasterVolume => "Volume".to_owned(),
         Target::VolumePreFx(_) => "Volume (Pre-FX)".to_owned(),
-        Target::Pan(_) | Target::MasterPan => "Pan".to_owned(),
+        Target::Pan(_) => "Pan".to_owned(),
+        Target::MasterPan => "Balance".to_owned(),
         Target::PanPreFx(_) => "Pan (Pre-FX)".to_owned(),
         Target::Width(_) => "Width".to_owned(),
         Target::WidthPreFx(_) => "Width (Pre-FX)".to_owned(),
@@ -543,6 +552,9 @@ fn sent(project: &ProjectState, send: routing::SendId, what: &str) -> String {
 /// volume uses four fifths of the lane for silence to unity, with headroom above. Any
 /// other over its range.
 pub fn lane_value(address: &Address, value: f64) -> f64 {
+    if is_mute(address) {
+        return if value > 0.5 { 1. } else { 0. };
+    }
     if automation::edits::is_gain(address) {
         let gain = value.clamp(0., automation::MAX_GAIN);
         return if gain <= 1. {
@@ -590,10 +602,7 @@ fn drawn_curve(project: &ProjectState, envelope: &Envelope) -> Vec<(f32, f32)> {
     let lane = |value: f64| lane_value(&envelope.target, value);
     let place = |at: f64, value: f64| (envelope::seconds_of(project, envelope, at) as f32, lane(value) as f32);
     let gain = automation::edits::is_gain(&envelope.target);
-    let mute = matches!(
-        Target::from_address(&envelope.target),
-        Some(Target::Mute(_) | Target::ItemMute(_) | Target::SendMute(_))
-    );
+    let mute = is_mute(&envelope.target);
     let mut out = Vec::with_capacity(points.len());
     for (n, point) in points.iter().enumerate() {
         out.push(place(point.at, point.value));
@@ -713,7 +722,7 @@ fn lane_view(project: &ProjectState, envelope: &Envelope, readout: &str) -> Enve
         readout: readout.to_owned(),
         armed: envelope.armed,
         bypassed: envelope.bypassed,
-        height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
+        height: envelope.height.map_or(64.0, |height| height as f32),
         automation_items: automation_item_views(project, envelope),
     }
 }
@@ -906,6 +915,9 @@ pub const GESTURES: &[(&str, &str)] = &[
 /// The value an envelope lane's height `lane` (0 at the foot, 1 at the
 /// top) stands for: [`lane_value`] the other way.
 pub fn value_at_lane(address: &Address, lane: f64) -> f64 {
+    if is_mute(address) {
+        return if lane > 0.5 { 1. } else { 0. };
+    }
     let lane = lane.clamp(0.0, 1.0);
     if automation::edits::is_gain(address) {
         return if lane <= 0.8 {
@@ -1422,5 +1434,22 @@ mod memo_tests {
             std::rc::Rc::ptr_eq(&untouched, memo.kept[&ItemId(2)].notes.as_ref().expect("notes")),
             "the item not written wasn't read again"
         );
+    }
+}
+
+fn is_mute(address: &Address) -> bool {
+    use parameters::{Holder, ParameterId, strip};
+    matches!(
+        address.holder,
+        Holder::Track(_) | Holder::Master | Holder::Send(_) | Holder::Item(_)
+    ) && matches!(&address.parameter,ParameterId::Name(name) if name==strip::MUTE)
+}
+
+#[test]
+fn master_mute_has_two_positions() {
+    let address = envelope::mute_address(mixer::StripId::MASTER);
+    for (height, expected) in [(0.2, 0.), (0.5, 0.), (0.6, 1.)] {
+        assert_eq!(value_at_lane(&address, height), expected);
+        assert_eq!(lane_value(&address, height), expected);
     }
 }
