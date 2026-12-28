@@ -1,0 +1,24 @@
+[package]
+name = "home-machine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What a person's own machines say to each other when the song is on one and they sit at another: pairing by a code, which projects there are, moves, levels and waveforms"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+media.workspace = true
+time.workspace = true
+sound-stream.workspace = true
+mixer.workspace = true
+parameters.workspace = true
+track.workspace = true
+transport.workspace = true
+blake3.workspace = true
+postcard.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

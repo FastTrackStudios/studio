@@ -57,10 +57,13 @@ pub struct Line {
     pub round_trip: std::time::Duration,
 }
 
-/// The line `connection` uses now; none before it has settled on one.
+/// The line `connection` uses now: the one it has settled on, or after a drop,
+/// till it settles again, one it has.
 #[must_use]
 pub fn line(connection: &iroh::endpoint::Connection) -> Option<Line> {
-    connection.paths().iter().find(|path| path.is_selected()).map(|path| Line {
+    let paths = connection.paths();
+    let path = paths.iter().find(|path| path.is_selected()).or_else(|| paths.iter().next());
+    path.map(|path| Line {
         route: if path.is_relay() { Route::Relay } else { Route::Direct },
         round_trip: path.rtt(),
     })

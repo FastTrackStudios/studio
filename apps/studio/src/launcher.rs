@@ -292,6 +292,7 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
     let started = std::time::Instant::now();
     std::fs::create_dir_all(&places.songs).map_err(|why| format!("{}: {why}", places.songs.display()))?;
     let folder = new_project_folder(&places.songs, None);
+    crate::machines::back_first(hub, places, now_ms)?;
     tracing::info_span!("home.lock").in_scope(|| places.locks.take(&folder))?;
     leave_setlist(hub, now_ms);
     tracing::info_span!("home.new_session").in_scope(|| hub.engine().new_session(&folder).map_err(|why| why.to_string()))?;
@@ -366,6 +367,7 @@ pub fn keep_untitled(
 pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, now_ms: f64) -> Result<(), String> {
     let _span = tracing::info_span!("home.open_project", folder = %path.display()).entered();
     let import = !path.is_dir() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpp"));
+    crate::machines::back_first(hub, places, now_ms)?;
     if !import {
         places.locks.take(path)?;
     }
@@ -411,7 +413,7 @@ pub fn play_setlist(hub: &mut Hub, setlist: SetlistId, from: Option<EntryId>, no
 /// loaded a recent project is only shown, `launcher_model::press`) is a
 /// project on its own: the setlist shown (if one is) is closed first, so
 /// its bar doesn't stay over a song that isn't in it.
-fn leave_setlist(hub: &mut Hub, now_ms: f64) {
+pub(crate) fn leave_setlist(hub: &mut Hub, now_ms: f64) {
     if hub.sets().shown.is_some()
         && let Err(why) = hub.perform(PerformAction::CloseSetlist, now_ms)
     {

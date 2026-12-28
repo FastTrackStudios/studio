@@ -13,12 +13,16 @@ use mixer::Levels;
 use strip_meter::StripMeterController;
 use track::TrackId;
 
+use crate::elsewhere::Elsewhere;
+
 /// Every strip's meter: the master's and each track's.
 #[derive(Clone, Default)]
 pub struct Meters {
     bank: Arc<RwLock<Bank>>,
     /// How many times the master was measured afresh.
     afresh: Arc<AtomicU64>,
+    /// Asked first: the song may be on another machine, its meters there.
+    elsewhere: Arc<Elsewhere>,
 }
 
 #[derive(Default)]
@@ -36,9 +40,20 @@ pub struct MixLevels {
 }
 
 impl Meters {
+    /// This engine's, or while the song is `elsewhere` those there.
+    pub(crate) fn of(elsewhere: Arc<Elsewhere>) -> Meters {
+        Meters {
+            elsewhere,
+            ..Meters::default()
+        }
+    }
+
     /// Every strip's levels now.
     #[must_use]
     pub fn levels(&self) -> MixLevels {
+        if let Some(there) = self.elsewhere.levels() {
+            return there;
+        }
         let bank = self.bank.read().unwrap_or_else(PoisonError::into_inner);
         MixLevels {
             master: bank.master.as_ref().map(StripMeterController::levels).unwrap_or_default(),
@@ -49,6 +64,9 @@ impl Meters {
     /// Track `id`'s levels now; `None` for a track the engine hasn't (yet).
     #[must_use]
     pub fn track(&self, id: TrackId) -> Option<Levels> {
+        if let Some(there) = self.elsewhere.meters(|meters| meters.tracks.get(&id).copied()) {
+            return there;
+        }
         self.bank
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -60,6 +78,9 @@ impl Meters {
     /// The master's levels now.
     #[must_use]
     pub fn master(&self) -> Levels {
+        if let Some(there) = self.elsewhere.meters(|meters| meters.master) {
+            return there;
+        }
         self.bank
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -71,6 +92,7 @@ impl Meters {
 
     /// The master's loudness, true peak and clips measured afresh.
     pub fn measure_master_afresh(&self) {
+        self.elsewhere.measure_afresh();
         if let Some(master) = &self.bank.read().unwrap_or_else(PoisonError::into_inner).master {
             master.measure_afresh();
         }

@@ -250,6 +250,10 @@ pub enum ActionError {
     /// have: Ignition has no chart, Session no stage.
     #[error("{name} is {part}'s, and this app doesn't have {part}")]
     NotInThisApp { name: String, part: String },
+    /// It needs the song's files, or this machine's inputs, and the song is
+    /// open on another machine.
+    #[error("the song is on another computer, and {name} can't be done from here yet: do it there")]
+    SongElsewhere { name: String },
     /// One window's own (its view, its docks, its screensets): run in that
     /// window, and never sent to anyone, the engine included.
     #[error("{name} is a window's own: run it in the window (it never leaves it)")]

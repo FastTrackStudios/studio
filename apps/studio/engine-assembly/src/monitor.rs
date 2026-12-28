@@ -5,11 +5,11 @@ use audio::AudioBuffer;
 use audio_device::{ListenMode, Monitor};
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 #[derive(Clone)]
-pub(crate) struct Control(Arc<AtomicU64>);
+pub(crate) struct Control(Arc<AtomicU64>, Arc<AtomicBool>);
 pub(crate) struct Pair {
     control: Control,
     current: [f32; 4],
@@ -19,7 +19,7 @@ pub(crate) struct Pair {
 }
 const UNITY: [f32; 4] = [1., 0., 0., 1.];
 pub(crate) fn pair(rate: u32) -> (Control, Pair) {
-    let control = Control(Arc::new(AtomicU64::new(0)));
+    let control = Control(Arc::new(AtomicU64::new(0)), Arc::default());
     control.set(Monitor::default());
     (
         control.clone(),
@@ -38,8 +38,15 @@ impl Control {
         let gain = if m.cut { 0. } else { 10f32.powf(db as f32 / 20.) };
         self.0.store((u64::from(gain.to_bits()) << 8) | m.mode as u64, Ordering::Relaxed);
     }
+    /// Nothing is heard in this room, whatever its level, until it is again.
+    pub fn quiet(&self, quiet: bool) {
+        self.1.store(quiet, Ordering::Relaxed);
+    }
     fn matrix(&self) -> [f32; 4] {
         use ListenMode as M;
+        if self.1.load(Ordering::Relaxed) {
+            return [0.; 4];
+        }
         let word = self.0.load(Ordering::Relaxed);
         let gain = f32::from_bits((word >> 8) as u32);
         let mono = gain * std::f32::consts::FRAC_1_SQRT_2;
@@ -103,6 +110,10 @@ mod tests {
         let dim = hear(Monitor { dim: true, ..base });
         assert!((dim.0 - 0.05).abs() < 1e-6 && dim.2 > 0.49);
         assert_eq!(hear(Monitor { cut: true, ..base }).0, 0.);
+        control.quiet(true);
+        assert_eq!(hear(base).0, 0.);
+        control.quiet(false);
+        assert_eq!(hear(base).0, 0.5);
         for (mode, expected) in [
             (ListenMode::Mono, 0.75 / std::f32::consts::SQRT_2),
             (ListenMode::Difference, 0.25 / std::f32::consts::SQRT_2),

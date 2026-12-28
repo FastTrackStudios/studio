@@ -1,0 +1,324 @@
+//! This computer as a home: what it has, and the song another asks for.
+
+use std::{
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
+    time::{Duration, Instant},
+};
+
+use home_machine::desk::{Hand, House, Offered, Open, project_id};
+use launcher_home::files::Disk;
+use media::{MediaId, MediaPeaks};
+use mixer::Levels;
+use parameters::Address;
+use project_file::ProjectFileAction;
+use session::Author;
+use studio_assembly::remote::Listener;
+use studio_engine::Engine;
+use telemetry::metric;
+use track::TrackId;
+use transport::{Transport as _, TransportAction, TransportError, TransportState};
+
+use super::{TELLS, size_of};
+use crate::{hub::Hub, launcher::Places, studio::Recording as _};
+
+pub(super) struct Here {
+    engine: Arc<Engine>,
+    places: launcher_home::Places,
+    now: Mutex<Now>,
+    /// The frames a second it's offered at; 0 until it is.
+    rate: AtomicU32,
+}
+
+#[derive(Default)]
+struct Now {
+    /// To be opened in the window's next frame.
+    wanted: Option<Wanted>,
+    /// In the window now.
+    going: Option<Wanted>,
+    /// What's being opened or copied, by name.
+    opening: Option<String>,
+    /// The open song's size, and when it was counted.
+    holds: Option<(Instant, (u32, u32))>,
+    told: Option<(Instant, u64)>,
+}
+
+struct Wanted {
+    folder: PathBuf,
+    answer: mpsc::Sender<Result<(), String>>,
+}
+
+impl Here {
+    pub(super) fn new(engine: Arc<Engine>, places: launcher_home::Places) -> Here {
+        Here {
+            engine,
+            places,
+            now: Mutex::default(),
+            rate: AtomicU32::new(0),
+        }
+    }
+
+    fn now(&self) -> MutexGuard<'_, Now> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn offered_at(&self, rate: u32) {
+        self.rate.store(rate, Ordering::Release);
+    }
+
+    /// Whether the device plays at another rate than it was offered at; asked
+    /// once each time it does.
+    pub(super) fn offered_at_another(&self, rate: u32) -> bool {
+        let before = self.rate.load(Ordering::Acquire);
+        before != 0 && before != rate && self.rate.swap(rate, Ordering::AcqRel) != rate
+    }
+
+    /// The projects here, the latest first, each with its folder.
+    fn folders(&self) -> Vec<(PathBuf, Offered)> {
+        let mut found: Vec<(PathBuf, Offered)> = Vec::new();
+        let recents = self.places.recents();
+        let recent = recents.list().iter().map(|one| (&one.path, &one.title, one.at));
+        let sessions = launcher_home::sessions(&Disk, &self.places.songs);
+        let songs = sessions.iter().map(|one| (&one.path, &one.title, one.saved));
+        for (path, title, at) in recent.chain(songs) {
+            let folder = PathBuf::from(path);
+            if found.iter().any(|(there, _)| *there == folder) {
+                continue;
+            }
+            let offered = Offered {
+                id: project_id(path),
+                name: title.clone(),
+                at_ms: u64::try_from(at).unwrap_or(0),
+            };
+            found.push((folder, offered));
+        }
+        found.sort_by_key(|(_, offered)| std::cmp::Reverse(offered.at_ms));
+        found
+    }
+
+    fn open_folder(&self, folder: PathBuf, copy: bool) -> Result<(), String> {
+        let folder = if copy {
+            let name = folder.file_name().map(|name| format!("{} copy", name.to_string_lossy()));
+            std::fs::create_dir_all(&self.places.songs).map_err(|why| why.to_string())?;
+            let to = launcher_home::new_project_folder(&self.places.songs, name.as_deref());
+            copy_folder(&folder, &to).map_err(|why| format!("the song couldn't be copied: {why}"))?;
+            to
+        } else if self.engine.session_folder().as_deref() == Some(&folder) {
+            return Ok(());
+        } else {
+            folder
+        };
+        let (answer, answered) = mpsc::channel();
+        self.now().wanted = Some(Wanted { folder, answer });
+        answered
+            .recv_timeout(OPENS_WITHIN)
+            .unwrap_or_else(|_| Err("no window opened it there".into()))
+    }
+
+    /// A frame of the first window: what's wanted opened in it, and whoever
+    /// asked told how that went, as soon as the engine has it. Whether an
+    /// open began.
+    pub(super) fn step(&self, hub: &mut Hub, places: &Rc<Places>, now_ms: f64, opened: Option<&Result<(), String>>) -> bool {
+        if hub.engine_is_opening() {
+            return false;
+        }
+        let going = self.now().going.take();
+        if let Some(Wanted { folder, answer }) = going {
+            let done = match opened {
+                Some(Err(why)) => Err(why.clone()),
+                _ if self.engine.session_folder().as_deref() == Some(&folder) => Ok(()),
+                _ => Err("another song was opened there meanwhile".into()),
+            };
+            // Whoever asked may have gone.
+            let _: Result<(), _> = answer.send(done);
+        }
+        if hub.opening_in_window() {
+            return false;
+        }
+        let wanted = self.now().wanted.take();
+        let Some(wanted) = wanted else { return false };
+        match crate::launcher::open_project(hub, places, &wanted.folder, now_ms) {
+            Ok(()) => {
+                self.now().going = Some(wanted);
+                true
+            }
+            Err(why) => {
+                let _: Result<(), _> = wanted.answer.send(Err(why));
+                false
+            }
+        }
+    }
+
+    /// What those who listen hear, for telemetry: numbers alone.
+    pub(super) fn tell(&self, listeners: &[Listener]) {
+        if listeners.is_empty() {
+            return;
+        }
+        let missed: u64 = listeners.iter().map(|one| one.missed).sum();
+        let mut now = self.now();
+        if now.told.is_some_and(|(at, _)| at.elapsed() < TELLS) {
+            return;
+        }
+        let before = now.told.replace((Instant::now(), missed)).map_or(0, |(_, missed)| missed);
+        drop(now);
+        for one in listeners {
+            let Some(delay) = one.delay else { continue };
+            tracing::info!(
+                { metric::REMOTE_DELAY_MS } = delay.as_secs_f64() * 1e3,
+                { metric::REMOTE_ROUND_TRIP_MS } = one.round_trip.as_secs_f64() * 1e3,
+                end = "home",
+                route = if one.direct { "direct" } else { "relay" },
+                "this computer's song heard on another"
+            );
+        }
+        tracing::info!(
+            { metric::REMOTE_MISSED_FRAMES } = missed.saturating_sub(before),
+            end = "home",
+            "sound that wasn't sent in time"
+        );
+    }
+}
+
+/// The longest a song is waited for as it opens in the window.
+const OPENS_WITHIN: Duration = Duration::from_secs(300);
+const COUNTS: Duration = Duration::from_millis(500);
+
+impl House for Here {
+    fn projects(&self) -> Vec<Offered> {
+        self.folders().into_iter().map(|(_, offered)| offered).collect()
+    }
+
+    fn open(&self, project: u64, copy: bool) -> Result<Open, String> {
+        if self.engine.is_elsewhere() {
+            return Err("that computer is itself at a song on another one".into());
+        }
+        if self.engine.recording() {
+            return Err("it's recording there just now".into());
+        }
+        let (folder, offered) = self
+            .folders()
+            .into_iter()
+            .find(|(_, offered)| offered.id == project)
+            .ok_or("that song isn't there any more")?;
+        {
+            let mut now = self.now();
+            if let Some(opening) = &now.opening {
+                return Err(format!("{opening} is still opening there"));
+            }
+            now.opening = Some(offered.name);
+        }
+        let opened = self.open_folder(folder, copy);
+        let mut now = self.now();
+        (now.opening, now.holds) = (None, None);
+        drop(now);
+        opened.map(|()| self.open_now())
+    }
+
+    fn open_now(&self) -> Open {
+        // A song played from another computer isn't this one's to give.
+        let folder = self.engine.session_folder().filter(|_| !self.engine.is_elsewhere());
+        let mut now = self.now();
+        let holds = match now.holds {
+            Some((at, holds)) if at.elapsed() < COUNTS => holds,
+            _ => {
+                let holds = size_of(&self.engine);
+                now.holds = Some((Instant::now(), holds));
+                holds
+            }
+        };
+        Open {
+            holds: if folder.is_some() { holds } else { (0, 0) },
+            project: folder.map(|folder| (project_id(&folder.display().to_string()), name_of(&folder))),
+            opening: now.opening.clone(),
+        }
+    }
+
+    fn make_move(&self, action: TransportAction) -> Result<(), TransportError> {
+        self.engine.played().execute(action)
+    }
+
+    fn transport(&self) -> (u64, TransportState) {
+        (self.engine.transport.now(), self.engine.transport.sent())
+    }
+
+    fn levels(&self) -> (u64, Levels, Vec<(TrackId, Levels)>) {
+        let levels = self.engine.levels().levels();
+        (self.engine.transport.now(), levels.master, levels.tracks.into_iter().collect())
+    }
+
+    fn measure_afresh(&self) {
+        self.engine.levels().measure_master_afresh();
+    }
+
+    fn save(&self) {
+        let saved = self.engine.run(actions::Request {
+            by: Author::LOCAL,
+            action: ProjectFileAction::SaveSession { to: None }.into(),
+        });
+        if let Err(why) = saved {
+            tracing::warn!(%why, "the song wasn't saved as another computer asked");
+        }
+    }
+
+    fn hand(&self, on: Address, does: Hand) {
+        self.engine.hand_from_away(on, does);
+    }
+
+    fn hands_off(&self) {
+        self.engine.away_hands_off();
+    }
+
+    fn peaks(&self, media: &MediaId, _fine: bool) -> Option<MediaPeaks> {
+        media::PeakStore::peaks(&*self.engine.peaks, media.clone()).map(|peaks| (*peaks).clone())
+    }
+}
+
+fn name_of(folder: &Path) -> String {
+    folder
+        .file_name()
+        .map_or_else(|| "a song".into(), |name| name.to_string_lossy().into_owned())
+}
+
+/// A song's folder and all that's in it, in a new folder; without the lock of
+/// whoever has it open. Files share their disk space where the disk can.
+fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (path, name) = (entry.path(), entry.file_name());
+        if name == ".lock" {
+            continue;
+        }
+        if path.is_dir() {
+            copy_folder(&path, &to.join(name))?;
+        } else {
+            std::fs::copy(&path, to.join(name))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_has_everything_but_the_lock() {
+        let root = std::env::temp_dir().join(format!("machines-copy-{}", std::process::id()));
+        let from = root.join("Song");
+        std::fs::create_dir_all(from.join("Media")).unwrap();
+        for file in ["Song.session", ".lock", "Media/bass.wav"] {
+            std::fs::write(from.join(file), file).unwrap();
+        }
+        copy_folder(&from, &root.join("Song copy")).unwrap();
+        let there = |file: &str| root.join("Song copy").join(file).exists();
+        assert!(there("Song.session") && there("Media/bass.wav") && !there(".lock"));
+        assert!(copy_folder(&from, &root.join("Song copy")).is_err(), "never over one that's there");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

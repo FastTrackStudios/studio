@@ -3681,6 +3681,10 @@ impl Screen {
             return;
         };
         self.media_look.set(look);
+        // They're on the computer the song is on.
+        if hub.borrow().engine().is_elsewhere() {
+            return;
+        }
         let mut shown = self.missing_media;
         shown.set((!finding.is_empty()).then_some(finding));
     }
@@ -4110,7 +4114,15 @@ impl Screen {
             let _span = tracing::info_span!("ui.step_opening").entered();
             self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().step_opening(now))
         };
-        if let Some(Err(why)) = opened {
+        let stepped = match (&self.platform.hub, &self.platform.home) {
+            (Some(hub), Some(places)) => crate::machines::step(&mut hub.borrow_mut(), places, now, opened.as_ref()),
+            _ => Ok(false),
+        };
+        // A song opened from elsewhere is shown, not left behind Home.
+        if stepped == Ok(true) && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+            crate::launcher::recall(self, crate::launcher::PROJECT);
+        }
+        if let Err(why) = opened.unwrap_or(Ok(())).and(stepped.map(drop)) {
             let mut refused = self.refused;
             refused.set(Some(why));
         }

@@ -225,7 +225,7 @@ pub fn targeted(local: Option<Arc<dyn Surface>>, relays: &Relays, agent: &str) -
 }
 
 /// This machine's name, for a device's.
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     let mut buffer = [0u8; 256];
     // SAFETY: gethostname writes at most `len` bytes into our buffer.
     let done = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };

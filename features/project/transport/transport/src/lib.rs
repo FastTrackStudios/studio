@@ -553,6 +553,8 @@ pub enum TransportError {
     RemoteUnsent,
     #[error("not controlling Live: following it, detached, or none connected (role remote controls it)")]
     NotControlling,
+    #[error("the computer the song is on can't be reached just now: try again in a moment")]
+    HomeAway,
 }
 
 /// The JSON Schema of [`TransportAction`]: every action, its fields and its

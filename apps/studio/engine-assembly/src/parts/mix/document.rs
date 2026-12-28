@@ -84,6 +84,9 @@ impl Mix {
     }
 
     pub(crate) fn follow_document(&mut self, project: &ProjectState) {
+        if self.elsewhere {
+            return;
+        }
         // Confirmation of the exact side already playing needs no second
         // player update. Keep even an empty input, so undo can reuse it.
         // A different notification (including an intervening peer edit)

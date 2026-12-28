@@ -1,4 +1,5 @@
 use super::*;
+use crate::machines::{Do, Pairing, machines, use_shown};
 use crate::show_follow;
 use device_settings::{DeviceAction, Display, Following};
 use serde_json::{Value, json};
@@ -78,6 +79,10 @@ pub(crate) fn serve(engine: &Engine, args: &Value) -> Result<Value, String> {
                         .rescan_plugins()
                         .map(|r| json!({"found":r.found.len(),"failed":r.failed,"blocked":r.blocked}));
                 }
+            }
+            "machines" => {
+                let action = serde_json::from_value(value.clone()).map_err(|why| why.to_string())?;
+                machines().ok_or("Session alone has other computers")?.act(action);
             }
             "following" => show_follow::enable(engine, boolean()?)?,
             "new_pass" => {
@@ -162,7 +167,7 @@ pub(crate) fn serve(engine: &Engine, args: &Value) -> Result<Value, String> {
         }
     }
     Ok(
-        json!({"export_warnings":engine.export_warnings(),"device":engine.device_settings(),"link":show_follow::status().map(|s|json!({"enabled":s.enabled,"forced":s.forced,"listening":s.listening,"peers":s.peers,"problem":s.problem}))}),
+        json!({"machines":machines().map(|machines|machines.shown()),"export_warnings":engine.export_warnings(),"device":engine.device_settings(),"link":show_follow::status().map(|s|json!({"enabled":s.enabled,"forced":s.forced,"listening":s.listening,"peers":s.peers,"problem":s.problem}))}),
     )
 }
 
@@ -229,6 +234,87 @@ pub(super) fn Sharing() -> Element {
                     Press {style:BUTTON,onclick:move |_|{pass.set(None);apply.call(json!({"new_pass":true}));},"New pass"}
                 }
                 Note {"A new pass disconnects all followers."}
+            }
+        }
+    }
+}
+
+/// The person's other computers: whether they may open this one's projects,
+/// and which they are.
+#[component]
+pub(super) fn Computers() -> Element {
+    let shown = use_shown();
+    let mut typed = use_signal(String::new);
+    let act = |action: Do| {
+        if let Some(machines) = machines() {
+            machines.act(action);
+        }
+    };
+    let Some(s) = shown() else { return rsx! {} };
+    let home = s.home;
+    let label = match (home.on, home.listening) {
+        (false, _) => "Off",
+        (true, true) => "On",
+        (true, false) => "Starting…",
+    };
+    let mut pair = move || {
+        act(Do::Pair {
+            code: typed.peek().clone(),
+        });
+        typed.set(String::new());
+    };
+    rsx! {
+        Group {title:"Your other computers",
+            Field {label:"Open this computer's projects from them",
+                Toggle {mark:"offer",on:home.on,ontoggle:move|on|act(Do::Offer{on})}
+                span {style:"margin-left:10px;color:{DIM};","{label}"}
+            }
+            Note {"Only computers paired here can reach it. They can open, play and change its projects, and hear them."}
+            if let Some(problem)=home.problem.or(s.problem) { Note {"{problem}"} }
+            if home.on {
+                Field {label:"Silent here while heard there",
+                    Toggle {mark:"quiet-here",on:home.quiet_here,ontoggle:move|on|act(Do::QuietHere{on})}
+                }
+                Field {label:"Pair a computer",
+                    if let Some((code,seconds))=home.code {
+                        span {"data-testid":"pairing-code",style:"font-family:monospace;font-size:16px;letter-spacing:1px;margin-right:10px;","{code}"}
+                        span {style:"color:{DIM};","{seconds/60}:{seconds%60:02}"}
+                    } else {
+                        Press {style:BUTTON,onclick:move|()|act(Do::ShowCode),"Show a code"}
+                    }
+                }
+                Note {"Type the code in Session on the other computer, on this same page. It works once, for ten minutes."}
+            }
+            Field {label:"Code from another computer",
+                input {"data-testid":"typed-code",style:"{INPUT}max-width:190px;",placeholder:"XXXX-XXXX-XXXX",value:"{typed}",
+                    oninput:move|e|typed.set(e.value()),
+                    onkeydown:move|e|{ e.stop_propagation(); if e.key().to_string()=="Enter" { pair() } }}
+                Press {style:"{BUTTON}margin-left:8px;",onclick:move|()|pair(),"Pair"}
+            }
+            match s.pairing {
+                Some(Pairing::Trying) => rsx!{ Note {"Looking for it…"} },
+                Some(Pairing::Paired(name)) => rsx!{ Note {"Paired with {name}. Its projects are under Engine, at the bottom of the window."} },
+                Some(Pairing::Failed(why)) => rsx!{ Note {"{why}"} },
+                None => rsx!{},
+            }
+            for machine in home.known {
+                Field {key:"{machine.key}",label:"{machine.name}",
+                    span {style:"flex:1;color:{DIM};",
+                        match (machine.offers, machine.may.edit) {
+                            (true, true) => "Opens this one's projects, and this one its",
+                            (true, false) => "Its projects open here",
+                            (false, true) => "Opens this computer's projects",
+                            (false, false) => "Listens to this computer",
+                        }
+                    }
+                    Press {style:BUTTON,onclick:{let key=machine.key.clone();move|()|act(Do::Forget{key:key.clone()})},"Forget"}
+                }
+            }
+            for guest in home.here_now {
+                Note {
+                    {format!("{} is here now{}{}", guest.name, match guest.direct {Some(true)=>", directly",Some(false)=>", through the relay",None=>""},
+                        guest.delay.map_or_else(String::new,|delay|format!(", {} ms behind",delay.as_millis())))}
+                }
             }
         }
     }

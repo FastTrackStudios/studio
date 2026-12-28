@@ -1,0 +1,245 @@
+//! What the window says to home, and home to it.
+//!
+//! One stream each way lasts: [`Say`] in order from the window, [`News`] from
+//! home as it happens. Whatever wants an answer goes on a stream of its own,
+//! an [`Ask`] and its [`Answer`], so a long one holds up nothing.
+//!
+//! A window never names a file or a folder: it opens what home offered, by
+//! the number home gave it, and asks for waveforms by the names the document
+//! it already has uses.
+
+use media::{MediaId, MediaPeaks, PeakLevel, PeakPairs};
+use mixer::Levels;
+use parameters::Address;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use track::TrackId;
+use transport::{TransportAction, TransportError, TransportState};
+
+/// The longest an [`Ask`] or a [`Say`] may be, and the longest answer.
+pub const MOST_ASKED: usize = 16 * 1024;
+pub const MOST_TOLD: usize = 64 * 1024 * 1024;
+
+/// From the window, in order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "say", rename_all = "snake_case")]
+pub enum Say {
+    /// Move the transport: numbered from 1, so the window knows which moves
+    /// [`News::Transport`] has in it.
+    Move { number: u32, action: TransportAction },
+    /// Measure the master's loudness, true peak and clips afresh.
+    MeasureAfresh,
+    /// Save the song.
+    Save,
+    /// A hand on a control as it plays: heard while it moves. What becomes
+    /// of it goes in the document, from the window.
+    Hand { on: Address, does: Hand },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hand {
+    /// This is played in place of what's in the song.
+    Holds(f64),
+    /// What's in the song is played changed by this: a level times it, a pan
+    /// and it.
+    Trims(f64),
+    LetsGo,
+}
+
+/// From home, as it happens.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum News {
+    /// The transport as it will be once what's been sent is applied, by
+    /// home's device clock, which reads `clock` now; the window's moves up to
+    /// `done` are in it.
+    Transport { clock: u64, done: u32, state: TransportState },
+    /// A move wasn't made.
+    Refused { number: u32, why: String },
+    /// What the meters read at `clock`: the master, and those tracks whose
+    /// levels have changed since the last. `gone` have no meter any more.
+    Levels {
+        clock: u64,
+        master: Levels,
+        tracks: Vec<(TrackId, Levels)>,
+        gone: Vec<TrackId>,
+    },
+    /// What's open there.
+    Open(Open),
+}
+
+/// What home has open.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Open {
+    /// The number it's offered by, and what it's called: none when nothing is.
+    pub project: Option<(u64, String)>,
+    /// How many tracks and items it has: a window has it all once it has as
+    /// many.
+    pub holds: (u32, u32),
+    /// What's being opened now.
+    pub opening: Option<String>,
+}
+
+/// From the window, for an answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "ask", rename_all = "snake_case")]
+pub enum Ask {
+    Projects,
+    /// Open the project home offered as `project`; with `copy`, a copy made
+    /// of it first, so the song itself stays as it is.
+    Open {
+        project: u64,
+        copy: bool,
+    },
+    /// What a recording looks like: roughly, or `fine`ly, which is some
+    /// fifteen times as much.
+    Peaks {
+        media: MediaId,
+        fine: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Answer {
+    Projects(Vec<Offered>),
+    /// It's open.
+    Opened(Open),
+    /// None when there are none, or not yet.
+    Peaks(Option<Peaks>),
+    Refused(String),
+}
+
+/// A project at home.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offered {
+    pub id: u64,
+    pub name: String,
+    /// When it was last opened or changed, ms since 1970; 0 when unknown.
+    pub at_ms: u64,
+}
+
+/// The number home offers the project at `path` by: the same each time, and
+/// nothing about the path in it.
+#[must_use]
+pub fn project_id(path: &str) -> u64 {
+    let hash = blake3::derive_key("FastTrackStudios Session 2026 a project's number", path.as_bytes());
+    u64::from_le_bytes(std::array::from_fn(|n| hash[n]))
+}
+
+/// What home does about it: whatever has the engine.
+///
+/// None of it is asked on a thread that mustn't wait.
+pub trait House: Send + Sync + 'static {
+    fn projects(&self) -> Vec<Offered>;
+    /// Open one, or a copy of it, and answer once it's open.
+    ///
+    /// # Errors
+    ///
+    /// Why not, in words.
+    fn open(&self, project: u64, copy: bool) -> Result<Open, String>;
+    fn open_now(&self) -> Open;
+    /// # Errors
+    ///
+    /// The transport's own refusal.
+    fn make_move(&self, action: TransportAction) -> Result<(), TransportError>;
+    /// The device's clock, and the transport with what's been sent in it.
+    fn transport(&self) -> (u64, TransportState);
+    /// The device's clock, and every meter.
+    fn levels(&self) -> (u64, Levels, Vec<(TrackId, Levels)>);
+    fn measure_afresh(&self);
+    fn save(&self);
+    fn hand(&self, on: Address, does: Hand);
+    /// The window's gone: whatever its hands held, they don't any more.
+    fn hands_off(&self);
+    fn peaks(&self, media: &MediaId, fine: bool) -> Option<MediaPeaks>;
+}
+
+/// Peaks on the way: as the sixteen bits a peak file has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peaks {
+    rate: u32,
+    levels: Vec<Level>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Level {
+    samples_per_peak: u32,
+    channels: u16,
+    words: Vec<i16>,
+}
+
+impl Peaks {
+    /// `peaks` without its finest level, or with it.
+    #[must_use]
+    pub fn of(peaks: &MediaPeaks, fine: bool) -> Peaks {
+        let finest = peaks.levels.iter().map(|level| level.samples_per_peak).min();
+        let keep = |level: &&PeakLevel| fine || peaks.levels.len() == 1 || Some(level.samples_per_peak) != finest;
+        Peaks {
+            rate: peaks.rate,
+            levels: peaks.levels.iter().filter(keep).map(Level::of).collect(),
+        }
+    }
+
+    #[must_use]
+    pub fn unpacked(self) -> MediaPeaks {
+        MediaPeaks {
+            rate: self.rate,
+            levels: self
+                .levels
+                .into_iter()
+                .map(|level| PeakLevel {
+                    samples_per_peak: level.samples_per_peak,
+                    channels: level.channels,
+                    pairs: PeakPairs::Words(level.words),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl Level {
+    fn of(level: &PeakLevel) -> Level {
+        let words = match &level.pairs {
+            PeakPairs::Words(words) => words.clone(),
+            PeakPairs::Samples(pairs) => {
+                let word = |sample: f32| (sample.clamp(-1.0, 1.0) * 32_767.0).round() as i16;
+                pairs.iter().flat_map(|(max, min)| [word(*max), word(*min)]).collect()
+            }
+        };
+        Level {
+            samples_per_peak: level.samples_per_peak,
+            channels: level.channels,
+            words,
+        }
+    }
+}
+
+/// It isn't one of these messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("that machine said something this one doesn't know: are both up to date?")]
+pub struct Unknown;
+
+/// [`Say`] and [`Ask`] go as JSON: actions are told apart by name.
+#[must_use]
+pub fn said(message: &impl Serialize) -> Vec<u8> {
+    serde_json::to_vec(message).expect("these have only names for keys and finite numbers in range")
+}
+
+/// # Errors
+///
+/// [`Unknown`].
+pub fn hear_said<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Unknown> {
+    serde_json::from_slice(bytes).map_err(|_| Unknown)
+}
+
+/// [`News`] and [`Answer`] are mostly numbers, and go packed.
+#[must_use]
+pub fn told(message: &impl Serialize) -> Vec<u8> {
+    postcard::to_allocvec(message).expect("nothing here has a length postcard can't write")
+}
+
+/// # Errors
+///
+/// [`Unknown`].
+pub fn hear_told<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Unknown> {
+    postcard::from_bytes(bytes).map_err(|_| Unknown)
+}

@@ -1,0 +1,28 @@
+[package]
+name = "home-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Carries what home-machine says between a person's machines over iroh: pairing by a code, and a desk's line to home that comes back when it drops"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+home-machine.workspace = true
+mixer.workspace = true
+track.workspace = true
+transport.workspace = true
+iroh.workspace = true
+n0-future.workspace = true
+serde = { workspace = true, features = ["derive"] }
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["sync", "macros", "rt"] }
+
+[dev-dependencies]
+media.workspace = true
+parameters.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

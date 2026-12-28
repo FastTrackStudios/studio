@@ -36,6 +36,7 @@ use std::{
 
 mod automate;
 mod effects;
+mod elsewhere;
 pub mod freeze;
 pub use render_engine::delivery;
 mod dropouts;
@@ -54,6 +55,7 @@ mod song_analysis;
 mod song_transport;
 mod taps;
 
+pub use elsewhere::Away;
 pub use parts::chart_piano::ChartPiano;
 pub(crate) use parts::devices::Device;
 pub use parts::devices::{at_startup, on_saved_output};
@@ -533,6 +535,10 @@ pub struct Engine {
     pub(crate) recording_in: Mutex<Option<parts::recording::SongOf>>,
     /// See [`Engine::recording_step`].
     pub(crate) recording_step: Arc<Mutex<()>>,
+    /// The song on another machine, when it is, and what's told to the
+    /// device's callback of it ([`Engine::go_elsewhere`]).
+    pub(crate) elsewhere: Arc<elsewhere::Elsewhere>,
+    pub(crate) mouth: Mutex<elsewhere::Mouth>,
     /// The computer's MIDI ports once opened, and the settings asked for
     /// before they were.
     midi: Mutex<MidiHost>,
@@ -647,7 +653,8 @@ fn start_shared(
         config.rate,
     );
     let master = Fader::new(master);
-    let meters = Meters::default();
+    let elsewhere = Arc::<elsewhere::Elsewhere>::default();
+    let meters = Meters::of(elsewhere.clone());
     // The click follows the project's tempo map (`Mix::follow`).
     let (metronome, metronome_processor) = metronome::metronome(config.rate);
     let nodes = wire(
@@ -771,6 +778,7 @@ fn start_shared(
     let (audition, mut browser_monitor) = render_engine::audition::pair(config.rate.hz());
     let (mut outgoing_tap, outgoing) = live_tap::outgoing(config.rate.hz() as usize * OUTGOING_SECONDS);
     let transport_node = nodes[&Role::Transport];
+    let (mouth, mut ears) = elsewhere::ears(config.block_frames);
     let wake = Arc::new(idle::Wake::default());
     let mut idle = idle::Idle::new(nodes[&Role::Transport], capture, wake.clone(), meters.clone());
     let mut gaps = dropouts::Dropouts::default();
@@ -828,6 +836,7 @@ fn start_shared(
             player.mix_device_outputs(out, block.frames);
             idle.heard(&player, block);
         }
+        ears.process(block, out);
         album_monitor.process(out, block.frames as usize);
         browser_monitor.process(out, block.frames as usize);
         // The finished sound, before this room's own level, dim and mono. No
@@ -1053,6 +1062,7 @@ fn start_shared(
         taps: BTreeMap::new(),
         made_effects: 0,
         loading: feed.clone(),
+        elsewhere: false,
     }));
     // A peer no other engine has: two engines can share one session.
     let session = SessionHistory::new(session_history::fresh_peer());
@@ -1076,7 +1086,12 @@ fn start_shared(
     // taps tracks nobody hears (a stem with no master send, a sidechain's
     // source), and one second of wall clock is no moment of a render's.
     let parks = !matches!(config.output, Output::Offline);
+    let there = elsewhere.clone();
     session.on_change(move |project| {
+        // The mix is another machine's to make.
+        if there.is_on() {
+            return;
+        }
         // Waiting for the mix's lock (another thread making it): timed apart.
         let mut mix = tracing::info_span!("mix.lock").in_scope(|| following.lock().unwrap_or_else(PoisonError::into_inner));
         mix.follow_document(project);
@@ -1123,7 +1138,7 @@ fn start_shared(
     // followed to the song they open, once what's recorded into this one is
     // in it.
     let recording_step: Arc<Mutex<()>> = Arc::default();
-    let writing: Arc<parts::writing::Writing> = Arc::default();
+    let writing: Arc<parts::writing::Writing> = Arc::new(parts::writing::Writing::of(elsewhere.clone()));
     let session_host = {
         let (tagged, taking, following) = (session.clone(), session.clone(), session.clone());
         let (step, recorder) = (recording_step.clone(), recorder.clone());
@@ -1217,17 +1232,28 @@ fn start_shared(
     let streaming: media_streaming::StreamingRef =
         Arc::new(Traced(streaming_store::StreamingStore::new(".", media.clone(), peaks.clone())));
     {
-        let builder = peak_builder.clone();
-        session.on_change(move |project| builder.want(project));
+        let (builder, there) = (peak_builder.clone(), elsewhere.clone());
+        session.on_change(move |project| {
+            if !there.is_on() {
+                builder.want(project);
+            }
+        });
     }
     // The session it starts in (empty) needs no on-open steps: an action
     // run on it later doesn't take them for a new song.
     let opens_at_start = session.opens();
     // Every play, stop and seek told (`transport.moved`).
-    let heard: TransportRef = Arc::new(Traced(parts::transport::Heard {
-        inner: transport,
-        session: session.clone(),
-        mix: Arc::clone(&mix),
+    let heard: TransportRef = Arc::new(Traced(elsewhere::Transport {
+        here: parts::transport::Heard {
+            inner: transport,
+            session: session.clone(),
+            mix: Arc::clone(&mix),
+        },
+        elsewhere: elsewhere.clone(),
+    }));
+    let peaks: media::PeakStoreRef = Arc::new(Traced(elsewhere::Peaks {
+        here: peaks,
+        elsewhere: elsewhere.clone(),
     }));
     let project: ProjectRef = Arc::new(Traced(session.clone()));
     let link = Arc::new(Mutex::new(LinkHost::default()));
@@ -1310,6 +1336,8 @@ fn start_shared(
         handed: Mutex::new(None),
         recording_in: Mutex::new(None),
         recording_step,
+        elsewhere,
+        mouth: Mutex::new(mouth),
         midi: Mutex::new(MidiHost::default()),
         surfaces: Mutex::new(Hosted {
             host: surface_host::SurfaceHost::new(actions::is_action),
@@ -1369,6 +1397,9 @@ impl Engine {
     /// request's author isn't used yet (`actions::Request`).
     pub fn run(&self, request: actions::Request) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, read::ReadAction};
+        if let Some(answered) = self.not_here(&request.action) {
+            return answered;
+        }
         // A track's MIDI device by its number: its port kept beside it.
         let action = self.name_ports(request.action);
         // A document step is numbered for whoever follows the document.

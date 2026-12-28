@@ -592,3 +592,49 @@ Decided by default (the doc's recommendation; the owner hasn't objected):
 Still open (smaller guesses in the text): how long before a link counts as
 lost (2 s proposed), whether each device's mode is kept per event, and
 whether the last loaded set is offered again at start.
+
+---
+
+## 11. The engine on another computer (built, Session)
+
+One person, two of their computers: the song is open on the **home**, which
+plays it, and the whole window is on the other. It is the same Session on both
+(no lighter one): where the engine runs is a choice in the window, the **Engine**
+chip at the right of the status bar.
+
+- **Off until it's turned on**, per computer: Settings, Devices & Sharing, "Open
+  this computer's projects from them". Before that there is no endpoint and
+  nothing listens. The computers are paired once with a code shown there (ten
+  minutes, once) and known by their keys from then on
+  (`<data>/studio/machines.json`, `device.key`). **Forget** ends what one is doing
+  at once.
+- **What goes over the line** (iroh, one endpoint a device, straight when it can
+  be and else through our relay), each a protocol of its own and let in by the
+  rights kept for the key that calls (listen, edit, record):
+
+| Protocol | What | Crates |
+|---|---|---|
+| `fts/session/sound/1` | the finished mix, lossless, each frame with home's clock and its place in the song | `sound-stream`, `sound-link` |
+| `fts/session/document/1` | the session itself, as any window's | `iroh-carrier` |
+| `fts/session/desk/1` | the transport's moves, a control while a hand holds it, what home's transport and meters are, its projects, waveforms | `home-machine`, `home-link` |
+| `fts/session/pairing/1` | the code, once | `home-link` |
+
+- **The window asks its own engine as ever**, and that answers with what's
+  **heard** here: the playhead, the meters and a ride's place are those of the
+  frame leaving this computer's speakers, not of the one home is making
+  (`apps/studio/engine-assembly/src/elsewhere.rs`). Its own mix is let go of.
+- **When the line drops** home goes on and keeps the song. The window says
+  "Connection lost" and joins again by itself. A move of the transport made
+  meanwhile is refused, never kept for later; an edit goes there once it's back.
+- **Not from the other computer yet**, and said so when it's asked for:
+  recording, exporting, importing, measuring a whole song, finding missing files.
+- Home may be silent in its own room while it's heard elsewhere (Settings, on by
+  default); what it sends on is the same.
+- An agent does all of it with `studio.settings` and `machines`.
+- What each listener's line is like goes to telemetry (`metric::REMOTE_*`):
+  numbers and "direct" or "relay", no names, keys or addresses.
+
+Designed, not built: the same in the browser; a link that only listens;
+recording from the other computer, which is the same as a second person
+recording in a shared song (the sound's clock, the rights and a reserved
+`fts/session/media/1` leave room for it).

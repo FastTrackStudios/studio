@@ -333,6 +333,9 @@ setlist-bar.workspace = true
 # Home: New project, the recent projects, the setlists (#985).
 launcher-model.workspace = true
 launcher-home.workspace = true
+# The person's other computers: what one says to another, and the sound from there.
+home-machine.workspace = true
+sound-stream.workspace = true
 # Ignition's factory library: looks seeded onto the desk, plans.
 ignition-library.workspace = true
 # The desk as Ignition's pages read it, and what their asks change of it.

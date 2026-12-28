@@ -1,0 +1,562 @@
+//! This device and a person's other machines: a song on one, played there,
+//! and opened from another (`home-machine` says what each part is).
+//!
+//! One endpoint and one lasting key a device (`sound-link`'s `device`), and
+//! on it three protocols, each let in by what [`Machines::may`] says of the
+//! key that calls: the sound (`sound-link`), the session itself
+//! (`iroh-carrier`) and the desk (`home-link`). There is no endpoint, and
+//! nothing listens, until a person turns [`Remote::turn_on`] on here or opens
+//! something elsewhere ([`journey`]).
+//!
+//! The app gives what a home needs ([`Offer`]) and draws what [`Status`] has.
+
+pub mod journey;
+
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
+};
+
+use carrier::{CarrierError, CarrierRef, PeerId};
+use home_link::{DESK, PAIRING, pair};
+use home_machine::{
+    code::{Code, LASTS},
+    desk::House,
+    machines::{Machine, Machines, Rights},
+};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl, SecretKey, endpoint::Connection};
+use iroh_carrier::{Gate, SESSION};
+use sound_link::{
+    SOUND,
+    device::{self, OUR_RELAY, Reach},
+    home as sound_home,
+};
+use sound_stream::{Packet, Place};
+use tokio::{runtime::Runtime, task::JoinHandle};
+
+/// What this machine gives the others when it's a home.
+pub struct Offer {
+    pub house: Arc<dyn House>,
+    /// The finished mix, and its frames a second.
+    pub sound: live_tap::Outgoing,
+    pub rate: u32,
+    /// A carrier into its session, as the peer it's given.
+    pub inside: Arc<dyn Fn(PeerId) -> Result<CarrierRef, CarrierError> + Send + Sync>,
+}
+
+/// This device among the others. Clone it to share it.
+#[derive(Clone)]
+pub struct Remote(Arc<Inner>);
+
+struct Inner {
+    folder: PathBuf,
+    name: String,
+    relay: String,
+    now: Mutex<Now>,
+}
+
+#[derive(Default)]
+struct Now {
+    machines: Machines,
+    offer: Option<Arc<Offer>>,
+    device: Option<Device>,
+    /// Being a home: the task that answers, and who listens.
+    answering: Option<Answering>,
+    code: Option<Shown>,
+    /// Lines from others, by the connection's own number.
+    lines: BTreeMap<usize, (EndpointId, &'static str, Connection)>,
+    problem: Option<String>,
+}
+
+/// The endpoint, and what its tasks run on: made when first needed.
+struct Device {
+    runtime: Arc<Runtime>,
+    endpoint: Endpoint,
+}
+
+struct Answering {
+    task: JoinHandle<()>,
+    sound: sound_home::Home,
+    /// Keeps the tap open, so whoever starts to listen has the last moments.
+    _tap: live_tap::OutgoingReader,
+}
+
+/// A code being shown.
+struct Shown {
+    code: Code,
+    until: Instant,
+    task: JoinHandle<()>,
+}
+
+/// A machine that's here now.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Guest {
+    pub name: String,
+    /// Straight to it, or through the relay; none while it only edits.
+    pub direct: Option<bool>,
+    /// How far behind this machine they hear it.
+    pub delay: Option<Duration>,
+}
+
+/// One who listens, in numbers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Listener {
+    pub direct: bool,
+    pub round_trip: Duration,
+    pub delay: Option<Duration>,
+    /// Frames they were too slow for.
+    pub missed: u64,
+}
+
+/// How things are: what a screen shows.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct Status {
+    pub on: bool,
+    pub quiet_here: bool,
+    /// Others can reach it.
+    pub listening: bool,
+    pub problem: Option<String>,
+    /// The code shown, and how long it's still good for.
+    pub code: Option<(String, u64)>,
+    pub known: Vec<Machine>,
+    pub here_now: Vec<Guest>,
+}
+
+impl Remote {
+    /// This device, called `name` to the others, what it knows kept in
+    /// `folder`. Nothing is opened yet.
+    #[must_use]
+    pub fn new(folder: PathBuf, name: String) -> Remote {
+        let (machines, problem) = match read(&folder.join(MACHINES)) {
+            Ok(machines) => (machines, None),
+            // Not written over, and nobody is let in by it.
+            Err(why) => (
+                Machines::default(),
+                Some(format!("the list of paired computers can't be read: {why}")),
+            ),
+        };
+        Remote(Arc::new(Inner {
+            folder,
+            name,
+            relay: OUR_RELAY.into(),
+            now: Mutex::new(Now {
+                machines,
+                problem,
+                ..Now::default()
+            }),
+        }))
+    }
+
+    fn now(&self) -> MutexGuard<'_, Now> {
+        self.0.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[must_use]
+    pub fn status(&self) -> Status {
+        let mut now = self.now();
+        if now
+            .code
+            .as_ref()
+            .is_some_and(|shown| shown.until <= Instant::now() || shown.task.is_finished())
+        {
+            now.code = None;
+        }
+        let name = |who: EndpointId| {
+            let key = who.to_string();
+            let known = now.machines.known.iter().find(|machine| machine.key == key);
+            known.map_or_else(String::new, |machine| machine.name.clone())
+        };
+        let mut here: BTreeMap<EndpointId, Guest> = BTreeMap::new();
+        for (who, _, _) in now.lines.values() {
+            here.entry(*who).or_insert_with(|| Guest {
+                name: name(*who),
+                direct: None,
+                delay: None,
+            });
+        }
+        for listening in now.answering.iter().flat_map(|answering| answering.sound.listeners()) {
+            if let Some(guest) = here.get_mut(&listening.who) {
+                guest.direct = listening.line.map(|line| line.route == sound_link::Route::Direct);
+                guest.delay = listening.delay;
+            }
+        }
+        Status {
+            on: now.machines.on,
+            quiet_here: now.machines.quiet_here,
+            listening: now.answering.is_some(),
+            problem: now.problem.clone(),
+            code: now.code.as_ref().map(|shown| {
+                (
+                    shown.code.to_string(),
+                    shown.until.saturating_duration_since(Instant::now()).as_secs(),
+                )
+            }),
+            known: now.machines.known.clone(),
+            here_now: here.into_values().collect(),
+        }
+    }
+
+    /// Whether anyone hears this machine's sound elsewhere now.
+    #[must_use]
+    pub fn is_heard_elsewhere(&self) -> bool {
+        self.now()
+            .answering
+            .as_ref()
+            .is_some_and(|answering| !answering.sound.listeners().is_empty())
+    }
+
+    /// Everyone listening, for telemetry: numbers, no names.
+    #[must_use]
+    pub fn listeners(&self) -> Vec<Listener> {
+        let now = self.now();
+        let listening = now.answering.iter().flat_map(|answering| answering.sound.listeners());
+        listening
+            .filter_map(|one| {
+                let line = one.line?;
+                Some(Listener {
+                    direct: line.route == sound_link::Route::Direct,
+                    round_trip: line.round_trip,
+                    delay: one.delay,
+                    missed: one.missed,
+                })
+            })
+            .collect()
+    }
+
+    /// This machine can be a home: `offer` is what it gives, in place of
+    /// what it gave before. It listens at once if it was left on.
+    pub fn offer(&self, offer: Offer) {
+        if self.now().offer.replace(Arc::new(offer)).is_some() {
+            self.stop();
+        }
+        if self.now().machines.on {
+            self.listen_or_say_why();
+        }
+    }
+
+    /// Others that know this machine may open its projects, or not.
+    ///
+    /// # Errors
+    ///
+    /// It couldn't be kept or opened, in words.
+    pub fn turn_on(&self, on: bool) -> Result<(), String> {
+        self.change(|machines| machines.on = on)?;
+        if on {
+            self.listen()
+        } else {
+            self.stop();
+            Ok(())
+        }
+    }
+
+    /// # Errors
+    ///
+    /// It couldn't be kept, in words.
+    pub fn keep_quiet_here(&self, quiet: bool) -> Result<(), String> {
+        self.change(|machines| machines.quiet_here = quiet)
+    }
+
+    /// Know nothing of the machine whose key is `key` any more, and end what
+    /// it does here now.
+    ///
+    /// # Errors
+    ///
+    /// It couldn't be kept, in words.
+    pub fn forget(&self, key: &str) -> Result<(), String> {
+        self.change(|machines| _ = machines.forget(key))?;
+        self.now()
+            .lines
+            .values()
+            .filter(|(who, _, _)| who.to_string() == key)
+            .for_each(|(_, _, line)| line.close(ENDED.into(), b"forgotten"));
+        Ok(())
+    }
+
+    /// Change what's known, on the disk first.
+    fn change(&self, change: impl FnOnce(&mut Machines)) -> Result<(), String> {
+        let mut now = self.now();
+        let mut machines = now.machines.clone();
+        change(&mut machines);
+        write(&self.0.folder.join(MACHINES), &machines).map_err(|why| format!("the paired computers couldn't be kept: {why}"))?;
+        now.machines = machines;
+        now.problem = None;
+        Ok(())
+    }
+
+    /// This device's endpoint, opened if it isn't.
+    fn device(&self) -> Result<(Arc<Runtime>, Endpoint), String> {
+        let mut now = self.now();
+        if let Some(device) = &now.device {
+            return Ok((Arc::clone(&device.runtime), device.endpoint.clone()));
+        }
+        let key = device::key(&self.0.folder.join(KEY)).map_err(|why| why.to_string())?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("other machines")
+            .enable_all()
+            .build()
+            .map_err(|why| why.to_string())?;
+        // Only our relay: where a machine is found is then known without
+        // asking anyone else.
+        let reach = Reach::Anywhere {
+            relays: vec![self.0.relay.clone()],
+            public: false,
+        };
+        let endpoint = runtime
+            .block_on(device::open(key, &reach, Vec::new()))
+            .map_err(|why| why.to_string())?;
+        let runtime = Arc::new(runtime);
+        now.device = Some(Device {
+            runtime: Arc::clone(&runtime),
+            endpoint: endpoint.clone(),
+        });
+        Ok((runtime, endpoint))
+    }
+
+    /// Where the machine whose key is `key` is found.
+    fn address(&self, key: EndpointId) -> Result<EndpointAddr, String> {
+        let relay: RelayUrl = self.0.relay.parse().map_err(|_| "the relay's address isn't one")?;
+        Ok(EndpointAddr::new(key).with_relay_url(relay))
+    }
+
+    fn listen_or_say_why(&self) {
+        if let Err(why) = self.listen() {
+            tracing::warn!(%why, "this machine's projects can't be opened from the others");
+            self.now().problem = Some(why);
+        }
+    }
+
+    /// Answer the machines that may come in.
+    fn listen(&self) -> Result<(), String> {
+        let (runtime, endpoint) = self.device()?;
+        let mut now = self.now();
+        let Some(offer) = now.offer.clone() else {
+            return Err("this app has no song to offer".into());
+        };
+        if now.answering.is_some() {
+            return Ok(());
+        }
+        let may = {
+            let remote = self.clone();
+            move |who: EndpointId| remote.now().machines.may(&who.to_string())
+        };
+        let (listens, edits) = (may.clone(), may.clone());
+        let sound = sound_home::Home::new(
+            Arc::new(Tap {
+                mix: offer.sound.clone(),
+                rate: offer.rate,
+            }),
+            Arc::new(move |who| listens(who).listen),
+        );
+        let answers = Answers {
+            sound: sound.clone(),
+            gate: Gate::new(
+                Arc::new(move |who| edits(who).edit),
+                Arc::clone(&offer.inside),
+                iroh_carrier::Traffic::default(),
+            ),
+            desk: home_link::home::Home::new(Arc::clone(&offer.house), Arc::new(may)),
+        };
+        endpoint.set_alpns([SOUND, SESSION, DESK].map(<[u8]>::to_vec).into());
+        let task = runtime.spawn(answer_all(self.clone(), endpoint, answers));
+        now.answering = Some(Answering {
+            task,
+            sound,
+            _tap: offer.sound.read(),
+        });
+        tracing::info!("this machine's projects can be opened from its paired ones");
+        Ok(())
+    }
+
+    /// Nobody is answered any more, and whoever is here is sent away.
+    fn stop(&self) {
+        let mut now = self.now();
+        if let Some(device) = &now.device {
+            device.endpoint.set_alpns(Vec::new());
+        }
+        if let Some(answering) = now.answering.take() {
+            answering.task.abort();
+        }
+        if let Some(shown) = now.code.take() {
+            shown.task.abort();
+        }
+        for (_, _, line) in std::mem::take(&mut now.lines).into_values() {
+            line.close(ENDED.into(), b"turned off");
+        }
+        tracing::info!("this machine's projects can't be opened from others any more");
+    }
+
+    /// A new code, shown in [`Status::code`]: whoever types it at their
+    /// machine within ten minutes may open this one's projects from there.
+    ///
+    /// # Errors
+    ///
+    /// Why there's none, in words.
+    pub fn new_code(&self) -> Result<String, String> {
+        if !self.now().machines.on {
+            return Err("turn on opening this computer's projects first".into());
+        }
+        let (runtime, endpoint) = self.device()?;
+        let mut random = [0; 8];
+        getrandom::fill(&mut random).map_err(|why| why.to_string())?;
+        let code = Code::from_random(random);
+        let task = runtime.spawn(wait_for(self.clone(), code.clone(), endpoint.id()));
+        let shown = code.to_string();
+        let new = Shown {
+            code,
+            until: Instant::now() + LASTS,
+            task,
+        };
+        if let Some(old) = self.now().code.replace(new) {
+            old.task.abort();
+        }
+        Ok(shown)
+    }
+
+    /// Know the machine that shows the code `typed`: its name. Takes until it
+    /// answers, or some twenty seconds.
+    ///
+    /// # Errors
+    ///
+    /// Why not, in words for whoever typed it.
+    pub fn pair_with(&self, typed: &str) -> Result<String, String> {
+        let code = Code::typed(typed).map_err(|why| why.to_string())?;
+        let (runtime, endpoint) = self.device()?;
+        let there = self.address(pair::meeting(&code))?;
+        let met = runtime
+            .block_on(pair::call(&endpoint, there, &code, &self.0.name))
+            .map_err(|why| why.to_string())?;
+        if met.key == endpoint.id() {
+            return Err("that's this computer's own code: type it at the other one".into());
+        }
+        self.change(|machines| machines.offered_by(&met.key.to_string(), &met.name))?;
+        Ok(met.name)
+    }
+}
+
+/// For as long as the code is good, or until it's been used.
+async fn wait_for(remote: Remote, code: Code, me: EndpointId) {
+    let reach = Reach::Relayed {
+        relays: vec![remote.0.relay.clone()],
+    };
+    let key = SecretKey::from_bytes(&code.meeting_key());
+    let endpoint = match device::open(key, &reach, vec![PAIRING.to_vec()]).await {
+        Ok(endpoint) => endpoint,
+        Err(why) => {
+            tracing::warn!(%why, "nobody can answer to the code");
+            return;
+        }
+    };
+    let met = tokio::time::timeout(LASTS, pair::wait(&endpoint, &code, me, &remote.0.name)).await;
+    if let Ok(Some(met)) = met
+        && let Err(why) = remote.change(|machines| machines.let_in(&met.key.to_string(), &met.name, Rights::OWN))
+    {
+        remote.now().problem = Some(why);
+    }
+    endpoint.close().await;
+}
+
+struct Answers {
+    sound: sound_home::Home,
+    gate: Gate,
+    desk: home_link::home::Home,
+}
+
+/// Whoever calls, each by what it asked for.
+async fn answer_all(remote: Remote, endpoint: Endpoint, answers: Answers) {
+    let answers = Arc::new(answers);
+    while let Some(incoming) = endpoint.accept().await {
+        let (remote, answers) = (remote.clone(), Arc::clone(&answers));
+        tokio::spawn(async move {
+            let Ok(connection) = incoming.await else { return };
+            let what = match connection.alpn() {
+                SOUND => "sound",
+                SESSION => "session",
+                DESK => "desk",
+                _ => return,
+            };
+            let (who, number) = (connection.remote_id(), connection.stable_id());
+            // One not let in is told so by whichever answers it.
+            if remote.now().machines.may(&who.to_string()).listen {
+                remote.now().lines.insert(number, (who, what, connection.clone()));
+            }
+            let let_in = match what {
+                "sound" => answers.sound.answer(connection).await != Err(sound_link::LinkError::NotLetIn),
+                "session" => answers.gate.answer(connection).await,
+                _ => answers.desk.answer(connection).await,
+            };
+            remote.now().lines.remove(&number);
+            if !let_in {
+                tracing::info!(what, "a machine that isn't paired with this one asked to come in");
+            }
+        });
+    }
+}
+
+/// The finished mix, as `sound-link` reads it.
+struct Tap {
+    mix: live_tap::Outgoing,
+    rate: u32,
+}
+
+struct Reading(live_tap::OutgoingReader);
+
+impl sound_home::Source for Tap {
+    fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    fn read(&self, back: u64, since: u64) -> Box<dyn sound_home::Mix> {
+        Box::new(Reading(self.mix.read_from(back, since)))
+    }
+}
+
+impl sound_home::Mix for Reading {
+    fn take(&mut self, frames: usize) -> Option<Packet> {
+        let taken = self.0.take(frames)?;
+        let place = |mark: &live_tap::Mark| Place {
+            clock: mark.clock,
+            position: mark.position,
+            rate: mark.rate,
+        };
+        Some(Packet {
+            clock: taken.clock,
+            places: taken.marks.iter().map(place).collect(),
+            samples: taken.samples,
+        })
+    }
+}
+
+/// Closed because this machine has done with it.
+const ENDED: u32 = 2;
+
+const MACHINES: &str = "machines.json";
+const KEY: &str = "device.key";
+
+fn read(file: &Path) -> io::Result<Machines> {
+    match std::fs::read(file) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(Machines::default()),
+        Err(why) => Err(why),
+    }
+}
+
+/// Whole or not at all, and for its user alone.
+fn write(file: &Path, machines: &Machines) -> io::Result<()> {
+    use std::io::Write as _;
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let part = file.with_extension(format!("{}.part", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut made = options.open(&part)?;
+    made.write_all(&serde_json::to_vec_pretty(machines)?)?;
+    made.sync_all()?;
+    std::fs::rename(part, file)
+}

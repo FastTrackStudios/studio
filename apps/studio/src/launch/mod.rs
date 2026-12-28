@@ -1163,6 +1163,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 .map_err(|why| format!("rejoining the session: {why}"))
         }));
     }
+    if product() == Product::Session
+        && joining.is_none()
+        && let Some(data) = crate::library::platform().data_dir.as_deref()
+    {
+        let places = launcher_home::Places::of(&config, Some(data), env);
+        crate::machines::start(&engine, &network_ref, &invite, places, data.join("studio"));
+    }
     // Opening a session: every window has the project before any is shown.
     if loading.is_some() {
         splash::catch_up(&platforms, &hub, &engine, now_ms, Duration::from_secs(120));

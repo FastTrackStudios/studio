@@ -13,7 +13,9 @@ pub const OUR_RELAY: &str = "https://relay.fasttrackstudio.app";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reach {
     /// Anywhere: directly, or through one of these relays. With `public`,
-    /// n0's relays too, after them.
+    /// n0's relays too, after them, and its directory: told where this device
+    /// is, and asked where another is. Without it nobody else is told or asked
+    /// anything.
     Anywhere { relays: Vec<String>, public: bool },
     /// Only through one of these relays, never directly: slower, but the
     /// other end isn't told this machine's address. A page is always this.
@@ -70,10 +72,13 @@ fn builder(reach: &Reach) -> Result<iroh::endpoint::Builder, LinkError> {
         }
         Reach::Anywhere { relays, public } => {
             let map = relay_map(relays)?;
-            if *public {
+            let builder = if *public {
                 map.extend(&iroh::defaults::prod::default_relay_map());
-            }
-            Endpoint::builder(presets::N0).relay_mode(RelayMode::Custom(map))
+                Endpoint::builder(presets::N0)
+            } else {
+                Endpoint::builder(presets::Minimal)
+            };
+            builder.relay_mode(RelayMode::Custom(map))
         }
     })
 }
