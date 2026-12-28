@@ -195,6 +195,35 @@ fn open_with_system(path: &std::path::Path) {
     }
 }
 
+fn past_reports(answer: Option<serde_json::Value>) -> Vec<RenderReport> {
+    answer.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default()
+}
+
+fn read_reports(list: impl FnOnce() -> Option<serde_json::Value> + Send + 'static) -> Option<std::sync::mpsc::Receiver<Vec<RenderReport>>> {
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("past renders".into())
+        .spawn(move || {
+            let _ = tell.send(past_reports(list()));
+        })
+        .ok()?;
+    Some(told)
+}
+
+#[test]
+fn setup_does_not_wait_for_the_render_folder() {
+    let (send, receive) = std::sync::mpsc::channel();
+    let window = std::thread::current().id();
+    let reports = read_reports(move || {
+        assert_ne!(window, std::thread::current().id());
+        receive.recv().unwrap()
+    })
+    .unwrap();
+    assert!(matches!(reports.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)));
+    send.send(Some(serde_json::json!([]))).unwrap();
+    assert!(reports.recv().unwrap().is_empty());
+}
+
 /// The Render sheet over the window, while it's open.
 #[component]
 pub fn RenderHere() -> Element {
@@ -254,21 +283,39 @@ pub fn RenderHere() -> Element {
             }
         });
     }
-    // The renders from before, read each time the setup shows (a hook, so
-    // before the closed sheet's early return: hooks run in the same order
-    // every render).
-    let mut past = use_signal(Vec::<RenderReport>::new);
+    // Listing past renders reads the song and the reports beside it.
+    // Only ask on entry to Setup, or when another song takes its place.
     let listing = screen.clone();
-    use_effect(move || {
-        let now = sheet();
-        if now.open && now.page == Page::Setup {
-            let listed = listing
-                .run_request(actions::Action::Listen(ListenAction::ListRenders))
-                .ok()
-                .flatten()
-                .and_then(|answer| serde_json::from_value::<Vec<RenderReport>>(answer).ok())
-                .unwrap_or_default();
-            past.set(listed);
+    let setup = use_memo(move || {
+        let now = sheet.read();
+        (now.open && now.page == Page::Setup).then(|| {
+            let _project = listing.project.read();
+            listing.platform.studio.borrow().song()
+        })
+    });
+    let listing = screen.clone();
+    let past = use_resource(move || {
+        let listing = listing.clone();
+        let song = setup();
+        async move {
+            let song = song?;
+            let apart = listing.platform.studio.borrow().apart();
+            let action = actions::Action::Listen(ListenAction::ListRenders);
+            let reports = if let Some(apart) = apart {
+                let told = read_reports(move || apart.run(action).answer.ok().flatten())?;
+                loop {
+                    match told.try_recv() {
+                        Ok(reports) => break reports,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => return None,
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            futures_timer::Delay::new(std::time::Duration::from_millis(READ_MS)).await
+                        }
+                    }
+                }
+            } else {
+                past_reports(listing.run_request(action).ok().flatten())
+            };
+            Some((song, reports))
         }
     });
     let home = try_use_context::<components::WindowKeys>();
@@ -286,6 +333,13 @@ pub fn RenderHere() -> Element {
     if !now.open {
         return rsx! {};
     }
+    let past = past
+        .read()
+        .as_ref()
+        .and_then(Option::as_ref)
+        .filter(|(song, _)| Some(*song) == setup())
+        .map(|(_, reports)| reports.clone())
+        .unwrap_or_default();
     let tracks = stem_tracks(&screen);
     // What a master render would have alone.
     let soloed: Vec<String> = {
@@ -430,7 +484,7 @@ pub fn RenderHere() -> Element {
                 if now.page == Page::Album {
                     album::AlbumPage { on,bounce:bounce() }
                 } else {
-                RenderWindow { defaults:defaults(&screen),page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past: past(), selected: now.selected, tracks, soloed, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+                RenderWindow { defaults:defaults(&screen),page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
                 }
             }
         }
