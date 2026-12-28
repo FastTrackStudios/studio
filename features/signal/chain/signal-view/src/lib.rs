@@ -715,6 +715,11 @@ fn BlockFace(
     let effect = block.processor.strip_prefix("fts:").map(str::to_string);
     // Drawn again once the library is read: the first panel starts that.
     let _ = faces.as_ref().map(|faces| *faces.generation.read());
+    if form == FormFactor::Panel
+        && let Some((faces, effect)) = faces.as_ref().zip(effect.as_ref())
+    {
+        faces.library.want(effect);
+    }
     let packaged = form == FormFactor::Panel
         && faces
             .as_ref()
@@ -734,7 +739,12 @@ fn BlockFace(
             // Before its feeds: a panel drawn while its effect is still being
             // made has none, and is drawn again on the next beat.
             let _ = read.beat.read();
-            feeds.extend(read.of.call(block.id.clone()).unwrap_or_default());
+            for (name, values) in read.of.call(block.id.clone()).unwrap_or_default() {
+                // The compressor's own readings say its levels already.
+                if !feeds.iter().any(|(fed, _)| *fed == name) {
+                    feeds.push((name, values));
+                }
+            }
         }
         if !feeds.iter().any(|(name, _)| name == "input")
             && let Some(live) = taps
@@ -755,7 +765,7 @@ fn BlockFace(
         };
     }
     // Not the generic panel for a moment, then the effect's own.
-    if form == FormFactor::Panel && effect.is_some() && faces.is_some_and(|faces| faces.library.is_loading()) {
+    if form == FormFactor::Panel && faces.zip(effect).is_some_and(|(faces, effect)| faces.library.is_loading(&effect)) {
         return rsx! { div { "data-panel-loading": "", style: "width:100%; height:100%; background:#121419;" } };
     }
     rsx! {

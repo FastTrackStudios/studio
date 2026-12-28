@@ -17,6 +17,8 @@ automation.workspace = true
 transport.workspace = true
 architect = { workspace = true, features = ["rt"] }
 rtrb.workspace = true
+# Its effect's levels in and out, read by a window.
+dsp-core = { workspace = true, features = ["std"] }
 audio.workspace = true
 midi.workspace = true
 time.workspace = true

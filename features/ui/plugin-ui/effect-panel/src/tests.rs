@@ -11,6 +11,7 @@ use face_library::{Library, Origin};
 use super::view::{self, Change};
 use super::*;
 
+mod ahead;
 mod arcs;
 mod feeds;
 mod hand;

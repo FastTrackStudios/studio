@@ -50,7 +50,7 @@ pub fn use_block_faces() -> effect_panel::window::Faces {
     let there = use_hook(try_consume_context::<effect_panel::window::Faces>);
     match there {
         Some(faces) => faces,
-        None => effect_panel::window::use_faces_loading(|| face_library::standard(effect_schemas::all())),
+        None => effect_panel::window::use_faces_loading(|| face_library::standard_unread(effect_schemas::all())),
     }
 }
 

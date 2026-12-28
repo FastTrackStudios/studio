@@ -1001,7 +1001,15 @@ fn compressor_ducks_from_channels_three_and_four_and_reports_only_its_own_trace(
         on: false,
     });
     let dry = from_the_start(&engine, 12_000);
-    assert!(engine.compressor_meters(20).unwrap().history.iter().all(|p| p.gr_db == 0.0));
+    assert!(
+        engine
+            .compressor_meters(20)
+            .unwrap()
+            .unwrap()
+            .history
+            .iter()
+            .all(|p| p.gr_db == 0.0)
+    );
     let send = routing::Send {
         tap: routing::Tap::PreFx,
         to: routing::Destination::Track {
@@ -1014,9 +1022,9 @@ fn compressor_ducks_from_channels_three_and_four_and_reports_only_its_own_trace(
     let ducked = from_the_start(&engine, 12_000);
     let energy = |samples: &[f32]| samples.iter().map(|x| x * x).sum::<f32>();
     assert!(energy(&ducked) < 0.5 * energy(&dry));
-    let trace = engine.compressor_meters(20).unwrap();
+    let trace = engine.compressor_meters(20).unwrap().unwrap();
     assert!(trace.history.iter().any(|p| p.gr_db > 10.0 && p.output_db < p.input_db));
-    assert!(engine.compressor_meters(21).is_none());
+    assert!(engine.compressor_meters(21).unwrap().is_none());
 }
 
 #[test]

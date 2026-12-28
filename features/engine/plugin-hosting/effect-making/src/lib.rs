@@ -135,7 +135,16 @@ pub type CompressorMeters = Box<dyn Fn() -> comp::MeterReadings + Send + Sync>;
 /// schema gives them (`spectrum`, `band_gain_3`), read on the screen clock.
 /// The effect measures only while this is being read. Shared, so the engine
 /// lets go of its mix before reading: one may take a while to work out.
+///
+/// A whole chain run as one effect (parallel lanes) says each of its
+/// blocks', named [`block_feed`].
 pub type EffectFeeds = std::sync::Arc<dyn Fn() -> Vec<(String, Vec<f64>)> + Send + Sync>;
+
+/// The name block `id` of a whole chain has its feed `name` under.
+#[must_use]
+pub fn block_feed(id: &str, name: &str) -> String {
+    format!("{id}/{name}")
+}
 
 /// Gives an effect the song's chords, in the order of their starts, from the
 /// timeline's beginning. `false` is that it can't take them now: they're

@@ -251,26 +251,104 @@ fn a_tails_times_lie_on_the_spectrums_band() {
     assert_eq!(band("tail_seconds"), None, "one time for the whole");
 }
 
+/// Wait for what another thread does.
+fn until(done: impl Fn() -> bool) {
+    let given_up = std::time::Instant::now() + Duration::from_secs(60);
+    while !done() {
+        assert!(std::time::Instant::now() < given_up, "it never came");
+        std::thread::yield_now();
+    }
+}
+
 /// The window goes on while the library is read, and has it once it is.
 #[test]
 fn a_library_loaded_is_empty_until_its_read() {
     let local = scratch("loaded");
     copy(&factory().join("comp/pro"), &local.join("mine"));
     let (go, wait) = std::sync::mpsc::channel::<()>();
-    let read = move || {
+    let start = move || {
         wait.recv().expect("told to go");
         Library::open(vec![(local, Origin::Local)], effect_schemas::all())
     };
-    let (library, reads) = load(read, Duration::from_millis(1));
+    let library = Arc::new(RwLock::new(Library::unread(Vec::new(), Vec::new())));
+    let reads = Arc::new(Reads::default());
+    load(start, &library, &Wanted::default(), &reads, Duration::from_millis(1));
     assert!(library.read().unwrap().packages().is_empty());
-    assert_eq!(reads.load(Ordering::Acquire), 0);
+    assert!(!library.read().unwrap().is_read("comp"));
+    assert_eq!(reads.count(), 0);
     go.send(()).expect("it waits");
-    let given_up = std::time::Instant::now() + Duration::from_secs(60);
-    while reads.load(Ordering::Acquire) == 0 {
-        assert!(std::time::Instant::now() < given_up, "it never came");
-        std::thread::yield_now();
-    }
+    until(|| reads.count() > 0);
     assert!(!library.read().unwrap().packages().is_empty());
+    assert!(library.read().unwrap().is_read("comp"));
+}
+
+/// What a window asks for is read, the last asked first, and nothing else
+/// until everything is; and that is what reading it all at once gives.
+#[test]
+fn what_is_asked_for_is_read_and_the_rest_when_all_is() {
+    let folders = || vec![(factory(), Origin::Factory)];
+    let wanted = Wanted::default();
+    wanted.ask("comp");
+    wanted.ask("eq");
+    let mut steps: Vec<[bool; 3]> = Vec::new();
+    let mut seen: Vec<Arc<Package>> = Vec::new();
+    let mut last = Library::unread(Vec::new(), Vec::new());
+    let reader = Reader::of(Library::unread(folders(), effect_schemas::all()));
+    // Once both are there nothing goes on by itself: all is asked for then.
+    reader.run(&wanted, Duration::ZERO, |now| {
+        steps.push(["eq", "comp", "reverb"].map(|effect| now.is_read(effect)));
+        seen.extend(now.pro("eq").cloned());
+        last = now.clone();
+        if steps.len() == 3 {
+            wanted.ask_all();
+        }
+        !now.waiting.as_ref().is_some_and(BTreeSet::is_empty)
+    });
+    assert_eq!(steps[..3], [[false; 3], [true, false, false], [true, true, false]]);
+    assert_eq!(steps.last(), Some(&[true; 3]));
+    // The same package all along: what's drawn with it isn't drawn anew.
+    assert!(seen.iter().all(|one| Arc::ptr_eq(one, &seen[0])));
+    let ids = |library: &Library| library.packages().iter().map(|p| p.face.id().to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(&last), ids(&Library::open(folders(), effect_schemas::all())));
+}
+
+/// A file saved is read again with what was read, and nothing more.
+#[test]
+fn a_saved_file_is_read_again_without_the_rest() {
+    let local = scratch("asked");
+    copy(&factory().join("comp/pro"), &local.join("comp"));
+    copy(&factory().join("eq/pro"), &local.join("eq"));
+    let manifest = local.join("comp").join(manifest::FILE);
+    let wanted = Wanted::default();
+    wanted.ask("comp");
+    let mut puts = 0;
+    let reader = Reader::of(Library::unread(vec![(local, Origin::Local)], effect_schemas::all()));
+    reader.run(&wanted, Duration::from_millis(1), |now| {
+        puts += 1;
+        assert!(!now.is_read("eq") && now.pro("eq").is_none());
+        match puts {
+            2 => {
+                assert!(now.find("fts.comp.pro").is_some());
+                let saved = std::fs::read_to_string(&manifest)
+                    .unwrap()
+                    .replace("id fts.comp.pro", "id me.comp.pro");
+                std::fs::write(&manifest, saved).unwrap();
+                bump(&manifest);
+            }
+            3 => assert!(now.is_read("comp") && now.find("me.comp.pro").is_some()),
+            _ => {}
+        }
+        puts < 3
+    });
+    assert_eq!(puts, 3);
+}
+
+/// An effect with no package isn't waited for once the folders are known.
+#[test]
+fn an_effect_with_no_package_is_known_to_have_none() {
+    let library = Library::unread(Vec::new(), effect_schemas::all());
+    assert!(!library.is_read("comp"));
+    assert!(Reader::of(library).library.is_read("comp"));
 }
 
 #[test]
@@ -286,18 +364,11 @@ fn a_watched_library_has_a_saved_file_and_ends_with_its_owner() {
         .replace("id fts.comp.pro", "id me.comp.pro");
     std::fs::write(&manifest, saved).unwrap();
     bump(&manifest);
-    let until = |done: &dyn Fn() -> bool| {
-        let given_up = std::time::Instant::now() + Duration::from_secs(60);
-        while !done() {
-            assert!(std::time::Instant::now() < given_up, "it never came");
-            std::thread::yield_now();
-        }
-    };
-    until(&|| library.read().unwrap().find("me.comp.pro").is_some());
-    until(&|| reads.load(Ordering::Acquire) > 0);
+    until(|| library.read().unwrap().find("me.comp.pro").is_some());
+    until(|| reads.count() > 0);
     // Its owner gone, the thread lets go of the count and ends.
     drop(library);
-    until(&|| Arc::strong_count(&reads) == 1);
+    until(|| Arc::strong_count(&reads) == 1);
 }
 
 #[test]

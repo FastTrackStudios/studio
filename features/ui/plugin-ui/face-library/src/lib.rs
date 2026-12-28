@@ -10,18 +10,25 @@
 //!
 //! A person's package with a factory package's id replaces it (a fork
 //! edited in place); two of one person's with one id keep the first.
+//!
+//! Reading them all takes seconds, and 150 MB. [`load`] reads, on a thread
+//! of its own, the packages of the effects a window asks for
+//! ([`Wanted::ask`]), and the rest once something needs them all
+//! ([`Wanted::ask_all`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 pub mod factory;
+mod reads;
 
-use effect_face::{Face, PackageKind, Refusal, Schema, manifest};
+pub use reads::{Reads, Wanted};
+
+use effect_face::{Face, Manifest, PackageKind, Refusal, Schema, manifest};
 use frame::document::proto::Scene;
 use frame::surface::proto::{ActionInfo, Catalog, ControlKind, EntryId, FeedInfo, FeedKind, ParamInfo, ParamKind, Range, Source, Unit};
 use frame::surface::runtime::Surface;
@@ -56,7 +63,27 @@ pub struct Library {
     /// The ids the factory's packages have, whoever's package has one now.
     factory: BTreeSet<String>,
     refused: Vec<Refusal>,
+    /// The effects with a package still to be read; `None` before the
+    /// folders were looked at.
+    waiting: Option<BTreeSet<String>>,
     stamp: u64,
+}
+
+/// A package's folder, its manifest read.
+struct Found {
+    folder: PathBuf,
+    /// Which of the library's folders it is in, and whose that is.
+    library: usize,
+    origin: Origin,
+    /// The effects it serves; none when its manifest doesn't say.
+    effects: BTreeSet<String>,
+    reading: Reading,
+}
+
+enum Reading {
+    /// Its drawing isn't read yet.
+    Manifest(Box<Manifest>),
+    Done(Vec<Result<Arc<Package>, Refusal>>),
 }
 
 /// How deep under a library folder a package's folder may sit
@@ -69,16 +96,31 @@ impl Library {
     /// `schemas`. A folder that doesn't exist holds nothing.
     #[must_use]
     pub fn open(folders: Vec<(PathBuf, Origin)>, schemas: Vec<Schema>) -> Library {
-        let mut library = Library {
+        let mut library = Library::unread(folders, schemas);
+        library.read();
+        library
+    }
+
+    /// [`open`](Self::open), with nothing read yet: for [`load`], which
+    /// reads what a window asks for.
+    #[must_use]
+    pub fn unread(folders: Vec<(PathBuf, Origin)>, schemas: Vec<Schema>) -> Library {
+        Library {
             folders,
             schemas,
             packages: Vec::new(),
             factory: BTreeSet::new(),
             refused: Vec::new(),
+            waiting: None,
             stamp: 0,
-        };
-        library.read();
-        library
+        }
+    }
+
+    /// Whether every package there is for `effect` was read: before, what
+    /// it is drawn with isn't known.
+    #[must_use]
+    pub fn is_read(&self, effect: &str) -> bool {
+        self.waiting.as_ref().is_some_and(|waiting| !waiting.contains(effect))
     }
 
     /// Read every folder again if any file in them changed since the last
@@ -94,38 +136,72 @@ impl Library {
         true
     }
 
-    fn read(&mut self) {
+    /// Read every folder now.
+    pub fn read(&mut self) {
         self.stamp = stamp(&self.folders);
+        let mut found = self.look();
+        for one in &mut found {
+            one.read(&self.schemas);
+        }
+        self.gather(&found);
+    }
+
+    /// Every package folder, its manifest read: enough to say which
+    /// effects it is for.
+    fn look(&self) -> Vec<Found> {
+        let folders = self.folders.iter().enumerate();
+        let packages =
+            folders.flat_map(|(library, (folder, origin))| package_folders(folder).into_iter().map(move |p| (p, library, *origin)));
+        together(packages.collect(), |(folder, library, origin)| {
+            let (effects, reading) = match manifest_of(&folder) {
+                Ok(manifest) => {
+                    let effects = manifest.serving().iter().map(|one| one.effect.clone()).collect();
+                    (effects, Reading::Manifest(Box::new(manifest)))
+                }
+                Err(refusal) => (BTreeSet::new(), Reading::Done(vec![Err(refusal)])),
+            };
+            Found {
+                folder,
+                library,
+                origin,
+                effects,
+                reading,
+            }
+        })
+    }
+
+    /// The packages of `found` read so far.
+    fn gather(&mut self, found: &[Found]) {
         let mut by_id: BTreeMap<String, Arc<Package>> = BTreeMap::new();
         let mut refused = Vec::new();
         let mut factory = BTreeSet::new();
-        for (folder, origin) in &self.folders {
-            let mut seen_here: Vec<String> = Vec::new();
-            for package in package_folders(folder) {
-                for one in read_package(&package, *origin, &self.schemas) {
-                    match one {
-                        Ok(read) => {
-                            let id = read.face.id().to_string();
-                            if seen_here.contains(&id) {
-                                refused.push(Refusal {
-                                    package: id,
-                                    reasons: vec![format!(
-                                        "{} has the id of another package in {}",
-                                        package.display(),
-                                        folder.display()
-                                    )],
-                                });
-                                continue;
-                            }
-                            seen_here.push(id.clone());
-                            if *origin == Origin::Factory {
-                                factory.insert(id.clone());
-                            }
-                            by_id.insert(id, Arc::new(read));
-                        }
-                        Err(refusal) => refused.push(refusal),
+        let mut seen: BTreeSet<(usize, String)> = BTreeSet::new();
+        for one in found {
+            let Reading::Done(read) = &one.reading else { continue };
+            for package in read {
+                let package = match package {
+                    Ok(package) => package,
+                    Err(refusal) => {
+                        refused.push(refusal.clone());
+                        continue;
                     }
+                };
+                let id = package.face.id().to_string();
+                if !seen.insert((one.library, id.clone())) {
+                    refused.push(Refusal {
+                        reasons: vec![format!(
+                            "{} has the id of another package in {}",
+                            one.folder.display(),
+                            self.folders[one.library].0.display()
+                        )],
+                        package: id,
+                    });
+                    continue;
                 }
+                if one.origin == Origin::Factory {
+                    factory.insert(id.clone());
+                }
+                by_id.insert(id, Arc::clone(package));
             }
         }
         let mut packages: Vec<Arc<Package>> = by_id.into_values().collect();
@@ -144,6 +220,7 @@ impl Library {
         self.packages = packages;
         self.factory = factory;
         self.refused = refused;
+        self.waiting = Some(waiting(found));
     }
 
     /// Every usable package: by effect, its Pros first, then by name.
@@ -156,6 +233,12 @@ impl Library {
     #[must_use]
     pub fn refused(&self) -> &[Refusal] {
         &self.refused
+    }
+
+    fn log_refused(&self) {
+        for refusal in &self.refused {
+            tracing::warn!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "face package refused");
+        }
     }
 
     /// The package with id `id`.
@@ -203,6 +286,15 @@ pub const ENV_FACES: &str = "STUDIO_FACES";
 /// data folder), checked against `schemas`. Every refusal is logged.
 #[must_use]
 pub fn standard(schemas: Vec<Schema>) -> Library {
+    let mut library = standard_unread(schemas);
+    library.read();
+    library.log_refused();
+    library
+}
+
+/// [`standard`], with nothing read yet: for [`load`].
+#[must_use]
+pub fn standard_unread(schemas: Vec<Schema>) -> Library {
     let mut folders = Vec::new();
     let cache = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("studio");
     match factory::folder(&cache) {
@@ -212,11 +304,7 @@ pub fn standard(schemas: Vec<Schema>) -> Library {
     if let Some(local) = local_folder(std::env::var_os(ENV_FACES).map(PathBuf::from), dirs::data_dir()) {
         folders.push((local, Origin::Local));
     }
-    let library = Library::open(folders, schemas);
-    for refusal in library.refused() {
-        tracing::warn!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "face package refused");
-    }
-    library
+    Library::unread(folders, schemas)
 }
 
 /// Keep `library` current from a thread of its own, its folders looked at
@@ -226,28 +314,88 @@ pub fn standard(schemas: Vec<Schema>) -> Library {
 ///
 /// With no thread to be had (a browser, which has no folders either) it
 /// stays as it was read.
-pub fn watch(library: &Arc<RwLock<Library>>, every: Duration) -> Arc<AtomicU64> {
-    let reads = Arc::new(AtomicU64::new(0));
+pub fn watch(library: &Arc<RwLock<Library>>, every: Duration) -> Arc<Reads> {
+    let reads = Arc::new(Reads::default());
     let (shared, counted) = (Arc::downgrade(library), reads.clone());
     let own = library.read().unwrap_or_else(PoisonError::into_inner).clone();
     on_its_thread(move || read_again(own, &shared, every, &counted));
     reads
 }
 
-/// The library `read` gives, on a thread of its own: empty until it's read
-/// (the factory's is 150 MB), counted as a first reading, then watched as
-/// [`watch`] does.
-pub fn load(read: impl FnOnce() -> Library + Send + 'static, every: Duration) -> (Arc<RwLock<Library>>, Arc<AtomicU64>) {
-    let library = Arc::new(RwLock::new(Library::open(Vec::new(), Vec::new())));
-    let reads = Arc::new(AtomicU64::new(0));
-    let (shared, counted) = (Arc::downgrade(&library), reads.clone());
+/// Put the library `start` gives in `library`, from a thread of its own.
+/// One that is [`Library::unread`] is read there, the effects `wanted`, each
+/// put as soon as all of its packages are read. Every time is counted in
+/// `reads`; its folders are watched as [`watch`] does.
+pub fn load(
+    start: impl FnOnce() -> Library + Send + 'static,
+    library: &Arc<RwLock<Library>>,
+    wanted: &Wanted,
+    reads: &Arc<Reads>,
+    every: Duration,
+) {
+    let (shared, wanted, counted) = (Arc::downgrade(library), wanted.clone(), reads.clone());
     on_its_thread(move || {
-        let own = read();
-        if put(&own, &shared, &counted) {
+        let own = start();
+        if own.waiting.is_none() {
+            Reader::of(own).run(&wanted, every, |now| put(now, &shared, &counted));
+        } else if put(&own, &shared, &counted) {
             read_again(own, &shared, every, &counted);
         }
     });
-    (library, reads)
+}
+
+/// A library read as it's asked for.
+struct Reader {
+    library: Library,
+    found: Vec<Found>,
+}
+
+impl Reader {
+    /// `library`, which packages there are known and none of them read.
+    fn of(mut library: Library) -> Reader {
+        library.stamp = stamp(&library.folders);
+        let found = library.look();
+        library.gather(&found);
+        Reader { library, found }
+    }
+
+    /// Read what's `wanted` as it's asked for, and again what was read when
+    /// a file changes, each time shown to `put`, until that says no more.
+    fn run(mut self, wanted: &Wanted, every: Duration, mut put: impl FnMut(&Library) -> bool) {
+        let mut going = put(&self.library);
+        while going {
+            going = if let Some(effect) = wanted.next_of(self.library.waiting.iter().flatten()) {
+                self.read(|one| one.effects.contains(&effect));
+                put(&self.library)
+            } else if stamp(&self.library.folders) != self.library.stamp {
+                self.read_again();
+                put(&self.library)
+            } else {
+                wanted.wait(every);
+                wanted.is_shared()
+            };
+        }
+    }
+
+    /// Read those of the packages `which` says, a few at once.
+    fn read(&mut self, which: impl Fn(&Found) -> bool) {
+        let unsaid = self.library.refused.len();
+        let its: Vec<&mut Found> = self.found.iter_mut().filter(|one| which(one)).collect();
+        together(its, |one| one.read(&self.library.schemas));
+        self.library.gather(&self.found);
+        if self.library.refused.len() > unsaid {
+            self.library.log_refused();
+        }
+    }
+
+    /// The folders looked at again, and read again what was read.
+    fn read_again(&mut self) {
+        self.library.stamp = stamp(&self.library.folders);
+        let waiting = self.library.waiting.take().unwrap_or_default();
+        self.found = self.library.look();
+        self.library.refused.clear();
+        self.read(|one| !one.effects.is_subset(&waiting));
+    }
 }
 
 fn on_its_thread(work: impl FnOnce() + Send + 'static) {
@@ -258,7 +406,7 @@ fn on_its_thread(work: impl FnOnce() + Send + 'static) {
 
 /// `own` read again each time its folders change, and put in `shared`,
 /// until that's dropped.
-fn read_again(mut own: Library, shared: &Weak<RwLock<Library>>, every: Duration, reads: &AtomicU64) {
+fn read_again(mut own: Library, shared: &Weak<RwLock<Library>>, every: Duration, reads: &Reads) {
     loop {
         std::thread::sleep(every);
         if shared.strong_count() == 0 {
@@ -267,9 +415,7 @@ fn read_again(mut own: Library, shared: &Weak<RwLock<Library>>, every: Duration,
         if !own.reload_if_changed() {
             continue;
         }
-        for refusal in own.refused() {
-            tracing::warn!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "face package refused");
-        }
+        own.log_refused();
         if !put(&own, shared, reads) {
             return;
         }
@@ -277,11 +423,42 @@ fn read_again(mut own: Library, shared: &Weak<RwLock<Library>>, every: Duration,
 }
 
 /// `own` in `shared`'s place. False: nobody has it any more.
-fn put(own: &Library, shared: &Weak<RwLock<Library>>, reads: &AtomicU64) -> bool {
+fn put(own: &Library, shared: &Weak<RwLock<Library>>, reads: &Reads) -> bool {
     let Some(library) = shared.upgrade() else { return false };
     *library.write().unwrap_or_else(PoisonError::into_inner) = own.clone();
-    reads.fetch_add(1, Ordering::Release);
+    reads.add();
     true
+}
+
+/// The effects with a package in `found` that isn't read yet.
+fn waiting(found: &[Found]) -> BTreeSet<String> {
+    let unread = found.iter().filter(|one| matches!(one.reading, Reading::Manifest(_)));
+    unread.flat_map(|one| one.effects.iter().cloned()).collect()
+}
+
+/// The most packages read at once.
+const AT_ONCE: usize = 4;
+
+/// `work` done on each of `items`, a few at once, the answers in order.
+fn together<T: Send, R: Send>(items: Vec<T>, work: impl Fn(T) -> R + Sync) -> Vec<R> {
+    // A browser has no threads.
+    if cfg!(target_arch = "wasm32") || items.len() < 2 {
+        return items.into_iter().map(work).collect();
+    }
+    let count = items.len();
+    let queue = std::sync::Mutex::new(items.into_iter().enumerate());
+    let next = || queue.lock().unwrap_or_else(PoisonError::into_inner).next();
+    let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let run = || std::iter::from_fn(next).map(|(at, item)| (at, work(item))).collect::<Vec<_>>();
+        let helpers: Vec<_> = (1..count.min(AT_ONCE)).map(|_| scope.spawn(run)).collect();
+        let mut done = run();
+        for helper in helpers {
+            done.extend(helper.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+        }
+        done
+    });
+    done.sort_by_key(|(at, _)| *at);
+    done.into_iter().map(|(_, answer)| answer).collect()
 }
 
 /// One package's folder read and checked: a package for each effect it
@@ -291,49 +468,68 @@ fn put(own: &Library, shared: &Weak<RwLock<Library>>, reads: &AtomicU64) -> bool
 /// Each one that fails is its refusal: every reason, a panic while reading
 /// it included.
 pub fn read_package(folder: &Path, origin: Origin, schemas: &[Schema]) -> Vec<Result<Package, Refusal>> {
-    let name = folder
+    match manifest_of(folder) {
+        Ok(manifest) => drawn(&manifest, folder, origin, schemas),
+        Err(refusal) => vec![Err(refusal)],
+    }
+}
+
+impl Found {
+    /// Read its drawing, unless it was.
+    fn read(&mut self, schemas: &[Schema]) {
+        if let Reading::Manifest(manifest) = &self.reading {
+            let packages = drawn(manifest, &self.folder, self.origin, schemas);
+            self.reading = Reading::Done(packages.into_iter().map(|one| one.map(Arc::new)).collect());
+        }
+    }
+}
+
+/// What a folder's package is called before its manifest says.
+fn folder_name(folder: &Path) -> String {
+    folder
         .file_name()
-        .map_or_else(|| folder.display().to_string(), |n| n.to_string_lossy().into_owned());
-    catch_unwind(AssertUnwindSafe(|| read_unguarded(folder, origin, schemas, &name))).unwrap_or_else(|_| {
-        vec![Err(Refusal {
-            package: name.clone(),
-            reasons: vec!["reading it failed unexpectedly (a panic); it was skipped".into()],
-        })]
+        .map_or_else(|| folder.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// `work`, or `folder`'s refusal where it panics.
+fn guarded<T>(folder: &Path, work: impl FnOnce() -> T) -> Result<T, Refusal> {
+    catch_unwind(AssertUnwindSafe(work)).map_err(|_| Refusal {
+        package: folder_name(folder),
+        reasons: vec!["reading it failed unexpectedly (a panic); it was skipped".into()],
     })
 }
 
-fn read_unguarded(folder: &Path, origin: Origin, schemas: &[Schema], name: &str) -> Vec<Result<Package, Refusal>> {
-    let refuse = |why: String| Refusal {
-        package: name.to_string(),
-        reasons: vec![why],
+fn manifest_of(folder: &Path) -> Result<Manifest, Refusal> {
+    let read = || {
+        let refuse = |why: String| Refusal {
+            package: folder_name(folder),
+            reasons: vec![format!("{}: {why}", manifest::FILE)],
+        };
+        let text = std::fs::read_to_string(folder.join(manifest::FILE)).map_err(|e| refuse(e.to_string()))?;
+        effect_face::read(&text).map_err(|why| refuse(why.to_string()))
     };
-    let text = match std::fs::read_to_string(folder.join(manifest::FILE)) {
-        Ok(text) => text,
-        Err(e) => return vec![Err(refuse(format!("{}: {e}", manifest::FILE)))],
-    };
-    let manifest = match effect_face::read(&text) {
-        Ok(manifest) => manifest,
-        Err(why) => return vec![Err(refuse(format!("{}: {why}", manifest::FILE)))],
-    };
-    let scene = match frame::document::io::load_surface(folder.join(&manifest.document)) {
-        Ok(scene) => scene,
-        Err(e) => {
-            return vec![Err(Refusal {
-                package: manifest.id.clone(),
-                reasons: vec![format!("its document: {e}")],
-            })];
+    guarded(folder, read)?
+}
+
+/// The package `manifest` describes, its drawing read, as each effect it
+/// serves has it.
+fn drawn(manifest: &Manifest, folder: &Path, origin: Origin, schemas: &[Schema]) -> Vec<Result<Package, Refusal>> {
+    let read = || match frame::document::io::load_surface(folder.join(&manifest.document)) {
+        Ok(scene) => {
+            let serving = manifest.serving();
+            serving.iter().map(|one| checked(one, &scene, folder, origin, schemas)).collect()
         }
+        Err(e) => vec![Err(Refusal {
+            package: manifest.id.clone(),
+            reasons: vec![format!("its document: {e}")],
+        })],
     };
-    manifest
-        .serving()
-        .iter()
-        .map(|one| checked(one, &scene, folder, origin, schemas))
-        .collect()
+    guarded(folder, read).unwrap_or_else(|refusal| vec![Err(refusal)])
 }
 
 /// `manifest` (the package as one effect has it) checked against that
 /// effect, over its drawing `scene`.
-fn checked(manifest: &effect_face::Manifest, scene: &Scene, folder: &Path, origin: Origin, schemas: &[Schema]) -> Result<Package, Refusal> {
+fn checked(manifest: &Manifest, scene: &Scene, folder: &Path, origin: Origin, schemas: &[Schema]) -> Result<Package, Refusal> {
     let refuse = |why: String| Refusal {
         package: manifest.id.clone(),
         reasons: vec![why],

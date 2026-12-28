@@ -776,6 +776,7 @@ fn loop_pressed_in_the_next_song_is_that_songs_own() {
     let looped = |harness: &mut crate::harness::Harness, on: bool| {
         for _ in 0..600 {
             harness.frames(1);
+            use transport::Transport as _;
             let state = harness.people[0].studio.borrow().transport().state();
             if state.looping == on {
                 return state

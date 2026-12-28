@@ -64,6 +64,47 @@ fn wet_mixes_the_input_under_the_block() {
     assert!((out(&chain(|c| c.lanes[0].blocks[0].wet = 0.0)) - 0.5).abs() < 1e-6);
 }
 
+/// A meter of a block in a chain reads what goes into and comes out of that
+/// block, in whichever lane it is.
+#[test]
+fn a_blocks_levels_are_its_own() {
+    let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
+    let mut two = chain(|_| {});
+    let mut beside = two.lanes[0].clone();
+    beside.name = "Beside".into();
+    beside.blocks = vec![Block::signal("down", "gain").param("gain", -6.0)];
+    two.lanes.push(beside);
+    let options = BuildOptions {
+        sample_rate: 48_000.0,
+        max_block: MAX,
+        port: None,
+        factories: &factories,
+        host: &NoHost,
+    };
+    let (graph, _) = graph::build(&two, &options);
+    let levels = graph.levels();
+    let (_controller, mut port) = crate::processor_pair();
+    let _ = port.install(graph);
+    let mut play = |pieces: u64| {
+        for piece in 0..pieces {
+            let (mut l, mut r) = (vec![0.5_f32; MAX], vec![0.25_f32; MAX]);
+            port.set_position(piece * MAX as u64);
+            port.process(&mut [&mut l, &mut r], 2, MAX, &[], &[]);
+        }
+    };
+    // Read once, they are measured from then on.
+    levels.iter().for_each(|(_, reader)| drop(reader.read()));
+    play(200);
+    levels.iter().for_each(|(_, reader)| drop(reader.read()));
+    play(1);
+    for (id, out) in [("up", 0.0), ("down", -12.0)] {
+        let (_, reader) = levels.iter().find(|(block, _)| block == id).expect("its levels");
+        let [into, came_out] = reader.read();
+        assert!((into[0] + 6.0).abs() < 0.1 && (into[1] + 12.0).abs() < 0.1, "{id}: {into:?}");
+        assert!((came_out[0] - out).abs() < 0.1, "{id}: {came_out:?}");
+    }
+}
+
 #[test]
 fn an_off_module_chain_or_unloaded_block_passes_the_input_through() {
     let module_off = chain(|c| {

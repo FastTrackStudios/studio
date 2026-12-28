@@ -17,7 +17,6 @@
 use std::cell::RefCell;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -28,12 +27,13 @@ use blitz_traits::events::{BlitzPointerId, BlitzWheelDelta, MouseEventButton, Ui
 use dioxus::html::input_data::keyboard_types::{Code, NamedKey};
 use dioxus::prelude::*;
 use effect_face::Held;
-use face_library::Library;
+use face_library::{Library, Reads, Wanted};
 use frame::embed::{AnyRender, Button, Modifiers};
 use frame::surface::runtime::{Key as FaceKey, KeyCode};
 use kurbo::Affine;
 use web_time::Instant;
 
+use crate::ahead::Ahead;
 use crate::hand::{Hand, Heard, Modifier, Press};
 use crate::surface::{KeyPress, PanelSurface};
 use crate::view::{self, Change, Looks};
@@ -50,47 +50,93 @@ pub struct Faces {
     pub generation: Signal<u64>,
 }
 
-type Watched = (Arc<RwLock<Library>>, Arc<AtomicU64>);
-
-/// Shared by panels in the same window. The generation timer must not
-/// trigger the first read itself.
+/// Shared by panels in the same window. Nothing is read until a panel
+/// asks: windows without effects never read the factory.
 #[derive(Clone)]
 pub struct PanelLibrary {
-    watched: Rc<std::cell::LazyCell<Watched, Box<dyn FnOnce() -> Watched>>>,
-    /// Empty until its first read, on a thread of its own, is done.
+    library: Arc<RwLock<Library>>,
+    reads: Arc<Reads>,
+    wanted: Wanted,
+    /// Starts the first read, on a thread of its own; none once it did.
+    start: Rc<std::cell::Cell<Option<fn() -> Library>>>,
+    /// Empty until its first read.
     loads: bool,
+    ahead: Ahead,
 }
 
 impl PanelLibrary {
     fn deferred(start: fn() -> Library) -> Self {
-        Self::new(true, move || face_library::load(start, RELOAD))
-    }
-
-    fn new(loads: bool, start: impl FnOnce() -> Watched + 'static) -> Self {
         Self {
-            watched: Rc::new(std::cell::LazyCell::new(Box::new(start))),
-            loads,
+            start: Rc::new(std::cell::Cell::new(Some(start))),
+            ..Self::loading()
         }
     }
 
-    /// Whether its first read isn't done yet: what an effect is drawn with
-    /// isn't known. (A browser has no thread to read it on.)
+    /// Nothing in it, and nothing reading it yet.
+    fn loading() -> Self {
+        Self {
+            library: Arc::new(RwLock::new(Library::unread(Vec::new(), Vec::new()))),
+            reads: Arc::default(),
+            wanted: Wanted::default(),
+            start: Rc::default(),
+            loads: true,
+            ahead: Ahead::default(),
+        }
+    }
+
+    fn started(&self) {
+        if let Some(start) = self.start.take() {
+            face_library::load(start, &self.library, &self.wanted, &self.reads, RELOAD);
+        }
+    }
+
+    /// `effect` is drawn, or may soon be: what it's drawn with is read, if
+    /// it isn't, before anything else.
+    pub fn want(&self, effect: &str) {
+        if self.is_loading(effect) {
+            self.wanted.ask(effect);
+            self.started();
+        }
+    }
+
+    /// Every effect's packages are needed (to list them).
+    pub fn want_all(&self) {
+        self.wanted.ask_all();
+        self.started();
+    }
+
+    /// Whether what `effect` is drawn with isn't read yet, so isn't known.
+    /// (A browser has no thread to read it on.)
     #[must_use]
-    pub fn is_loading(&self) -> bool {
-        self.loads && self.generation() == 0 && !cfg!(target_arch = "wasm32")
+    pub fn is_loading(&self, effect: &str) -> bool {
+        self.loads && !cfg!(target_arch = "wasm32") && self.library.read().is_ok_and(|library| !library.is_read(effect))
+    }
+
+    /// The look a block of `effect` set to show `face` opens with is made,
+    /// off this thread, for when it's opened. Nothing, while it isn't read.
+    pub fn make_ahead(&self, looks: &Looks, effect: &str, face: Option<&str>) {
+        let look = self
+            .library
+            .read()
+            .ok()
+            .and_then(|library| looks.shown(&library, effect, face).cloned());
+        if let Some(look) = look {
+            self.ahead.make(&look);
+        }
     }
 
     /// How many times it was read, without starting the first read.
     #[must_use]
     pub fn generation(&self) -> u64 {
-        std::cell::LazyCell::get(&self.watched).map_or(0, |(_, reads)| reads.load(Ordering::Acquire))
+        self.reads.count()
     }
 }
 
 impl std::ops::Deref for PanelLibrary {
     type Target = Arc<RwLock<Library>>;
     fn deref(&self) -> &Self::Target {
-        &std::cell::LazyCell::force(&self.watched).0
+        self.started();
+        &self.library
     }
 }
 
@@ -99,10 +145,13 @@ fn only_the_first_panel_starts_the_shared_library() {
     let library = PanelLibrary::deferred(|| Library::open(Vec::new(), Vec::new()));
     let second = library.clone();
     assert_eq!(second.generation(), 0);
-    assert!(library.is_loading());
-    assert!(std::cell::LazyCell::get(&library.watched).is_none());
+    assert!(library.is_loading("eq"));
+    let start = library.start.take();
+    assert!(start.is_some(), "asking whether it's there doesn't start it");
+    library.start.set(start);
+    second.want("eq");
+    assert!(library.start.take().is_none());
     assert!(Arc::ptr_eq(&library, &second));
-    assert!(std::cell::LazyCell::get(&library.watched).is_some());
 }
 
 /// The tempo every panel below reads, quarter notes a minute, from its
@@ -175,29 +224,28 @@ fn use_held_tempo(mut held: Held) -> Held {
 /// a file in them changes: on a thread of its own ([`face_library::watch`]),
 /// this window's only told of it.
 pub fn use_faces_provider(library: impl FnOnce() -> Library) -> Faces {
-    let (library, reads) = use_hook(|| {
+    let library = use_hook(|| {
         let library = Arc::new(RwLock::new(library()));
-        let reads = face_library::watch(&library, RELOAD);
-        (library, reads)
+        PanelLibrary {
+            reads: face_library::watch(&library, RELOAD),
+            library,
+            loads: false,
+            ..PanelLibrary::loading()
+        }
     });
-    use_faces_of(false, library, reads)
+    use_panel_library(library)
 }
 
 /// [`use_faces_provider`], `library` read on a thread of its own: the window
 /// is up at once, its panels' faces once they're there.
 pub fn use_faces_loading(library: impl FnOnce() -> Library + Send + 'static) -> Faces {
-    let (library, reads) = use_hook(|| face_library::load(library, RELOAD));
-    use_faces_of(true, library, reads)
-}
-
-/// `library` for every panel below, drawn again as `reads` counts on.
-fn use_faces_of(loads: bool, library: Arc<RwLock<Library>>, reads: Arc<AtomicU64>) -> Faces {
-    let shared = use_hook(|| {
-        let shared = PanelLibrary::new(loads, move || (library, reads));
-        std::cell::LazyCell::force(&shared.watched);
+    let library = use_hook(|| {
+        let shared = PanelLibrary::loading();
+        shared.wanted.ask_all();
+        face_library::load(library, &shared.library, &shared.wanted, &shared.reads, RELOAD);
         shared
     });
-    use_panel_library(shared)
+    use_panel_library(library)
 }
 
 /// Start the background loader and folder watcher when a panel first
@@ -213,17 +261,15 @@ fn use_panel_library(library: PanelLibrary) -> Faces {
         library: library.clone(),
         generation,
     });
+    // Told by the thread that reads it: a panel waiting for its look has it
+    // in the next frame.
     use_future(move || {
-        let library = library.clone();
+        let reads = library.reads.clone();
         async move {
             let mut seen = 0;
             loop {
-                futures_timer::Delay::new(RELOAD).await;
-                let now = library.generation();
-                if seen != now {
-                    seen = now;
-                    *generation.write() += 1;
-                }
+                seen = reads.past(seen).await;
+                *generation.write() += 1;
             }
         }
     });
@@ -258,10 +304,10 @@ struct Played {
 }
 
 impl Played {
-    fn new(package: Arc<face_library::Package>, update: Arc<dyn Fn() + Send + Sync>) -> Played {
+    fn new(panel: PanelSurface, update: Arc<dyn Fn() + Send + Sync>) -> Played {
         Played {
             context: None,
-            panel: PanelSurface::new(package),
+            panel,
             hand: Hand::default(),
             started: Instant::now(),
             typing: None,
@@ -467,7 +513,7 @@ pub fn EffectPanel(
     let faces = use_context::<Faces>();
     let looks = use_looks();
     let held = use_held_tempo(held);
-    let generation = *faces.generation.read();
+    let _ = faces.generation.read();
     let mut entry: Signal<Option<(String, String)>> = use_signal(|| None);
     // Over the whole window, for a place too small for the view (an iPad's
     // FX row): the header's expand button.
@@ -487,11 +533,15 @@ pub fn EffectPanel(
         try_consume_context::<plugin_input::SharedInput>()
             .unwrap_or_else(|| plugin_input::SharedInput::new(plugin_input::PluginInput::factory(plugin_input::Offered::new("effects"))))
     });
+    faces.library.want(&effect);
     let library = faces.library.read().map_err(|_| ());
     let Ok(library) = library else {
         return rsx! { div { "The faces library is unavailable." } };
     };
     let Some(package) = looks.shown(&library, &effect, face.as_deref()).cloned() else {
+        if faces.library.is_loading(&effect) {
+            return rsx! { div { "data-panel-loading": "", style: "width:100%; height:100%; background:#121419;" } };
+        }
         return rsx! { div { style: "color:#8b93a3; padding:8px;", "No interface for {effect}." } };
     };
     let choices = view::choices(&library, &looks, &effect, &held);
@@ -502,7 +552,7 @@ pub fn EffectPanel(
     let shown_id = package.face.id().to_string();
     let marked = view::pro_settings(&package.face, &held);
     let held_now = held.clone();
-    let key = format!("{shown_id}@{generation}");
+    let key = drawn_key(&package);
     let algorithm = package
         .face
         .schema()
@@ -847,6 +897,13 @@ fn FilePicker(
     }
 }
 
+/// What a drawing of `package` is keyed by: the same one stays as it is
+/// when others are read, one read again is drawn anew. (Its drawing holds
+/// it, so another can't take its address meanwhile.)
+fn drawn_key(package: &Arc<face_library::Package>) -> String {
+    format!("{}@{:p}", package.face.id(), Arc::as_ptr(package))
+}
+
 /// A package as a prop: the same one while it is the same read.
 #[derive(Clone)]
 struct Shared(Arc<face_library::Package>);
@@ -874,7 +931,11 @@ fn Drawn(
     // one's button is let go and its changes said first.
     let played: Rc<RefCell<Played>> = use_hook(|| {
         let update = dioxus::dioxus_vdom::schedule_update();
-        let played = Rc::new(RefCell::new(Played::new(Arc::clone(&package), update)));
+        let panel = try_consume_context::<Faces>().map_or_else(
+            || PanelSurface::new(Arc::clone(&package)),
+            |faces| faces.library.ahead.take(&package),
+        );
+        let played = Rc::new(RefCell::new(Played::new(panel, update)));
         let last = playing.put(&played);
         if !last.is_empty() {
             spawn(async move { on_heard.call(last) });
@@ -1082,14 +1143,15 @@ pub fn EffectView(
     let faces = use_context::<Faces>();
     let looks = use_looks();
     let held = use_held_tempo(held);
-    let generation = *faces.generation.read();
+    let _ = faces.generation.read();
+    faces.library.want(&effect);
     let package = faces
         .library
         .read()
         .ok()
         .and_then(|l| looks.shown(&l, &effect, face.as_deref()).cloned());
     let Some(package) = package else { return rsx! {} };
-    let key = format!("{}@{generation}", package.face.id());
+    let key = drawn_key(&package);
     let playing = use_hook(Playing::default);
     let on_heard = move |heard: Heard| {
         let hold = |now: bool| {

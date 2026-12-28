@@ -32,9 +32,11 @@
 
 use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
+use dsp_core::levels::{Levels, Side};
 use serde::{Deserialize, Serialize};
 
 // The plugins' processor interface; callers outside name it in plugin-processors.
@@ -286,6 +288,8 @@ pub struct ChainBlock {
     /// kept to mix under it: allocated when it's set, never in `process`.
     wet: f32,
     dry: (Vec<f32>, Vec<f32>),
+    /// The peaks into and out of it, measured while someone reads them.
+    levels: Arc<Levels>,
 }
 
 impl ChainBlock {
@@ -311,6 +315,7 @@ impl ChainBlock {
             ran: false,
             wet: 1.0,
             dry: (Vec::new(), Vec::new()),
+            levels: Arc::default(),
         };
         block.replay_params();
         block
@@ -324,6 +329,12 @@ impl ChainBlock {
     #[must_use]
     pub const fn params(&self) -> &ParamBank {
         &self.params
+    }
+
+    /// The peaks into and out of it, for whoever shows them.
+    #[must_use]
+    pub const fn levels(&self) -> &Arc<Levels> {
+        &self.levels
     }
 
     #[must_use]
@@ -515,9 +526,14 @@ impl ChainBlock {
         }
     }
 
-    /// The piece passed it by (its phase off).
-    pub const fn skip(&mut self) {
+    /// The piece passes it by (its phase off).
+    pub fn pass(&mut self, left: &[f32], right: &[f32]) {
         self.ran = false;
+        if self.levels.watched() {
+            self.hear(Side::In, left, right);
+            self.hear(Side::Out, left, right);
+            self.levels.passed(left.len());
+        }
     }
 
     /// Hear `wet` of it (0 dry to 1 all of it) over pieces of up to
@@ -530,6 +546,23 @@ impl ChainBlock {
 
     /// Process one piece in place.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let watched = self.levels.watched();
+        if watched {
+            self.hear(Side::In, left, right);
+        }
+        self.play(left, right);
+        if watched {
+            self.hear(Side::Out, left, right);
+            self.levels.passed(left.len());
+        }
+    }
+
+    fn hear(&self, side: Side, left: &[f32], right: &[f32]) {
+        self.levels.hear(side, 0, left);
+        self.levels.hear(side, 1, right);
+    }
+
+    fn play(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.ran = !self.bypass;
         if self.bypass {
             return;
