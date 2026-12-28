@@ -87,6 +87,17 @@ impl Levels {
 
     /// Reuse only values prepared for these exact recordings and this
     /// mixer state. The project key alone cannot detect a replaced WAV.
+    /// Album songs have their own media roots, independent of the open mix.
+    pub fn album_key(&self, song: &render::SongNow) -> Option<[u8; 32]> {
+        let mut rooted = song.clone();
+        rooted.media = song
+            .media
+            .iter()
+            .map(|path| crate::files::on_disk(&song.folder, path).to_str().map(str::to_owned))
+            .collect::<Option<_>>()?;
+        self.key(&rooted, &|| true)
+    }
+
     fn key(&self, song: &render::SongNow, resume: &dyn Fn() -> bool) -> Option<[u8; 32]> {
         let recordings = (self.fingerprint)(&song.media, resume)?;
         let mut hash = blake3::Hasher::new();

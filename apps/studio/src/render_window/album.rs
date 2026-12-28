@@ -600,6 +600,8 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let mut paused = use_signal(|| None::<(Option<u64>, f64, bool)>);
     let mut error = use_signal(String::new);
     let mut revision = use_signal(|| 0u64);
+    let mut stored = use_signal(|| None::<AlbumReport>);
+    let mut generation = use_signal(|| 0u64);
     let audition = use_callback({
         let screen = screen.clone();
         move |command: AlbumCommand| match monitor(&screen, command.clone()) {
@@ -671,6 +673,8 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                             steps.push(e.reversed());
                         }
                     }
+                    *generation.write() += 1;
+                    stored.set(None);
                     library.set(sets(&screen));
                     audition.call(AlbumCommand::Read);
                     if gesture.peek().is_none() {
@@ -705,7 +709,42 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
         .flat_map(|s| s.entries.iter().enumerate())
         .filter(|(_, e)| e.song().is_some())
         .collect::<Vec<_>>();
-    let report = status();
+
+    let planned_limit = songs
+        .iter()
+        .filter_map(|(_, e)| match &e.piece {
+            Piece::Song { plan, .. } => plan.album.ceiling_tenths_db,
+            _ => None,
+        })
+        .min()
+        .map(|db| f64::from(db) / 10.);
+    let lookup = screen.clone();
+    let requested = id.clone();
+    use_effect(use_reactive!(|(requested)| {
+        *generation.write() += 1;
+        let ticket = *generation.peek();
+        stored.set(None);
+        if !requested.is_empty()
+            && status.peek().measured.is_empty()
+            && let Some(hub) = &lookup.platform.hub
+        {
+            let engine = hub.borrow().engine().clone();
+            let job = std::thread::spawn(move || engine.previous_album(&requested));
+            spawn(async move {
+                while !job.is_finished() {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(75)).await;
+                }
+                if *generation.peek() == ticket {
+                    stored.set(job.join().ok().flatten());
+                }
+            });
+        }
+    }));
+    let mut report = status();
+    let recalled = !report.preparing && report.measured.is_empty() && stored.read().as_ref().is_some_and(|saved| saved.setlist == id);
+    if recalled && let Some(saved) = stored() {
+        report = saved;
+    }
     let center = median(
         report
             .measured
@@ -715,7 +754,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
             .collect(),
     );
     let busy = report.preparing;
-    let ready = !report.stale && report.setlist == id && !busy && report.error.is_none() && !report.measured.is_empty();
+    let ready = !recalled && !report.stale && report.setlist == id && !busy && report.error.is_none() && !report.measured.is_empty();
     let playback = report.cursor.filter(|(_, _, playing)| *playing);
     let active = playback.and_then(|(entry, _, _)| entry.map(EntryId));
     let focus = active.or(selected()).or_else(|| songs.first().map(|(_, e)| e.id));
@@ -723,7 +762,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let focused = focus
         .filter(|_| report.setlist == id)
         .and_then(|id| report.measured.iter().find(|m| m.entry == Some(id.0)));
-    let can_play = focus.is_some_and(|id| !report.outdated.contains(&id.0)) && focused.is_some();
+    let can_play = !recalled && focus.is_some_and(|id| !report.outdated.contains(&id.0)) && focused.is_some();
     let mut pos = 0.;
     let mut timeline = Vec::new();
     for (_, e) in &songs {
@@ -790,6 +829,8 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
         .unwrap_or_else(|| error());
     let rack_set = id.clone();
     let refresh = use_callback(move |path: Option<String>| {
+        *generation.write() += 1;
+        stored.set(None);
         paused.set(None);
         audition.call(AlbumCommand::Prepare {
             setlist: id.clone(),
@@ -847,7 +888,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 div {class:"metric",small{"LUFS-I"} "{level}"}
                 div {class:"metric",small{"Peak · dBTP"} "{peak}"}
                 div {style:"flex:1"}
-                span {class:"amber",style:"width:92px",if report.stale{"Out of date"}else if report.measuring{"Measuring…"}}
+                span {class:"amber",style:"width:92px",if recalled{"Saved levels"}else if report.stale{"Out of date"}else if report.measuring{"Measuring…"}}
                 button {class:"primary",style:"width:158px",disabled:busy||songs.is_empty(),onclick:move |_|reload(),
                     if busy {"Preparing {report.measured.len()}/{songs.len()}"}else if report.stale||!report.measured.is_empty(){"Refresh"}else{"Prepare album"}}
                 button {onclick:move |_|on.call(Ask::Back),"Back"}
@@ -1015,7 +1056,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                         }
                     }
                 }
-                div {class:"deliver", crate::delivery::Masters {bounce}}
+                div {class:"deliver", crate::delivery::Masters {bounce,album_page:true,planned_limit,album_ready:ready}}
             }
             if picking(){WavPicker{start,pick:move|v|choose(v)}}
         }
