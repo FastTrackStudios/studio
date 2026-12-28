@@ -2278,12 +2278,17 @@ pub fn ArrangementView(
                     false => lanes_at(client_x, client_y),
                 };
                 let Some(geometry) = drawn_geometry() else { return Vec::new() };
-                if showing_lanes || lane_tip.peek().is_some() {
+                let over_panel = !held && !pressed && at.is_some_and(|point| point.x < 0.);
+                if over_panel || showing_lanes || lane_tip.peek().is_some() {
                     let tip = at.and_then(|at| {
-                        let (id, _, value) = timeline_view_model::tools::on_lane(&geometry, at)?;
-                        let scene = scene.borrow();
-                        let env = scene.project.automation.get(id)?;
-                        let text = timeline_view_model::envelope::said(&env.target, timeline_view_model::value_at_lane(&env.target, value));
+                        let text = if over_panel {
+                            timeline_view_model::tools::track_name_at(&geometry, at)?.to_owned()
+                        } else {
+                            let scene = scene.borrow();
+                            let (id, _, value) = timeline_view_model::tools::on_lane(&geometry, at)?;
+                            let env = scene.project.automation.get(id)?;
+                            timeline_view_model::envelope::said(&env.target, timeline_view_model::value_at_lane(&env.target, value))
+                        };
                         let (left, top) = origin.get();
                         Some((
                             (client_x - left + 14.).min(f64::from(w) - 86.),
@@ -3178,7 +3183,7 @@ fn cursor_of(tool: timeline::Tool, holding: bool) -> &'static str {
 fn LaneTip(tip: ReadSignal<Option<(f64, f64, String)>>) -> Element {
     rsx! {
         if let Some((x,y,text))=tip(){
-            div {style:"position:absolute;left:{x}px;top:{y}px;pointer-events:none;background:#14171b;color:#c3e8ff;padding:3px 6px;font-size:11px;border-radius:3px;","{text}"}
+            div {style:"position:absolute;left:{x}px;top:{y}px;pointer-events:none;overflow-wrap:anywhere;background:#14171b;color:#c3e8ff;padding:3px 6px;font-size:11px;border-radius:3px;","{text}"}
         }
     }
 }

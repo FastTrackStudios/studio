@@ -1111,7 +1111,9 @@ fn panel_geometry() -> Geometry {
     let r = |x, y, w, h| Rect { x, y, w, h };
     let mut geometry = geometry();
     geometry.anchors.extend([
-        Anchor::new("tcp:1", "tcp-row", r(-280.0, 0.0, 280.0, 70.0)).with("track", Value::Num(1.0)),
+        Anchor::new("tcp:1", "tcp-row", r(-280.0, 0.0, 280.0, 70.0))
+            .with("track", Value::Num(1.0))
+            .with("name", Value::Text("Guitar harmony left".into())),
         Anchor::new("tcp:1@name", "tcp-row@name", r(-240.0, 4.0, 100.0, 20.0)).inside("tcp:1"),
         Anchor::new("tcp:1@volume", "tcp-row@volume", r(-120.0, 4.0, 20.0, 20.0)).inside("tcp:1"),
         Anchor::new("tcp:1@mute", "tcp-row@mute", r(-60.0, 4.0, 20.0, 20.0)).inside("tcp:1"),
@@ -1133,6 +1135,18 @@ fn press_n(at: Point, keys: tool::Held, clicks: u8) -> Input {
         button: tool::Button::Left,
         clicks,
     }
+}
+
+#[test]
+fn track_name_hover_leaves_controls_and_other_rows_alone() {
+    let panel = panel_geometry();
+    let at = |x, y| track_name_at(&panel, Point { x, y });
+    assert_eq!(at(-210., 14.), Some("Guitar harmony left"));
+    assert_eq!(at(-110., 14.), None);
+    assert_eq!(at(-50., 14.), None);
+    assert_eq!(at(-210., 84.), None);
+    assert_eq!(at(-210., 200.), None);
+    assert_eq!(at(50., 14.), None);
 }
 
 #[test]
