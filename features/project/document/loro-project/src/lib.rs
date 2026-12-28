@@ -205,6 +205,25 @@ const SIGNAL_BLOCK_ORDER: &str = "signal-block-order";
 /// The origin of a commit that is no undo step. Local: never kept or sent.
 const UNSTEPPED: &str = "unstepped";
 
+fn validated(shown: &ProjectState, before: &ProjectState, actions: &[ProjectAction], mending: bool) -> Result<ProjectState, ProjectError> {
+    let mut after = shown.apply_all(actions)?;
+    let changed = if mending {
+        mend_recordings(before, &mut after);
+        before.changed_items(&after)
+    } else {
+        project::prints::mark_changes(before, &mut after)?
+    };
+    after.items.publish_changes(&before.items, changed);
+    Ok(after)
+}
+
+/// A fully validated local edit. Only this crate can construct one.
+pub struct PreparedBatch {
+    version: VersionVector,
+    actions: Vec<ProjectAction>,
+    after: ProjectState,
+}
+
 /// One copy of the project as a Loro document, with its own undo: what
 /// `project-document` and `session-history` each hold behind a lock.
 pub struct LoroProject {
@@ -702,14 +721,26 @@ impl LoroProject {
     /// own; in a batch with other actions they're refused as nothing to undo.
     /// Actions that are all [`Undo::Unstepped`] make no step and keep redo.
     pub fn execute_all(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
-        self.execute_showing(actions, |_, _| {})
+        self.execute_showing(actions, None, |_, _| {})
     }
 
     /// Run actions as [`execute_all`](Self::execute_all) does, but as no
     /// step: a change nobody asked for (where the song's media is, now it
     /// has moved), which an undo mustn't take back in place of what they did.
     pub fn mend(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
-        self.executed(actions, true, |_, _| {})
+        self.executed(actions, true, None, |_, _| {})
+    }
+
+    /// Read one version for a prediction. Run the returned computation
+    /// outside the document lock. Invalid predictions have no side effects.
+    pub fn prepare_batch(&self, actions: Vec<ProjectAction>) -> impl FnOnce() -> Option<PreparedBatch> + use<> {
+        let version = self.doc.oplog_vv();
+        let shown = self.state();
+        let before = self.raw();
+        move || {
+            let after = validated(&shown, &before, &actions, false).ok()?;
+            Some(PreparedBatch { version, actions, after })
+        }
     }
 
     /// Show a validated, independent step before encoding the change.
@@ -717,15 +748,17 @@ impl LoroProject {
     pub fn execute_showing(
         &mut self,
         actions: &[ProjectAction],
+        prepared: Option<PreparedBatch>,
         show: impl FnOnce(&ProjectState, &ProjectState),
     ) -> Result<Vec<u8>, ProjectError> {
-        self.executed(actions, false, show)
+        self.executed(actions, false, prepared, show)
     }
 
     fn executed(
         &mut self,
         actions: &[ProjectAction],
         mending: bool,
+        prepared: Option<PreparedBatch>,
         show: impl FnOnce(&ProjectState, &ProjectState),
     ) -> Result<Vec<u8>, ProjectError> {
         let version = self.doc.oplog_vv();
@@ -748,18 +781,12 @@ impl LoroProject {
                 }
                 // From what's shown, over what's there: a chart laid again is written with it.
                 let shown = self.state();
-                let mut after = shown.apply_all(actions)?;
                 let before = self.raw();
-                let changed = if mending {
-                    mend_recordings(&before, &mut after);
-                    before.changed_items(&after)
-                } else {
-                    project::prints::mark_changes(&before, &mut after)?
+                let after = match prepared {
+                    Some(ready) if ready.version == version && ready.actions == actions => ready.after,
+                    _ => validated(&shown, &before, actions, mending)?,
                 };
-                // The cached read includes earlier local writes, even a whole
-                // import. Only changes since that read can matter on undo.
                 self.start_from_read();
-                after.items.publish_changes(&before.items, changed);
                 let changed = after.items.changed_since(&before.items);
                 if !mending && !self.grouping && actions.iter().any(|action| action.undo() != Undo::Unstepped) {
                     show(&shown, &after);

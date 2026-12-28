@@ -16,6 +16,7 @@
 //! Every edit, from every screen, is one named action ([`actions::Request`])
 //! to [`Studio::execute`].
 
+mod prediction;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -113,6 +114,7 @@ pub struct Apart {
     /// ([`Studio::song`]).
     song: u64,
     open: Arc<AtomicU64>,
+    preparation: prediction::Preparation,
 }
 
 /// Something run apart: its answer, the song it was run on, and the version
@@ -277,7 +279,7 @@ impl Apart {
                 actions: vec![step],
                 answer: Value::Null,
             }),
-            None => self.engine.work_out(song, edit),
+            None => self.prepared(&song, edit).map_or_else(|| self.engine.work_out(song, edit), Ok),
         };
         let worked = studio_engine::worked_out(
             last,
@@ -301,6 +303,7 @@ impl Apart {
         studio_engine::unless_compared(&self.project.state(), &worked.actions)?;
         let before = self.shared.version();
         self.project.execute_all(worked.actions)?;
+        self.anticipate(last);
         Ok((Some(worked.answer), Some(before)))
     }
 
@@ -334,6 +337,7 @@ pub struct Studio {
     /// How many songs this window has gone on to: which one is open. Shared
     /// with what runs apart, which stops at another.
     song: Arc<AtomicU64>,
+    preparation: prediction::Preparation,
     /// This person's part in the session: frames, who is here, the lock,
     /// the connection.
     host: Host,
@@ -773,6 +777,7 @@ impl Studio {
             tool: timeline::Tool::Pointer,
             gesture: None,
             song: Arc::default(),
+            preparation: Default::default(),
             workspace: starting_workspace(),
             arrangement: timeline::Arrangement::default(),
             midi_view: midi_editor::MidiView::default(),
@@ -817,6 +822,7 @@ impl Studio {
         self.touched_control = None;
         self.copied_points = None;
         self.song.fetch_add(1, Ordering::AcqRel);
+        self.preparation = Default::default();
         // The old host, its link and its carrier go here, before the new one connects.
         self.host = studio_engine::window_host(parts.shared.clone(), me, now_ms, studio_assembly::window_network());
         self.host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
@@ -991,6 +997,7 @@ impl Studio {
             by: self.who.author,
             song: self.song(),
             open: self.song.clone(),
+            preparation: self.preparation.clone(),
         }
     }
 

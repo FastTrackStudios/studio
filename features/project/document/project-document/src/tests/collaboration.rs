@@ -608,3 +608,47 @@ fn one_item_and_a_track_rename_each_keep_their_own_reversible_view() {
         }
     }
 }
+
+#[test]
+fn preparing_a_batch_changes_nothing_and_checks_both_version_and_actions() {
+    use project::Project as _;
+    let moves = |position| {
+        vec![
+            ItemAction::MoveItem {
+                id: ItemId(10),
+                track: TrackId(1),
+                position,
+            }
+            .into(),
+        ]
+    };
+    let (window, peer) = two_copies();
+    let base = window.version();
+    window.prepare_batch(moves(5.));
+    assert_eq!(window.version(), base);
+    assert_eq!(window.state(), song());
+    assert!(window.step_view().is_none());
+    assert!(window.prepared.lock().unwrap().is_some());
+    project::Project::execute_all(&window, moves(5.)).unwrap();
+    assert!(window.prepared.lock().unwrap().is_none());
+    assert_eq!(window.state(), song().apply_all(&moves(5.)).unwrap());
+    window.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+    assert_eq!(window.state(), song());
+    window.prepare_batch(moves(5.));
+    project::Project::execute_all(&window, moves(6.)).unwrap();
+    assert_eq!(window.state(), song().apply_all(&moves(6.)).unwrap());
+    sync(&window, &peer);
+    window.prepare_batch(moves(7.));
+    peer.execute_all(&[MixerAction::SetVolume {
+        id: TrackId(2).into(),
+        gain: 0.5,
+    }
+    .into()])
+        .unwrap();
+    sync(&window, &peer);
+    let with_peer = window.state();
+    project::Project::execute_all(&window, moves(7.)).unwrap();
+    assert_eq!(window.state(), with_peer.apply_all(&moves(7.)).unwrap());
+    window.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+    assert_eq!(window.state(), with_peer);
+}
