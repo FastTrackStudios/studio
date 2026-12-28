@@ -18,7 +18,7 @@ use std::{
 };
 
 use loading::{Opening, Problem, ProblemKind, Progress, Report, Stage};
-use media::{MediaError, MediaId, MediaInfo, MediaStore, MediaStoreRef};
+use media::{MediaError, MediaId, MediaInfo, MediaStore};
 use project::ProjectState;
 
 /// The load going on, or the last one, and how many times it changed.
@@ -416,7 +416,7 @@ pub(crate) fn file_name(id: &MediaId) -> String {
 /// A media store that reports each file it loads into the feed: its name
 /// and size, or why it couldn't be read. Everything else passes through.
 pub(crate) struct Reporting {
-    pub(crate) inner: MediaStoreRef,
+    pub(crate) inner: editing_engine::GlueFiles,
     pub(crate) feed: Feed,
     pub(crate) folder: Mutex<PathBuf>,
 }
@@ -529,7 +529,12 @@ mod tests {
         let feed = Feed::default();
         feed.begin("Song", Opening::Session);
         Reporting {
-            inner: Arc::new(media_store::FileStore::new(time::SampleRate::constant(rate))),
+            inner: editing_engine::with_glue_files(
+                Arc::new(media_store::FileStore::new(time::SampleRate::constant(rate))),
+                audio_item_player::glue::render,
+                |rate| Arc::new(media_store::FileStore::new(rate)),
+                None,
+            ),
             feed,
             folder: Mutex::new(PathBuf::new()),
         }

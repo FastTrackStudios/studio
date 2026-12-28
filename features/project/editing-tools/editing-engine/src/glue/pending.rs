@@ -203,7 +203,6 @@ pub(super) fn complete(
 mod tests {
     use super::*;
     use crate::tests::support::{Memory, RATE};
-    use media::MediaStore as _;
 
     fn reader(_: SampleRate) -> MediaStoreRef {
         Memory::with([])

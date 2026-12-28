@@ -40,7 +40,7 @@ pub mod cut;
 pub mod detect;
 pub mod follow;
 mod glue;
-pub use glue::with_glue_files;
+pub use glue::{GlueFiles, with_glue_files};
 pub mod judge;
 pub mod levels;
 pub mod lines;

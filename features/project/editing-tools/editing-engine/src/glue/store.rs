@@ -22,7 +22,7 @@ struct Loads {
     changed: Condvar,
 }
 
-struct Store {
+pub struct GlueFiles {
     inner: MediaStoreRef,
     loads: Arc<Loads>,
     folder: Mutex<PathBuf>,
@@ -61,8 +61,8 @@ pub fn with_glue_files(
     render: Render,
     make: fn(SampleRate) -> MediaStoreRef,
     jobs: Option<jobs::JobsRef>,
-) -> MediaStoreRef {
-    Arc::new(Store {
+) -> GlueFiles {
+    GlueFiles {
         inner,
         loads: Arc::default(),
         folder: Mutex::new(PathBuf::from(".")),
@@ -70,10 +70,10 @@ pub fn with_glue_files(
         render,
         make,
         jobs,
-    })
+    }
 }
 
-impl Store {
+impl GlueFiles {
     fn writer(&self) -> &std::sync::mpsc::Sender<PathBuf> {
         self.next.get_or_init(|| {
             let (next, asked) = std::sync::mpsc::channel::<PathBuf>();
@@ -122,56 +122,62 @@ impl Store {
     }
 }
 
-impl MediaStore for Store {
-    fn load(&self, id: MediaId) -> Result<MediaInfo, MediaError> {
+impl GlueFiles {
+    /// Wait for a pending print on a synchronous read.
+    /// # Errors
+    /// A failed print or an unreadable source.
+    pub fn load(&self, id: MediaId) -> Result<MediaInfo, MediaError> {
         self.ask(&id, true)?;
         self.inner.load(id)
     }
-    fn audio(&self, id: MediaId) -> Option<Arc<media::Decoded>> {
+    pub fn audio(&self, id: MediaId) -> Option<Arc<media::Decoded>> {
         self.inner.audio(id)
     }
-    fn set_folder(&self, folder: String) {
+    pub fn set_folder(&self, folder: String) {
         *self.folder.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = PathBuf::from(&folder);
         self.inner.set_folder(folder);
     }
-    fn stream(&self, id: MediaId, from: u64, way: media::Way) -> Option<Arc<media::Window>> {
+    pub fn stream(&self, id: MediaId, from: u64, way: media::Way) -> Option<Arc<media::Window>> {
         if self.ask(&id, false).ok()? {
             return None;
         }
         self.inner.stream(id, from, way)
     }
-    fn underruns(&self) -> u64 {
+    pub fn underruns(&self) -> u64 {
         self.inner.underruns()
     }
-    fn read(&self, id: MediaId) -> Result<Box<dyn media::Frames>, MediaError> {
+    /// Open the finished file at its original rate.
+    /// # Errors
+    /// A failed print or an unreadable source.
+    pub fn read(&self, id: MediaId) -> Result<Box<dyn media::Frames>, MediaError> {
         self.ask(&id, true)?;
         self.inner.read(id)
     }
-    fn availability(&self, id: MediaId) -> media::Availability {
+    pub fn availability(&self, id: MediaId) -> media::Availability {
         match self.ask(&id, false) {
             Ok(true) => media::Availability::Here,
             Err(_) => media::Availability::Offline,
             Ok(false) => self.inner.availability(id),
         }
     }
-    fn load_later(&self, id: MediaId) -> Loading {
+    pub fn load_later(&self, id: MediaId) -> Loading {
         match self.ask(&id, false) {
             Ok(true) => Loading::Pending,
             Err(why) => Loading::Failed { why },
             Ok(false) => self.inner.load_later(id),
         }
     }
-    fn on_loaded(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+    pub fn on_loaded(&self, wake: Arc<dyn Fn() + Send + Sync>) {
         self.loads.lock().wake.push(wake.clone());
         self.inner.on_loaded(wake);
     }
-    fn loads_pending(&self) -> usize {
+    pub fn loads_pending(&self) -> usize {
         self.inner.loads_pending() + self.loads.lock().pending.values().filter(|x| x.is_none()).count()
     }
-    fn loads_ended(&self) -> u64 {
+    pub fn loads_ended(&self) -> u64 {
         self.inner.loads_ended() + self.loads.lock().ended
     }
-    fn wait_loaded(&self, most: Duration) -> bool {
+    pub fn wait_loaded(&self, most: Duration) -> bool {
         let start = std::time::Instant::now();
         let (guard, timeout) = self
             .loads

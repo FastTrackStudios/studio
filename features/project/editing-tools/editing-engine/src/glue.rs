@@ -8,7 +8,7 @@ use item_editing::{ArrangeError, Edited, On, Outcome, reached};
 use media::{MediaId, MediaStore as _, MediaStoreRef};
 use project::ProjectState;
 use std::{collections::BTreeMap, fs::File, io::BufWriter, path::PathBuf, time::SystemTime};
-pub use store::with_glue_files;
+pub use store::{GlueFiles, with_glue_files};
 use time::SampleRate;
 
 pub type Render =
