@@ -412,7 +412,9 @@ pub struct Screen {
     /// What the open song is called: its folder's name, or the project
     /// file's it was opened from. None until it has one.
     pub song_name: Signal<Option<String>>,
-    /// The folder chooser, while it's open.
+    #[cfg(feature = "window")]
+    pub(crate) closing: Signal<Option<crate::closing::Prompt>>,
+    /// The folder chooser, while it is open.
     pub picking: Signal<Option<crate::folder_pick::Pick>>,
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
@@ -784,6 +786,8 @@ impl Screen {
             kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
             song_name: Signal::new(None),
+            #[cfg(feature = "window")]
+            closing: Signal::new(None),
             picking: Signal::new(None),
             renders: Rc::new(Renders::default()),
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
@@ -3895,7 +3899,9 @@ impl Screen {
                 };
                 crate::launcher::press_open(self, &path.display().to_string());
             }
-            crate::folder_pick::For::BassPresets(chosen) | crate::folder_pick::For::Masters(chosen) => chosen.call(folder.to_owned()),
+            crate::folder_pick::For::BassPresets(chosen)
+            | crate::folder_pick::For::Masters(chosen)
+            | crate::folder_pick::For::Recovery(chosen) => chosen.call(folder.to_owned()),
             crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
             crate::folder_pick::For::FirstSave { .. } => {
                 // Use the same folder lock and recent-project registration as
@@ -4933,6 +4939,10 @@ pub fn App() -> Element {
         }
     });
     use_context_provider(|| components::WindowKeys(keys_home));
+    #[cfg(feature = "window")]
+    let close_prompt = rsx! {crate::closing::ConfirmClose {}};
+    #[cfg(not(feature = "window"))]
+    let close_prompt = rsx! {};
 
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
@@ -5002,6 +5012,7 @@ pub fn App() -> Element {
             crate::settings::ExportWarning {}
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
+            {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).
             crate::title_bar::TitleMenuHere {}

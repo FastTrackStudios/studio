@@ -13,6 +13,15 @@ use std::time::Instant;
 // layout:allow(static) process exit runs after the last window has gone
 static WRITES: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
 
+// layout:allow(static) the signal thread cannot read the window's signals
+#[cfg(feature = "window")]
+static SHOWN: Mutex<Option<(sync::Version, Arc<project::ProjectState>)>> = Mutex::new(None);
+
+#[cfg(feature = "window")]
+pub(crate) fn shown() -> Option<(sync::Version, Arc<project::ProjectState>)> {
+    SHOWN.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 struct Writing(Instant);
 
 impl Writing {
@@ -89,6 +98,10 @@ impl Choices {
         self.waiting.store(number, Ordering::Release);
         let base = self.base.borrow_mut().get_or_insert(version).clone();
         let writer = self.writer.get_or_init(start);
+        #[cfg(feature = "window")]
+        {
+            *SHOWN.lock().unwrap_or_else(PoisonError::into_inner) = Some((base.clone(), state.clone()));
+        }
         writer.send(Job::Shown(number, apart, base, state, target, Writing::start()));
     }
 
@@ -96,6 +109,8 @@ impl Choices {
         if self.base.take().is_none() {
             return;
         }
+        #[cfg(feature = "window")]
+        SHOWN.lock().unwrap_or_else(PoisonError::into_inner).take();
         let Some(apart) = studio.apart() else {
             self.waiting.store(u64::MAX, Ordering::Release);
             return;
@@ -125,6 +140,8 @@ impl Choices {
     }
 
     pub(super) fn switched(&self) {
+        #[cfg(feature = "window")]
+        SHOWN.lock().unwrap_or_else(PoisonError::into_inner).take();
         self.waiting.store(0, Ordering::Release);
         self.sides.borrow_mut().clear();
         self.base.take();

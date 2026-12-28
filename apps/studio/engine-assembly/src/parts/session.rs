@@ -17,6 +17,19 @@ use set_playback::SetPlayback as _;
 use std::collections::{BTreeMap, HashSet};
 
 impl Engine {
+    /// True once the local document has reached its drive.
+    pub fn safe_to_close(&self) -> bool {
+        self.session.safe_to_close()
+    }
+
+    /// Copy the pending edit to another local volume at system shutdown.
+    ///
+    /// # Errors
+    /// No other volume was available or the recovery write failed.
+    pub fn emergency_record(&self, spare: &Path, shown: Option<(&[u8], &ProjectState)>) -> std::io::Result<session_history::Pending> {
+        self.session.emergency_record(spare, shown)
+    }
+
     /// Save an in-process window's latest choice beside the song.
     ///
     /// # Errors

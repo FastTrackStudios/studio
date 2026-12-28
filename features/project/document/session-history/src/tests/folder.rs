@@ -836,3 +836,33 @@ fn folding_a_long_stall_preserves_every_change_and_the_undo_stack() {
     reopened.open(&folder).unwrap();
     assert_eq!(reopened.state(), session.state());
 }
+
+#[test]
+fn shutdown_never_places_an_emergency_record_on_the_failing_volume() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = made(&dir.path().join("Song"));
+    session.flush();
+    assert!(session.safe_to_close());
+    assert!(session.emergency_record(dir.path(), None).is_err());
+    assert!(!dir.path().join(".session-pending").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn shutdown_record_recovers_the_visible_choice_at_the_confirmed_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("Song");
+    let session = made(&song);
+    session.flush();
+    let target = session.state().apply_all(&[volume(1, 0.625)]).unwrap();
+    // Simulate a spare volume without requiring two drives in the test.
+    session.inner().folder.as_mut().unwrap().file = Some((u64::MAX, 0));
+    let base = session.inner().doc.version();
+    session.emergency_record(dir.path(), Some((&base, &target))).unwrap();
+    drop(session);
+    fs::rename(dir.path().join(".session-pending"), song.join(".session-pending")).unwrap();
+    let opened = SessionHistory::new(5);
+    opened.open(&song).unwrap();
+    assert_eq!(opened.state(), target);
+    assert!(!song.join(".session-pending").exists());
+}

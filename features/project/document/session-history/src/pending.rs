@@ -23,6 +23,45 @@ pub struct Pending {
 }
 
 impl SessionHistory {
+    /// Last durable version and latest in-memory values, without asking
+    /// the original drive. Only for the process shutdown handler.
+    ///
+    /// # Errors
+    /// No local history, or the spare folder is on the same filesystem.
+    pub fn emergency_record(&self, spare: &Path, shown: Option<(&[u8], &ProjectState)>) -> io::Result<Pending> {
+        let (base, state, device) = {
+            let inner = self.inner();
+            let folder = inner.folder.as_ref().ok_or_else(|| io::Error::other("no local song folder"))?;
+            let device = folder.file.ok_or_else(|| io::Error::other("unknown original volume"))?.0;
+            let base = folder
+                .confirmed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .version
+                .clone();
+            // Never put a preview from an earlier document over an intervening edit.
+            let state = match shown {
+                Some((from, state)) if inner.doc.is_at(from) => state.clone(),
+                _ => inner.doc.state(),
+            };
+            (base, state, device)
+        };
+        if !super::file_id(spare).is_some_and(|id| id.0 != device) {
+            return Err(io::Error::other("no separate state volume"));
+        }
+        Pending::write(spare, &base, &state)
+    }
+
+    /// The current history includes every in-memory edit. A busy document
+    /// must answer again before its last window can go away.
+    pub fn safe_to_close(&self) -> bool {
+        let Ok(inner) = self.shared.inner.try_lock() else { return false };
+        let Some(folder) = &inner.folder else { return true };
+        folder.confirmed.try_lock().is_ok_and(|upto| inner.doc.is_at(&upto.version))
+            && folder.store.failed().is_none()
+            && folder.waiting.age().is_none()
+    }
+
     /// A local window's validated edit. Called only on its recovery worker.
     ///
     /// # Errors
