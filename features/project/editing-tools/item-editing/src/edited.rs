@@ -364,7 +364,7 @@ impl Edited {
     /// The edit, done.
     #[must_use]
     pub fn outcome(mut self) -> Outcome {
-        let made = &self.report.made;
+        let made: BTreeSet<_> = self.report.made.iter().copied().collect();
         let mut changed: Vec<ItemId> = self
             .actions
             .iter()
@@ -380,15 +380,22 @@ impl Edited {
             .iter()
             .filter(|action| matches!(action, ItemAction::RemoveItem { .. }))
             .count() as u32;
-        let kept: Vec<(Item, Origin)> = self
-            .origins
-            .iter()
-            .filter_map(|(id, origin)| Some((self.items.get(*id)?.clone(), *origin)))
-            .collect();
-        // The ids that are new once the items are cut: a split makes envelopes.
-        let actions: Vec<_> = self.actions.iter().cloned().map(project::ProjectAction::from).collect();
-        let after = self.project.apply_all(&actions).unwrap_or_else(|_| self.project.clone());
-        self.carried.extend(copies(&after, self.source(), &kept));
+        // Replaying the actions allocates ids for the automation, effects and
+        // takes carried by a copy. Plain audio cuts have nothing to carry.
+        let source = self.source();
+        if !self.origins.is_empty()
+            && (!source.automation.is_empty() || !source.effects.chains().is_empty() || !source.compings.all().is_empty())
+        {
+            let kept: Vec<(Item, Origin)> = self
+                .origins
+                .iter()
+                .filter_map(|(id, origin)| Some((self.items.get(*id)?.clone(), *origin)))
+                .collect();
+            // The ids that are new once the items are cut: a split makes envelopes.
+            let actions: Vec<_> = self.actions.iter().cloned().map(project::ProjectAction::from).collect();
+            let after = self.project.apply_all(&actions).unwrap_or_else(|_| self.project.clone());
+            self.carried.extend(copies(&after, self.source(), &kept));
+        }
         // An edit of time has said where a kit's hits are by now.
         if !self
             .carried

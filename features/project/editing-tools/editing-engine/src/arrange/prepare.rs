@@ -23,7 +23,7 @@ pub struct Preparation {
     folder: Arc<Mutex<String>>,
     cache: Cache,
     // A request only consults the original items from its immutable snapshot.
-    hits: std::collections::HashMap<item::ItemId, std::sync::Weak<Analysis>>,
+    hits: std::collections::HashMap<item::ItemId, Arc<Analysis>>,
 }
 
 impl Preparation {
@@ -69,23 +69,21 @@ impl Preparation {
         if self.cache.get(&folder, key).is_some() || !resume() {
             return;
         }
-        let Some(source) = editing::service::source_of(item) else { return };
-        let Ok(file) = self.media.read(MediaId(source.into())) else {
-            return;
-        };
-        if f64::from(file.rate()) != self.rate {
-            return;
-        }
-        drop(file);
-        let Ok(heard) = crate::audio::read(&self.media, &[as_recorded(item)], (item.position, item.end()), self.rate) else {
-            return;
-        };
-        let Some(data) = Analysis::measure(&heard, tempo, item.end(), resume) else {
-            return;
-        };
+        let Some(data) = self.range(item, tempo, resume) else { return };
         if resume() && folder == self.folder() && self.cache.key(&folder, item, self.rate, resume) == Some(key) {
             let _ = self.cache.store(&folder, key, Arc::new(data));
         }
+    }
+
+    fn range(&self, item: &Item, tempo: &tempo_map::TempoMap, resume: &dyn Fn() -> bool) -> Option<Analysis> {
+        let source = editing::service::source_of(item)?;
+        let file = self.media.read(MediaId(source.into())).ok()?;
+        if f64::from(file.rate()) != self.rate {
+            return None;
+        }
+        drop(file);
+        let heard = crate::audio::read(&self.media, &[as_recorded(item)], (item.position, item.end()), self.rate).ok()?;
+        Analysis::measure(&heard, tempo, item.end(), resume)
     }
 }
 
@@ -98,7 +96,7 @@ impl EditingEngine {
 
     pub(crate) fn measured(&self, item: &Item) -> Option<Arc<Analysis>> {
         let prep = self.prepared.as_ref()?;
-        if let Some(hit) = prep.hits.get(&item.id).and_then(std::sync::Weak::upgrade) {
+        if let Some(hit) = prep.hits.get(&item.id).cloned() {
             return Some(hit);
         }
         prep.get(&prep.folder(), item, &|| true)
@@ -107,12 +105,16 @@ impl EditingEngine {
     pub(super) fn prepare_missing(&mut self, tempo: &tempo_map::TempoMap, sets: &[Together]) -> Result<(), ArrangeError> {
         let Some(prep) = &mut self.prepared else { return Ok(()) };
         let folder = prep.folder();
+        let mut available = crate::cache::BUDGET;
         let missing: Vec<_> = sets
             .iter()
             .flat_map(|set| &set.heard)
             .filter(|item| {
                 if let Some(hit) = prep.get(&folder, item, &|| false) {
-                    prep.hits.insert(item.id, Arc::downgrade(&hit));
+                    if hit.bytes() <= available {
+                        available -= hit.bytes();
+                        prep.hits.insert(item.id, hit);
+                    }
                     false
                 } else {
                     prep.eligible(item)
@@ -123,6 +125,11 @@ impl EditingEngine {
             return Ok(());
         }
         let work = Mutex::new(Work::start(self.jobs.as_ref(), "Analysing audio".into(), missing.len() as u64));
+        // A cold request must not hash a long take to read a short selection.
+        // These values live for this request only. The idle worker owns
+        // content validation and publication for subsequent edits.
+        let cold = Mutex::new(Vec::new());
+        let remaining = AtomicUsize::new(available);
         let index = AtomicUsize::new(0);
         let cancelled = std::sync::atomic::AtomicBool::new(false);
         let running = || !cancelled.load(Ordering::Relaxed);
@@ -139,7 +146,15 @@ impl EditingEngine {
                         let Some(item) = missing.get(index.fetch_add(1, Ordering::Relaxed)) else {
                             break;
                         };
-                        prep.prepare(item, tempo, &running);
+                        if let Some(data) = prep.range(item, tempo, &running)
+                            && remaining
+                                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(data.bytes()))
+                                .is_ok()
+                        {
+                            cold.lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .push((item.id, Arc::new(data)));
+                        }
                         if work.lock().unwrap_or_else(std::sync::PoisonError::into_inner).step().is_err() {
                             cancelled.store(true, Ordering::Relaxed);
                         }
@@ -147,6 +162,8 @@ impl EditingEngine {
                 });
             }
         });
+        prep.hits
+            .extend(cold.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner));
         if running() {
             Ok(())
         } else {

@@ -275,3 +275,22 @@ fn prepared_edits_match_the_original_mics_even_after_reopening() {
     std::fs::write(folder.path().join("kick.wav"), b"new recording").unwrap();
     assert!(prepared.measured(item).is_none());
 }
+
+#[test]
+fn cold_edit_reads_the_mics_without_publishing_unverified_measurements() {
+    let (song, engine) = kit();
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["kick.wav", "snare.wav", "tom.wav"] {
+        std::fs::write(folder.path().join(name), name).unwrap();
+    }
+    let root = std::sync::Arc::new(std::sync::Mutex::new(folder.path().display().to_string()));
+    let prep = crate::Preparation::new(engine.media.clone(), super::support::RATE, root);
+    let cold = engine.clone().with_preparation(prep);
+    let request = ArrangeRequest::SplitAtAttacks {
+        on: on_the_kick(),
+        sensitivity: 0.5,
+    };
+    let expected = engine.arrange(&song, &request).unwrap();
+    assert_eq!(cold.arrange(&song, &request).unwrap(), expected);
+    assert!(!folder.path().join("Peaks").exists());
+}

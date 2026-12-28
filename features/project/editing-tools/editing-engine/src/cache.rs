@@ -45,7 +45,7 @@ struct Entries {
     bytes: usize,
 }
 
-const BUDGET: usize = 8 * 1024 * 1024;
+pub(crate) const BUDGET: usize = 8 * 1024 * 1024;
 
 #[derive(Default, Clone)]
 pub struct Cache(Arc<Mutex<Entries>>);
@@ -61,6 +61,9 @@ impl Cache {
             && *stamp == before
         {
             return Some(*key);
+        }
+        if !resume() {
+            return None;
         }
         let mut file = File::open(path).ok()?;
         let mut hash = blake3::Hasher::new();
