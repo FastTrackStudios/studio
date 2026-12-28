@@ -32,7 +32,9 @@
 
 mod disk;
 mod kept;
+mod pending;
 mod read_cache;
+pub use pending::Pending;
 mod recovery;
 mod store;
 #[cfg(test)]
@@ -873,6 +875,7 @@ impl SessionHistory {
             ));
         }
         disk::local_media(&mut doc, &mut folder)?;
+        folder.resume_pending(&mut doc);
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
         Ok((
             Inner {

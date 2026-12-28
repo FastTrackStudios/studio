@@ -970,6 +970,21 @@ impl LoroProject {
         Some(settled(&project).unwrap_or(project))
     }
 
+    /// Recover a previously validated edit on a disposable fork. Importing
+    /// rendered session text can reassign item positions and identities.
+    /// Return the update only if reading it back gives the exact state.
+    pub fn recovered(&self, peer: u64, target: &ProjectState) -> Option<(Self, Vec<u8>)> {
+        let next = self.for_window(peer)?;
+        let before = self.version();
+        write(&next.doc, &next.raw(), target).ok()?;
+        next.doc.commit();
+        if next.state() != *target {
+            return None;
+        }
+        let update = next.missing_from(&before);
+        Some((next, update))
+    }
+
     /// How many steps there are to undo.
     pub fn undo_count(&self) -> usize {
         self.undo.undo_count()

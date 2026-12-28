@@ -122,6 +122,10 @@ struct Inner {
     status: ConnectionStatus,
     /// What the others have been sent of our copy.
     announced: Version,
+    /// A local history burst may have moved further on screen than in
+    /// this copy. Keep receiving edits, but publish only its final side.
+    reversals: usize,
+    deferred: Option<Version>,
     network: Option<Arc<dyn Network>>,
     /// While sharing: what keeps the place others join.
     sharing: Option<Box<dyn std::any::Any + Send + Sync>>,
@@ -159,6 +163,8 @@ impl Host {
             hold: Hold::default(),
             status: ConnectionStatus::default(),
             announced,
+            reversals: 0,
+            deferred: None,
             network: None,
             standings: Arc::new(|_| Standing::Member),
             own: Arc::new(|_, _| false),
@@ -276,6 +282,23 @@ impl Host {
     /// line). Locked, it waits.
     pub fn announce(&self) {
         self.inner().announce();
+    }
+
+    /// One more local undo or redo is shown ahead of this copy.
+    pub fn begin_reversal(&self) {
+        self.inner().reversals += 1;
+    }
+
+    /// A queued reversal has finished, including one cancelled in place.
+    /// The final answer publishes from before the first actual write.
+    pub fn finish_reversal(&self) {
+        let mut inner = self.inner();
+        inner.reversals = inner.reversals.saturating_sub(1);
+        if inner.reversals == 0
+            && let Some(before) = inner.deferred.take()
+        {
+            inner.announce_since(before);
+        }
     }
 
     /// Everyone gets the step just made here: what our copy gained since
@@ -400,6 +423,9 @@ impl Inner {
     /// What we have, of the document we have it of: a song opened between
     /// the two is said a heartbeat later.
     fn say_version_to(&mut self, to: To) {
+        if self.reversals != 0 {
+            return;
+        }
         let document = self.document_now();
         let version = Frame::Version(self.shared.version());
         if self.document_now() == document {
@@ -466,6 +492,10 @@ impl Inner {
     }
 
     fn announce_since(&mut self, before: Version) {
+        if self.reversals != 0 {
+            self.deferred.get_or_insert(before);
+            return;
+        }
         let document = self.document_now();
         let now = self.shared.version();
         if now == before {
@@ -522,6 +552,10 @@ impl Inner {
     }
 
     fn announce(&mut self) {
+        if self.reversals != 0 {
+            self.deferred.get_or_insert_with(|| self.announced.clone());
+            return;
+        }
         self.say_document();
         let document = self.document_now();
         let now = self.shared.version();
@@ -621,7 +655,7 @@ impl Inner {
                         self.held_of.0.push(self.link.as_ref().and_then(|link| link.document));
                     }
                 }
-                Frame::Version(theirs) if !self.hold.locked => {
+                Frame::Version(theirs) if !self.hold.locked && self.reversals == 0 => {
                     let ours_now = self.shared.version();
                     if self
                         .transfers

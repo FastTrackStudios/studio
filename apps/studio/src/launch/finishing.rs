@@ -47,7 +47,10 @@ pub fn however_it_ends(engine: Arc<Engine>) {
 pub fn finish() {
     let mut engine = ENGINE.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(engine) = engine.take()
-        && !within(AT_MOST, move || engine.finish())
+        && !within(AT_MOST, move || {
+            crate::screen::pending::drain();
+            engine.finish();
+        })
     {
         eprintln!(
             "studio: ended before everything was written: {} seconds weren't enough",

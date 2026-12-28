@@ -13,6 +13,7 @@ use crate::studio::Apart;
 #[derive(Default)]
 struct Pending {
     issued: u64,
+    failed: bool,
     keys: VecDeque<Instant>,
 }
 
@@ -62,6 +63,7 @@ impl Lag {
                 let confirmed = apart.confirmed(&version);
                 let mut pending = observed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let now = Instant::now();
+                pending.failed = !confirmed;
                 pending.report(now, Some(confirmed));
                 if confirmed {
                     pending.through(number);
@@ -73,6 +75,14 @@ impl Lag {
             tracing::warn!(%why, "cannot observe history confirmation");
         }
         Self { pending, written }
+    }
+
+    pub(super) fn waiting(&self) -> Result<bool, &'static str> {
+        let pending = self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if pending.failed {
+            return Err("The last edit has not been confirmed on disk.");
+        }
+        Ok(!pending.keys.is_empty())
     }
 
     pub(super) fn shown(&self) -> u64 {

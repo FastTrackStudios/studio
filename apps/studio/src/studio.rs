@@ -152,6 +152,18 @@ impl Apart {
         }
     }
 
+    pub(crate) fn remember(
+        &self,
+        base: &sync::Version,
+        state: &ProjectState,
+        target: Option<&sync::Version>,
+    ) -> std::io::Result<Option<studio_engine::Pending>> {
+        if self.still_open().is_err() {
+            return Ok(None);
+        }
+        self.engine.remember(base, state, target)
+    }
+
     pub(crate) fn confirmed(&self, version: &sync::Version) -> bool {
         self.still_open().is_ok() && self.engine.confirmed(version) && self.still_open().is_ok()
     }
@@ -371,6 +383,15 @@ pub struct Studio {
 /// Recording, as a window drives it: the engine's recorder
 /// (`studio_engine::Engine::run_recorder`), in this process.
 pub trait Recording {
+    fn remember(
+        &self,
+        _base: &sync::Version,
+        _state: &ProjectState,
+        _target: Option<&sync::Version>,
+    ) -> std::io::Result<Option<studio_engine::Pending>> {
+        Ok(None)
+    }
+
     /// Wait off the window thread for the engine to persist this version.
     fn confirmed(&self, _version: &sync::Version) -> bool {
         false
@@ -433,6 +454,15 @@ pub trait Recording {
 }
 
 impl Recording for studio_engine::Engine {
+    fn remember(
+        &self,
+        base: &sync::Version,
+        state: &ProjectState,
+        target: Option<&sync::Version>,
+    ) -> std::io::Result<Option<studio_engine::Pending>> {
+        self.remember_pending(base, state, target)
+    }
+
     fn confirmed(&self, version: &sync::Version) -> bool {
         self.wait_for_history(version, std::time::Duration::from_secs(30)).is_ok()
     }

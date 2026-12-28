@@ -631,3 +631,109 @@ fn time_opening_a_copy() {
         store.last_snapshot().unwrap()
     );
 }
+
+#[test]
+fn pending_choice_survives_a_folder_move_and_is_replayed_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let moved = dir.path().join("Copy");
+    let session = made(&folder);
+    let base = session.inner().doc.version();
+    let target = session.state().apply_all(&[volume(1, 0.75)]).unwrap();
+    crate::Pending::write(&folder, &base, &target).unwrap();
+    drop(session);
+    fs::rename(&folder, &moved).unwrap();
+    let reopened = SessionHistory::new(2);
+    reopened.open(&moved).unwrap();
+    assert_eq!(reopened.state(), target);
+    assert!(!moved.join(".session-pending").exists());
+    let updates = reopened.update_count().unwrap();
+    drop(reopened);
+    let again = SessionHistory::new(3);
+    again.open(&moved).unwrap();
+    assert_eq!(again.state(), target);
+    assert_eq!(again.update_count().unwrap(), updates);
+}
+
+#[test]
+fn pending_choice_never_replaces_a_newer_edit_or_a_newer_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let base = session.inner().doc.version();
+    let first = crate::Pending::write(&folder, &base, &session.state()).unwrap();
+    let target = session.state().apply_all(&[volume(1, 0.75)]).unwrap();
+    crate::Pending::write(&folder, &base, &target).unwrap();
+    first.retire().unwrap();
+    assert!(folder.join(".session-pending").exists());
+    session.execute_all(&[volume(2, 0.4)]).unwrap();
+    let edited = session.state();
+    drop(session);
+    let reopened = SessionHistory::new(2);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state(), edited);
+    assert!(reopened.take_recovery().unwrap().contains("changed"));
+}
+
+#[test]
+fn pending_choice_with_a_short_write_is_absent() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let base = session.inner().doc.version();
+    let target = session.state().apply_all(&[volume(1, 0.75)]).unwrap();
+    crate::Pending::write(&folder, &base, &target).unwrap();
+    let path = folder.join(".session-pending");
+    let bytes = fs::read(&path).unwrap();
+    fs::write(path, &bytes[..bytes.len() - 1]).unwrap();
+    let original = session.state();
+    drop(session);
+    let reopened = SessionHistory::new(2);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state(), original);
+    assert!(reopened.take_recovery().is_none());
+}
+
+#[test]
+fn pending_choice_from_a_future_release_is_kept_aside() {
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let original = session.state();
+    let path = folder.join(".session-pending");
+    let payload = b"\x02future";
+    let mut record = Sha256::digest(payload).to_vec();
+    record.extend_from_slice(payload);
+    fs::write(&path, &record).unwrap();
+    drop(session);
+    let reopened = SessionHistory::new(2);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state(), original);
+    assert!(reopened.take_recovery().unwrap().contains("cannot read"));
+    assert!(!path.exists());
+    let aside = fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .find(|entry| entry.file_name().to_string_lossy().starts_with(".session-pending.aside."))
+        .unwrap();
+    assert_eq!(fs::read(aside.path()).unwrap(), record);
+}
+
+#[test]
+fn pending_choice_can_name_a_written_side_without_rewriting_the_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let target = session.state();
+    let old = sync::Version(session.inner().doc.version());
+    session.execute_all(&[volume(2, 0.3)]).unwrap();
+    let base = sync::Version(session.inner().doc.version());
+    let _record = session.remember_pending(&base, &target, Some(&old)).unwrap().unwrap();
+    assert!(fs::metadata(folder.join(".session-pending")).unwrap().len() < 1024);
+    drop(session);
+    let reopened = SessionHistory::new(2);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state(), target);
+    assert!(!folder.join(".session-pending").exists());
+}

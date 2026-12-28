@@ -57,6 +57,7 @@ use crate::screen::{Platform, Screen};
     reason = "a request is built once and sent; boxing a variant would change every caller"
 )]
 enum Ask {
+    HistoryReady,
     Run(Request),
     Freeze(Box<project::ProjectState>, item::ItemAction),
     InsertSong,
@@ -86,6 +87,7 @@ enum Ask {
 }
 
 enum Answer {
+    HistoryReady(u64, Result<bool, &'static str>),
     Saving(mpsc::Receiver<Result<Option<Value>, Refusal>>),
     Ran(Result<Option<Value>, Refusal>),
     InsertSong(Box<project::ProjectState>),
@@ -233,6 +235,7 @@ impl Slot {
         for job in jobs {
             let before = platform.studio.borrow().published_version();
             let answer = match job.ask {
+                Ask::HistoryReady => Answer::HistoryReady(platform.studio.borrow().song(), screen.history_wait()),
                 Ask::InsertSong => Answer::InsertSong(Box::new(platform.studio.borrow().state())),
                 Ask::Inserts(before, actions) => {
                     if platform.studio.borrow().state() != *before {
@@ -1119,6 +1122,30 @@ impl agent_socket::Host for Host {
             self.engine.check_from_outside_on(&chains, &request.action)?;
         }
         self.engine.within_its_range(&request.action)?;
+        if crate::screen::needs_written_song(&request.action)
+            || matches!(request.action, actions::Action::Read(actions::read::ReadAction::GetProject))
+        {
+            let started = Instant::now();
+            let mut opened = None;
+            loop {
+                let Some(Answer::HistoryReady(song, pending)) = self.ask(window, Ask::HistoryReady) else {
+                    return unanswered();
+                };
+                if *opened.get_or_insert(song) != song {
+                    return Err(ActionError::BadArguments {
+                        name,
+                        why: "Another song was opened while waiting for the last edit".into(),
+                    }
+                    .into());
+                }
+                match pending {
+                    Ok(false) => break,
+                    Ok(true) if started.elapsed() < WORKED_OUT_WITHIN => std::thread::sleep(LOOKED_AT_EVERY),
+                    Ok(true) => return unanswered(),
+                    Err(why) => return Err(ActionError::BadArguments { name, why: why.into() }.into()),
+                }
+            }
+        }
         if waits_on_the_song(&request.action) {
             return self.engine.run(request);
         }

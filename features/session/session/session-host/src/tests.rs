@@ -608,3 +608,39 @@ fn sharing_an_open_song_answers_joiners_without_broadcasting_the_initial_read() 
     receiver.receive(10.);
     assert_eq!(copy.state(), original.state());
 }
+
+#[test]
+fn a_join_during_reversals_gets_one_update_after_the_last_answer() {
+    let network = FakeNetwork::new();
+    let mut devices = vec![on(&network, 1), on(&network, 2)];
+    pump(&devices, 0.0);
+    let first = &devices[0];
+    first.host.begin_reversal();
+    first.host.begin_reversal();
+    let before = first.document.version();
+    first.document.edit(11);
+    first.host.announce_since(before);
+    first.host.finish_reversal();
+    devices.push(on(&network, 3));
+    for device in &devices {
+        device.host.heartbeat(1000.0);
+    }
+    pump(&devices, 1000.0);
+    for peer in &devices[1..] {
+        assert!(peer.document.state().is_empty());
+    }
+    // One collaborator edits while another joins.
+    devices[1].document.edit(22);
+    devices[1].host.announce();
+    pump(&devices, 1200.0);
+    assert_eq!(devices[0].document.state().len(), 2);
+    assert_eq!(devices[2].document.state().len(), 1);
+    let before = devices[0].document.version();
+    devices[0].document.edit(33);
+    devices[0].host.announce_since(before);
+    devices[0].host.finish_reversal();
+    pump(&devices, 1500.0);
+    for peer in &devices[1..] {
+        assert_eq!(peer.document.state(), devices[0].document.state());
+    }
+}
