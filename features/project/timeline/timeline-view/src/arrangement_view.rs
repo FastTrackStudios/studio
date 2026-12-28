@@ -708,6 +708,13 @@ pub fn ArrangementView(
             (calls.0)(call, live);
         }
     });
+    let writer = try_use_context::<timeline_view_model::tools::PanelWriter>();
+    scene.borrow_mut().writer = writer.clone();
+    let release_knob = use_callback(move |()| {
+        if let Some(writer) = &writer {
+            (writer.touch)(None);
+        }
+    });
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
         // An envelope lane under the hand, drawn as it goes; gone once the
         // drag says nothing of it (let go, cancelled).
@@ -736,6 +743,7 @@ pub fn ArrangementView(
                     move_view.call(action);
                 }
                 timeline_view_model::tools::Act::Edit(edit) | timeline_view_model::tools::Act::View(edit) => run(Some(edit)),
+                timeline_view_model::tools::Act::ReleaseKnob => release_knob.call(()),
                 timeline_view_model::tools::Act::Rows(factor) => zoom_rows.call((f64::from(factor), None)),
                 timeline_view_model::tools::Act::Rename(track) => {
                     let mut typing = renaming;

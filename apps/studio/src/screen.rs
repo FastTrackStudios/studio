@@ -7592,6 +7592,20 @@ pub fn input_action(sent: input_select::Sent) -> Action {
 #[component]
 pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     let screen: Screen = use_context();
+    let (project_now, playhead) = (screen.project, screen.playhead);
+    // The arrangement always controls the tracks, even while the mixer
+    // controls a return's sends. Keep the same writer and release rules.
+    let panel = screen.clone();
+    use_context_provider(move || {
+        let hand = std::cell::RefCell::new(FaderTouches::default());
+        timeline_view_model::tools::PanelWriter {
+            playing: Rc::new(move || mixer_view_model::rides::Rides::on(&project_now.peek(), None).at(f64::from(*playhead.peek()))),
+            touch: Rc::new(move |values| {
+                let what = values.map_or(mixer_view::Touching::LetGo, mixer_view::Touching::Held);
+                hand.borrow_mut().run(&panel, None, what)
+            }),
+        }
+    });
     Renders::count(&screen.renders.arrangement);
     // Waveforms from the engine's peaks, when it's in this process.
     use_context_provider(|| timeline_view::arrangement_view::PeakZoom(screen.peak_zoom));

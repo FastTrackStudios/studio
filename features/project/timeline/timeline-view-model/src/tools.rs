@@ -39,6 +39,8 @@ use crate::gesture::PointerAt;
 /// the view moving.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
+    /// Release after any static edit has reached the engine.
+    ReleaseKnob,
     Menu {
         target: Target,
         at: Point,
@@ -169,8 +171,25 @@ pub type MakeTools = std::rc::Rc<dyn Fn() -> Vec<Box<dyn Tool<Action = Act>>>>;
 /// each turn of the wheel. A context the app provides; none is the default.
 #[derive(Debug, Clone, Default)]
 pub struct ZoomingCell(pub std::rc::Rc<std::cell::Cell<Zooming>>);
+/// A hand on track controls, independent of sends-on-faders in the mixer.
+pub type HeldControls = Vec<(mixer::StripId, mixer_view_model::hit::Drag, f64)>;
+
+#[derive(Clone)]
+pub struct PanelWriter {
+    pub playing: Rc<dyn Fn() -> Vec<mixer_view_model::rides::Ride>>,
+    /// None releases the hand. Return the strips being automated.
+    pub touch: Rc<dyn Fn(Option<HeldControls>) -> Vec<mixer::StripId>>,
+}
+
+impl std::fmt::Debug for PanelWriter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PanelWriter")
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Scene {
+    pub writer: Option<PanelWriter>,
     pub project: ProjectState,
     pub timeline: Timeline,
     pub pixels_per_second: f64,
@@ -2181,7 +2200,7 @@ pub struct Panel {
     /// A knob held: which, whose, its value and where it was grabbed, and
     /// whether its track moves alone, as the press said (whatever keys are
     /// held when it's let go).
-    knob: Option<(crate::gesture::Knob, mixer::StripId, f64, f64, bool)>,
+    knob: Option<KnobDrag>,
     /// A row pressed away from its controls: a drag of its track (and the
     /// others selected with it) once it moves.
     row: Option<TrackDrag>,
@@ -2192,6 +2211,46 @@ pub struct Panel {
     /// Where a Shift press's range starts: the track pressed last without
     /// Shift ([`crate::gesture::press_track`]).
     anchor: Option<TrackId>,
+}
+
+struct KnobDrag {
+    id: mixer::StripId,
+    drag: mixer_view_model::hit::Drag,
+    value: f64,
+    y: f32,
+    alone: bool,
+    rides: Vec<mixer_view_model::rides::Ride>,
+}
+
+impl KnobDrag {
+    fn turn(&self, scene: &Scene, at: Point, fine: bool, release: bool) -> Out<Act> {
+        use mixer_view_model::{
+            gang,
+            gesture::{Feel, drag_gain, drag_pan_value},
+            hit::Drag,
+        };
+        let turn = if self.drag == Drag::Volume { drag_gain } else { drag_pan_value };
+        let value = turn(self.value, self.y, at.y as f32, fine, Feel::DEFAULT);
+        let picked = &scene.timeline.presence.tracks;
+        let moved = gang::held_selection(&scene.project, &self.rides, self.id, self.drag, value, self.alone, picked);
+        let written = scene
+            .writer
+            .as_ref()
+            .map(|writer| {
+                let held = moved.iter().filter_map(|m| Some((m.id, self.drag, m.told?))).collect();
+                (writer.touch)(Some(held))
+            })
+            .unwrap_or_default();
+        if !release {
+            return Out::Nothing;
+        }
+        let edit = gang::release(&scene.project, &moved, self.drag, &written, self.alone, picked);
+        let mut acts: Vec<_> = edit.into_iter().map(|edit| Act::Edit(edit.into())).collect();
+        if scene.writer.is_some() {
+            acts.push(Act::ReleaseKnob);
+        }
+        Out::Commit(acts)
+    }
 }
 
 impl Panel {
@@ -2243,10 +2302,21 @@ impl Panel {
             (Some(_), _) if clicks >= 2 => return Out::Nothing,
             (Some(knob @ ("volume" | "pan")), _) => {
                 let strip = scene.project.mixer.strip(track);
-                self.knob = Some(if knob == "volume" {
-                    (crate::gesture::Knob::Volume, mixer::StripId::Track(track), strip.gain, at.y, alone)
+                use mixer_view_model::{hit::Drag, rides};
+                let id = mixer::StripId::Track(track);
+                let (drag, own) = if knob == "volume" {
+                    (Drag::Volume, strip.gain)
                 } else {
-                    (crate::gesture::Knob::Pan, mixer::StripId::Track(track), strip.pan, at.y, alone)
+                    (Drag::Pan, strip.pan)
+                };
+                let rides = scene.writer.as_ref().map(|writer| (writer.playing)()).unwrap_or_default();
+                self.knob = Some(KnobDrag {
+                    id,
+                    drag,
+                    value: rides::shown(&rides, id, drag, own),
+                    y: at.y as f32,
+                    alone,
+                    rides,
                 });
                 return Out::Nothing;
             }
@@ -2344,7 +2414,10 @@ impl Tool for Panel {
                 (self.row, self.select_on_release) = (None, None);
                 self.pressed(geometry, *at, *keys, *clicks)
             }
-            Input::Move { at, .. } => {
+            Input::Move { at, held } => {
+                if let Some(knob) = &self.knob {
+                    return knob.turn(&self.scene.borrow(), *at, held.shift, false);
+                }
                 let scene = self.scene.clone();
                 if self.row.as_mut().is_some_and(|row| row.moved(&scene, geometry, *at)) {
                     Out::Preview {
@@ -2356,13 +2429,8 @@ impl Tool for Panel {
                 }
             }
             Input::Release { at, held: keys } => {
-                if let Some((knob, strip, value, grab, alone)) = self.knob.take() {
-                    let edit = crate::gesture::knob_release(knob, strip, value, grab as f32, at.y as f32, keys.shift);
-                    return Out::Commit(vec![Act::Edit(crate::gesture::with_its_group(
-                        &self.scene.borrow().project,
-                        edit,
-                        alone,
-                    ))]);
+                if let Some(knob) = self.knob.take() {
+                    return knob.turn(&self.scene.borrow(), *at, keys.shift, true);
                 }
                 let dragged = self.row.take().and_then(|mut row| {
                     if row.going.is_some() {
@@ -2391,7 +2459,12 @@ impl Tool for Panel {
                 }
             }
             Input::Cancel => {
-                (self.knob, self.row, self.select_on_release) = (None, None, None);
+                if self.knob.take().is_some()
+                    && let Some(writer) = &self.scene.borrow().writer
+                {
+                    (writer.touch)(None);
+                }
+                (self.row, self.select_on_release) = (None, None);
                 self.scene.borrow_mut().gesture = None;
                 Out::Cancel
             }
