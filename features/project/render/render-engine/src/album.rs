@@ -746,7 +746,7 @@ impl Album {
             report: AlbumReport {
                 setlist,
                 preparing: true,
-                progress: sources.iter().map(|s| (s.entry, 0)).collect(),
+                progress: Vec::new(),
                 ..Default::default()
             },
             prepared: None,
@@ -755,6 +755,13 @@ impl Album {
         let rate = self.rate;
         let worker = std::thread::Builder::new().name("album".into()).spawn(move || {
             let location = remember.as_ref().and_then(|lookup| lookup());
+            {
+                let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);
+                if held.revision != revision {
+                    return;
+                }
+                held.report.progress = sources.iter().map(|s| (s.entry, 0)).collect();
+            }
             let render = || -> Result<_, String> {
                 let order = sources.iter().map(|s| (s.entry, (s.gap_ms, s.crossfade_ms))).collect::<Vec<_>>();
                 let worker = |source: Source| -> Result<(), String> {

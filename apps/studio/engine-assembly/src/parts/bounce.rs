@@ -137,10 +137,15 @@ impl Engine {
         }
     }
 
-    fn album_readings(&self, set: &setlist::Resolved) -> Option<render_engine::album::measurements::Lookup> {
+    fn album_readings(&self, set: &setlist::Resolved, recalling: bool) -> Option<render_engine::album::measurements::Lookup> {
         let (path, _) = self.picture_cache()?;
         let folder = path.parent()?.to_owned();
         let plan = serde_json::to_vec(&set.setlist).ok()?;
+        // A new plan cannot have saved meters. Do not read all media
+        // simply because the Album page was opened.
+        if recalling && !render_engine::album::measurements::directory(&folder, &plan).is_dir() {
+            return None;
+        }
         let mut songs = Vec::new();
         for (entry, availability) in set.setlist.entries.iter().zip(&set.availability) {
             if entry.song().is_none() {
@@ -168,7 +173,7 @@ impl Engine {
     /// Called off the window thread. No prepared samples are read from disk.
     pub fn previous_album(&self, id: &str) -> Option<render::AlbumReport> {
         let set = self.resolved_setlist(Some(id), "listen.album").ok()?;
-        let path = self.album_readings(&set)?()?;
+        let path = self.album_readings(&set, true)?()?;
         render_engine::album::measurements::read(&path)
     }
 
@@ -184,7 +189,7 @@ impl Engine {
                     .map_err(|why| failed(why.to_string()))?;
                 let resolved = self.resolved_setlist(Some(setlist), "listen.album")?;
                 let remember = if reference.is_none() {
-                    self.album_readings(&resolved)
+                    self.album_readings(&resolved, false)
                 } else {
                     None
                 };

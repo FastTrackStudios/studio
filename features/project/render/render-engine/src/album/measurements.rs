@@ -5,6 +5,10 @@ use std::path::{Path, PathBuf};
 
 pub type Lookup = Box<dyn Fn() -> Option<PathBuf> + Send>;
 
+pub fn directory(folder: &Path, plan: &[u8]) -> PathBuf {
+    folder.join("album-levels").join(blake3::hash(plan).to_hex().as_str())
+}
+
 pub fn location(folder: &Path, plan: &[u8], songs: impl IntoIterator<Item = Option<[u8; 32]>>) -> Option<PathBuf> {
     let mut hash = blake3::Hasher::new();
     hash.update(b"album-measurements-v1");
@@ -12,7 +16,7 @@ pub fn location(folder: &Path, plan: &[u8], songs: impl IntoIterator<Item = Opti
     for key in songs {
         hash.update(&key?);
     }
-    Some(folder.join("album-levels").join(hash.finalize().to_hex().as_str()))
+    Some(directory(folder, plan).join(hash.finalize().to_hex().as_str()))
 }
 
 pub fn read(path: &Path) -> Option<AlbumReport> {

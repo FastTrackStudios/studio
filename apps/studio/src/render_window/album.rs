@@ -890,7 +890,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 div {style:"flex:1"}
                 span {class:"amber",style:"width:92px",if recalled{"Saved levels"}else if report.stale{"Out of date"}else if report.measuring{"Measuring…"}}
                 button {class:"primary",style:"width:158px",disabled:busy||songs.is_empty(),onclick:move |_|reload(),
-                    if busy {"Preparing {report.measured.len()}/{songs.len()}"}else if report.stale||!report.measured.is_empty(){"Refresh"}else{"Prepare album"}}
+                    if busy && report.progress.is_empty() {"Checking media…"}else if busy {"Preparing {report.measured.len()}/{songs.len()}"}else if report.stale||!report.measured.is_empty(){"Refresh"}else{"Prepare album"}}
                 button {onclick:move |_|on.call(Ask::Back),"Back"}
                 button {onclick:move |_|on.call(Ask::Close),"Close"}
             }
