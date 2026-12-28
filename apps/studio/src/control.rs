@@ -57,7 +57,6 @@ use crate::screen::{Platform, Screen};
     reason = "a request is built once and sent; boxing a variant would change every caller"
 )]
 enum Ask {
-    Version,
     Run(Request),
     Freeze(Box<project::ProjectState>, item::ItemAction),
     InsertSong,
@@ -88,7 +87,6 @@ enum Ask {
 
 enum Answer {
     Saving(mpsc::Receiver<Result<Option<Value>, Refusal>>),
-    Version(sync::Version),
     Ran(Result<Option<Value>, Refusal>),
     InsertSong(Box<project::ProjectState>),
     Changed,
@@ -235,7 +233,6 @@ impl Slot {
         for job in jobs {
             let before = platform.studio.borrow().published_version();
             let answer = match job.ask {
-                Ask::Version => Answer::Version(platform.studio.borrow().version()),
                 Ask::InsertSong => Answer::InsertSong(Box::new(platform.studio.borrow().state())),
                 Ask::Inserts(before, actions) => {
                     if platform.studio.borrow().state() != *before {
@@ -428,30 +425,6 @@ impl Host {
             edit.mark("socket reply");
         }
         Some(answer)
-    }
-
-    /// A restore runs on the engine. A read runs on the window, which
-    /// receives that change on a later frame, like any other peer.
-    fn restored(&self, window: usize) -> Result<(), Refusal> {
-        use sync::SharedDocument as _;
-        let shared = self.engine.shared();
-        let restored = shared.version();
-        self.engine.session_host().announce();
-        let start = Instant::now();
-        self.engine
-            .wait_for_history(&restored, Duration::from_secs(30))
-            .map_err(Refusal::ProjectFile)?;
-        while start.elapsed() < WINDOW_ANSWERS_WITHIN {
-            let Some(Answer::Version(here)) = self.ask(window, Ask::Version) else {
-                break;
-            };
-            if here == restored || matches!(shared.updates_since(here), Ok(None)) {
-                return Ok(());
-            }
-        }
-        Err(Refusal::ProjectFile(project_file::ProjectFileError::NotYet {
-            why: "the song was restored but the window has not caught up".into(),
-        }))
     }
 
     fn draw(&self, window: usize, drawing: Drawing, picture: bool, anchor: Option<String>, press: Vec<String>) -> Result<Drawn, String> {
@@ -867,6 +840,7 @@ fn runs_apart(action: &actions::Action) -> bool {
     matches!(
         action,
         Action::Read(ReadAction::GetProject)
+            | Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
             | Action::GainStaging(_)
             | Action::Edit(_)
             | Action::EditRead(_)
@@ -1157,16 +1131,15 @@ impl agent_socket::Host for Host {
         let answer = if runs_apart(&request.action) {
             let edits = matches!(
                 request.action,
-                actions::Action::Edit(_) | actions::Action::Arrange(_) | actions::Action::GainStaging(_)
+                actions::Action::Edit(_)
+                    | actions::Action::Arrange(_)
+                    | actions::Action::GainStaging(_)
+                    | actions::Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
             );
             self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs(), edits))
         } else {
             self.ask_timed(window, Ask::Run(request.clone()), edit)
         };
-        let restore = matches!(
-            request.action,
-            actions::Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
-        );
         let ran = match answer {
             // Hold the work token through publication and confirmation, so a
             // subsequent undo or save cannot pass this edit.
@@ -1184,16 +1157,12 @@ impl agent_socket::Host for Host {
             Some(Answer::Ran(ran)) => ran,
             _ => return unanswered(),
         };
-        let result = match ran {
+        match ran {
             // Not the window's: the engine's (renders, listens, the set).
             Err(Refusal::Action(ActionError::NotServed { .. })) if !request.action.is_document_edit() => self.engine.run(request),
             Ok(answer) if matches!(request.action, actions::Action::AudioEditor(_)) => self.when_done(window, &request.action, answer),
             ran => ran,
-        };
-        if restore && result.is_ok() {
-            self.restored(window)?;
         }
-        result
     }
 
     /// Another song (or the open one, by name): the engine's, never a
@@ -1753,7 +1722,7 @@ mod tests {
         };
         let (first, other) = (parked(1), parked(2));
         for _ in 0..4 {
-            drop(inbox.put(1, Ask::Version, None, None));
+            drop(inbox.put(1, Ask::Working, None, None));
         }
         assert_eq!(first.0.load(Ordering::Relaxed), 1);
         assert_eq!(other.0.load(Ordering::Relaxed), 0);
@@ -1794,8 +1763,8 @@ fn only_an_unserved_save_can_be_cancelled() {
     let inbox = Inbox::default();
     let a = Arc::new(());
     let b = Arc::new(());
-    let waiting = inbox.put(1, Ask::Version, Some(a.clone()), None);
-    let _other = inbox.put(1, Ask::Version, Some(b.clone()), None);
+    let waiting = inbox.put(1, Ask::Working, Some(a.clone()), None);
+    let _other = inbox.put(1, Ask::Working, Some(b.clone()), None);
     assert!(inbox.cancel(&a));
     assert!(waiting.recv().is_err());
     let jobs = inbox.take(1);

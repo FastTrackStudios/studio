@@ -355,6 +355,12 @@ fn a_restore_is_in_the_window_when_the_agent_gets_its_answer() {
         studio.borrow().state().tracks.get(SNARE).is_none(),
         "the next read should see the restored project"
     );
+    for (step, present) in [(project::HistoryAction::Undo, true), (project::HistoryAction::Redo, false)] {
+        run_in_room(&mut room, &mut window, &slot, &host, Action::History(step));
+        room.pump();
+        assert_eq!(studio.borrow().state().tracks.get(SNARE).is_some(), present);
+        assert_eq!(project::Project::state(&*room.engine.project), studio.borrow().state());
+    }
 }
 
 /// Keep delivering the room's frames while the socket waits, as the

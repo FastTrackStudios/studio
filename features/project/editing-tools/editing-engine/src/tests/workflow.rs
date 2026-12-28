@@ -940,7 +940,7 @@ fn a_stretch_taken_out_leaves_nothing_there_and_fades_its_ends() {
 }
 
 #[test]
-fn a_leveling_is_computed_per_class_and_reported_not_written() {
+fn a_leveling_reports_each_class_for_the_envelope_writer() {
     let (mut song, _, _, engine) = prepared();
     let mut g = group(&song);
     for (n, e) in g.events.iter_mut().filter(|e| e.class.0 == "Kick").enumerate() {
@@ -965,7 +965,7 @@ fn a_leveling_is_computed_per_class_and_reported_not_written() {
         "{:?}",
         outcome.levels
     );
-    assert!(outcome.items.is_empty() && outcome.report.notes.iter().any(|n| n.contains("not written")));
+    assert!(outcome.levels.iter().any(|step| step.db != 0.0));
     let refused = engine.edit(
         song,
         EditRequest::Level {
