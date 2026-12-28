@@ -41,13 +41,21 @@ impl Scheduled {
         if from >= until {
             return false;
         }
+        let previous = self.activation.load(Relaxed);
+        if previous != activation {
+            self.activation.store(activation, Relaxed);
+            if previous != 0
+                && let super::How::Vocoder(voice) = &self.clip.how
+            {
+                voice.restart();
+            }
+        }
         let Source::Streamed(window) = &self.clip.media else {
             return self.clip.play(run, out);
         };
         // A retained schedule can return at exactly its old next frame
         // after a loop wrap. Only continue a ramp from this activation.
-        let contiguous = self.next.load(Relaxed) == from && self.activation.load(Relaxed) == activation;
-        self.activation.store(activation, Relaxed);
+        let contiguous = self.next.load(Relaxed) == from && previous == activation;
         let remaining = if contiguous { self.remaining.load(Relaxed) as usize } else { 0 };
         let silent = contiguous && self.silent.load(Relaxed);
         let first = run.offset as usize + (from - run.position.0) as usize;

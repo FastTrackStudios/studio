@@ -1150,3 +1150,74 @@ fn reversing_a_cut_restores_the_prepared_landings_until_a_normal_follow() {
     assert!(follower.retained.lock().unwrap().is_empty());
     assert!(!Arc::ptr_eq(&second, &play(&after)));
 }
+
+#[test]
+fn a_guided_stretch_returns_to_its_prepared_schedule_and_seeks_at_its_old_next_frame() {
+    use item::ItemPlayer as _;
+    let make = |rate| {
+        let mut piece = warped(rate, true, 0.);
+        piece.offset = 0.;
+        piece.data = AudioItem {
+            guide: Some(audio_item::Guide {
+                source: "guide.wav".into(),
+                later: 0.,
+            }),
+            ..AudioItem::new("long.wav")
+        }
+        .to_data();
+        Arc::new(item::PlayerPart {
+            pieces: vec![piece],
+            song: Arc::new(item::PlayerSong {
+                tempo: Default::default(),
+                timebases: Default::default(),
+                envelopes: Default::default(),
+            }),
+        })
+    };
+    let (before, after) = (make(1.), make(0.9));
+    let play = |resume| {
+        let (follower, mut processor) = follower(&store_at(HZ));
+        let mut rig = Rig::new(
+            &processor,
+            &Format {
+                max_frames: BLOCK,
+                channels: 2,
+                events: 8,
+            },
+        );
+        let mut block = Block::new(0, BLOCK, RATE);
+        let mut render = |processor: &mut AudioItemPlayerProcessor, at| {
+            rig.clear_inputs(BLOCK);
+            assert!(rig.input::<Timeline>(0).unwrap().push(TimelineEvent {
+                offset: 0,
+                position: Samples(at),
+                playing: true,
+                bpm: 120.,
+                quarters_past: 0.,
+                metronome: false,
+                rate: 1.,
+                fraction: 0.,
+                looping: Default::default(),
+                meter: Default::default(),
+            }));
+            rig.run(processor, &block);
+            block = block.next();
+            rig.output::<Audio>(0).unwrap().channel(0)[..BLOCK as usize].to_vec()
+        };
+        let at = i64::from(HZ) / 2;
+        follower.follow_part(&after);
+        let first = processor.schedule.read().contents.clone();
+        assert!(first.clips[0].clip.guide.is_some());
+        if resume {
+            render(&mut processor, at);
+            follower.follow_part(&before);
+            render(&mut processor, at);
+            follower.follow_part(&after);
+            assert!(Arc::ptr_eq(&first, &processor.schedule.read().contents));
+        }
+        render(&mut processor, at + i64::from(BLOCK))
+    };
+    let expected = play(false);
+    assert!(expected.iter().any(|x| x.abs() > 0.));
+    assert_eq!(play(true), expected);
+}
