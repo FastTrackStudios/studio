@@ -129,16 +129,28 @@ fn split(project: &ProjectState, to: &mut Edited, on: &On, at: &[f64]) -> Done {
 /// # Errors
 /// What the item contract refuses.
 pub fn cut(to: &mut Edited, items: &[Item], at: &[f64]) -> Result<u32, ArrangeError> {
-    cut_each(to, items, |_| at.to_vec())
+    // Keep the original cut index across staggered grouped takes. A
+    // local index would put unrelated pieces in the same group.
+    let ordered = at.is_sorted();
+    cut_each(to, items, |item| {
+        let range = if ordered {
+            let first = at.partition_point(|&time| time <= item.position);
+            let end = at.partition_point(|&time| time < item.end());
+            first..end
+        } else {
+            0..at.len()
+        };
+        range.map(|i| (i, at[i]))
+    })
 }
 
 /// [`cut`], each item at places of its own, as many for every one.
-fn cut_each(to: &mut Edited, items: &[Item], at: impl Fn(&Item) -> Vec<f64>) -> Result<u32, ArrangeError> {
+fn cut_each<I: IntoIterator<Item = (usize, f64)>>(to: &mut Edited, items: &[Item], at: impl Fn(&Item) -> I) -> Result<u32, ArrangeError> {
     let mut groups = Groups::new();
     let mut cuts = 0;
     for item in items {
         let mut piece = item.id;
-        for (n, at) in at(item).into_iter().enumerate() {
+        for (n, at) in at(item) {
             let Some(later) = to.split(piece, at)? else { continue };
             cuts += 1;
             to.regroup(later, item.group, n, &mut groups)?;
@@ -720,7 +732,7 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
         .cloned()
         .collect();
 
-    cut_each(to, &across, |item| vec![place(item)])?;
+    cut_each(to, &across, |item| [(0, place(item))])?;
     let later: Vec<Item> = to
         .items
         .all()

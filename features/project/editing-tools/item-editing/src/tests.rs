@@ -2377,3 +2377,20 @@ fn automation_follows_items_through_a_group_move_copy_and_ripple() {
         assert_eq!(out.automation, song.automation);
     }
 }
+
+#[test]
+fn staggered_group_splits_use_the_same_global_cut() {
+    let grouped = |item: Item| Item { group: Some(7), ..item };
+    let project = with([grouped(piece(1, AMP, 0., 4., 0.)), grouped(piece(2, DI, 2., 2., 0.))]);
+    let (cut, outcome) = after(
+        &project,
+        &R::SplitItems {
+            on: on(&[1]),
+            at: vec![4., 3., 0., 1., 3.],
+        },
+    );
+    assert_eq!(outcome.report.made.len(), 3);
+    let group = |track, at| cut.items.on(track).find(|i| i.position == at).unwrap().group;
+    assert_ne!(group(AMP, 1.), group(DI, 3.));
+    assert_eq!(group(AMP, 3.), group(DI, 3.));
+}
