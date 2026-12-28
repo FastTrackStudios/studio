@@ -78,10 +78,11 @@ impl GlueFiles {
         self.next.get_or_init(|| {
             let (next, asked) = std::sync::mpsc::channel::<PathBuf>();
             let worker = self.loads.clone();
+            let playback = self.inner.clone();
             let (make, render, jobs) = (self.make, self.render, self.jobs.clone());
             let _ = std::thread::Builder::new().name("printing glue".into()).spawn(move || {
                 for path in asked {
-                    let result = pending::complete(&path, render, make, jobs.as_ref());
+                    let result = pending::complete(&path, render, &playback, make, jobs.as_ref());
                     if let Err(why) = &result {
                         tracing::warn!(%why, "glue recording remains pending");
                     }

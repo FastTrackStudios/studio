@@ -3,7 +3,7 @@
 //! until a complete, synced WAV has been published without replacement.
 use super::{Glue, Render};
 use item::{Item, ItemEnvelopes, KindValue};
-use media::{MediaId, MediaStoreRef};
+use media::{MediaId, MediaStore as _, MediaStoreRef};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -120,6 +120,9 @@ impl Glue {
         }
         let path = folder.join(format!("Glue-{}.wav", blake3::hash(&bytes).to_hex()));
         let pending = path.with_extension("gluing");
+        if path.try_exists().map_err(|e| e.to_string())? || path.with_extension("gluing.partial").symlink_metadata().is_ok() {
+            return Err("Glue recording name already in use".into());
+        }
         let mut file = File::create_new(&pending).map_err(|e| e.to_string())?;
         if let Err(why) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
             drop(file);
@@ -144,9 +147,27 @@ pub(super) fn pending(id: &MediaId, folder: &Path) -> Option<PathBuf> {
     Some(path)
 }
 
+fn reader_for<'a>(
+    playback: &MediaStoreRef,
+    rate: SampleRate,
+    mut paths: impl Iterator<Item = &'a PathBuf>,
+    make: fn(SampleRate) -> MediaStoreRef,
+) -> MediaStoreRef {
+    if paths.all(|path| {
+        playback
+            .audio(MediaId(path.to_string_lossy().into_owned()))
+            .is_some_and(|audio| audio.info.rate == rate.hz())
+    }) {
+        playback.clone()
+    } else {
+        make(rate)
+    }
+}
+
 pub(super) fn complete(
     path: &Path,
     render: Render,
+    playback: &MediaStoreRef,
     make: fn(SampleRate) -> MediaStoreRef,
     jobs: Option<&jobs::JobsRef>,
 ) -> Result<(), String> {
@@ -177,17 +198,19 @@ pub(super) fn complete(
     };
     validate()?;
     let rate = SampleRate::new(recipe.rate).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension(format!(
-        "{}.{}.partial",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_err(|e| e.to_string())?
-            .as_nanos()
-    ));
+    // The recipe lock reserves this sibling for one writer. A crash
+    // can leave a prefix of its WAV. Never reopen it for writing, even
+    // if the name has been replaced with a link.
+    let tmp = path.with_extension("gluing.partial");
+    if tmp.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        std::fs::remove_file(&tmp).map_err(|e| e.to_string())?;
+    }
     let out = File::create_new(&tmp).map_err(|e| e.to_string())?;
     let envelopes = recipe.envelopes.into_iter().map(Envelope::restore).collect();
-    let printed = super::print(rate, render, &out, &make(rate), &recipe.items, &envelopes, jobs);
+    // All paths in a recipe are absolute. Reuse the open song's samples
+    // when possible, even if its working folder changes during the print.
+    let media = reader_for(playback, rate, recipe.sources.keys(), make);
+    let printed = super::print(rate, render, &out, &media, &recipe.items, &envelopes, jobs);
     drop(out);
     let result = printed
         .and_then(|()| validate())
@@ -220,6 +243,19 @@ mod tests {
         let volume = ride.volume[0].value as f32;
         let take = ride.takes[0].volume[0].value as f32;
         write(&[volume, 0.2], &[-0.3, take])
+    }
+
+    #[test]
+    fn glue_shares_only_complete_recordings_at_the_original_rate() {
+        let playback = Memory::with([("source.wav", vec![0.1])]);
+        let paths = [PathBuf::from("source.wav"), PathBuf::from("other.wav")];
+        let uses_playback = |hz, n| {
+            let store = reader_for(&playback, SampleRate::new(hz).unwrap(), paths[..n].iter(), reader);
+            std::sync::Arc::ptr_eq(&store, &playback)
+        };
+        assert!(uses_playback(RATE, 1));
+        assert!(!uses_playback(RATE, 2));
+        assert!(!uses_playback(RATE * 2, 1));
     }
 
     fn setup(folder: &Path) -> (Glue, Vec<Item>) {
@@ -256,6 +292,8 @@ mod tests {
         drop(curves);
         assert!(!path.exists());
         assert!(path.with_extension("gluing").is_file());
+        let partial = path.with_extension("gluing.partial");
+        std::fs::write(&partial, b"RIFF").unwrap();
         drop(glue);
         drop(row);
         let fresh = super::super::with_glue_files(Memory::with([]), print_block, reader, None);
@@ -264,6 +302,7 @@ mod tests {
         assert!(fresh.wait_loaded(std::time::Duration::from_secs(10)));
         assert_eq!(std::fs::read(&old).unwrap(), std::fs::read(&path).unwrap());
         assert!(!path.with_extension("gluing").exists());
+        assert!(!partial.exists());
         assert_eq!(fresh.loads_ended(), 1);
     }
 
@@ -279,6 +318,7 @@ mod tests {
                     write(&[0.2], &[0.3])?;
                     Err("disk full".into())
                 },
+                &reader(glue.rate),
                 reader,
                 None
             )
@@ -287,7 +327,7 @@ mod tests {
         assert!(!path.exists());
         assert!(path.with_extension("gluing").is_file());
         std::fs::write(dir.path().join("source.wav"), b"changed").unwrap();
-        assert!(complete(&path, print_block, reader, None).is_err());
+        assert!(complete(&path, print_block, &reader(glue.rate), reader, None).is_err());
         assert!(!path.exists());
     }
 }
