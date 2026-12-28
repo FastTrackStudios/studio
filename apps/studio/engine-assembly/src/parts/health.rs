@@ -325,10 +325,14 @@ impl Engine {
         // track's notes stop (or start) going to it as events.
         let state = self.project.state();
         // And the loop the transport plays round: in every timeline.
-        let looped = mix.set_looping(looping_of(&self.transport.state()));
+        // Between blocks a report must not put back the previous range
+        // over a newer one just sent by a ruler drag.
+        let looped = mix.set_looping(looping_of(&self.transport.sent()));
         let crashed = !ending && mix.make_crashed_again(&said);
-        if mix.read_claims(&state) || looped || crashed {
+        if mix.read_claims(&state) || crashed {
             mix.follow(&state);
+        } else if looped {
+            mix.follow_loop(|| state.clone());
         }
         mix.graph.collect();
         mix.release_gone();

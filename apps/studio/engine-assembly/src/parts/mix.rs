@@ -1735,6 +1735,39 @@ impl Mix {
         changed
     }
 
+    /// A loop changes only the landing in each player and the boundaries
+    /// given to hosted instruments. Use the song those players are playing.
+    /// Document changes have their own follow under this same lock.
+    pub(crate) fn follow_loop(&mut self, current: impl FnOnce() -> ProjectState) {
+        let Some(last) = self.previous.as_ref().filter(|_| {
+            self.coming.is_none() && self.swapped.is_empty() && self.opening_at.is_none() && !self.uncommitted && !self.loading.loading()
+        }) else {
+            return self.follow(&current());
+        };
+        if self.hosting.as_ref().is_some_and(|host| host.feed.is_some()) && self.effects.values().any(|node| node.instance.is_some()) {
+            let project = last.frozen.as_ref().unwrap_or(&last.original);
+            let song = Song {
+                tempo: &project.tempo,
+                timebases: &project.timebases,
+                envelopes: &strips::item_envelopes(project),
+            };
+            let plays: Vec<_> = self
+                .kinds
+                .players()
+                .map(|part| Plays {
+                    kind: part.kind(),
+                    outputs: part.outputs(),
+                })
+                .collect();
+            let mut checked = std::mem::take(&mut self.checked);
+            self.give_timelines(project, &song, &plays, &mut checked, None);
+            self.checked = checked;
+        }
+        if let Some((start, _)) = self.looping {
+            self.players.values().for_each(|player| player.land_loop(start));
+        }
+    }
+
     /// Which tracks' hosted plug-ins have claimed their timeline's playback
     /// now: whether that changed (the tracks' players then follow again).
     ///
@@ -3104,5 +3137,266 @@ mod tests {
             "the edit plays in every show"
         );
         assert_ne!(again.profile.effects.get("glow"), stage.profile.effects.get("glow"));
+    }
+}
+
+#[cfg(test)]
+mod loop_tests {
+    use crate::{BufferGuard, Config, Engine, Output};
+    use audio::Audio;
+    use effect_chains::{EffectsAction, Owner};
+    use item::{ItemAction, ItemId};
+    use midi_item::{MidiItem, Note, NoteId};
+    use plugin_host::{InstanceId, PluginError, TimelineFeed, TrackTimeline};
+    use processor::{Inputs, Outputs, Port, Processor};
+    use project::{Project, ProjectAction};
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering},
+    };
+    use track::{Track, TrackAction, TrackId};
+    use transport::{Transport, TransportAction::*};
+
+    // The test host passes a timeline to the processor just as an instrument
+    // would: the audio block reads the current boundaries without a lock.
+    #[derive(Default)]
+    struct Reader {
+        ranges: Mutex<Vec<Option<(f64, f64)>>>,
+        gain: AtomicU32,
+        processed: AtomicU32,
+    }
+
+    impl TimelineFeed for Reader {
+        fn set_timeline(&self, _: InstanceId, timeline: Option<TrackTimeline>) -> Result<(), PluginError> {
+            let Some(timeline) = timeline else { return Ok(()) };
+            assert!(!timeline.notes.is_empty());
+            let range = timeline.loop_qn;
+            self.ranges.lock().unwrap().push(range);
+            let gain = range.map_or(0.25, |(a, b)| (0.5 + a * 0.1 + b * 0.2) as f32);
+            self.gain.store(gain.to_bits(), Ordering::Release);
+            Ok(())
+        }
+
+        fn playback_claimed(&self, _: InstanceId) -> Result<bool, PluginError> {
+            Ok(false)
+        }
+    }
+
+    struct Hosted(Arc<Reader>);
+
+    impl Processor for Hosted {
+        fn name(&self) -> &'static str {
+            "timeline gain"
+        }
+        fn ports(&self) -> &[Port] {
+            const THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+            THROUGH
+        }
+        fn process(&mut self, block: &time::Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+            let input = inputs.get::<Audio>(0).unwrap();
+            let output = outputs.get_mut::<Audio>(0).unwrap();
+            let gain = f32::from_bits(self.0.gain.load(Ordering::Acquire));
+            for ch in 0..output.channels() {
+                let source = input.channel(ch.min(input.channels() - 1));
+                for (out, sample) in output.channel_mut(ch).iter_mut().zip(source).take(block.frames as usize) {
+                    *out = sample * gain;
+                }
+            }
+            self.0.processed.fetch_add(block.frames, Ordering::Release);
+        }
+    }
+
+    fn song(folder: &std::path::Path, guard: bool, reader: Arc<Reader>) -> Engine {
+        let host = Arc::new(plugin_host_fake::FakeHost::new());
+        let sound = reader.clone();
+        let hosting = effect_making::Hosting {
+            host,
+            sound: Box::new(move |_, _, _| Ok(Box::new(Hosted(sound.clone())))),
+            feed: Some(reader),
+            reloading: None,
+            catalog: None,
+            prepare_apart: None,
+            late_answers: None,
+            rescan: None,
+            offline_failure: None,
+        };
+        let engine = crate::start_hosting(
+            Config {
+                output: Output::Offline,
+                block_frames: 128,
+                buffer_guard: guard.then_some(BufferGuard { block: 512, window_ms: 10 }),
+                ..Config::default()
+            },
+            Some(hosting),
+        )
+        .unwrap();
+        engine.new_session(&folder.join("Song")).unwrap();
+        let path = folder.join("tone.wav");
+        let mut wav = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48000,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
+        )
+        .unwrap();
+        for f in 0..96000 {
+            wav.write_sample((f as f32 * 0.031).sin() * 0.4).unwrap();
+        }
+        wav.finalize().unwrap();
+        let track = TrackId(1);
+        let mut clip = audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), track, 0., 1.5);
+        clip.rate = 1.25;
+        clip.preserve_pitch = true;
+        let mut notes = MidiItem::new();
+        notes.notes.insert(NoteId(1), Note::new(0, 120, 60, 100));
+        let block = signal::Block::new("1", signal::BlockKind::from_processor(&plugin_host_fake::gain(), String::new()));
+        engine
+            .project
+            .execute_all(vec![
+                TrackAction::AddTrack {
+                    track: Track::new(track, "Loop"),
+                }
+                .into(),
+                ItemAction::AddItem { item: clip }.into(),
+                ItemAction::AddItem {
+                    item: notes.item(ItemId(2), track, 0., 1.5),
+                }
+                .into(),
+                ProjectAction::Effects(EffectsAction {
+                    owner: Owner::Track(track),
+                    action: signal::ChainAction::AddBlock {
+                        layer: signal::MAIN.into(),
+                        block,
+                        at: None,
+                    },
+                }),
+            ])
+            .unwrap();
+        let body = serde_json::from_value(serde_json::json!({"action":"render_ahead.set_render_ahead","on":guard})).unwrap();
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::from_value(body).unwrap(),
+            })
+            .unwrap();
+        engine.transport.execute(SetMetronome { on: false }).unwrap();
+        engine
+    }
+
+    fn passes(guard: bool, full: bool) -> Vec<Vec<u8>> {
+        let folder = tempfile::tempdir().unwrap();
+        let reader = Arc::new(Reader::default());
+        let engine = song(folder.path(), guard, reader.clone());
+        let change = |action| {
+            if full {
+                engine.transport.execute(action).unwrap();
+                let mut mix = engine.mix.lock().unwrap();
+                if mix.set_looping(super::super::health::looping_of(&engine.transport.sent())) {
+                    mix.follow(&engine.project.state());
+                }
+            } else {
+                engine.move_transport(action).unwrap();
+            }
+        };
+        let range = |a: u64, b: u64| {
+            change(SetLoopRange {
+                start: a as f64 / 48000.,
+                end: b as f64 / 48000.,
+            })
+        };
+        let mut audio = Vec::new();
+        let mut required = 512;
+        let mut render = |frames| {
+            audio.push(engine.render_wav(frames).unwrap());
+            required += frames as u32;
+            // Stop the offline device between gestures. Otherwise a different
+            // number of blocks can already be processed at the old gain,
+            // even between two identical full follows. One guard quantum
+            // is the whole reserve here. Wait until it is full.
+            if let Some(guard) = &engine.guard {
+                let c = &guard.counters;
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                while c.fill_frames.load(Ordering::Acquire) < 512 || reader.processed.load(Ordering::Acquire) < required {
+                    assert!(std::time::Instant::now() < deadline, "Guard did not refill after {frames} frames");
+                    std::thread::yield_now();
+                }
+                // A rewind after an edit may have rendered some frames twice.
+                required = reader.processed.load(Ordering::Acquire);
+            }
+        };
+        range(2048, 10240);
+        change(SetLooping { on: true });
+        engine.transport.execute(Play).unwrap();
+        // Three complete wraps, then 2048 frames into the next pass.
+        render(2048 + 3 * 8192 + 2048);
+        let head = || engine.transport.state().position_at(engine.transport.now()).0;
+        assert_eq!(head(), 4096);
+        // Ahead of the playhead, around it, then wholly behind it.
+        let followed = || {
+            let mix = engine.mix.lock().unwrap();
+            std::ptr::from_ref(mix.previous.as_deref().expect("a settled song"))
+        };
+        let last = followed();
+        range(6144, 14336);
+        if !full {
+            assert_eq!(last, followed(), "the current mix stayed in place");
+        }
+        render(1024);
+        range(4096, 12288);
+        render(1024);
+        range(1024, 5120);
+        render(1024);
+        // Edit and change the loop in the same block.
+        range(1024, 9216);
+        engine
+            .project
+            .execute_all(vec![
+                mixer::MixerAction::SetVolume {
+                    id: mixer::StripId::Track(TrackId(1)),
+                    gain: 0.62,
+                }
+                .into(),
+            ])
+            .unwrap();
+        render(4096);
+        change(SetLooping { on: false });
+        render(12288);
+        assert!(head() > 9216);
+        let mut ranges = reader.ranges.lock().unwrap();
+        ranges.dedup();
+        assert_eq!(ranges.iter().flatten().count(), 5, "{ranges:?}");
+        assert_eq!(ranges.last(), Some(&None));
+        assert!(audio.iter().all(|wav| {
+            hound::WavReader::new(std::io::Cursor::new(wav))
+                .unwrap()
+                .samples::<f32>()
+                .any(|x| x.unwrap().abs() > 0.001)
+        }));
+        drop(ranges);
+        change(SetLooping { on: true });
+        let (export, frames) = engine.render_song_wav().unwrap();
+        assert!(frames > 48000, "the loop did not truncate the song");
+        audio.push(export);
+        audio
+    }
+
+    #[test]
+    fn loop_landings_match_full_follows_across_three_wraps_and_live_changes() {
+        for guard in [false, true] {
+            let old = passes(guard, true);
+            for (name, other) in [("full control", passes(guard, true)), ("direct", passes(guard, false))] {
+                assert_eq!(old.len(), other.len());
+                for (i, (a, b)) in old.iter().zip(&other).enumerate() {
+                    assert!(
+                        a == b,
+                        "{name}, Guard {guard}, pass {i}, first differing byte {:?}",
+                        a.iter().zip(b).position(|(x, y)| x != y)
+                    );
+                }
+            }
+        }
     }
 }
