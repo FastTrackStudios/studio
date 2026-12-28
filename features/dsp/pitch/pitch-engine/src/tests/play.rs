@@ -390,3 +390,35 @@ fn psola_follows_a_falling_voice_without_allocating() {
         }
     });
 }
+
+#[test]
+fn a_new_play_repeats_the_opening_but_a_rolling_locate_keeps_the_tail() {
+    let (control, mut effect) = Pitch::new(RATE, FRAMES);
+    control.set(&ParameterId::name(id::SEMITONES), Normalized::new(0.25)).unwrap();
+    let mut rig = Rig::new(&effect, &FORMAT);
+    let mut block = Block::new(0, 128, RATE);
+    let mut run = |rolling: bool| {
+        let mut samples = Vec::new();
+        for i in 0..101 {
+            rig.clear_inputs(128);
+            for c in 0..2 {
+                for k in 0..128 {
+                    rig.input::<Audio>(0).unwrap().channel_mut(c)[k] = input(i * 128 + k, c);
+                }
+            }
+            architect::rt::assert_no_alloc(|| {
+                if rolling && i == 39 {
+                    effect.restart_dynamics(true);
+                }
+                rig.run(&mut effect, &block);
+            });
+            samples.extend_from_slice(&rig.output::<Audio>(0).unwrap().channel(0)[..128]);
+            block = block.next();
+        }
+        architect::rt::assert_no_alloc(|| effect.restart_dynamics(false));
+        samples
+    };
+    let opening = run(false);
+    assert!(opening.iter().any(|&x| x != 0.));
+    assert_eq!(opening, run(true));
+}

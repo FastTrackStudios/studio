@@ -347,6 +347,15 @@ impl PitchController {
 }
 
 impl Processor for PitchProcessor {
+    fn restart_dynamics(&mut self, rolling: bool) {
+        if rolling {
+            return;
+        }
+        self.chain.reset();
+        self.ring.fill([0.; 4]);
+        self.ring_at = 0;
+    }
+
     fn name(&self) -> &'static str {
         "pitch"
     }

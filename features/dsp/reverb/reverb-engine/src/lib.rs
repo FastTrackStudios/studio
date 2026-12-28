@@ -552,6 +552,17 @@ impl ReverbController {
 }
 
 impl Processor for ReverbProcessor {
+    fn restart_dynamics(&mut self, rolling: bool) {
+        if rolling {
+            return;
+        }
+        self.follow = Follow::default();
+        self.tempo = None;
+        self.has_played = false;
+        sync_at(&mut self.chain, &self.playing, None);
+        // process resets the chain after applying the opening controls.
+    }
+
     fn name(&self) -> &'static str {
         "reverb"
     }
@@ -633,8 +644,15 @@ impl Processor for ReverbProcessor {
         // The block in runs of the timeline, each at its tempo.
         self.runs.clear();
         if let Some(timeline) = inputs.get::<Timeline>(1) {
+            // The compensated timeline may still deliver stopped stamps
+            // after Play. A fresh export has no tempo until the first
+            // playing stamp arrives alongside the delayed audio.
+            let opening = self.tempo.is_none() && timeline.before_delay().is_some_and(|clock| clock.playing);
             let runs = &mut self.runs;
             self.follow.block(timeline, frames as u32, |run| {
+                if opening && !run.playing && runs.is_empty() {
+                    return;
+                }
                 if runs.len() < runs.capacity() {
                     runs.push(run);
                 }

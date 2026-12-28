@@ -956,7 +956,7 @@ pub(crate) fn input_hearing(strip: &mixer::Strip, recording: bool) -> device_inp
     device_input::Hearing { channel, pair, heard }
 }
 
-fn playback_detector(project: &ProjectState, owner: effect_chains::Owner, block: &signal::Block) -> bool {
+fn follows_playback(project: &ProjectState, owner: effect_chains::Owner, block: &signal::Block) -> bool {
     use effect_chains::Owner;
     let playback = match owner {
         Owner::Track(track) => !project.mixer.strip(track).hears_input(false, false),
@@ -980,6 +980,8 @@ fn playback_detector(project: &ProjectState, owner: effect_chains::Owner, block:
                 | "bass-enhancer"
                 | "pitch-correction"
                 | "drum-trigger"
+                | "pitch"
+                | "reverb"
         )
 }
 
@@ -1357,7 +1359,7 @@ impl Mix {
             };
             if let Some(controller) = &node.controller {
                 if self.rendering == effect_making::Rendering::Live {
-                    controller.playback_learning(playback_detector(project, run.owner, &node.made));
+                    controller.playback_learning(follows_playback(project, run.owner, &node.made));
                 }
                 controller.collect();
             }
@@ -2747,7 +2749,7 @@ impl Mix {
                         // A device may process the graph as soon as commit
                         // returns, before follow_values reaches this insert.
                         if self.rendering == effect_making::Rendering::Live {
-                            controller.playback_learning(playback_detector(project, owner, &block));
+                            controller.playback_learning(follows_playback(project, owner, &block));
                         }
                         let status = EffectStatus::Ready {
                             name: processor::Processor::name(&processor),

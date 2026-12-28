@@ -334,6 +334,7 @@ impl Learning {
 pub struct EffectSlot {
     playback: Arc<AtomicBool>,
     learning: Learning,
+    motion: bool,
     effect: Box<dyn Processor>,
     share: Arc<AtomicU32>,
     needs_delay: Arc<AtomicBool>,
@@ -453,6 +454,7 @@ impl EffectSlot {
         let slot = EffectSlot {
             playback: controller.playback.clone(),
             learning: Learning::default(),
+            motion: matches!(effect.name(), "pitch" | "reverb"),
             sound_in: sound_port(ports, Direction::Input, "in"),
             sound_out: sound_port(ports, Direction::Output, "out"),
             returns_out: ports
@@ -828,14 +830,20 @@ impl EffectSlot {
         };
         let rolling = self.learning.next.is_some();
         let (playing, restart) = self.learning.passage(events, block.frames);
-        if restart {
+        // A rolling locate keeps the overlap and tail, including
+        // the delayed dry path. A new Play starts a new performance.
+        if restart && !(rolling && self.motion) {
             self.effect.restart_dynamics(rolling);
             for line in &mut self.lines {
                 line.fill(0.);
             }
             self.sleep = SleepState::default();
         }
+        // A silent block can be a gap in a predelay or an FFT
+        // window. After Stop let the normal graph tail policy decide
+        // when to sleep. Before the first Play there is no such tail.
         if playing
+            || (self.motion && self.learning.ran)
             || self
                 .ports
                 .iter()
