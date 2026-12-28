@@ -516,6 +516,8 @@ pub struct Delay {
     right: Vec<f64>,
     /// What its envelopes hold.
     automated: Automated,
+    mix_events: Vec<(u64, f64)>,
+    mix_targets: Vec<f64>,
 }
 
 /// The most runs of the timeline one block is played in; more (a loop
@@ -577,6 +579,8 @@ impl Delay {
             vec![0.0; frames],
             vec![0.0; frames],
             Automated::new(delay::parameters()),
+            Vec::with_capacity(frames),
+            Vec::with_capacity(frames),
         )
     }
 }
@@ -695,16 +699,31 @@ impl Processor for DelayProcessor {
         PORTS
     }
 
-    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+    fn automate(&mut self, at: u64, index: u32, value: f64) {
+        if index as usize == MIX && value.is_finite() && self.mix_events.len() < self.mix_events.capacity() {
+            self.mix_events.push((at, value.clamp(0., 1.)));
+        }
         self.automated.hold(index, value);
     }
 
     fn release_automation(&mut self) {
         self.automated.release();
+        self.mix_events.clear();
     }
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let frames = (block.frames as usize).min(self.left.len());
+        self.mix_targets.clear();
+        if !self.mix_events.is_empty() {
+            let mut mix = self.playing.0[MIX];
+            for (when, value) in self.mix_events.drain(..) {
+                let offset = (when.saturating_sub(block.start) as usize).min(frames);
+                self.mix_targets.resize(offset, mix);
+                mix = value;
+            }
+            self.mix_targets.resize(frames, mix);
+        }
         let mut arrived = false;
         let mut leaving = None;
         while let Some((chain, values)) = self.chains.pop() {
@@ -791,6 +810,11 @@ impl Processor for DelayProcessor {
                 }
             });
         }
+        if !self.has_played
+            && let Some(&initial) = self.mix_targets.first()
+        {
+            self.chain.mix = initial;
+        }
         // Without a timeline there may be no first tempo event to
         // initialize the ramps from the saved and automated controls.
         if !self.has_played && frames != 0 && self.runs.first().is_none_or(|run| run.offset != 0) {
@@ -819,16 +843,28 @@ impl Processor for DelayProcessor {
             let from = (run.offset as usize).max(at).min(frames);
             let end = end.max(from).min(frames);
             if from > at {
-                self.chain
-                    .process_heard(&mut self.left[at..from], &mut self.right[at..from], |wet| seen.wet(wet));
+                self.chain.process_with_mix(
+                    &mut self.left[at..from],
+                    &mut self.right[at..from],
+                    self.mix_targets.get(at..from).unwrap_or_default(),
+                    |wet| seen.wet(wet),
+                );
             }
-            self.chain
-                .process_heard(&mut self.left[from..end], &mut self.right[from..end], |wet| seen.wet(wet));
+            self.chain.process_with_mix(
+                &mut self.left[from..end],
+                &mut self.right[from..end],
+                self.mix_targets.get(from..end).unwrap_or_default(),
+                |wet| seen.wet(wet),
+            );
             at = end;
         }
         if at < frames {
-            self.chain
-                .process_heard(&mut self.left[at..frames], &mut self.right[at..frames], |wet| seen.wet(wet));
+            self.chain.process_with_mix(
+                &mut self.left[at..frames],
+                &mut self.right[at..frames],
+                self.mix_targets.get(at..frames).unwrap_or_default(),
+                |wet| seen.wet(wet),
+            );
         }
         seen.end();
         self.has_played |= frames != 0;

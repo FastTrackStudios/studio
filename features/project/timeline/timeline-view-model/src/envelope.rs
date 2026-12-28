@@ -347,20 +347,35 @@ pub fn draft(project: &ProjectState, id: EnvelopeId, edit: &Edit, lane: f64) -> 
 /// `value` of the parameter at `address`, as its lane says it: a volume in
 /// dB, a pan by its side, a mute's state, anything else by its share.
 pub fn said(address: &parameters::Address, value: f64) -> String {
+    label(address, value, 0)
+}
+
+pub(crate) fn precise(address: &parameters::Address, value: f64) -> String {
+    label(address, value, 1)
+}
+
+fn label(address: &parameters::Address, value: f64, digits: usize) -> String {
     use automation::Target;
     if crate::is_mute(address) {
         return if value > 0.5 { "Muted" } else { "Open" }.into();
     }
     if automation::edits::is_gain(address) {
+        if digits > 0 && value > 0.00001 {
+            return format!("{:.2} dB", 20.0 * value.log10());
+        }
         return format!("{} dB", mixer_view_model::db_label(value));
     }
     match Target::from_address(address) {
-        Some(Target::Pan(_) | Target::MasterPan | Target::SendPan(_) | Target::PanPreFx(_)) => match (value * 100.0).round() {
-            0.0 => "C".to_owned(),
-            side if side < 0.0 => format!("{:.0} L", -side),
-            side => format!("{side:.0} R"),
-        },
-        _ => format!("{:.0} %", lane_value(address, value) * 100.0),
+        Some(Target::Pan(_) | Target::MasterPan | Target::SendPan(_) | Target::PanPreFx(_)) => {
+            let scale = if digits == 0 { 1.0 } else { 10.0 };
+            let side = (value * 100.0 * scale).round() / scale;
+            match side {
+                0.0 => "C".to_owned(),
+                side if side < 0.0 => format!("{:.digits$} L", -side),
+                side => format!("{side:.digits$} R"),
+            }
+        }
+        _ => format!("{:.digits$} %", lane_value(address, value) * 100.0),
     }
 }
 

@@ -759,7 +759,12 @@ fn envelopes(look: &Look, laid: &Laid<'_>, pps: f64, name_of: &dyn Fn(TrackId) -
                 Anchor::new(
                     format!("{lane}@{area}"),
                     format!("envelope-lane@{area}"),
-                    rect(at.x0, top + at.y0, at.width(), at.height()),
+                    // Keep the full scale clickable, including the zero line.
+                    if area == "foot" {
+                        rect(-width, top + height - at.height(), width, at.height())
+                    } else {
+                        rect(at.x0, top + at.y0, at.width(), at.height())
+                    },
                 )
                 .inside(&lane),
             );

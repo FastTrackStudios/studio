@@ -79,7 +79,8 @@ fn read(mut source: impl Read, expected: &str) -> Option<Place> {
         && (timeline::MIN_ZOOM..=timeline::MAX_ZOOM).contains(&view.zoom)
         && (timeline::MIN_ROWS..=timeline::MAX_ROWS).contains(&view.rows)
         && place.seconds.is_none_or(|s| s >= 0.)
-        && view.scroll >= 0.
+        // Zooming out near the start can put the left edge before zero.
+        && view.scroll.is_finite()
         && view.top >= 0.)
         .then_some(place)
 }
@@ -204,6 +205,7 @@ fn reopening_restores_expanded_folders_and_selection_together() {
     t.view.master = Some(true);
     t.view.automation = true;
     t.view.top = 123.;
+    t.view.scroll = -0.06272172441287913;
     t.presence.edit_cursor = 42.;
     let mut place = Place::of(&t);
     place.seconds = Some(23.);

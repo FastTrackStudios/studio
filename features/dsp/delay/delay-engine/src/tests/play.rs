@@ -342,3 +342,44 @@ fn the_tone_is_a_high_cut_from_500_hz_to_20_khz_even_in_pitch() {
     assert!((crate::tone_hz(0.5) - 3_162.277_660_168_379).abs() < 1e-6);
     assert_eq!(crate::tone_hz(-1.0), 500.0);
 }
+
+#[test]
+fn mix_events_follow_their_frames_across_buffer_sizes() {
+    fn play(size: u32) -> Vec<f32> {
+        let (_controller, mut delay) = Delay::new(RATE, size);
+        let mut rig = Rig::new(
+            &delay,
+            &Format {
+                max_frames: size,
+                ..FORMAT
+            },
+        );
+        let mut out = Vec::new();
+        let mut block = Block::new(0, size, RATE);
+        let index = delay::position(id::MIX).unwrap() as u32;
+        for _ in 0..4096 / size {
+            rig.clear_inputs(size);
+            let sound = rig.input::<Audio>(0).unwrap();
+            for channel in 0..2 {
+                sound.channel_mut(channel).fill(0.3);
+            }
+            architect::rt::assert_no_alloc(|| {
+                for (when, value) in [(0, 0.), (159, 0.6), (401, 0.2), (1091, 0.9), (2563, 0.1)] {
+                    if (block.start..block.start + u64::from(size)).contains(&when) {
+                        delay.automate(when, index, value);
+                    }
+                }
+                rig.run(&mut delay, &block);
+            });
+            out.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+            block = block.next();
+        }
+        out
+    }
+    let small = play(128);
+    assert_ne!(small[0], small[250]);
+    for size in [256, 1024] {
+        let large = play(size);
+        assert_eq!(small.iter().zip(&large).position(|(a, b)| a != b), None);
+    }
+}

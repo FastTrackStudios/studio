@@ -457,16 +457,16 @@ pub fn profile(bindings: &Bindings) -> Profile {
                 tool: BANDS.to_owned(),
             },
             Pick {
-                over: "envelope-head".into(),
-                held: None,
-                on: tool::Trigger::press(tool::Button::Left, 1),
-                tool: ENVELOPE.to_owned(),
-            },
-            Pick {
                 over: "envelope-lane@foot".into(),
                 held: None,
                 on: tool::Trigger::press(tool::Button::Left, 1),
                 tool: LANE_HEIGHT.to_owned(),
+            },
+            Pick {
+                over: "envelope-head".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 1),
+                tool: ENVELOPE.to_owned(),
             },
             Pick {
                 over: "envelope-lane".into(),
@@ -1640,6 +1640,13 @@ struct Pressed {
     free: bool,
 }
 
+impl Pressed {
+    // Shift-click still extends a selection. Shift-drag makes fine moves.
+    fn fine(&self) -> bool {
+        self.pick == timeline::Pick::Add && matches!(self.holds, Holding::Point(_))
+    }
+}
+
 /// The envelope lane's id.
 pub const ENVELOPE: &str = "fts.envelope";
 
@@ -1670,10 +1677,11 @@ impl Envelope {
     fn landing(scene: &Scene, held: &Pressed, at: Point) -> (Option<Edit>, f64) {
         let pps = scene.pixels_per_second.max(f64::EPSILON);
         let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), held.free);
-        let seconds = held.from.0 + (at.x - held.at.x) / pps;
+        let speed = if held.fine() { 0.1 } else { 1.0 };
+        let seconds = held.from.0 + (at.x - held.at.x) * speed / pps;
         // As far up as the hand went, from where it took hold: a press a
         // little off a point moves it nowhere.
-        let up = -(at.y - held.at.y) / (held.height - 4.0).max(1.0);
+        let up = -(at.y - held.at.y) * speed / (held.height - 4.0).max(1.0);
         let mut lane = (held.from.1 + up).clamp(0.0, 1.0);
         let edit = match held.holds {
             Holding::Bend(point) => scene.project.automation.get(held.id).and_then(|env| {
@@ -1968,7 +1976,12 @@ impl Tool for Envelope {
                             readout,
                         });
                     }
-                    crate::envelope::draft(&scene.project, held.id, &edit, lane)
+                    let mut draft = crate::envelope::draft(&scene.project, held.id, &edit, lane)?;
+                    if held.fine() {
+                        let target = &draft.envelope.target;
+                        draft.readout = crate::envelope::precise(target, crate::value_at_lane(target, lane));
+                    }
+                    Some(draft)
                 });
                 Out::Preview {
                     readout: draft.as_ref().map(|draft| draft.readout.clone()),
