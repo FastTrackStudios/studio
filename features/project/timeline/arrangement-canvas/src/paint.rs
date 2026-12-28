@@ -1461,10 +1461,7 @@ impl Painter {
                 .iter()
                 .map(|sign| (sign.left.round(), sign.left.round() + sign.width))
                 .collect();
-            let bars: Vec<crate::ruler::Tick> = crate::ruler::ticks(&lanes.bars, &lanes.bar_beats, (left_s - 1.0, right_s), camera.zoom)
-                .into_iter()
-                .filter(|tick| tick.level == 0)
-                .collect();
+            let bars = crate::ruler::labels(&lanes.bars, &lanes.bar_beats, (left_s - 100. / camera.zoom, right_s), camera.zoom);
             for (x, tick) in crate::ruler::clear_ticks(bars, |at| camera.x_of(at).floor(), &taken) {
                 let label = tick.label.clone().unwrap_or_default();
                 // A number on the lit loop range: dark ink, to read on it.

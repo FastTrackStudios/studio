@@ -1116,6 +1116,8 @@ fn panel_geometry() -> Geometry {
             .with("name", Value::Text("Guitar harmony left".into())),
         Anchor::new("tcp:1@name", "tcp-row@name", r(-240.0, 4.0, 100.0, 20.0)).inside("tcp:1"),
         Anchor::new("tcp:1@volume", "tcp-row@volume", r(-120.0, 4.0, 20.0, 20.0)).inside("tcp:1"),
+        Anchor::new("tcp:1@fx", "tcp-row@fx", r(-86.0, 4.0, 20.0, 20.0)).inside("tcp:1"),
+        Anchor::new("tcp:1@routing", "tcp-row@routing", r(-26.0, 4.0, 20.0, 20.0)).inside("tcp:1"),
         Anchor::new("tcp:1@mute", "tcp-row@mute", r(-60.0, 4.0, 20.0, 20.0)).inside("tcp:1"),
         Anchor::new("tcp:1@envelopes", "tcp-row@envelopes", r(-260.0, 40.0, 20.0, 20.0)).inside("tcp:1"),
         Anchor::new("tcp:1@monitor", "tcp-row@monitor", r(-224.0, 34.0, 34.0, 20.0)).inside("tcp:1"),
@@ -2165,4 +2167,22 @@ fn armed_panel_rides_send_the_same_values_as_the_mixer_without_setting_the_balan
         }
         assert_eq!(*received.borrow(), expected, "{mode:?}");
     }
+}
+
+#[test]
+fn panel_fx_and_sends_open_without_changing_the_route() {
+    let mut panel = Panel::new(scene());
+    let down = |x| press(Point { x, y: 12. }, tool::Held::default());
+    assert_eq!(
+        panel.input(&panel_geometry(), &down(-76.)),
+        Out::Commit(vec![Act::Open(Opens::Effects(GUITAR))])
+    );
+    assert_eq!(
+        panel.input(&panel_geometry(), &down(-16.)),
+        Out::Commit(vec![Act::Menu {
+            target: Target::Sends(GUITAR),
+            at: Point { x: -16., y: 12. },
+            rename: false
+        }])
+    );
 }

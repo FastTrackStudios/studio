@@ -1419,7 +1419,7 @@ pub fn ArrangementView(
         }
     };
     // Where the view is scrolled: the view's own state (nothing scrolls
-    // natively), the rows no further than the last at the top (REAPER's).
+    // natively), the last row against the bottom edge.
     let rows_total = plan.iter().map(|(_, top, height)| top + height).fold(0.0f32, f32::max);
     let across = (view.scroll * view.zoom).max(0.0);
     let down = view.top.clamp(0.0, f64::from((rows_total - lanes_h).max(0.0)));
@@ -1442,6 +1442,29 @@ pub fn ArrangementView(
         f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H),
         f64::from((rows_total - lanes_h).max(0.0)),
     ));
+    if let Some(crate::NewTrack(mut pending)) = try_use_context::<crate::NewTrack>()
+        && let Some(id) = pending()
+        && let Some((_, top, height)) = plan
+            .iter()
+            .find(|(kind, _, _)| matches!(kind,ArrangeRowKind::Track(i) if tracks[*i].id==mixer::StripId::Track(id)))
+    {
+        let reveal = f64::from((top + height - lanes_h).max(0.0));
+        spawn(async move {
+            if pending.peek().as_ref() != Some(&id) {
+                return;
+            }
+            pending.set(None);
+            run(Some(Edit::Timeline(timeline::TimelineAction::SelectTracks {
+                tracks: vec![id],
+                how: timeline::Pick::Only,
+            })));
+            move_view.call(timeline::TimelineAction::ScrollTracks { top: reveal });
+            renaming.set(Some(gesture::Renaming {
+                track: id,
+                typed: String::new(),
+            }));
+        });
+    }
     let (across_px, down_px) = (across as f32, down as f32);
     // The geometry: what the tools read (the host's), and what's published
     // to whoever listens, only when it changed.

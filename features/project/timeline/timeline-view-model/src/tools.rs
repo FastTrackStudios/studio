@@ -82,6 +82,7 @@ pub enum Act {
 /// What a double-click opens in an editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opens {
+    Effects(TrackId),
     Item(item::ItemId),
     /// A folder: what's on the tracks inside it, together.
     Folder(TrackId),
@@ -1244,7 +1245,8 @@ impl Tool for Arrange {
                     .find(|b| b.held == held && b.horizontal == horizontal)
                     .map(|b| b.motion);
                 let delta = if horizontal { *across } else { *lines };
-                let time = motion.map_or(held.ctrl && !held.alt, |m| m == ZoomTime);
+                let over_time = at.x >= 0. && at.y < 0. && !horizontal && !held.shift && !held.alt;
+                let time = motion.map_or(over_time || (held.ctrl && !held.alt), |m| m == ZoomTime);
                 let ctrl = held.ctrl;
                 // (Over the track panel there's no time under the pointer.)
                 if time && at.x < 0.0 && scene.zooming.time == ZoomCenter::Pointer {
@@ -2183,6 +2185,8 @@ pub const PANEL_CONTROLS: &[&str] = &[
     "input",
     "phase",
     "routing",
+    "fx",
+    "folder-art",
     "folder",
     "envelopes",
     "hits",
@@ -2287,6 +2291,14 @@ impl Panel {
         let mixed = |edit: Option<mixer_view_model::Edit>| edit.map(Edit::from);
         let alone = mixer_view_model::pointer::pressed_alone(mixer_view_model::pointer::keys(keys));
         let edit = match (control, strip.as_ref()) {
+            (Some("fx"), _) => return Out::Commit(vec![Act::Open(Opens::Effects(track))]),
+            (Some("routing"), _) if !keys.alt => {
+                return Out::Commit(vec![Act::Menu {
+                    target: Target::Sends(track),
+                    at,
+                    rename: false,
+                }]);
+            }
             (Some("name"), _) if clicks >= 2 => return Out::Commit(vec![Act::Rename(track)]),
             (None, _) if clicks >= 2 => return opened_folder(&scene.project, track),
             // A knob double-clicked: back to where it rests (unity, centre), as every value control.
@@ -2332,7 +2344,7 @@ impl Panel {
             }
             (Some("phase"), Some(strip)) => Some(mixer_view_model::gesture::toggle_phase(strip).into()),
             (Some("routing"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_parent_send(strip)),
-            (Some("folder"), Some(strip)) => mixer_view_model::fold(strip, &scene.timeline).map(Edit::from),
+            (Some("folder" | "folder-art"), Some(strip)) => mixer_view_model::fold(strip, &scene.timeline).map(Edit::from),
             (Some("envelopes"), _) if keys.shift => crate::envelope::show_envelopes(&scene.project, track),
             (Some("envelopes"), _) => {
                 return Out::Commit(vec![Act::Menu {
