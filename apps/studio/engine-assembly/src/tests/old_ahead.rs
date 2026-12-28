@@ -22,6 +22,7 @@
 //! - Old `meters().cell(kick).peak(0)` is the engine's `levels().track(Kick).peak_left`.
 
 use super::old_support;
+use sync::SharedDocument as _;
 
 use crate::{BufferGuard, Config, Output};
 use action_call::Value as Body;
@@ -1009,4 +1010,69 @@ fn a_constant_monitor_survives_loop_punch_and_bypass_and_fades_at_the_edges() {
         assert!(switched[12000..].iter().all(|v| *v == 0.));
         assert!(switched.windows(2).all(|p| (p[0] - p[1]).abs() < 0.003));
     }
+}
+
+#[test]
+fn confirmation_keeps_an_empty_player_for_the_reverse_step() {
+    let song = Song::new("empty-step", BLOCK, None);
+    song.track(KICK, "Kick", None);
+    song.audio(KICK, KICK, 0., &[0.2; 48000]);
+    song.play_from(0.);
+    let audible = || song.render_left(2048)[1024..].iter().any(|x| x.abs() > 0.01);
+    assert!(audible());
+    let engine = song.engine();
+    let mut writer = engine.for_window(1234).unwrap();
+    let before = writer.state();
+    let bytes = writer
+        .execute_all(&[item::ItemAction::RemoveItem { id: item::ItemId(KICK) }.into()])
+        .unwrap();
+    let mut pair = project::StepView {
+        before: before.into(),
+        after: writer.state().into(),
+        undone: false,
+        writing: true,
+    };
+    assert!(engine.hear_step(pair.clone()));
+    engine.shared().receive(vec![sync::Update(bytes)]).unwrap();
+    assert!(!audible());
+    pair.undone = true;
+    assert!(engine.hear_step(pair));
+    assert!(audible());
+}
+
+#[test]
+fn a_peer_between_preview_and_confirmation_is_heard() {
+    let song = Song::new("peer-step", BLOCK, None);
+    song.track(KICK, "Kick", None);
+    song.audio(KICK, KICK, 0., &[0.2; 48000]);
+    song.play_from(0.);
+    let peak = || song.render_left(2048)[1024..].iter().copied().fold(0.0_f32, f32::max);
+    let initial = peak();
+    assert!(initial > 0.01);
+    let engine = song.engine();
+    let mut writer = engine.for_window(1234).unwrap();
+    let mut peer = engine.for_window(2345).unwrap();
+    let before = writer.state();
+    let bytes = writer
+        .execute_all(&[item::ItemAction::RemoveItem { id: item::ItemId(KICK) }.into()])
+        .unwrap();
+    let pair = project::StepView {
+        before: before.into(),
+        after: writer.state().into(),
+        undone: false,
+        writing: true,
+    };
+    assert!(engine.hear_step(pair));
+    assert!(peak() < 1e-6);
+    let quieter = peer
+        .execute_all(&[MixerAction::SetVolume {
+            id: strip(KICK),
+            gain: 0.25,
+        }
+        .into()])
+        .unwrap();
+    engine.shared().receive(vec![sync::Update(quieter)]).unwrap();
+    assert!((peak() / initial - 0.25).abs() < 0.01);
+    engine.shared().receive(vec![sync::Update(bytes)]).unwrap();
+    assert!(peak() < 1e-6);
 }

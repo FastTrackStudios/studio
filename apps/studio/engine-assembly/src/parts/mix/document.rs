@@ -84,22 +84,13 @@ impl Mix {
     }
 
     pub(crate) fn follow_document(&mut self, project: &ProjectState) {
-        // A commit or a remote change always supersedes an audition,
-        // even when the only durable change was a fader.
-        if let Some((preview, still_available)) = self.previous.as_mut().and_then(|last| {
-            let preview = last.preview.take()?;
-            Some((preview, last.files.unchanged()))
-        }) {
-            self.follow(project);
-            // Keep prepared inputs across confirmation of this exact pair.
-            // Any other document answer, including a remote edit, evicts it.
-            if still_available
-                && (project == &*preview.pair.before || project == &*preview.pair.after)
-                && let Some(last) = self.previous.as_mut()
-                && last.files.unchanged()
-                && last.original == *project
-            {
-                last.preview = Some(preview);
+        // Confirmation of the exact side already playing needs no second
+        // player update. Keep even an empty input, so undo can reuse it.
+        // A different notification (including an intervening peer edit)
+        // must supersede the audition, even for a single fader.
+        if self.previous.as_ref().is_some_and(|last| last.preview.is_some()) {
+            if !self.confirm_playing(project) {
+                self.follow(project);
             }
             return;
         }
@@ -381,6 +372,7 @@ type Inputs = Vec<(TrackId, std::sync::Arc<item::PlayerPart>)>;
 /// At most the two sides of one step. The authoritative Last remains
 /// untouched until the document catches up or another edit arrives.
 pub(super) struct Audition {
+    playing_before: bool,
     pair: project::StepView,
     heard: project::StepView,
     tracks: std::collections::BTreeSet<TrackId>,
@@ -533,9 +525,8 @@ fn audio_tracks(pair: &project::StepView) -> Option<std::collections::BTreeSet<T
 }
 
 impl Mix {
-    fn hear_step(&mut self, pair: project::StepView) -> bool {
-        let Some(last) = self.previous.as_mut() else { return false };
-        if self.uncommitted
+    fn player_change_pending(&self) -> bool {
+        self.uncommitted
             || self.coming.is_some()
             || self.opening_at.is_some()
             || !self.swapped.is_empty()
@@ -544,8 +535,43 @@ impl Mix {
             || self.compared.on
             || self.chart_piano.is_some()
             || !self.remaining.pending.is_empty()
+    }
+
+    fn confirm_playing(&mut self, project: &ProjectState) -> bool {
+        if self.player_change_pending() {
+            return false;
+        }
+        let Some(last) = self.previous.as_mut() else { return false };
+        let Some(active) = &last.preview else { return false };
+        let (expected, heard) = if active.playing_before {
+            (&active.pair.before, &active.heard.before)
+        } else {
+            (&active.pair.after, &active.heard.after)
+        };
+        if **expected != *project
             || !last.files.unchanged()
+            || active.tracks.iter().any(|id| !self.players.contains_key(&(*id, audio_item::KIND)))
         {
+            return false;
+        }
+        let mut files = crate::freeze::Files::default();
+        let frozen = crate::freeze::playback_for_mix(project, self.song_folder.as_deref(), &mut files);
+        if !files.unchanged() || frozen.as_ref().unwrap_or(project) != &**heard {
+            return false;
+        }
+        last.by_track = ByTrack::new(heard);
+        last.original = project.clone();
+        last.frozen = frozen;
+        last.files = files;
+        true
+    }
+
+    fn hear_step(&mut self, pair: project::StepView) -> bool {
+        if self.player_change_pending() {
+            return false;
+        }
+        let Some(last) = self.previous.as_mut() else { return false };
+        if !last.files.unchanged() {
             tracing::debug!(target:"studio::edits", phase="playback fallback", reason="player state", "edit");
             return false;
         }
@@ -578,6 +604,7 @@ impl Mix {
                 return false;
             }
             last.preview = Some(Box::new(Audition {
+                playing_before: undo,
                 pair,
                 heard,
                 tracks,
@@ -645,6 +672,7 @@ impl Mix {
                 player.land_loop(start);
             }
         }
+        preview.playing_before = undo;
         self.follow_sides(&target);
         tracing::debug!(target: "studio::edits", phase = "players updated", undo, "edit");
         true
