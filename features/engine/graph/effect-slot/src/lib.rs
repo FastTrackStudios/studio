@@ -84,6 +84,7 @@ pub const FADE_FRAMES: usize = 128;
 #[derive(Clone)]
 pub struct EffectSlotController {
     share: Arc<AtomicU32>,
+    needs_delay: Arc<AtomicBool>,
     /// Its wet, on or off: what a bypass envelope plays it at.
     wet: Arc<AtomicU32>,
     bypassed: Arc<AtomicBool>,
@@ -227,8 +228,15 @@ const RUNS: usize = 512;
 impl EffectSlotController {
     /// Follow the slot: on and `wet`, or bypassed. Never waits.
     pub fn follow(&self, enabled: bool, wet: f64) {
+        self.follow_compensated(enabled, wet, 0);
+    }
+
+    /// A retired lookahead returns only when the new schedule arrives.
+    /// Until then the previous ahead pass must keep playing dry.
+    pub fn follow_compensated(&self, enabled: bool, wet: f64, latency: u32) {
+        self.needs_delay.store(latency != 0, Ordering::Relaxed);
         let share = if enabled { wet.clamp(0.0, 1.0) as f32 } else { 0.0 };
-        self.share.store(share.to_bits(), Ordering::Relaxed);
+        self.share.store(share.to_bits(), Ordering::Release);
         self.wet.store((wet.clamp(0.0, 1.0) as f32).to_bits(), Ordering::Relaxed);
         self.bypassed.store(!enabled, Ordering::Relaxed);
     }
@@ -268,6 +276,7 @@ impl EffectSlotController {
 pub struct EffectSlot {
     effect: Box<dyn Processor>,
     share: Arc<AtomicU32>,
+    needs_delay: Arc<AtomicBool>,
     wet: Arc<AtomicU32>,
     /// What its bypass envelope says now ([`BYPASS_LANE`]): bypassed or not;
     /// none while no such envelope plays.
@@ -351,6 +360,7 @@ impl EffectSlot {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let controller = EffectSlotController {
             share: Arc::new(AtomicU32::new(0)),
+            needs_delay: Arc::new(AtomicBool::new(false)),
             wet: Arc::new(AtomicU32::new(0)),
             bypassed: Arc::new(AtomicBool::new(!enabled)),
             touched: Arc::new(AtomicU64::new(0)),
@@ -400,6 +410,7 @@ impl EffectSlot {
             was: delay,
             fading: 0,
             share: controller.share.clone(),
+            needs_delay: controller.needs_delay.clone(),
             wet: controller.wet.clone(),
             bypass_lane: None,
             sleep: SleepState::default(),
@@ -556,6 +567,11 @@ impl Processor for EffectSlot {
             self.delay = 0;
             self.fading = 0;
         } else if delay != self.delay {
+            // A retired lookahead may have kept processing with zero
+            // delay. Its first wet sample is still a whole lookahead away.
+            if self.delay == 0 && self.now == 0.0 {
+                self.priming = delay;
+            }
             self.was = self.delay;
             self.delay = delay;
             self.fading = FADE_FRAMES;
@@ -566,7 +582,12 @@ impl Processor for EffectSlot {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         // Decide once per block. An enable racing a skipped block is
         // heard next block, never as a fade towards an empty buffer.
-        let share = f32::from_bits(self.share.load(Ordering::Relaxed));
+        let share = f32::from_bits(self.share.load(Ordering::Acquire));
+        let share = if self.delay == 0 && self.needs_delay.load(Ordering::Relaxed) {
+            0.0
+        } else {
+            share
+        };
         let skip = self.sleeps
             && share == 0.0
             && self.now == 0.0
@@ -663,6 +684,10 @@ impl Processor for EffectSlot {
         }
         let settled = self.now == target && target == 1.0;
         for k in 0..frames {
+            // A Guard edit may have rewound into a new edition. The
+            // history from before the grant belongs to the old edition.
+            // Stay on the direct tap until the new read is continuous.
+            let filling = self.priming != 0 && self.was == 0 && self.fading != 0;
             let share = self.moved(target);
             for (channel, line) in self.lines.iter_mut().enumerate().take(out.channels()) {
                 let input = dry.map_or(0.0, |dry| {
@@ -684,7 +709,9 @@ impl Processor for EffectSlot {
                     };
                     let (now, then) = (read(self.delay), read(self.was));
                     line[self.at] = input;
-                    if self.fading > 0 {
+                    if filling {
+                        input
+                    } else if self.fading > 0 {
                         // From the old read position to the new, a straight line.
                         let g = (FADE_FRAMES - self.fading + 1) as f32 / (FADE_FRAMES + 1) as f32;
                         then + (now - then) * g
@@ -707,7 +734,9 @@ impl Processor for EffectSlot {
             if length > 0 {
                 self.at = (self.at + 1) % length;
             }
-            self.fading = self.fading.saturating_sub(1);
+            if !filling {
+                self.fading = self.fading.saturating_sub(1);
+            }
         }
     }
 }

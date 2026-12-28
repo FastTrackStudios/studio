@@ -1329,7 +1329,6 @@ impl Mix {
                 continue;
             };
             if let Some(controller) = &node.controller {
-                controller.follow(run.on, run.wet);
                 controller.collect();
             }
             let mut told = false;
@@ -1454,6 +1453,9 @@ impl Mix {
             }
             node.on = run.on;
             let compensated = node.compensated();
+            if let Some(controller) = &node.controller {
+                controller.follow_compensated(run.on, run.wet, compensated);
+            }
             if let Some(at) = self.nodes.get(&Role::Effect(*id))
                 && self.graph.latency_of(*at) != Some(compensated)
                 && self.graph.set_latency(*at, compensated).is_ok()

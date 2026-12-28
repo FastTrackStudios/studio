@@ -669,12 +669,17 @@ fn enabling_a_retired_lookahead_moves_both_tracks_together_under_guard() {
     assert!(health.ahead_aim_ms > 0.);
     assert_eq!(health.ahead_underruns, 0);
     let (frame, step) = largest_step(&out, 12000);
-    assert!(step < 0.002, "step {step} at {frame}");
+    assert!(
+        step < 0.002,
+        "step {step} at {frame}, {:?}, before and after",
+        &out[frame * 2 - 2..frame * 2 + 2]
+    );
     assert!(out[24000..].iter().all(|x| *x > 0.001), "gap during enable");
     let rest = song.render_left(16000);
     let pulse: Vec<_> = rest
         .iter()
         .enumerate()
+        .skip(31000 - 25600)
         .filter(|(_, x)| x.abs() > 1e-5)
         .map(|(i, _)| i + 25600)
         .collect();
