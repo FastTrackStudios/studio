@@ -1586,3 +1586,62 @@ Scheduled attacks took 143.5 MiB for the kit and 178.3 MiB for strings,
 half the live allocation. Individual opens with normal filesystem caching
 took 469 to 93 ms and 196 to 94 ms. The private Voices.md has the cache
 counters, memory figures, checksums and projected throughput by voice count.
+
+## Sound to another machine (28 December, battleship and a virtual machine)
+
+The finished mix over iroh, lossless at 24 bits. Home is battleship at a load
+of 40 to 60, the listener a virtual machine on another computer in the same
+network. Its speaker is a thread that takes 128 frames when they're due, by
+home's clock, not a sound card. The delay is from the engine handing a frame
+over at home to that frame leaving the speaker. "Mixing" is the buffer that
+starts at 10 ms and grows as the line proves it must, "listening" the one of
+1.5 s. The relay is `relay.fasttrackstudio.app`, 95 ms away from both.
+
+Every packet is checked where it's played. **Wrong blocks: none, in any run below.**
+
+```sh
+cargo run --release -p sound-link --example measure -- home 80 [relay]
+cargo run --release -p sound-link --example measure -- away <id> <address,…> 50 [relay] [listening] [float]
+cargo run --release -p sound-link --example measure -- start <id> <address,…> 10 [relay] [listening]
+cargo run --release -p sound-link --example measure -- line <lost in 10,000> <ms> <jitter ms> 75 [listening] [float]
+```
+
+Battleship to the virtual machine, 50 s each, all at once. A break is a moment
+of silence while the buffer learns the line: none is a wrong sample.
+
+| Line | Buffer | Round trip | Delay | Breaks |
+|---|---|---:|---:|---:|
+| Direct | mixing | 1 ms | 74 ms | 5, 57 ms in all |
+| Relay | mixing | 190 ms | 721 ms | 11, 619 ms in all |
+| Relay, float | mixing | 189 ms | 223 ms | 10, 123 ms in all |
+| Relay | listening | 189 ms | 1,600 ms | 0 |
+
+The relay's mixing delay differs from run to run: 253 ms in the run before.
+
+The real engine at home on the null device, a mix playing with a seek on the
+way, 45 s: 26 ms direct and 129 ms through the relay, 4 and 5 breaks. Each
+whole second's sum at the listener was held against home's own tape, rounded
+to 24 bits: **88 of 88 equal**.
+
+From opening the device's endpoint to the first sound:
+
+| Line | Mixing (10 times) | Listening (6 times) |
+|---|---:|---:|
+| Direct | 17 to 67 ms | 1.5 s |
+| Relay | 0.79 to 0.90 s | 2.3 to 2.4 s |
+
+A bad line made in the process on the idle virtual machine, 75 s each, one
+clock at both ends:
+
+| Lost | Round trip | Jitter | Buffer | Delay | Breaks |
+|---:|---:|---:|---|---:|---:|
+| 0 | 0 ms | 0 | mixing | 17 ms | 2, 7 ms in all |
+| 1 % | 0 ms | 0 | mixing | 26 ms | 5, 15 ms in all |
+| 0 | 30 ms | 5 ms | mixing | 31 ms | 0 |
+| 1 % | 30 ms | 5 ms | mixing | 119 ms | 8, 90 ms in all |
+| 0 | 80 ms | 0 | mixing | 54 ms | 1, 4 ms in all |
+| 1 % | 80 ms | 0 | mixing | 146 ms | 6, 97 ms in all |
+| 1 % | 80 ms | 10 ms | mixing | 168 ms | 8, 111 ms in all |
+| 1 % | 80 ms | 10 ms | listening | 1,550 ms | 0 |
+
+It takes 1.6 to 1.7 Mbit/s: 12 to 13 MB a minute.
