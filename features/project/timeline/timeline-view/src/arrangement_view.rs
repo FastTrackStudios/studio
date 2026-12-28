@@ -3247,7 +3247,7 @@ pub fn ArrangementView(
                     }
                     {name_field}
                     HitGuide { x:hit_guide, left:row_w }
-                    LaneTip { tip:lane_tip }
+                    LaneTip { tip:lane_tip, drafting }
                     if let Some(mut settings)=hit_quantize && settings.read().open && !selection.read().ids.is_empty() {
                         div { style:"position:absolute; top:32px; left:{row_w}px; display:flex; gap:6px; padding:6px; background:#191d25; color:white;",
                             "Quantize"
@@ -3309,11 +3309,13 @@ fn cursor_of(tool: timeline::Tool, holding: bool) -> &'static str {
 }
 
 #[component]
-fn LaneTip(tip: ReadSignal<Option<(f64, f64, String)>>) -> Element {
+fn LaneTip(tip: ReadSignal<Option<(f64, f64, String)>>, drafting: ReadSignal<Option<timeline_view_model::envelope::Draft>>) -> Element {
+    let Some((x, y, hover)) = tip() else { return rsx! {} };
+    // The pointer can be far from the point during a fine drag.
+    let draft = drafting.read();
+    let text = draft.as_ref().map_or(hover.as_str(), |draft| draft.readout.as_str());
     rsx! {
-        if let Some((x,y,text))=tip(){
-            div {style:"position:absolute;left:{x}px;top:{y}px;pointer-events:none;overflow-wrap:anywhere;background:#14171b;color:#c3e8ff;padding:3px 6px;font-size:11px;border-radius:3px;","{text}"}
-        }
+        div {style:"position:absolute;left:{x}px;top:{y}px;pointer-events:none;overflow-wrap:anywhere;background:#14171b;color:#c3e8ff;padding:3px 6px;font-size:11px;border-radius:3px;","{text}"}
     }
 }
 

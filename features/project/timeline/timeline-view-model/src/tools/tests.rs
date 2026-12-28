@@ -2292,3 +2292,36 @@ fn lane_header_buttons_arm_bypass_and_hide_without_editing_points() {
         scene.borrow_mut().project = next;
     }
 }
+
+#[test]
+fn shift_drag_shows_and_commits_a_tenth_of_the_move() {
+    let (scene, geometry, mut tool) = pan_lane();
+    let held = tool::Held {
+        shift: true,
+        ..Default::default()
+    };
+    let on = Point { x: PPS, y: 232.0 };
+    assert_eq!(tool.input(&geometry, &press(on, held)), Out::Nothing);
+    let at = Point { x: PPS, y: 247.0 };
+    let Out::Preview { readout, .. } = tool.input(&geometry, &Input::Move { at, held }) else {
+        panic!("missing preview")
+    };
+    assert_eq!(readout.as_deref(), Some("5.0 L"));
+    let out = tool.input(&geometry, &Input::Release { at, held });
+    assert!((pan_after(&scene, &out)[0].1 + 0.05).abs() < 1e-10);
+}
+
+#[test]
+fn shift_click_at_either_lane_edge_reaches_full_scale() {
+    for (y, value) in [(200.5, 1.0), (263.5, -1.0)] {
+        let (scene, geometry, mut tool) = pan_lane();
+        let held = tool::Held {
+            shift: true,
+            ..Default::default()
+        };
+        let at = Point { x: 2.0 * PPS, y };
+        tool.input(&geometry, &press(at, held));
+        let out = tool.input(&geometry, &Input::Release { at, held });
+        assert_eq!(pan_after(&scene, &out)[1], (2.0, value));
+    }
+}

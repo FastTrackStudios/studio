@@ -745,11 +745,16 @@ impl DelayChain {
     /// [`process`](Processor::process), each sample of the repeats alone
     /// (left and right, at the output's level, before the mix) given to
     /// `heard`: what a meter of them reads.
+    pub fn process_heard(&mut self, left: &mut [f64], right: &mut [f64], heard: impl FnMut([f64; 2])) {
+        self.process_with_mix(left, right, &[], heard);
+    }
+
+    /// Per-frame mix targets for an automated run. Empty keeps the panel value.
     #[expect(
         clippy::too_many_lines,
         reason = "one per-sample signal path — input level, diffusion, stereo routing, feel/prime detune, accent and groove, the two engines, ducking, width, pan, mix. Splitting it into helpers would hand each one a dozen live locals and make the order of the chain harder to read, not easier"
     )]
-    pub fn process_heard(&mut self, left: &mut [f64], right: &mut [f64], mut heard: impl FnMut([f64; 2])) {
+    pub fn process_with_mix(&mut self, left: &mut [f64], right: &mut [f64], mix_targets: &[f64], mut heard: impl FnMut([f64; 2])) {
         let n = left.len().min(right.len());
 
         // Cache delay times in samples for accent/groove phase tracking.
@@ -841,12 +846,12 @@ impl DelayChain {
             0.0
         };
 
-        for (slot_l, slot_r) in left.iter_mut().zip(right.iter_mut()).take(n) {
+        for (frame, (slot_l, slot_r)) in left.iter_mut().zip(right.iter_mut()).take(n).enumerate() {
             let dry_l = *slot_l;
             let dry_r = *slot_r;
 
             // --- Smoothed global params ---
-            self.mix_smoother.set_target(self.mix);
+            self.mix_smoother.set_target(mix_targets.get(frame).copied().unwrap_or(self.mix));
             let mix = self.mix_smoother.tick();
             self.width_smoother.set_target(self.width);
             let width = self.width_smoother.tick();
