@@ -62,7 +62,7 @@ fn after(song: &ProjectState, timeline: &Timeline, (from, to): (PointerAt, Point
     let bindings = Bindings::default();
     let grab = press(song, timeline, from, None, PPS, held, &bindings).expect("grabs");
     let edits = release(song, timeline, grab, to, held, &bindings);
-    let going = land::land(song, timeline, grab, to, held, &bindings);
+    let going = land::preview(song, timeline, grab, to, held, &bindings);
     let done = match &edits[..] {
         [] => song.clone(),
         [Edit::Project(action)] => song.apply(action).expect("the contracts take it"),
@@ -254,6 +254,26 @@ fn automatic_crossfades_obey_the_view_when_moving() {
     let done = after(&song, &selected, (at(2.5, VOX), at(5., VOX)), Held::NONE);
     assert_eq!(fades(&done, A), (0., 0.5));
     assert_eq!(done.items.get(B).unwrap().fade_in.shape, item::FadeShape::SlowStartEnd);
+}
+
+#[test]
+fn dragging_a_group_draws_every_destination_but_builds_the_crossfade_only_on_release() {
+    let song = song([audio(A, VOX, 2.0, 2.0), audio(B, VOX, 4.0, 2.0), audio(C, VOX, 8.0, 2.0)]);
+    let timeline = selecting(&[A, B]);
+    let bindings = Bindings::default();
+    let grab = press(&song, &timeline, at(2.5, VOX), None, PPS, Held::NONE, &bindings).unwrap();
+    let to = at(5.0, VOX);
+    let drawn = land::preview(&song, &timeline, grab, to, Held::NONE, &bindings);
+    let committed = land::land(&song, &timeline, grab, to, Held::NONE, &bindings);
+    assert_eq!(drawn.len(), 2);
+    assert!(
+        drawn
+            .iter()
+            .map(land::Landing::gesture)
+            .eq(committed.iter().map(land::Landing::gesture))
+    );
+    assert_eq!(drawn.iter().map(|part| part.actions.len()).sum::<usize>(), 2);
+    assert!(committed.iter().map(|part| part.actions.len()).sum::<usize>() > 2);
 }
 
 #[test]
@@ -785,7 +805,7 @@ fn a_take_dragged_along_is_still_heard_and_dragged_to_another_track_plays_there(
     let song = punched();
     let b = song.items.get(B).unwrap();
     let landed = |to| {
-        let actions: Vec<ProjectAction> = land::moved(&song, &[b], to, false, Default::default())
+        let actions: Vec<ProjectAction> = land::moved(&song, &[b], to, false, Default::default(), land::Phase::Release)
             .into_iter()
             .flat_map(|landing| landing.actions)
             .collect();

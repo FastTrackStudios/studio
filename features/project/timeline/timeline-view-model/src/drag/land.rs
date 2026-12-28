@@ -120,6 +120,37 @@ pub fn edit(landings: Vec<Landing>) -> Vec<Edit> {
 /// on items.
 #[must_use]
 pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: PointerAt, held: Held, bindings: &Bindings) -> Vec<Landing> {
+    locations(project, timeline, grab, at, held, bindings, Phase::Release)
+}
+
+/// Draw the same destinations while the pointer moves. Only release needs
+/// the accompanying edits to neighbours, comps and automation.
+pub(crate) fn preview(
+    project: &ProjectState,
+    timeline: &Timeline,
+    grab: Grab,
+    at: PointerAt,
+    held: Held,
+    bindings: &Bindings,
+) -> Vec<Landing> {
+    locations(project, timeline, grab, at, held, bindings, Phase::Preview)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Phase {
+    Preview,
+    Release,
+}
+
+fn locations(
+    project: &ProjectState,
+    timeline: &Timeline,
+    grab: Grab,
+    at: PointerAt,
+    held: Held,
+    bindings: &Bindings,
+    phase: Phase,
+) -> Vec<Landing> {
     let with = |item: ItemId| along(project, timeline, item);
     match grab {
         Grab::Move {
@@ -140,7 +171,7 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
                 } else {
                     along_off(project, timeline, item)
                 };
-                moved(project, &going, to, copy || bindings.copies(held), timeline.view.fades)
+                moved(project, &going, to, copy || bindings.copies(held), timeline.view.fades, phase)
             }
         }
         Grab::Trim { item, edge, .. } => trimmed(project, &with(item), edge, at.seconds),
@@ -246,6 +277,7 @@ pub(super) fn moved(
     (to, onto): (f64, TrackId),
     copy: bool,
     prefs: timeline::FadeDefaults,
+    phase: Phase,
 ) -> Vec<Landing> {
     let Some(first) = items.first() else { return Vec::new() };
     let how = if copy { Reshape::Copy } else { Reshape::Move };
@@ -265,7 +297,9 @@ pub(super) fn moved(
             end: to + first.length,
             ..Landing::staying(first, how, [place])
         };
-        if let Some(id) = copy {
+        if phase == Phase::Release
+            && let Some(id) = copy
+        {
             let made = Item { id, ..(*first).clone() };
             landing.actions.extend(hangs_on(project, &[(made, first.id)]));
         }
@@ -283,9 +317,13 @@ pub(super) fn moved(
     if (by, down) == (0.0, 0) {
         return Vec::new();
     }
-    let mut next = next_item_id(project);
+    let mut next = if copy { next_item_id(project) } else { 0 };
     let mut groups: HashMap<u32, u32> = HashMap::new();
-    let mut group = project.items.all().iter().filter_map(|item| item.group).max().unwrap_or(0);
+    let mut group = if copy {
+        project.items.all().iter().filter_map(|item| item.group).max().unwrap_or(0)
+    } else {
+        0
+    };
     let landed: Vec<Item> = items
         .iter()
         .map(|item| {
@@ -338,6 +376,9 @@ pub(super) fn moved(
             }
         })
         .collect();
+    if phase == Phase::Preview {
+        return landings;
+    }
     let faded = if prefs.automatic {
         crossfades(project, &landed, prefs.shape.unwrap_or(item::FadeShape::EqualPower))
     } else {

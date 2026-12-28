@@ -845,7 +845,7 @@ impl Drag {
             let scene = self.scene.borrow();
             let landings = match grab {
                 Grab::NextFadeShape { .. } => Vec::new(),
-                _ => drag::land::land(
+                _ => drag::land::preview(
                     &scene.project,
                     self.folded.as_ref().unwrap_or(&scene.timeline),
                     grab,
@@ -870,7 +870,7 @@ impl Drag {
             (going, landings)
         };
         let readout = landings.first().and_then(drag::land::Landing::readout);
-        // A preview already has the item's destination and its actions.
+        // A preview already has each item's destination.
         // Retiming a kit is a commit operation: applying the release to a
         // throwaway project here copies the entire song on every motion.
         let actions = if landings.is_empty() {
