@@ -68,7 +68,8 @@ impl Cab {
         ir.reverse();
         let taps = ir.len();
         Self {
-            hist: vec![0.0; taps.saturating_mul(2)],
+            // Make the bounded delay line writable before the first guitar sample.
+            hist: vec![core::hint::black_box(0.0); taps.saturating_mul(2)],
             ir,
             write: 0,
             level: 1.0,

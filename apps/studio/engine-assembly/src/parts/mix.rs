@@ -2159,6 +2159,9 @@ impl Mix {
     /// since; any after it wait behind it). Whether it went.
     #[tracing::instrument(skip_all, name = "mix.commit")]
     fn commit(&mut self) -> bool {
+        if !self.inputs.is_empty() {
+            self.graph.prepare_live_ports();
+        }
         if std::mem::take(&mut self.switching) {
             return self.graph.commit_held().is_ok();
         }
