@@ -680,3 +680,27 @@ fn pending_insert_silences_the_first_block_and_passes_bypass() {
     rig.run(&mut node, &Block::new(256, 256, RATE));
     assert!(rig.output::<Audio>(0).unwrap().channel(0).iter().all(|n| *n == 0.5));
 }
+
+#[test]
+fn retiring_a_dry_delay_before_start_keeps_frame_zero() {
+    let (_, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, false, 1.0);
+    slot.compensate(0);
+    for (frame, sample) in run(&mut slot, 2, |_| {}).into_iter().enumerate() {
+        assert_eq!(sample, input(frame, 0));
+    }
+}
+
+#[test]
+fn an_enable_waits_for_the_schedule_that_restores_the_delay() {
+    let (control, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, false, 1.0);
+    slot.compensate(0);
+    control.follow_compensated(true, 1., 64);
+    for (frame, sample) in run(&mut slot, 3, |_| {}).into_iter().enumerate() {
+        assert_eq!(sample, input(frame, 0));
+    }
+    slot.compensate(64);
+    let wet = run(&mut slot, 3, |_| {});
+    for frame in FADE + 64 + 1..wet.len() {
+        assert_eq!(wet[frame], -input(frame - 64, 0));
+    }
+}
