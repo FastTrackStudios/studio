@@ -653,6 +653,13 @@ impl Processor for ReverbProcessor {
             } else {
                 (run.offset + run.frames) as usize
             };
+            // A compensated timeline can first arrive mid-block. Finish
+            // the prefix at the previous tempo before moving any ramp.
+            let from = (run.offset as usize).max(at).min(frames);
+            let end = end.max(from).min(frames);
+            if from > at {
+                self.chain.process(&mut self.left[at..from], &mut self.right[at..from]);
+            }
             if self.tempo != Some(run.bpm) {
                 let first = self.tempo.is_none() && !self.has_played && run.offset == 0;
                 self.tempo = Some(run.bpm);
@@ -664,11 +671,6 @@ impl Processor for ReverbProcessor {
                     self.chain.reset();
                 }
                 sync_at(&mut self.chain, &self.playing, self.tempo);
-            }
-            let from = (run.offset as usize).max(at).min(frames);
-            let end = end.max(from).min(frames);
-            if from > at {
-                self.chain.process(&mut self.left[at..from], &mut self.right[at..from]);
             }
             self.chain.process(&mut self.left[from..end], &mut self.right[from..end]);
             at = end;

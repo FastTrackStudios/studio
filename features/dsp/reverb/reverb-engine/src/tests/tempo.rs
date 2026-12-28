@@ -165,3 +165,55 @@ fn a_synced_gate_holds_a_note_at_the_tempo() {
     assert!((24_000..34_000).contains(&fast), "{fast} frames at 120");
     assert!((slow - fast).abs_diff(24_000) < 1_200, "{slow} frames at 60, {fast} at 120");
 }
+
+/// With 4,132 frames of upstream delay, the first tempo arrives four
+/// frames into a 32-frame callback and 36 into a 1,024-frame one.
+#[test]
+fn a_delayed_tempo_changes_the_reverb_on_the_same_sample_for_any_block_size() {
+    fn played(frames: u32) -> Vec<u32> {
+        const DELAY: u32 = 4_132;
+        let mut values = eighth_pre_delay();
+        let at = |name: &str| reverb::position(name).unwrap();
+        values.0[at(id::PROFILE)] = reverb::profiles::profile_index("room_medium").unwrap() as f64;
+        values.0[at(id::DECAY_MODE)] = 2.0;
+        values.0[at(id::DECAY_NOTE)] = 9.0;
+        let (_controller, mut reverb) = Reverb::with_values(values, RATE, 1024);
+        let mut rig = Rig::new(
+            &reverb,
+            &Format {
+                max_frames: 1024,
+                ..FORMAT
+            },
+        );
+        let mut heard = Vec::new();
+        for start in (0..32_768).step_by(frames as usize) {
+            rig.clear_inputs(frames);
+            let offset = DELAY.saturating_sub(start);
+            if offset < frames {
+                rig.input::<Timeline>(1).unwrap().push(TimelineEvent {
+                    offset,
+                    ..at_tempo(165.0, u64::from(start + offset - DELAY))
+                });
+                let audio = rig.input::<Audio>(0).unwrap();
+                for k in offset..frames {
+                    audio.channel_mut(0)[k as usize] = ((start + k) % 97) as f32 / 97.0 - 0.5;
+                }
+            }
+            rig.run(&mut reverb, &Block::new(u64::from(start), frames, RATE));
+            for k in 0..frames as usize {
+                for channel in 0..2 {
+                    heard.push(rig.output::<Audio>(0).unwrap().channel(channel)[k].to_bits());
+                }
+            }
+        }
+        heard
+    }
+
+    let reference = played(32);
+    assert!(reference.iter().any(|bits| f32::from_bits(*bits).abs() > 0.001));
+    for frames in [64, 128, 1024] {
+        let other = played(frames);
+        let first = reference.iter().zip(&other).position(|(a, b)| a != b);
+        assert_eq!(first, None, "first different stereo sample at {frames} frames");
+    }
+}
