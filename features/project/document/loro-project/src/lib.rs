@@ -2312,6 +2312,20 @@ fn cue_list_records(project: &ProjectState) -> BTreeMap<String, Fields> {
         .collect()
 }
 
+// A cue's id and name are required. Leave the remaining fields to
+// the same serde defaults used for old files and for cleared overrides.
+fn cue_fields(cue: &show::Cue) -> Fields {
+    static DEFAULTS: std::sync::LazyLock<Fields> = std::sync::LazyLock::new(|| {
+        let mut fields = fields_of(&show::Cue::new(show::CueId(0), ""));
+        fields.remove("id");
+        fields.remove("name");
+        fields
+    });
+    let mut fields = fields_of(cue);
+    fields.retain(|name, value| DEFAULTS.get(name) != Some(value));
+    fields
+}
+
 fn cue_records(project: &ProjectState) -> BTreeMap<String, Fields> {
     project
         .show
@@ -2320,7 +2334,7 @@ fn cue_records(project: &ProjectState) -> BTreeMap<String, Fields> {
         .flat_map(|list| {
             list.cues
                 .iter()
-                .map(move |cue| (format!("{}/{}", list.id.0, cue.id.0), fields_of(cue)))
+                .map(move |cue| (format!("{}/{}", list.id.0, cue.id.0), cue_fields(cue)))
         })
         .collect()
 }
@@ -4962,6 +4976,27 @@ mod items_read_again {
 #[cfg(test)]
 mod desk_records {
     use super::*;
+
+    #[test]
+    fn sparse_cue_reads_and_clears_older_explicit_values() {
+        let doc = LoroDoc::new();
+        let mut song = ProjectState::default();
+        let mut list = show::CueList::new(show::CueListId(1), "Front");
+        list.cues.push(show::Cue::new(show::CueId(2), "Blue"));
+        song.show.lists.push(list);
+        write_lighting(&doc, &ProjectState::default(), &song).unwrap();
+        let record = doc.get_map(CUES).get("1/2").unwrap().into_container().unwrap().into_map().unwrap();
+        assert_eq!(record.len(), 2);
+        assert_eq!(read_show(&doc).lists, song.show.lists);
+        let mut old = song.clone();
+        let cue = &mut old.show.lists[0].cues[0];
+        cue.fade_secs = 2.5;
+        cue.block = true;
+        write_fields(&record, None, &fields_of(cue)).unwrap();
+        assert_eq!(read_show(&doc).lists, old.show.lists);
+        write_lighting(&doc, &old, &song).unwrap();
+        assert_eq!(read_show(&doc).lists, song.show.lists);
+    }
 
     fn desk() -> playback::Desk {
         let column = |id: u32, name: &str| playback::Column::new(playback::ColumnId(id), name, None, playback::Family::Colour);
