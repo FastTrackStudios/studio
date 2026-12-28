@@ -2630,6 +2630,37 @@ fn edit_group_records(project: &ProjectState) -> BTreeMap<String, Fields> {
         .collect()
 }
 
+/// Keep required fields and overrides. The reader already supplies the
+/// defaults. Comparing both sides this way makes a reset a field deletion,
+/// preserving independent edits and undo on older, fully populated records.
+fn event_fields(event: &editing::Event) -> Fields {
+    static DEFAULTS: std::sync::LazyLock<Fields> = std::sync::LazyLock::new(|| {
+        let event = editing::Event::new(editing::EventId(String::new()), editing::ClassLabel(String::new()), 0.);
+        let mut fields = fields_of(&event);
+        for name in ["id", "class", "at"] {
+            fields.remove(name);
+        }
+        fields
+    });
+    let mut fields = fields_of(event);
+    fields.retain(|name, value| DEFAULTS.get(name) != Some(value));
+    fields
+}
+
+fn point_fields(point: &curve::Point) -> Fields {
+    let mut fields = Fields::from([
+        ("at".into(), LoroValue::Double(point.at)),
+        ("value".into(), LoroValue::Double(point.value)),
+    ]);
+    if point.shape != curve::Shape::Linear {
+        fields.insert("shape".into(), json(&point.shape));
+    }
+    if point.tension != 0. {
+        fields.insert("tension".into(), LoroValue::Double(point.tension));
+    }
+    fields
+}
+
 fn edit_event_records(project: &ProjectState) -> BTreeMap<String, Fields> {
     project
         .editing
@@ -2639,7 +2670,7 @@ fn edit_event_records(project: &ProjectState) -> BTreeMap<String, Fields> {
             group
                 .events
                 .iter()
-                .map(move |event| (format!("{}/{}", group.id.0, event.id.0), fields_of(event)))
+                .map(move |event| (format!("{}/{}", group.id.0, event.id.0), event_fields(event)))
         })
         .collect()
 }
@@ -3170,7 +3201,7 @@ fn write_changed(doc: &LoroDoc, before: &ProjectState, after: &ProjectState, cha
                 .flat_map(|envelope| {
                     envelope
                         .identified()
-                        .map(move |(point, at)| (format!("{}/{}", envelope.id.0, point.0), fields_of(at)))
+                        .map(move |(point, at)| (format!("{}/{}", envelope.id.0, point.0), point_fields(at)))
                 })
                 .collect()
         };
@@ -3948,6 +3979,40 @@ mod old_targets {
         fn points(state: &ProjectState) -> Vec<(u64, f64, f64)> {
             let envelope = state.automation.get(EnvelopeId(1)).unwrap();
             envelope.identified().map(|(id, point)| (id.0, point.at, point.value)).collect()
+        }
+
+        #[test]
+        fn sparse_points_and_events_reset_fields_on_old_records() {
+            fn reset<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(
+                value: T,
+                edited: T,
+                sparse: fn(&T) -> Fields,
+                count: usize,
+            ) {
+                let doc = LoroDoc::new();
+                let record = doc.get_map("test");
+                assert_eq!(sparse(&value).len(), count);
+                write_fields(&record, None, &fields_of(&edited)).unwrap();
+                write_fields(&record, Some(&sparse(&edited)), &sparse(&value)).unwrap();
+                assert_eq!(read_record::<T>(&record.get_value()), Some(value));
+            }
+            let point = curve::Point::new(0., 0.);
+            reset(
+                point,
+                curve::Point {
+                    shape: curve::Shape::Bezier,
+                    tension: 0.25,
+                    ..point
+                },
+                point_fields,
+                2,
+            );
+            let event = editing::Event::new(editing::EventId("hit".into()), editing::ClassLabel("kick".into()), 0.);
+            let mut manual = event.clone();
+            manual.note = "pickup".into();
+            manual.velocity = Some(80);
+            manual.confidence = 0.4;
+            reset(event, manual, event_fields, 3);
         }
 
         #[test]
