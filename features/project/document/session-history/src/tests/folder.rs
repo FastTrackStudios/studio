@@ -729,11 +729,35 @@ fn pending_choice_can_name_a_written_side_without_rewriting_the_song() {
     let old = sync::Version(session.inner().doc.version());
     session.execute_all(&[volume(2, 0.3)]).unwrap();
     let base = sync::Version(session.inner().doc.version());
+    // A simultaneous import owns the document for the whole write.
+    let importing = session.inner();
     let _record = session.remember_pending(&base, &target, Some(&old)).unwrap().unwrap();
+    drop(importing);
     assert!(fs::metadata(folder.join(".session-pending")).unwrap().len() < 1024);
     drop(session);
     let reopened = SessionHistory::new(2);
     reopened.open(&folder).unwrap();
     assert_eq!(reopened.state(), target);
+    assert!(!folder.join(".session-pending").exists());
+}
+
+#[test]
+fn pending_choice_cannot_overwrite_a_peers_update() {
+    use sync::SharedDocument as _;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let mut peer = session.inner().doc.for_window(27).unwrap();
+    let base = peer.version();
+    let proposed = session.state().apply_all(&[volume(1, 0.75)]).unwrap();
+    let update = peer.execute_all(&[volume(2, 0.4)]).unwrap();
+    session.receive(vec![sync::Update(update)]).unwrap();
+    // The worker got its turn after the peer's edit reached the song.
+    crate::Pending::write(&folder, &base, &proposed).unwrap();
+    drop(session);
+    let reopened = SessionHistory::new(2);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state(), peer.state());
+    assert!(reopened.take_recovery().unwrap().contains("changed"));
     assert!(!folder.join(".session-pending").exists());
 }

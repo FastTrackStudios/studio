@@ -34,12 +34,16 @@ impl SessionHistory {
         target: Option<&sync::Version>,
     ) -> io::Result<Option<Pending>> {
         let (path, file) = {
-            let inner = self.inner();
-            let Some(folder) = &inner.folder else { return Ok(None) };
-            if !inner.doc.is_at(&base.0) {
+            // HeldInner publishes both together, path first. A kit import
+            // can hold the document for seconds. Never wait on it to save
+            // a choice. Check the exact base on reopening, when it matters.
+            let path = self.shared.folder_now.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(path) = path.as_ref() else { return Ok(None) };
+            let which = self.shared.which.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if which.theirs {
                 return Ok(None);
             }
-            (folder.path.clone(), folder.file)
+            (path.clone(), which.file)
         };
         Folder::check_drive(&path.join(HISTORY), file).map_err(io::Error::other)?;
         if let Some(target) = target {
