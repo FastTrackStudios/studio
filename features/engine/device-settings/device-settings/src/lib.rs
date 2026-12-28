@@ -84,6 +84,8 @@ pub struct RecordingDefaults {
     pub folder: String,
     pub warn_minutes: u32,
     pub monitor: u32,
+    /// 0 Automatic, 1 Always, 2 Off.
+    pub low_latency: u32,
 }
 
 impl Default for RecordingDefaults {
@@ -95,6 +97,7 @@ impl Default for RecordingDefaults {
             folder: String::new(),
             warn_minutes: 1,
             monitor: 0,
+            low_latency: 2,
         }
     }
 }
@@ -217,7 +220,12 @@ impl DeviceSettings {
                 return Err("Choose a full recording or backup folder path");
             }
         }
-        if record.warn_minutes > 1440 || record.monitor > 2 || record.pattern.trim().is_empty() || record.pattern.contains(['/', '\\']) {
+        if record.warn_minutes > 1440
+            || record.monitor > 2
+            || record.low_latency > 2
+            || record.pattern.trim().is_empty()
+            || record.pattern.contains(['/', '\\'])
+        {
             return Err("Choose a take name without a path and a warning between 0 and 1440 minutes");
         }
         if (export.aiff && export.sample == 3)

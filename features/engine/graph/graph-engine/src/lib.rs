@@ -141,6 +141,10 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
         released_gate: None,
     };
     let processor = GraphProcessor {
+        transition: MonitorTransition {
+            channels: (0..usize::from(format.channels)).map(|_| MonitorChannel::default()).collect(),
+            ..Default::default()
+        },
         max_frames: format.max_frames,
         core: Arc::new(Core {
             slots: UnsafeCell::new((0..capacity).map(|_| UnsafeCell::new(None)).collect()),
@@ -179,6 +183,7 @@ struct Schedule {
     order: Vec<NodeId>,
     export: Option<export::Plan>,
     hardware: Vec<(NodeId, DeviceOutput)>,
+    monitor_generation: u64,
     steps: Vec<UnsafeCell<Step>>,
     latency: u32,
     /// The steps by depth (one past the deepest step feeding it), each
@@ -298,8 +303,69 @@ pub const HELD: u64 = u64::MAX;
 
 // ── the control side ────────────────────────────────────────────────────
 
+// When an input appears or disappears, taper just the change in its
+// contribution. Playback and the first block of a new device stay intact.
+#[derive(Default)]
+struct MonitorTransition {
+    started: bool,
+    channels: Vec<MonitorChannel>,
+}
+
+#[derive(Default)]
+struct MonitorChannel {
+    previous: Option<u64>,
+    current: Option<u64>,
+    first: f32,
+    last: f32,
+    held: f32,
+    offset: f32,
+    remaining: u32,
+}
+
+impl MonitorTransition {
+    fn active(&self) -> bool {
+        self.channels.iter().any(|c| c.previous.is_some() || c.remaining != 0)
+    }
+
+    fn observe(&mut self, channel: usize, generation: u64, first: f32, last: f32) {
+        if let Some(c) = self.channels.get_mut(channel) {
+            c.current = Some(generation);
+            c.first += first;
+            c.last += last;
+        }
+    }
+
+    fn finish(&mut self, out: &mut audio::AudioBuffer, frames: u32) {
+        const FADE: u32 = 64;
+        let n = (frames as usize).min(out.frames());
+        if n == 0 {
+            return;
+        }
+        for (c, output) in self.channels.iter_mut().zip(out.channels_mut()) {
+            if self.started && c.current != c.previous {
+                c.offset = c.held - c.first;
+                c.remaining = FADE;
+            }
+            c.held = c.last;
+            for (i, sample) in output[..n.min(c.remaining as usize)].iter_mut().enumerate() {
+                let adjustment = c.offset * (c.remaining as f32 / FADE as f32);
+                *sample += adjustment;
+                if i + 1 == n {
+                    c.held += adjustment;
+                }
+                c.remaining -= 1;
+            }
+            c.previous = c.current.take();
+            c.first = 0.;
+            c.last = 0.;
+        }
+        self.started = true;
+    }
+}
+
 #[derive(Clone, Copy)]
 struct DeviceOutput {
+    monitor: bool,
     start: usize,
     count: usize,
     gain: f32,
@@ -422,6 +488,7 @@ impl GraphController {
         let id = self.insert(Box::new(Outlet::<Audio>::default()), aligned)?;
         self.nodes.get_mut(&id).expect("just added").never_ahead = true;
         self.nodes.get_mut(&id).expect("just added").hardware = Some(DeviceOutput {
+            monitor: !aligned,
             start: start as usize,
             count: count as usize,
             gain,
@@ -724,10 +791,12 @@ impl GraphController {
         }
     }
 
-    fn commit_gated(&mut self, gate: Option<Arc<AtomicU64>>) -> Result<(), GraphError> {
-        self.returns
-            .reserve()
-            .map_err(|busy| GraphError::Busy { pending: busy.in_flight })?;
+    /// Playback compensation of the staged graph, before choosing monitor routes.
+    pub fn planned_latency(&self) -> u32 {
+        self.alignment().0.latency
+    }
+
+    fn alignment(&self) -> (compile::Plan<NodeId>, Vec<Edge>) {
         // What the graph is aligned by: every node not parked, and the
         // connections between them. What runs: those not resting.
         let nodes: Vec<compile::Node<NodeId>> = self
@@ -748,7 +817,15 @@ impl GraphController {
             .copied()
             .collect();
         let pairs: Vec<(NodeId, NodeId)> = aligned.iter().map(|edge| (edge.from, edge.to)).collect();
-        let mut plan = compile::plan(&nodes, &pairs);
+        let plan = compile::plan(&nodes, &pairs);
+        (plan, aligned)
+    }
+
+    fn commit_gated(&mut self, gate: Option<Arc<AtomicU64>>) -> Result<(), GraphError> {
+        self.returns
+            .reserve()
+            .map_err(|busy| GraphError::Busy { pending: busy.in_flight })?;
+        let (mut plan, aligned) = self.alignment();
         plan.order.retain(|id| self.runs(*id));
         let (edges, delays): (Vec<Edge>, Vec<u32>) = aligned
             .into_iter()
@@ -864,6 +941,7 @@ impl GraphController {
             schedule: Schedule {
                 order: plan.order.clone(),
                 export,
+                monitor_generation: 0,
                 hardware: self
                     .nodes
                     .iter()
@@ -1148,6 +1226,7 @@ enum Fill<'a> {
 /// The real-time half. One thread owns it and calls
 /// [`process`](Self::process) once per block.
 pub struct GraphProcessor {
+    transition: MonitorTransition,
     max_frames: u32,
     core: Arc<Core>,
     updates: rtrb::Consumer<Box<Update>>,
@@ -1421,10 +1500,24 @@ impl GraphProcessor {
     /// Add live physical outlets after the ordinary stereo outlet. A
     /// partially available pair is unavailable as a unit.
     #[inline]
-    pub fn mix_device_outputs(&self, out: &mut audio::AudioBuffer, frames: u32) {
+    pub fn mix_device_outputs(&mut self, out: &mut audio::AudioBuffer, frames: u32) {
         // SAFETY: like latency(), reading the current schedule on its owner.
         let schedule = unsafe { &*self.core.schedule.get() };
-        for &(node, DeviceOutput { start, count, gain }) in &schedule.hardware {
+        if schedule.hardware.is_empty() && !self.transition.active() {
+            self.transition.started = true;
+            return;
+        }
+        let mut transition = std::mem::take(&mut self.transition);
+        for &(
+            node,
+            DeviceOutput {
+                start,
+                count,
+                gain,
+                monitor,
+            },
+        ) in &schedule.hardware
+        {
             if !(1..=2).contains(&count) || start.saturating_add(count) > out.channels() {
                 continue;
             }
@@ -1433,6 +1526,22 @@ impl GraphProcessor {
                 continue;
             }
             let n = (frames as usize).min(src.frames()).min(out.frames());
+            if monitor && n > 0 {
+                for side in 0..count {
+                    let a = src.channel(side.min(src.channels() - 1));
+                    let b = src.channel(if count == 1 {
+                        1.min(src.channels() - 1)
+                    } else {
+                        side.min(src.channels() - 1)
+                    });
+                    transition.observe(
+                        start + side,
+                        schedule.monitor_generation,
+                        (a[0] + b[0]) * (gain * 0.5),
+                        (a[n - 1] + b[n - 1]) * (gain * 0.5),
+                    );
+                }
+            }
             if count == 1 {
                 let (left, right) = (src.channel(0), src.channel(1.min(src.channels() - 1)));
                 let dst = out.channel_mut(start);
@@ -1449,6 +1558,8 @@ impl GraphProcessor {
                 }
             }
         }
+        transition.finish(out, frames);
+        self.transition = transition;
     }
 
     /// How many committed changes have been taken in.
@@ -1631,6 +1742,12 @@ unsafe fn apply(core: &Core, mut update: Box<Update>, returns: &mut rt::GiveBack
     let schedule = unsafe { &mut *core.schedule.get() };
     std::mem::swap(schedule, &mut update.schedule);
     let old = &mut update.schedule;
+    let changed = schedule.hardware.iter().filter(|(_, o)| o.monitor).map(|(id, _)| id).ne(old
+        .hardware
+        .iter()
+        .filter(|(_, o)| o.monitor)
+        .map(|(id, _)| id));
+    schedule.monitor_generation = old.monitor_generation.wrapping_add(u64::from(changed));
     let steps = schedule.steps.iter_mut().flat_map(|step| step.get_mut().links.iter_mut());
     let feeds = schedule.feeds.iter_mut().map(|feed| &mut feed.get_mut().link);
     for link in steps.chain(feeds) {

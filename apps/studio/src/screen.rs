@@ -7388,7 +7388,9 @@ pub fn use_input_sources(screen: &Screen) {
         });
     });
     let (asking, running) = (screen.clone(), screen.clone());
+    let reporting = screen.clone();
     use_context_provider(|| input_select::Sources {
+        monitor: Callback::new(move |track| reporting.platform.studio.borrow().monitor_description(track)),
         offered: Callback::new(move |()| {
             let studio = asking.platform.studio.borrow();
             input_select::Offered {

@@ -304,6 +304,7 @@ pub fn action(track: TrackId, choice: &Choice) -> Sent {
 #[derive(Clone, Copy)]
 pub struct Sources {
     pub offered: Callback<(), Offered>,
+    pub monitor: Callback<TrackId, Option<String>>,
     pub run: Callback<Sent>,
 }
 
@@ -324,7 +325,10 @@ pub fn InputMenu(
     let sources = try_use_context::<Sources>();
     let offered = sources.map(|sources| sources.offered.call(())).unwrap_or_default();
     let menu = menu(&offered, &Current { input, port, monitoring });
-    let rows = menu.rows.clone();
+    let mut rows = menu.rows.clone();
+    if let Some(label) = sources.and_then(|source| source.monitor.call(track)) {
+        rows.push(MenuRow::Heading(label));
+    }
     rsx! {
         div { "data-input-menu": "{track.0}", style: "display:contents;",
             components::Menu {

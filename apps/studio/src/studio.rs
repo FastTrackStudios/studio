@@ -389,6 +389,9 @@ pub trait Recording {
     /// The sound card's open input channels, by name, the first the
     /// engine's input 1: what a track can record from.
     fn input_names(&self) -> Vec<String>;
+    fn monitor_description(&self, _track: track::TrackId) -> Option<String> {
+        None
+    }
     /// The devices a track can record from, each with whether it's open.
     fn input_devices(&self) -> Vec<(String, bool)>;
     /// The computer's MIDI ports in device order (a track's
@@ -474,6 +477,9 @@ impl Recording for studio_engine::Engine {
         studio_engine::Engine::read_edit(self, project, query)
     }
 
+    fn monitor_description(&self, track: track::TrackId) -> Option<String> {
+        studio_engine::Engine::monitor_description(self, track)
+    }
     fn input_names(&self) -> Vec<String> {
         studio_engine::Engine::input_names(self)
     }
@@ -919,6 +925,11 @@ impl Studio {
             }
             .into()),
         }
+    }
+
+    /// The route the player hears on this input, with its delay.
+    pub fn monitor_description(&self, track: track::TrackId) -> Option<String> {
+        self.recorder.as_ref()?.monitor_description(track)
     }
 
     /// The sound card's open input channels, by name: none without the

@@ -67,6 +67,7 @@ pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
 pub(crate) use parts::midi::MidiHost;
 pub use parts::mix::SilentPlugin;
+pub use parts::mix::monitor::{LowLatency, MonitorRoute};
 pub(crate) use parts::mix::{Live, Mix, wire};
 pub use parts::playing::NotPlayed;
 pub use parts::project::{WorkedOut, snapshot_report, unless_compared, with_following_edits, worked_out};
@@ -1008,6 +1009,7 @@ fn start_shared(
         fault: None,
         rig_unmade: None,
         input,
+        monitoring: parts::mix::monitor::Monitoring::new(config.loopback.is_some()),
         inputs: BTreeMap::new(),
         taps: BTreeMap::new(),
         made_effects: 0,

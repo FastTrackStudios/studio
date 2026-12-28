@@ -188,6 +188,7 @@ fn session_defaults_survive_restart_import_and_a_refused_edit() {
     let mut rec = original.recording.clone();
     rec.inputs.insert("Interface 1".into(), "Solo voice".into());
     rec.pcm24 = true;
+    rec.low_latency = 1;
     rec.folder = "/tmp/audio files".into();
     rec.pattern = "Show $track".into();
     store.change(DeviceAction::Recording(rec)).unwrap();
