@@ -1,4 +1,7 @@
 ---
+"key-bindings" = "patch"
+"timeline" = "patch"
+"audio-device" = "patch"
 "action-surface" = "patch"
 "studio-engine" = "patch"
 ---
