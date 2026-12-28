@@ -395,3 +395,26 @@ pub fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
     }
     out
 }
+
+/// A direct recording can be metered without an offline engine when the
+/// trim and fader are static and no other track contributes to this one.
+/// The point listener bypasses the master and the downstream strips.
+#[must_use]
+pub fn direct_gains(project: &ProjectState, track: TrackId, after: bool) -> Option<(f32, [f32; 4])> {
+    if !project.routing.parent_send(track)
+        || project.routing.receives(track).next().is_some()
+        || project.tracks.all().iter().any(|one| one.parent == Some(track))
+        || !project.groups.vca_leads(track).is_empty()
+        || pre_fx_lanes(project, track) != Lanes::default()
+        || (after && track_lanes(project, track) != Lanes::default())
+    {
+        return None;
+    }
+    let trim = trim_settings(project, track).gain as f32;
+    let mut settings = if after { track_settings(project, track) } else { Settings::UNITY };
+    if after {
+        settings.silent = project.mixer.strip(track).muted || project.mixer.in_a_muted_folder(&project.tracks, track);
+    }
+    let g = super::Gains::of(settings.matrix());
+    Some((trim, [g.ll, g.lr, g.rl, g.rr]))
+}

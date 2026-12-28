@@ -8,7 +8,7 @@ use project::ProjectState;
 use std::{collections::BTreeMap, fs::File, io::BufWriter, path::PathBuf, time::SystemTime};
 use time::SampleRate;
 
-type Render =
+pub type Render =
     fn(&MediaStoreRef, SampleRate, &[Item], &ItemEnvelopes, &mut dyn FnMut(&[f32], &[f32]) -> Result<(), String>) -> Result<(), String>;
 
 #[derive(Clone)]

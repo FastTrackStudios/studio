@@ -7961,6 +7961,7 @@ dependencies = [
  "edit-plan-dsp",
  "editing",
  "editing-conformance",
+ "effect-chains",
  "event-dsp",
  "hits-dsp",
  "hound",

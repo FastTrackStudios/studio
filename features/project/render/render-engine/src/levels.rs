@@ -11,11 +11,15 @@ use crate::{JobsRef, Work, measure::Meter};
 /// Measurements for the currently open mix. The caller provides the
 /// recording fingerprint from the same worker that measures clips.
 pub struct Levels {
+    direct: Option<Direct>,
     fingerprint: Fingerprint,
     mix: Arc<dyn Mixdown>,
     jobs: JobsRef,
     ready: Mutex<Option<Ready>>,
 }
+
+type Block<'a> = dyn FnMut(&[f32]) -> bool + 'a;
+pub type Direct = Arc<dyn Fn(TrackId, bool, f64, &mut Block<'_>) -> Option<()> + Send + Sync>;
 
 pub type Fingerprint = Arc<dyn Fn(&[String], &dyn Fn() -> bool) -> Option<[u8; 32]> + Send + Sync>;
 
@@ -29,10 +33,17 @@ impl Levels {
     pub fn new(mix: Arc<dyn Mixdown>, jobs: JobsRef, fingerprint: Fingerprint) -> Self {
         Self {
             mix,
+            direct: None,
             jobs,
             fingerprint,
             ready: Mutex::new(None),
         }
+    }
+
+    #[must_use]
+    pub fn with_direct(mut self, direct: Direct) -> Self {
+        self.direct = Some(direct);
+        self
     }
 
     pub fn clear(&self) {
@@ -63,7 +74,7 @@ impl Levels {
     fn key(&self, song: &render::SongNow, resume: &dyn Fn() -> bool) -> Option<[u8; 32]> {
         let recordings = (self.fingerprint)(&song.media, resume)?;
         let mut hash = blake3::Hasher::new();
-        hash.update(b"session-gain-staging-1");
+        hash.update(b"session-gain-staging-2");
         hash.update(&recordings);
         hash.update(&self.mix.rate().to_le_bytes());
         hash.update(&song.key.to_le_bytes());
@@ -98,9 +109,20 @@ impl Levels {
                     self.put(key, point, level);
                     continue;
                 }
-                let Ok(level) = self.measure(&point, span, |_| if resume() { Ok(()) } else { Err(ListenError::Cancelled) }) else {
+                let Some(direct) = &self.direct else { return };
+                let mut meter = Meter::new(self.mix.rate());
+                if direct(track, at == Tap::PostFader, span.to, &mut |block| {
+                    if !resume() {
+                        return false;
+                    }
+                    meter.push(block);
+                    true
+                })
+                .is_none()
+                {
                     continue;
-                };
+                }
+                let level = meter.finish().0;
                 if !resume() || self.key(&self.mix.song(), &|| false) != Some(key) {
                     return;
                 }
@@ -251,7 +273,11 @@ mod tests {
             mix.clone(),
             Arc::new(jobs_fake::BoardJobs::new()),
             Arc::new(move |_, _| Some([file.load(std::sync::atomic::Ordering::Relaxed); 32])),
-        );
+        )
+        .with_direct(Arc::new(|_, _, _, feed| {
+            let samples = tone(337., 0.16, 0.15, 4.1, 4.27);
+            samples.chunks(512).all(feed).then_some(())
+        }));
         let point = Point { track, at: Tap::PreFx };
         let song = mix.song();
         let request = Listen {
