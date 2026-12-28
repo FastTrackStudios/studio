@@ -1483,6 +1483,34 @@ mod kits {
         with(items).apply(&EditingAction::AddEditGroup { group }.into()).unwrap()
     }
 
+    #[test]
+    fn split_candidates_keep_staggered_ends_and_match_full_group_reach() {
+        let song = uncut();
+        let (many, _) = after(
+            &song,
+            &R::SplitItems {
+                on: on(&[1, 3]),
+                at: vec![2., 3., 7., 8.],
+            },
+        );
+        for start in [AMP, DI] {
+            let selected = On {
+                tracks: vec![start],
+                ..On::default()
+            };
+            let all = crate::reached(&many, &selected).unwrap();
+            for at in [vec![1.1], vec![2.5], vec![2., 3.], vec![2.5, 6.1, 8.2], vec![9.2], vec![10.]] {
+                let expected = all
+                    .iter()
+                    .filter(|item| at.iter().any(|t| item.position < *t && *t < item.end()))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                let actual = crate::reach::at_cuts(&many, &selected, &at).unwrap();
+                assert_eq!(actual, expected, "{start:?} {at:?}");
+            }
+        }
+    }
+
     fn found(project: &ProjectState) -> Vec<f64> {
         let events = &project.editing.group(KIT).unwrap().events;
         events.iter().map(|event| (event.at * 1e6 + 0.5) as i64 as f64 / 1e6).collect()

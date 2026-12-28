@@ -49,6 +49,22 @@ pub(crate) fn plays_in(project: &ProjectState, item: &Item, (from, to): (f64, f6
 /// # Errors
 /// An item or a track that isn't there; nothing reached.
 pub fn reached(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeError> {
+    collect(project, on, None)
+}
+
+/// Only copy and sort items that a split can touch. Keep the original
+/// selection for discovering groups, including members at different times.
+pub(crate) fn at_cuts(project: &ProjectState, on: &On, cuts: &[f64]) -> Result<Vec<Item>, ArrangeError> {
+    debug_assert!(cuts.is_sorted());
+    collect(project, on, Some(cuts))
+}
+
+fn crosses(cuts: &[f64], item: &Item, pad: f64) -> bool {
+    let first = cuts.partition_point(|at| *at <= item.position - pad);
+    cuts.get(first).is_some_and(|at| *at < item.end() + pad)
+}
+
+fn collect(project: &ProjectState, on: &On, cuts: Option<&[f64]>) -> Result<Vec<Item>, ArrangeError> {
     let (from, to) = on.span();
     let inside = |item: &Item| item.position < to && item.end() > from;
     if let Some(id) = on.items.iter().find(|id| project.items.get(**id).is_none()) {
@@ -66,14 +82,20 @@ pub fn reached(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeErro
             .filter(|item| on.tracks.contains(&item.track) && inside(item) && plays_in(project, item, (from, to)))
             .map(|item| item.id),
     );
-    ids.extend(followers(project, &ids));
+    ids.extend(followers(project, &ids, cuts));
     let mut items: Vec<Item> = ids
         .iter()
         .filter_map(|id| project.items.get(*id))
-        .filter(|item| !item.locked && inside(item))
+        .filter(|item| !item.locked && inside(item) && cuts.is_none_or(|at| crosses(at, item, 0.)))
         .cloned()
         .collect();
     if items.is_empty() {
+        // Preserve the distinction between an empty selection and cuts
+        // outside all of its items, including locked selections.
+        if cuts.is_some() {
+            reached(project, on)?;
+            return Ok(items);
+        }
         return Err(ArrangeError::NothingThere);
     }
     items.sort_by(|a, b| a.position.total_cmp(&b.position).then(a.id.cmp(&b.id)));
@@ -85,7 +107,7 @@ pub fn reached(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeErro
 #[must_use]
 pub fn with_followers(project: &ProjectState, ids: &[ItemId]) -> Vec<ItemId> {
     let own: BTreeSet<ItemId> = ids.iter().copied().collect();
-    let rest = followers(project, &own).into_iter().filter(|id| !own.contains(id));
+    let rest = followers(project, &own, None).into_iter().filter(|id| !own.contains(id));
     ids.iter().copied().chain(rest).collect()
 }
 
@@ -132,7 +154,7 @@ type Rows<'a> = BTreeMap<(TrackId, Option<LaneId>), Vec<&'a Item>>;
 /// What's edited along with `ids`: their item groups' other items, and on
 /// the other tracks of their edit groups the items over the same stretch
 /// that play or don't as they do.
-fn followers(project: &ProjectState, ids: &BTreeSet<ItemId>) -> BTreeSet<ItemId> {
+fn followers(project: &ProjectState, ids: &BTreeSet<ItemId>, cuts: Option<&[f64]>) -> BTreeSet<ItemId> {
     if ids.len() == project.items.all().len() && ids.iter().all(|id| project.items.get(*id).is_some()) {
         return BTreeSet::new();
     }
@@ -159,6 +181,16 @@ fn followers(project: &ProjectState, ids: &BTreeSet<ItemId>) -> BTreeSet<ItemId>
     }
     for item in named {
         if let Some(kit) = kits.get(&item.track) {
+            // Only the outside pieces may have different ends on a
+            // different microphone. Interior pieces agree within SAME.
+            if let Some(at) = cuts
+                && !crosses(at, item, SAME)
+                && let Some(row) = rows.get(&(item.track, item.lane))
+                && row.first().is_some_and(|first| first.id != item.id)
+                && row.last().is_some_and(|last| last.id != item.id)
+            {
+                continue;
+            }
             going.extend(on_the_other_mics(project, kit, &rows, item));
         }
     }

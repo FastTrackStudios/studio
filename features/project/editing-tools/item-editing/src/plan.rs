@@ -117,7 +117,7 @@ fn positive(what: &str, value: f64) -> Result<f64, ArrangeError> {
 fn split(project: &ProjectState, to: &mut Edited, on: &On, at: &[f64]) -> Done {
     let mut at: Vec<f64> = at.iter().copied().filter(|at| at.is_finite()).collect();
     at.sort_by(f64::total_cmp);
-    if cut(to, &reached(project, on)?, &at)? == 0 {
+    if cut(to, &crate::reach::at_cuts(project, on, &at)?, &at)? == 0 {
         return Err(nothing("none of these times is inside an item"));
     }
     Ok(())
