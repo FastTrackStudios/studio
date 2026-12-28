@@ -1564,6 +1564,15 @@ impl Tool for Zoom {
     }
 }
 
+/// The full name under the pointer, outside inline rename.
+pub fn track_name_at(geometry: &Geometry, at: Point) -> Option<&str> {
+    let under = geometry.at(at);
+    under.iter().find(|anchor| anchor.kind == "tcp-row@name")?;
+    let row = under.iter().find(|anchor| anchor.kind == "tcp-row")?;
+    let name = row.text("name");
+    (!row.flag("renaming") && !name.is_empty()).then_some(name)
+}
+
 /// The envelope lane under `at`: its id, the box it's drawn in, and where
 /// the point is on it (0 at the foot, 1 at the top, inside its 2 px pads).
 pub fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, tool::Rect, f64)> {
