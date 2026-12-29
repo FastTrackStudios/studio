@@ -706,16 +706,17 @@ recording from the other computer, which is the same as a second person
 recording in a shared song (the sound's clock, the rights and a reserved
 `fts/session/media/1` leave room for it).
 
-## 12. Your own devices, by your account (built for the desktop, switched off)
+## 12. Your own devices, by your account (built for computers)
 
 Sign in to Session on two computers with the same FastTrackStudio account and
 each lists the other by name, says whether it's open now, and opens its
 projects as section 11 has it, with no code. The code stays, for a computer
 without an account.
 
-It's off until the account server keeps the list: Session offers a sign-in only
-where `STUDIO_ACCOUNT_SERVER` names a server (an `https` address, or one on this
-computer for a trial).
+The account server is `https://auth.fasttrackstudio.app`. It's asked nothing
+until somebody signs in. `STUDIO_ACCOUNT_SERVER` names another one (an `https`
+address, or one on this computer for a trial); empty, it takes the sign-in away.
+A phone and the browser have no sign-in yet and use the code.
 
 - **Signing in** is in Settings, Devices & Sharing, on the system's browser, and
   always asks for a fresh login. Beside the button is the switch that lets the

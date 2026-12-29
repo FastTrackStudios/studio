@@ -1,8 +1,9 @@
 //! Signed in with the person's account: their other devices are known here
 //! by themselves (`studio_assembly::remote::account`).
 //!
-//! Off until the account server keeps a list of devices: on only where
-//! `STUDIO_ACCOUNT_SERVER` names one.
+//! Nothing is asked of the account server until somebody signs in.
+//! `STUDIO_ACCOUNT_SERVER` names another server, or none when it's empty:
+//! then nobody can.
 
 use std::{sync::Arc, time::Duration};
 
@@ -36,9 +37,14 @@ pub(crate) enum Ask {
 /// Session's own client: the account server takes its devices from no other.
 const CLIENT: &str = "session";
 
-/// The account server; none: nobody signs in.
-fn server() -> Option<SignIn> {
-    let issuer = std::env::var("STUDIO_ACCOUNT_SERVER").ok().filter(|server| !server.is_empty())?;
+/// FastTrackStudio's account server.
+const SERVER: &str = "https://auth.fasttrackstudio.app";
+
+/// The account server, `named` in the environment or ours; none: nobody
+/// signs in, as on a phone, which has no way to the browser and back yet.
+fn server(named: Option<String>) -> Option<SignIn> {
+    let ours = (!cfg!(target_os = "ios")).then(|| SERVER.to_owned());
+    let issuer = named.or(ours).filter(|server| !server.is_empty())?;
     Some(SignIn {
         issuer,
         client_id: CLIENT.into(),
@@ -47,7 +53,7 @@ fn server() -> Option<SignIn> {
 
 /// Called once, apart: opening the line waits on the network.
 pub(super) fn start(machines: &Machines) {
-    if let Some(server) = server() {
+    if let Some(server) = server(std::env::var("STUDIO_ACCOUNT_SERVER").ok()) {
         machines.say(machines.remote.on_account(server));
     }
 }
@@ -212,6 +218,14 @@ mod tests {
             ..signed
         };
         assert_eq!(words(&removed), "This device was removed from your account.");
+    }
+
+    #[test]
+    fn a_computer_signs_in_at_our_server_unless_another_is_named_or_none() {
+        let issuer = |named: Option<&str>| server(named.map(str::to_owned)).map(|at| at.issuer);
+        assert_eq!(issuer(None).as_deref(), Some(SERVER));
+        assert_eq!(issuer(Some("http://127.0.0.1:8080")).as_deref(), Some("http://127.0.0.1:8080"));
+        assert_eq!(issuer(Some("")), None);
     }
 
     #[test]
