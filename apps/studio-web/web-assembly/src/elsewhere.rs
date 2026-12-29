@@ -205,6 +205,11 @@ impl Elsewhere {
 
     /// This browser's endpoint, opened if it isn't, in this tab from now on.
     async fn endpoint(&self) -> Result<Endpoint, String> {
+        self.endpoint_for(false).await
+    }
+
+    // A background refresh must never take the line from a tab playing a song.
+    async fn endpoint_for(&self, browse: bool) -> Result<Endpoint, String> {
         if let Some(endpoint) = &self.0.now.borrow().endpoint {
             return Ok(endpoint.clone());
         }
@@ -219,10 +224,13 @@ impl Elsewhere {
                 }
             })
         };
-        let mine = call(&browser, "takeOver", &[lost.as_ref()])?;
+        let mine = call(&browser, "takeOver", &[lost.as_ref(), &JsValue::from_bool(browse)])?;
+        let granted = JsFuture::from(Promise::from(mine)).await.map_err(words)?;
+        if granted.as_bool() == Some(false) {
+            return Err("another tab is using this computer".into());
+        }
         // Called at most once, whenever another tab takes over.
         lost.forget();
-        let _ = JsFuture::from(Promise::from(mine)).await;
         let key = self.key()?;
         let reach = Reach::Relayed {
             relays: vec![OUR_RELAY.into()],
@@ -261,7 +269,7 @@ impl Elsewhere {
             return Err(AskError::NotThere);
         }
         let home = address(key.parse().map_err(|_| AskError::NotThere)?).map_err(|_| AskError::NotThere)?;
-        let endpoint = self.endpoint().await.map_err(|_| AskError::NotThere)?;
+        let endpoint = self.endpoint_for(true).await.map_err(|_| AskError::NotThere)?;
         home_link::desk::library(endpoint, home, self.name()).await
     }
 

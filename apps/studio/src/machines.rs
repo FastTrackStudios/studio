@@ -21,7 +21,7 @@ mod shown;
 pub(crate) mod songs;
 mod turn;
 
-pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, open_again, use_far, use_known, use_library, use_shown};
+pub(crate) use shown::{Elsewhere, EngineChip, as_a_set, open_again, use_far, use_known, use_library, use_shown};
 
 use std::{
     path::{Path, PathBuf},

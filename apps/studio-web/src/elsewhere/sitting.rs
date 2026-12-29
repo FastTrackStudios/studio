@@ -853,12 +853,10 @@ impl Sitting {
                         cache.set(next.clone());
                     }
                     for machine in browse.known() {
-                        let rows = match browse.library(&machine.key).await {
-                            Ok(rows) => Some(rows),
-                            Err(studio_web_assembly::elsewhere::AskError::Refused(_)) => Some(Vec::new()),
-                            Err(_) => None,
-                        };
-                        next.heard(&machine.key, rows);
+                        match browse.library(&machine.key).await {
+                            Err(studio_web_assembly::elsewhere::AskError::Refused(_)) => next.refused(&machine.key),
+                            result => next.heard(&machine.key, result.ok()),
+                        }
                         next.retain(&known.peek());
                         if *cache.peek() != next {
                             cache.set(next.clone());
@@ -892,6 +890,7 @@ impl Sitting {
         let back = self.clone();
         let there = self.signals.there;
         use_context_provider(|| launcher_view::OtherSessions {
+            create_here: false,
             set: elsewhere_view::SET,
             settings: Callback::new(move |()| {
                 let settings = settings.clone();

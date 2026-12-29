@@ -116,8 +116,11 @@ pub fn SessionsView(
         }
     };
     let local_only = list.places.is_empty();
+    let create_here = others.is_none_or(|other| other.create_here);
     let new_session = move |_| {
-        if local_only {
+        if local_only && !create_here {
+            devices.set(true);
+        } else if local_only {
             on_press.call(Press::NewProject);
         } else {
             adding.toggle();
@@ -147,7 +150,7 @@ pub fn SessionsView(
                         }
                     }
                     if adding() && let Some(other) = others {
-                        Destination { places, new: other.new, on_press, adding }
+                        Destination { create_here, places, new: other.new, on_press, adding }
                     }
                     if let Some(problem) = list.problem {
                         div { class: "ss-location", role: "status", "{problem}" }
@@ -424,20 +427,32 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
 
 #[component]
 fn Destination(
+    create_here: bool,
     places: Vec<(String, String)>,
     new: Callback<(String, String, f64)>,
     on_press: EventHandler<Press>,
     mut adding: Signal<bool>,
 ) -> Element {
-    let mut key = use_signal(String::new);
+    let mut key = use_signal(|| {
+        if create_here {
+            String::new()
+        } else {
+            places.first().map(|p| p.0.clone()).unwrap_or_default()
+        }
+    });
     let mut name = use_signal(String::new);
     let mut tempo = use_signal(|| "120".to_owned());
     let bpm = tempo().replace(',', ".").parse::<f64>().ok().filter(|v| (20.0..=400.0).contains(v));
+    let disabled = if key().is_empty() {
+        !create_here
+    } else {
+        bpm.is_none() || !places.iter().any(|p| p.0 == key())
+    };
     rsx! {
         div { class: "ss-destination",
             label { "New session on"
                 select { value: "{key}", onchange: move |event| key.set(event.value()),
-                    option { value: "", "This device" }
+                    if create_here { option { value: "", "This device" } }
                     for (id, label) in places { option { value: "{id}", "{label}" } }
                 }
             }
@@ -445,7 +460,7 @@ fn Destination(
                 input { aria_label: "Name", placeholder: "Untitled", maxlength: 80, value: "{name}", oninput: move |event| name.set(event.value()) }
                 input { aria_label: "Tempo", inputmode: "decimal", value: "{tempo}", oninput: move |event| tempo.set(event.value()) }
             }
-            button { disabled: !key().is_empty() && bpm.is_none(), onclick: move |_| {
+            button { disabled, onclick: move |_| {
                 if key().is_empty() {
                     on_press.call(Press::NewProject);
                 } else if let Some(bpm) = bpm {

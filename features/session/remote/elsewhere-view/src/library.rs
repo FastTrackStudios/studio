@@ -23,6 +23,11 @@ impl Library {
         self.online.retain(offers);
     }
 
+    pub fn refused(&mut self, key: &str) {
+        self.rows.remove(key);
+        self.online.remove(key);
+    }
+
     pub fn heard(&mut self, key: &str, rows: Option<Vec<Listing>>) {
         if let Some(rows) = rows {
             self.online.insert(key.into());
@@ -84,5 +89,52 @@ impl Library {
             }
         }
         list
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use home_machine::{desk::Offered, machines::Machine};
+
+    #[test]
+    fn only_a_timeout_keeps_a_computers_songs() {
+        let known = Known {
+            computers: vec![Machine {
+                key: "key".into(),
+                name: "Desk".into(),
+                offers: true,
+                named_itself: false,
+                may: Default::default(),
+                by_account: None,
+            }],
+            ..Default::default()
+        };
+        let mut cache = Library::default();
+        let songs = || {
+            Some(vec![
+                Offered {
+                    id: 4,
+                    name: "Song".into(),
+                    at_ms: 1,
+                }
+                .into(),
+            ])
+        };
+        cache.heard("key", songs());
+        let ready = cache.list(&known, Some(&("key".into(), 4)));
+        assert_eq!(ready.places.len(), 1);
+        assert!(ready.rows[0].device.as_ref().is_some_and(|d| d.online && d.opening));
+        cache.heard("key", None);
+        let asleep = cache.list(&known, None);
+        assert!(asleep.places.is_empty());
+        assert!(asleep.rows[0].device.as_ref().is_some_and(|d| !d.online));
+        cache.heard("key", songs());
+        cache.refused("key");
+        let refused = cache.list(&known, None);
+        assert!(refused.places.is_empty() && refused.rows.is_empty());
+        cache.heard("key", songs());
+        cache.retain(&Known::default());
+        assert!(cache.list(&known, None).rows.is_empty());
     }
 }

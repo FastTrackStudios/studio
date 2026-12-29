@@ -748,7 +748,8 @@ fn act(screen: &Screen, does: Does) {
         Does::Open(path) => (open_project(&mut hub.borrow_mut(), &places, Path::new(path), now), PROJECT),
         Does::PlaySetlist { setlist, from, on, full } => {
             let mut hub = hub.borrow_mut();
-            let opened = play_setlist(&mut hub, setlist.clone(), *from, now);
+            let opened =
+                crate::machines::back_first(&mut hub, &places, now).and_then(|()| play_setlist(&mut hub, setlist.clone(), *from, now));
             // Open: every track heard, as made (listening heard its references).
             let heard = match (opened, full) {
                 (Ok(()), true) => hub.perform(PerformAction::Hear { by: Hearing::Stems }, now),
@@ -792,10 +793,27 @@ fn loaded_now(screen: &Screen, hub: &Hub) -> Loaded {
 /// ([`launcher_model::loaded::browse`]). Nothing loaded: the set opened on
 /// it (heard by its references, unless it's heard so already); the loaded
 /// set, stopped: gone to it; else read from its file.
+pub(crate) fn local_song(screen: &Screen, hub: &mut Hub, setlist: &SetlistId, now: f64) -> bool {
+    if setlist.0 == elsewhere_view::SET {
+        return false;
+    }
+    if let Some(places) = screen.platform.home.as_ref()
+        && let Err(why) = crate::machines::back_first(hub, places, now)
+    {
+        let mut refused = screen.refused;
+        refused.set(Some(why));
+        return false;
+    }
+    true
+}
+
 fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId, opens: bool) {
     let Some(hub) = screen.platform.hub.clone() else { return };
     let now = (screen.platform.now_ms)();
     let mut hub = hub.borrow_mut();
+    if !local_song(screen, &mut hub, setlist, now) {
+        return;
+    }
     let loaded = loaded_now(screen, &hub);
     let to = if opens {
         launcher_model::loaded::open(&loaded, screen.transport.peek().playing, setlist, entry)
@@ -946,6 +964,9 @@ fn listen(screen: &Screen, setlist: &SetlistId, from: Option<EntryId>) {
     let playing = screen.transport.peek().playing;
     let first = {
         let mut hub = hub.borrow_mut();
+        if !local_song(screen, &mut hub, setlist, now) {
+            return;
+        }
         let loaded = loaded_now(screen, &hub);
         play_from(&mut hub, &loaded, setlist, from, now, Box::new(play_heard))
     };

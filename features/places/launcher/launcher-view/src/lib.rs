@@ -75,6 +75,7 @@ pub use pages::home::AlsoOnHome;
 /// Devices that offer sessions to this launcher. The host handles the connection.
 #[derive(Clone, Copy)]
 pub struct OtherSessions {
+    pub create_here: bool,
     pub list: Memo<OtherList>,
     pub settings: Callback<(), Element>,
     pub set: &'static str,
@@ -270,6 +271,7 @@ pub fn LauncherPage(
             }
         }
         if let Some(other) = others
+            && cfg!(target_arch = "wasm32")
             && matches!(press, Press::Session(_) | Press::Recent(_) | Press::NewProject | Press::Song(_))
             && other.list.peek().current.is_some()
         {

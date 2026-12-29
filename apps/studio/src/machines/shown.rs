@@ -470,16 +470,14 @@ pub(crate) fn use_library() {
                 for device in devices.computers.into_iter().filter(|d| d.offers) {
                     let send = send.clone();
                     super::apart(move || {
-                        let result = match m.remote.library(&device.key) {
-                            Err(studio_assembly::remote::AskError::Refused(_)) => Ok(Vec::new()),
-                            result => result,
-                        };
+                        let result = m.remote.library(&device.key);
                         _ = send.send((device.key, result));
                     });
                 }
                 drop(send);
                 loop {
                     match receive.try_recv() {
+                        Ok((key, Err(studio_assembly::remote::AskError::Refused(_)))) => next.refused(&key),
                         Ok((key, result)) => next.heard(&key, result.ok()),
                         Err(std::sync::mpsc::TryRecvError::Empty) => {
                             futures_timer::Delay::new(Duration::from_millis(100)).await;
@@ -537,6 +535,7 @@ pub(crate) fn use_library() {
         });
     };
     use_context_provider(|| OtherSessions {
+        create_here: !cfg!(feature = "phone"),
         set: elsewhere_view::SET,
         settings: Callback::new(move |()| rsx! { Computers {} }),
         list,
