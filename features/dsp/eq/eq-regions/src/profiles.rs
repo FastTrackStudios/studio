@@ -2,7 +2,7 @@
 
 use facet::Facet;
 
-use crate::{MOST_REGIONS, Profile, Region};
+use crate::{MOST_REGIONS, Profile, Region, nearest};
 
 /// The profile of a track whose name says no instrument.
 pub const GENERAL: &str = "general";
@@ -129,9 +129,7 @@ impl Profiles {
 
     /// The profile of an EQ: `saved`, the one kept with it, or else the one
     /// its track's name says. `tracks` is that name, then its folders' from
-    /// the inside out (`In` is a kick's in `Kick/Sum/In`). A name of two
-    /// letters counts only when none says it in full: `BD 1` is a breakdown
-    /// among the vocals, and a bass drum among the drums.
+    /// the inside out: see [`nearest`].
     ///
     /// # Panics
     /// Never: there is always the general one.
@@ -140,53 +138,9 @@ impl Profiles {
         if let Some(saved) = saved.and_then(|id| self.find(id)) {
             return saved;
         }
-        let tracks: Vec<Vec<String>> = tracks.into_iter().map(words).collect();
-        let by_name = [false, true]
-            .into_iter()
-            .find_map(|short| tracks.iter().find_map(|track| self.called(track, short)));
-        by_name
+        let kinds = self.0.iter().map(|profile| (profile, profile.tracks.as_slice()));
+        nearest(kinds, tracks)
             .or_else(|| self.find(GENERAL))
             .expect("the general profile is never taken out")
     }
-
-    /// The profile a track called `track` is of, by the name it has the most
-    /// of in common: a `sub bass` is a bass, a `bass drum` a kick.
-    fn called(&self, track: &[String], short: bool) -> Option<&Profile> {
-        let mut best: Option<((usize, usize), &Profile)> = None;
-        for profile in &self.0 {
-            for name in &profile.tracks {
-                let name = words(name);
-                let letters = name.iter().map(String::len).sum::<usize>();
-                let size = (name.len(), letters);
-                if (letters <= 2) == short && best.is_none_or(|(most, _)| size > most) && has(track, &name) {
-                    best = Some((size, profile));
-                }
-            }
-        }
-        best.map(|(_, profile)| profile)
-    }
-}
-
-/// A name's words in small letters: `KickIn_2` is `kick`, `in` and `2`.
-fn words(name: &str) -> Vec<String> {
-    let mut words: Vec<String> = Vec::new();
-    let mut before: Option<char> = None;
-    for c in name.chars() {
-        if c.is_alphanumeric() {
-            let goes_on = before.is_some_and(|b| b.is_numeric() == c.is_numeric() && !(b.is_lowercase() && c.is_uppercase()));
-            if !goes_on {
-                words.push(String::new());
-            }
-            words.last_mut().expect("one was just begun").extend(c.to_lowercase());
-        }
-        before = c.is_alphanumeric().then_some(c);
-    }
-    words
-}
-
-/// Whether `track` has the words of `name`, one after the other, each as it
-/// is or as a plural.
-fn has(track: &[String], name: &[String]) -> bool {
-    let same = |(is, wanted): (&String, &String)| is == wanted || is.strip_suffix('s') == Some(wanted);
-    !name.is_empty() && track.windows(name.len()).any(|part| part.iter().zip(name).all(same))
 }

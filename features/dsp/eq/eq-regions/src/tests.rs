@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{BAND_NAME, BadProfile, Band, Bands, GENERAL, PROFILE, Profile, Profiles, ready};
+use crate::{BAND_NAME, BadProfile, Band, Bands, GENERAL, PROFILE, Profile, Profiles, nearest, ready};
 
 /// The profile of a track in folders, from the inside out.
 fn of(tracks: &[&str]) -> String {
@@ -62,6 +62,18 @@ fn every_profile_reads_and_every_region_has_one_word() {
             assert_eq!(profile.at(region.middle()), Some(region), "{}: {name}", profile.id);
         }
     }
+}
+
+#[test]
+fn any_list_of_kinds_is_searched_by_name() {
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+    let (rooms, drums) = (names(&["Room", "Drum Room"]), names(&["Drums", "Drum Bus", "DB"]));
+    let kinds = [("rooms", rooms.as_slice()), ("drums", drums.as_slice())];
+    assert_eq!(nearest(kinds, ["Drum Room L"]), Some("rooms"));
+    assert_eq!(nearest(kinds, ["In", "Drum Bus"]), Some("drums"), "its folder says it");
+    assert_eq!(nearest(kinds, ["DB 2", "Rooms"]), Some("rooms"), "two letters come last");
+    assert_eq!(nearest(kinds, ["DB 2"]), Some("drums"));
+    assert_eq!(nearest(kinds, ["Tuba"]), None);
 }
 
 #[test]

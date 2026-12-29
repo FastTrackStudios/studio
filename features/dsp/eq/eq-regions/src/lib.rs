@@ -10,11 +10,13 @@
 #![forbid(unsafe_code)]
 
 mod bands;
+mod named;
 mod profiles;
 
 use facet::Facet;
 
 pub use self::bands::{BAND_NAME, Band, Bands, PROFILE, ready};
+pub use self::named::nearest;
 pub use self::profiles::{BadProfile, GENERAL, Profiles};
 
 /// The most regions a profile has: what there is room for on a screen.
