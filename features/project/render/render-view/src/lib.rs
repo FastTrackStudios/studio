@@ -22,7 +22,7 @@ use render::{BounceReport, BounceRequest, FileReport, Phase, RenderReport, Rende
 use track::TrackId;
 
 use crate::bounce::BounceStatus;
-use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, waveform};
+use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, silent_end, waveform};
 use crate::setup::{ALWAYS_WHOLE, HEARD, Heard, LEVELS, OVER, Over, SAMPLES, SONGS, Setup, Songs, TAIL};
 
 /// What a press in the window asks of its host.
@@ -383,6 +383,12 @@ fn checkbox(label: &str, mark: &str, on: bool, onclick: impl FnMut(MouseEvent) +
     }
 }
 
+/// Seconds as `m:ss`.
+fn minutes(seconds: f64) -> String {
+    let seconds = seconds.round() as u64;
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
 /// The render as it goes, and after.
 #[component]
 fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_when_done: bool, on: EventHandler<Ask>) -> Element {
@@ -397,6 +403,15 @@ fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_whe
     let progress = (report.progress.clamp(0.0, 1.0) * 100.0) as f32;
     let status = report.status();
     let done = matches!(report.phase, Phase::Finished);
+    // Of the whole song at the master: a stem is silent where it doesn't play.
+    let whole = matches!(
+        (&report.request.request.source, report.request.request.range),
+        (render::Source::Master, render::Range::WholeSong)
+    );
+    let late_end = file
+        .as_ref()
+        .filter(|_| done && whole)
+        .and_then(|file| silent_end(file).map(|silent| (minutes(file.length_s - silent), minutes(silent))));
     rsx! {
         div { style: "text-align:center; color:{FAINT};", "data-render-format": "", "{report.format}" }
         div { style: "display:flex; flex-direction:column; gap:6px;",
@@ -409,6 +424,11 @@ fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_whe
         MasterMeter { meter: report.meter.clone() }
         if let Some(selected)=file.as_ref(){
             for loss in &selected.losses {div {style:"color:#ffc181;","{loss}"}}
+        }
+        if let Some((from, silent)) = late_end {
+            div { "data-render-silent-end": "{silent}", style: "color:#ffc181;",
+                "Nothing sounds after {from}: {silent} of silence at the end. A marker named {render::END_MARKER} says where the song ends."
+            }
         }
         if !running && report.files.len() > 1 {
             {
