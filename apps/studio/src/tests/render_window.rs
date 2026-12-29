@@ -355,7 +355,7 @@ fn the_seconds_to_render_are_seen_as_they_are_typed() {
     let mut sheet = screen.render_sheet;
     window.in_runtime(|| sheet.set(RenderSheet::default().opened()));
     window.settle(100.0);
-    click(&mut window, "[data-choice=Start\u{a0}/\u{a0}end]", 200.0);
+    click(&mut window, "[data-choice=Bounds-Start\u{a0}/\u{a0}end]", 200.0);
     for (field, at) in [("[data-render-start]", 300.0), ("[data-render-end]", 900.0)] {
         let (_, _, _, high) = window.find(field).expect("its field");
         assert!(high > 20.0, "{field} has room for a line of text: {high}");
