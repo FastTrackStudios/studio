@@ -144,6 +144,32 @@ fn a_device_of_the_account_is_forgotten_only_once_the_server_has_taken_it_off() 
 }
 
 #[test]
+fn signed_in_or_out_in_one_program_here_is_so_in_the_other() {
+    let (folder, window) = remote();
+    let answers = Remote::new(folder.path().into(), "This one".into());
+    let server = SignIn {
+        issuer: "http://127.0.0.1:9".into(),
+        client_id: "apps".into(),
+    };
+    answers.on_account(server).unwrap();
+    assert!(answers.account().unwrap().talk().every_minute.is_none(), "nothing is asked before");
+    hears(&window, &devices(&[ME, "phone"]));
+    // A local write sees the sign-in before the poll. It must still start the account refresh.
+    answers.keep_quiet_here(true).unwrap();
+    answers.look_again_on_the_disk();
+    assert_eq!(answers.now().machines.may("phone"), Rights::OWN);
+    assert!(answers.account().unwrap().talk().every_minute.is_some(), "it asks from now on");
+
+    window.apply(Machines::leave_account);
+    // The other writes down that it heard from the server: nobody comes back.
+    answers.apply(|machines| _ = machines.keep_time(now_ms().unsigned_abs()));
+    for machines in [answers.now().machines.clone(), kept(&folder)] {
+        assert_eq!(machines.may("phone"), Rights::default());
+        assert!(machines.account.is_none());
+    }
+}
+
+#[test]
 fn a_phone_kept_by_a_wrong_name_is_put_right_when_it_calls_and_stays_so() {
     let (folder, remote) = remote();
     remote

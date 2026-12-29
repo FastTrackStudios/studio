@@ -4043,23 +4043,25 @@ impl Screen {
     }
 
     /// The open song's name, as its tab shows it.
-    fn follow_song_name(&self) {
+    pub(crate) fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
+        // One on another computer has no folder here: that one says its name.
+        let there = crate::machines::song_there();
         // Looked up once a song: even checking a folder's metadata can block
         // a frame on a busy volume.
         let name = {
             let hub = hub.borrow();
-            let folder = hub.session_folder();
+            let folder = hub.session_folder().filter(|_| there.is_none());
             if folder.is_some() && *self.song_named.borrow() == folder {
                 return;
             }
             self.song_named.borrow_mut().clone_from(&folder);
             match folder {
                 Some(folder) => Some(studio_engine::song_name(&folder)),
-                None => hub
-                    .engine()
-                    .imported_from()
-                    .and_then(|file| file.file_stem().map(|name| name.to_string_lossy().into_owned())),
+                None => there.or_else(|| {
+                    let file = hub.engine().imported_from()?;
+                    Some(file.file_stem()?.to_string_lossy().into_owned())
+                }),
             }
         };
         let mut shown = self.song_name;

@@ -12,8 +12,14 @@
 //! what the windows do is done in their frames ([`step`]).
 
 pub(crate) mod account;
+mod at_login;
+pub(crate) mod doorkeeper;
 mod here;
+mod left;
+pub(crate) mod rests;
 mod shown;
+pub(crate) mod songs;
+mod turn;
 
 pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, open_again, use_far, use_known, use_shown};
 
@@ -31,7 +37,7 @@ use carrier::{ConnectionAction, Invite, Network, PeerId};
 pub(crate) use elsewhere_view::Pairing;
 use elsewhere_view::{Line, There};
 use home_machine::{
-    desk::{News, Offered, Open, Say},
+    desk::{House, News, Offered, Open, Say},
     effects::Reading,
 };
 use media::{MediaId, MediaPeaks};
@@ -45,6 +51,10 @@ use studio_assembly::remote::{
 use studio_engine::Engine;
 use telemetry::metric;
 
+use self::{
+    left::{Left, Then},
+    turn::{Answer, Door, Said, Says, Turn},
+};
 use crate::{
     hub::{Hub, Rejoin},
     launcher::Places,
@@ -54,6 +64,8 @@ use crate::{
 /// This Session among the person's computers.
 pub(crate) struct Machines {
     remote: Remote,
+    /// What's kept of them, on this computer.
+    folder: PathBuf,
     engine: Arc<Engine>,
     /// This computer's own session, shared here.
     local: Arc<dyn Network>,
@@ -70,18 +82,35 @@ struct Now {
     listens: Listens,
     /// For the next frame.
     asked: Option<Asked>,
+    /// What was asked for there was refused: the window stays at its song.
+    stays: bool,
     /// When a frame last looked after the rest.
     looked: Option<Instant>,
     /// The song that was open here before.
     before: Option<PathBuf>,
+    /// The others are answered here, for as long as this Session runs.
+    turn: Option<Turn>,
+    /// It was started for somebody at another device, and has no window.
+    for_others: bool,
+    /// Since when nobody is at its song.
+    alone: Option<Instant>,
+    /// It ends for a window at the desk.
+    lets_go: bool,
 }
 
 /// What the windows are to do.
-#[derive(Clone, Copy)]
 enum Asked {
-    /// A song there, or a copy of it; none, the one that's open.
-    Go(Option<(u64, bool)>),
+    Go(Which),
     Back,
+}
+
+/// Which song there.
+enum Which {
+    /// The one that's open.
+    Open,
+    /// One it offers, or a copy of it.
+    Offered(u64, bool),
+    New(String, Option<f64>),
 }
 
 /// What a person asks for, whether in the window or through an agent.
@@ -94,6 +123,10 @@ pub(crate) enum Do {
     },
     /// This room is silent while its sound is heard elsewhere.
     QuietHere {
+        on: bool,
+    },
+    /// They may while Session is closed here too, or not.
+    WhenClosed {
         on: bool,
     },
     /// Show a code to type at another computer.
@@ -115,6 +148,13 @@ pub(crate) enum Do {
         #[serde(default)]
         copy: bool,
     },
+    /// Make a new one there, and open it.
+    New {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        bpm: Option<f64>,
+    },
     /// Go to the song it has open.
     Join,
     /// Back to this computer.
@@ -133,6 +173,9 @@ pub(crate) enum Do {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Shown {
     pub home: remote::Status,
+    /// Whether this computer is reachable while Session is closed; none
+    /// where it can't be.
+    pub when_closed: Option<bool>,
     pub pairing: Option<Pairing>,
     pub problem: Option<String>,
     pub there: Option<There>,
@@ -175,6 +218,12 @@ impl Arriving {
 
     fn closed(&self) -> MutexGuard<'_, Option<(u64, String)>> {
         self.closed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What the song this window is at there is called, closed there or not.
+    fn song(&self) -> Option<String> {
+        let project = self.open().project.or_else(|| self.closed().clone());
+        project.filter(|_| self.is_inside()).map(|(_, name)| name)
     }
 }
 
@@ -255,28 +304,133 @@ pub(crate) fn machines() -> Option<&'static Arc<Machines>> {
     HERE.get()
 }
 
+/// What the song in this window is called, while it's another computer's.
+pub(crate) fn song_there() -> Option<String> {
+    machines()?.visit()?.arrives.song()
+}
+
 /// Session runs: other computers can be paired with and gone to, and come
-/// here if that was left on. `invite` is into its own session on `local`.
-pub(crate) fn start(engine: &Arc<Engine>, local: &Arc<dyn Network>, invite: &Invite, places: launcher_home::Places, folder: PathBuf) {
-    let remote = Remote::new(folder, crate::this_device::name());
+/// here if that was left on. `invite` is into its own session on `local`;
+/// `for_others`, it was started for one of them.
+pub(crate) fn start(
+    engine: &Arc<Engine>,
+    local: &Arc<dyn Network>,
+    invite: &Invite,
+    places: launcher_home::Places,
+    folder: PathBuf,
+    for_others: bool,
+) {
     let machines = Arc::new(Machines {
-        remote,
+        remote: Remote::new(folder.clone(), crate::this_device::name()),
+        folder,
         engine: Arc::clone(engine),
         local: Arc::clone(local),
         here: Arc::new(here::Here::new(Arc::clone(engine), places)),
         now: Mutex::new(Now {
             invite: Some(invite.clone()),
+            for_others,
             ..Now::default()
         }),
     });
+    // The relay leads to whoever called with the computer's key last.
+    machines.remote.waits(true);
     let offering = Arc::clone(&machines);
     if HERE.set(machines).is_ok() {
-        // Opening the line waits on the network.
-        apart(move || {
-            offering.offer();
-            account::start(&offering);
-        });
+        // Another may answer until now, and opening the line waits on the network.
+        apart(move || offering.begin());
     }
+}
+
+/// The song this Session was started for, for somebody at another device,
+/// didn't open: the doorkeeper tells them.
+pub(crate) fn didnt_open(why: &str) {
+    let Some(data) = crate::library::platform().data_dir else { return };
+    if let Err(why) = turn::say(&data.join("studio"), &Says::DidntOpen(why.to_owned())) {
+        tracing::warn!(%why, "whoever asked for the song isn't told why it didn't open");
+    }
+}
+
+/// Where `song` was left as it was last open for somebody at another device:
+/// for the next one, or for a window that has it from them just now.
+pub(crate) fn left_at(song: &Path, for_others: bool) -> Option<f64> {
+    let folder = crate::library::platform().data_dir?.join("studio");
+    if for_others {
+        Left::place_in(&folder, song)
+    } else {
+        Left::place_just_now(&folder, song, launcher_home::unix_ms())
+    }
+}
+
+/// Whether somebody is at the song here from another device.
+pub(crate) fn has_guests() -> bool {
+    machines().is_some_and(|machines| machines.remote.has_guests())
+}
+
+/// Whether somebody is at the song of this Session, which has no window: at
+/// another device, or in a window that joined it.
+pub(crate) fn somebody_is_here(is: bool) {
+    if let Some(machines) = machines() {
+        let mut now = machines.now();
+        now.alone = if is { None } else { now.alone.or_else(|| Some(Instant::now())) };
+    }
+}
+
+/// A window here wants the song in `folder`, which another Session has open.
+/// When that one has no window and was opened for somebody at another device,
+/// it lets go of it: [`until_let_go`] waits for that. `Some(false)`: it's
+/// playing for them, or at work. None: it's a Session of another kind.
+pub(crate) fn lets_go(folder: &Path) -> Option<bool> {
+    // The other apps open no songs for anybody elsewhere.
+    if crate::launch::product() != crate::launch::Product::Session {
+        return None;
+    }
+    let data = crate::library::platform().data_dir?;
+    let song = std::path::absolute(folder).ok()?;
+    match turn::say(&data.join("studio"), &Says::MySong(song)) {
+        Ok(Answer::Done(_)) => Some(true),
+        Ok(Answer::NotNow) => Some(false),
+        Ok(Answer::Nobody) => None,
+        Err(why) => {
+            tracing::warn!(%why, "the Session that answers the other devices doesn't say whether it lets go of its song");
+            None
+        }
+    }
+}
+
+/// Wait until the Session that [`lets_go`] of the song in `folder` is gone:
+/// what was changed for its person is on the disk then. Whether it is.
+pub(crate) fn until_let_go(folder: &Path) -> bool {
+    let until = Instant::now() + LETS_GO_WITHIN;
+    // It answers at its door until it has begun to close.
+    while studio_assembly::folder_host(folder).is_some() {
+        if Instant::now() > until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    studio_assembly::until_folder_closed(folder, until.saturating_duration_since(Instant::now()), |_| {})
+}
+
+/// This Session ends. Whoever is at its song from another device goes on with
+/// it: in the window that has it next, or, if this computer is reachable
+/// while Session is closed, without one.
+pub(crate) fn ends(engine: &Engine) {
+    let Some(machines) = machines() else { return };
+    if let Some(song) = engine.session_folder().filter(|_| !machines.is_away()) {
+        machines.leaves(song, engine);
+    }
+    // They call again at once, and find who answers next.
+    if !machines.remote.status().here_now.is_empty() {
+        machines.remote.leave();
+    }
+}
+
+/// Other devices reach this computer while Session is closed on it, or don't.
+fn when_closed(on: bool) -> Result<(), String> {
+    let login = at_login::here().ok_or("this computer can't start Session by itself yet")?;
+    let me = std::env::current_exe().map_err(|why| why.to_string())?;
+    let bin = dirs::home_dir().map(|home| home.join(".local/bin"));
+    login.turn(on, &at_login::command(bin.as_deref(), &me))
 }
 
 fn apart(work: impl FnOnce() + Send + 'static) {
@@ -302,6 +456,113 @@ impl Machines {
     /// Whether the song in this window is another computer's.
     pub(crate) fn is_away(&self) -> bool {
         self.engine.is_elsewhere()
+    }
+
+    /// Keep where `song` was left, and say who has it next.
+    fn leaves(&self, song: PathBuf, engine: &Engine) {
+        use transport::Transport as _;
+
+        let (for_others, lets_go) = {
+            let now = self.now();
+            (now.for_others, now.lets_go)
+        };
+        let is_reachable = || at_login::here().is_some_and(|login| login.is_on());
+        let then = match (for_others, lets_go) {
+            (true, true) => Then::AtTheDesk,
+            (true, false) => Then::Rests,
+            (false, _) if self.remote.has_guests() && is_reachable() => Then::GoesOn,
+            (false, _) => return,
+        };
+        let transport = engine.transport.state();
+        let left = Left {
+            song,
+            seconds: transport.rate.seconds(transport.position_at(engine.transport.now())).0.max(0.0),
+            at_ms: launcher_home::unix_ms(),
+            then,
+        };
+        if let Err(why) = left.keep(&self.folder) {
+            tracing::warn!(%why, "where the song was left isn't kept for its person's other devices");
+        }
+    }
+
+    /// Answer the others from now on, once it's this Session's turn.
+    /// One the doorkeeper started for one of them tells it that the song is
+    /// open, and ends if it can't have its turn.
+    fn begin(self: &Arc<Self>) {
+        let for_others = self.now().for_others;
+        let says = Says::MyTurn(for_others.then(|| House::open_now(&*self.here)));
+        let (began, mut fails, mut has_account) = (Instant::now(), 0, false);
+        let mut turn = loop {
+            self.remote.look_again_on_the_disk();
+            match Turn::ask_for(&self.folder, &says) {
+                Ok(Some(turn)) => break Some(turn),
+                Ok(None) => fails = 0,
+                Err(why) => {
+                    tracing::warn!(%why, "whose turn it is to answer the other devices isn't known");
+                    fails += 1;
+                    // A disk that knows no locks: as if it were alone.
+                    if fails == 3 {
+                        break None;
+                    }
+                }
+            }
+            if for_others && began.elapsed() > ITS_TURN {
+                crate::launch::stop("another Session answers the other devices");
+                return;
+            }
+            if !has_account && began.elapsed() > ACCOUNT_WAITS {
+                has_account = true;
+                account::start(self);
+            }
+            std::thread::sleep(ASKS_AGAIN);
+        };
+        // The one before may have come to know another.
+        self.remote.look_again_on_the_disk();
+        self.remote.waits(false);
+        let door = turn.as_mut().filter(|_| for_others).and_then(|turn| self.door_of(turn));
+        self.now().turn = turn;
+        self.offer();
+        if !has_account {
+            account::start(self);
+        }
+        // Another program here may change what's known of them, and a window
+        // at the desk may want the song.
+        loop {
+            match &door {
+                Some(door) => door.hears(ASKS_AGAIN).into_iter().for_each(|said| self.is_asked(said)),
+                None => std::thread::sleep(ASKS_AGAIN),
+            }
+            self.remote.look_again_on_the_disk();
+        }
+    }
+
+    /// Where a window at the desk asks this Session, which has none.
+    fn door_of(&self, turn: &mut Turn) -> Option<Door> {
+        let sockets = agent_socket::runtime_path();
+        let door = agent_socket::private_folder(&sockets).and_then(|()| turn.is_asked_for(&self.folder, &sockets));
+        door.inspect_err(|why| tracing::warn!(%why, "a window at the desk can only join the song"))
+            .ok()
+    }
+
+    /// This Session, which has no window, is asked for its song or its turn
+    /// by one that has: it ends for it, unless that would break off what goes
+    /// on here for somebody. The turn alone isn't given by a Session somebody
+    /// is at, for the other has another song.
+    fn is_asked(&self, said: Said) {
+        let alone = self.now().alone;
+        let looks = rests::Looks::at(&self.engine, alone.is_none());
+        let is_it = |song: &Path| self.engine.session_folder().is_some_and(|open| is_same(&open, song));
+        let gives = match &said.says {
+            Says::MySong(song) if is_it(song) => !looks.is_busy(),
+            Says::MyTurn(None) => !looks.is_busy() && alone.is_some_and(|since| since.elapsed() >= rests::GONE),
+            _ => return said.not_mine(),
+        };
+        if !gives {
+            return said.not_now();
+        }
+        self.now().lets_go = true;
+        crate::launch::stop("its song goes on in a window here");
+        said.done();
     }
 
     /// What this computer gives the others.
@@ -330,8 +591,9 @@ impl Machines {
     pub(crate) fn act(self: &Arc<Self>, action: Do) {
         let machines = Arc::clone(self);
         match action {
-            Do::Open { project, copy } => self.now().asked = Some(Asked::Go(Some((project, copy)))),
-            Do::Join => self.now().asked = Some(Asked::Go(None)),
+            Do::Open { project, copy } => self.goes(Which::Offered(project, copy)),
+            Do::New { name, bpm } => self.goes(Which::New(name, bpm)),
+            Do::Join => self.goes(Which::Open),
             Do::Back => self.now().asked = Some(Asked::Back),
             Do::Listen { closely } => {
                 let listens = if closely { Listens::Closely } else { Listens::Mixing };
@@ -356,6 +618,7 @@ impl Machines {
             }
             Do::Offer { on } => apart(move || machines.say(machines.remote.turn_on(on))),
             Do::QuietHere { on } => self.say(self.remote.keep_quiet_here(on)),
+            Do::WhenClosed { on } => apart(move || machines.say(when_closed(on))),
             Do::ShowCode => apart(move || machines.say(machines.remote.new_code().map(drop))),
             Do::Account { ask } => account::act(self, ask),
             Do::Forget { key } => {
@@ -370,6 +633,12 @@ impl Machines {
 
     fn say(&self, done: Result<(), String>) {
         self.now().problem = done.err();
+    }
+
+    /// In the next frame. What went wrong before is said no longer.
+    fn goes(&self, which: Which) {
+        let mut now = self.now();
+        (now.asked, now.problem) = (Some(Asked::Go(which)), None);
     }
 
     /// Call the computer `key`, and ask what it has once it answers.
@@ -430,6 +699,7 @@ impl Machines {
         let now = self.now();
         Shown {
             home,
+            when_closed: at_login::here().map(|login| login.is_on()),
             pairing: now.pairing.clone(),
             problem: now.problem.clone(),
             there: now.visit.as_ref().map(|visit| visit.shown(now.listens)),
@@ -437,11 +707,16 @@ impl Machines {
     }
 
     /// Go to the song `there`, on the opening's own thread.
-    fn enter(&self, visit: &Visit, project: Option<(u64, bool)>) -> Result<(), String> {
-        let open = match project {
-            Some((project, copy)) => visit.journey.open(project, copy)?,
-            None => visit.arrives.open(),
+    fn enter(&self, visit: &Visit, which: Which) -> Result<(), String> {
+        let open = match which {
+            Which::Offered(project, copy) => visit.journey.open(project, copy),
+            Which::New(name, bpm) => visit.journey.new_song(name, bpm),
+            Which::Open => Ok(visit.arrives.open()),
         };
+        let open = open.inspect_err(|_| {
+            // The song it's at is as it was.
+            self.now().stays = visit.arrives.is_inside() && visit.arrives.closed().is_none();
+        })?;
         if open.project.is_none() {
             return Err(format!("no song is open on {}", visit.name));
         }
@@ -460,7 +735,7 @@ impl Machines {
         }
         // Everything of it here before the window shows it.
         let until = Instant::now() + ALL_OF_IT;
-        let mut stays = None;
+        let (mut stays, mut gone) = (None, None);
         let comes = || {
             let said = visit.arrives.open();
             // Named while it's still being read there, with nothing in it yet.
@@ -469,6 +744,15 @@ impl Machines {
         while comes() {
             if visit.journey.told().desk == Way::NotLetIn {
                 return Err(format!("{} doesn't let this computer in any more", visit.name));
+            }
+            let said = visit.arrives.open();
+            if visit.journey.told().desk == Way::Up && said.project.is_none() && said.opening.is_none() {
+                // What was said before it opened may still be on its way.
+                if gone.get_or_insert_with(Instant::now).elapsed() > GONE {
+                    return Err(closed_too_soon(&visit.name));
+                }
+            } else {
+                gone = None;
             }
             // Asked again every few seconds, and what's open here may be on
             // its way to be kept.
@@ -549,13 +833,37 @@ fn rejoining(network: Arc<dyn Network>, invite: Invite) -> Rejoin {
     })
 }
 
+/// Whether they're one folder, by whatever way it was come to.
+fn is_same(one: &Path, other: &Path) -> bool {
+    one == other
+        || one
+            .canonicalize()
+            .is_ok_and(|one| other.canonicalize().is_ok_and(|other| one == other))
+}
+
 const LOOKS: Duration = Duration::from_millis(50);
+/// The longest a Session without a window takes to end for one that has: as
+/// long as a drive may be busy with its last changes.
+const LETS_GO_WITHIN: Duration = Duration::from_secs(40);
+/// How often it asks for its turn to answer, while another Session does.
+const ASKS_AGAIN: Duration = Duration::from_secs(1);
+/// How long one that was started for somebody waits for it: nobody could
+/// come in to it.
+const ITS_TURN: Duration = Duration::from_secs(15);
+/// The account doesn't wait longer: its devices are known here all the same.
+const ACCOUNT_WAITS: Duration = Duration::from_secs(3);
 /// The longest a song is waited for as it comes from the other computer.
 const ALL_OF_IT: Duration = Duration::from_secs(120);
+/// And once that computer says no song is open any more.
+const GONE: Duration = Duration::from_secs(2);
 /// And as the one open here doesn't make room for it.
 const STAYS: Duration = Duration::from_secs(10);
 /// How often the line's numbers go to telemetry.
 const TELLS: Duration = Duration::from_secs(10);
+
+fn closed_too_soon(computer: &str) -> String {
+    format!("the song was closed on {computer} before all of it was here: open it again")
+}
 
 /// How many tracks and items the engine's song has.
 fn size_of(engine: &Engine) -> (u32, u32) {
@@ -651,8 +959,11 @@ pub(crate) fn step(hub: &mut Hub, places: &Rc<Places>, now_ms: f64, opened: Opti
         looks
     };
     if looks {
+        // One without a window that nobody is at any more plays into an
+        // empty room, until it stops or they're back.
+        let alone = machines.now().alone.is_some();
         let quiet = machines.remote.is_heard_elsewhere() && machines.remote.status().quiet_here;
-        machines.engine.quiet_here(quiet);
+        machines.engine.quiet_here(quiet || alone);
         if machines.here.offered_at_another(rate_of(&machines.engine)) {
             let offering = Arc::clone(machines);
             apart(move || offering.offer());
@@ -660,27 +971,31 @@ pub(crate) fn step(hub: &mut Hub, places: &Rc<Places>, now_ms: f64, opened: Opti
         machines.tell();
     }
     // Never got there, or not all of it: this computer's song again.
-    let failed = matches!(opened, Some(Err(_))) && machines.is_away();
+    let failed = matches!(opened, Some(Err(_))) && !std::mem::take(&mut machines.now().stays) && machines.is_away();
     let asked = machines.now().asked.take().or(failed.then_some(Asked::Back));
     match asked {
         None => Ok(false),
-        Some(Asked::Go(project)) => go(machines, hub, project, now_ms).map(|()| true),
+        Some(Asked::Go(which)) => go(machines, hub, which, now_ms).map(|()| true),
         Some(Asked::Back) => back(machines, hub, places, now_ms).map(|()| true),
     }
 }
 
-fn go(machines: &Arc<Machines>, hub: &mut Hub, project: Option<(u64, bool)>, now_ms: f64) -> Result<(), String> {
+fn go(machines: &Arc<Machines>, hub: &mut Hub, which: Which, now_ms: f64) -> Result<(), String> {
     let visit = machines.visit().ok_or("choose a computer first")?;
     if machines.engine.recording() {
         return Err("stop recording first".into());
     }
-    let name = project.map_or_else(
-        || visit.arrives.open().project.map(|(_, name)| name),
-        |(id, _)| {
+    let name = match &which {
+        Which::Open => visit.arrives.open().project.map(|(_, name)| name),
+        Which::Offered(id, _) => {
             let projects = visit.projects.lock().unwrap_or_else(PoisonError::into_inner);
-            projects.iter().find(|project| project.id == id).map(|project| project.name.clone())
-        },
-    );
+            projects
+                .iter()
+                .find(|project| project.id == *id)
+                .map(|project| project.name.clone())
+        }
+        Which::New(name, _) => Some(if name.is_empty() { "a new song".into() } else { name.clone() }),
+    };
     let name = name.unwrap_or_else(|| visit.name.clone());
     crate::launcher::leave_setlist(hub, now_ms);
     let was_inside = visit.arrives.is_inside();
@@ -695,7 +1010,7 @@ fn go(machines: &Arc<Machines>, hub: &mut Hub, project: Option<(u64, bool)>, now
                 stage: loading::Stage::Reading,
                 name: there.name.clone(),
             });
-            let entered = entering.enter(&there, project);
+            let entered = entering.enter(&there, which);
             entering.say(entered.clone());
             if entered.is_err() {
                 *there.coming() = None;

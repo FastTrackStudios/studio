@@ -32,6 +32,12 @@ pub enum Do {
         project: u64,
         copy: bool,
     },
+    /// Make a new one there, and open it: with no name when it's empty, and
+    /// at a new song's tempo when none is said.
+    New {
+        name: String,
+        bpm: Option<f64>,
+    },
     /// Go to the song it has open.
     Join,
     /// Leave its song.
@@ -281,6 +287,7 @@ fn Songs(there: There, on_account: bool, on: EventHandler<Do>) -> Element {
     let listed = there.projects.iter().any(|project| Some(project.id) == there.open_id);
     rsx! {
         div { class: "ew-songs", "data-computer-songs": "",
+            NewSong { waits, on }
             if let Some(name) = there.open.as_ref().filter(|_| !listed) {
                 div { class: "ew-song",
                     button { class: "ew-go", "data-join": "", disabled: waits, onclick: move |_| on.call(Do::Join),
@@ -329,6 +336,74 @@ fn Songs(there: There, on_account: bool, on: EventHandler<Do>) -> Element {
     }
 }
 
+/// The tempo in `typed`: none when nothing is, or nothing a song can have.
+#[must_use]
+pub fn tempo(typed: &str) -> Option<f64> {
+    let bpm: f64 = typed.trim().replace(',', ".").parse().ok()?;
+    (20.0..=400.0).contains(&bpm).then_some(bpm)
+}
+
+/// A new song on that computer: its name and its tempo, and it's opened.
+#[component]
+fn NewSong(waits: bool, on: EventHandler<Do>) -> Element {
+    let mut asks = use_signal(|| false);
+    let mut name = use_signal(String::new);
+    let mut bpm = use_signal(|| "120".to_owned());
+    if !asks() {
+        return rsx! {
+            div { class: "ew-song", class: if waits { "waits" },
+                button { class: "ew-go", "data-new-song": "", disabled: waits, onclick: move |_| asks.set(true),
+                    span { class: "ew-plus", "+" }
+                    span { class: "ew-name", "New song" }
+                }
+            }
+        };
+    }
+    let is_tempo = tempo(&bpm.read()).is_some();
+    let mut make = move || {
+        if let Some(bpm) = tempo(&bpm.peek()) {
+            on.call(Do::New {
+                name: name.peek().trim().to_owned(),
+                bpm: Some(bpm),
+            });
+            // What was typed is there again if it's refused.
+            asks.set(false);
+        }
+    };
+    let mut pressed = move |event: Event<KeyboardData>| {
+        // A field's keys are its own, never the window's shortcuts.
+        event.stop_propagation();
+        match event.key().to_string().as_str() {
+            "Enter" if !waits => make(),
+            "Escape" => asks.set(false),
+            _ => {}
+        }
+    };
+    rsx! {
+        div { class: "ew-new", "data-new-song-asks": "",
+            label { class: "ew-field",
+                span { "Name" }
+                input { "data-new-name": "", value: "{name}", placeholder: "Untitled", autocomplete: "off", enterkeyhint: "go", maxlength: 80,
+                    oninput: move |event| name.set(event.value()),
+                    onkeydown: move |event| pressed(event),
+                }
+            }
+            label { class: "ew-field ew-tempo",
+                span { "Tempo" }
+                input { "data-new-tempo": "", value: "{bpm}", inputmode: "decimal", autocomplete: "off", enterkeyhint: "go", aria_invalid: !is_tempo,
+                    oninput: move |event| bpm.set(event.value()),
+                    onkeydown: move |event| pressed(event),
+                }
+            }
+            div { class: "ew-buttons",
+                button { class: "ew-do main", "data-new-make": "", disabled: waits || !is_tempo, onclick: move |_| make(), "Make it" }
+                button { class: "ew-do", onclick: move |_| asks.set(false), "Cancel" }
+            }
+            if !is_tempo { p { class: "ew-says", role: "status", "A tempo is from 20 to 400 beats a minute." } }
+        }
+    }
+}
+
 /// The song's own line, on its pages: where it's played, how far behind it's
 /// heard, and how long the sound may wait.
 #[component]
@@ -358,6 +433,20 @@ pub fn SongLine(there: There, on: EventHandler<Do>) -> Element {
                 }
             }
             button { class: "ew-do", "data-leave": "", onclick: move |_| on.call(Do::Back), "Leave" }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_songs_tempo_is_one_a_song_can_have() {
+        assert_eq!(tempo(" 92,5 "), Some(92.5));
+        assert_eq!(tempo("120"), Some(120.0));
+        for typed in ["", "fast", "0", "-90", "1000", "NaN", "inf"] {
+            assert_eq!(tempo(typed), None, "{typed}");
         }
     }
 }
