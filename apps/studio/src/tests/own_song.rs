@@ -271,18 +271,27 @@ fn a_song_an_agent_opens_is_read_beside_the_window_and_its_folder_is_held() {
         assert_eq!(home.locks.held().as_deref(), shore.parent());
     }
 
-    // Saved elsewhere, that folder is the one held.
+    // Saving a named song elsewhere writes a copy. The original stays open.
     let elsewhere = songs.join("Shore, later");
     let save_as = ProjectFileAction::SaveSession {
         to: Some(elsewhere.display().to_string()),
     };
     ask(&mut opened, save_as).0.unwrap();
-    opened.until("it's held there", |_| home.locks.held().as_deref() == Some(&*elsewhere));
+    assert!(elsewhere.with_extension("session").is_file());
+    assert_eq!(home.locks.held().as_deref(), shore.parent());
 
     // A new one has no folder yet: the last one's is anybody's.
     let (answer, _) = ask(&mut opened, ProjectFileAction::NewSession(project_file::NewSong::default()));
     answer.unwrap();
     assert_eq!(home.locks.held(), None);
+
+    // The first save of an untitled song gives it a folder and a lock.
+    let first = songs.join("First save");
+    let save = ProjectFileAction::SaveSession {
+        to: Some(first.display().to_string()),
+    };
+    ask(&mut opened, save).0.unwrap();
+    opened.until("the first save is held", |_| home.locks.held().as_deref() == Some(first.as_path()));
 }
 
 /// A previous version could leave a second mix beside the folder's own file.
