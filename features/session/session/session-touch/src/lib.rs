@@ -13,6 +13,7 @@
 
 pub mod bars;
 pub mod effect;
+pub mod face;
 pub mod far;
 mod font;
 pub mod frame;
@@ -24,6 +25,7 @@ pub mod mix;
 pub mod places;
 pub mod play;
 pub mod record;
+pub mod review;
 mod sheet;
 mod slide;
 pub mod strip;

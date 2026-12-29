@@ -8453,6 +8453,7 @@ dependencies = [
  "tracing",
  "transient-dsp",
  "uuid",
+ "web-canvas",
  "web-time",
 ]
 
@@ -8517,6 +8518,7 @@ name = "elsewhere-view"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "comment",
  "dioxus",
  "home-machine",
  "launcher-model",
@@ -20561,6 +20563,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "review-view"
+version = "26.12.3"
+dependencies = [
+ "comment",
+ "dioxus",
+ "headless-window",
+ "media",
+ "mix-wave",
+ "progress-view-model",
+ "project",
+ "theme",
+ "track",
+ "view-fixtures",
+]
+
+[[package]]
 name = "rfd"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21918,12 +21936,17 @@ version = "26.12.3"
 dependencies = [
  "audio-item",
  "base64 0.22.1",
+ "comment",
  "comp",
  "comping",
  "delay",
  "dioxus",
  "effect-chains",
+ "effect-face",
+ "effect-panel",
+ "effect-schemas",
  "eq",
+ "face-library",
  "headless-window",
  "item",
  "macro-page",
@@ -21937,6 +21960,7 @@ dependencies = [
  "progress-view-model",
  "project",
  "reverb",
+ "review-view",
  "routing",
  "signal",
  "song-key",
@@ -21947,6 +21971,7 @@ dependencies = [
  "track",
  "transport",
  "view-fixtures",
+ "web-time",
 ]
 
 [[package]]
@@ -24406,6 +24431,7 @@ dependencies = [
  "render",
  "render-ahead",
  "render-view",
+ "review-view",
  "rmcp",
  "routing-matrix",
  "roxmltree 0.20.0",
@@ -25013,6 +25039,7 @@ dependencies = [
 name = "studio-web"
 version = "26.12.3"
 dependencies = [
+ "account",
  "app-frame",
  "audio-item",
  "carrier",
@@ -25020,11 +25047,13 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "comment",
  "device-link",
  "dioxus",
  "drive-access",
  "effect-chains",
  "effect-panel",
+ "effect-schemas",
  "elsewhere-view",
  "eq-view",
  "futures-channel",
@@ -26478,6 +26507,7 @@ dependencies = [
  "automation",
  "chart-editing",
  "chart-reader",
+ "comment",
  "comping",
  "components",
  "curve",
@@ -26532,6 +26562,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "comment",
  "comping",
  "curve",
  "edit-classes-dsp",

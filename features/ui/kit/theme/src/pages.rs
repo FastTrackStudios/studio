@@ -51,6 +51,22 @@ pub struct SlotAt<'a> {
 /// What fills a page's slots: called for each one shown, in paint order.
 pub type SlotPaint<'a> = dyn FnMut(&mut dyn Canvas, &SlotAt<'_>) + 'a;
 
+/// The colour of whoever wrote something, from the text that names them: the
+/// same on every device. An agent has one of its own.
+#[must_use]
+pub fn writer_color(id: &str, agent: bool) -> Color {
+    if agent {
+        return Color::rgb(0xff, 0xb4, 0x8f);
+    }
+    // A step of the golden angle for each: people one apart in number are
+    // never alike.
+    let number = id
+        .bytes()
+        .fold(0_u32, |all, byte| all.wrapping_mul(31).wrapping_add(u32::from(byte)));
+    let turn = f64::from(number) * 0.618_033_988_749_895;
+    person_color((turn.fract() * 360.0) as u16)
+}
+
 /// Someone's colour from their hue (0 to 359, the session's): what every
 /// presence page is handed as `person.color` (`hsl(hue 70% 60%)`).
 #[must_use]

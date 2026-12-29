@@ -83,6 +83,8 @@ pub struct PanelLibrary {
     wanted: Wanted,
     /// Starts the first read, on a thread of its own; none once it did.
     start: Rc<std::cell::Cell<Option<ReadLibrary>>>,
+    /// Fetches what an effect is drawn with, where there is no folder.
+    fetch: Rc<std::cell::Cell<Option<Callback<String>>>>,
     /// Empty until its first read.
     loads: bool,
     ahead: Ahead,
@@ -103,6 +105,7 @@ impl PanelLibrary {
             reads: Arc::default(),
             wanted: Wanted::default(),
             start: Rc::default(),
+            fetch: Rc::default(),
             loads: true,
             ahead: Ahead::default(),
         }
@@ -120,6 +123,9 @@ impl PanelLibrary {
         if self.is_loading(effect) {
             self.wanted.ask(effect);
             self.started();
+            if let Some(fetch) = self.fetch.get() {
+                fetch.call(effect.to_owned());
+            }
         }
     }
 
@@ -130,10 +136,12 @@ impl PanelLibrary {
     }
 
     /// Whether what `effect` is drawn with isn't read yet, so isn't known.
-    /// (A browser has no thread to read it on.)
+    /// (A browser has no thread to read it on: there it is fetched, or never
+    /// known.)
     #[must_use]
     pub fn is_loading(&self, effect: &str) -> bool {
-        self.loads && !cfg!(target_arch = "wasm32") && self.library.read().is_ok_and(|library| !library.is_read(effect))
+        let comes = self.loads && (!cfg!(target_arch = "wasm32") || self.fetch.get().is_some());
+        comes && self.library.read().is_ok_and(|library| !library.is_read(effect))
     }
 
     /// The look a block of `effect` set to show `face` opens with at `place`
@@ -260,7 +268,7 @@ pub fn use_window_focus() -> Signal<WindowFocus> {
 
 /// `playing` let go of when the window loses the keyboard ([`WindowFocus`]):
 /// `on_heard` has what that did.
-fn use_let_go(playing: &Playing, on_heard: impl Fn(Heard) + 'static) {
+pub(crate) fn use_let_go(playing: &Playing, on_heard: impl Fn(Heard) + 'static) {
     let focus = try_use_context::<Signal<WindowFocus>>();
     let playing = playing.clone();
     use_effect(move || {
@@ -272,7 +280,7 @@ fn use_let_go(playing: &Playing, on_heard: impl Fn(Heard) + 'static) {
 
 /// `held` with the host's tempo in it ([`effect_face::TEMPO`]), unless its
 /// host put one there itself.
-fn use_held_tempo(mut held: Held) -> Held {
+pub(crate) fn use_held_tempo(mut held: Held) -> Held {
     let tempo = try_use_context::<Signal<Tempo>>().and_then(|t| t.read().0);
     if let Some(bpm) = tempo {
         held.entry(effect_face::TEMPO.to_string()).or_insert(bpm);
@@ -312,6 +320,37 @@ pub fn use_faces_loading(library: impl FnOnce() -> Library + Send + 'static) -> 
 /// needs a face. Windows without effects never read the factory.
 pub fn use_faces_on_demand(start: fn() -> Library) -> Faces {
     let library = use_hook(|| PanelLibrary::deferred(start));
+    use_panel_library(library)
+}
+
+/// The faces of a page with no folders to read (a browser): each effect's is
+/// fetched when it is first drawn, as a phone has it
+/// ([`face_library::fetched::on_a_phone`], which says what `get` is asked).
+pub fn use_faces_fetched<F>(schemas: fn() -> Vec<effect_face::Schema>, get: fn(String) -> F) -> Faces
+where
+    F: Future<Output = Option<Vec<u8>>> + 'static,
+{
+    let schemas = use_hook(|| Rc::new(schemas()));
+    let library = use_hook(|| PanelLibrary {
+        library: Arc::new(RwLock::new(Library::awaiting(schemas.iter().map(|schema| schema.effect.clone())))),
+        ..PanelLibrary::loading()
+    });
+    let (shared, reads) = (library.library.clone(), library.reads.clone());
+    let asked = use_hook(|| Rc::new(RefCell::new(std::collections::BTreeSet::new())));
+    let fetch = use_callback(move |effect: String| {
+        if !asked.borrow_mut().insert(effect.clone()) {
+            return;
+        }
+        let (schemas, shared, reads) = (schemas.clone(), shared.clone(), reads.clone());
+        spawn(async move {
+            let package = face_library::fetched::on_a_phone(&effect, &schemas, get).await;
+            if let Ok(mut library) = shared.write() {
+                library.arrived(&effect, package);
+            }
+            reads.add();
+        });
+    });
+    library.fetch.set(Some(fetch));
     use_panel_library(library)
 }
 
@@ -384,6 +423,8 @@ struct Played {
     started: Instant,
     /// Where it was last pressed, in its element.
     pressed: (f32, f32),
+    /// The package's placement in the element: its scale and offset.
+    view: Affine,
     /// Held while text on the face is typed into: the window's own keys
     /// stand aside.
     typing: Option<keyboard_focus::Claim>,
@@ -403,11 +444,18 @@ impl Played {
             hand: Hand::default(),
             started: Instant::now(),
             pressed: (0.0, 0.0),
+            view: Affine::IDENTITY,
             typing: None,
             keyboard: keyboard_focus::Keyboard::here(),
             heard: Heard::default(),
             update,
         }
+    }
+
+    /// An element point in the package's designed coordinates.
+    fn designed(&self, x: f64, y: f64) -> (f64, f64) {
+        let p = self.view.inverse() * kurbo::Point::new(x, y);
+        (p.x, p.y)
     }
 
     /// Ms since it was made: the time its picture runs on.
@@ -449,7 +497,7 @@ impl Played {
 /// The panel drawn now, for the element around it to hand keys to: the
 /// drawing puts itself here.
 #[derive(Clone, Default)]
-struct Playing(Rc<RefCell<Option<Rc<RefCell<Played>>>>>);
+pub(crate) struct Playing(Rc<RefCell<Option<Rc<RefCell<Played>>>>>);
 
 impl PartialEq for Playing {
     fn eq(&self, other: &Self) -> bool {
@@ -461,7 +509,7 @@ impl Playing {
     /// `act` done to the panel drawn now, and drawn if it shows; `None`
     /// before there is one. (An event on the drawing itself is drawn by the
     /// window; a key goes to the element around it.)
-    fn act<R>(&self, act: impl FnOnce(&mut Hand, &mut PanelSurface, f64) -> R) -> Option<R> {
+    pub(crate) fn act<R>(&self, act: impl FnOnce(&mut Hand, &mut PanelSurface, f64) -> R) -> Option<R> {
         let played = self.0.borrow().clone()?;
         let mut played = played.borrow_mut();
         let done = played.act(act);
@@ -474,6 +522,12 @@ impl Playing {
     /// Where the panel drawn now was last pressed, in its element.
     fn pressed(&self) -> (f32, f32) {
         self.0.borrow().as_ref().map_or((0.0, 0.0), |p| p.borrow().pressed)
+    }
+
+    /// A point of its element in the designed coordinates of the panel
+    /// drawn now.
+    pub(crate) fn designed(&self, x: f64, y: f64) -> (f64, f64) {
+        self.0.borrow().as_ref().map_or((x, y), |played| played.borrow().designed(x, y))
     }
 
     /// The panel drawn now.
@@ -1049,7 +1103,7 @@ pub type Offering = dyn Fn(&[String]) -> Vec<crate::files::Offered> + Send + Syn
 /// What a drawing of `package` is keyed by: the same one stays as it is
 /// when others are read, one read again is drawn anew. (Its drawing holds
 /// it, so another can't take its address meanwhile.)
-fn drawn_key(package: &Arc<face_library::Package>) -> String {
+pub(crate) fn drawn_key(package: &Arc<face_library::Package>) -> String {
     format!("{}@{:p}", package.face.id(), Arc::as_ptr(package))
 }
 
@@ -1060,7 +1114,7 @@ pub struct At(pub Option<Place>);
 
 /// A package as a prop: the same one while it is the same read.
 #[derive(Clone)]
-struct Shared(Arc<face_library::Package>);
+pub(crate) struct Shared(pub(crate) Arc<face_library::Package>);
 
 impl PartialEq for Shared {
     fn eq(&self, other: &Self) -> bool {
@@ -1069,7 +1123,7 @@ impl PartialEq for Shared {
 }
 
 #[component]
-fn Drawn(
+pub(crate) fn Drawn(
     slot: Option<String>,
     package: Shared,
     held: Held,
@@ -1077,6 +1131,9 @@ fn Drawn(
     #[props(default)] files: effect_face::Files,
     names: Option<Names>,
     playing: Playing,
+    /// What is over it plays it.
+    #[props(default)]
+    by_fingers: bool,
     on_heard: EventHandler<Heard>,
 ) -> Element {
     let menu = try_use_context::<EnvelopeHost>();
@@ -1148,13 +1205,14 @@ fn Drawn(
                 slot,
                 layer,
                 played: Rc::clone(&played),
-                view: Affine::IDENTITY,
             };
             // A meter or playhead elsewhere can repaint the whole page. Reuse
             // this layer's texture until it has a change of its own.
             #[cfg(not(target_arch = "wasm32"))]
-            let widget = fts_audio_ui::widget::Rasterized::new(widget);
-            dioxus_native_dom::CustomWidgetAttr::new(widget)
+            return dioxus_native_dom::CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(widget));
+            // A page in a browser draws a widget on a canvas.
+            #[cfg(target_arch = "wasm32")]
+            return web_canvas::Hosted::new(widget);
         })
     });
     let [under, moving, over] = layers;
@@ -1169,12 +1227,23 @@ fn Drawn(
     if !taken.is_empty() {
         spawn(async move { on_heard.call(taken) });
     }
+    const LAYER: &str = "position:absolute; inset:0; display:block; width:100%; height:100%;";
+    #[cfg(target_arch = "wasm32")]
+    let drawn = rsx! {
+        for widget in [under, moving, over] {
+            web_canvas::WidgetCanvas { widget, style: "{LAYER} pointer-events:none;" }
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let drawn = rsx! {
+        object { style: "{LAYER} pointer-events:none;", data: under }
+        object { style: "{LAYER} pointer-events:none;", data: moving }
+        // The one on top is played.
+        object { style: if by_fingers { "{LAYER} pointer-events:none;" } else { "{LAYER} touch-action:none;" }, "data-package": "{package.face.id()}", data: over }
+    };
     rsx! {
         div { style: "position:relative; width:100%; height:100%;",
-            object { style: "position:absolute; inset:0; display:block; width:100%; height:100%; pointer-events:none;", data: under }
-            object { style: "position:absolute; inset:0; display:block; width:100%; height:100%; pointer-events:none;", data: moving }
-            // The one on top is played.
-            object { style: "position:absolute; inset:0; display:block; width:100%; height:100%; touch-action:none;", "data-package": "{package.face.id()}", data: over }
+            {drawn}
             if let Some(live) = live {
                 Fed { live, playing: playing.clone() }
             }
@@ -1209,15 +1278,12 @@ struct Painted {
     slot: Option<u64>,
     layer: PanelLayer,
     played: Rc<RefCell<Played>>,
-    /// The package's placement in the element: its scale and offset.
-    view: Affine,
 }
 
 impl Painted {
     /// An element point in the package's designed coordinates.
     fn designed(&self, x: f32, y: f32) -> (f64, f64) {
-        let p = self.view.inverse() * kurbo::Point::new(f64::from(x), f64::from(y));
-        (p.x, p.y)
+        self.played.borrow().designed(f64::from(x), f64::from(y))
     }
 
     /// `act` done by the hand, and what it did handed on.
@@ -1337,8 +1403,9 @@ impl Widget for Painted {
         let (bw, bh) = (f64::from(width) / scale.max(0.01), f64::from(height) / scale.max(0.01));
         let fit = (bw / w).min(bh / h).max(0.01);
         let offset = ((bw - w * fit) / 2.0, (bh - h * fit) / 2.0);
-        self.view = Affine::translate(offset) * Affine::scale(fit);
+        let view = Affine::translate(offset) * Affine::scale(fit);
         let mut played = self.played.borrow_mut();
+        played.view = view;
         let t = played.t();
         if self.layer == PanelLayer::Moving {
             let changes = played.panel.poll(t);
@@ -1349,7 +1416,7 @@ impl Widget for Painted {
         }
         played
             .panel
-            .paint_layer(self.layer, &mut AnyRender(&mut scene), Affine::scale(scale) * self.view, t);
+            .paint_layer(self.layer, &mut AnyRender(&mut scene), Affine::scale(scale) * view, t);
         scene
     }
 }

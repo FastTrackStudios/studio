@@ -239,7 +239,10 @@ pub struct Screen {
     pub(crate) platform: Platform,
     pub project: Signal<ProjectState>,
     pub timeline: Signal<Timeline>,
+    /// The new track an arrangement is to scroll to and name, and when it
+    /// was made.
     new_track: Signal<Option<track::TrackId>>,
+    new_track_at: Rc<Cell<f64>>,
     pub hit_selection: Signal<timeline_view_model::hits::Selection>,
     pub hit_quantize: Signal<timeline_view_model::hits::Quantize>,
     /// The notes this person has selected in the MIDI editor, and what
@@ -847,6 +850,7 @@ impl Screen {
             scroll: Signal::new((0.0, 0.0)),
             geometry: Rc::default(),
             new_track: Signal::new(None),
+            new_track_at: Rc::default(),
             mixer_geometry: Rc::default(),
             keys: Rc::new(RefCell::new(key_files.profiles.configured(None, None))),
             keys_from: Rc::default(),
@@ -2012,8 +2016,8 @@ impl Screen {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
         };
-        // The song's chart and lyrics: one column at the right, the chart
-        // over the lyrics when both are showing.
+        // The song's chart and lyrics, its notes and the comments: the right
+        // side, each column's two over one another when both are showing.
         if RIGHT_GROUP.contains(&kind) {
             dock.edit(|space| show_or_hide_stacked(space, kind));
             self.redraw();
@@ -2902,6 +2906,14 @@ impl Screen {
         if let Some(key) = midi_editor_view::model::gesture::key_of(command) {
             return self.run_midi_key(key);
         }
+        if command == key_bindings::Command::InsertTrack {
+            let new = {
+                let studio = self.platform.studio.borrow();
+                let timeline = studio.timeline();
+                timeline_view_model::gesture::add_track_under(&studio.project(), &timeline.view.folded, &timeline.presence.tracks)
+            };
+            return self.run_new_track(new);
+        }
         if let Some(zoom) = command.zoom() {
             return self.frame(zoom);
         }
@@ -2967,12 +2979,6 @@ impl Screen {
             self.ask_engine(asks);
         }
         // Nothing to do it to (no track past the last, nothing selected): nothing.
-        if matches!(command, key_bindings::Command::InsertTrack)
-            && let [Action::Track(track::TrackAction::AddTrack { track })] = actions.as_slice()
-        {
-            self.run(Edit::Project(track::TrackAction::AddTrack { track: track.clone() }.into()));
-            return;
-        }
         if !actions.is_empty() {
             self.run_actions(actions);
         }
@@ -3303,28 +3309,43 @@ impl Screen {
         true
     }
 
+    /// A new track's input monitoring, if the settings turn it on
+    /// ("Monitor new tracks").
+    fn monitored_as_set(&self, id: track::TrackId) -> Option<project::ProjectAction> {
+        let hub = self.platform.hub.as_ref()?;
+        let monitoring = match hub.borrow().engine().device_settings().recording.monitor {
+            0 => return None,
+            1 => mixer::Monitoring::Auto,
+            _ => mixer::Monitoring::On,
+        };
+        Some(mixer::MixerAction::SetMonitoring { id, monitoring }.into())
+    }
+
+    /// A new track, with its input monitoring as the settings say, as one
+    /// step. It's selected at once, arrangement shown or not: the next one
+    /// goes under it. An arrangement scrolls to it and opens its name.
+    pub fn run_new_track(&self, new: timeline_view_model::gesture::NewTrack) {
+        let edit = match (new.edit, self.monitored_as_set(new.id)) {
+            (Edit::Project(action), Some(monitored)) => Edit::Together(vec![action, monitored]),
+            (Edit::Together(mut actions), Some(monitored)) => {
+                actions.push(monitored);
+                Edit::Together(actions)
+            }
+            (edit, _) => edit,
+        };
+        // Refused, it's said on the window's line: there's none to select.
+        if self.answered(|screen| screen.run(edit)).is_err() {
+            return;
+        }
+        self.platform.studio.borrow_mut().leave_selection_for(new.id);
+        self.pick_track(new.id);
+        self.new_track_at.set(self.now());
+        let mut waiting = self.new_track;
+        waiting.set(Some(new.id));
+    }
+
     /// A panel's edit, as the named action it is.
     pub fn run(&self, edit: Edit) {
-        if let Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit {
-            let mut requested = self.new_track;
-            requested.set(Some(track.id));
-        }
-        if let Edit::Project(action @ project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit
-            && let Some(hub) = &self.platform.hub
-        {
-            let mode = hub.borrow().engine().device_settings().recording.monitor;
-            if mode != 0 {
-                let monitoring = if mode == 1 {
-                    mixer::Monitoring::Auto
-                } else {
-                    mixer::Monitoring::On
-                };
-                return self.run(Edit::Together(vec![
-                    action.clone(),
-                    project::ProjectAction::Mixer(mixer::MixerAction::SetMonitoring { id: track.id, monitoring }),
-                ]));
-            }
-        }
         let action = match edit {
             Edit::Project(action) if self.rides_a_send(&action) => return,
             Edit::Project(action) => match named(action) {
@@ -4505,6 +4526,12 @@ impl Screen {
         self.frames.set(frame);
         let now = self.now();
         self.progress(now);
+        // No arrangement took the new track to name: one shown later doesn't
+        // open its name, and take the keys.
+        if self.new_track.peek().is_some() && now - self.new_track_at.get() >= NEW_TRACK_MS {
+            let mut waiting = self.new_track;
+            waiting.set(None);
+        }
         // The song shown's view as it is, before a switch swaps its copy.
         self.song_views
             .borrow_mut()
@@ -6229,6 +6256,14 @@ fn catalog() -> Catalog {
             Chrome::Bare,
             |_| rsx! { NotesPanelHere {} },
         ),
+        kind(
+            REVIEW,
+            "Review",
+            "REV",
+            Place::Edge(Side::Right),
+            Chrome::Bare,
+            |_| rsx! { crate::review::ReviewPanelHere {} },
+        ),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
         kind(
             "3d stage",
@@ -7539,21 +7574,21 @@ fn beside(space: &Dockspace) -> [bool; 2] {
     })
 }
 
-/// The right side's panels: the song's chart over its lyrics in one
-/// column, and its review notes at the far right.
-const RIGHT_GROUP: [&str; 3] = ["chart", dock::builtin::kind::LYRICS, NOTES];
+/// The right side's panels, in two columns: the song's chart over its
+/// lyrics, and at the far right its review notes over the comments on its mix.
+const RIGHT_GROUP: [&str; 4] = ["chart", dock::builtin::kind::LYRICS, NOTES, REVIEW];
 
-/// The notes panel's kind.
+/// The notes panel's kind, and the comments'.
 const NOTES: &str = "notes";
+use key_bindings::command::REVIEW;
 
-/// The notes column's width, and the chart and lyrics column's, logical px.
+/// The far right column's width, and the chart and lyrics column's, logical px.
 const NOTES_W: f32 = 320.0;
 const CHART_W: f32 = 480.0;
 
-/// `kind` (the chart, the lyrics or the notes) shown at the right, or
-/// hidden, each on its own, and the right side laid out again from what's
-/// showing: the notes at the far right, the chart and the lyrics in a
-/// column left of them (the chart on top). None showing, the edge shuts.
+/// `kind` (one of [`RIGHT_GROUP`]) shown at the right, or hidden, each on its
+/// own, and the right side laid out again from what's showing. None showing,
+/// the edge shuts.
 fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
     use dock_model::dockspace::{AreaRef, Shown};
     let open = space.edges.get_mut(Side::Right).shown == Shown::Open;
@@ -7564,15 +7599,12 @@ fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
             .find(|id| matches!(space.locate(*id), Some((AreaRef::Edge(Side::Right), _))))
     };
     // What shows after the press: the others as they are, this one flipped.
-    let showing = |which: &str| {
-        let now = open && here(space, which).is_some();
-        if which == kind { !now } else { now }
-    };
-    let (chart, lyrics, notes) = (showing(RIGHT_GROUP[0]), showing(RIGHT_GROUP[1]), showing(NOTES));
-    // Wide enough first, for the notes beside the column (a split the edge
-    // has no room for is refused).
-    let column = if chart || lyrics { CHART_W } else { 0.0 };
-    space.set_edge_size(Side::Right, column + if notes { NOTES_W } else { 0.0 });
+    let showing = |which: &&str| (open && here(space, which).is_some()) != (*which == kind);
+    let [inner, far] = [&RIGHT_GROUP[..2], &RIGHT_GROUP[2..]].map(|column| column.iter().copied().filter(showing).collect::<Vec<_>>());
+    // Wide enough first, for the two columns (a split the edge has no room
+    // for is refused).
+    let wide = |column: &[&str], width: f32| if column.is_empty() { 0.0 } else { width };
+    space.set_edge_size(Side::Right, wide(&inner, CHART_W) + wide(&far, NOTES_W));
     for which in RIGHT_GROUP {
         while let Some(id) = here(space, which) {
             if space.close(id).is_err() {
@@ -7580,33 +7612,19 @@ fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
             }
         }
     }
-    let notes_at = notes.then(|| open_at(space, NOTES, Place::Edge(Side::Right))).flatten();
-    let chart_at = chart
-        .then(|| match notes_at {
-            Some(stack) => open_at(
-                space,
-                RIGHT_GROUP[0],
-                Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W))),
-            ),
-            None => open_at(space, RIGHT_GROUP[0], Place::Edge(Side::Right)),
-        })
-        .flatten();
-    if lyrics {
-        let _ = match (chart_at, notes_at) {
-            (Some(stack), _) => open_at(
-                space,
-                RIGHT_GROUP[1],
-                Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(0.5))),
-            ),
-            (None, Some(stack)) => open_at(
-                space,
-                RIGHT_GROUP[1],
-                Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W))),
-            ),
-            (None, None) => open_at(space, RIGHT_GROUP[1], Place::Edge(Side::Right)),
-        };
+    // Each column's top panel, side by side; then what's under each.
+    let far_top = far.first().and_then(|kind| open_at(space, kind, Place::Edge(Side::Right)));
+    let beside = far_top.map_or(Place::Edge(Side::Right), |stack| {
+        Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W)))
+    });
+    let inner_top = inner.first().and_then(|kind| open_at(space, kind, beside));
+    for (column, top) in [(&inner, inner_top), (&far, far_top)] {
+        if let (Some(kind), Some(stack)) = (column.get(1), top) {
+            open_at(space, kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(0.5))));
+        }
     }
-    space.set_shown(Side::Right, if chart || lyrics || notes { Shown::Open } else { Shown::Hidden });
+    let shown = !(inner.is_empty() && far.is_empty());
+    space.set_shown(Side::Right, if shown { Shown::Open } else { Shown::Hidden });
 }
 
 /// `kind` opened at `place`: the stack it landed in.
@@ -7846,7 +7864,7 @@ enum ToolbarPress {
     NewSession,
     /// The recent sessions listed, to open one.
     OpenSession,
-    /// A new track at the end (the track panel's double-click on empty space).
+    /// A new track under the selected one (`command.insert_track`).
     AddTrack,
     /// A transport button: the transport's row of them is hidden (`TRANSPORT_BUTTONS`).
     Transport(Press),
@@ -7993,10 +8011,7 @@ fn WindowButtons(screen: ScreenHandle) -> Element {
                         crate::launcher::press_new(&pressing);
                     }
                     ToolbarPress::OpenSession => listing.toggle(),
-                    ToolbarPress::AddTrack => {
-                        let edit = timeline_view_model::gesture::add_track(&pressing.project.peek());
-                        pressing.run(edit);
-                    }
+                    ToolbarPress::AddTrack => pressing.run_named("command.insert_track"),
                     ToolbarPress::Transport(pressed) => pressing.press(pressed),
                 },
                         svg { key: "{ink}", width: "17", height: "17", view_box: "0 0 16 16", {command_icon(press, shown.playing, ink)
@@ -8666,6 +8681,10 @@ fn VideoPanelHere() -> Element {
 /// The least time between two arrangement renders for new peaks, ms.
 const PEAKS_EVERY_MS: f64 = 150.0;
 
+/// How long a new track waits for an arrangement to scroll to it and open
+/// its name, ms.
+const NEW_TRACK_MS: f64 = 1_000.0;
+
 #[component]
 fn ArrangementPanel() -> Element {
     // This panel's own track panel width, from its state in the dock.
@@ -8754,6 +8773,9 @@ pub fn ArrangementHere(
     // controls a return's sends. Keep the same writer and release rules.
     let panel = screen.clone();
     use_context_provider(|| timeline_view::NewTrack(screen.new_track));
+    let making = screen.clone();
+    let make = use_callback(move |new| making.run_new_track(new));
+    use_context_provider(|| timeline_view::MakeTrack(make));
     use_context_provider(move || {
         let hand = std::cell::RefCell::new(FaderTouches::default());
         timeline_view_model::tools::PanelWriter {
@@ -10183,11 +10205,16 @@ mod right_group_tests {
     #[test]
     fn the_notes_sit_far_right_and_the_chart_over_the_lyrics_left_of_them() {
         let mut space = layout(holds("Session").expect("the Session screenset"));
-        for kind in [NOTES, RIGHT_GROUP[0], RIGHT_GROUP[1]] {
+        for kind in [NOTES, RIGHT_GROUP[0], REVIEW, RIGHT_GROUP[1]] {
             show_or_hide_stacked(&mut space, kind);
             assert!(on_the_right(&space, kind), "{kind} opened at the right");
         }
-        assert!(RIGHT_GROUP.iter().all(|kind| on_the_right(&space, kind)), "all three showing");
+        assert!(RIGHT_GROUP.iter().all(|kind| on_the_right(&space, kind)), "all four showing");
+        show_or_hide_stacked(&mut space, REVIEW);
+        assert!(
+            !on_the_right(&space, REVIEW) && on_the_right(&space, NOTES),
+            "the comments shut, the notes stay"
+        );
         assert_eq!(space.edges.get_mut(Side::Right).shown, Shown::Open);
         // Each shut on its own: the others stay; the last one shuts the edge.
         show_or_hide_stacked(&mut space, RIGHT_GROUP[0]);

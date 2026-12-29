@@ -181,12 +181,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let now_ms = screen.platform.now_ms;
     let far = crate::machines::use_far();
     let elsewhere = use_memo(move || far.read().is_some());
-    // What the recordings look like, from this device's engine: it asks the
-    // other computer for a song that's there.
-    let store = use_hook(|| screen.peak_store().map(|(peaks, _)| peaks));
-    let looks = store.is_some();
-    let shaped = use_callback(move |id: media::MediaId| store.as_ref().and_then(|store| media::PeakStore::peaks(&**store, id)));
-    let version = screen.peaks;
+    let peaks = use_hook(|| screen.peak_store().map(|(store, _)| store));
+    let shapes = session_touch::review::use_shapes(peaks, screen.peaks.into());
     let again = use_callback(|()| crate::machines::open_again());
     // What an effect shows of itself, from this device's engine; what it said
     // last while the engine changes its mix.
@@ -231,10 +227,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             hear,
         }),
         again,
-        shapes: looks.then(|| session_touch::Shapes {
-            of: shaped,
-            version: version.into(),
-        }),
+        shapes,
         effects: session_touch::Effects {
             parameters: |processor| {
                 let name = processor.strip_prefix("fts:").unwrap_or_default();
@@ -261,7 +254,9 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     };
     #[expect(clippy::cast_possible_truncation, reason = "a page's width in pixels")]
     let across = width as f32;
+    let me = crate::review::use_writer(&screen);
     let slots = Slots {
+        review: Some(rsx! { session_touch::review::ReviewHere { width, me } }),
         arrange: Some(rsx! { crate::touch_arrange::Arrange {} }),
         tracks: Some(rsx! { crate::touch_arrange::Tracks {} }),
         chart: Some(rsx! {

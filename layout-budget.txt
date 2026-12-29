@@ -74,6 +74,7 @@
   10 clap-host
    7 click-instrument
   68 color-palette
+ 120 comment
   68 comp
   11 comp-engine
  200 comping
@@ -299,6 +300,7 @@
    8 midi-ports
   53 midi-selection
   10 midi-sync
+   8 mix-review
  103 mix-snapshot
  102 mix-variants
    0 mix-wave

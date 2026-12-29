@@ -19,6 +19,8 @@ use crate::eclipse_sound::{DEEP, MARKS, Sound};
 use crate::kit::Sheet;
 use crate::{Drawn, Pro};
 
+mod phone;
+
 const NS: &str = "unison";
 const POWER: &str = "unison/on";
 
@@ -54,6 +56,7 @@ pub fn unison() -> Pro {
             Drawn::tablet(on(Screen::TABLET).0),
             crate::eclipse_strip::sound("fts.unison.pro strip", NS, LOOK, 12_000.0),
         ],
+        phone: Some((phone::drawn(), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: [("before", "spectrum_input"), ("after", "spectrum"), ("out", "output")]
@@ -112,7 +115,9 @@ fn build(b: &mut Builder<'_>, on: Screen, root: NodeId, sheet: &mut Sheet) {
             (10_000.0, "10k"),
         ],
     );
-    field.still(b, root);
+    let lines = [50.0, 25.0, -25.0, -50.0].map(|cents| Field::y(field.size.1, cents));
+    let window = levels.pane(b, root, &lines);
+    field.still(b, window);
     levels.scale(b, root, &MARKS);
 
     // What moves.
@@ -163,11 +168,15 @@ impl Field<'_> {
         Axis::Linear { min: -WIDE, max: WIDE }
     }
 
-    fn still(&self, b: &mut Builder<'_>, root: NodeId) {
-        let g = self.levels.room;
+    /// Where so far out of tune is, of a field `h` high.
+    fn y(h: f64, cents: f64) -> f64 {
+        h * 0.5 - cents / OUT_OF_TUNE * h * 0.5
+    }
+
+    /// The field and its voices, in the `window` it has.
+    fn still(&self, b: &mut Builder<'_>, window: NodeId) {
         let (w, h) = self.size;
-        let y = |cents: f64| h * 0.5 - cents / OUT_OF_TUNE * h * 0.5;
-        let window = self.levels.pane(b, root, &[y(50.0), y(25.0), y(-25.0), y(-50.0)]);
+        let y = |cents: f64| Self::y(h, cents);
         let glow = draw::radial(&[(0.0, &at(LOOK.light, 0.13)), (1.0, &at(LOOK.light, 0.0))]);
         b.add(window, draw::circle("light", w / 2.0, h / 2.0, h * 0.62, glow));
         b.add(window, draw::rect("in tune", 0.0, h / 2.0 - 0.5, w, 1.0, hair(0.18)));
@@ -217,7 +226,6 @@ impl Field<'_> {
         drawing.traced(b, holder, "each", dots);
         // The sound itself, in the middle.
         b.add(window, draw::circle("dry", w / 2.0, h / 2.0, 6.0, draw::solid("#c8c8c8")));
-        let _ = g;
     }
 
     /// The last voice: how far to the side, and how far out of tune.

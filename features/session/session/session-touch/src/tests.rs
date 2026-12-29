@@ -1,6 +1,6 @@
 //! What the pages decide, as plain values.
 
-use effect_chains::Owner;
+use effect_chains::{EffectsAction, Owner};
 use marker::{MarkId, MarkerAction, Region};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
@@ -8,6 +8,7 @@ use parameters::{Normalized, ParameterId};
 use progress_view_model::song;
 use project::{ProjectAction, ProjectState};
 use routing::{RoutingAction, Send, SendId};
+use signal::{AssetRef, ChainAction};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
@@ -463,6 +464,69 @@ fn a_strips_pan_and_an_effects_controls_are_taken_back() {
     for before in seen.iter().rev() {
         made = after(made, history.step(true));
         assert_eq!(&made, before);
+    }
+}
+
+/// An effect's own face turns several controls in one edit, and chooses its
+/// file: each hand's work is one step back.
+#[test]
+fn what_an_effects_own_face_does_is_taken_back() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:comp").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let song = after(song, [add]);
+    let block = |song: &ProjectState| song.effects.block(id.0).expect("there").2.clone();
+    let (layer, of) = (Shown::of(&song, id, |_| comp::parameters()).expect("there").layer, block(&song).id);
+    let edit = |changes: &[(&str, f64)]| ChainAction::EditBlock {
+        layer: layer.clone(),
+        block: of.clone(),
+        changes: changes.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect(),
+        editor: None,
+    };
+    let steps = [
+        vec![edit(&[("threshold", -20.5)]), edit(&[("threshold", -31.0)])],
+        vec![edit(&[("threshold", -12.0), ("ratio", 6.0)]), edit(&[("mix", 40.0)])],
+        vec![ChainAction::SetBlockAsset {
+            layer: layer.clone(),
+            block: of.clone(),
+            asset: Some(AssetRef::path("a room.wav")),
+        }],
+        vec![ChainAction::SetBlockText {
+            layer: layer.clone(),
+            block: of.clone(),
+            key: "name_3".into(),
+            text: Some("Weight".into()),
+        }],
+        vec![ChainAction::SetBlockState {
+            layer: layer.clone(),
+            block: of.clone(),
+            state: Some("another".into()),
+        }],
+    ];
+    let mut history = History::default();
+    let mut seen = vec![song.clone()];
+    let mut made = song;
+    for step in steps {
+        history.hold(true);
+        for action in step {
+            let action = ProjectAction::Effects(EffectsAction {
+                owner: Owner::Track(VOX),
+                action,
+            });
+            history.did(&made, &action);
+            made = after(made, [action]);
+        }
+        history.hold(false);
+        seen.push(made.clone());
+    }
+    assert!(block(&made).params.is_empty(), "another state lets go of what was set");
+    for before in seen[..seen.len() - 1].iter().rev() {
+        made = after(made, history.step(true));
+        assert_eq!(&made, before);
+    }
+    for then in &seen[1..] {
+        made = after(made, history.step(false));
+        assert_eq!(&made, then);
     }
 }
 

@@ -26,6 +26,7 @@ pub mod host;
 pub mod law;
 pub mod manifest;
 pub mod named;
+pub mod phone;
 mod schema;
 
 pub use self::check::{Refusal, check, dimensions};

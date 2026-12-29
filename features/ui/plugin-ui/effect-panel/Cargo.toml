@@ -11,7 +11,7 @@ kind = "ui"
 
 [features]
 # The panel in a Blitz window (`window::EffectPanel`).
-window = ["dep:fts-audio-ui", "dep:dioxus", "dep:blitz-dom", "dep:blitz-traits", "dep:anyrender", "dep:dioxus-native-dom", "dep:futures-timer", "dep:web-time", "dep:fontique", "dep:keyboard-focus", "dep:key-bindings", "frame/host-scene"]
+window = ["dep:fts-audio-ui", "dep:dioxus", "dep:blitz-dom", "dep:blitz-traits", "dep:anyrender", "dep:dioxus-native-dom", "dep:futures-timer", "dep:web-time", "dep:fontique", "dep:keyboard-focus", "dep:key-bindings", "dep:web-canvas", "frame/host-scene"]
 
 [dependencies]
 delay.workspace = true
@@ -52,6 +52,10 @@ modulation-dsp.workspace = true
 [[example]]
 name = "cost"
 required-features = ["window"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# A picture's layers in a browser's page.
+web-canvas = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }

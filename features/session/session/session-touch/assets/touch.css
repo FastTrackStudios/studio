@@ -243,7 +243,7 @@
 .st .st-to.few button { background: var(--surface-2); }
 /* Macros, or the effects themselves. */
 .st .st-track-head { height: 44px; padding: 0 8px 0 6px; gap: 0; }
-.st .st-track-head .st-step { width: 36px; height: 44px; color: var(--t3, var(--ink-3)); }
+.st .st-track-head .st-step { width: 44px; height: 44px; color: var(--t3, var(--ink-3)); }
 .st .st-track-head button.st-whose { flex: 0 1 auto; height: 44px; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 .st-sides { margin-left: auto; flex: none; display: flex; }
 .st .st-sides button { height: 44px; padding: 0 11px; font-size: 15px; font-weight: 500; color: var(--t3, var(--ink-3)); }
@@ -305,6 +305,7 @@
 .st .st-up { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 12px; font-size: 19px; font-weight: 700; color: var(--accent-hover); }
 /* One effect beside another page: closed at its corner. */
 .st.alone .st-in-head { margin-top: 8px; padding-right: 60px; }
+.st.alone .st-face .pf-head { padding-right: 60px; }
 .st.alone .shut { position: absolute; top: 8px; right: 8px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
 
 /* The arrangement: lanes to move through, the names pinned. */
@@ -365,6 +366,9 @@
 /* The host's own under the set's songs: laid in the page, not over it. */
 .st-extra { padding: 12px; }
 .st-extra .ln-mode { position: static; flex-direction: column; align-items: stretch; }
+/* An effect in its own look, which fills what is left. */
+.st-face { flex: 1 1 0; min-height: 0; }
+.st .st-out { flex: none; width: 40px; height: 46px; display: flex; align-items: center; justify-content: center; }
 .st-extra .ln-mode-sheet { position: static; }
 .st .st-extra .ln-mode-row button { text-align: center; flex: 1; height: 44px; font-size: 14px; }
 .st-play { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }

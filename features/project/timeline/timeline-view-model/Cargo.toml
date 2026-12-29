@@ -83,4 +83,5 @@ key-bindings.workspace = true
 recording.workspace = true
 
 [dev-dependencies]
+comment.workspace = true
 tool-conformance.workspace = true

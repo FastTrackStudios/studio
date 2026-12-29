@@ -656,6 +656,9 @@ async function run() {
     const at = `document.querySelector("[data-touch=position]")?.textContent`;
     const tap = (what) => js(`document.querySelector(${JSON.stringify(what)})?.click()`);
     await go("Play", "[data-session-touch=Play] [data-touch-section]");
+    await go("Review", "[data-review] input");
+    await shot(`${app.name}-${label}-review`);
+    await go("Play", "[data-session-touch=Play] [data-touch-section]");
     const names = await js(`[...document.querySelectorAll("[data-touch-section]")].map((b) => b.dataset.touchSection)`);
     const last = await js(`(() => { const all = [...document.querySelectorAll("[data-touch-section]")]; const b = all[Math.min(2, all.length - 1)]; b.click(); return b.dataset.touchSection; })()`);
     check(`${tag}: a section pressed is the one now`, (await until(`document.querySelector("[data-touch-now]")?.dataset.touchNow === ${JSON.stringify(last)}`, 5000)) === true, names.join(" · "));
@@ -706,9 +709,13 @@ async function run() {
     // Chart opens with CHORD and Bells visible. Fold it to bring Drums up.
     await touch(22, 30);
     check(`${tag}: the chart folder closes`, (await until(`${folded} === 1`, 3000)) === true);
-    await point("mousePressed", 180, 61 + 44);
-    for (const dx of [-12, -30, -50, -70]) await point("mouseMoved", 180 + dx, 61 + 44);
-    await point("mouseReleased", 110, 61 + 44);
+    // Touch slides sideways. The desktop mouse tool moves vertically.
+    const slide = (type, dx) => page("Input.dispatchTouchEvent", {
+      type, touchPoints: type === "touchEnd" ? [] : [{ x: panel[0] + 180 + dx, y: panel[1] + 61 + 44 }],
+    });
+    await slide("touchStart", 0);
+    for (const dx of [-12, -30, -50, -70]) await slide("touchMove", dx);
+    await slide("touchEnd", -70);
     await wait(200);
     await touch(panel[2] - 66, 61 + 30);
     await shot(`${app.name}-${label}-tcp`);
