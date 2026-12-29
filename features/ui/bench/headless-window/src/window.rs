@@ -1107,7 +1107,9 @@ mod tests {
         assert_eq!(screen.find("[data-row=1]").expect("drawn").1, top);
         swipe(&mut screen, 40.0, 1_000.0);
         assert_eq!(pressed(&screen), "1", "a drag is no tap");
-        assert!(screen.find("[data-row=1]").is_none_or(|(_, y, ..)| y < top - 20.0), "and scrolls");
+        // The first move crosses the tap threshold and starts the pan.
+        // The second moves the list by the remaining 20 points.
+        assert_eq!(screen.find("[data-row=1]").expect("still visible").1, top - 20.0);
     }
 
     #[test]
