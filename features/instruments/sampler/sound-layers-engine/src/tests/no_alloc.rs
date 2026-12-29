@@ -4,7 +4,7 @@
 //! thread, as a seed says (`SEED=<n>`, `ITERATIONS=<n>`).
 
 use deterministic::Rng;
-use midi::Midi;
+use midi::{Midi, Turn};
 use processor::{Format, Rig};
 use sound_layers::{Action, Instrument, LayerChange, LayerId, LayerSettings, Length, MicRoute, PartChange};
 use time::{Block, SampleRate};
@@ -12,14 +12,14 @@ use time::{Block, SampleRate};
 use super::support::{DRUM, FRAMES, HEAD, Packs, RATE, RIM, drum_of, pack_named, setup, strike};
 use crate::SoundLayers;
 
-const PACKS: [&str; 4] = ["thud", "crack", "other", "tone"];
+const PACKS: [&str; 6] = ["thud", "crack", "other", "tone", "rounds", "zones"];
 
 /// Any edit of `kit` a hand could make.
 fn edit(kit: &Instrument, rng: &mut Rng) -> Action {
     let pick = |rng: &mut Rng, most: u64| (rng.next_u64() % most) as usize;
     let within = |rng: &mut Rng, low: f32, high: f32| low + (high - low) * (rng.next_u64() % 1_000) as f32 / 1_000.0;
     let layers = &kit.parts[0].layers;
-    let source = pack_named(PACKS[pick(rng, 4)]);
+    let source = pack_named(PACKS[pick(rng, 6)]);
     let Some(layer) = layers.get(pick(rng, 6)).map(|layer| layer.id) else {
         return Action::AddLayer {
             part: DRUM,
@@ -63,7 +63,7 @@ deterministic::test! {
     fn striking_setting_swapping_adding_and_removing_allocate_nothing(seed) {
         let packs = Packs::new();
         let mut rng = seed.rng();
-        let mut kit = drum_of(&["thud", "crack"]);
+        let mut kit = drum_of(&["rounds", "zones"]);
         let (controller, mut processor) = SoundLayers::new(setup(packs.path(""), FRAMES));
         controller.play(&kit).expect("room for the first");
         let mut rig = Rig::new(&processor, &Format { max_frames: FRAMES, channels: 2, events: 16 });
@@ -82,7 +82,13 @@ deterministic::test! {
             rig.clear_inputs(FRAMES);
             if rng.chance(0.3) {
                 let input = rig.input::<Midi>(0).expect("a midi input");
-                input.push(strike(rng.next_u64() as u32 % 200, HEAD, 1 + (rng.next_u64() % 127) as u8));
+                // Written, with its turn among the alternates, or played live.
+                let turn = rng.chance(0.5).then(|| Turn::first(edits as u16).again(110, 3));
+                let velocity = 1 + (rng.next_u64() % 127) as u8;
+                input.push(midi::MidiEvent {
+                    turn,
+                    ..strike(rng.next_u64() as u32 % 200, HEAD, velocity)
+                });
                 input.push(strike(200, RIM, 90));
                 input.push(midi::MidiEvent::note_off(220, 0, HEAD));
             }

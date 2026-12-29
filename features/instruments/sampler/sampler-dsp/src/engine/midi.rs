@@ -882,7 +882,7 @@ impl SampleEngine {
             }
         }
         let rr = self
-            .short_random_rr(&rs.artic, note, 0)
+            .short_random_rr(&rs.artic, note)
             .unwrap_or_else(|| self.forced_rr.map_or(self.zone_rr_counter, |f| f as usize));
         // Another articulation selected: the release is silent, its round
         // robin drawn all the same (`$12s10`, 36567).
@@ -1462,7 +1462,7 @@ impl SampleEngine {
             .phrase_rr
             .take()
             .or_else(|| self.short_sequence_rr(&artic, note, velocity))
-            .or_else(|| self.short_random_rr(&artic, note, velocity));
+            .or_else(|| self.short_random_rr(&artic, note));
         let tune_cents = self.short_random_tune(&artic, note);
 
         // VELOCITY → dynamic layer (`%g1qri` band) + intra-band volume (`$arhiq`).
@@ -1606,18 +1606,19 @@ impl SampleEngine {
             return;
         };
         let scale = ov.cc1_scale.get(usize::from(self.cc1)).copied().unwrap_or(100);
-        let v = ((u32::from(velocity) * u32::from(scale)) / 100).max(1) as u8;
         let keep = std::mem::replace(&mut self.articulation, name(&ov.articulation));
+        let outer = std::mem::replace(&mut self.overlay_scale, scale);
         self.suppress_random_tune = true;
-        self.trigger_zoned_short(note, v);
+        self.trigger_zoned_short(note, super::turns::overlaid(velocity, scale));
         self.suppress_random_tune = false;
+        self.overlay_scale = outer;
         self.articulation = keep;
     }
 
     /// A random short RR that is none of the last
     /// `ArticulationSpec::rr_random_avoid_last` RRs this key played (0-based),
     /// or `None` when the articulation does not draw at random.
-    fn short_random_rr(&mut self, artic_id: &str, note: u8, velocity: u8) -> Option<usize> {
+    fn short_random_rr(&mut self, artic_id: &str, note: u8) -> Option<usize> {
         let a = self.patch.spec.articulation(artic_id)?;
         let avoid = usize::from(a.rr_random_avoid_last).min(3);
         let n = a.rr;
@@ -1667,9 +1668,8 @@ impl SampleEngine {
         if a.rr_sequence.is_empty() {
             return None;
         }
-        let in_turn = self.short_turn(artic_id, velocity, a.rr_sequence.len());
-        if let Some(pick) = in_turn.and_then(|at| a.rr_sequence.get(at)) {
-            return Some(usize::from((*pick).max(1) - 1));
+        if let Some(recording) = self.sequence_turn(a, velocity) {
+            return Some(recording);
         }
         let seq = a.rr_sequence.clone();
         let band = Self::short_band(a, velocity).map_or(0, |b| b.0);

@@ -50,7 +50,7 @@ fn a_passage_plays_the_alternates_it_plays_in_the_whole_song() {
 #[test]
 fn hard_and_soft_hits_each_go_round_all_of_theirs() {
     let packs = Packs::new();
-    for (pack, loud, of) in ["rounds", "at random", "zones"]
+    for (pack, loud, of) in ["rounds", "at-random", "zones"]
         .into_iter()
         .flat_map(|pack| [(pack, true, 4), (pack, false, 3)])
     {

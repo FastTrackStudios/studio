@@ -1112,6 +1112,9 @@ pub struct SampleEngine {
     next_turn: Option<::midi::Turn>,
     /// Each key's last strike's, for its key-up.
     key_turns: Vec<Option<::midi::Turn>>,
+    /// How hard a short is played for its note, in percent: 100, unless it
+    /// is an overlay.
+    overlay_scale: u8,
     /// Document-scheduler arrival alignment for the CURRENT dispatch: wall
     /// frames from now to the note's grid tick (the schedule's pre-roll
     /// lead). While `Some`, every attack voice spawned is held back by
@@ -1457,6 +1460,7 @@ impl SampleEngine {
             turn: None,
             next_turn: None,
             key_turns: vec![None; 128],
+            overlay_scale: 100,
             spawn_align_lead: None,
             spawn_extra_hold: 0,
             spawn_script_offset: false,

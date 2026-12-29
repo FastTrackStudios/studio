@@ -62,24 +62,28 @@ impl SampleEngine {
         let turn = self.turn.filter(|turn| turn.number() == rr)?;
         let spec = self.patch.spec.articulation(articulation);
         let short = spec.filter(|spec| matches!(spec.kind, ArticulationKind::Short | ArticulationKind::OneShot));
-        let dynamic = |velocity| short.map(|short| self.strength(short, velocity));
+        let dynamic = |velocity| short.map(|short| self.strength(short, overlaid(velocity, self.overlay_scale)));
         let own = dynamic(self.last_velocity);
         Some(turn.alternate(of, |other| band.contains(&other) && dynamic(other) == own))
     }
 
-    /// Which of a short's `of` alternates it plays at `velocity`, from 0,
-    /// where its note brought a turn.
-    pub(super) fn short_turn(&self, articulation: &str, velocity: u8, of: usize) -> Option<usize> {
-        let turn = self.turn?;
-        let short = self.patch.spec.articulation(articulation)?;
+    /// Which recording a short plays at `velocity` in the order it has for
+    /// them (`rr_sequence`), from 0, where its note brought a turn.
+    pub(super) fn sequence_turn(&self, short: &ArticulationSpec, velocity: u8) -> Option<usize> {
         let strength = self.strength(short, velocity);
-        Some(turn.alternate(of, |other| self.strength(short, other) == strength))
+        let same = |other| self.strength(short, overlaid(other, self.overlay_scale)) == strength;
+        let recording = self.turn?.in_order(&short.rr_sequence, same)?;
+        Some(usize::from(recording.max(1) - 1))
     }
 
     /// What of a short's recordings `velocity` plays, as
     /// [`short_layer_and_velvol`](Self::short_layer_and_velvol) goes by it:
-    /// its band of velocities, or the recorded dynamic's name.
+    /// its band of velocities, or the recorded dynamic's name. A length the
+    /// tempo chooses is one for all.
     fn strength<'a>(&self, short: &'a ArticulationSpec, velocity: u8) -> (usize, &'a str) {
+        if short.timed_length.is_some() {
+            return (0, "");
+        }
         let bounds = match short.vel_thresholds.as_slice() {
             [inner @ .., 127] => inner,
             all => all,
@@ -91,6 +95,12 @@ impl SampleEngine {
         }
         (0, dynamic_label_for_velocity(&short.dynamics, velocity).unwrap_or_default())
     }
+}
+
+/// The velocity a note of `velocity` has at `scale` percent: how an overlay
+/// plays it.
+pub(super) fn overlaid(velocity: u8, scale: u8) -> u8 {
+    (u32::from(velocity) * u32::from(scale) / 100).clamp(1, 127) as u8
 }
 
 /// Where a note's random draws begin: never 0, which only draws itself.

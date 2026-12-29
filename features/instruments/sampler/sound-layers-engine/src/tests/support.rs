@@ -28,7 +28,7 @@ pub const RIM: u8 = 40;
 /// - `rounds`: a drum on 38 with alternates, three for a soft hit and four
 ///   for a hard one, each a steady level of its own. `zones`: the same,
 ///   its articulation not described, which the sampler plays another way.
-///   `at random`: as `rounds`, drawn, only never the last one again.
+///   `at-random`: as `rounds`, drawn, only never the last one again.
 pub struct Packs {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -46,7 +46,7 @@ impl Packs {
         tone(&root);
         let hit = |more: &str| format!("articulations (\n    {{ id Hit, label Hit, kind @OneShot, rr 4{more} }}\n)\n");
         rounds(&root, "rounds", &hit(""));
-        rounds(&root, "at random", &hit(", rr_random_avoid_last 1"));
+        rounds(&root, "at-random", &hit(", rr_random_avoid_last 1"));
         rounds(&root, "zones", "");
         Packs { _dir: dir, root }
     }
@@ -103,7 +103,9 @@ fn rounds(root: &Path, name: &str, articulations: &str) {
     for (strength, low, high, alternates) in [("soft", 0, 63, 3), ("hard", 64, 127, 4)] {
         for n in 0..alternates {
             let file = format!("{name}-{strength}-{n}.wav");
-            let level = f64::from(low / 8 + n + 1) * 0.02;
+            // A hard hit of `rounds` sounds a soft one's recording as well:
+            // no two of them together are as loud as another two.
+            let level = f64::from(low / 8 + 3 * n + 1) * 0.01;
             wave(&root.join(&file), 1_000, |_| level);
             zones += &format!(
                 "    {{ file {file}, key_min {HEAD}, key_max {HEAD}, root_key {HEAD}, vel_min {low}, vel_max {high}, articulation Hit, rr_index {n}, rr_mode cycle }}\n"

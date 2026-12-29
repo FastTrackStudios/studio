@@ -94,17 +94,41 @@ impl Turn {
     /// they may in a strength that was struck only once in a whole run.)
     #[must_use]
     pub fn alternate(&self, of: usize, same: impl Fn(u8) -> bool) -> usize {
+        self.place(of, |place| place, same)
+    }
+
+    /// Which alternate it plays where they take their turns in `order`, each
+    /// in it more than once. `None`: there is no order.
+    ///
+    /// Two hits play different ones as [`alternate`](Turn::alternate) says,
+    /// if neighbours in the order do.
+    #[must_use]
+    pub fn in_order(&self, order: &[u8], same: impl Fn(u8) -> bool) -> Option<u8> {
+        order.get(self.place(order.len(), |place| order.get(place), same)).copied()
+    }
+
+    /// Its place among `of`, each of which `plays` something.
+    fn place<P: PartialEq>(&self, of: usize, plays: impl Fn(usize) -> P, same: impl Fn(u8) -> bool) -> usize {
         if of < 2 {
             return 0;
         }
         let (count, turn) = self.run.counted(of, &same);
-        if count > 0 || of < 3 {
+        if count > 0 {
             return turn;
         }
         let (count, next) = self.before.counted(of, &same);
-        let last = (next + of - 1) % of;
-        // Neither the one before nor the one after.
-        if count > 0 && last == turn { (turn + 2) % of } else { turn }
+        let last = plays((next + of - 1) % of);
+        if count == 0 || last != plays(turn) {
+            return turn;
+        }
+        // Neither the one before nor the one after, where there is another.
+        let after = plays((turn + 1) % of);
+        let mut others = (2..of).map(|on| (turn + on) % of);
+        let free = others.find(|&place| {
+            let this = plays(place);
+            this != last && this != after
+        });
+        free.unwrap_or(turn)
     }
 
     /// As an instrument hears it that plays each velocity as `played` says:
@@ -179,6 +203,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Alternates in an order that has each several times, as a library's own
+    /// script goes through them.
+    #[test]
+    fn no_two_in_a_row_are_the_same_in_an_order() {
+        const ORDER: [u8; 16] = [1, 2, 3, 4, 2, 1, 4, 3, 1, 4, 3, 2, 1, 4, 2, 3];
+        for (first, second) in (0..16).flat_map(|first| (0..16).map(move |second| (first, second))) {
+            let hits = turns(&[90; 40], |at| match at {
+                0 => Some(first),
+                14 => Some(second),
+                _ => None,
+            });
+            let heard: Vec<u8> = hits.iter().filter_map(|turn| turn.in_order(&ORDER, ALL)).collect();
+            assert!(heard.len() == 40 && heard.windows(2).all(|pair| pair[0] != pair[1]), "{heard:?}");
+        }
+        assert_eq!(Turn::first(5).in_order(&[], ALL), None);
     }
 
     /// An accent on every fourth hit, with four alternates: a plain count

@@ -24,23 +24,23 @@ const LONGEST: usize = Turn::LONGEST_RUN;
 const SAME: i64 = 20_000;
 
 /// Pauses are told apart this far, in microseconds, before a whole number of
-/// [`SAME`]. That is a length music has (a sixteenth at 150), and a frame's
-/// rounding would put its pauses now on one side of it and now on the other.
+/// [`SAME`]. That is a length music has (a sixteenth at 150), and rounding
+/// would put its pauses now on one side of it and now on the other.
 const ASIDE: i64 = 3_137;
 
 /// How a pause compares with another: its length, then the note's own
 /// number, then (one bar copied many times has the same notes) its item's.
 type Pause = (i64, u64, u64);
 
-/// Give each of `notes` its turn. `rate` is in frames a second.
-pub(crate) fn give(notes: &mut [Span], rate: u32) {
+/// Give each of `notes` its turn.
+pub(crate) fn give(notes: &mut [Span]) {
     let mut keys: BTreeMap<(u8, u8), Vec<usize>> = BTreeMap::new();
     for (at, note) in notes.iter().enumerate() {
         keys.entry((note.channel, note.pitch)).or_default().push(at);
     }
     for mut hits in keys.into_values() {
-        hits.sort_by_key(|&at| (notes[at].start, notes[at].source));
-        let begins = begins(&pauses(&hits, notes, rate));
+        hits.sort_by_key(|&at| (notes[at].micros, notes[at].source));
+        let begins = begins(&pauses(&hits, notes));
         let mut last: Option<(Turn, u8)> = None;
         for (&at, begins) in hits.iter().zip(begins) {
             let number = number(notes[at].source);
@@ -81,12 +81,9 @@ fn begins(pauses: &[Pause]) -> Vec<bool> {
     begins
 }
 
-fn pauses(hits: &[usize], notes: &[Span], rate: u32) -> Vec<Pause> {
+fn pauses(hits: &[usize], notes: &[Span]) -> Vec<Pause> {
     let before = |n: usize| match n.checked_sub(1) {
-        Some(before) => {
-            let frames = notes[hits[n]].start - notes[hits[before]].start;
-            (frames * 1_000_000 / i64::from(rate.max(1)) + ASIDE) / SAME
-        }
+        Some(before) => (notes[hits[n]].micros - notes[hits[before]].micros + ASIDE) / SAME,
         None => i64::MAX,
     };
     let source = |n: usize| notes[hits[n]].source;

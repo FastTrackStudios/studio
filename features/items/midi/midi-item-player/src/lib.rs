@@ -76,6 +76,8 @@ pub struct Span {
     /// Which of a drum's alternate recordings it plays: from the notes
     /// around it, so the same wherever playing starts.
     pub turn: Turn,
+    /// Its start in microseconds, the same at every rate.
+    pub(crate) micros: i64,
 }
 
 /// Where a scheduled note comes from: its item, its id in the item, and the
@@ -289,7 +291,7 @@ fn schedule_with(
     }
     lift_left_down(&mut schedule, items, rate, &left_down);
     schedule.notes.sort_by_key(|span| span.start);
-    turns::give(&mut schedule.notes, rate.hz());
+    turns::give(&mut schedule.notes);
     schedule.events.extend(schedule.notes.iter().map(|note| Timed {
         frame: note.start,
         bytes: MidiEvent::note_on(0, note.channel, note.pitch, note.velocity).bytes,
@@ -371,17 +373,17 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
     let (first, end) = (frame(Seconds(item.position)), frame(Seconds(item.end())));
     let beat_of = |ticks: f64| Beats(ticks / TICKS_PER_QUARTER as f64);
     let click = item.data.get(midi_item::ON_OR_AFTER_BEAT) == Some(&item::KindValue::Flag(true));
-    let at = |ticks: f64| {
-        placed.time_of_content_beats(tempo, beat_of(ticks)).map(|time| {
-            if click {
-                // REAPER treats a beat within half a microsecond of a frame
-                // as on that frame (0.024 samples at 48 kHz).
-                ((time.0 - 0.5e-6) * f64::from(rate.hz())).ceil() as i64
-            } else {
-                frame(time)
-            }
-        })
+    let time = |ticks: f64| placed.time_of_content_beats(tempo, beat_of(ticks));
+    let sounded = |time: Seconds| {
+        if click {
+            // REAPER treats a beat within half a microsecond of a frame
+            // as on that frame (0.024 samples at 48 kHz).
+            ((time.0 - 0.5e-6) * f64::from(rate.hz())).ceil() as i64
+        } else {
+            frame(time)
+        }
     };
+    let at = |ticks: f64| time(ticks).map(sounded);
     let content_ticks = |seconds: f64| {
         placed
             .content_beats_at(tempo, Seconds(seconds))
@@ -406,9 +408,13 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
             if lapping && note.start >= lap {
                 continue;
             }
-            let Some(on) = at(base + note.start as f64).filter(|on| (first..end).contains(on)) else {
+            let Some(start) = time(base + note.start as f64) else {
                 continue;
             };
+            let on = sounded(start);
+            if !(first..end).contains(&on) {
+                continue;
+            }
             let until = if lapping { note.end().min(lap) } else { note.end() };
             // At least a frame long, so its note-off never comes before its note-on.
             let off = at(base + until as f64).unwrap_or(end).min(end).max(on + 1);
@@ -431,6 +437,7 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
                 },
                 // Given once every item's notes are in.
                 turn: Turn::default(),
+                micros: (start.0 * 1e6).round() as i64,
             });
             if n == laps_from
                 && let Some(articulation) = content

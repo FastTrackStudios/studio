@@ -95,7 +95,9 @@ fn an_edit_is_heard_nearby_only() {
     let hits = steady(2_000);
     let whole = notes(&hits);
     let edits: [(&str, fn(&mut Vec<Hit>)); 5] = [
-        ("deleted", |hits| drop(hits.remove(40))),
+        ("deleted", |hits| {
+            hits.remove(40);
+        }),
         ("moved", |hits| hits[40].1 += STEP / 3),
         ("a flam", |hits| hits.push((9_000, 40 * STEP - 30, 60))),
         ("struck harder", |hits| hits[40].2 = 127),
@@ -138,6 +140,23 @@ fn a_frames_rounding_changes_no_turn() {
         let here = turns(0, tempo, 48_000);
         assert_eq!(turns(7, tempo, 48_000), here, "{tempo}, later");
         assert_eq!(turns(0, tempo, 44_100), here, "{tempo}, at 44.1 kHz");
+    }
+}
+
+/// A part played by hand: one pause of its hits is a frame's fraction from
+/// counting as longer than the rest, and at 44.1 kHz it would.
+#[test]
+fn another_rate_changes_no_turn_of_a_part_played_by_hand() {
+    let tempo = TempoMap::constant(131.0, TimeSignature::COMMON);
+    let hits: Vec<Hit> = (0..80_u64)
+        .map(|n| (n, n as i64 * 180 + if n > 21 { 23 } else { 0 }, 100))
+        .collect();
+    let turns = |rate: u32| -> Vec<Turn> {
+        let notes = at(&[item(1, 0.0, 600.0, &hits)], &tempo, rate).notes;
+        notes.iter().map(|note| note.turn).collect()
+    };
+    for rate in [44_100, 88_200, 96_000] {
+        assert_eq!(turns(rate), turns(48_000), "at {rate}");
     }
 }
 

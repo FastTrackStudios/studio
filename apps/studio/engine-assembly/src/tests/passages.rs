@@ -36,7 +36,7 @@ fn drum(dir: &Path) -> String {
     let mut zones = String::new();
     for (name, low, high, alternates) in [("soft", 0, 63, 3), ("hard", 64, 127, 4)] {
         for n in 0..alternates {
-            let level = (low / 8 + n + 1) as f32 * 0.05;
+            let level = (low / 8 + 3 * n + 1) as f32 * 0.03;
             write(&dir.join(format!("{name}{n}.wav")), &[level; 4_000]);
             zones += &format!(
                 "    {{ file {name}{n}.wav, key_min {DRUM}, key_max {DRUM}, root_key {DRUM}, vel_min {low}, vel_max {high}, articulation Hit, rr_index {n}, rr_mode cycle }}\n"
