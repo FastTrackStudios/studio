@@ -33,6 +33,14 @@ fn words(song: &ProjectState, actions: &[ProjectAction]) -> String {
     said(song, &song.apply_all(actions).expect("the step")).map_or_else(String::new, |said| said.words)
 }
 
+/// The same song read twice shares nothing and is still the same song.
+#[test]
+fn a_song_read_again_has_nothing_to_say() {
+    let (before, again) = (song(), song());
+    assert!(!again.same_as(&before));
+    assert_eq!(said(&before, &again), None);
+}
+
 fn volume(track: TrackId, gain: f64) -> ProjectAction {
     let id = StripId::Track(track);
     MixerAction::SetVolume { id, gain }.into()
@@ -140,6 +148,42 @@ fn effects_are_called_what_the_mixer_calls_them() {
 }
 
 #[test]
+fn an_eqs_band_is_said_by_where_it_is() {
+    let song = song().apply(&add("1", "eq")).unwrap();
+    let with = |from: &ProjectState, params: &[(&str, f64)]| {
+        let mut blocks = from.effects.chain(Owner::Track(KICK)).expect("its chain").clone();
+        blocks.lanes[0].blocks[0]
+            .params
+            .extend(params.iter().map(|(key, value)| ((*key).into(), *value)));
+        let mut now = from.clone();
+        let chains = [effect_chains::OwnedChain {
+            owner: Owner::Track(KICK),
+            chain: blocks,
+        }];
+        now.effects = effect_chains::EffectChains::from_parts(chains, |_| true);
+        now
+    };
+    let words = |before: &ProjectState, after: &ProjectState| said(before, after).unwrap().words;
+    let new = with(
+        &song,
+        &[("on_3", 1.0), ("freq_3", 250.0), ("gain_3", -3.5), ("q_3", 1.0), ("type_3", 0.0)],
+    );
+    assert_eq!(words(&song, &new), "Kick: EQ band added at 250 Hz, -3.5 dB");
+    let dragged = with(&new, &[("freq_3", 1_240.0), ("gain_3", 2.0)]);
+    assert_eq!(words(&new, &dragged), "Kick: EQ band moved to 1.2 kHz, 2 dB");
+    assert_eq!(
+        words(&dragged, &with(&dragged, &[("gain_3", 0.0)])),
+        "Kick: EQ band at 1.2 kHz, 2 \u{2192} 0 dB"
+    );
+    assert_eq!(words(&new, &with(&new, &[("freq_3", 80.0)])), "Kick: EQ band 250 Hz \u{2192} 80 Hz");
+    assert_eq!(words(&new, &with(&new, &[("q_3", 2.0)])), "Kick: EQ band at 250 Hz changed");
+    assert_eq!(words(&new, &with(&new, &[("on_3", 0.0)])), "Kick: EQ band at 250 Hz removed");
+    // Two bands at once are counted, as any two settings are.
+    let two = with(&new, &[("gain_3", 0.0), ("gain_4", 1.0)]);
+    assert_eq!(words(&new, &two), "Kick: EQ, 2 settings");
+}
+
+#[test]
 fn clips_say_what_was_done_to_them() {
     let song = song();
     let cut = ItemAction::SplitItem {
@@ -156,6 +200,20 @@ fn clips_say_what_was_done_to_them() {
     assert_eq!(words(&song, &[moved.into()]), "Kick: 1 clip moved");
     let gone = [1, 2].map(|id| ItemAction::RemoveItem { id: ItemId(id) }.into());
     assert_eq!(words(&song, &gone), "Kick: 2 clips deleted");
+}
+
+/// A clip written again just as it was isn't named beside what was done.
+#[test]
+fn a_clip_left_as_it_was_is_not_named() {
+    let song = song();
+    let at = |position| ItemAction::MoveItem {
+        id: ItemId(1),
+        track: KICK,
+        position,
+    };
+    let home = song.items.get(ItemId(1)).expect("the clip").position;
+    let alone = words(&song, &[mute(KICK)]);
+    assert_eq!(words(&song, &[at(9.0).into(), at(home).into(), mute(KICK)]), alone);
 }
 
 #[test]

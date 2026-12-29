@@ -943,6 +943,7 @@ dependencies = [
  "app-shell",
  "dioxus",
  "dioxus-ssr",
+ "headless-window",
  "value-drag",
  "web-time",
 ]
@@ -7945,6 +7946,7 @@ dependencies = [
  "drum-trigger",
  "drum-trigger-dsp",
  "dsp-core",
+ "dynamics-dsp",
  "midi",
  "parameters",
  "processor",
@@ -8382,6 +8384,8 @@ dependencies = [
  "delay",
  "dioxus",
  "dioxus-native-dom",
+ "drum-trigger",
+ "drum-trigger-dsp",
  "dynamics-dsp",
  "effect-face",
  "effect-schemas",
@@ -8416,6 +8420,7 @@ dependencies = [
  "comp",
  "deesser",
  "delay",
+ "drum-trigger",
  "effect-face",
  "eq",
  "gate",
@@ -12787,6 +12792,9 @@ dependencies = [
 [[package]]
 name = "keyboard-focus"
 version = "26.12.3"
+dependencies = [
+ "dioxus",
+]
 
 [[package]]
 name = "keyboard-types"
@@ -18675,6 +18683,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "realtime-thread",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "time 26.12.3",
@@ -18971,6 +18980,7 @@ dependencies = [
  "comp",
  "deesser",
  "delay",
+ "drum-trigger",
  "effect-face",
  "effect-schemas",
  "eq",
@@ -22322,6 +22332,7 @@ dependencies = [
  "project",
  "reference-playback",
  "reverb",
+ "rfd",
  "saturation",
  "serde",
  "serde_json",
@@ -22473,6 +22484,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
+ "studio-utils",
  "tempfile",
  "test-plugins",
  "tracing",
@@ -22512,7 +22524,6 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
- "studio-utils",
  "tracing",
  "vocal-leveling-dsp",
 ]
@@ -22671,6 +22682,7 @@ dependencies = [
  "chart",
  "chart-editing",
  "dioxus",
+ "effect-panel",
  "futures-timer",
  "launcher-model",
  "launcher-view",
@@ -24409,10 +24421,12 @@ dependencies = [
  "sound-layers-engine",
  "sound-link",
  "sound-stream",
+ "studio-utils",
  "sync",
  "synth",
  "synth-dsp",
  "synth-engine",
+ "system-motion",
  "system-video-decoder",
  "system-video-writer",
  "tempfile",
@@ -24824,6 +24838,7 @@ dependencies = [
  "dioxus",
  "drive-access",
  "effect-chains",
+ "effect-panel",
  "elsewhere-view",
  "eq-view",
  "futures-channel",
@@ -24842,6 +24857,7 @@ dependencies = [
  "lyrics-view",
  "media",
  "mixer",
+ "mixer-view-model",
  "notation-view",
  "palette 26.12.3",
  "people",
@@ -25758,6 +25774,15 @@ dependencies = [
  "pkg-config",
  "toml 1.2.3+spec-1.1.0",
  "version-compare",
+]
+
+[[package]]
+name = "system-motion"
+version = "26.12.3"
+dependencies = [
+ "objc2-app-kit 0.3.2",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]

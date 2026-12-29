@@ -51,6 +51,14 @@ pub(super) fn RideCopy(meters: mixer_canvas::Meters, drafts: mixer_store::Drafts
             continue;
         }
         let strip = scene.strips.iter_mut().find(|strip| strip.id == id);
+        if let Drag::Send(send) = drag {
+            // Of all its sends the strip shows one.
+            if let Some(shown) = strip.and_then(|strip| strip.send.as_mut()).filter(|shown| shown.id == send) {
+                shown.gain = ride.value;
+                moved.entry(guid).or_default().send = Some((ride.value, super::strip::level_label(ride.value)));
+            }
+            continue;
+        }
         let to = moved.entry(guid).or_default();
         if drag == Drag::Volume {
             to.fader = Some((

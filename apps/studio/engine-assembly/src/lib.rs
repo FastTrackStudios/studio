@@ -76,10 +76,10 @@ pub use parts::mix::SilentPlugin;
 pub use parts::mix::monitor::{LowLatency, MonitorRoute, PartLate};
 pub(crate) use parts::mix::{Live, Mix, wire};
 pub use parts::playing::NotPlayed;
-pub use parts::project::{WorkedOut, snapshot_report, unless_compared, with_following_edits, worked_out};
+pub use parts::project::{WorkedOut, edit_report, unless_compared, with_following_edits, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
-pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, refuse_in_another_songs_folder, window_host};
+pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, refuse_in_another_songs_folder, song_it_is_beside, window_host};
 pub use parts::setlists::{HeardNow, Readiness, RolledOn};
 pub(crate) use parts::setlists::{Rolled, Setlists};
 pub use parts::songs::FoundSong;
@@ -132,7 +132,7 @@ use project_import::NotCarried;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use session_history::{Opened, SessionError, SessionHistory};
-pub use session_history::{Pending, song_file};
+pub use session_history::{Pending, folder_for, song_file};
 use set_performance::Performer;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};
@@ -259,6 +259,10 @@ pub struct Config {
     /// and what its tuned takes were heard to be. `false`: playing a song
     /// writes nothing near it.
     pub keep_beside_media: bool,
+    /// Another app on this computer has the song open and plays its sound:
+    /// this engine runs its lights in time with it, and neither loads nor
+    /// makes anything of its sound (no media, no effect, no plug-in).
+    pub heard_beside: bool,
 }
 
 impl Default for Config {
@@ -283,6 +287,7 @@ impl Default for Config {
             transport: None,
             prepare_set: true,
             keep_beside_media: true,
+            heard_beside: false,
         }
     }
 }
@@ -355,6 +360,8 @@ pub struct Engine {
     /// What opening a session is doing right now (`loading`'s progress):
     /// what the splash, a window's in-place view and an agent read.
     pub loading: load_feed::Feed,
+    /// Gives back the memory a song left behind.
+    free_pages: Arc<parts::free_pages::FreePages>,
     /// The same store, as itself: what its reader holds.
     streamed: Arc<Traced<media_store::FileStore>>,
     /// The app's video, once registered ([`Engine::register_video`]): the
@@ -1023,6 +1030,7 @@ fn start_shared(
         hearing_now: hearing_now.clone(),
         compared: reference_compare::Compared::default(),
         compared_now: compared_now.clone(),
+        heard_beside: config.heard_beside,
         heard: None,
         chart_piano: None,
         checked: std::collections::HashMap::new(),
@@ -1236,6 +1244,17 @@ fn start_shared(
         config,
         live: true,
     });
+    let free_pages = parts::free_pages::FreePages::new(
+        {
+            let (busy, transport) = (mixdown.device_busy.clone(), transport.clone());
+            // Asked to play is as good as playing.
+            move || !transport.sent().playing && !transport.state().playing && !busy()
+        },
+        {
+            let feed = feed.clone();
+            move || feed.loading()
+        },
+    );
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
     let live_taps = Arc::new(taps::EngineTaps {
@@ -1348,6 +1367,7 @@ fn start_shared(
         leaving,
         media,
         loading: feed,
+        free_pages,
         streamed,
         video: std::sync::RwLock::new(None),
         no_video: Arc::new(video::FramePool::new(1, 1, 1)),

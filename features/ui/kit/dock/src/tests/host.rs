@@ -2,8 +2,9 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use crate::host::{use_dock_provider, Catalog, Dock};
+use crate::host::{Catalog, Dock, inside, use_dock_provider};
 use dioxus::prelude::*;
+use dock_model::dockspace::Rect;
 use dock_model::screenset::{FormClass, Screensets};
 
 /// The host's [`Dock`], once the window is built.
@@ -43,4 +44,21 @@ fn panels_can_be_arranged_unless_the_app_turns_it_off() {
         dock.set_arranging(true);
         assert!(dock.arranging(), "and on again, the key arranges");
     });
+}
+
+/// A window that opens past the edge has its buttons out of reach.
+#[test]
+fn a_floating_window_opens_inside_the_host() {
+    let bay = Rect::new(160.0, 90.0, 1000.0, 640.0);
+    assert_eq!(inside(bay, (1920.0, 1080.0)), bay, "there's room: where it lives");
+    assert_eq!(
+        inside(bay, (1100.0, 700.0)),
+        Rect::new(100.0, 60.0, 1000.0, 640.0),
+        "moved until all of it shows"
+    );
+    assert_eq!(
+        inside(bay, (800.0, 600.0)),
+        Rect::new(0.0, 0.0, 800.0, 600.0),
+        "no bigger than the host"
+    );
 }

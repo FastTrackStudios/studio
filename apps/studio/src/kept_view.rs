@@ -15,6 +15,7 @@
 //! | is still arriving | nothing, or its view would be written over half read |
 //! | is here | the view is put back, once |
 //! | looks another way than was noted | that's noted, and written once it rests |
+//! | is in a window of another size | panels put back and not moved since fit it |
 //!
 //! A song in a set isn't kept: a show's songs each open whole.
 //!
@@ -229,6 +230,7 @@ impl Window {
         let Some(engine) = self.files.engine.upgrade() else { return };
         let song = self.studio.borrow().song();
         if self.shown.as_ref().is_none_or(|shown| shown.song != song) {
+            screen.leave_panels();
             self.come(&engine);
         }
         let Some(shown) = self.shown.as_mut() else { return };
@@ -242,6 +244,8 @@ impl Window {
             };
             shown.panels = shown.waiting.take().and_then(|waiting| waiting.view.panels).filter(|_| done);
         }
+        // Fitted to a smaller window they are kept as they were left.
+        let left = screen.fit_again();
         let click = clicks(&engine, shown.place);
         let Some(noted) = noted(screen, click, shown.noted.as_ref()) else {
             return;
@@ -250,7 +254,7 @@ impl Window {
         if let Some((name, layout, pinned)) = &noted.layout
             && let Some(made) = screen.made(name)
         {
-            shown.panels = Panels::of(name, &made, layout, pinned);
+            shown.panels = left.map_or_else(|| Panels::of(name, &made, layout, pinned), |left| Some((*left).clone()));
         }
         let mut view = SongView::new(studio.version().0, noted.arrangement.clone(), shown.panels.clone());
         view.click = noted.click;

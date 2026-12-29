@@ -269,7 +269,7 @@ impl Engine {
             .into_iter()
             .filter_map(|m| {
                 let id = ids.get(&m.node?)?;
-                Some((*id, (m.meter.latency_frames(), f64::from(m.meter.stats().load_percent))))
+                Some((*id, (m.meter.latency_frames(), m.meter.stats().load_percent)))
             })
             .collect()
     }

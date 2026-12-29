@@ -131,7 +131,7 @@ fn an_offline_engine_streams_a_long_file_through_a_window_that_waits() {
     engine.new_session(folder.path()).unwrap();
     let window = engine.media.stream("long.wav".into(), 0, media::Way::FORWARD).expect("streamed");
     assert!(window.waits(), "offline, a read waits for its frames");
-    let whole_bytes = frames as usize * std::mem::size_of::<f32>();
+    let whole_bytes = frames * std::mem::size_of::<f32>();
     assert!(
         window.bytes() * 20 < whole_bytes,
         "{} bytes held of a {whole_bytes}-byte file",

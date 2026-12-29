@@ -13,7 +13,7 @@ use setlist::{Details, EntryId, Hearing, PerformAction, Piece, SetPerformer, Set
 use setlist_files::Folders;
 use song::SongId;
 use time::SampleRate;
-use transport::TransportAction;
+use transport::{Transport as _, TransportAction};
 
 const RATE: u32 = 48_000;
 /// Each song is half a second: song 1 ends on frame 24,000.
@@ -269,4 +269,49 @@ fn reference_mode_without_a_setlist_is_the_engine_s_and_the_next_setlist_opens_i
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
     assert_eq!(performer.performance().unwrap().hearing, Hearing::Reference);
     assert_eq!(wait_ready(&engine).loaded, 1, "only the reference made ready");
+}
+
+/// Another app has the song open and plays it: none of its sound is made
+/// here, nor any effect of it, whatever is done to it.
+#[test]
+fn a_song_another_app_plays_makes_no_sound_here_and_no_effect() {
+    let root = tempfile::tempdir().unwrap();
+    let plays = engine();
+    let song = make_song(&plays, &root.path().join("Songs"), 1);
+    let joined = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: 256,
+        rate: SampleRate::constant(RATE),
+        heard_beside: true,
+        ..Config::default()
+    })
+    .unwrap();
+    let mut heard = Vec::new();
+    for (engine, id) in [(&plays, "1"), (&joined, "2")] {
+        engine.open(&song).unwrap();
+        let processor = plugin_host::PluginId::parse("fts:delay").unwrap();
+        let block = signal::Block::new(id.to_owned(), signal::BlockKind::from_processor(&processor, String::new()));
+        let delay = effect_chains::EffectsAction {
+            owner: effect_chains::Owner::Track(track::TrackId(2)),
+            action: signal::ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block,
+                at: None,
+            },
+        };
+        engine
+            .execute(EngineAction::Project(project::ProjectAction::Effects(delay)))
+            .unwrap();
+        engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+        let mut samples = Vec::new();
+        engine.render_into(4_096, &mut samples).unwrap();
+        let loudest = samples.iter().fold(0.0f32, |most, sample| most.max(sample.abs()));
+        heard.push((loudest > 0.0, engine.effects_made() > 0));
+        assert!(engine.transport.sent().playing, "it goes on all the same");
+    }
+    assert_eq!(
+        heard,
+        [(true, true), (false, false)],
+        "(heard, an effect made): the one that plays, the one beside it"
+    );
 }

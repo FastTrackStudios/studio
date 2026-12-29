@@ -27,6 +27,7 @@ pub(super) fn places(root: &std::path::Path) -> Places {
             person: None,
         },
         locks: home::FolderLocks::default(),
+        asks: std::cell::RefCell::default(),
     }
 }
 
@@ -52,6 +53,7 @@ fn new_project_makes_an_empty_untitled_session_in_the_songs_folder_at_once() {
     // The next is "Untitled 2", and both are recent, the latest first.
     let second = home::new_project(&mut hub, &places, 0.0).expect("another");
     assert_eq!(second, places.songs.join("Untitled 2"));
+    places.locks.settle();
     let titles: Vec<String> = places.recents().list().iter().map(|recent| recent.title.clone()).collect();
     assert_eq!(titles, ["Untitled 2", "Untitled"]);
 }
@@ -94,6 +96,7 @@ fn a_recent_project_opens_again_and_comes_first() {
     // Opened apart from the window's frames: each frame steps it on.
     opened(&mut hub).expect("opens");
     assert_eq!(hub.session_folder().as_deref(), Some(first.as_path()));
+    places.locks.settle();
     assert_eq!(places.recents().list()[0].title, "Untitled");
     assert!(
         hub.engine()
@@ -134,6 +137,7 @@ fn a_song_is_in_the_window_before_the_engine_is_done_with_it() {
     assert!(running.hub.opening_in_window(), "the engine's part is still to be looked at");
     assert!(running.engine.loading.loading(), "nor is the load over");
     assert_eq!(running.person.borrow().project().tracks.len(), 1, "with nothing received");
+    places.locks.settle();
     assert_eq!(places.recents().list()[0].title, "Untitled", "and it's noted");
     opened(&mut running.hub).expect("opens");
     running.hub.receive(0.0);
@@ -357,6 +361,7 @@ fn a_folder_opened_from_home_is_locked_and_another_studio_is_refused_it() {
     assert!(refused.contains("open in another Studio"), "{refused}");
     // Opening another project lets the first go.
     mine.take(&other).expect("the next");
+    mine.settle();
     assert_eq!(mine.held(), Some(other));
     another.take(&song).expect("free again");
 }
@@ -382,6 +387,54 @@ fn the_song_studio_started_on_is_opened_again_after_another() {
     locks.let_go();
     assert_eq!(locks.held(), None);
     assert!(!song.join(".session-host").exists(), "closed, nobody is named");
+}
+
+/// Home's places, its folders locked for a relay of ours.
+fn locking(root: &std::path::Path) -> std::rc::Rc<home::Places> {
+    let places = std::rc::Rc::new(places(root));
+    places.locks.share_on(root.join("relay.sock"));
+    places
+}
+
+fn is_locked(folder: &std::path::Path) -> bool {
+    folder.join(".session-host").exists()
+}
+
+#[test]
+fn a_song_that_does_not_open_leaves_the_open_one_locked() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = locking(root.path());
+    let mut hub = hub();
+    let open = home::new_project(&mut hub, &places, 0.0).expect("a new project");
+    let broken = root.path().join("Broken");
+    std::fs::create_dir_all(&broken).expect("a folder");
+    std::fs::write(broken.join("Broken.session"), "no song").expect("a file");
+    home::open_project(&mut hub, &places, &broken, 0.0).expect("opening");
+    opened(&mut hub).expect_err("it's no song");
+    assert_eq!(hub.session_folder().as_deref(), Some(open.as_path()));
+    assert_eq!(places.locks.held().as_deref(), Some(open.as_path()));
+    assert!(is_locked(&open) && !is_locked(&broken));
+}
+
+#[test]
+fn a_song_asked_for_while_another_opens_changes_no_lock() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = locking(root.path());
+    let mut hub = hub();
+    let [one, two, three] = [(); 3].map(|()| home::new_project(&mut hub, &places, 0.0).expect("a new project"));
+    home::open_project(&mut hub, &places, &one, 0.0).expect("opening");
+    home::open_project(&mut hub, &places, &two, 0.0).expect_err("one at a time");
+    opened(&mut hub).expect("opens");
+    assert_eq!(places.locks.held().as_deref(), Some(one.as_path()));
+    places.locks.settle();
+    assert!(is_locked(&one) && !is_locked(&two) && !is_locked(&three));
+    // And straight back to one that's just been let go of.
+    for song in [&two, &one] {
+        home::open_project(&mut hub, &places, song, 0.0).expect("opening");
+        opened(&mut hub).expect("opens");
+    }
+    places.locks.settle();
+    assert!(is_locked(&one) && !is_locked(&two));
 }
 
 #[test]
@@ -702,6 +755,7 @@ fn opening_a_reaper_file_from_the_window_imports_without_claiming_its_folder() {
     opened(&mut hub).unwrap();
     assert_eq!(hub.engine().imported_from().as_deref(), Some(rpp.as_path()));
     assert!(places.locks.held().is_none());
+    places.locks.settle();
     assert_eq!(places.recents().list().len(), 1);
     assert!(hub.engine().session_folder().is_none());
     assert_ne!(hub.engine().document(), document);

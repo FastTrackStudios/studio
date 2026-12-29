@@ -145,6 +145,7 @@ impl Engine {
             }
             Action::ProjectFile(
                 project_file::ProjectFileAction::OpenSession { path: Some(path), .. }
+                | project_file::ProjectFileAction::OpenAsItsOwnSong { path }
                 | project_file::ProjectFileAction::NewSession(project_file::NewSong { from: Some(path), .. }),
             ) if self.old_song(Path::new(path)).is_some() => {
                 let format = self.old_song(Path::new(path)).map(|found| found.format).unwrap_or_default();
@@ -152,6 +153,18 @@ impl Engine {
                     path: path.clone(),
                     format,
                 }))
+            }
+            Action::ProjectFile(project_file::ProjectFileAction::OpenAsItsOwnSong { path }) if !path.trim().is_empty() => {
+                let text = Path::new(path);
+                let opened = self.open_as_its_own_song(text, &session_history::folder_for(text));
+                opened.map_err(|why| {
+                    Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                        path: path.clone(),
+                        why: why.to_string(),
+                    })
+                })?;
+                let path = self.session.text_file().map(|file| file.display().to_string()).unwrap_or_default();
+                Ok(answer(serde_json::to_value(project_file::FileDone::Saved { path })))
             }
             // The song's files: what opens or makes a session finds its media there.
             Action::ProjectFile(file) => {
@@ -162,8 +175,18 @@ impl Engine {
                 } = file
                 {
                     // Before the song open is left.
-                    session_history::refuse_in_another_songs_folder(Path::new(path))
-                        .map_err(|_| Refusal::ProjectFile(project_file::ProjectFileError::InAnotherSongsFolder { path: path.clone() }))?;
+                    session_history::refuse_in_another_songs_folder(Path::new(path)).map_err(|why| {
+                        let why = match why {
+                            session_history::SessionError::InAnotherSongsFolder { path, song } => {
+                                project_file::ProjectFileError::InAnotherSongsFolder { path, song }
+                            }
+                            why => project_file::ProjectFileError::Disk {
+                                path: path.clone(),
+                                why: why.to_string(),
+                            },
+                        };
+                        Refusal::ProjectFile(why)
+                    })?;
                 }
                 if matches!(file, ProjectFileAction::NewSession(_) | ProjectFileAction::OpenSession { .. }) {
                     self.leave_song().map_err(|unkept| {
@@ -323,6 +346,21 @@ impl Engine {
         self.open_path(path, true, None)
     }
 
+    /// Open the `.session` `text`, which may be in another song's folder, as
+    /// a song of its own: a copy in `folder` ([`session_history::folder_for`]
+    /// names one), its media named where it is. `text` stays as it is.
+    ///
+    /// # Errors
+    ///
+    /// It doesn't read, `folder` can't be written or has a song, or the song
+    /// open can't be left.
+    pub fn open_as_its_own_song(&self, text: &Path, folder: &Path) -> Result<Open, OpenError> {
+        self.refuse_old(text)?;
+        self.leave_song()?;
+        let own = session_history::copy_into(text, folder)?;
+        self.open_song_file(&own)
+    }
+
     /// `in_window`: the song opens in a running window, which does this once
     /// it's in place ([`open_song_in_window`](Self::open_song_in_window)).
     pub(crate) fn open_path(&self, path: &Path, new_document: bool, in_window: Option<OnceInPlace>) -> Result<Open, OpenError> {
@@ -446,6 +484,7 @@ impl Engine {
         self.heard_afresh();
         self.find_opened_media(Some(moved));
         self.opened_untitled(Some(path));
+        self.free_pages.give_back();
         Ok(Open::Imported(not_carried))
     }
 
@@ -746,6 +785,15 @@ pub enum OpenError {
 /// [`SessionError::InAnotherSongsFolder`], as [`OpenError::Session`].
 pub fn refuse_in_another_songs_folder(path: &Path) -> Result<(), OpenError> {
     Ok(session_history::refuse_in_another_songs_folder(path)?)
+}
+
+/// The song whose folder `path` is in, when it's not `path` itself: what
+/// [`refuse_in_another_songs_folder`] refuses, to be asked about.
+pub fn song_it_is_beside(path: &Path) -> Option<String> {
+    match session_history::refuse_in_another_songs_folder(path) {
+        Err(session_history::SessionError::InAnotherSongsFolder { song, .. }) => Some(song),
+        Err(_) | Ok(()) => None,
+    }
 }
 
 /// Every action there is, as the command line and MCP list them: its

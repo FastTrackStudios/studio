@@ -112,6 +112,7 @@ mod mix_overview;
 mod mix_transfer;
 mod monitor;
 pub mod opening;
+mod own_song;
 mod page_turn;
 #[cfg(feature = "phone")]
 pub mod phone;

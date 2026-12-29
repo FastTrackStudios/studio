@@ -34,8 +34,8 @@ pub use tablet::{colors, menu, song_stacks, status, tokens};
 #[cfg(not(target_arch = "wasm32"))]
 pub use tablet::use_block_faces;
 pub use tablet::{
-    Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, SignalBrowser, SignalKept, SignalLive, SignalMacros, SignalProfile,
-    SignalSwitches, SongSwitch, ViewPrefs,
+    Around, AskFile, FileAsked, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, SignalBrowser, SignalKept, SignalLive,
+    SignalMacros, SignalProfile, SignalSwitches, SongSwitch, ViewPrefs,
 };
 pub use tablet::{FootBar, FootButton, WindowButtons, WindowDrag, drag_window, window_buttons};
 

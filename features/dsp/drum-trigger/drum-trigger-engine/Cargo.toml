@@ -12,6 +12,8 @@ kind = "impl"
 [dependencies]
 drum-trigger.workspace = true
 drum-trigger-dsp.workspace = true
+# What its panel draws.
+dynamics-dsp.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
 parameters.workspace = true
 processor.workspace = true

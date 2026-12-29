@@ -180,6 +180,41 @@ pub fn use_tempo(bpm: impl Fn() -> Option<f64> + 'static) {
     });
 }
 
+/// Whether whoever looks at the window has asked their system for less
+/// motion ([`effect_face::host::LESS_MOTION`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LessMotion(pub bool);
+
+/// How often a window looks whether less motion is wanted.
+const MOTION_LOOKED_AT: Duration = Duration::from_millis(500);
+
+/// Tell every panel below whether less motion is wanted, `less()`: the
+/// system's answer, which it can't tell a page of, so it's looked at now
+/// and then and an open panel follows the setting. A window drawn headless
+/// isn't told, and moves whatever this machine is set to.
+pub fn use_less_motion(less: impl Fn() -> bool + Clone + 'static) {
+    let mut shared = use_context_provider(|| Signal::new(LessMotion(less())));
+    use_future(move || {
+        let less = less.clone();
+        async move {
+            loop {
+                let now = LessMotion(less());
+                if *shared.peek() != now {
+                    shared.set(now);
+                }
+                futures_timer::Delay::new(MOTION_LOOKED_AT).await;
+            }
+        }
+    });
+}
+
+/// Whether less motion is wanted in this window ([`use_less_motion`]): what
+/// reads it is drawn again when that changes.
+#[must_use]
+pub fn less_motion() -> bool {
+    try_consume_context::<Signal<LessMotion>>().is_some_and(|less| less.read().0)
+}
+
 /// The look every effect below opens with ([`Looks`]), kept current by its
 /// host: open panels change as it does. Without one, the factory's.
 #[derive(Clone, Copy)]
@@ -327,6 +362,8 @@ struct Played {
     /// Held while text on the face is typed into: the window's own keys
     /// stand aside.
     typing: Option<keyboard_focus::Claim>,
+    /// The window's it's in: its hand is heard outside the runtime.
+    keyboard: keyboard_focus::Keyboard,
     /// What was done, until the drawing hands it on.
     heard: Heard,
     /// Has the drawing hand on what was done, and the window draw it.
@@ -342,6 +379,7 @@ impl Played {
             started: Instant::now(),
             pressed: (0.0, 0.0),
             typing: None,
+            keyboard: keyboard_focus::Keyboard::here(),
             heard: Heard::default(),
             update,
         }
@@ -357,7 +395,7 @@ impl Played {
         let t = self.t();
         let done = act(&mut self.hand, &mut self.panel, t);
         if self.panel.is_edited() {
-            self.typing.get_or_insert_with(keyboard_focus::claim);
+            self.typing.get_or_insert_with(|| self.keyboard.claim());
         } else {
             self.typing = None;
         }
@@ -898,15 +936,15 @@ pub fn EffectPanel(
             }
             }
             if let Some((key, label, accepts)) = picker {
-                FilePicker {
+                crate::picker::FilePicker {
                     label,
                     offered: sources.as_ref().map_or_else(|| crate::files::in_signal_home(&accepts), |s| (s.0)(&accepts)),
                     chosen: package.face.file(&key, &files),
                     narrow,
                     on_pick: {
                         let (package, files) = (package.clone(), files.clone());
-                        move |path: String| {
-                            if let Some(change) = view::choose_file(&package.face, &key, &path, &files) {
+                        move |path: Option<String>| {
+                            if let Some(change) = view::choose_file(&package.face, &key, path.as_deref(), &files) {
                                 on_change.call(vec![change]);
                             }
                             picking.set(None);
@@ -933,7 +971,7 @@ fn accent() -> &'static str {
 }
 
 /// `element` takes the keyboard: the panel's own, back from what was typed.
-fn take_keyboard(element: Signal<Option<Rc<MountedData>>>) {
+pub(crate) fn take_keyboard(element: Signal<Option<Rc<MountedData>>>) {
     if let Some(element) = element.peek().clone() {
         spawn(async move {
             let _ = element.set_focus(true).await;
@@ -968,68 +1006,6 @@ pub struct FileSources(pub Arc<Offering>);
 
 /// What finds the files with any of some extensions.
 pub type Offering = dyn Fn(&[String]) -> Vec<crate::files::Offered> + Send + Sync;
-
-/// The picker over the panel: the files on offer, narrowed by what's typed,
-/// the chosen one lit. It holds the keyboard while it's open, ready to be
-/// typed in.
-#[component]
-fn FilePicker(
-    label: String,
-    offered: Vec<crate::files::Offered>,
-    chosen: Option<String>,
-    narrow: Signal<String>,
-    on_pick: EventHandler<String>,
-    on_close: EventHandler<()>,
-) -> Element {
-    let _typing = use_hook(|| Rc::new(keyboard_focus::claim()));
-    let mut field: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
-    let typed = narrow.read().to_lowercase();
-    let shown: Vec<crate::files::Offered> = offered
-        .iter()
-        .filter(|o| typed.is_empty() || o.name.to_lowercase().contains(&typed) || o.path.to_lowercase().contains(&typed))
-        .cloned()
-        .collect();
-    let count = shown.len();
-    let accent = accent();
-    rsx! {
-        div { "data-file-picker": "{label}",
-            // A click in the list leaves the typing on.
-            onpointerup: move |_| take_keyboard(field),
-            style: "position:absolute; left:0; top:0; right:0; bottom:0; z-index:20; display:flex; flex-direction:column; background:#121419f2; font-family:Fira Sans, DejaVu Sans, sans-serif; color:#d9dde5;",
-            div { style: "display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid #2c313b;",
-                span { style: "font-size:12px; color:{accent};", "Choose the {label}" }
-                input { "data-file-narrow": "",
-                    onmounted: move |e| {
-                        field.set(Some(e.data()));
-                        take_keyboard(field);
-                    },
-                    style: "flex:1; background:#14171c; color:#d9dde5; border:1px solid #2c313b; border-radius:4px; padding:3px 8px; font-size:12px;",
-                    placeholder: "Type to narrow", value: "{narrow}", oninput: move |e| narrow.set(e.value()) }
-                span { style: "font-size:11px; color:#8b93a3;", "{count} files" }
-                button { "data-file-close": "", style: "padding:2px 10px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#d9dde5;", onclick: move |_| on_close.call(()), "Cancel" }
-            }
-            div { style: "flex:1; min-height:0; overflow:auto; padding:6px 10px; display:flex; flex-direction:column; gap:2px;",
-                if shown.is_empty() {
-                    div { style: "font-size:12px; color:#8b93a3; padding:8px;", "No files here. Put them in the Signal home's library (rig-library)." }
-                }
-                for file in shown {
-                    {
-                        let lit = chosen.as_deref() == Some(file.path.as_str());
-                        let path = file.path.clone();
-                        rsx! {
-                            button { key: "{file.path}", "data-file": "{file.path}",
-                                style: if lit { "display:flex; justify-content:space-between; gap:12px; text-align:left; padding:5px 8px; border-radius:4px; border:1px solid {accent}; background:{accent}30; color:#d9dde5; font-size:12px;" } else { "display:flex; justify-content:space-between; gap:12px; text-align:left; padding:5px 8px; border-radius:4px; border:1px solid transparent; background:#191c22; color:#d9dde5; font-size:12px;" },
-                                onclick: move |_| on_pick.call(path.clone()),
-                                span { "{file.name}" }
-                                span { style: "color:#5d6574; font-size:10px; overflow:hidden; white-space:nowrap;", "{file.path}" }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /// What a drawing of `package` is keyed by: the same one stays as it is
 /// when others are read, one read again is drawn anew. (Its drawing holds
@@ -1107,6 +1083,12 @@ fn Drawn(
             host.drawn.set(has_header);
         }
     });
+    let less = less_motion();
+    let mut less_shown = use_signal(|| false);
+    if *less_shown.peek() != less {
+        played.borrow_mut().panel.show_less_motion(less);
+        less_shown.set(less);
+    }
     let mut shown: Signal<Option<Held>> = use_signal(|| None);
     if shown.peek().as_ref() != Some(&held) {
         played.borrow_mut().panel.show(&held);

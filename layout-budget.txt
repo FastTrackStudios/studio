@@ -525,7 +525,7 @@
    0 studio-ios-assembly
    6 studio-mcp
    1 studio-sandbox-assembly
-  52 studio-utils
+  50 studio-utils
    4 studio-web
    6 studio-web-assembly
    0 studio-web-engine
@@ -537,6 +537,7 @@
   14 synth-dsp
   13 synth-engine
    7 system-clock
+   9 system-motion
    8 system-video-decoder
    8 system-video-writer
   30 telemetry

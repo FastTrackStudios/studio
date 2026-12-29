@@ -87,7 +87,8 @@ const SOLO: &str = "#facc15";
 const WARNING: &str = "#ffc181";
 
 /// The window: the setup, or the render as it goes (`report`, file
-/// `selected` shown). `tracks` are a stem render's; `past` the renders
+/// `selected` shown). The form starts as `defaults` and stays as it's left
+/// until the window closes. `tracks` are a stem render's; `past` the renders
 /// from before the setup offers to open; `soloed` the names of what's
 /// soloed now, all a master render has; `refused` why the last press on
 /// Render made nothing; `close_when_done` and `back_when_done` its two
@@ -116,6 +117,8 @@ pub fn RenderWindow(
     back_when_done: bool,
     on: EventHandler<Ask>,
 ) -> Element {
+    // Kept while a render is shown: Back finds the form as it was left.
+    let setup = use_signal(|| defaults);
     rsx! {
         div {
             "data-render-window": "",
@@ -132,7 +135,7 @@ pub fn RenderWindow(
             match (page, report) {
                 (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { masters, defaults, tracks, soloed, refused, browses, in_a_set, past, on } },
+                _ => rsx! { SetupPage { masters, setup, tracks, soloed, refused, browses, in_a_set, past, on } },
             }
         }
     }
@@ -179,7 +182,7 @@ fn choices<T: Copy + PartialEq + 'static>(label: &str, options: &[(T, &str)], no
 #[component]
 fn SetupPage(
     masters: Option<Element>,
-    defaults: Setup,
+    mut setup: Signal<Setup>,
     tracks: Vec<TrackId>,
     soloed: Vec<String>,
     refused: Option<String>,
@@ -188,7 +191,6 @@ fn SetupPage(
     past: Vec<RenderReport>,
     on: EventHandler<Ask>,
 ) -> Element {
-    let mut setup = use_signal(|| defaults);
     let chosen = use_callback(move |folder: PathBuf| setup.write().folder = folder.display().to_string());
     let now = setup();
     let rates: [(u32, &str); 4] = [(44_100, "44.1 kHz"), (48_000, "48 kHz"), (88_200, "88.2 kHz"), (96_000, "96 kHz")];
@@ -240,14 +242,15 @@ fn SetupPage(
                 {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
             }
             if seconds {
+                // Not "number": the window's renderer draws no text in one.
                 div { style: "display:flex; gap:8px; align-items:center; padding-left:104px;",
                     label { "Start (s) "
-                        input { r#type: "number", min: "0", step: "any", value: "{now.start}",
+                        input { r#type: "text", inputmode: "decimal", "data-render-start": "", value: "{now.start}",
                             style: "width:108px; padding:4px; background:{GROUND}; color:{INK}; border:1px solid {RIM};",
                             oninput: move |event| setup.write().start = event.value() }
                     }
                     label { "End (s) "
-                        input { r#type: "number", min: "0", step: "any", value: "{now.end}",
+                        input { r#type: "text", inputmode: "decimal", "data-render-end": "", value: "{now.end}",
                             style: "width:108px; padding:4px; background:{GROUND}; color:{INK}; border:1px solid {RIM};",
                             oninput: move |event| setup.write().end = event.value() }
                     }
@@ -419,6 +422,18 @@ fn minutes(seconds: f64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
+/// What is said of a whole song's file of `length_s` that is silent for its
+/// last `silent_s`.
+#[component]
+fn LateEnd(length_s: f64, silent_s: f64) -> Element {
+    let (from, silent) = (minutes(length_s - silent_s), minutes(silent_s));
+    rsx! {
+        div { "data-render-silent-end": "{silent}", style: "color:#ffc181;",
+            "Nothing sounds after {from}: {silent} of silence at the end. A marker named {render::END_MARKER} says where the song ends."
+        }
+    }
+}
+
 /// The render as it goes, and after.
 #[component]
 fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_when_done: bool, on: EventHandler<Ask>) -> Element {
@@ -441,7 +456,7 @@ fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_whe
     let late_end = file
         .as_ref()
         .filter(|_| done && whole)
-        .and_then(|file| silent_end(file).map(|silent| (minutes(file.length_s - silent), minutes(silent))));
+        .and_then(|file| silent_end(file).map(|silent| (file.length_s, silent)));
     rsx! {
         div { style: "text-align:center; color:{FAINT};", "data-render-format": "", "{report.format}" }
         div { style: "display:flex; flex-direction:column; gap:6px;",
@@ -455,10 +470,8 @@ fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_whe
         if let Some(selected)=file.as_ref(){
             for loss in &selected.losses {div {style:"color:#ffc181;","{loss}"}}
         }
-        if let Some((from, silent)) = late_end {
-            div { "data-render-silent-end": "{silent}", style: "color:#ffc181;",
-                "Nothing sounds after {from}: {silent} of silence at the end. A marker named {render::END_MARKER} says where the song ends."
-            }
+        if let Some((length_s, silent_s)) = late_end {
+            LateEnd { length_s, silent_s }
         }
         if !running && report.files.len() > 1 {
             {

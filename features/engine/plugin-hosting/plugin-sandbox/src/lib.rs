@@ -19,6 +19,7 @@
 pub mod child;
 mod host;
 pub mod launch;
+mod leftovers;
 pub mod region;
 mod sandboxed;
 pub mod serve;
@@ -29,6 +30,7 @@ pub mod wire;
 pub use crate::{
     host::{MOST_PROCESSES, PROCESSES_SETTING, Wait, most_processes_from},
     host::{SandboxHost, Setup},
+    leftovers::remove_leftovers,
     sandboxed::{Latencies, SandboxedProcessor, Watch},
 };
 

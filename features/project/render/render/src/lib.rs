@@ -182,8 +182,8 @@ pub enum Normalize {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Naming {
     /// Counted from the song's folder (`Renders`), or a whole path
-    /// (`/home/me/Desktop`, `D:\Mixes`): any folder one can write to, where
-    /// a file already there is kept and the new one is `Name (2)`.
+    /// (`/home/me/Desktop`, `D:\Mixes`): any folder one can write to. A file
+    /// already there is kept and the new one is `Name (2)`.
     #[serde(default = "renders")]
     pub folder: String,
     /// The name, wildcards and all (see the crate's page).

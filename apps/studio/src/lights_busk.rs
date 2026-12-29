@@ -212,11 +212,50 @@ pub fn first_lights(project: &project::ProjectState) -> Result<Vec<actions::Acti
         .collect()
 }
 
-/// A song with no lights in it says so on the stage, and adds them when
-/// asked ([`first_lights`]): nothing is written in it before that.
+/// What a song lacks for its stage, and the press that gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lacks {
+    /// Nothing that plays its lights.
+    Lights,
+    /// Lights, and no venue to play them in.
+    Venue,
+}
+
+impl Lacks {
+    /// What `project` lacks, if anything a press can give: a song with a rig
+    /// of its own keeps it.
+    #[must_use]
+    pub fn of(project: &project::ProjectState) -> Option<Lacks> {
+        if !has_lights(project) {
+            Some(Lacks::Lights)
+        } else if show_import::pairing::venue_of(project).is_none() && show_import::pairing::rig(project).patch.fixtures().next().is_none()
+        {
+            Some(Lacks::Venue)
+        } else {
+            None
+        }
+    }
+}
+
+/// A song with no lights, or with no venue for them, says so on the stage,
+/// and is given them when asked ([`first_lights`]): nothing is written in it
+/// before that.
 #[component]
-pub fn AddLights() -> Element {
+pub fn AddLights(lacks: Lacks) -> Element {
     let screen: Screen = use_context();
+    let ours = launcher_model::live_fx::venue_name(crate::stage_pane::REALTIME_VENUE).unwrap_or("ours");
+    let (says, does, hint) = match lacks {
+        Lacks::Lights => (
+            "This song has no lights yet",
+            "Add lights".to_owned(),
+            "Pair a venue, make its desk and add a Lights track to the song. Undo takes them back.",
+        ),
+        Lacks::Venue => (
+            "This song has lights, but no venue to show them in",
+            format!("Show them in {ours}"),
+            "Pair this venue with the song, and make its desk if the song has none. Undo takes it back.",
+        ),
+    };
     let add = move |_| {
         // Let go of before it's written.
         let steps = first_lights(&screen.project.peek());
@@ -229,9 +268,9 @@ pub fn AddLights() -> Element {
         }
     };
     rsx! {
-        div { class: "gn-no-lights", "data-song-lights": "none",
-            b { "This song has no lights yet" }
-            button { class: "gn-key", "data-song-lights-add": "", title: "Pair a venue, make its desk and add a Lights track to the song. Undo takes them back.", onclick: add, "Add lights" }
+        div { class: "gn-no-lights", "data-song-lights": if lacks == Lacks::Lights { "none" } else { "no-venue" },
+            b { "{says}" }
+            button { class: "gn-key", "data-song-lights-add": "", title: hint, onclick: add, "{does}" }
         }
     }
 }
@@ -513,10 +552,13 @@ fn pressed_column(press: &DeskPress) -> Option<u32> {
     }
 }
 
+type FrontLayer = ((String, u32, Vec<String>), Vec<DeskPress>);
+type DelayedRelease = (Drive, std::time::Duration, String, u64);
+
 thread_local! {
     /// The front layer last laid, and the look, focus and leads it was
     /// worked out for: an energy move alone lays it again as it was.
-    static LAYER: std::cell::RefCell<Option<((String, u32, Vec<String>), Vec<DeskPress>)>> = const { std::cell::RefCell::new(None) };
+    static LAYER: std::cell::RefCell<Option<FrontLayer>> = const { std::cell::RefCell::new(None) };
 }
 
 /// How long a hit or fill plays at least: a tap's release waits this long
@@ -534,7 +576,7 @@ thread_local! {
 /// `drives` with each hit's or fill's early release taken out, and those
 /// releases with how long each waits (and its item's key and press), as of
 /// `now`: a press is noted, a release after [`HIT_PLAYS_FOR`] stays.
-fn played_out(drives: Vec<Drive>, now: std::time::Instant) -> (Vec<Drive>, Vec<(Drive, std::time::Duration, String, u64)>) {
+fn played_out(drives: Vec<Drive>, now: std::time::Instant) -> (Vec<Drive>, Vec<DelayedRelease>) {
     let mut later = Vec::new();
     let kept = drives
         .into_iter()
