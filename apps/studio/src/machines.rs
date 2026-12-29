@@ -258,7 +258,7 @@ pub(crate) fn machines() -> Option<&'static Arc<Machines>> {
 /// Session runs: other computers can be paired with and gone to, and come
 /// here if that was left on. `invite` is into its own session on `local`.
 pub(crate) fn start(engine: &Arc<Engine>, local: &Arc<dyn Network>, invite: &Invite, places: launcher_home::Places, folder: PathBuf) {
-    let remote = Remote::new(folder, crate::agent_devices::host_name());
+    let remote = Remote::new(folder, crate::this_device::name());
     let machines = Arc::new(Machines {
         remote,
         engine: Arc::clone(engine),

@@ -20,7 +20,7 @@
            Otherwise reserve 19 more for Arm and 18 only for a visible input.
            The first positive travel is above 128 + 41 (or 128 + 60) px. -->
       <Frame name="@fader" w=10 h=10 bind:x="(((w >= 172 ? 86 : w) - 30) / 2)" bind:y="h >= 480 ? 284 : 128" bind:w="30" bind:h="max(h - (h >= 480 ? 284 : 128) - (ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" />
-      <Frame name="@clip" w=10 h=10 bind:x="(((w >= 172 ? 86 : w) - 30) / 2)" bind:y="h >= 480 ? 284 : 128" bind:w="30" bind:h="5" bind:visible="h > (ui.mixing ? 169 : 188)" />
+      <Frame name="@clip" w=10 h=10 bind:x="(((w >= 172 ? 86 : w) - 30) / 2)" bind:y="h >= 480 ? 284 : 128" bind:w="30" bind:h="8" bind:visible="h > (ui.mixing ? 169 : 188)" />
       <Instance name="@pan" of="pan" w=24 h=25 bind:x="(((w >= 172 ? 86 : w) - 24) / 2)" bind:y="101 + (h >= 480 ? 156 : 0)" bind:visible="w >= 26" arg:value="track.pan" />
       <Instance name="@fx" of="fx" w=72 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="4" bind:w="(w >= 46 ? max(w - 14, 36) : 26)" bind:visible="w >= 26 && w >= 46" arg:count="track.fx" />
       <Instance name="@fx" of="fx.compact" w=26 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="4" bind:visible="w >= 26 && w < 46" arg:count="track.fx" />

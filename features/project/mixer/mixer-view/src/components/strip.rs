@@ -264,6 +264,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     let look = use_look();
     let meters = mixer_store::use_meters();
     let guid = track.guid.clone();
+    let lamps = meters.clone();
     let signal = use_memo(use_reactive!(|guid| meters.signal(&guid)));
     let levels = signal()();
     let mut hover = use_signal(|| None::<&'static str>);
@@ -333,7 +334,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
                 {
                     let name = control.name();
                     let at = places.target(name).unwrap_or_default();
-                    let track = track.clone();
+                    let (track, lamps) = (track.clone(), lamps.clone());
                     rsx! {
                         div {
                             key: "{name}",
@@ -349,6 +350,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
                                         toggle.call(());
                                     }
                                 }
+                                Press::ClearClips => lamps.clear_clips(),
                                 Press::Open(hit::Menu::Input) => choosing_input.set(Some((at.x0, at.y1))),
                                 // The other lists and typed entry: their hosts
                                 // land with #856 and #904.

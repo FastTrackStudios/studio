@@ -7919,6 +7919,12 @@ fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit:
         screen.transport.peek().playing && touches.borrow_mut().ride(screen, address, value)
     };
     let mut left = mixer_view_model::effect_rides::ridden(&project, edits, &parameters, &mut ride);
+    // The song as it is now, not as last drawn: a switch thrown twice between
+    // two frames is where it was, and was moved.
+    let latest = screen.platform.studio.borrow().latest();
+    if latest.current {
+        left = mixer_view_model::effect_rides::moving(&latest.project, left, &parameters);
+    }
     match left.len() {
         0 => Ok(()),
         1 => run_signal(screen, signal_view_model::SignalEdit::Effects(left.remove(0))),
@@ -8570,6 +8576,32 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     let transport = screen.transport;
     let playing = use_memo(move || transport.read().playing);
     let (keyed, over) = (screen.clone(), screen.over.clone());
+    // The list a mixer strip's "+" opens, for a track with no effect yet.
+    let adding = screen.clone();
+    let add_effect = use_callback(move |asked: timeline_view::AddEffect| {
+        let owner = effect_chains::Owner::Track(asked.track);
+        let rows = mixer_view_model::inserts::add_menu(&adding.project.read(), owner, &adding.presets.read());
+        let picked = adding.clone();
+        rsx! {
+            mixer_view::components::strip_list::AskList {
+                named: "add-effect",
+                rows,
+                left: asked.at.0,
+                top: asked.at.1,
+                room: asked.room,
+                onpick: move |ask| match ask {
+                    mixer_view_model::inserts::Ask::Added(block, edit) => {
+                        picked.run(edit.into());
+                        picked.pick_track(asked.track);
+                        picked.open_effect(block, OpenedFrom::Elsewhere);
+                    }
+                    mixer_view_model::inserts::Ask::Edit(edit) => picked.run(edit.into()),
+                    _ => {}
+                },
+                onchosen: move |()| asked.shut.call(()),
+            }
+        }
+    });
     rsx! {
     div {
         style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -8597,6 +8629,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             playing: Some(playing.into()),
             execute,
             on_open: move |what| opening.open_editor(what),
+            add_effect,
             track_panel_width: tcp,
             // The window's title bar carries its commands (`WindowButtons`);
             // the toolbars are the window's (`toolbars.rs`).
