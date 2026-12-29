@@ -20,6 +20,8 @@ pub struct MonitorRoute {
 #[derive(Default)]
 pub(crate) struct Monitoring {
     loopback: bool,
+    /// The device has inputs: a render's copy has none, and nobody plays it.
+    inputs: bool,
     mode: LowLatency,
     pending: Option<LowLatency>,
     decisions: BTreeMap<TrackId, bool>,
@@ -52,6 +54,13 @@ impl Engine {
             reason: mix.monitoring.reasons.get(&track).cloned(),
         }
     }
+
+    /// How late somebody playing into `track` is heard, frames, beside the
+    /// device: the way they're heard, and the patch of a live rig there.
+    pub fn monitored_late(&self, track: TrackId) -> u32 {
+        let patch = self.rig_on(track).map_or(0, |rig| rig.latency());
+        self.monitor_route(track).frames.saturating_add(patch)
+    }
 }
 
 #[derive(Default)]
@@ -73,6 +82,8 @@ struct Insert {
     parameters: effect_making::Parameters,
     collect: effect_making::Collect,
     block: signal::Block,
+    /// The rig this is a live copy of: as late as its patch, and no later.
+    rig: Option<Arc<crate::rig::RigPatches>>,
 }
 
 fn level(project: &ProjectState, role: Role) -> (strip_fader::Settings, strip_fader::Lanes) {
@@ -99,6 +110,9 @@ impl Monitoring {
 
 impl Path {
     fn remove(self, graph: &mut GraphController) -> Result<(), GraphError> {
+        for rig in self.inserts.iter().filter_map(|insert| insert.rig.as_ref()) {
+            rig.let_live_go();
+        }
         for node in self.nodes {
             graph.remove(node)?;
         }
@@ -111,20 +125,18 @@ impl Path {
     fn insert(&mut self, mix: &mut Mix, project: &ProjectState, id: Effect, dry: bool) -> Result<NodeId, String> {
         let run = project_graph::effects::find(&project.effects, id).ok_or("Missing insert")?;
         let block = run.block.into_owned();
-        if mix
-            .effects
-            .get(&id)
-            .is_none_or(|n| n.instance.is_some() || n.laid.wide() || n.controller.is_none())
-        {
-            return Err(format!("{} needs the ordinary route", block.name));
-        }
         let making = effects::Making {
             rate: mix.rate,
             max_frames: mix.max_frames,
             channels: 2,
             rendering: mix.rendering,
         };
-        let made = effects::make_caught(&block, &mix.built_ins, None, making).map_err(|why| format!("{}: {why}", block.name))?;
+        let rig = mix.effects.get(&id).and_then(|node| node.patches.clone());
+        let made = match &rig {
+            Some(rig) => rig.play_live(&block, &mix.built_ins, making),
+            None => effects::make_caught(&block, &mix.built_ins, None, making),
+        };
+        let made = made.map_err(|why| format!("{}: {why}", block.name))?;
         let latency = (made.parameters)(&block.params).unwrap_or_else(|| made.processor.latency());
         let latency = if run.on { latency } else { 0 };
         let (control, slot) = EffectSlot::with_most_latency(made.processor, mix.rate, mix.channels, run.on, run.wet, made.most_latency);
@@ -140,6 +152,7 @@ impl Path {
             parameters: made.parameters,
             collect: made.collect,
             block,
+            rig,
         });
         mix.graph.set_latency(node, latency).map_err(problem)?;
         Ok(node)
@@ -161,8 +174,42 @@ fn problem(why: GraphError) -> String {
     why.to_string()
 }
 
+/// Whether the input of `track` can be given a way of its own: asked before
+/// anything is made for it (a rig's captures take a while to read).
+fn passable(mix: &Mix, project: &ProjectState, track: TrackId) -> Result<(), String> {
+    let mut work = vec![(Role::Input(track), true)];
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some((from, own)) = work.pop() {
+        for edge in mix.applied.connections().iter().filter(|c| c.from == from && c.output == "out") {
+            let own = match edge.to {
+                Role::Meter(_) | Role::LiveTap(_) | Role::MasterMeter => continue,
+                _ if edge.input != "in" => return Err("Coupled or wide routing".into()),
+                Role::Effect(id) if own => {
+                    let node = mix.effects.get(&id);
+                    if node.is_none_or(|n| n.instance.is_some() || n.laid.wide() || n.controller.is_none()) {
+                        let run = project_graph::effects::find(&project.effects, id).ok_or("Missing insert")?;
+                        return Err(format!("{} needs the ordinary route", run.block.name));
+                    }
+                    true
+                }
+                Role::Effect(_) => false,
+                Role::Send(_) => true,
+                Role::Fader(_) => false,
+                Role::Master => continue,
+                Role::PreFx(_) | Role::Trim(_) => own,
+                _ => return Err("Dedicated hardware routing".into()),
+            };
+            if seen.insert((edge.to, own)) {
+                work.push((edge.to, own));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Path {
     fn build(&mut self, mix: &mut Mix, project: &ProjectState, track: TrackId) -> Result<(), String> {
+        passable(mix, project, track)?;
         let source = Role::Input(track);
         let input = mix.nodes[&source];
         let clock = mix.nodes[&Role::Transport];
@@ -282,7 +329,7 @@ impl Mix {
                 let Some(source) = self.effects.get(&insert.id) else {
                     continue;
                 };
-                let latency = source.compensated();
+                let latency = if insert.rig.is_some() { 0 } else { source.compensated() };
                 if self.graph.latency_of(insert.node) != Some(latency) && self.graph.set_latency(insert.node, latency).is_ok() {
                     self.uncommitted = true;
                 }
@@ -307,7 +354,7 @@ impl Mix {
 
     pub(super) fn follow_monitors(&mut self, project: &ProjectState) {
         self.monitoring.reasons.clear();
-        let enabled = (self.rendering == effect_making::Rendering::Live || self.monitoring.loopback)
+        let enabled = self.passes_the_mix()
             && !self.inputs.is_empty()
             && match self.monitoring.mode {
                 LowLatency::Off => false,
@@ -325,13 +372,23 @@ impl Mix {
         // musician's route mid-pass. Newly armed tracks use today's delay.
         let rolling = self.transport_clock.sent().playing;
         self.monitoring.decisions.retain(|id, _| rolling && self.inputs.contains_key(id));
-        if !enabled && self.monitoring.decisions.is_empty() {
+        // Nor may somebody playing over a part recorded through the same
+        // rig wait as long as that part is made to.
+        let to_pass = self.rigs_to_pass();
+        if !enabled && to_pass.is_empty() && self.monitoring.decisions.is_empty() {
             if let Err(e) = self.clear_monitors() {
                 self.fault(&e);
             }
         }
         for track in self.inputs.keys().copied().collect::<Vec<_>>() {
-            if !*self.monitoring.decisions.entry(track).or_insert(enabled) {
+            let wanted = enabled || to_pass.contains(&track);
+            if !*self.monitoring.decisions.entry(track).or_insert(wanted) {
+                if let Some(path) = self.monitoring.paths.remove(&track) {
+                    self.uncommitted = true;
+                    if let Err(e) = path.remove(&mut self.graph) {
+                        self.fault(&e);
+                    }
+                }
                 continue;
             }
             if let Some(path) = self.monitoring.paths.get_mut(&track) {
@@ -344,9 +401,11 @@ impl Mix {
                             insert.block.params.clone_from(&run.block.params);
                             insert.control.touch();
                         }
-                        insert
-                            .control
-                            .follow_compensated(run.on, run.wet, self.effects.get(&insert.id).map_or(0, EffectNode::compensated));
+                        let compensated = match insert.rig {
+                            Some(_) => 0,
+                            None => self.effects.get(&insert.id).map_or(0, EffectNode::compensated),
+                        };
+                        insert.control.follow_compensated(run.on, run.wet, compensated);
                     }
                 }
                 continue;
@@ -369,10 +428,120 @@ impl Mix {
     }
 }
 
+/// What a rig hears.
+#[derive(Default)]
+struct Hears {
+    /// The tracks somebody plays into live, by their inputs…
+    inputs: Vec<TrackId>,
+    /// …or by their keys, which have no way past the mix.
+    keys: bool,
+    /// What's on the tracks: recordings, and instruments their notes play.
+    recorded: bool,
+}
+
+impl Mix {
+    /// Whether an input can be given a way past the mix at all.
+    fn passes_the_mix(&self) -> bool {
+        self.rendering == effect_making::Rendering::Live || self.monitoring.loopback
+    }
+
+    /// Whose sound goes into the rig `id`, through whatever is before it.
+    fn heard_by(&self, id: Effect) -> Hears {
+        let live = self.monitoring.inputs || self.passes_the_mix();
+        let mut hears = Hears::default();
+        let mut seen = std::collections::BTreeSet::from([Role::Effect(id)]);
+        let mut work = vec![Role::Effect(id)];
+        while let Some(to) = work.pop() {
+            let sound = |input| input != "timeline" && (to != Role::Effect(id) || input != "midi");
+            for edge in self.applied.connections().iter().filter(|edge| edge.to == to && sound(edge.input)) {
+                match edge.from {
+                    Role::Input(track) if live => hears.inputs.push(track),
+                    Role::MidiInput(_) => hears.keys |= live,
+                    Role::Player { .. } => hears.recorded = true,
+                    _ => {}
+                }
+                if seen.insert(edge.from) {
+                    work.push(edge.from);
+                }
+            }
+        }
+        hears
+    }
+
+    /// Whether the rig `id` is to be in time with the other tracks, going by
+    /// what it hears: somebody's playing alone waits for nothing. Decided
+    /// while stopped, or the whole song would move as it plays.
+    fn in_time(&self, id: Effect, hears: &Hears) -> bool {
+        let before = self.effects.get(&id).and_then(|node| node.lined_up);
+        let rolling = self.transport_clock.sent().playing;
+        before
+            .filter(|_| rolling)
+            .unwrap_or(hears.recorded || (hears.inputs.is_empty() && !hears.keys))
+    }
+
+    fn rigs(&self) -> Vec<Effect> {
+        let holds = |(id, node): (&Effect, &EffectNode)| node.patches.is_some().then_some(*id);
+        self.effects.iter().filter_map(holds).collect()
+    }
+
+    /// Whether a rig came to wait with the mix since its inputs were last
+    /// given a way past it (one that can't be given one has a reason).
+    pub(super) fn a_rig_holds_somebody_up(&self) -> bool {
+        let Monitoring { paths, reasons, .. } = &self.monitoring;
+        let to_pass = self.rigs_to_pass();
+        to_pass
+            .iter()
+            .any(|track| !paths.contains_key(track) && !reasons.contains_key(track))
+    }
+
+    /// The tracks whose inputs go into a rig that is to wait with the mix:
+    /// they are to be heard past it.
+    pub(super) fn rigs_to_pass(&self) -> std::collections::BTreeSet<TrackId> {
+        if self.monitoring.mode == LowLatency::Off || !self.passes_the_mix() {
+            return Default::default();
+        }
+        let waits = |id: &Effect| {
+            let node = self.effects.get(id);
+            node.and_then(|node| node.patches.as_ref()).is_some_and(|rig| rig.holds_back() > 0)
+        };
+        let hears = self.rigs().into_iter().filter(waits).map(|id| (id, self.heard_by(id)));
+        hears
+            .filter(|(id, hears)| !hears.keys && self.in_time(*id, hears))
+            .flat_map(|(_, hears)| hears.inputs)
+            .collect()
+    }
+
+    /// Each rig in time with the other tracks, the graph waiting for its
+    /// slowest patch; one somebody is heard through live waits for nothing
+    /// (but with low-latency monitoring off: then they asked to be heard
+    /// through the mix).
+    pub(super) fn follow_rigs(&mut self) {
+        for id in self.rigs() {
+            let hears = self.heard_by(id);
+            let passed = self.monitoring.mode == LowLatency::Off
+                || (!hears.keys && hears.inputs.iter().all(|track| self.monitoring.paths.contains_key(track)));
+            let lined_up = passed && self.in_time(id, &hears);
+            let Some(node) = self.effects.get_mut(&id) else { continue };
+            let Some(rig) = &node.patches else { continue };
+            rig.line_up(lined_up);
+            node.lined_up = Some(lined_up);
+            node.latency = if lined_up { rig.holds_back() } else { 0 };
+            let compensated = node.compensated();
+            if let Some(at) = self.nodes.get(&Role::Effect(id))
+                && self.graph.latency_of(*at) != Some(compensated)
+                && self.graph.set_latency(*at, compensated).is_ok()
+            {
+                self.uncommitted = true;
+            }
+        }
+    }
+}
+
 impl Monitoring {
-    pub(crate) fn new(loopback: bool) -> Self {
+    pub(crate) fn new(loopback: bool, inputs: bool) -> Self {
         Self {
             loopback,
+            inputs,
             ..Default::default()
         }
     }
@@ -405,7 +574,7 @@ impl Engine {
             return None;
         }
         let name = if route.direct { "Direct" } else { "Through mix" };
-        let ms = f64::from(route.frames) * 1000.0 / f64::from(self.config.rate.hz());
+        let ms = f64::from(self.monitored_late(track)) * 1000.0 / f64::from(self.config.rate.hz());
         let reason = route.reason.map(|why| format!(" · {why}")).unwrap_or_default();
         Some(format!("{name} · {ms:.2} ms + buffers{reason}"))
     }

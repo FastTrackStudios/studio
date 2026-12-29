@@ -12,7 +12,7 @@ use time::Block;
 
 use crate::tests::blocks::{ECHO, chain, make, making};
 
-const FORMAT: Format = Format {
+pub const FORMAT: Format = Format {
     max_frames: 128,
     channels: 2,
     events: 256,
