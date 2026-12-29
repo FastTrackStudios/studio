@@ -4,8 +4,9 @@
 use crate::MenuRow;
 
 /// The most rows drawn under one heading of what's found: past that, typing
-/// more is quicker than reading on.
-pub const MOST: usize = 5;
+/// more is quicker than reading on, and two headings of them still fit a
+/// mixer 300 px tall.
+pub const MOST: usize = 4;
 
 /// The rows of what's offered that say every word typed.
 #[derive(Debug, Clone, PartialEq, Default)]
