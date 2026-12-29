@@ -22,6 +22,7 @@ use std::time::Duration;
 use actions::Action;
 use dioxus::prelude::*;
 use media_bay::{Scan, disk};
+use mixer_view_model::hit::Drag;
 use mixer_view_model::rides::Rides;
 
 use crate::screen::Screen;
@@ -265,7 +266,12 @@ pub(crate) fn RoutingMatrixHere() -> Element {
     let (song, playhead) = (screen.project, screen.playhead);
     let rides = use_memo(move || Rides::of(&song.read()));
     let tenth = use_memo(move || (f64::from(playhead()) * 10.0).floor() / 10.0);
-    let riding = use_memo(move || rides.read().at(tenth()));
+    // Theirs alone: a fader's ride is no reason to draw it again.
+    let riding = use_memo(move || {
+        let mut now = rides.read().at(tenth());
+        now.retain(|ride| matches!(ride.on.1, Drag::Send(_)));
+        now
+    });
     let project = mixer_view_model::rides::sends_heard(&song.read(), &riding.read());
     let running = screen.clone();
     let execute = move |actions: Vec<Action>| {

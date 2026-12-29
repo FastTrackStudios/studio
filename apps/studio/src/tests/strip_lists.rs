@@ -1011,14 +1011,10 @@ fn the_faders_are_the_sends_to_a_reverb() {
     );
 }
 
-/// With the kick on Latch and the song playing, a level picked in its sends
-/// list is written on the send's envelope, not set on the send; stopped, a
-/// pick is a plain change, of the level that's heard there.
-#[test]
-fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
-    use automation::{AutomationAction, Mode, ModeOwner, Target as Of};
-    use dioxus::prelude::*;
-    use transport::TransportAction;
+/// The song with a send from the kick to the reverb, the kick on Latch: in
+/// a window over an engine that plays when it's asked to.
+fn a_send_on_latch() -> (Room, Rc<RefCell<Studio>>, Headless, Screen, routing::SendId) {
+    use automation::{AutomationAction, Mode, ModeOwner};
     let (mut room, cody, window, _screen) = mixing();
     drop(window);
     let (mut window, screen) = super::window_point::draw_with_hub(cody.clone(), "Mix", Some(room.hub.clone()));
@@ -1037,19 +1033,37 @@ fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
     });
     room.pump();
     let send = mixer_view_model::sends::out_of(&cody.borrow().project(), KICK)[0].id;
+    (room, cody, window, screen, send)
+}
+
+/// `action`, and half a second of the engine after it.
+fn played(room: &mut Room, window: &mut Headless, screen: &Screen, action: transport::TransportAction, at_ms: f64) {
+    window.in_runtime(|| screen.run_action(action.into()));
+    room.engine.render_wav(24_000).expect("rendered");
+    window.in_runtime(|| screen.tick());
+    room.pump();
+    settle(window, at_ms);
+}
+
+/// What the engine's song has on the lane of `send`'s level.
+fn on_its_lane(room: &Room, send: routing::SendId) -> Vec<f64> {
+    let song = room.engine.project.state();
+    let points = song
+        .automation
+        .on(&automation::Target::SendVolume(send).address())
+        .map(|lane| lane.points.clone());
+    points.unwrap_or_default().iter().map(|point| point.value).collect()
+}
+
+/// With the kick on Latch and the song playing, a level picked in its sends
+/// list is written on the send's envelope, not set on the send; stopped, a
+/// pick is a plain change, of the level that's heard there.
+#[test]
+fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
+    use dioxus::prelude::*;
+    use transport::TransportAction;
+    let (mut room, cody, mut window, screen, send) = a_send_on_latch();
     let level = || cody.borrow().project().routing.send(send).map(|send| send.gain);
-    let written = |room: &Room| {
-        let song = room.engine.project.state();
-        let points = song.automation.on(&Of::SendVolume(send).address()).map(|lane| lane.points.clone());
-        points.unwrap_or_default().iter().map(|point| point.value).collect::<Vec<_>>()
-    };
-    let play = |room: &mut Room, window: &mut Headless, action: TransportAction, at_ms: f64| {
-        window.in_runtime(|| screen.run_action(action.into()));
-        room.engine.render_wav(24_000).expect("rendered");
-        window.in_runtime(|| screen.tick());
-        room.pump();
-        settle(window, at_ms);
-    };
     let pick_level = |window: &mut Headless, item: &str, at_ms: f64| {
         press(window, &screen, "mixer.sends[track=Kick]", at_ms);
         hover(window, "Level · Verb", at_ms + 50.0);
@@ -1057,12 +1071,12 @@ fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
         settle(window, at_ms + 150.0);
     };
 
-    play(&mut room, &mut window, TransportAction::Play, 200.0);
+    played(&mut room, &mut window, &screen, TransportAction::Play, 200.0);
     assert!(window.in_runtime(|| screen.transport.peek().playing), "it plays");
     pick_level(&mut window, "-10 dB", 400.0);
     assert_eq!(level(), Some(1.0), "the send itself isn't set");
-    play(&mut room, &mut window, TransportAction::Stop, 700.0);
-    let values = written(&room);
+    played(&mut room, &mut window, &screen, TransportAction::Stop, 700.0);
+    let values = on_its_lane(&room, send);
     let minus_ten = 10f64.powf(-0.5);
     assert!(
         values.iter().any(|value| (value - minus_ten).abs() < 1e-3),
@@ -1087,7 +1101,40 @@ fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
     );
     assert_ne!(level(), Some(1.0), "and the send is set");
     room.pump();
-    assert_eq!(written(&room), values, "and its lane stays as it is");
+    assert_eq!(on_its_lane(&room, send), values, "and its lane stays as it is");
+}
+
+/// The same from the routing matrix: its cell dragged down while the song
+/// plays is a ride of the send, and once stopped the cell sets the send.
+#[test]
+fn a_send_level_dragged_in_the_matrix_while_the_song_plays_is_written_on_its_envelope() {
+    use transport::TransportAction;
+    let (mut room, cody, mut window, screen, send) = a_send_on_latch();
+    window.in_runtime(|| screen.run_named("command.toggle_routing_matrix"));
+    settle(&mut window, 100.0);
+    let level = || cody.borrow().project().routing.send(send).map(|send| send.gain);
+    let cell = format!("[data-routing-cell=\"{}:{}\"]", KICK.0, VERB.0);
+    let drag = |window: &mut Headless, at_ms: f64| {
+        let (x, y) = window.middle(&cell).expect("the send's cell");
+        window.down((x, y), at_ms);
+        for n in 1..=4_u8 {
+            window.move_to((x, y + f32::from(n) * 10.0), true, at_ms + f64::from(n) * 20.0);
+        }
+        window.up((x, y + 40.0), at_ms + 100.0);
+        settle(window, at_ms + 150.0);
+    };
+
+    played(&mut room, &mut window, &screen, TransportAction::Play, 200.0);
+    drag(&mut window, 400.0);
+    assert_eq!(level(), Some(1.0), "the send itself isn't set");
+    played(&mut room, &mut window, &screen, TransportAction::Stop, 700.0);
+    let values = on_its_lane(&room, send);
+    assert!(values.iter().any(|value| *value < 0.9), "down on its lane: {values:?}");
+
+    drag(&mut window, 1000.0);
+    assert!(level().is_some_and(|gain| gain < 1.0), "stopped, the send is set: {:?}", level());
+    room.pump();
+    assert_eq!(on_its_lane(&room, send), values, "and its lane stays as it is");
 }
 
 #[test]
