@@ -771,7 +771,7 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
     });
     settle(&mut window, 200.);
     assert!(window.find("[data-mix-versions]").is_some());
-    click(&mut window, "[data-mix-kind=Pan]", 300.);
+    click(&mut window, "[data-choice=mix-part-Pan]", 300.);
     let b = strip();
     if let Some(path) = std::env::var_os("VERSIONS_PNG") {
         let p = window.pixels();

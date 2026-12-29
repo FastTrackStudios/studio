@@ -6,6 +6,7 @@ use ebur128::{EbuR128, Mode};
 use jobs::{Job, JobId, Jobs as _, JobsRef};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use window_parts::look;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(crate) struct Point {
@@ -193,42 +194,45 @@ fn Panel() -> Element {
         screen.run(timeline::TimelineAction::SetEditCursor { at }.into());
         screen.run_action(transport::TransportAction::Seek { seconds: at }.into());
     });
-    rsx! {
-        div{style:"position:absolute;inset:0;z-index:900;background:#080a0eb5;display:grid;place-items:center;color:#ebeff4;font-size:13px;",
-            tabindex:0,autofocus:true,onkeydown:move|e|{
-                e.stop_propagation();
-                if e.key().to_string()=="Escape"{open.set(false);return}
-                if let Some(Ok(data))=ready.read().as_ref(){
-                    let i=index();
-                    match e.key().to_string().as_str(){
-                        "ArrowLeft"=>index.set(i.saturating_sub(1)),
-                        "ArrowRight"=>index.set((i+1).min(data.len()-1)),
-                        "Enter"=>go.call(data[i].seconds),
-                        _=>{}
-                    }
-                }
-            },
-        crate::dialogs::Escape {close:move |_|open.set(false)}
-            div{style:"background:#1b1e24;padding:18px;border-radius:7px;display:flex;flex-direction:column;gap:12px;max-width:100%;",
-                div{style:"display:flex;align-items:center;justify-content:space-between;",
-                    strong{"Master loudness"}
-                    button{style:"background:#323842;color:white;padding:5px 12px;border:none;",onclick:move |_|open.set(false),"Close"}
-                }
-                match ready(){
-                    None=>rsx!{
-                        div{role:"status","data-master-history":"measuring",
-                            {done().map_or_else(||"Getting the song ready…".to_owned(),|percent|format!("Measuring the whole song… {percent}%"))}
-                        }
-                        div{style:"width:420px;max-width:100%;height:4px;border-radius:2px;background:#323842;",
-                            div{style:"width:{done().unwrap_or(0)}%;height:4px;border-radius:2px;background:#6eb7ff;"}
-                        }
-                        div{style:"color:#aab4c0;","Closing this window stops it."}
-                    },
-                    Some(Err(why))=>rsx!{"{why}"},
-                    Some(Ok(data))=>rsx!{Plot{data,index,go}}
-                }
+    crate::screen::use_dialog_keys();
+    let onkey = move |e: KeyboardEvent| {
+        if let Some(Ok(data)) = ready.read().as_ref() {
+            let i = index();
+            match e.key().to_string().as_str() {
+                "ArrowLeft" => index.set(i.saturating_sub(1)),
+                "ArrowRight" => index.set((i + 1).min(data.len() - 1)),
+                "Enter" => go.call(data[i].seconds),
+                _ => {}
             }
         }
+    };
+    rsx! {
+        crate::dialogs::Escape { close: move |_| open.set(false) }
+        window_parts::Dialog { title: "Master loudness", width: 834, onclose: move |()| open.set(false), onkey,
+            match ready() {
+                None => rsx! {
+                    Said {
+                        div { role: "status", "data-master-history": "measuring",
+                            {done().map_or_else(|| "Getting the song ready…".to_owned(), |percent| format!("Measuring the whole song… {percent}%"))}
+                        }
+                        div { style: "width:420px; max-width:100%; height:4px; border-radius:2px; background:{look::GROUND};",
+                            div { style: "width:{done().unwrap_or(0)}%; height:4px; border-radius:2px; background:{look::LIT};" }
+                        }
+                        div { "Closing this window stops it." }
+                    }
+                },
+                Some(Err(why)) => rsx! { Said { "{why}" } },
+                Some(Ok(data)) => rsx! { Plot { data, index, go } },
+            }
+        }
+    }
+}
+
+/// Words where the plot will be, at its size: the window doesn't jump.
+#[component]
+fn Said(children: Element) -> Element {
+    rsx! {
+        div { class: "fts-w-note", style: "height:270px; display:flex; flex-direction:column; gap:12px; align-items:center; justify-content:center;", {children} }
     }
 }
 
@@ -243,7 +247,7 @@ fn Plot(data: Arc<Vec<Point>>, mut index: Signal<usize>, go: Callback<f64>) -> E
     });
     let row = &data[index()];
     let x = index() * 800 / data.len();
-    let text = |v: Option<f64>| v.map_or_else(|| "—".into(), |v| format!("{v:.1}"));
+    let text = |v: Option<f64>| v.map_or_else(|| "—".into(), |v| format!("{v:.1}").replace('-', "−"));
     let hover = data.clone();
     let click = data.clone();
     rsx! {
@@ -254,19 +258,24 @@ fn Plot(data: Arc<Vec<Point>>, mut index: Signal<usize>, go: Callback<f64>) -> E
             span{style:"color:#ffb569;","True peak  {text(row.true_peak)} dBTP"}
         }
         div{style:"overflow:auto;",
-            div{style:"width:800px;height:240px;cursor:crosshair;background:#101217;",
+            div{style:"position:relative;width:800px;height:240px;cursor:crosshair;background:#111214;",
                 "data-master-history":"plot",
                 onmousemove:move|e|index.set(peak(&hover,e.element_coordinates().x as usize)),
                 onclick:move|e|{let i=peak(&click,e.element_coordinates().x as usize);index.set(i);go.call(click[i].seconds);},
                 svg{width:"800",height:"240",style:"pointer-events:none;",
                     for db in [0, -12,-24,-36,-48]{
                         line{x1:0,x2:800,y1:(4-db)*4,y2:(4-db)*4,stroke:"#343b43"}
-                        text{x:4,y:(4-db)*4-2,fill:"#a6afb9",font_size:10,"{db}"}
                     }
                     for (d,color) in paths.iter().zip(["#e8eaf0","#6eb7ff","#ffb569"]){
                         path{d:"{d}",stroke:color,stroke_width:"1.5",fill:"none"}
                     }
                     line{x1:x,x2:x,y1:0,y2:240,stroke:"white"}
+                }
+                // In the window's own font, on the plot's ground so no curve runs through them.
+                for db in [0, 12, 24, 36, 48] {
+                    div{style:"position:absolute;left:4px;top:{4 * db + 1}px;padding:0 3px;border-radius:3px;background:#111214;color:#969eab;font-size:10px;line-height:14px;pointer-events:none;",
+                        if db == 0 { "0" } else { "−{db}" }
+                    }
                 }
             }
         }
