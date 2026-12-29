@@ -97,6 +97,10 @@ impl House for Fake {
         self.open.lock().unwrap().project = Some((project, name.into()));
         Ok(self.open_now())
     }
+    fn new_song(&self, name: &str, _bpm: Option<f64>) -> Result<Open, String> {
+        self.open.lock().unwrap().project = Some((8, name.into()));
+        Ok(self.open_now())
+    }
     fn open_now(&self) -> Open {
         self.open.lock().unwrap().clone()
     }
@@ -236,6 +240,10 @@ async fn a_desk_opens_a_song_and_plays_it() {
         panic!("projects")
     };
     assert_eq!(projects[0].name, "A song");
+    let Ok(Answer::Library(rows)) = desk.ask(Ask::Library).await else {
+        panic!("library")
+    };
+    assert_eq!(rows[0].project, projects[0]);
     assert_eq!(
         desk.ask(Ask::Open { project: 8, copy: false }).await,
         Err(AskError::Refused("it isn't one of these".into()))
@@ -287,6 +295,72 @@ async fn a_desk_opens_a_song_and_plays_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_song_is_made_there_and_what_an_older_home_doesnt_know_is_said_so() {
+    let (home, _answering) = home(Fake::new(), SecretKey::generate(), Rights::OWN).await;
+    let (desk, hearing) = desk(&home).await;
+    until(&hearing, |heard| (heard == Heard::Up).then_some(()));
+    let new = |name: String| Ask::New { name, bpm: Some(92.0) };
+    let Ok(Answer::Opened(open)) = desk.ask(new("Blue sky".into())).await else {
+        panic!("it's open")
+    };
+    assert_eq!(open.project, Some((8, "Blue sky".into())));
+    // Longer than any ask may be: home hears it, and can't make it out.
+    assert_eq!(desk.ask(new("a".repeat(20_000))).await, Err(AskError::Older));
+    assert_eq!(desk.way(), Way::Up);
+    home.close().await;
+    assert_eq!(desk.ask(Ask::Projects).await, Err(AskError::NotThere));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn browsing_neither_opens_a_song_nor_releases_another_desks_fader() {
+    let server = endpoint(SecretKey::generate(), DESK).await;
+    let client = endpoint(SecretKey::generate(), DESK).await;
+    let house = Fake::new();
+    let home = Home::new(house.clone(), Arc::new(|_| Rights::OWN), Arc::new(|_, _| {}));
+    let answering = tokio::spawn({
+        let server = server.clone();
+        async move {
+            let line = server.accept().await.unwrap().await.unwrap();
+            home.answer(line).await
+        }
+    });
+    // The endpoint belongs to the app and outlives the library request.
+    let rows = crate::desk::library(client.clone(), at(&server), "Phone".into()).await.unwrap();
+    assert_eq!(rows.into_iter().map(|row| row.project).collect::<Vec<_>>(), house.projects());
+    assert!(tokio::time::timeout(Duration::from_secs(20), answering).await.unwrap().unwrap());
+    assert!(house.open_now().project.is_none());
+    assert!(house.hands.lock().unwrap().is_empty());
+    client.close().await;
+    server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_gets_there_before_a_home_that_waits_for_it_goes() {
+    let endpoint = endpoint(SecretKey::generate(), DESK).await;
+    let house = Fake::new();
+    let home = Home::new(house.clone(), Arc::new(|_| Rights::OWN), Arc::new(|_, _| {}));
+    home.answered_all().await;
+    let answering = tokio::spawn({
+        let (home, endpoint) = (home.clone(), endpoint.clone());
+        async move {
+            let connection = endpoint.accept().await.expect("somebody calls").await.expect("they're connected");
+            home.answer(connection).await
+        }
+    });
+    let (desk, hearing) = desk(&endpoint).await;
+    until(&hearing, |heard| (heard == Heard::Up).then_some(()));
+    let asked = tokio::spawn(desk.ask(Ask::Open { project: 7, copy: false }));
+    // It has done it, and is on its way to say so.
+    while house.open_now().project.is_none() {
+        tokio::task::yield_now().await;
+    }
+    home.answered_all().await;
+    endpoint.close().await;
+    assert!(matches!(asked.await.unwrap(), Ok(Answer::Opened(_))));
+    assert!(answering.await.unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_who_may_only_listen_changes_nothing() {
     let house = Fake::new();
     let listens = Rights {
@@ -298,6 +372,7 @@ async fn one_who_may_only_listen_changes_nothing() {
     until(&hearing, |heard| (heard == Heard::Up).then_some(()));
     for ask in [
         Ask::Projects,
+        Ask::Library,
         Ask::Open { project: 7, copy: false },
         Ask::Peaks {
             media: MediaId("bass.wav".into()),

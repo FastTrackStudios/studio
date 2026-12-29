@@ -1,0 +1,12 @@
+// Rack and floor toms.
+name Toms
+tracks (tom "floor tom" "rack tom")
+low_cut 40
+regions (
+    {name Weight, low 60, high 110, usual boost}
+    {name Body, low 100, high 300, usual boost}
+    {name Boom, low 300, high 500, usual cut}
+    {name Box, low 500, high 1000, usual cut}
+    {name Attack, low 3000, high 5000, usual boost}
+    {name Air, low 5000, high 12000, usual sweet}
+)

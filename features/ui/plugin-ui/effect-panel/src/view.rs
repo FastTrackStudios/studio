@@ -33,6 +33,15 @@ pub enum Change {
     Asset(Option<String>),
     /// The block's state, as JSON (the amp simulator's files): `set_block_state`.
     State(Option<String>),
+    /// One of the words the block keeps (what a band is called), or `None`
+    /// for it to go: `set_block_text`.
+    Word {
+        key: String,
+        text: Option<String>,
+    },
+    /// Show an equaliser's regions, or don't: on every one of this person's,
+    /// not a change to the block.
+    Regions(bool),
     /// A file picker's button pressed: the panel asks which file (not a
     /// change to the block; the host shows the picker).
     Pick(String),
@@ -52,7 +61,7 @@ impl Change {
                 held.insert(BYPASS.into(), if *bypassed { 0.0 } else { 1.0 });
             }
             Change::Face(id) => id.clone_into(face),
-            Change::Asset(_) | Change::State(_) | Change::Pick(_) | Change::Ask(_) => {}
+            Change::Asset(_) | Change::State(_) | Change::Word { .. } | Change::Regions(_) | Change::Pick(_) | Change::Ask(_) => {}
         }
     }
 }

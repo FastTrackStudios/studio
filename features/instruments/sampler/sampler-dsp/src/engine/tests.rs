@@ -93,10 +93,22 @@ fn zone_rr_selection_uses_declared_rr_index() {
     let indices = vec![0, 1, 2];
     let mut rng = 1;
 
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 0, None, &mut rng, None, &mut Vec::new()), 10);
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 1, None, &mut rng, None, &mut Vec::new()), 20);
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 2, None, &mut rng, None, &mut Vec::new()), 30);
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 3, None, &mut rng, None, &mut Vec::new()), 10);
+    assert_eq!(
+        select_zone_rr_slot(&zones, &indices, 0, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()),
+        10
+    );
+    assert_eq!(
+        select_zone_rr_slot(&zones, &indices, 1, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()),
+        20
+    );
+    assert_eq!(
+        select_zone_rr_slot(&zones, &indices, 2, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()),
+        30
+    );
+    assert_eq!(
+        select_zone_rr_slot(&zones, &indices, 3, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()),
+        10
+    );
     assert_eq!(select_zone_rr_index_by_slot(&zones, &indices, 20), 1);
 }
 
@@ -106,8 +118,8 @@ fn zone_rr_selection_keeps_multimic_slots_aligned() {
     let left_mic = vec![0, 1];
     let right_mic = vec![2, 3];
     let mut rng = 1;
-    let first_slot = select_zone_rr_slot(&zones, &left_mic, 0, None, &mut rng, None, &mut Vec::new());
-    let second_slot = select_zone_rr_slot(&zones, &left_mic, 1, None, &mut rng, None, &mut Vec::new());
+    let first_slot = select_zone_rr_slot(&zones, &left_mic, 0, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new());
+    let second_slot = select_zone_rr_slot(&zones, &left_mic, 1, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new());
 
     assert_eq!(first_slot, 0);
     assert_eq!(second_slot, 2);
@@ -128,7 +140,7 @@ fn zone_rr_no_repeat_random_avoids_previous_slot() {
     let mut last = None;
 
     for _ in 0..64 {
-        let slot = select_zone_rr_slot(&zones, &indices, 0, last, &mut rng, None, &mut Vec::new());
+        let slot = select_zone_rr_slot(&zones, &indices, 0, last, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new());
         assert_ne!(Some(slot), last);
         last = Some(slot);
     }
@@ -1759,4 +1771,52 @@ fn velocity_trim_starts_at_the_layer_boundary() {
     assert_eq!(zone.trigger_gain_db(96), -5.0);
     assert_eq!(zone.trigger_gain_db(98), -1.5);
     assert_eq!(zone.trigger_gain_db(99), -2.0);
+}
+
+/// An overlay is struck softer than its note, on other recordings: a song's
+/// hits go through those one after the other, in the library's order for
+/// them or without one.
+#[test]
+fn an_overlays_alternates_take_turns() {
+    for order in ["", ", rr_sequence (1 2 3)"] {
+        let zone = |dynamic: &str, n: u32| {
+            format!(
+                "{{file \"{dynamic}{n}.wav\", key_min 60, key_max 60, root_key 60, vel_min 0, vel_max 127, \
+                 articulation Over, dynamic {dynamic}, rr_index {n}}}\n"
+            )
+        };
+        let zones: String = ["p", "f"]
+            .iter()
+            .flat_map(|dynamic| (0..3).map(move |n| zone(dynamic, n)))
+            .collect();
+        let spec = crate::LibrarySpec::from_styx(&format!(
+            "name \"overlay\"\n\
+             dynamics {{ enable_velocity_layers true }}\n\
+             articulations (\n\
+               {{id Long, label Long, kind @Sustain, overlay {{ articulation Over, cc1_scale (50) }}}}\n\
+               {{id Over, label Over, kind @Short, dynamics (p f), rr 3, vel_thresholds (64){order}}}\n\
+             )\n\
+             zones (\n{zones})\n"
+        ))
+        .expect("parse styx");
+        let mut patch = crate::PlayerPatch::from_spec(spec);
+        patch.zone_paths = patch.spec.zones.iter().map(|z| std::path::PathBuf::from(&z.file)).collect();
+        let mut eng = SampleEngine::new(patch, 48_000, "main", "Main");
+        let sound = Arc::new(crate::engine::cache::SampleData::from_f32(vec![0.5; 4_800], 1, 48_000, 4_800));
+        for path in &Arc::clone(&eng.patch).zone_paths {
+            assert!(eng.insert_decoded_sample(path, Arc::clone(&sound), true));
+        }
+        eng.articulation = name("Long");
+        eng.cc1 = 0;
+        eng.last_velocity = 120;
+        eng.set_trace_enabled(true);
+        let mut turn = ::midi::Turn::first(0);
+        for _ in 0..4 {
+            eng.in_turn(Some(turn), 60, |eng| eng.spawn_marcato_overlay_unconditional(60, 120));
+            turn = turn.next(120).expect("a short run");
+        }
+        let trace = eng.render_trace();
+        let heard: Vec<&str> = trace.spawns_of_note(60).iter().map(|voice| voice.file.as_str()).collect();
+        assert_eq!(heard, ["p0.wav", "p1.wav", "p2.wav", "p0.wav"], "order: {order:?}");
+    }
 }

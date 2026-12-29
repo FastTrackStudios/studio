@@ -50,6 +50,10 @@ pub const ROUTING_MATRIX: &str = "routing matrix";
 /// The Clean Up window's panel kind, which [`Command::ToggleCleanUp`] shows or hides.
 pub const CLEAN_UP: &str = "clean up";
 
+/// The list of drum markers with no hit under them, which
+/// [`Command::ToggleNoHitMarkers`] shows or hides.
+pub const NO_HIT_MARKERS: &str = "no hit markers";
+
 /// The Action List's panel kind, which [`Command::ToggleActionList`] shows
 /// or hides (REAPER's Actions window, with its Mouse Modifiers).
 pub const ACTION_LIST: &str = "action list";
@@ -353,6 +357,9 @@ pub enum Command {
     ToggleEnvelopeManager,
     /// Clean Up: silence, breaths, timing and levels of the selected parts (E).
     ToggleCleanUp,
+    /// The drum markers with no hit under them, listed: each put on its hit,
+    /// taken out or kept.
+    ToggleNoHitMarkers,
     /// The routing matrix: every track against where its sound goes (REAPER's).
     ToggleRoutingMatrix,
     /// A kind of instrument's tracks added at the selection, its folder and
@@ -696,6 +703,7 @@ impl Command {
             Command::ToggleTrackManager => "command.toggle_track_manager",
             Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
+            Command::ToggleNoHitMarkers => "command.toggle_no_hit_markers",
             Command::ToggleRoutingMatrix => "command.toggle_routing_matrix",
             Command::OpenSettings => "command.open_settings",
             Command::OpenAudioSettings => "command.open_audio_settings",
@@ -870,6 +878,7 @@ impl Command {
             | Command::ToggleTrackManager
             | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
+            | Command::ToggleNoHitMarkers
             | Command::ToggleRoutingMatrix
             | Command::OpenSettings
             | Command::OpenAudioSettings
@@ -935,6 +944,7 @@ impl Command {
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
+            Command::ToggleNoHitMarkers => Some(NO_HIT_MARKERS),
             Command::ToggleRoutingMatrix => Some(ROUTING_MATRIX),
             Command::ToggleActionList => Some(ACTION_LIST),
             _ => None,

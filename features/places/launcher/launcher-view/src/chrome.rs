@@ -765,13 +765,18 @@ pub fn SetsSheet(
 
 /// The More sheet, up from the foot, over a scrim that closes it.
 #[component]
-pub fn MoreSheet(app: App, on_press: EventHandler<Press>) -> Element {
+pub fn MoreSheet(app: App, thumb: bool, on_press: EventHandler<Press>) -> Element {
+    let offered: Vec<More> = if thumb {
+        app.more_by_thumb().collect()
+    } else {
+        app.more().to_vec()
+    };
     rsx! {
         div { class: "scrim ln-scrim", onclick: move |_| on_press.call(Press::Back) }
         div { class: "bsheet ln-sheet", "data-home-more-sheet": "",
             div { class: "grab" }
             div { class: "bhead", b { "More for this set" } }
-            for more in app.more().iter().copied() {
+            for more in offered {
                 button {
                     key: "{more.name()}",
                     // Session in its blue, as the pill's Session.

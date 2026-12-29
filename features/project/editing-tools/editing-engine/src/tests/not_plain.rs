@@ -1,7 +1,7 @@
 //! Recordings that aren't one file played straight: looped, one side of a
 //! stereo file, pasted together from copies.
 
-use std::f64::consts::TAU;
+use std::{collections::BTreeMap, f64::consts::TAU};
 
 use audio_item::{AudioItem, ChannelMode};
 use comping::LaneId;
@@ -10,7 +10,7 @@ use item::{Item, ItemId, Items};
 use track::{Track, TrackId, Tracks};
 
 use super::support::{Memory, RATE};
-use crate::{audio, detect::recorded_at};
+use crate::{audio, detect::recorded_at, reinforcement};
 
 const TRACK: TrackId = TrackId(1);
 const SOURCE: LaneId = LaneId(1);
@@ -93,6 +93,37 @@ fn a_stroke_taken_out_of_one_copy_isnt_played_by_another() {
     for at in [0.5, 4.5, 12.5] {
         assert!(plays(at).is_some_and(|t| (t - at).abs() < 1e-9), "{at}: {:?}", plays(at));
     }
+}
+
+/// A bar copied to before it: what its stroke was called it is still called,
+/// and the copy's is a new one. An instrument picks its recording by that.
+#[test]
+fn a_copy_put_before_a_stroke_leaves_it_the_note_it_was() {
+    let (_, mut group) = pasted();
+    let class = ClassLabel::new("A");
+    group.note_map.insert(class.clone(), 70);
+    let mut stroke = Event::new(EventId::new("e"), class, 12.5);
+    stroke.peak_db = -10.0;
+    group.events = vec![stroke];
+    // Sixteen seconds played straight, cut at every one; the ninth is `ninth`.
+    let notes = |ninth: u32| -> Vec<(f64, u64)> {
+        let on = |id: u32, lane, at: u32, length: u32, offset: u32| Item {
+            lane: Some(lane),
+            offset: offset.into(),
+            ..AudioItem::new("shaker.wav").item(ItemId(id.into()), TRACK, at.into(), length.into())
+        };
+        let edit = (0..16).map(|n| on(10 + n, EDIT, n, 1, if n == 8 { ninth } else { n }));
+        let items = Items::from_items([on(1, SOURCE, 0, 16, 0)].into_iter().chain(edit));
+        let strikes = reinforcement::for_player(&items, &group, TrackId(9), &BTreeMap::new());
+        let id = |item: &Item| midi_item::MidiItem::of(item)?.notes.keys().next().map(|id| id.0);
+        strikes.iter().map(|item| (item.position, id(item).expect("a note"))).collect()
+    };
+    let alone = notes(8);
+    assert_eq!(alone.len(), 1, "{alone:?}");
+    let copied = notes(12);
+    assert_eq!(copied.len(), 2, "{copied:?}");
+    assert!((copied[0].0 - 8.5).abs() < 1e-6 && copied[0].1 != alone[0].1, "{copied:?}");
+    assert_eq!(copied[1], alone[0]);
 }
 
 #[test]

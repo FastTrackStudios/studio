@@ -162,10 +162,18 @@ pub fn toggle(touch: Touch) {
     touch.run.call(action.into());
 }
 
+/// To `seconds`; not while it records: the take would go on from there.
+pub(crate) fn seek(touch: Touch, seconds: f64) {
+    if !*touch.recording.peek() {
+        touch.run.call(TransportAction::Seek { seconds }.into());
+    }
+}
+
 /// To section `n`; the loop, if it's on, goes with it.
 pub fn jump(touch: Touch, song: &Song, n: usize) {
     let Some(seconds) = seek_to_section(song, n) else { return };
     if *touch.looping.peek()
+        && !*touch.recording.peek()
         && let Some(section) = song.sections.get(n)
     {
         touch.run.call(
@@ -176,7 +184,7 @@ pub fn jump(touch: Touch, song: &Song, n: usize) {
             .into(),
         );
     }
-    touch.run.call(TransportAction::Seek { seconds }.into());
+    seek(touch, seconds);
 }
 
 /// To `seconds`: the section that starts there, as a press on it.
@@ -187,7 +195,7 @@ pub(crate) fn step(touch: Touch, song: &Song, seconds: f64) {
         .position(|section| (section.start - seconds).abs() < ON_THE_LINE)
     {
         Some(n) => jump(touch, song, n),
-        None => touch.run.call(TransportAction::Seek { seconds }.into()),
+        None => seek(touch, seconds),
     }
 }
 

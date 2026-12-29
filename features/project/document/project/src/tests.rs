@@ -3759,6 +3759,50 @@ fn snapshot_rides_recall_detaches_a_shared_pool_and_leaves_unselected_automation
     assert_eq!(a.apply(&compare).unwrap().automation_items, changed.automation_items);
 }
 
+/// At a snapshot: till a fader, a ride or a new track says otherwise, and
+/// again once it's gone back to.
+#[test]
+fn a_mix_is_at_its_snapshot_till_anything_of_it_is_changed() {
+    use automation::{AutomationAction, Envelope};
+    use mix_snapshot::{SnapshotAction as S, SnapshotId};
+    let id = SnapshotId(1);
+    let take = S::TakeSnapshot {
+        id,
+        name: "Before".into(),
+        only: None,
+        scope: None,
+        parent: None,
+    };
+    let ride = AutomationAction::AddEnvelope {
+        envelope: Envelope::new(EnvelopeId(1), Target::Pan(TrackId(1))),
+    };
+    assert_eq!(song().at_snapshot(), None, "none kept");
+    let kept = song().apply(&ride.into()).unwrap().apply(&take.into()).unwrap();
+    assert_eq!(kept.at_snapshot(), Some((id, true)));
+    let point = AutomationAction::AddPoint {
+        id: EnvelopeId(1),
+        point: Point::new(0., 0.25),
+    };
+    let quieter = MixerAction::SetVolume {
+        id: TrackId(1).into(),
+        gain: 0.3,
+    };
+    for change in [ProjectAction::from(point), quieter.into()] {
+        let changed = kept.apply(&change).unwrap();
+        assert_eq!(changed.at_snapshot(), Some((id, false)), "{change:?}");
+        let recall = S::RecallSnapshot {
+            id,
+            scope: None,
+            only: None,
+        };
+        assert_eq!(changed.apply(&recall.into()).unwrap().at_snapshot(), Some((id, true)));
+    }
+    let add = TrackAction::AddTrack {
+        track: Track::new(TrackId(99), "Since"),
+    };
+    assert_eq!(kept.apply(&add.into()).unwrap().at_snapshot(), Some((id, false)));
+}
+
 /// The rides on a send made since go on with it, those kept come back, and a
 /// kept send put back under another number has its own.
 #[test]
@@ -3898,6 +3942,78 @@ fn cuts_between_removals_keep_rides_and_refuse_in_order() {
         assert_eq!(project.apply_all(&actions), expected(&actions));
         actions.pop();
     }
+}
+
+#[test]
+fn a_snapshot_reserves_the_numbers_of_tracks_and_sends_removed_since() {
+    let song = full();
+    let last = song.tracks.all().iter().map(|track| track.id).max().unwrap();
+    assert!(song.snapshots.get(mix_snapshot::SnapshotId(1)).unwrap().strips.contains_key(&last));
+    let without = song.apply(&TrackAction::RemoveTrack { id: last }.into()).unwrap();
+    assert_ne!(without.next_track(), last);
+    assert_ne!(without.next_send(), SendId(1));
+}
+
+#[test]
+fn recalling_only_automation_follows_remade_sends_and_keeps_new_ones() {
+    use automation::{AutomationAction, Envelope};
+    use mix_snapshot::{Category, SnapshotAction as S, SnapshotId};
+    let send = |id| {
+        RoutingAction::AddSend {
+            send: Send::to_track(SendId(id), TrackId(1), TrackId(2)).beside(),
+        }
+        .into()
+    };
+    let ride = |id, value| {
+        let mut envelope = Envelope::new(EnvelopeId(id), Target::SendVolume(SendId(id)));
+        envelope.points = vec![Point::new(0., value)];
+        AutomationAction::AddEnvelope { envelope }.into()
+    };
+    let id = SnapshotId(1);
+    let only = Some([Category::Automation].into());
+    let take = |only| {
+        S::TakeSnapshot {
+            id,
+            name: "First".into(),
+            scope: None,
+            only,
+            parent: None,
+        }
+        .into()
+    };
+    let recall = S::RecallSnapshot {
+        id,
+        scope: None,
+        only: only.clone(),
+    }
+    .into();
+    let remade = song()
+        .apply_all(&[
+            send(1),
+            ride(1, 0.25),
+            take(None),
+            RoutingAction::RemoveSend { id: SendId(1) }.into(),
+            send(2),
+            ride(2, 0.8),
+            recall,
+        ])
+        .unwrap();
+    let value = |song: &ProjectState| song.automation.on(&Target::SendVolume(SendId(2)).into()).unwrap().value_at(0.);
+    assert_eq!(value(&remade), Some(0.25));
+    let added = song()
+        .apply_all(&[
+            take(only),
+            send(2),
+            ride(2, 0.8),
+            S::RecallSnapshot {
+                id,
+                scope: None,
+                only: None,
+            }
+            .into(),
+        ])
+        .unwrap();
+    assert_eq!(value(&added), Some(0.8));
 }
 
 mod over;
