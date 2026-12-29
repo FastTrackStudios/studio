@@ -148,15 +148,26 @@ fn notes_no_layer_can_play_are_refused() {
             channel: Some(16),
             ..Notes::default()
         },
+        // A fade that starts after it is full.
         Notes {
-            strength: Strength {
-                bend: f32::NAN,
-                ..Default::default()
+            keys: Span {
+                low: 48,
+                full_low: 40,
+                full_high: 72,
+                high: 80,
             },
             ..Notes::default()
         },
     ];
-    for notes in bad {
+    // -1 divides by zero in `Strength::played`.
+    let bent = [-1.0, -0.91, 0.91, 1.0, f32::NAN].map(|bend| Notes {
+        strength: Strength {
+            bend,
+            ..Strength::default()
+        },
+        ..Notes::default()
+    });
+    for notes in bad.into_iter().chain(bent) {
         assert!(matches!(set(notes.clone()), SignalError::BadNotes { .. }), "{notes:?}");
         let layer = Layer {
             name: s("In"),
