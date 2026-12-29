@@ -227,15 +227,19 @@ pub fn write(pro: &Pro, folder: &Path) -> Result<(), String> {
     std::fs::write(folder.join("face.styx"), manifest(pro)).map_err(|e| format!("face.styx: {e}"))
 }
 
-/// Whether a control starting halfway is an amount all the same (a mix at
-/// 50 %, a threshold at -30 dB): its arc is drawn from the low end, where it
-/// would be taken for two-sided. A gain about 0 isn't, nor a scale about
-/// 100 % (0 to 200).
-fn is_an_amount((min, max): (f64, f64), default: f64) -> bool {
+/// Whether a control's arc is drawn from its middle, where its default
+/// alone would tell it wrong. One that starts halfway is taken for
+/// two-sided, and may be an amount all the same (a mix at 50 %, a threshold
+/// at -30 dB); a gain about 0 isn't, nor a scale about 100 % (0 to 200). One
+/// about 0 that starts elsewhere (an interval, an octave up) is two-sided.
+fn two_sided((min, max): (f64, f64), default: f64) -> Option<bool> {
     let halfway = (default - f64::midpoint(min, max)).abs() <= (max - min) * 1e-6;
     let about_zero = min < 0.0 && max > 0.0;
     let about_whole = min == 0.0 && (max == 200.0 || max == 2.0);
-    halfway && !about_zero && !about_whole
+    match halfway {
+        true => (!about_zero && !about_whole).then_some(false),
+        false => (about_zero && min == -max).then_some(true),
+    }
 }
 
 /// `pro`'s manifest text.
@@ -308,8 +312,10 @@ pub fn manifest(pro: &Pro) -> String {
         }
         if c.log() {
             let _ = writeln!(out, "        log true");
-        } else if labels.is_empty() && is_an_amount((min, max), default) {
-            let _ = writeln!(out, "        bipolar false");
+        } else if labels.is_empty()
+            && let Some(two_sided) = two_sided((min, max), default)
+        {
+            let _ = writeln!(out, "        bipolar {two_sided}");
         }
         if !c.unit().is_empty() {
             let _ = writeln!(out, "        unit {}", quoted(c.unit()));
@@ -399,8 +405,10 @@ fn mapped(out: &mut String, c: &ProControl, shown: &Parameter, law: &str) {
     }
     if as_shown.log() {
         let _ = writeln!(out, "        log true");
-    } else if labels.is_empty() && is_an_amount((min, max), shown.default) {
-        let _ = writeln!(out, "        bipolar false");
+    } else if labels.is_empty()
+        && let Some(two_sided) = two_sided((min, max), shown.default)
+    {
+        let _ = writeln!(out, "        bipolar {two_sided}");
     }
     if !as_shown.unit().is_empty() {
         let _ = writeln!(out, "        unit {}", quoted(as_shown.unit()));

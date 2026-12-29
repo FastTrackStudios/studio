@@ -467,8 +467,8 @@ mod tests {
         tail.hear("tail_curve", &curve, 0.0, 1.0);
         let mut past = Vec::new();
         for frame in 0..60 {
-            // One hit, then nothing.
-            let level = if frame < 3 { -30.0 } else { -120.0 };
+            // A fifth of a second, then nothing.
+            let level = if frame < 12 { -30.0 } else { -120.0 };
             past = tail.hear("spectrum_wet", &[level; 128], f64::from(frame) * 16.0, 1.0).unwrap();
         }
         let row = |k: usize| &past[k * POINTS..(k + 1) * POINTS];
@@ -485,7 +485,7 @@ mod tests {
         // All of it, over 8 s and over two minutes.
         for (shown, frames) in [(1.0, 1200), (3.0, 9000)] {
             let mut tail = Tail::new();
-            tail.hear("tail_curve", &[100.0; 128], 0.0, shown);
+            tail.hear("tail_curve", &[1000.0; 128], 0.0, shown);
             let mut past = Vec::new();
             for frame in 0..frames {
                 past = tail.hear("spectrum_wet", &[-30.0; 128], f64::from(frame) * 16.0, shown).unwrap();

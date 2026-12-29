@@ -88,8 +88,9 @@ fn a_decay_band_is_dragged_from_the_decay_without_the_bands() {
     // Up to twice as long there: 6 dB.
     let moved = panel.drag((x, at_s(2.0)), (x, at_s(4.0)), 0.0);
     near(parameter(&moved, &rate), 6.0, 0.6);
-    let up = panel.drag((x, at_s(2.0)), (at_hz(first(&freq) * 1.3), at_s(2.0)), 1000.0);
-    near(parameter(&up, &freq), first(&freq) * 1.3, first(&freq) * 0.05);
+    let mut panel = reverb_pro(&library, &[]);
+    let along = panel.drag((x, at_s(2.0)), (at_hz(first(&freq) * 1.3), at_s(2.0)), 0.0);
+    near(parameter(&along, &freq), first(&freq) * 1.3, first(&freq) * 0.05);
 }
 
 #[test]

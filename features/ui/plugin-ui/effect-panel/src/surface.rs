@@ -623,9 +623,17 @@ impl PanelSurface {
     fn addresses_at(&self, x: f64, y: f64) -> impl Iterator<Item = String> + '_ {
         let surface = self.embed.runtime().surface();
         let nodes = std::iter::successors(self.embed.hit(x, y), move |node| surface.scene.node(*node)?.parent);
-        nodes.filter_map(move |node| match &surface.controls.get(&node)?.binding.as_ref()?.source {
-            Source::Param { addr } => Some(addr.0.clone()),
-            _ => None,
+        nodes.filter_map(move |node| {
+            let control = surface.controls.get(&node)?;
+            let bound = match &control.kind {
+                // A place on an axis of time is held by its handle.
+                ControlKind::Handle { x: None, y: Some(y), .. } if self.tail.is_some() => y,
+                _ => control.binding.as_ref()?,
+            };
+            match &bound.source {
+                Source::Param { addr } => Some(addr.0.clone()),
+                _ => None,
+            }
         })
     }
 
