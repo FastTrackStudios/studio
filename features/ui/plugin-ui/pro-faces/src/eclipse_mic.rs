@@ -235,7 +235,7 @@ fn column(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId, one: &One, (x,
     let wide = g.on.pick(140.0, 158.0);
     let address = deck.own(one.kind);
     let columns = MENU.map(|kinds| {
-        let family = |(name, mics): &Kind| Family {
+        let family = |(name, mics): &'static Kind| Family {
             name,
             rows: mics.clone().map(|mic| Row::option(called(mic), &address, mic as f64)).collect(),
         };
