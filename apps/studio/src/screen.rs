@@ -8469,7 +8469,7 @@ pub fn MixerPanelHere() -> Element {
         if opening.project.peek().effects.block(block.0).is_some_and(|(_, _, b)| b.unloaded) {
             let mut refused = opening.refused;
             refused.set(Some("Offline insert. Restore the original from its replacement’s menu.".into()));
-        } else if unavailable.peek().contains(&block.0) {
+        } else if unavailable.peek().contains(&block.0) && crate::replace::offers(&opening.project.peek(), block) {
             replace.call(Some(block));
         } else {
             opening.open_effect(block);
