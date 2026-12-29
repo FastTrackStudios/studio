@@ -99,8 +99,10 @@ fn a_press_leaves_the_handle_alone_and_is_the_pages() {
     assert_eq!((moved, comp.held["threshold"]), (0, -20.0), "a thumb is never quite still");
     assert!(comp.fingers.was_a_press());
     comp.down(1, (200.0, 120.0));
-    assert!(comp.moved(1, (200.0, 160.0)) > 0);
+    // The last edit may be delivered on release.
+    comp.moved(1, (200.0, 160.0));
     comp.up(1);
+    assert!(comp.held["threshold"] < -25.0, "the slide moved the threshold");
     assert!(!comp.fingers.was_a_press(), "it was a slide");
 }
 

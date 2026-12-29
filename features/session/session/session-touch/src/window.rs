@@ -47,19 +47,23 @@ thread_local! {
 /// What every effect measures here: a bass's low end and its harmonics, and
 /// four notes a compressor turns down by up to 9 dB.
 fn playing_feeds() -> crate::Feeds {
+    let across = |of: fn(f64) -> f64| (0..480).map(|n| of(f64::from(n) / 479.0)).collect::<Vec<_>>();
     // Optional two-column meter capture for screenshots. No audio in the fixture.
-    if let Ok(path) = std::env::var("SESSION_TOUCH_METERS") {
+    let (input, reduction): (Vec<f64>, Vec<f64>) = if let Ok(path) = std::env::var("SESSION_TOUCH_METERS") {
         let rows = std::fs::read_to_string(path).expect("input and reduction in dB");
-        let (input, reduction): (Vec<f64>, Vec<f64>) = rows
-            .lines()
+        rows.lines()
             .map(|row| {
                 let (x, y) = row.split_once(' ').expect("two columns");
                 (x.parse::<f64>().expect("input dB"), y.parse::<f64>().expect("reduction dB"))
             })
-            .unzip();
-        return vec![("input_trace".into(), input), ("gain_reduction_trace".into(), reduction)];
-    }
-    let across = |of: fn(f64) -> f64| (0..480).map(|n| of(f64::from(n) / 479.0)).collect::<Vec<_>>();
+            .unzip()
+    } else {
+        (
+            across(|t| -8.0 - 40.0 * (t * 4.0).fract()),
+            across(|t| -9.0 * (1.0 - (t * 4.0).fract()).powi(2)),
+        )
+    };
+    let output = input.iter().zip(&reduction).map(|(level, gain)| level + gain).collect();
     vec![
         (
             "spectrum".to_owned(),
@@ -69,11 +73,9 @@ fn playing_feeds() -> crate::Feeds {
                 -86.0 + 22.0 * (1.0 - t) + hill.iter().sum::<f64>()
             }),
         ),
-        ("input_trace".to_owned(), across(|t| -8.0 - 40.0 * (t * 4.0).fract())),
-        (
-            "gain_reduction_trace".to_owned(),
-            across(|t| -9.0 * (1.0 - (t * 4.0).fract()).powi(2)),
-        ),
+        ("input_trace".into(), input),
+        ("output_trace".into(), output),
+        ("gain_reduction_trace".into(), reduction),
     ]
 }
 

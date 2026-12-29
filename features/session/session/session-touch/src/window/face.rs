@@ -108,7 +108,9 @@ impl Opened {
         let tab = is("phone-page", name);
         for _ in 0..12 {
             let Some((x, y, w, h)) = self.laid_out(&tab) else { return false };
-            let (deck, _, wide, _) = self.window.find("[data-phone-tabs]").expect("the pages' names");
+            // The scroller's own rect includes its scroll offset. The picture
+            // and the tab viewport span the same width in portrait.
+            let (deck, _, wide, _) = self.window.find("[data-phone-picture]").expect("the full width");
             if x >= deck && x + w <= deck + wide {
                 self.tap(&tab);
                 return true;
@@ -127,7 +129,7 @@ impl Opened {
                 self.window.settle(at + 400.0 + 4.0 * f64::from(n));
             }
         }
-        panic!("the tab {name} can't be slid to");
+        panic!("the tab {name} can't be slid to: {:?}", self.laid_out(&tab));
     }
 
     fn is_there(&self, selector: &str) -> bool {
@@ -322,8 +324,8 @@ fn a_choice_is_a_sheet_from_below_and_bands_have_their_own_page() {
     // A press on another band in the picture is that band.
     let (x, y, w, h) = comp.window.find("[data-phone-picture]").expect("its picture");
     let at = comp.later();
-    comp.window.down((x + w * 0.95, y + h * 0.9), at);
-    comp.window.up((x + w * 0.95, y + h * 0.9), at + 5.0);
+    comp.window.down((x + w * 0.825, y + h * 0.37), at);
+    comp.window.up((x + w * 0.825, y + h * 0.37), at + 5.0);
     comp.window.settle(at + 20.0);
     comp.window.settle(at + 40.0);
     assert!(comp.is_there("[data-phone-knob=comp/mb_threshold_4]"));
@@ -362,7 +364,7 @@ fn Slot(height: u32) -> Element {
     let mut took = use_signal(String::new);
     let mut holds = use_signal(String::new);
     rsx! {
-        div { style: "width:402px; height:{height}px;", "data-presses": "{pressed}", "data-edits": "{edits}", "data-took": "{took}", "data-holds": "{holds}",
+        div { style: "position:absolute; inset:0; width:402px; height:{height}px;", "data-presses": "{pressed}", "data-edits": "{edits}", "data-took": "{took}", "data-holds": "{holds}",
             effect_panel::phone::PhonePicture {
                 effect: "comp".to_owned(), held: effect_face::Held::default(),
                 live: move |()| playing_feeds(),

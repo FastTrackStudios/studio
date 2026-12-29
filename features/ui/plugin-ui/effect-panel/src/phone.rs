@@ -273,6 +273,8 @@ pub fn PhonePicture(
     rsx! {
         style { {STYLE} }
         div { class: "pf", "data-phone-picture-of": "{effect}",
+            // The picture has already distinguished a press from a drag.
+            onclick: move |event| event.stop_propagation(),
             Picture { package: Shared(package), held, files, live, wired, on_press, on_take }
         }
     }
@@ -335,10 +337,10 @@ pub fn PhoneFace(
     }
     let band = (shown.in_hand(&phone)).and_then(|bands| Some((bands.name.clone(), shown.band(bands, seen.picked)?)));
     if *was.peek() != band {
-        let first = was.peek().is_none();
+        let same_group = was.peek().as_ref().zip(band.as_ref()).is_some_and(|(old, new)| old.0 == new.0);
         let its = |page: &effect_face::phone::Page| page.of.is_some() && page.of.as_ref() == band.as_ref().map(|(name, _)| name);
         let on_it = open.is_some_and(its);
-        if let Some((at, _)) = pages.iter().find(|(_, page)| its(page)).filter(|_| !on_it && !first) {
+        if let Some((at, _)) = pages.iter().find(|(_, page)| its(page)).filter(|_| !on_it && same_group) {
             page.set(*at);
         }
         was.set(band);
@@ -459,9 +461,10 @@ fn Picture(
     });
     let said = said(&wired.says.read(), shown, phone);
     // What a finger does, and then what it holds.
+    type Gesture<'a> = dyn FnMut(&mut Fingers, (&mut Hand, &mut PanelSurface), f64) -> Heard + 'a;
     let touch = {
         let wired = wired.clone();
-        move |act: &mut dyn FnMut(&mut Fingers, (&mut Hand, &mut PanelSurface), f64) -> Heard| {
+        move |act: &mut Gesture<'_>| {
             let mut fingers = fingers.borrow_mut();
             wired.act(|hand, panel, t| act(&mut fingers, (hand, panel), t));
             let holds = match fingers.spreads() {
