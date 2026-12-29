@@ -296,6 +296,16 @@ fn several_moved_onto_another_crossfade_with_it() {
 }
 
 #[test]
+fn clips_moved_into_a_longer_one_or_to_its_start_keep_their_fades() {
+    let song = song([audio(A, VOX, 2.0, 2.0), audio(B, GTR, 2.0, 2.0), audio(C, VOX, 8.0, 20.0)]);
+    for to in [8.5, 10.5] {
+        let done = after(&song, &selecting(&[A, B]), (at(2.5, VOX), at(to, VOX)), Held::NONE);
+        assert_eq!(span(&done, A), (to - 0.5, to + 1.5));
+        assert_eq!((fades(&done, A), fades(&done, C)), ((0.0, 0.0), (0.0, 0.0)), "to {to}");
+    }
+}
+
+#[test]
 fn a_trim_a_fade_and_a_slip_do_the_same_to_all() {
     let song = song([audio(A, VOX, 2.0, 2.0), audio(B, GTR, 2.0, 3.0)]);
     let both = selecting(&[A, B]);

@@ -70,6 +70,16 @@ fn a_project_opened_again_moves_to_the_top_once_and_the_oldest_fall_off() {
 }
 
 #[test]
+fn recent_projects_of_one_name_say_the_folder_theyre_in() {
+    let paths = ["/songs/shore/Mix", "/songs/shore/Album", "/songs/the river/Album"];
+    let recents = paths.iter().fold(Recents::default(), |recents, path| recents.note(path, "Mix", 1));
+    let called = |path: &str| if path == paths[0] { "shore".to_owned() } else { "Album".to_owned() };
+    let recents = recents.titled(called);
+    let titles: Vec<&str> = recents.list().iter().map(|recent| recent.title.as_str()).collect();
+    assert_eq!(titles, ["the river · Album", "shore · Album", "shore"]);
+}
+
+#[test]
 fn recents_read_back_what_they_wrote_and_a_broken_file_is_an_empty_list() {
     let recents = Recents::default().note("/songs/Untitled", "Untitled", 7);
     assert_eq!(Recents::parse(&recents.text()), recents);

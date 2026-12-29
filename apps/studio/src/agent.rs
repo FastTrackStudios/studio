@@ -108,9 +108,9 @@ pub fn window_ops() -> Vec<Op> {
             Op::new(
                 "mix.replace_inserts",
                 Effect::Changes,
-                "Preview missing inserts in the open song. Omit block for song, or set block and optionally matching for all with its processor ID. Restore using restore and replacement block ID. For a print use track and an absolute stereo WAV path starting at zero. Repeat with the returned confirm token to commit as one undo step. Use mix.unfreeze_track to restore a print.",
+                "Preview our effects in place of a song's plug-ins, their settings carried over. Alone: the inserts not running here. every: all plug-ins from other makers, running or not, bypassed ones too. Or set block and optionally matching for all with its processor ID. Restore using restore and replacement block ID. For a print use track and an absolute stereo WAV path starting at zero. Repeat with the returned confirm token to commit as one undo step. Use mix.unfreeze_track to restore a print.",
                 object(
-                    json!({"block":{"type":"integer"},"matching":{"type":"boolean"},"restore":{"type":"boolean"},"track":{"type":"integer"},"print":{"type":"string"},"confirm":{"type":"string"}}),
+                    json!({"block":{"type":"integer"},"matching":{"type":"boolean"},"every":{"type":"boolean"},"restore":{"type":"boolean"},"track":{"type":"integer"},"print":{"type":"string"},"confirm":{"type":"string"}}),
                 ),
             ),
             Op::new(

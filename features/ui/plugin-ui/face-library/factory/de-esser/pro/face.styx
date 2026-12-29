@@ -6,12 +6,17 @@ name "De-esser"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the de-esser: what it listens to and how, the band it works on, the key and what you monitor, with the spectrum and the reduction live."
+description "Every part of the de-esser: the band it listens to over the sound, how loud that was against the threshold, what it takes away and where, and what you hear of it."
 kind pro
 effect de-esser
 schema 1
 document face.frame
-size (1000 540)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "deesser/on" {
@@ -19,13 +24,6 @@ controls {
         range (0 1)
         default 1
         bypass true
-    }
-    "deesser/mode" {
-        label "Detection"
-        range (0 1)
-        default 0
-        labels ("Single Vocal" "Allround")
-        writes ({param mode})
     }
     "deesser/threshold" {
         label "Threshold"
@@ -41,14 +39,6 @@ controls {
         default 6
         unit "dB"
         writes ({param range})
-    }
-    "deesser/split" {
-        label "Split frequency"
-        range (1000 20000)
-        default 5000
-        log true
-        unit "Hz"
-        writes ({param split})
     }
     "deesser/hp" {
         label "High-pass"
@@ -66,6 +56,27 @@ controls {
         unit "Hz"
         writes ({param lp})
     }
+    "deesser/output" {
+        label "Output"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param output})
+    }
+    "deesser/mode" {
+        label "Detection"
+        range (0 1)
+        default 0
+        labels ("Single Vocal" "Allround")
+        writes ({param mode})
+    }
+    "deesser/band" {
+        label "Processing"
+        range (0 1)
+        default 0
+        labels ("Wide-band" "Split-band")
+        writes ({param band})
+    }
     "deesser/lookahead" {
         label "Lookahead"
         range (0 15)
@@ -80,19 +91,20 @@ controls {
         unit "%"
         writes ({param link, law @linear{slope 0.01, at 0}})
     }
-    "deesser/output" {
-        label "Output"
-        range (-24 24)
-        default 0
-        unit "dB"
-        writes ({param output})
+    "deesser/split" {
+        label "Split frequency"
+        range (1000 20000)
+        default 5000
+        log true
+        unit "Hz"
+        writes ({param split})
     }
-    "deesser/band" {
-        label "Processing"
-        range (0 1)
+    "deesser/monitor" {
+        label "Monitor"
+        range (0 2)
         default 0
-        labels ("Wide-band" "Split-band")
-        writes ({param band})
+        labels ("Output" "Detection" "Listen")
+        writes ({param monitor})
     }
     "deesser/channel" {
         label "Channels"
@@ -108,13 +120,6 @@ controls {
         labels ("Internal" "External")
         writes ({param key})
     }
-    "deesser/monitor" {
-        label "Monitor"
-        range (0 2)
-        default 0
-        labels ("Output" "Detection" "Listen")
-        writes ({param monitor})
-    }
     "deesser/oversampling" {
         label "Split oversampling"
         range (0 3)
@@ -125,9 +130,12 @@ controls {
 }
 
 meters {
-    "deesser/spectrum" spectrum
-    "deesser/gr_history" gain_reduction_history
+    "deesser/in_trace" input_trace
+    "deesser/out_trace" output_trace
+    "deesser/gr_trace" gain_reduction_trace
+    "deesser/gr" gain_reduction
+    "deesser/held" sidechain
     "deesser/in" input
     "deesser/out" output
-    "deesser/gr" gain_reduction
+    "deesser/spectrum" spectrum
 }

@@ -80,6 +80,50 @@ impl Alerts {
     }
 }
 
+/// What a person calls where `owner`'s chain is.
+fn place(state: &ProjectState, owner: Chain) -> String {
+    let track = |id: TrackId| {
+        state
+            .tracks
+            .get(id)
+            .map(|t| t.name.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("Track {}", id.0))
+    };
+    match owner {
+        Chain::Track(id) | Chain::Input(id) => track(id),
+        Chain::Item(id) => state
+            .items
+            .get(id)
+            .map(|item| track(item.track))
+            .unwrap_or_else(|| format!("Item {}", id.0)),
+        Chain::Master => "Master".into(),
+        Chain::Monitoring => "Monitor".into(),
+    }
+}
+
+/// The amps of `state` that play without their speaker: the microphone
+/// pack each names isn't on this computer.
+pub(super) fn without_speaker(state: &ProjectState) -> Vec<String> {
+    let mut said = Vec::new();
+    for owned in state.effects.chains() {
+        for block in owned.chain.lanes.iter().flat_map(|lane| &lane.blocks) {
+            let on = !block.bypass && block.params.get("cab").is_none_or(|cab| *cab >= 0.5);
+            if !on || block.kind.processor().to_string() != "fts:bass-channel" {
+                continue;
+            }
+            if let Some(pack) = bass_channel_dsp::pack::missing(block.state.as_deref()) {
+                let name = block.shown_name();
+                let place = place(state, owned.owner);
+                said.push(format!(
+                    "{name} on {place} plays without its speaker: the microphone pack \"{pack}\" isn't on this computer."
+                ));
+            }
+        }
+    }
+    said
+}
+
 #[derive(Default)]
 pub(super) struct Watch {
     instances: Vec<(String, Arc<AtomicU64>)>,
@@ -98,31 +142,13 @@ impl Watch {
             return;
         }
         let state = engine.project.state();
-        let track = |id: TrackId| {
-            state
-                .tracks
-                .get(id)
-                .map(|t| t.name.clone())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| format!("Track {}", id.0))
-        };
         for (slot, node) in &mix.effects {
             let Some(first) = node.instance.and_then(&**watch) else { continue };
             let owner = match slot {
                 crate::Effect::Block(id) => state.effects.block(*id).map(|(owner, _, _)| owner),
                 crate::Effect::Chain(owner) => Some(*owner),
             };
-            let name = match owner {
-                Some(Chain::Track(id) | Chain::Input(id)) => track(id),
-                Some(Chain::Item(id)) => state
-                    .items
-                    .get(id)
-                    .map(|item| track(item.track))
-                    .unwrap_or_else(|| format!("Item {}", id.0)),
-                Some(Chain::Master) => "Master".into(),
-                Some(Chain::Monitoring) => "Monitor".into(),
-                None => format!("{slot:?}"),
-            };
+            let name = owner.map_or_else(|| format!("{slot:?}"), |owner| place(&state, owner));
             self.instances.push((format!("{} on {name}", node.made.shown_name()), first));
         }
     }

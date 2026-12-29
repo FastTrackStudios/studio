@@ -152,6 +152,11 @@ impl BlockProcessor for StageEngine {
         true
     }
 
+    fn keep_old_curves(&mut self, bands: u32) {
+        self.stage.parametric.keep_old_curves(bands);
+        self.moved = true;
+    }
+
     fn reset(&mut self) {
         self.take();
         self.stage.reset();

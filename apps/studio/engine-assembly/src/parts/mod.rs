@@ -3,6 +3,7 @@
 //! README says what goes where).
 
 pub(crate) mod bounce;
+pub(crate) mod by_hand;
 pub(crate) mod chart_piano;
 pub(crate) mod devices;
 pub(crate) mod footswitch;
@@ -10,6 +11,7 @@ pub(crate) mod gain_staging;
 pub(crate) mod health;
 pub(crate) mod hosting;
 pub(crate) mod import_export;
+pub(crate) mod in_place;
 pub(crate) mod leaving;
 pub(crate) mod lighting;
 pub(crate) mod media;

@@ -4,6 +4,8 @@ use deesser_dsp::{Band, Config, Mode, Monitor};
 use dsp_core::audio::spectrum::{self, Levels, Ring};
 use dynamics_dsp::comp::{OversampleFactor, StereoLinkMode};
 use dynamics_dsp::history::{History, Pace, Point};
+pub use dynamics_dsp::panel::Reader;
+use dynamics_dsp::panel::{self, Tap};
 use parameters::{Automated, Normalized, Parameter};
 use processor::{Inputs, Outputs, Port, Processor};
 use std::sync::{
@@ -129,6 +131,11 @@ pub struct Deesser {
     /// The settings with what its envelopes hold.
     plain: [f64; deesser::COUNT],
     automated: Automated,
+    /// What its panel draws of the sound it listens for, while one is open:
+    /// how loud that is, and how loud what it takes away leaves it.
+    #[control]
+    shown: Reader,
+    tap: Tap,
 }
 
 /// Every parameter at its default.
@@ -146,6 +153,7 @@ impl Deesser {
         let hz = f64::from(rate.hz());
         let c = Config::default();
         let meters = Arc::new(Meters::new(hz));
+        let (tap, shown) = panel::tap(hz);
         Self::pair(
             (defaults(), deesser::parameters()),
             hz,
@@ -159,6 +167,8 @@ impl Deesser {
             Box::new(c.prepare(hz).processor()),
             defaults(),
             Automated::new(deesser::parameters()),
+            shown,
+            tap,
         )
     }
 }
@@ -184,6 +194,10 @@ impl DeesserController {
     }
     pub fn meters(&self) -> Arc<Meters> {
         self.control_meters.lock().clone()
+    }
+    /// What its panel reads while it is open.
+    pub fn reader(&self) -> Reader {
+        self.shown.lock().clone()
     }
 }
 impl DeesserProcessor {
@@ -255,6 +269,8 @@ impl Processor for DeesserProcessor {
             let [l, r] = source.map_or([0.; 2], |a| frame(a, i));
             ((l + r) * 0.5) as f32
         }));
+        let watched = self.tap.is_watched();
+        let mut caught = 0_f64;
         for i in 0..frames {
             let x = frame(input, i);
             for c in 0..2 {
@@ -266,8 +282,20 @@ impl Processor for DeesserProcessor {
                 output[j] = output[j].max(sample.abs());
             }
             reduction = reduction.max(self.dsp.reduction_db());
+            if watched {
+                caught = caught.max(self.dsp.detection_peak());
+            }
         }
         self.meters.publish(self.pace.begun(frames), peaks, output, reduction);
+        if watched {
+            let (heard, reduction_db) = (panel::db(caught as f32), reduction as f32);
+            let point = Point {
+                input_db: heard,
+                output_db: heard - reduction_db,
+                reduction_db,
+            };
+            self.tap.play(frames, point);
+        }
     }
 }
 #[cfg(test)]

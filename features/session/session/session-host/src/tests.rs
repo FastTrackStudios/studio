@@ -356,7 +356,7 @@ impl Songs {
                         Ok(true)
                     })
                 },
-                move |song| {
+                move |song, _| {
                     let stays = *following.stays.lock().unwrap();
                     if !stays {
                         following.open(song);
@@ -529,6 +529,87 @@ fn a_song_not_followed_to_is_followed_to_once_it_can_be() {
     assert_eq!(joined.song(2).state(), sharing.song(2).state());
 }
 
+/// Something done here is lost if who shares the session goes before they're
+/// known to have it, and when it's done with them gone, or back with another
+/// song that can't be followed to yet. It's lost no more once they have it.
+#[test]
+fn what_is_done_here_is_lost_until_who_shares_the_session_has_it() {
+    let network = FakeNetwork::new();
+    let [(sharing, host), (joined, guest)] = shared_and_joined(&network);
+    // What was done is told by the first, and that it's there by the next.
+    let beat = |now_ms: f64| {
+        for now_ms in [now_ms, now_ms + 500.0] {
+            host.heartbeat(now_ms);
+            guest.heartbeat(now_ms);
+            run(&[&host, &guest]);
+        }
+    };
+    joined.song(1).edit(11);
+    beat(2_000.0);
+    host.connect(ConnectionAction::Disconnect).expect("goes");
+    guest.receive(2_501.0);
+    assert!(!guest.is_lost(), "they had all of it");
+    joined.song(1).edit(12);
+    guest.announce();
+    assert!(guest.is_lost(), "they're gone");
+    host.connect(ConnectionAction::Share).expect("comes back");
+    beat(4_000.0);
+    assert_eq!(sharing.song(1).state().len(), 3);
+    assert!(!guest.is_lost(), "they have it now");
+    // Back with another song, and ours has to stay for a while.
+    host.connect(ConnectionAction::Disconnect).expect("goes");
+    guest.receive(4_501.0);
+    *joined.stays.lock().unwrap() = true;
+    sharing.open(2);
+    host.connect(ConnectionAction::Share).expect("comes back");
+    beat(6_000.0);
+    assert!(guest.stays_behind() && !guest.is_lost());
+    joined.song(1).edit(13);
+    guest.announce();
+    assert!(guest.is_lost(), "done to a song they've left");
+    *joined.stays.lock().unwrap() = false;
+    beat(8_000.0);
+    assert_eq!(joined.now(), Some(2));
+    assert!(!guest.stays_behind() && !guest.is_lost(), "it went with the song it was done to");
+}
+
+/// What's held while locked isn't there either.
+#[test]
+fn what_a_lock_holds_is_lost_if_its_copy_goes() {
+    let network = FakeNetwork::new();
+    let [(_, host), (joined, guest)] = shared_and_joined(&network);
+    guest.sync(SyncAction::Lock).expect("locks");
+    assert!(!guest.is_lost());
+    joined.song(1).edit(11);
+    guest.announce();
+    assert!(guest.is_lost());
+    guest.sync(SyncAction::Unlock).expect("unlocks");
+    host.heartbeat(2_000.0);
+    run(&[&host, &guest]);
+    host.heartbeat(4_000.0);
+    run(&[&host, &guest]);
+    assert!(!guest.is_lost(), "it's there now");
+}
+
+/// A copy that couldn't follow once has nothing to do with the next session.
+#[test]
+fn a_song_not_followed_to_is_forgotten_with_its_session() {
+    let network = FakeNetwork::new();
+    let [(sharing, host), (joined, guest)] = shared_and_joined(&network);
+    *joined.stays.lock().unwrap() = true;
+    sharing.open(2);
+    host.heartbeat(2_000.0);
+    run(&[&host, &guest]);
+    assert!(guest.stays_behind());
+    guest.connect(ConnectionAction::Disconnect).expect("leaves");
+    guest
+        .connect(ConnectionAction::Connect {
+            invite: Invite::loopback(4100),
+        })
+        .expect("connects");
+    assert!(!guest.stays_behind());
+}
+
 #[test]
 fn one_large_answer_while_a_peer_is_joining_then_repair() {
     let network = FakeNetwork::new();
@@ -607,6 +688,40 @@ fn sharing_an_open_song_answers_joiners_without_broadcasting_the_initial_read() 
     source.announce();
     receiver.receive(10.);
     assert_eq!(copy.state(), original.state());
+}
+
+/// A song opened here whose copies the windows are handed: sent to them as
+/// well, a big one took a second to write out and another to read back.
+#[test]
+fn a_song_whose_copies_are_handed_over_is_not_sent_but_what_comes_after_is() {
+    let network = FakeNetwork::new();
+    let joined = [on(&network, 1), on(&network, 2)];
+    let [(ours, source), (window, receiver)] = joined.each_ref().map(|device| (&device.document, &device.host));
+    run(&[source, receiver]);
+
+    let handing = source.hand_over();
+    ours.edit(10);
+    let before = source.sent();
+    source.announce();
+    assert_eq!(source.sent(), before, "on their way to it otherwise");
+    window
+        .receive(vec![ours.updates_since(Version::NOTHING).unwrap().unwrap()])
+        .unwrap();
+    handing.they_have(ours.version());
+    source.announce();
+    assert_eq!(source.sent(), before, "they have it");
+    ours.edit(11);
+    source.announce();
+    receiver.receive(10.);
+    assert_eq!(window.state(), ours.state());
+
+    // None were handed any: everyone is sent it after all.
+    let handing = source.hand_over();
+    ours.edit(12);
+    drop(handing);
+    source.announce();
+    receiver.receive(20.);
+    assert_eq!(window.state(), ours.state());
 }
 
 #[test]
