@@ -523,3 +523,21 @@ fn large_waveforms_stay_until_the_song_changes_then_reopen_from_disk() {
     assert_eq!(store.peaks(id).unwrap(), first);
     assert_eq!(reads.load(Ordering::Relaxed), 1);
 }
+
+#[test]
+fn a_songs_folder_that_has_gone_isnt_made_again_for_its_peaks() {
+    let root = tempfile::tempdir().unwrap();
+    file(root.path());
+    let song = root.path().join("Songs/River");
+    let reads = Arc::new(AtomicU32::new(0));
+    let store = store(&song, &reads);
+    // A recording kept elsewhere is there though the song's drive isn't.
+    let elsewhere = root.path().join("Media/Tone.wav").display().to_string();
+    let _ = store.build(elsewhere.as_str().into());
+    assert!(reads.load(Ordering::Relaxed) > 0, "it's read");
+    assert!(!root.path().join("Songs").exists());
+    std::fs::create_dir_all(&song).unwrap();
+    let store = self::store(&song, &reads);
+    let _ = store.build(elsewhere.as_str().into());
+    assert!(song.join("Peaks").is_dir(), "kept once it's there");
+}

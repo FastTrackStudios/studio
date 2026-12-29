@@ -90,7 +90,6 @@ impl Glue {
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_err(|e| e.to_string())?
             .as_nanos();
-        std::fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
         let path = self.folder.join(format!("Glue-{}-{stamp}.wav", row[0].track.0));
         let file = File::create_new(&path).map_err(|e| e.to_string())?;
         if let Err(why) = print(self.rate, self.render, &file, media, row, curves, None) {

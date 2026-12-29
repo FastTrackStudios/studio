@@ -63,7 +63,7 @@ impl Places {
 
     /// The recent projects, those on the disk now.
     pub fn recents(&self) -> Recents {
-        self.noted().still_here(|path| Path::new(path).is_dir())
+        self.noted().still_here(|path| drive::is_here(Path::new(path)))
     }
 
     /// Whether the project opened last is on a drive that isn't connected.
@@ -108,7 +108,7 @@ impl Places {
             .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
         let mut noted = self.noted();
         // No room: one that isn't there goes before one that is.
-        let is_gone = |recent: &&launcher_model::Recent| !Path::new(&recent.path).is_dir();
+        let is_gone = |recent: &&launcher_model::Recent| !drive::is_here(Path::new(&recent.path));
         if noted.list().len() >= launcher_model::MAX_RECENT
             && let Some(gone) = noted.list().iter().rfind(is_gone).map(|recent| recent.path.clone())
         {

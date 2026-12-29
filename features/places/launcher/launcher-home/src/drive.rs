@@ -11,9 +11,20 @@ const DRIVES: [&str; 4] = ["/Volumes", "/run/media", "/media", "/mnt"];
 const LINKS: usize = 8;
 
 /// Whether `folder` is on a drive that isn't connected. Asks the disk.
+///
+/// The empty place a drive goes stays when it's gone, on this computer's own
+/// disk, and so does what was written there meanwhile: a folder there with no
+/// song in it is that place, not the songs'.
 #[must_use]
 pub fn is_away(folder: &Path) -> bool {
-    !folder.is_dir() && is_away_by(&followed(folder), &device)
+    let at = followed(folder);
+    is_away_by(&at, &device) && !holds_a_song(&at)
+}
+
+/// Whether `folder` is there: not only the empty place its drive goes.
+#[must_use]
+pub fn is_here(folder: &Path) -> bool {
+    folder.is_dir() && !is_away(folder)
 }
 
 /// Why `folder` isn't there, in words, when it's on a drive that isn't
@@ -45,12 +56,28 @@ fn is_away_by(folder: &Path, device: &dyn Fn(&Path) -> Option<u64>) -> bool {
     let Some(drives) = DRIVES.iter().map(Path::new).find(|drives| folder.starts_with(drives)) else {
         return false;
     };
+    // One drive, put at `/mnt` itself.
+    if drives == Path::new("/mnt") && device(drives).is_some_and(|disk| device(Path::new("/")) != Some(disk)) {
+        return false;
+    }
     // As far as the way to it goes, it's on this computer's own disk.
     !there.starts_with(drives) || device(there) == device(drives)
 }
 
+/// Whether `folder` is a song's, or has one in it.
+fn holds_a_song(folder: &Path) -> bool {
+    let is_a_song =
+        |name: &std::ffi::OsStr| name == ".session-history" || Path::new(name).extension().is_some_and(|kind| kind == "session");
+    let files = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let has_one = |folder: &Path| files(folder).any(|file| is_a_song(&file.file_name()));
+    has_one(folder) || files(folder).any(|inside| has_one(&inside.path()))
+}
+
 /// `folder` with the links on the way to it followed, also to what isn't there.
 fn followed(folder: &Path) -> PathBuf {
+    if let Ok(there) = folder.canonicalize() {
+        return there;
+    }
     let mut at = folder.to_path_buf();
     for _ in 0..LINKS {
         let link = at
@@ -103,10 +130,28 @@ mod tests {
         assert!(is_away_by(Path::new("/run/media/me/T7/Songs"), &linux));
         assert!(is_away_by(Path::new("/run/media/other/T7/Songs"), &linux));
         assert!(is_away_by(Path::new("/mnt/songs/Album"), &linux), "its empty place is no drive");
+        assert!(is_away_by(Path::new("/mnt/songs"), &linux), "nor when the songs are all of it");
         assert!(is_away_by(Path::new("/media/me/T7"), &linux), "nor has one ever been");
         assert!(!is_away_by(Path::new("/home/me/Music/Songs"), &linux), "a first start makes it");
+        let at_mnt = on(&[("/", 1), ("/mnt", 2), ("/mnt/Songs", 2)]);
+        assert!(!is_away_by(Path::new("/mnt/Songs"), &at_mnt), "the drive is `/mnt`");
         let windows = on(&[]);
         assert!(!is_away_by(Path::new("Songs"), &windows));
+    }
+
+    #[test]
+    fn whats_left_where_a_drive_goes_isnt_the_songs() {
+        let root = tempfile::tempdir().unwrap();
+        let (songs, river) = (root.path().join("Songs"), root.path().join("Songs/River"));
+        std::fs::create_dir_all(river.join("Peaks")).unwrap();
+        std::fs::write(river.join("Peaks/drums.digest"), b"kept").unwrap();
+        assert!(!holds_a_song(&songs) && !holds_a_song(&river), "waveforms are no song");
+        assert!(is_here(&songs), "on no drive, it's a folder like any other");
+        for file in [".session-history", "River.session"] {
+            std::fs::write(river.join(file), b"").unwrap();
+            assert!(holds_a_song(&songs) && holds_a_song(&river), "{file}");
+            std::fs::remove_file(river.join(file)).unwrap();
+        }
     }
 
     #[test]
