@@ -1,12 +1,15 @@
 //! What Studio's browser shows (the shared `browser`, Logic's): the
-//! selected track's Signal rig, walked module, slot, preset; the plug-ins
-//! installed, effects and instruments, each opening on its presets; the
-//! Songs folder, folder by folder; the sessions opened lately. Loading a
+//! selected track's Signal rig, walked module, slot, preset; our own
+//! effects and the plug-ins installed, effects and instruments, each opening
+//! on its versions, if it comes in several, and its presets; the Songs
+//! folder, folder by folder; the sessions opened lately. Loading a
 //! rig's preset puts it on the patch playing, as Signal Live does, as one
 //! edit; a plug-in's + puts it on the selected track; its preset loads into
 //! the track's own of it, or adds it with that preset.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use browser::{Act, Item, Kind, Library, Source};
@@ -30,11 +33,13 @@ const SLOT: &str = "slot:";
 const BLOCK_PRESET: &str = "block-preset:";
 
 /// The plug-ins' place: effects or instruments (`EFFECTS`, `INSTRUMENTS`),
-/// then a plug-in (`PLUGIN` + its id, as `plugin-host` writes it:
-/// `clap:com.fabfilter.pro-q.4`), then its presets (`PRESET` + the
+/// then, for one that comes in several versions, `VERSIONS` + the id of the
+/// one its + adds, then a plug-in (`PLUGIN` + its id, as `plugin-host` writes
+/// it: `clap:org.example.equalizer`), then its presets (`PRESET` + the
 /// preset's id).
 const EFFECTS: &str = "effects";
 const INSTRUMENTS: &str = "instruments";
+const VERSIONS: &str = "versions:";
 pub const PLUGIN: &str = "plugin:";
 const PRESET: &str = "preset:";
 
@@ -51,7 +56,7 @@ pub struct Plugin {
     pub instrument: bool,
     /// Its ids, the format it's added in first (CLAP, VST3, AU, the rest).
     pub ids: Vec<String>,
-    /// The formats, as its tags say them.
+    /// The formats, as its row says them when it's pointed at.
     pub formats: Vec<String>,
 }
 
@@ -64,6 +69,66 @@ impl Plugin {
     fn is(&self, processor: &str) -> bool {
         self.ids.iter().any(|id| id == processor)
     }
+
+    /// Whether it's `other` in another version, or the same one.
+    fn is_a_version_of(&self, other: &Plugin) -> bool {
+        self.instrument == other.instrument
+            && self.vendor.eq_ignore_ascii_case(&other.vendor)
+            && split_version(&self.name).0.eq_ignore_ascii_case(split_version(&other.name).0)
+    }
+
+    /// What a row of it says when it's pointed at: `name`, the maker, the
+    /// formats.
+    fn tip(&self, name: &str) -> String {
+        [name, &self.vendor, &self.formats.join(", ")]
+            .into_iter()
+            .filter(|each| !each.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+}
+
+/// The endings that tell a plug-in's versions apart, beside `x2`, `x4`…, in
+/// the order they're listed.
+const WAYS: [&str; 4] = ["Stereo", "Mono", "LeftRight", "MidSide"];
+
+/// How many a version is for: 2 of `x2`.
+fn count_of(word: &str) -> Option<u32> {
+    word.strip_prefix(['x', 'X'])?.parse().ok()
+}
+
+/// Which of [`WAYS`] `word` is.
+fn way_of(word: &str) -> Option<usize> {
+    WAYS.iter().position(|way| way.eq_ignore_ascii_case(word))
+}
+
+/// `name` without the ending that says which version it is, and that ending:
+/// `A/B Tester`, `x2 Mono`.
+fn split_version(name: &str) -> (&str, &str) {
+    let mut end = name.len();
+    while let Some((before, last)) = name[..end].rsplit_once(' ')
+        && (way_of(last).is_some() || count_of(last).is_some())
+    {
+        end = before.len();
+    }
+    (&name[..end], name[end..].trim_start())
+}
+
+/// Where version `ending` is listed among its plug-in's: its way, then for
+/// how many.
+fn version_rank(ending: &str) -> (Option<usize>, Option<u32>) {
+    (ending.split(' ').find_map(way_of), ending.split(' ').find_map(count_of))
+}
+
+/// How well version `ending` fits a track, the least the best: a track is a
+/// pair.
+fn fit(ending: &str) -> u8 {
+    match version_rank(ending) {
+        (Some(0), _) => 0,
+        (None, None) => 1,
+        (None, Some(2)) => 2,
+        _ => 3,
+    }
 }
 
 /// The order formats are added in.
@@ -74,13 +139,35 @@ fn format_rank(format: &str) -> usize {
         .unwrap_or(3)
 }
 
+/// Maker `vendor` without the `format` some end it with: `LSP CLAP` and
+/// `LSP VST3` are one.
+fn maker<'a>(vendor: &'a str, format: &str) -> &'a str {
+    match vendor.rsplit_once(' ') {
+        Some((maker, last)) if last.eq_ignore_ascii_case(format) => maker,
+        _ => vendor,
+    }
+}
+
+/// Our own effects, as a strip's + lists them. The kit is played by notes.
+fn built_in() -> impl Iterator<Item = Plugin> {
+    mixer_view_model::inserts::OFFERED.into_iter().map(|(id, name)| Plugin {
+        name: name.to_owned(),
+        vendor: "FastTrackStudio".to_owned(),
+        instrument: id == "fts:layers",
+        ids: vec![id.to_owned()],
+        formats: vec!["Built in".to_owned()],
+    })
+}
+
 /// `found` (each plug-in once per format: `(id, name, vendor, instrument)`)
-/// as plug-ins, each once whatever its formats, by name.
+/// as plug-ins, each once whatever its formats, by name, its versions side by
+/// side.
 #[must_use]
 pub fn plugins_of(found: impl IntoIterator<Item = (String, String, String, bool)>) -> Vec<Plugin> {
     let mut out: Vec<Plugin> = Vec::new();
     for (id, name, vendor, instrument) in found {
         let format = id.split(':').next().unwrap_or_default().to_owned();
+        let vendor = maker(&vendor, &format).to_owned();
         match out
             .iter_mut()
             .find(|plugin| plugin.name.eq_ignore_ascii_case(&name) && plugin.vendor.eq_ignore_ascii_case(&vendor))
@@ -104,19 +191,34 @@ pub fn plugins_of(found: impl IntoIterator<Item = (String, String, String, bool)
         plugin.formats.sort_by_key(|format| format_rank(format));
         plugin.formats.dedup();
     }
-    out.sort_by_key(|a| a.name.to_lowercase());
+    out.sort_by_cached_key(|plugin| {
+        let (name, ending) = split_version(&plugin.name);
+        (name.to_lowercase(), version_rank(ending))
+    });
+    out
+}
+
+/// The effects among `plugins`, or the instruments, in their order: each with
+/// its versions, itself alone when it has none.
+fn listed(plugins: &[Plugin], instrument: bool) -> Vec<Vec<&Plugin>> {
+    let mut out: Vec<Vec<&Plugin>> = Vec::new();
+    for plugin in plugins.iter().filter(|plugin| plugin.instrument == instrument) {
+        match out.iter_mut().find(|versions| plugin.is_a_version_of(versions[0])) {
+            Some(versions) => versions.push(plugin),
+            None => out.push(vec![plugin]),
+        }
+    }
     out
 }
 
 /// The plug-ins' tree at `path`: effects and instruments; the plug-ins of
-/// one; a plug-in's presets (`presets`, every block preset). `live` is
-/// what's on the selected track (processor ids).
+/// one; the versions of a plug-in that comes in several; a plug-in's presets
+/// (`presets`, every block preset). `live` is what's on the selected track
+/// (processor ids).
 fn plugin_items(plugins: &[Plugin], presets: &[signal::BlockPreset], live: &[String], path: &[String]) -> Vec<Item> {
-    if let Some(plugin) = path
-        .last()
-        .and_then(|step| step.strip_prefix(PLUGIN))
-        .and_then(|id| plugins.iter().find(|plugin| plugin.is(id)))
-    {
+    let step = path.last().map_or("", String::as_str);
+    let find = |id: &str| plugins.iter().find(|plugin| plugin.is(id));
+    if let Some(plugin) = step.strip_prefix(PLUGIN).and_then(find) {
         return presets
             .iter()
             .filter(|preset| plugin.is(&preset.block.kind.processor().to_string()))
@@ -130,19 +232,50 @@ fn plugin_items(plugins: &[Plugin], presets: &[signal::BlockPreset], live: &[Str
             })
             .collect();
     }
+    let saved: Vec<String> = presets.iter().map(|preset| preset.block.kind.processor().to_string()).collect();
+    let is_live = |plugin: &Plugin| live.iter().any(|id| plugin.is(id));
+    // It opens where it holds something, or can be given something: what's on
+    // the track can be saved.
     let item = |plugin: &Plugin| Item {
         id: plugin.id(),
         name: plugin.name.clone(),
         kind: Kind::Plugin,
-        detail: plugin.vendor.clone(),
-        tags: std::iter::once(plugin.vendor.clone())
-            .chain(plugin.formats.iter().cloned())
-            .filter(|tag| !tag.is_empty())
-            .collect(),
-        opens: true,
+        tip: plugin.tip(&plugin.name),
+        tags: Some(plugin.vendor.clone()).filter(|maker| !maker.is_empty()).into_iter().collect(),
+        opens: is_live(plugin) || saved.iter().any(|id| plugin.is(id)),
         adds: true,
-        live: plugin.ids.iter().any(|id| live.contains(id)),
+        live: is_live(plugin),
         ..Item::default()
+    };
+    if let Some(of) = step.strip_prefix(VERSIONS).and_then(find) {
+        return plugins
+            .iter()
+            .filter(|plugin| plugin.is_a_version_of(of))
+            .map(|plugin| {
+                let (name, ending) = split_version(&plugin.name);
+                Item {
+                    name: if ending.is_empty() { name } else { ending }.to_owned(),
+                    detail: name.to_owned(),
+                    ..item(plugin)
+                }
+            })
+            .collect();
+    }
+    let row = |versions: Vec<&Plugin>| {
+        let fits = |plugin: &&Plugin| fit(split_version(&plugin.name).1);
+        let best = versions.iter().copied().min_by_key(fits).expect("a plug-in, at the least");
+        if versions.len() == 1 {
+            return item(best);
+        }
+        let name = split_version(&best.name).0;
+        Item {
+            id: format!("{VERSIONS}{}", best.ids.first().cloned().unwrap_or_default()),
+            name: name.to_owned(),
+            tip: best.tip(name),
+            opens: true,
+            live: versions.iter().copied().any(is_live),
+            ..item(best)
+        }
     };
     match path {
         [] => [(EFFECTS, "Effects", false), (INSTRUMENTS, "Instruments", true)]
@@ -151,16 +284,12 @@ fn plugin_items(plugins: &[Plugin], presets: &[signal::BlockPreset], live: &[Str
                 id: id.to_owned(),
                 name: name.to_owned(),
                 kind: Kind::Folder,
-                detail: format!("{}", plugins.iter().filter(|plugin| plugin.instrument == instrument).count()),
+                detail: listed(plugins, instrument).len().to_string(),
                 opens: true,
                 ..Item::default()
             })
             .collect(),
-        [group] => plugins
-            .iter()
-            .filter(|plugin| plugin.instrument == (group == INSTRUMENTS))
-            .map(item)
-            .collect(),
+        [group] => listed(plugins, group == INSTRUMENTS).into_iter().map(row).collect(),
         _ => Vec::new(),
     }
 }
@@ -172,12 +301,22 @@ const AUDIO: &[&str] = &[
 
 /// Studio's library, read from the window's screen as it is when asked.
 pub struct StudioLibrary {
-    pub screen: Screen,
+    screen: Screen,
+    /// The plug-ins, once they're read for what's drawn now.
+    plugins: RefCell<Option<Rc<Vec<Plugin>>>>,
 }
 
 type TrackBlock = (String, String, String);
 
 impl StudioLibrary {
+    #[must_use]
+    pub fn new(screen: Screen) -> StudioLibrary {
+        StudioLibrary {
+            screen,
+            plugins: RefCell::default(),
+        }
+    }
+
     /// The selected track and the rig on it.
     fn rig(&self) -> Option<(TrackId, Profile)> {
         let track = self.screen.timeline.peek().presence.tracks.first().copied()?;
@@ -190,15 +329,19 @@ impl StudioLibrary {
         studio_assembly::rig::files(&home, studio_assembly::rig::profile_path(&home, &profile.name))
     }
 
-    /// The plug-ins the engine's host found.
-    fn plugins(&self) -> Vec<Plugin> {
-        let Some(hub) = &self.screen.platform.hub else { return Vec::new() };
-        let found = hub.borrow().engine().installed_plugins();
-        plugins_of(
-            found
-                .into_iter()
-                .map(|plugin| (plugin.id.to_string(), plugin.name, plugin.vendor, plugin.instrument)),
-        )
+    /// Our own effects, then the plug-ins the engine's host found.
+    fn plugins(&self) -> Rc<Vec<Plugin>> {
+        if let Some(read) = &*self.plugins.borrow() {
+            return Rc::clone(read);
+        }
+        let hub = self.screen.platform.hub.as_ref();
+        let found = hub.map(|hub| hub.borrow().engine().installed_plugins()).unwrap_or_default();
+        let found = found
+            .into_iter()
+            .map(|plugin| (plugin.id.to_string(), plugin.name, plugin.vendor, plugin.instrument));
+        let read = Rc::new(built_in().chain(plugins_of(found)).collect::<Vec<_>>());
+        *self.plugins.borrow_mut() = Some(Rc::clone(&read));
+        read
     }
 
     /// The selected track, and each block on it: its layer, its id, its
@@ -226,8 +369,12 @@ impl StudioLibrary {
 
     /// The plug-in a path is in.
     fn plugin_at(&self, path: &[String]) -> Option<Plugin> {
-        let id = path.iter().rev().find_map(|step| step.strip_prefix(PLUGIN))?;
-        self.plugins().into_iter().find(|plugin| plugin.is(id))
+        self.plugin(path.iter().rev().find_map(|step| step.strip_prefix(PLUGIN))?)
+    }
+
+    /// The plug-in that is `id`.
+    fn plugin(&self, id: &str) -> Option<Plugin> {
+        self.plugins().iter().find(|plugin| plugin.is(id)).cloned()
     }
 
     /// The block preset `id`.
@@ -235,10 +382,12 @@ impl StudioLibrary {
         self.screen.presets.peek().blocks.iter().find(|preset| preset.id.0 == id).cloned()
     }
 
-    /// `block` added at the end of the selected track's chain.
+    /// `block` added at the end of the selected track's chain, its window
+    /// opened with it, as a strip's + does.
     fn add_to_track(&self, track: TrackId, mut block: signal::Block) {
         let project = self.screen.project.peek().clone();
-        block.id = project.next_block().to_string();
+        let id = effect_chains::BlockId(project.next_block());
+        block.id = id.0.to_string();
         let added = project::ProjectAction::Effects(effect_chains::EffectsAction {
             owner: effect_chains::Owner::Track(track),
             action: signal::ChainAction::AddBlock {
@@ -249,6 +398,39 @@ impl StudioLibrary {
         });
         let actions = mixer_view_model::loaded(&project, vec![added]);
         self.screen.run(timeline_view_model::Edit::Together(actions));
+        self.open_added(id);
+    }
+
+    /// The window of `block`, just added: a plug-in's is its own, there once
+    /// the engine has it running.
+    fn open_added(&self, block: effect_chains::BlockId) {
+        let project = self.screen.project.peek();
+        let added = project.effects.block(block.0).map(|(_, _, added)| added.kind.clone());
+        drop(project);
+        match added {
+            // Refused, which is said already.
+            None => return,
+            Some(signal::BlockKind::Signal(_)) => return self.screen.open_listed_effect(block),
+            Some(signal::BlockKind::Plugin(_)) => {}
+        }
+        let Some(hub) = self.screen.platform.hub.clone() else { return };
+        let screen = self.screen.clone();
+        let song = screen.studio().borrow().song();
+        dioxus::core::spawn_forever(async move {
+            // Ten seconds: any later it would come up over something else.
+            for _ in 0..600 {
+                futures_timer::Delay::new(std::time::Duration::from_millis(16)).await;
+                let gone = screen.project.peek().effects.block(block.0).is_none();
+                if gone || screen.studio().borrow().song() != song {
+                    return;
+                }
+                let running = matches!(hub.borrow().engine().effect_feeds(block.0), Ok(Some(_)));
+                if running {
+                    let open = plugin_host::PluginQuery::OpenEditor { slot: block.0 };
+                    return screen.run_action(actions::Action::PluginQuery(open));
+                }
+            }
+        });
     }
 
     /// Resolve browser rows against the Songs folder.
@@ -369,7 +551,7 @@ fn rig_items(profile: &Profile, files: &dyn RigFiles, path: &[String]) -> Vec<It
     }
 }
 
-/// `id` (`clap:com.fabfilter.pro-q.4`) as the processor a block names.
+/// `id` (`clap:org.example.equalizer`) as the processor a block names.
 fn plugin_id(id: &str) -> Option<plugin_host::PluginId> {
     plugin_host::PluginId::parse(id).ok()
 }
@@ -443,6 +625,9 @@ fn is_session(dir: &Path) -> bool {
 
 impl Library for StudioLibrary {
     fn sources(&self) -> Vec<Source> {
+        // Asked first each time the browser is drawn: the plug-ins are read
+        // again once for it, not for every place a search looks in.
+        *self.plugins.borrow_mut() = None;
         let mut out = Vec::new();
         if let Some((_, profile)) = self.rig() {
             out.push(Source {
@@ -500,6 +685,13 @@ impl Library for StudioLibrary {
         }
     }
 
+    fn adds_to(&self) -> Option<String> {
+        let track = self.screen.timeline.peek().presence.tracks.first().copied()?;
+        let project = self.screen.project.peek();
+        let name = project.tracks.get(track)?.name.trim();
+        Some(if name.is_empty() { "the selected track" } else { name }.to_owned())
+    }
+
     fn audition(&self, source: &str, path: &[String], item: &Item) {
         if source == FILES
             && item.kind == Kind::Audio
@@ -543,9 +735,11 @@ impl Library for StudioLibrary {
             }
             (PLUGINS, Kind::Plugin) => {
                 let Some((track, _)) = self.track_blocks() else {
-                    return tracing::info!("browser: no track selected to add a plug-in to");
+                    let mut refused = self.screen.refused;
+                    return refused.set(Some("Select a track to add it to".into()));
                 };
-                let Some(plugin) = self.plugin_at(std::slice::from_ref(&item.id)) else {
+                let id = item.id.strip_prefix(PLUGIN).or_else(|| item.id.strip_prefix(VERSIONS));
+                let Some(plugin) = id.and_then(|id| self.plugin(id)) else {
                     return;
                 };
                 let Some(id) = plugin.ids.first().and_then(|id| plugin_id(id)) else {
@@ -668,20 +862,17 @@ impl Library for StudioLibrary {
     }
 
     fn names(&self, source: &str, path: &[String]) -> Vec<String> {
-        // A plug-in's step is its name wherever the path came from (the
-        // inspector's focus goes straight to it).
         (0..path.len())
             .map(|depth| {
                 let id = &path[depth];
-                if source == PLUGINS
-                    && let Some(plugin) = self.plugin_at(std::slice::from_ref(id))
-                {
-                    return plugin.name;
-                }
-                self.items(source, &path[..depth])
-                    .into_iter()
-                    .find(|item| &item.id == id)
-                    .map_or_else(|| id.clone(), |item| item.name)
+                let listed = self.items(source, &path[..depth]).into_iter().find(|item| &item.id == id);
+                // The inspector's focus goes straight to a plug-in, which is
+                // its name there too.
+                let straight = || self.plugin_at(std::slice::from_ref(id)).filter(|_| source == PLUGINS);
+                listed
+                    .map(|item| item.name)
+                    .or_else(|| straight().map(|plugin| plugin.name))
+                    .unwrap_or_else(|| id.clone())
             })
             .collect()
     }
@@ -696,7 +887,7 @@ mod tests {
         let found = [
             ("vst3:ABC".to_owned(), "Pro-Q 4".to_owned(), "FabFilter".to_owned(), false),
             (
-                "clap:com.fabfilter.pro-q.4".to_owned(),
+                "clap:org.example.equalizer".to_owned(),
                 "Pro-Q 4".to_owned(),
                 "FabFilter".to_owned(),
                 false,
@@ -707,7 +898,7 @@ mod tests {
         let plugins = plugins_of(found);
         assert_eq!(plugins.len(), 2, "one row per plug-in, whatever its formats");
         let proq = plugins.iter().find(|plugin| plugin.name == "Pro-Q 4").expect("Pro-Q 4");
-        assert_eq!(proq.ids[0], "clap:com.fabfilter.pro-q.4", "added as CLAP first");
+        assert_eq!(proq.ids[0], "clap:org.example.equalizer", "added as CLAP first");
         assert_eq!(proq.formats, ["CLAP", "VST3", "AU"]);
         let top = plugin_items(&plugins, &[], &[], &[]);
         assert_eq!(
@@ -740,6 +931,128 @@ mod tests {
             straight.is_empty(),
             "straight to a plug-in (the inspector's focus): its presets, none here"
         );
+    }
+
+    /// One maker's compressor and tester, each version a plug-in of its own
+    /// in two formats, and a plug-in that comes in one version.
+    fn in_versions() -> Vec<Plugin> {
+        let names = [
+            "Compressor Mono",
+            "Compressor MidSide",
+            "Compressor Stereo",
+            "A/B Tester x8 Stereo",
+            "A/B Tester x2 Mono",
+            "A/B Tester x2 Stereo",
+            "Spectrum x1",
+            "Spectrum x2",
+            "Spectrum x12",
+            "Oscillator Mono",
+        ];
+        let found = names.into_iter().flat_map(|name| {
+            ["clap", "vst3"].map(|format| {
+                let id = format!("{format}:{}", name.to_lowercase().replace(' ', "-"));
+                (id, name.to_owned(), format!("Maker {}", format.to_uppercase()), false)
+            })
+        });
+        plugins_of(found)
+    }
+
+    fn names(items: &[Item]) -> Vec<&str> {
+        items.iter().map(|item| item.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_plugin_in_several_versions_is_one_row_that_opens_on_them() {
+        let plugins = in_versions();
+        let effects = [EFFECTS.to_owned()];
+        let rows = plugin_items(&plugins, &[], &[], &effects);
+        assert_eq!(names(&rows), ["A/B Tester", "Compressor", "Oscillator Mono", "Spectrum"]);
+        let added: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(
+            added,
+            [
+                "versions:clap:a/b-tester-x2-stereo",
+                "versions:clap:compressor-stereo",
+                "plugin:clap:oscillator-mono",
+                "versions:clap:spectrum-x2",
+            ],
+            "+ adds the one for a pair, the smallest of them"
+        );
+        assert_eq!(rows[0].tags, ["Maker"], "one maker, and no format among the chips");
+        assert_eq!(rows[0].said(), "A/B Tester · Maker · CLAP, VST3");
+        assert_eq!(rows[0].detail, "", "the row's room is the name's");
+        let opens: Vec<bool> = rows.iter().map(|row| row.opens).collect();
+        assert_eq!(opens, [true, true, false, true], "one version with no preset holds nothing");
+
+        let inside = plugin_items(
+            &plugins,
+            &[],
+            &["vst3:a/b-tester-x2-mono".to_owned()],
+            &[EFFECTS.to_owned(), rows[0].id.clone()],
+        );
+        assert_eq!(names(&inside), ["x2 Stereo", "x8 Stereo", "x2 Mono"]);
+        assert_eq!(inside[2].id, "plugin:clap:a/b-tester-x2-mono");
+        assert_eq!(inside[2].said(), "A/B Tester x2 Mono · Maker · CLAP, VST3");
+        let on: Vec<(bool, bool)> = inside.iter().map(|row| (row.live, row.opens)).collect();
+        assert_eq!(on, [(false, false), (false, false), (true, true)], "the one on the track");
+    }
+
+    #[test]
+    fn only_a_versions_ending_is_taken_off_a_name() {
+        assert_eq!(
+            split_version("Graphic Equalizer x16 LeftRight"),
+            ("Graphic Equalizer", "x16 LeftRight")
+        );
+        assert_eq!(split_version("Crossover Stereo x8"), ("Crossover", "Stereo x8"));
+        assert_eq!(split_version("Pro-Q 4"), ("Pro-Q 4", ""));
+        assert_eq!(split_version("CompX2"), ("CompX2", ""));
+        assert_eq!(split_version("Mono"), ("Mono", ""));
+    }
+
+    /// The plug-ins as a library: what a search in them finds.
+    struct Plugins(Vec<Plugin>);
+
+    impl Library for Plugins {
+        fn sources(&self) -> Vec<Source> {
+            Vec::new()
+        }
+
+        fn items(&self, _: &str, path: &[String]) -> Vec<Item> {
+            plugin_items(&self.0, &[], &[], path)
+        }
+
+        fn load(&self, _: &str, _: &[String], _: &Item) {}
+    }
+
+    #[test]
+    fn a_search_finds_our_own_effect_first_and_a_plugin_once() {
+        let library = Plugins(built_in().chain(in_versions()).collect());
+        let effects = plugin_items(&library.0, &[], &[], &[EFFECTS.to_owned()]);
+        let offered = mixer_view_model::inserts::OFFERED.map(|(_, name)| name);
+        assert_eq!(
+            names(&effects)[..offered.len() - 1],
+            offered[..offered.len() - 1],
+            "ours, as a strip's + has them"
+        );
+        let kit = plugin_items(&library.0, &[], &[], &[INSTRUMENTS.to_owned()]);
+        assert_eq!(names(&kit), ["Drum kit"]);
+        let search = |text: &str| {
+            let query = browser::Query {
+                text: text.to_owned(),
+                tags: Vec::new(),
+            };
+            let found = browser::found(&library, &browser::Place::at(PLUGINS), &query, 100);
+            found.into_iter().map(|(_, item)| (item.id, item.name)).collect::<Vec<_>>()
+        };
+        let row = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+        assert_eq!(
+            search("compressor"),
+            [
+                row("plugin:fts:comp", "Compressor"),
+                row("versions:clap:compressor-stereo", "Compressor")
+            ]
+        );
+        assert_eq!(search("compressor midside"), [row("plugin:clap:compressor-midside", "MidSide")]);
     }
 
     #[test]

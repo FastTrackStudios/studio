@@ -43,18 +43,41 @@ pub struct Item {
     pub kind: Kind,
     /// A line of detail (a block's kind, a file's length, its folder).
     pub detail: String,
+    /// What its row says when it's pointed at, where that's more than its
+    /// name and detail (a plug-in's maker and formats).
+    pub tip: String,
     /// What search's chips filter by.
     pub tags: Vec<String>,
-    /// It holds items of its own: a press opens it.
+    /// It holds items of its own: a press on it, or on its arrow, opens it.
     pub opens: bool,
     /// In use where the browser points (the rig's block in a slot, the
     /// open session).
     pub live: bool,
     /// Its colour, `#rrggbb` (a module's).
     pub colour: Option<String>,
-    /// It opens, and is loaded too (a plug-in: opened, its presets; added,
-    /// itself): its row has a + for loading it.
+    /// It's loaded, whatever it holds (a plug-in: opened, its presets;
+    /// added, itself): its row has a + for loading it, a press picks it, and
+    /// only its arrow opens it.
     pub adds: bool,
+}
+
+impl Item {
+    /// Whether a press on its row opens it, rather than picks it.
+    #[must_use]
+    pub fn press_opens(&self) -> bool {
+        self.opens && !self.adds
+    }
+
+    /// What its row says when it's pointed at: its whole name first, which
+    /// the row cuts where it runs out of room.
+    #[must_use]
+    pub fn said(&self) -> String {
+        match (self.tip.as_str(), self.detail.as_str()) {
+            ("", "") => self.name.clone(),
+            ("", detail) => format!("{} · {detail}", self.name),
+            (tip, _) => tip.to_owned(),
+        }
+    }
 }
 
 /// Something the library does with the place it's at, or with the row
@@ -68,8 +91,8 @@ pub struct Act {
     pub asks: Option<String>,
 }
 
-/// What's searched for: words in an item's name, detail or tags, and tags
-/// it must all have.
+/// What's searched for: words in an item's name, detail, tip or tags, and
+/// tags it must all have.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Query {
     pub text: String,
@@ -84,10 +107,10 @@ impl Query {
     }
 
     /// Whether `item` is what's asked: every word somewhere in its name,
-    /// detail or tags (any case), and every tag among its tags.
+    /// detail, tip or tags (any case), and every tag among its tags.
     #[must_use]
     pub fn matches(&self, item: &Item) -> bool {
-        let said = format!("{} {} {}", item.name, item.detail, item.tags.join(" ")).to_lowercase();
+        let said = format!("{} {} {} {}", item.name, item.detail, item.tip, item.tags.join(" ")).to_lowercase();
         let words = self.text.split_whitespace().all(|word| said.contains(&word.to_lowercase()));
         let tags = self
             .tags
@@ -179,6 +202,11 @@ pub trait Library {
     /// `item` of `path` in `source` loaded where the browser points (a
     /// block into the rig's slot, a session opened, a file on a track).
     fn load(&self, source: &str, path: &[String], item: &Item);
+    /// What a row's + adds to, by name (the selected track); none when
+    /// nothing is there to add to.
+    fn adds_to(&self) -> Option<String> {
+        None
+    }
     /// Begin a potential drag from a file row.
     fn press_files(&self, _source: &str, _files: &[(Vec<String>, Item)]) {}
     fn load_files(&self, source: &str, files: &[(Vec<String>, Item)], _separate: bool) {
@@ -232,19 +260,22 @@ const SEARCH_DEPTH: usize = 6;
 
 /// What `query` finds from `place` down (search's reach: the place and
 /// everything under it, [`SEARCH_DEPTH`] deep), each with the path to the
-/// place it's in, at most `most`.
+/// place it's in, at most `most`. A plug-in it finds stands for its versions
+/// too: they're listed only when what's asked is theirs alone.
 #[must_use]
 pub fn found(library: &dyn Library, place: &Place, query: &Query, most: usize) -> Vec<(Vec<String>, Item)> {
     let mut out = Vec::new();
-    let mut open = vec![place.path.clone()];
-    while let Some(path) = open.pop() {
+    let mut open = vec![(place.path.clone(), false)];
+    while let Some((path, in_a_found_plugin)) = open.pop() {
         for item in library.items(&place.source, &path) {
+            let hit = query.matches(&item);
+            let plugin = item.kind == Kind::Plugin;
             if item.opens && path.len() < place.path.len() + SEARCH_DEPTH {
                 let mut deeper = path.clone();
                 deeper.push(item.id.clone());
-                open.push(deeper);
+                open.push((deeper, hit && plugin));
             }
-            if query.matches(&item) {
+            if hit && !(plugin && in_a_found_plugin) {
                 out.push((path.clone(), item));
                 if out.len() >= most {
                     return out;
@@ -377,6 +408,74 @@ mod tests {
             .len(),
             1
         );
+    }
+
+    /// A compressor in two versions.
+    struct Versions;
+
+    impl Library for Versions {
+        fn sources(&self) -> Vec<Source> {
+            Vec::new()
+        }
+
+        fn items(&self, _: &str, path: &[String]) -> Vec<Item> {
+            let version = |id: &str| Item {
+                detail: "Compressor".into(),
+                ..item(id, Kind::Plugin, &[], false)
+            };
+            match path {
+                [] => vec![item("Compressor", Kind::Plugin, &[], true)],
+                _ => vec![version("Stereo"), version("MidSide")],
+            }
+        }
+
+        fn load(&self, _: &str, _: &[String], _: &Item) {}
+    }
+
+    #[test]
+    fn a_plugin_found_stands_for_its_versions_until_one_is_asked_for() {
+        let names = |text: &str| {
+            let query = Query {
+                text: text.into(),
+                tags: Vec::new(),
+            };
+            found(&Versions, &Place::at("plugins"), &query, 10)
+                .into_iter()
+                .map(|(_, item)| item.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("compressor"), ["Compressor"]);
+        assert_eq!(names("compressor midside"), ["MidSide"]);
+    }
+
+    #[test]
+    fn a_plugin_is_picked_by_a_press_and_a_folder_opened() {
+        let plugin = Item {
+            adds: true,
+            ..item("Compressor", Kind::Plugin, &[], true)
+        };
+        assert!(!plugin.press_opens(), "its arrow opens it");
+        assert!(item("Effects", Kind::Folder, &[], true).press_opens());
+    }
+
+    #[test]
+    fn a_row_says_its_whole_name_and_search_reads_what_it_says() {
+        let take = Item {
+            detail: "WAV".into(),
+            ..item("A long name for a take", Kind::Audio, &[], false)
+        };
+        assert_eq!(take.said(), "A long name for a take · WAV");
+        assert_eq!(item("Effects", Kind::Folder, &[], true).said(), "Effects");
+        let plugin = Item {
+            tip: "Compressor · A maker · CLAP, VST3".into(),
+            ..item("Compressor", Kind::Plugin, &[], false)
+        };
+        assert_eq!(plugin.said(), "Compressor · A maker · CLAP, VST3");
+        let query = Query {
+            text: "vst3".into(),
+            tags: Vec::new(),
+        };
+        assert!(query.matches(&plugin), "a format is found, though no chip says it");
     }
 
     #[test]

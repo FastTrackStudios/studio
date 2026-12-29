@@ -6,9 +6,10 @@
 //! | gesture | does |
 //! |---|---|
 //! | press a row that holds things | opens it |
-//! | press any other row | picks it, and auditions it |
+//! | press any other row, or a plug-in | picks it, and auditions it |
 //! | double press · Enter | loads the picked row where the browser points |
-//! | a row's + (a plug-in) | loads it, though it opens |
+//! | a row's + (a plug-in) | loads it |
+//! | a row's arrow | opens it |
 //! | a footer button | the library's act on the place, or on the row picked |
 //! | a path bar step | back up to it |
 //! | a chip | that tag on or off |
@@ -33,15 +34,16 @@ const SIDE: &str = "#1d1e22";
 const RULE: &str = "#2a2c31";
 const TEXT: &str = "#e5e7eb";
 const DIM: &str = "#8b9099";
-const FAINT: &str = "#5d6169";
 const LIT: &str = "#2f6fea";
 const RAISED: &str = "#26282d";
 
 /// The browser: the app's [`Libraries`] in context draw what's in it.
 /// `revision`: a number the app moves on when what's in its library
 /// changed (an edit, another track selected), so it's drawn again.
+/// `follows`: what it follows is on screen beside it; its link is drawn only
+/// then.
 #[component]
-pub fn Browser(#[props(default)] revision: u64) -> Element {
+pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows: bool) -> Element {
     let _ = revision;
     let Some(library) = try_use_context::<Libraries>() else {
         return rsx! { div { style: "padding:12px; color:{DIM};", "Nothing to browse here" } };
@@ -77,12 +79,18 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
     } else {
         found(library.0.as_ref(), &at, &asked, MOST)
     };
-    let chips: Vec<String> = tags_of(&rows.iter().map(|(_, item)| item.clone()).collect::<Vec<_>>())
-        .into_iter()
-        .filter(|tag| !asked.tags.iter().any(|on| on.eq_ignore_ascii_case(tag)))
-        .take(CHIPS)
-        .collect();
+    // Only while something's searched for: walking in moves nothing down.
+    let chips: Vec<String> = if asked.is_empty() {
+        Vec::new()
+    } else {
+        tags_of(&rows.iter().map(|(_, item)| item.clone()).collect::<Vec<_>>())
+            .into_iter()
+            .filter(|tag| !asked.tags.iter().any(|on| on.eq_ignore_ascii_case(tag)))
+            .take(CHIPS)
+            .collect()
+    };
     let steps = library.0.names(&at.source, &at.path);
+    let adds_to = library.0.adds_to();
     let source_name = sources
         .iter()
         .find(|source| source.id == at.source)
@@ -129,10 +137,10 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
             loading.0.load_files(&place.peek().source, &files.peek(), separate);
             return;
         }
-        let Some((path, id)) = picked.peek().clone() else { return };
-        let place = place.peek().clone();
-        if let Some(item) = loading.0.items(&place.source, &path).into_iter().find(|item| item.id == id) {
-            loading.0.load(&place.source, &path, &item);
+        // The one lit: not one picked before a search that leaves it out.
+        if let Some((path, item)) = &picked_row {
+            let source = place.peek().source.clone();
+            loading.0.load(&source, path, item);
         }
     };
     rsx! {
@@ -151,13 +159,15 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
             div { style: "flex:none; height:30px; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid {RULE};",
                 span { style: "flex:none; font-weight:600;", "Browser" }
                 span { style: "flex:1 1 auto; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{label}" }
-                div {
-                    "data-browser-link": "{linked()}",
-                    title: if linked() { "Following the selection: press to stay put" } else { "Staying put: press to follow the selection" },
-                    style: "flex:none; width:24px; height:20px; display:flex; align-items:center; justify-content:center; border-radius:5px; cursor:pointer; background:{link_ground};",
-                    onclick: move |_| linked.toggle(),
-                    svg { width: "13", height: "13", view_box: "0 0 16 16", style: "width:13px; height:13px;",
-                        path { d: "M6.5 9.5 9.5 6.5M7 4.5l1.5-1.5a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5 7.5 13A2.5 2.5 0 0 1 4 9.5L5.5 8", fill: "none", stroke: "#ffffff", stroke_width: "1.5", stroke_linecap: "round" }
+                if follows {
+                    div {
+                        "data-browser-link": "{linked()}",
+                        title: if linked() { "Following the selection: press to stay put" } else { "Staying put: press to follow the selection" },
+                        style: "flex:none; width:24px; height:20px; display:flex; align-items:center; justify-content:center; border-radius:5px; cursor:pointer; background:{link_ground};",
+                        onclick: move |_| linked.toggle(),
+                        svg { width: "13", height: "13", view_box: "0 0 16 16", style: "width:13px; height:13px;",
+                            path { d: "M6.5 9.5 9.5 6.5M7 4.5l1.5-1.5a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5 7.5 13A2.5 2.5 0 0 1 4 9.5L5.5 8", fill: "none", stroke: "#ffffff", stroke_width: "1.5", stroke_linecap: "round" }
+                        }
                     }
                 }
             }
@@ -226,7 +236,7 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
                         }
                         for (depth, step, ink) in steps.into_iter().enumerate().map(|(depth, step)| (depth, step, if depth + 1 == depth_now { TEXT } else { DIM })) {
                             span { key: "{depth}", style: "display:flex; align-items:center; gap:2px;",
-                                span { style: "color:{FAINT};", "›" }
+                                span { "›" }
                                 span {
                                     style: "cursor:pointer; color:{ink};",
                                     onclick: move |_| {
@@ -241,7 +251,7 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
                     // What's here, or what search found.
                     div { "data-browser-list": "", style: "flex:1 1 0; min-height:0; overflow-y:scroll; padding:3px;",
                         if rows.is_empty() {
-                            div { style: "padding:10px; color:{FAINT};", if asked.is_empty() { "Nothing here" } else { "Nothing found" } }
+                            div { style: "padding:10px; color:{DIM};", if asked.is_empty() { "Nothing here" } else { "Nothing found" } }
                         }
                         for (path, item) in rows {
                             Row {
@@ -249,6 +259,7 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
                                 path: path.clone(),
                                 item: item.clone(),
                                 searching: !asked.is_empty(),
+                                adds_to: adds_to.clone(),
                                 picked: if item.kind==Kind::Audio {files.read().iter().any(|(p,f)|p==&path&&f.id==item.id)} else {picked() == Some((path.clone(), item.id.clone()))},
                                 ondown: {
                                     let library=library.clone();
@@ -268,17 +279,15 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
                                     move |(path, item): (Vec<String>, Item)| {
                                         let source = place.peek().source.clone();
                                         if item.kind!=Kind::Audio{files.write().clear();}
-                                        if item.opens {
-                                            let mut into = path.clone();
-                                            into.push(item.id.clone());
-                                            place.set(Place { source, path: into });
-                                            query.set(Query::default());
-                                            picked.set(None); files.write().clear();
-                                        } else {
-                                            picked.set(Some((path.clone(), item.id.clone())));
-                                            library.0.audition(&source, &path, &item);
-                                        }
+                                        picked.set(Some((path.clone(), item.id.clone())));
+                                        library.0.audition(&source, &path, &item);
                                     }
+                                },
+                                onopen: move |(path, item): (Vec<String>, Item)| {
+                                    let source = place.peek().source.clone();
+                                    place.set(Place { source, path }.inside(&item.id));
+                                    query.set(Query::default());
+                                    picked.set(None); files.write().clear();
                                 },
                                 onload: {
                                     let library = library.clone();
@@ -291,7 +300,7 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
                         }
                     }
                     // The footer: how many, and what can be done here.
-                    div { "data-browser-footer": "", style: "flex:none; min-height:28px; display:flex; align-items:center; gap:6px; padding:3px 8px; border-top:1px solid {RULE}; color:{FAINT}; font-size:11px;",
+                    div { "data-browser-footer": "", style: "flex:none; min-height:28px; display:flex; align-items:center; gap:6px; padding:3px 8px; border-top:1px solid {RULE}; color:{DIM}; font-size:11px;",
                         if let Some((act, name)) = asking() {
                             input {
                                 "data-browser-name": "",
@@ -351,41 +360,62 @@ pub fn Browser(#[props(default)] revision: u64) -> Element {
 }
 
 /// One row: its glyph (in its colour), its name, its detail; lit while
-/// picked, a dot while it's live.
+/// picked, a dot while it's live. Its + is dim with nothing to add to
+/// (`adds_to`), its arrow at the right edge.
 #[component]
 fn Row(
     path: Vec<String>,
     item: Item,
     searching: bool,
+    adds_to: Option<String>,
     picked: bool,
     ondown: EventHandler<(Vec<String>, Item, bool)>,
     onpress: EventHandler<(Vec<String>, Item)>,
+    onopen: EventHandler<(Vec<String>, Item)>,
     onload: EventHandler<(Vec<String>, Item)>,
 ) -> Element {
     let ink = item.colour.clone().unwrap_or_else(|| DIM.to_owned());
     let (ground, text) = if picked { (LIT, "#ffffff") } else { ("transparent", TEXT) };
     let class = if picked { "" } else { "fts-browse-row" };
-    let detail_ink = if picked { "#dbe6ff" } else { FAINT };
-    let down = (path.clone(), item.clone());
-    let (pressing, loading, adding) = ((path.clone(), item.clone()), (path.clone(), item.clone()), (path, item.clone()));
+    let dim = if picked { "#dbe6ff" } else { DIM };
+    let detailed = !item.detail.is_empty() && (searching || item.kind != Kind::Folder);
+    let name_grows = u8::from(!detailed);
+    let (add_tip, add_class, add_look) = match adds_to {
+        Some(to) => (format!("Add to {to}"), "fts-browse-chip", "cursor:pointer;"),
+        None => ("No track selected".to_owned(), "", "cursor:default; opacity:0.4;"),
+    };
+    let down = (path, item.clone());
+    let (pressing, loading, adding, opening) = (down.clone(), down.clone(), down.clone(), down.clone());
+    // A double press on a folder opens it with the first: the second falls on
+    // the row that came under the pointer, and doesn't load that.
+    let mut presses = use_signal(|| 0_u32);
     rsx! {
         div {
             class,
             "data-browser-item": "{item.name}",
             "data-browser-kind": "{item.kind:?}",
-            title: "{item.detail}",
+            "data-picked": "{picked}",
+            title: item.said(),
             style: "height:24px; display:flex; align-items:center; gap:7px; padding:0 7px; border-radius:5px; cursor:default; background:{ground}; color:{text};",
-            onmousedown:move |e| if down.1.kind==Kind::Audio {ondown.call((down.0.clone(),down.1.clone(),e.modifiers().ctrl()||e.modifiers().meta()))},
-            onclick: move |_| onpress.call(pressing.clone()),
+            onmousedown: move |e| {
+                presses += 1;
+                if down.1.kind == Kind::Audio {
+                    ondown.call((down.0.clone(), down.1.clone(), e.modifiers().ctrl() || e.modifiers().meta()));
+                }
+            },
+            onclick: move |_| {
+                let press = if pressing.1.press_opens() { onopen } else { onpress };
+                press.call(pressing.clone());
+            },
             ondoubleclick: move |_| {
-                if !loading.1.opens {
+                if *presses.peek() > 1 && !loading.1.press_opens() {
                     onload.call(loading.clone());
                 }
             },
             Glyph { kind: item.kind, ink: if picked { "#ffffff".to_owned() } else { ink } }
-            span { style: "flex:0 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{item.name}" }
-            if !item.detail.is_empty() && (searching || item.kind != Kind::Folder) {
-                span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:{detail_ink}; font-size:11px;", "{item.detail}" }
+            span { style: "flex:{name_grows} 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{item.name}" }
+            if detailed {
+                span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:{dim}; font-size:11px;", "{item.detail}" }
             }
             if item.live {
                 div { title: "In use", style: "flex:none; width:6px; height:6px; border-radius:3px; background:#22c55e;" }
@@ -393,18 +423,30 @@ fn Row(
             if item.adds {
                 div {
                     "data-browser-add": "{item.name}",
-                    title: "Add",
-                    class: "fts-browse-chip",
-                    style: "flex:none; width:18px; height:16px; display:flex; align-items:center; justify-content:center; border-radius:4px; border:1px solid {RULE}; color:{TEXT}; font-size:12px; cursor:pointer;",
+                    title: add_tip,
+                    class: add_class,
+                    style: "flex:none; width:18px; height:16px; display:flex; align-items:center; justify-content:center; border-radius:4px; border:1px solid {RULE}; color:{TEXT}; font-size:12px; {add_look}",
                     onclick: move |event| {
                         event.stop_propagation();
                         onload.call(adding.clone());
                     },
+                    // Two quick presses are two adds, not the row's as well.
+                    ondoubleclick: move |event| event.stop_propagation(),
                     "+"
                 }
             }
             if item.opens {
-                span { style: "flex:none; color:{FAINT};", "›" }
+                div {
+                    "data-browser-open": "{item.name}",
+                    // As tall as the row and wider than the sign, to press.
+                    style: "flex:none; width:16px; height:24px; margin:0 -6px; display:flex; align-items:center; justify-content:center; color:{dim}; cursor:pointer;",
+                    onclick: move |event| {
+                        event.stop_propagation();
+                        onopen.call(opening.clone());
+                    },
+                    ondoubleclick: move |event| event.stop_propagation(),
+                    "›"
+                }
             }
         }
     }
