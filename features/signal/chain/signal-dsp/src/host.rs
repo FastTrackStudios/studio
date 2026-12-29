@@ -129,6 +129,24 @@ impl SignalHost for NoHost {
     }
 }
 
+/// Files from this computer's disk: one named by its path is read there, one
+/// named by its place in the Signal home (`rig-library/…`, as a window's
+/// list of files gives it) is looked for in this computer's.
+#[cfg(feature = "disk")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DiskHost;
+
+#[cfg(feature = "disk")]
+impl SignalHost for DiskHost {
+    fn load_file(&self, asset: &AssetRef) -> Result<Vec<u8>, HostError> {
+        let path = studio_utils::home::locate(&asset.path).map_err(|why| HostError::NotFound(alloc::format!("{why}")))?;
+        std::fs::read(path).map_err(|why| match why.kind() {
+            std::io::ErrorKind::NotFound => HostError::NotFound(asset.path.clone()),
+            _ => HostError::Failed(alloc::format!("{}: {why}", asset.path)),
+        })
+    }
+}
+
 /// Files from a map of path → bytes: the browser (models arrive over
 /// HTTP before the graph is built) and tests.
 #[derive(Clone, Debug, Default)]

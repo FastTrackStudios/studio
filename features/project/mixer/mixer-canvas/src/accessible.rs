@@ -117,6 +117,17 @@ fn control(area: &str, track: &str, values: &Values) -> AccessibleChild {
                 max: 24.0,
             },
         ),
+        "send-level" => {
+            let level = values.text_of("track.send_level").unwrap_or("-inf");
+            slider(
+                format!("{level} dB to {}", values.text_of("track.send_name").unwrap_or_default()),
+                AccessibleRange {
+                    now: level.parse().unwrap_or(-60.0),
+                    min: -60.0,
+                    max: 12.0,
+                },
+            )
+        }
         "mute" => switch("track.mute"),
         "solo" => switch("track.solo"),
         "solo-safe" => switch("track.solo_safe"),

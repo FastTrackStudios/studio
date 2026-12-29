@@ -1,6 +1,6 @@
 //! Typed entry: what someone types over a readout, as the action it asks
 //! for. No action of its own: a typed level is a `SetVolume`, a typed pan
-//! a `SetPan`, a typed trim a `SetTrim`, typed notes a `SetNotes`, a typed
+//! a `SetPan`, a typed trim a `SetTrim`, a typed send a `SetSendLevel`, typed notes a `SetNotes`, a typed
 //! name a `RenameTrack`.
 //!
 //! - A level: `-6`, `-6.5dB`, `-inf` (silence) or `0` (unity) set it; a
@@ -102,14 +102,22 @@ pub fn trim(text: &str, db: f64) -> Result<f64, Typed> {
     Ok(db)
 }
 
+/// A level as it's typed: `-6.0`, `-inf`.
+fn level_text(gain: f64) -> String {
+    if gain <= 0.0 {
+        "-inf".to_owned()
+    } else {
+        format!("{:.1}", 20.0 * gain.log10())
+    }
+}
+
 /// What `entry` on `strip` holds now, as it's typed: what a field over it
 /// starts with (`-6.0`, `-inf`, `C`, `30L`, `+1.5`, the name, the notes),
 /// read back by [`typed`] as the same value.
 #[must_use]
 pub fn shown(entry: Entry, strip: &Strip) -> String {
     match entry {
-        Entry::Volume if strip.volume <= 0.0 => "-inf".to_owned(),
-        Entry::Volume => format!("{:.1}", 20.0 * strip.volume.log10()),
+        Entry::Volume => level_text(strip.volume),
         Entry::Pan => {
             let percent = (strip.pan.clamp(-1.0, 1.0) * 100.0).round();
             if percent == 0.0 {
@@ -120,6 +128,7 @@ pub fn shown(entry: Entry, strip: &Strip) -> String {
                 format!("{percent}R")
             }
         }
+        Entry::Send(_) => strip.send.as_ref().map(|send| level_text(send.gain)).unwrap_or_default(),
         // A leading `+` moves a trim: a positive one is written without it.
         Entry::Trim => format!("{:.1}", strip.trim),
         Entry::Name => strip.name.clone(),
@@ -149,6 +158,10 @@ pub fn typed(entry: Entry, strip: &Strip, text: &str) -> Result<Edit, Typed> {
             db: trim(text, strip.trim)?,
         }
         .into(),
+        Entry::Send(id) => {
+            let now = strip.send.as_ref().filter(|send| send.id == id).map_or(1.0, |send| send.gain);
+            crate::sends::set_level(id, level(text, now)?)
+        }
         Entry::Name => {
             let name = text.trim();
             if name.is_empty() {

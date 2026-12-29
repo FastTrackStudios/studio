@@ -135,6 +135,9 @@ pub struct MediaCurve {
     pub points: Vec<(f32, f32)>,
 }
 
+/// A head's values at a height (pixels), from those it was made with.
+pub type AtHeight = Arc<dyn Fn(Values, f64) -> Values + Send + Sync>;
+
 /// A row's head in the track panel.
 #[derive(Clone)]
 pub struct Head {
@@ -145,6 +148,20 @@ pub struct Head {
     pub key: u64,
     /// Where its page puts the strip's meter, when it has one.
     pub meter: Option<MeterSlot>,
+    /// What of it stands by its height (an icon, a number), as the rows'
+    /// zoom changes that. None: its page does it all.
+    pub at_height: Option<AtHeight>,
+}
+
+impl Head {
+    /// Its values, drawn `height` tall.
+    #[must_use]
+    pub fn values_at(&self, height: f64) -> Values {
+        match &self.at_height {
+            Some(at) => at(self.values.clone(), height),
+            None => self.values.clone(),
+        }
+    }
 }
 
 /// A meter in a head: its box in the head, its ink, and whose levels it
