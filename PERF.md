@@ -1673,3 +1673,23 @@ nothing lost at home in any of them. In an hour, once the first minute is over:
 | 1 % lost, 80 ms, 10 ms jitter | listening | 1,554 ms | 0 |
 | Relay | mixing | 792 ms | 17 |
 | Relay | listening | 1,595 ms | 0 |
+
+## Layered instruments: a whole kit (28 December, battleship at a load of 30)
+
+Twelve drums of four layers each, two mics a layer: 48 samplers, all twelve
+drums struck in the same block, every 20 blocks. A block is 256 frames at
+48 kHz: 5,333 us. Three runs; the worst blocks of a run (up to 19 ms) are the
+computer's other work, as they come in silent stretches too (1.1 ms, where
+the middle block takes 0.04).
+
+```sh
+cargo test --release -p sound-layers-engine --lib -- --ignored --nocapture a_kit_of_twelve
+```
+
+| Block | At best | The middle one |
+|---|---:|---:|
+| Nothing sounds | 36 us | 38 to 43 us |
+| All twelve struck in it | 1,225 us | 1,341 to 1,963 us |
+| They ring on | 301 us | 912 to 1,076 us |
+
+Loading the 48 layers (synthetic packs, short samples): 68 to 213 ms.

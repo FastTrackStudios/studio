@@ -2932,6 +2932,8 @@ fn flush_denormal(x: f32) -> f32 {
 }
 
 mod pairs;
+mod strike;
+pub use strike::StrikeShape;
 
 // ── Voice pool ────────────────────────────────────────────────────────────────
 
@@ -3030,6 +3032,9 @@ pub struct VoicePool {
     /// [`Self::reserve_pitch_shifters`]), and the scratch that primes them.
     shifters: Vec<[crate::engine::pitch_shift::PitchShifter; 2]>,
     prime_scratch: (Vec<f32>, Vec<f32>),
+    /// What the caller asks of the voices it starts from here on (see
+    /// [`shape_strikes`](Self::shape_strikes)).
+    shape: Option<StrikeShape>,
 }
 
 impl Default for VoicePool {
@@ -3057,6 +3062,7 @@ impl VoicePool {
             finished: Vec::new(),
             shifters: Vec::new(),
             prime_scratch: (Vec::new(), Vec::new()),
+            shape: None,
         }
     }
 
@@ -3079,6 +3085,7 @@ impl VoicePool {
             finished: Vec::new(),
             shifters: Vec::new(),
             prime_scratch: (Vec::new(), Vec::new()),
+            shape: None,
         }
     }
 
@@ -3153,6 +3160,7 @@ impl VoicePool {
         // New voices sound at the current wheel position.
         voice.bend = self.bend;
         voice.strike = self.strike;
+        self.shaped(&mut voice);
         if let Some(t) = voice.tm2.as_deref_mut() {
             // A Time Machine II voice reads through its own machine.
             t.origin = self.now;
