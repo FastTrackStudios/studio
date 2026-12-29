@@ -22446,6 +22446,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
+ "tempfile",
  "test-plugins",
  "tracing",
  "tracing-subscriber",
@@ -22484,6 +22485,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
+ "studio-utils",
  "tracing",
  "vocal-leveling-dsp",
 ]
@@ -24362,7 +24364,6 @@ dependencies = [
  "sound-layers-engine",
  "sound-link",
  "sound-stream",
- "studio-utils",
  "sync",
  "synth",
  "synth-dsp",
