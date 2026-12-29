@@ -46,6 +46,9 @@ pub struct SpectraFrame {
     pub input: [f32; BINS],
     pub wet: [f32; BINS],
     pub output: [f32; BINS],
+    /// The wet's peak since the last look, left and right, 1 being full
+    /// scale.
+    pub level: [f32; 2],
 }
 
 impl Default for SpectraFrame {
@@ -54,6 +57,7 @@ impl Default for SpectraFrame {
             input: [FLOOR_DB; BINS],
             wet: [FLOOR_DB; BINS],
             output: [FLOOR_DB; BINS],
+            level: [0.0; 2],
         }
     }
 }
@@ -116,6 +120,8 @@ struct Lane {
     held: Vec<f32>,
     stopped_s: f64,
     shown: [f32; BINS],
+    /// The peak of what the last look took in, left and right.
+    level: [f32; 2],
 }
 
 impl Lane {
@@ -125,6 +131,7 @@ impl Lane {
             held: vec![0.0; FFT * 2],
             stopped_s: 0.0,
             shown: [FLOOR_DB; BINS],
+            level: [0.0; 2],
         }
     }
 
@@ -132,6 +139,7 @@ impl Lane {
         while self.ring.pop().is_ok() {}
         self.held.fill(0.0);
         self.shown = [FLOOR_DB; BINS];
+        self.level = [0.0; 2];
     }
 
     /// Take what has arrived; how many samples.
@@ -140,6 +148,15 @@ impl Lane {
         while let Ok(sample) = self.ring.pop() {
             self.held.push(sample);
             taken = taken.saturating_add(1);
+        }
+        // Between blocks it holds.
+        if taken > 0 {
+            let new = self.held.len().saturating_sub(taken);
+            let peak = |channel: usize| {
+                let samples = self.held.iter().skip(new.saturating_add(channel)).step_by(2);
+                samples.fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
+            };
+            self.level = [peak(0), peak(1)];
         }
         let extra = self.held.len().saturating_sub(FFT * 2);
         self.held.drain(..extra);
@@ -207,6 +224,7 @@ impl Spectra {
                 // Between blocks it holds; after the sound stops it falls.
                 if lane.stopped_s > STOPPED_S {
                     lane.held.fill(0.0);
+                    lane.level = [0.0; 2];
                     for shown in &mut lane.shown {
                         *shown = (*shown - fall).max(FLOOR_DB);
                     }
@@ -237,6 +255,7 @@ impl Spectra {
             input: input.shown,
             wet: wet.shown,
             output: output.shown,
+            level: wet.level,
         }
     }
 }
