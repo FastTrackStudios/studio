@@ -32,6 +32,15 @@ const PX_PER_NOTCH: f64 = 40.0;
 /// How often a moving face (an LFO, an echo) is painted again.
 const FACE_FPS: u32 = 30;
 
+/// How many notches up a wheel turned: a window's own turn is above nought
+/// going up (only what a web handler hears is turned round).
+fn notches(delta: &BlitzWheelDelta) -> f64 {
+    match delta {
+        BlitzWheelDelta::Lines(_, y) => *y,
+        BlitzWheelDelta::Pixels(_, y) => y / PX_PER_NOTCH,
+    }
+}
+
 type Shared = Rc<RefCell<Result<LiveSurface, String>>>;
 /// What the face's controls changed, for the component to hand on.
 type Edits = Rc<RefCell<Vec<(String, f64)>>>;
@@ -233,11 +242,7 @@ impl Widget for Widgeted {
                 face.cancel();
             }
             UiEvent::Wheel(e) => {
-                let notches = match e.delta {
-                    BlitzWheelDelta::Lines(_, y) => -y,
-                    BlitzWheelDelta::Pixels(_, y) => -y / PX_PER_NOTCH,
-                };
-                face.wheel(f64::from(e.element.x), f64::from(e.element.y), notches, mods(e.mods));
+                face.wheel(f64::from(e.element.x), f64::from(e.element.y), notches(&e.delta), mods(e.mods));
             }
             _ => {}
         }
@@ -265,5 +270,17 @@ impl Widget for Widgeted {
         face.paint_vectors(&mut scene, width, height, scale);
         self.hand_on(face);
         scene
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wheel_turned_up_is_notches_up() {
+        assert_eq!(notches(&BlitzWheelDelta::Lines(0.0, 1.0)), 1.0);
+        assert_eq!(notches(&BlitzWheelDelta::Lines(0.0, -3.0)), -3.0);
+        assert_eq!(notches(&BlitzWheelDelta::Pixels(0.0, 80.0)), 2.0);
     }
 }
