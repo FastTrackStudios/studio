@@ -84,8 +84,6 @@ UIBackgroundModes = ["audio"]
 # Signal's rig hears the instrument through the microphone or an audio
 # interface, asked only when Load is pressed.
 NSMicrophoneUsageDescription = "Signal plays your instrument through its rig: it listens to the microphone or your audio interface's input."
-# No crypto beyond the system's: no export-compliance documents.
-ITSAppUsesNonExemptEncryption = false
 # ProMotion phones draw at 120 Hz: without this key iOS holds an iPhone app's
 # frames (CADisplayLink's and CAMetalLayer's) to 60.
 CADisableMinimumFrameDurationOnPhone = true

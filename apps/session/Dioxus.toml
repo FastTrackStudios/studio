@@ -62,7 +62,6 @@ NSLocalNetworkUsageDescription = "Session opens songs on your other computers, a
 NSMicrophoneUsageDescription = "Session records your songs: it listens to the microphone or your audio interface's inputs."
 # The set keeps playing with the screen locked or another app up.
 UIBackgroundModes = ["audio"]
-ITSAppUsesNonExemptEncryption = false
 CADisableMinimumFrameDurationOnPhone = true
 # Songs and setlists in the Files app (Documents).
 UIFileSharingEnabled = true

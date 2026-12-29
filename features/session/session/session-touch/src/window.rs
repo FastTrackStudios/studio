@@ -2,15 +2,17 @@
 //! band's song, and touched. `SESSION_TOUCH_SHOTS=<folder>` keeps the pictures.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use dioxus::prelude::*;
 use headless_window::Headless;
+use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
 use track::TrackId;
 
-use crate::{Page, SetSong, Touch, TouchSession};
+use crate::{Far, Page, SetSong, Touch, TouchSession};
 
 const PHONE: (u32, u32) = (402, 874);
 const TABLET: (u32, u32) = (820, 1180);
@@ -24,7 +26,7 @@ thread_local! {
 }
 
 #[component]
-fn Held(page: Page, wide: bool) -> Element {
+fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
     let mut project = use_signal(|| view_fixtures::named("band").expect("the band").project);
     let playhead = use_signal(|| 5.0_f64);
     let playing = use_signal(|| true);
@@ -62,8 +64,11 @@ fn Held(page: Page, wide: bool) -> Element {
         }
     });
     let nothing = use_callback(|_: bool| {});
+    let far = use_signal(|| far.clone());
     let open = use_callback(|_: usize| {});
     let record = use_callback(|()| {});
+    let known = use_signal(|| 0_u64);
+    let shaped = use_callback(|media: MediaId| Some(recorded(&media)));
     use_context_provider(|| Touch {
         project: project.into(),
         playhead: playhead.into(),
@@ -78,6 +83,11 @@ fn Held(page: Page, wide: bool) -> Element {
         undo: nothing,
         record: Some(record),
         recording: off.into(),
+        far: far.into(),
+        shapes: Some(crate::Shapes {
+            of: shaped,
+            version: known.into(),
+        }),
         now_ms: || 0.0,
     });
     let width = f64::from(if wide { TABLET.0 } else { PHONE.0 });
@@ -87,16 +97,34 @@ fn Held(page: Page, wide: bool) -> Element {
     }
 }
 
+/// A made-up recording: beats that die away, slower the longer its name.
+fn recorded(media: &MediaId) -> Arc<MediaPeaks> {
+    const HZ: u32 = 4_000;
+    let beats = 0.5 / (1.0 + (media.0.len() % 3) as f32);
+    let heard = (0..HZ * 60)
+        .map(|n| {
+            let at = n as f32 / HZ as f32 * beats;
+            (1.0 - at.fract()).powi(3) * if n % 2 == 0 { 0.8 } else { -0.8 }
+        })
+        .collect();
+    Arc::new(MediaPeaks::of(&Decoded::new(HZ, HZ, vec![heard])))
+}
+
 fn opened(page: Page, wide: bool) -> Headless {
+    opened_far(page, wide, None)
+}
+
+fn opened_far(page: Page, wide: bool, far: Option<Far>) -> Headless {
+    let kind = far.as_ref().map_or("", |far| if far.cut { "-cut" } else { "-far" });
     let mut window = Headless::new(
-        VirtualDom::new_with_props(Held, HeldProps { page, wide }),
+        VirtualDom::new_with_props(Held, HeldProps { page, wide, far }),
         if wide { TABLET } else { PHONE },
         0.0,
     );
     window.settle(0.0);
     window.settle(50.0);
     if let Some(folder) = std::env::var_os("SESSION_TOUCH_SHOTS") {
-        let name = format!("native-{page:?}-{}.png", if wide { 820 } else { 402 }).to_lowercase();
+        let name = format!("native-{page:?}{kind}-{}.png", if wide { 820 } else { 402 }).to_lowercase();
         headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).expect("kept");
     }
     window
@@ -146,4 +174,52 @@ fn a_finger_along_a_fader_moves_that_strip_only() {
             .collect::<Vec<_>>()
     };
     assert_eq!(others(&after), others(&before));
+}
+
+fn far(cut: bool) -> Far {
+    Far {
+        name: "Studio".into(),
+        says: if cut { "Lost" } else { "38 ms" }.into(),
+        cut,
+        heard: !cut,
+    }
+}
+
+#[test]
+fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
+    for page in [Page::Play, Page::Mixer, Page::Arrange, Page::Record] {
+        let up = opened_far(page, false, Some(far(false)));
+        assert!(up.find("[data-touch-cut]").is_none(), "{page:?}");
+        assert!(up.find("[data-touch-line]").is_some(), "{page:?}: the mark for the line");
+        let cut = opened_far(page, false, Some(far(true)));
+        let (_, _, wide, _) = cut.find("[data-touch-cut]").expect("said over the page");
+        assert!(wide > 350.0, "{page:?}: across the phone");
+    }
+    let mute = "[data-touch=mute]";
+    let pressed = |cut: bool| {
+        NOW.with_borrow_mut(|now| now.1.clear());
+        let mut window = opened_far(Page::Mixer, false, Some(far(cut)));
+        // The button's own colour, beside its letter.
+        let looks = |window: &mut Headless| {
+            let (x, y) = window.middle(mute).expect("a mute");
+            let picture = window.pixels();
+            let at = 4 * (y as usize * picture.width as usize + x as usize - 16);
+            picture.rgba[at..at + 3].to_vec()
+        };
+        let before = looks(&mut window);
+        let at = window.middle(mute).expect("a mute");
+        window.down(at, 60.0);
+        window.up(at, 70.0);
+        window.settle(100.0);
+        (NOW.with_borrow(|now| now.1.len()), looks(&mut window) != before)
+    };
+    assert_eq!(pressed(false), (1, true));
+    assert_eq!(pressed(true), (0, false), "not made, and not shown as if it were");
+}
+
+#[test]
+fn the_arrangement_shows_its_recordings() {
+    let window = opened(Page::Arrange, false);
+    let (_, _, wide, high) = window.find("[data-touch-wave]").expect("a waveform");
+    assert!(wide > 20.0 && high > 50.0, "{wide} x {high}");
 }

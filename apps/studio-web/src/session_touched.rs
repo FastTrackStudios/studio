@@ -125,6 +125,7 @@ pub fn TouchedSession(
     let mut playing = use_signal(|| source.borrow().shown().playing);
     let mut looping = use_signal(|| false);
     let mut levels = use_signal(Vec::new);
+    let mut known_shapes = use_signal(|| 0_u64);
     let mut songs = use_signal(|| touch.songs.clone());
     let mut open = use_signal(|| song.song);
     if *songs.peek() != touch.songs {
@@ -173,6 +174,10 @@ pub fn TouchedSession(
                     }
                     if now - metered.get() > METER_MS {
                         metered.set(now);
+                        let more = there.as_ref().map_or(0, |there| media::PeakStore::version(&*there.shapes));
+                        if *known_shapes.peek() != more {
+                            known_shapes.set(more);
+                        }
                         let read = latest.borrow().levels.clone().map(|read| read()).unwrap_or_default();
                         if *levels.peek() != read {
                             levels.set(read);
@@ -233,6 +238,24 @@ pub fn TouchedSession(
     let on_open = touch.on_open;
     let go = use_callback(move |n: usize| on_open.call(n));
     let recording = use_signal(|| false);
+    let mut far = use_signal(|| None::<session_touch::Far>);
+    let now = line.as_ref().and_then(|(known, _)| {
+        let known = known.read();
+        let there = known.there.as_ref()?;
+        Some(session_touch::Far {
+            name: there.name.clone(),
+            says: there.mark(),
+            cut: there.is_cut_off(),
+            heard: there.is_heard(),
+        })
+    });
+    if *far.peek() != now {
+        far.set(now);
+    }
+    // What the recordings look like: that computer's to say. A song of the page's own has none.
+    let shapes = there.as_ref().map(|there| there.shapes.clone());
+    let looks = shapes.is_some();
+    let shaped = use_callback(move |id: media::MediaId| shapes.as_ref().and_then(|shapes| media::PeakStore::peaks(&**shapes, id)));
     use_context_provider(|| Touch {
         project: shown.into(),
         playhead: playhead.into(),
@@ -248,6 +271,11 @@ pub fn TouchedSession(
         // A browser records nothing yet.
         record: None,
         recording: recording.into(),
+        far: far.into(),
+        shapes: looks.then(|| session_touch::Shapes {
+            of: shaped,
+            version: known_shapes.into(),
+        }),
         now_ms,
     });
     let Touched { width, mode, on_mode, .. } = touch;

@@ -61,7 +61,6 @@ NSMicrophoneUsageDescription = "Signal plays your instrument through its rig."
 NSLocalNetworkUsageDescription = "Signal follows Session on your network and lets a controller reach its rig."
 # The rig keeps playing with the screen locked or another app up.
 UIBackgroundModes = ["audio"]
-ITSAppUsesNonExemptEncryption = false
 CADisableMinimumFrameDurationOnPhone = true
 # Songs and setlists in the Files app (Documents).
 UIFileSharingEnabled = true

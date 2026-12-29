@@ -143,6 +143,9 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     there.run.run_for(Duration::from_secs(1));
     there.shot("5-mixer");
     there.run.go(&format!("{set},set=session,tab=editor,song=0"));
+    there.run.until("its recordings' shapes, from there", Duration::from_secs(30), |run| {
+        run.has("[data-touch-wave]")
+    });
     there.run.run_for(Duration::from_secs(2));
     there.shot("6-arrangement");
     there.run.go(&format!("{set},set=session,tab=session,song=0"));

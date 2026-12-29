@@ -51,7 +51,6 @@ UIUserInterfaceStyle = "Dark"
 UIDeviceFamily = [1, 2]
 UISupportedInterfaceOrientations = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]
 "UISupportedInterfaceOrientations~ipad" = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]
-ITSAppUsesNonExemptEncryption = false
 CADisableMinimumFrameDurationOnPhone = true
 # A chart playing plays on behind other apps and with the phone locked.
 UIBackgroundModes = ["audio"]

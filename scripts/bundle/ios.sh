@@ -244,6 +244,8 @@ plist="$app/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${MARKETING_VER:-$(app_version)}" "$plist"
 /usr/libexec/PlistBuddy -c "Delete :StudioOtlpEndpoint" "$plist" 2>/dev/null || true
 [ -z "${OTLP_ENDPOINT:-}" ] || /usr/libexec/PlistBuddy -c "Add :StudioOtlpEndpoint string $OTLP_ENDPOINT" "$plist"
+/usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool $NON_EXEMPT_ENCRYPTION" "$plist"
 # The phone's identifier ([bundle]'s is the Mac app's): beside old Studio's
 # on the same phone. TestFlight's upload signs it as the existing record.
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${IOS_BUNDLE_ID:-$bundle_id_default}" "$plist"

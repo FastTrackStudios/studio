@@ -80,7 +80,6 @@ UILaunchScreen = {}
 UIUserInterfaceStyle = "Dark"
 # The lights' link to a desktop Ignition, and its sACN, on the venue's network.
 NSLocalNetworkUsageDescription = "Ignition links to the Ignition on your lights computer and shows the lights it sends on your network."
-ITSAppUsesNonExemptEncryption = false
 CADisableMinimumFrameDurationOnPhone = true
 # Songs and setlists in the Files app (Documents).
 UIFileSharingEnabled = true

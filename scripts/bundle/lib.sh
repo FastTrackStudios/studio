@@ -18,6 +18,12 @@ DX_VERSION="0.8.0-alpha.3"
 FTS_COMMIT="${FTS_COMMIT:-$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo dev)}"
 export FTS_COMMIT
 
+# Every iPhone app's answer to App Store Connect's encryption question
+# (Info.plist's ITSAppUsesNonExemptEncryption), here and nowhere else. The apps
+# encrypt their own connections (iroh's TLS), so before anything wider than
+# internal testing the owner decides whether "false" (exempt) stands.
+NON_EXEMPT_ENCRYPTION="${NON_EXEMPT_ENCRYPTION:-false}"
+
 # Re-run the calling script inside the checkout's dev shell (Rust 1.99.1,
 # kache), unless it already is.
 enter_dev_shell() {
