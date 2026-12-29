@@ -59,6 +59,13 @@ impl ProjectFiles for MemoryFiles {
                 folder: to.clone(),
                 ..ImportReport::default()
             }),
+            // A folder of its own beside the one it's in.
+            ProjectFileAction::OpenAsItsOwnSong { path } => {
+                let title = project_file::title_of(path);
+                let file = format!("{title}/{title}{}", project_file::EXTENSION);
+                *files = next.opened(project_file::SongFile::at(title, file.clone(), now), now);
+                return Ok(FileDone::Saved { path: file });
+            }
             ProjectFileAction::SaveSession { .. } => FileDone::Saved {
                 path: next.song.as_ref().and_then(|song| song.path.clone()).unwrap_or_default(),
             },

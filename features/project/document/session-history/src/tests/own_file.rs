@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::{Opened, SessionError, SessionHistory, own_file::song_file, refuse_in_another_songs_folder};
+use crate::{Opened, SessionError, SessionHistory, copy_into, folder_for, refuse_in_another_songs_folder, song_file};
 use mixer::MixerAction;
 use project::{ProjectAction, ProjectState};
 use project_file::{ProjectFileAction, ProjectFileError, ProjectFiles as _, When};
@@ -90,8 +90,8 @@ fn worked_by_an_older_version(file: &Path, to: f64) -> PathBuf {
 #[test]
 fn an_album_song_is_saved_in_its_own_file() {
     let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("Plague/Mix");
-    let file = text_at(&folder.join("Plague.session"), 0.8);
+    let folder = dir.path().join("River/Mix");
+    let file = text_at(&folder.join("River.session"), 0.8);
     assert_eq!(song_file(&folder), file);
     // As the phone and File > Open do, by its name.
     let session = SessionHistory::new(1);
@@ -104,11 +104,11 @@ fn an_album_song_is_saved_in_its_own_file() {
     assert_eq!(session.text_file(), Some(file.clone()));
     assert_eq!(session.save().unwrap(), file);
     drop(session);
-    assert_eq!(texts(&folder), [("Plague.session".into(), 0.5)]);
+    assert_eq!(texts(&folder), [("River.session".into(), 0.5)]);
     // And again, by its name and by its folder's.
     assert_eq!(worked(&file, 0.4), file);
     assert_eq!(worked(&folder, 0.3), file);
-    assert_eq!(texts(&folder), [("Plague.session".into(), 0.3)]);
+    assert_eq!(texts(&folder), [("River.session".into(), 0.3)]);
 }
 
 #[test]
@@ -138,9 +138,9 @@ fn every_shape_of_song_folder_keeps_its_one_file() {
 #[test]
 fn of_several_texts_the_one_opened_by_its_name_is_the_song() {
     let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("unbreakable");
-    let first = text_at(&folder.join("Unbreakable.session"), 0.8);
-    let other = text_at(&folder.join("unbreakable.trial.session"), 0.2);
+    let folder = dir.path().join("shore");
+    let first = text_at(&folder.join("Shore.session"), 0.8);
+    let other = text_at(&folder.join("shore.trial.session"), 0.2);
     assert_eq!(at(&opened(&first)), 0.8);
     assert_eq!(worked(&first, 0.5), first);
     // By its folder it's the same song from then on.
@@ -154,12 +154,12 @@ fn of_several_texts_the_one_opened_by_its_name_is_the_song() {
 
 #[test]
 fn a_song_saved_beside_its_own_file_by_an_older_version_loses_neither() {
-    for opens in ["Plague/Mix/Plague.session", "Plague/Mix", "Plague/Mix/Mix.session"] {
+    for opens in ["River/Mix/River.session", "River/Mix", "River/Mix/Mix.session"] {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("Plague/Mix");
-        let file = text_at(&folder.join("Plague.session"), 0.8);
+        let folder = dir.path().join("River/Mix");
+        let file = text_at(&folder.join("River.session"), 0.8);
         let beside = worked_by_an_older_version(&file, 0.5);
-        assert_eq!(texts(&folder), [("Mix.session".into(), 0.5), ("Plague.session".into(), 0.8)]);
+        assert_eq!(texts(&folder), [("Mix.session".into(), 0.5), ("River.session".into(), 0.8)]);
         // The work since is there, and it's said that the file hasn't it.
         let session = opened(&dir.path().join(opens));
         assert_eq!(at(&session), 0.5, "{opens}");
@@ -168,12 +168,12 @@ fn a_song_saved_beside_its_own_file_by_an_older_version_loses_neither() {
         assert_eq!(session.is_saved(), Some(false));
         assert_eq!(session.text_file(), Some(file.clone()));
         // Nothing's written until it's saved.
-        assert_eq!(texts(&folder), [("Mix.session".into(), 0.5), ("Plague.session".into(), 0.8)]);
+        assert_eq!(texts(&folder), [("Mix.session".into(), 0.5), ("River.session".into(), 0.8)]);
         assert_eq!(session.save().unwrap(), file);
         let kept = [
             ("Mix.session.older".into(), 0.5),
-            ("Plague.session".into(), 0.5),
-            ("Plague.session.older".into(), 0.8),
+            ("River.session".into(), 0.5),
+            ("River.session.older".into(), 0.8),
         ];
         assert_eq!(texts(&folder), kept, "{opens}");
         assert_eq!(session.is_saved(), Some(true));
@@ -192,8 +192,8 @@ fn a_song_saved_beside_its_own_file_by_an_older_version_loses_neither() {
 #[test]
 fn going_back_to_the_file_an_older_version_left_is_one_undoable_step() {
     let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("Plague/Mix");
-    let file = text_at(&folder.join("Plague.session"), 0.8);
+    let folder = dir.path().join("River/Mix");
+    let file = text_at(&folder.join("River.session"), 0.8);
     worked_by_an_older_version(&file, 0.5);
     let session = opened(&file);
     use history::HistoryStore as _;
@@ -216,8 +216,8 @@ fn going_back_to_the_file_an_older_version_left_is_one_undoable_step() {
 #[test]
 fn the_own_file_written_since_an_older_version_saved_beside_it_is_asked_about() {
     let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("Plague/Mix");
-    let file = text_at(&folder.join("Plague.session"), 0.8);
+    let folder = dir.path().join("River/Mix");
+    let file = text_at(&folder.join("River.session"), 0.8);
     worked_by_an_older_version(&file, 0.5);
     // Somewhere else, later.
     let text = fs::read_to_string(&file).unwrap().replace("Drums", "Kit");
@@ -247,7 +247,7 @@ fn a_backup_beside_the_song_is_never_taken_for_it() {
 #[test]
 fn a_copy_is_saved_among_copies_and_never_beside_an_album_song() {
     let dir = tempfile::tempdir().unwrap();
-    let file = text_at(&dir.path().join("Plague/Mix/Plague.session"), 0.8);
+    let file = text_at(&dir.path().join("River/Mix/River.session"), 0.8);
     let copies = dir.path().join("Copies");
     fs::create_dir_all(&copies).unwrap();
     let session = opened(&text_at(&dir.path().join("Song/Song.session"), 0.6));
@@ -272,8 +272,8 @@ fn a_copy_is_saved_among_copies_and_never_beside_an_album_song() {
 #[test]
 fn a_damaged_history_is_recovered_from_the_songs_own_file() {
     let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("Plague/Mix");
-    let file = text_at(&folder.join("Plague.session"), 0.8);
+    let folder = dir.path().join("River/Mix");
+    let file = text_at(&folder.join("River.session"), 0.8);
     assert_eq!(worked(&file, 0.5), file);
     let history = folder.join(crate::HISTORY);
     let _ = fs::remove_file(folder.join(".session-history-wal"));
@@ -307,4 +307,55 @@ fn a_history_from_somewhere_else_never_names_a_file_outside_its_folder() {
         assert_eq!(worked(folder, 0.5), file, "{name}");
     }
     assert_eq!(says(&other), 0.3);
+}
+
+#[test]
+fn a_text_in_another_songs_folder_opens_as_its_own_beside_it_playing_the_same_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("River/Mix");
+    let song = text_at(&folder.join("River.session"), 0.8);
+    worked(&song, 0.5);
+    let loud = text_at(&folder.join("Loud.session"), 0.2);
+    let audio = |state: ProjectState| audio_item::sources(state.items.all()).map(str::to_owned).collect::<Vec<_>>();
+    let text = fs::read_to_string(&loud).unwrap();
+    let state = session_text::from_text(&text).unwrap();
+    let item = audio_item::AudioItem::new("media/kick.wav").item(item::ItemId(1), TrackId(1), 0.0, 1.0);
+    let state = state.apply_all(&[ProjectAction::Item(item::ItemAction::AddItem { item })]).unwrap();
+    assert_eq!(audio(state.clone()), ["media/kick.wav"]);
+    fs::write(&loud, session_text::to_text(&state)).unwrap();
+    let before = fs::read(&loud).unwrap();
+
+    let session = opened(&song);
+    let refused = session.run(
+        ProjectFileAction::OpenSession {
+            name: None,
+            path: Some(loud.display().to_string()),
+        },
+        When(1),
+    );
+    let Err(ProjectFileError::InAnotherSongsFolder { song: whose, .. }) = refused else {
+        panic!("{refused:?}")
+    };
+    assert_eq!(whose, "River");
+    let own = ProjectFileAction::OpenAsItsOwnSong {
+        path: loud.display().to_string(),
+    };
+    let made = dir.path().join("River/Loud/Loud.session");
+    let done = session.run(own.clone(), When(2)).unwrap();
+    assert_eq!(
+        done,
+        project_file::FileDone::Saved {
+            path: made.display().to_string()
+        }
+    );
+    assert_eq!((at(&session), session.text_file()), (0.2, Some(made.clone())));
+    let whole = folder.join("media/kick.wav").display().to_string();
+    assert_eq!(audio(session.state()), [whole]);
+    assert_eq!(fs::read(&loud).unwrap(), before, "left as it is");
+    assert_eq!(says(&song), 0.5);
+    // Again: another copy, never over the first; and never in a song's folder.
+    assert_eq!(folder_for(&loud), dir.path().join("River/Loud 2"));
+    assert!(matches!(copy_into(&loud, &folder), Err(SessionError::AlreadyASession { .. })));
+    session.run(own, When(3)).unwrap();
+    assert_eq!(session.text_file(), Some(dir.path().join("River/Loud 2/Loud 2.session")));
 }
