@@ -356,11 +356,79 @@ pub(crate) fn CleanUpHere() -> Element {
             ask: move |(number, request)| asking.preview_clean_up(number, request),
             apply: move |request| run(&applying, request),
             show: move |places: Vec<clean_up_view::Shown>| {
-                let places = places.into_iter().map(|clean_up_view::Shown { track, start, end, left }| timeline_view::Found { track, start, end, left });
+                let places = places.into_iter().map(|clean_up_view::Shown { track, start, end, left }| timeline_view::Found {
+                    track,
+                    start,
+                    end,
+                    left,
+                    marker: None,
+                });
                 found.set(places.collect());
             },
             go: move |at: f64| going.run_actions(vec![timeline::TimelineAction::SetEditCursor { at }.into(), transport::TransportAction::Seek { seconds: at }.into()]),
             restore: move |on| run(&restoring, item_editing::ArrangeRequest::RestoreItems { on, across: 60.0 }),
+        }
+    }
+}
+
+/// How far in the arrangement is zoomed to show a marker, pixels a second:
+/// its few milliseconds off are seen.
+const MARKER_ZOOM: f64 = 400.0;
+
+/// The drum markers with no hit under them, of this window's song.
+#[component]
+pub(crate) fn NoHitMarkersHere() -> Element {
+    let screen: Screen = use_context();
+    let editing = screen.project.read().editing.clone();
+    let items = screen.project.read().items.clone();
+    let listening = screen.clone();
+    use_effect(use_reactive!(|(items,)| {
+        let _ = items;
+        listening.listen_for_hits();
+    }));
+    let said = (screen.no_hit_said)();
+    let mut found = screen.found_places;
+    let (listening, changing, going) = (screen.clone(), screen.clone(), screen.clone());
+    rsx! {
+        no_hit_view::WithoutAHit {
+            said,
+            editing,
+            listen: move |()| listening.listen_for_hits(),
+            change: move |change| {
+                use timeline_view_model::editing_ui::EngineAsk;
+                match change {
+                    no_hit_view::Change::Moves(moves) => {
+                        changing.run(timeline_view_model::Edit::Engine(moves.into_iter().map(EngineAsk::Edit).collect()));
+                    }
+                    no_hit_view::Change::Mark(action) => changing.run_action(Action::Editing(action)),
+                }
+            },
+            show: move |markers: Vec<no_hit_view::Shown>| {
+                let places = markers.into_iter().map(|no_hit_view::Shown { group, event, track, at }| timeline_view::Found {
+                    track,
+                    start: at,
+                    end: at,
+                    left: false,
+                    marker: Some((group, event)),
+                });
+                found.set(places.collect());
+            },
+            go: move |(group, marker): (editing::EditGroupId, editing::NoHit)| {
+                let at = marker.plays;
+                let mut selection = going.hit_selection;
+                selection.set(timeline_view_model::hits::Selection {
+                    group: Some(group),
+                    ids: vec![marker.event],
+                    cleared_auto: false,
+                });
+                let zoom = going.timeline.peek().view.zoom.max(MARKER_ZOOM);
+                going.run_actions(vec![
+                    timeline::TimelineAction::SetZoom { zoom }.into(),
+                    timeline::TimelineAction::ScrollTo { at: (at - 300.0 / zoom).max(0.0) }.into(),
+                    timeline::TimelineAction::SetEditCursor { at }.into(),
+                    transport::TransportAction::Seek { seconds: at }.into(),
+                ]);
+            },
         }
     }
 }

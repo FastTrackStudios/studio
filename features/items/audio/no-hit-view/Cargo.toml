@@ -1,0 +1,18 @@
+[package]
+name = "no-hit-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Markers Without a Hit: the drum markers no mic hears a stroke under, listed to be put on their hit, taken out or kept"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The toolbar's button, one look for every audio tool.
+audio-editor-view.workspace = true
+editing.workspace = true
+theme.workspace = true
+track.workspace = true
+dioxus.workspace = true

@@ -243,6 +243,30 @@ impl Event {
         }
     }
 
+    /// Whether it rides the event `leader`.
+    #[must_use]
+    pub fn rides(&self, leader: &EventId) -> bool {
+        self.ride.as_ref().is_some_and(|ride| ride.leader == *leader)
+    }
+
+    /// This event with its marker put at `at` by a hand: the hand's from
+    /// then on, and still the stroke that was heard where it was first.
+    #[must_use]
+    pub fn marked_at(&self, at: f64) -> Event {
+        let origin = match self.origin {
+            Origin::Auto => Origin::Manual,
+            decided => decided,
+        };
+        Event {
+            at,
+            origin,
+            found_at: Some(self.found_at.unwrap_or(self.at)),
+            // The rest was said of where it was.
+            flags: self.flags.iter().copied().filter(|flag| *flag == Flag::Pair).collect(),
+            ..self.clone()
+        }
+    }
+
     #[must_use]
     pub fn has(&self, flag: Flag) -> bool {
         self.flags.contains(&flag)

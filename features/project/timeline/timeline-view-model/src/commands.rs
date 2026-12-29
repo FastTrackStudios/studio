@@ -486,6 +486,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleTrackManager
         | Command::ToggleEnvelopeManager
         | Command::ToggleCleanUp
+        | Command::ToggleNoHitMarkers
         | Command::ToggleRoutingMatrix
         | Command::OpenSettings
         | Command::OpenAudioSettings
