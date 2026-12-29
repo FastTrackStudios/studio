@@ -214,4 +214,17 @@ fn the_feeds_have_every_repeat_at_the_songs_tempo() {
     }
     assert!(shown.len() < 12, "a repeat too quiet to see is none");
     assert_eq!(feed("loop_left").len(), crate::meters::BINS);
+    let loudest = |values: Vec<f64>| values.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    assert!(loudest(feed("spectrum_wet")) > -30.0);
+    // The track isn't played any more, another being soloed: nothing of it
+    // stays on the picture.
+    for _ in 0..40 {
+        controller.feeds();
+    }
+    assert_eq!(loudest(feed("spectrum_wet")), -120.0);
+    assert!(rows(&feed("repeats")).all(|r| r.lit_db[0] < -60.0));
+    run(60);
+    controller.feeds();
+    run(60);
+    assert!(loudest(feed("spectrum_wet")) > -30.0, "and it is back");
 }

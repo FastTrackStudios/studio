@@ -21,6 +21,7 @@ impl DelayController {
     #[must_use]
     pub fn feeds(&self) -> Vec<(String, Vec<f64>)> {
         let (meters, values) = (self.meters(), self.values());
+        meters.look();
         let hz: [f64; BINS] = core::array::from_fn(bin_hz);
         let filter = |side| {
             let mut out = vec![0.0; BINS];

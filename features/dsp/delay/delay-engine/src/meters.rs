@@ -25,6 +25,9 @@ pub const POINT_MS: f64 = 5.0;
 const SILENT_DB: f32 = -120.0;
 /// How long a read keeps the processor writing, seconds.
 const KEPT_S: f64 = 2.0;
+/// So many looks with no block between them and nothing plays any more: the
+/// track isn't asked for (another is soloed), or the engine stands.
+const LOOKS: u32 = 20;
 
 struct Level(AtomicU32);
 
@@ -53,6 +56,11 @@ pub struct Meters {
     /// Whether what's here has been kept up since somebody last began to
     /// read. If not, it's old, and the processor clears it first.
     kept: AtomicBool,
+    /// Blocks written, how many there were at the last look, and the looks
+    /// since that saw no more.
+    blocks: AtomicU32,
+    seen: AtomicU32,
+    looks: AtomicU32,
     /// The loudest of the wet since the last read, left and right.
     wet: [Level; 2],
     window: Box<[Level]>,
@@ -72,6 +80,9 @@ impl Meters {
             rate,
             wanted: AtomicU32::new(0),
             kept: AtomicBool::new(false),
+            blocks: AtomicU32::new(0),
+            seen: AtomicU32::new(0),
+            looks: AtomicU32::new(0),
             wet: [Level::new(), Level::new()],
             window: (0..WINDOW).map(|_| Level::new()).collect(),
             transform: RealFftPlanner::new().plan_fft_forward(WINDOW),
@@ -97,6 +108,18 @@ impl Meters {
     /// The transport plays at `bpm` from here. Real-time safe.
     pub(crate) fn set_tempo(&self, bpm: f64) {
         self.tempo.set(bpm as f32);
+    }
+
+    /// Once a frame, before it reads the rest: what was last written is old
+    /// when no block has come for [`LOOKS`] of them, and reads as silence
+    /// until one does.
+    pub(crate) fn look(&self) {
+        let blocks = self.blocks.load(Ordering::Relaxed);
+        if self.seen.swap(blocks, Ordering::Relaxed) != blocks {
+            self.looks.store(0, Ordering::Relaxed);
+        } else if self.looks.fetch_add(1, Ordering::Relaxed) >= LOOKS {
+            self.kept.store(false, Ordering::Release);
+        }
     }
 
     /// Ask for the next seconds. Whether what's here now is current.
@@ -183,6 +206,7 @@ impl Meters {
                 self.kept.store(true, Ordering::Release);
             }
             self.wanted.store(wanted.saturating_sub(left.len() as u32), Ordering::Relaxed);
+            self.blocks.fetch_add(1, Ordering::Relaxed);
             let per_point = (POINT_MS * 0.001 * self.rate) as usize;
             let (mut at, mut point) = (self.at.load(Ordering::Relaxed), self.point.load(Ordering::Relaxed));
             for (l, r) in left.iter().zip(right) {
