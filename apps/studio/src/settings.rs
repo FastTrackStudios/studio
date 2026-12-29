@@ -386,7 +386,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                             Section::Devices=>rsx!{machine::Sharing{} machine::Computers{}},
                             Section::Keyboard=>rsx!{
                                 Group {title:"Bindings",
-                                    Field {label:"Key set",if prefs().key_bindings.reaper.is_some() {"REAPER"} else {"Studio"} }
+                                    Field {label:"Key set",if prefs().key_bindings.reaper.is_some() {"REAPER"} else {"Session"} }
                                     Field {label:"Keys and mouse",Press {style:BUTTON,onclick:move |_|command.set(Some(key_bindings::Command::ToggleActionList)),"Open Action List…"}}
                                     Note {"Import REAPER keyboard and mouse files in the Action List."}
                                 }
@@ -828,12 +828,15 @@ fn Press(
     children: Element,
 ) -> Element {
     let mut focused = use_signal(|| false);
-    let ring = if focused() { "2px solid #8ec3ff" } else { "none" };
+    let mut pointed = use_signal(|| false);
+    let ring = if focused() && !pointed() { "2px solid #8ec3ff" } else { "none" };
     rsx! {
         button {
             tabindex:"0", style:"{style};outline:{ring};outline-offset:1px;",
-            onfocus:move |_|focused.set(true),onblur:move |_|focused.set(false),
-            onkeydown:move |e|if activates(&e){onclick.call(());},
+            // A press with the pointer shows no ring: only the keyboard's place does.
+            onmousedown:move |_|pointed.set(true),
+            onfocus:move |_|focused.set(true),onblur:move |_|{focused.set(false);pointed.set(false);},
+            onkeydown:move |e|{pointed.set(false);if activates(&e){onclick.call(());}},
             onclick:move |_|onclick.call(()),
             ondoubleclick:move |_|if let Some(reset)=reset_on_double { reset.call(()); },
             ..attributes,
@@ -853,7 +856,7 @@ fn Toggle(on: bool, mark: &'static str, ontoggle: EventHandler<bool>) -> Element
             "data-settings-on": "{on}",
             style: "display:flex;align-items:center;justify-content:{align};box-sizing:border-box;padding:2px;flex:none;width:38px;height:22px; border-radius:11px; background:{track}; border:1px solid {RULE}; cursor:pointer;",
             onclick: move |_| ontoggle.call(!on),
-            reset_on_double:move |_|ontoggle.call(matches!(mark,"following"|"seek-preroll")),
+            reset_on_double:move |_|ontoggle.call(matches!(mark,"following"|"seek-preroll") || default_pick(mark)==1),
             div { style: "flex:none;width:16px; height:16px; border-radius:8px; background:#ffffff;" }
         }
     }

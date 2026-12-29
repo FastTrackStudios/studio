@@ -34,12 +34,8 @@ pub(crate) fn ActionListHere() -> Element {
     // Opened by hand, the search takes what's typed. Left open since last
     // time, the keys stay the window's as it starts.
     let typing = use_hook(|| screen.now() - screen.began > 3000.0);
-    let floating = try_use_context::<dock::host::Floating>();
-    let onclose = move |()| {
-        if let Some(dock::host::Floating(close)) = floating {
-            close.call(());
-        }
-    };
+    // Escape closes the list where it floats; docked, it stays.
+    let onclose = try_use_context::<dock::host::Floating>().map(|floating| floating.0);
     rsx! {
         action_list::ActionList { rows, mouse, ask, typing, onclose, KeySet {} }
     }
