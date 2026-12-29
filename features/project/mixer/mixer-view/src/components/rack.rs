@@ -573,17 +573,17 @@ mod tests {
     fn a_row_says_what_it_has_no_room_for() {
         let on = Owner::Track(TrackId(1));
         let mut song = ProjectState::from_parts([track::Track::new(TrackId(1), "Bass")], []);
-        for effect in ["fts:eq", "fts:pitch-correction"] {
+        for effect in ["fts:eq", "fts:master-limiter"] {
             let Some((_, mixer_view_model::Edit::Project(add))) = inserts::add(&song, on, effect) else {
                 panic!("added")
             };
             song = song.apply(&add).expect("allowed");
         }
         let column = Column::of(&song, on);
-        let [eq, pitch] = [0, 1].map(|row| column.rows[row].slot);
+        let [eq, limiter] = [0, 1].map(|row| column.rows[row].slot);
         let says = |spot, why: Option<&str>| spot_says(&column, spot, 86.0, |_| why.map(str::to_owned));
         assert_eq!(says(Spot::Name(eq), None), None);
-        assert_eq!(says(Spot::Name(pitch), None).as_deref(), Some("Pitch correction"));
+        assert_eq!(says(Spot::Name(limiter), None).as_deref(), Some("True peak limiter"));
         assert_eq!(says(Spot::Lamp(eq), None).as_deref(), Some("Turn EQ off"));
         let missing = Some("EQ: not on this computer");
         assert_eq!(says(Spot::Lamp(eq), Some("not on this computer")).as_deref(), missing);
