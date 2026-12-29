@@ -83,6 +83,38 @@ impl<'a> Bands<'a> {
         self.given(band).or_else(|| self.region(band).map(|region| region.name.as_str()))
     }
 
+    /// `region` turned to `gain` dB: the values that change, all of them one
+    /// edit. The gain of its band; with none, a free one is made its band
+    /// first ([`ready`]). Nothing where every band is in use.
+    #[must_use]
+    pub fn turned(&self, region: &Region, gain: f64) -> Vec<(String, f64)> {
+        let (band, mut values) = match self.of(region) {
+            Some(Band::Existing(band)) => (band, Vec::new()),
+            Some(Band::Free(band)) => (band, ready(region, band)),
+            None => return Vec::new(),
+        };
+        let id = eq::band_id(id::BAND_GAIN, band);
+        values.retain(|(parameter, _)| *parameter != id);
+        values.push((id, gain));
+        values
+    }
+
+    /// Each band in use in words, from the first: "Mud -3 dB at 280 Hz", and
+    /// "Low Cut at 30 Hz" where one has no name and no gain.
+    #[must_use]
+    pub fn in_words(&self) -> Vec<String> {
+        let words = |band| {
+            let shape = self.value(id::BAND_SHAPE, band).round().max(0.0) as usize;
+            let called = self.name(band).or_else(|| eq::SHAPES.get(shape).copied()).unwrap_or("Band");
+            let gain = self.is_one_of(&WITH_GAIN, band).then(|| self.value(id::BAND_GAIN, band));
+            let gain = gain.map(|gain| format!(" {}{} dB", if gain > 0.0 { "+" } else { "" }, short(gain)));
+            let off = if self.value(id::BAND_BYPASS, band) > 0.5 { ", off" } else { "" };
+            let hz = hertz(self.value(id::BAND_FREQ, band));
+            format!("{called}{} at {hz}{off}", gain.unwrap_or_default())
+        };
+        (0..eq::BANDS).filter(|band| self.is_used(*band)).map(words).collect()
+    }
+
     /// The band that turns `region` up and down. With several, the one
     /// called so by hand, or else the one that does the most. `None` when
     /// there is none and every band is in use.
@@ -104,6 +136,22 @@ impl<'a> Bands<'a> {
         });
         let free = || (0..eq::BANDS).find(|band| !self.is_used(*band)).map(Band::Free);
         most.map(|(_, _, band)| Band::Existing(band)).or_else(free)
+    }
+}
+
+/// To a tenth, and no more than it needs.
+fn short(value: f64) -> String {
+    let tenths = (value * 10.0).round() / 10.0;
+    // (Never "-0".)
+    format!("{}", tenths + 0.0)
+}
+
+/// "280 Hz", "3.2 kHz".
+fn hertz(hz: f64) -> String {
+    if hz < 1000.0 {
+        format!("{} Hz", hz.round())
+    } else {
+        format!("{} kHz", short(hz / 1000.0))
     }
 }
 

@@ -11,6 +11,8 @@ kind = "library"
 
 [dependencies]
 gain-staging.workspace = true
+# Which folders are a drum kit's: "Hits" is offered on them.
+edit-classes-dsp.workspace = true
 project.workspace = true
 track.workspace = true
 mixer.workspace = true
@@ -37,6 +39,9 @@ tool.workspace = true
 value-drag.workspace = true
 
 [dev-dependencies]
+# A track's take lanes, and the lane a kit is cut on.
+comping.workspace = true
+editing.workspace = true
 # What each effect calls the parameter that has it listen to its key.
 comp.workspace = true
 deesser.workspace = true

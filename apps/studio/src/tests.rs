@@ -20,9 +20,9 @@ mod ignition_alone;
 #[cfg(feature = "window")]
 mod kept_view;
 mod keys;
+mod laptop;
 mod late_parts;
 mod launcher;
-mod laptop;
 mod layout;
 mod library;
 #[cfg(feature = "showcase")]
@@ -35,6 +35,7 @@ mod midi_point;
 mod missing_media;
 mod mixer_point;
 mod moved_song;
+mod no_hit_markers;
 mod old_live_doc;
 mod old_session_sync;
 mod open_over;

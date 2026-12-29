@@ -8416,6 +8416,8 @@ dependencies = [
  "dynamics-dsp",
  "effect-face",
  "effect-schemas",
+ "eq",
+ "eq-regions",
  "face-library",
  "fontique 0.12.0",
  "frame",
@@ -15509,8 +15511,11 @@ dependencies = [
  "automation",
  "automation-writing",
  "comp",
+ "comping",
  "curve",
  "deesser",
+ "edit-classes-dsp",
+ "editing",
  "effect-chains",
  "eq",
  "gain-staging",
@@ -16301,6 +16306,17 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+]
+
+[[package]]
+name = "no-hit-view"
+version = "26.12.3"
+dependencies = [
+ "audio-editor-view",
+ "dioxus",
+ "editing",
+ "theme",
+ "track",
 ]
 
 [[package]]
@@ -19090,6 +19106,7 @@ dependencies = [
  "effect-face",
  "effect-schemas",
  "eq",
+ "eq-regions",
  "frame",
  "gate",
  "limiter",
@@ -23949,6 +23966,7 @@ dependencies = [
  "automation",
  "comping",
  "effect-chains",
+ "eq-regions",
  "history",
  "item",
  "mix-snapshot",
@@ -24320,6 +24338,7 @@ dependencies = [
  "mixer-store",
  "mixer-view",
  "mixer-view-model",
+ "no-hit-view",
  "notation-view",
  "notes-view",
  "objc2 0.6.5",
@@ -24665,6 +24684,7 @@ dependencies = [
  "engine-readings",
  "eq",
  "eq-engine",
+ "eq-regions",
  "event-report",
  "fixture",
  "fixture-test",

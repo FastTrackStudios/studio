@@ -15,6 +15,7 @@
 
 mod by_hand;
 mod judging;
+mod no_hit;
 mod pattern;
 
 use super::support;

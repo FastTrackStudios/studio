@@ -228,7 +228,13 @@ fn the_chains_are_read_by_owner_block_and_analysis() {
         layer: MAIN.into(),
         block: id.into(),
     };
-    assert_eq!(read(block("2")), Ok(EffectsAnswer::Block { block: eq("2") }));
+    assert_eq!(
+        read(block("2")),
+        Ok(EffectsAnswer::Block {
+            block: eq("2"),
+            bands: Vec::new()
+        })
+    );
     assert!(matches!(
         read(block("9")),
         Err(EffectsError::Signal(SignalError::NoSuchBlock { .. }))
