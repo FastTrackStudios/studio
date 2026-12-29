@@ -100,6 +100,7 @@ struct Shared {
     /// The workers parked (bit `n` for worker `n`): the ones a job wakes.
     /// The rest are hot and take the job without a wake-up.
     parked: AtomicU64,
+    requested: Box<[AtomicBool]>,
     /// How long a worker watches for the next job before it parks, ns
     /// ([`HOT`] unless the engine says otherwise).
     watch_ns: AtomicU64,
@@ -153,6 +154,16 @@ pub struct Workers {
 }
 
 impl Workers {
+    pub(super) fn unwoken(&self) -> Vec<usize> {
+        let parked = self.shared.parked.load(Ordering::Acquire);
+        self.shared
+            .requested
+            .iter()
+            .enumerate()
+            .filter_map(|(n, flag)| (parked & (1 << n) != 0 && flag.load(Ordering::Acquire)).then_some(n))
+            .collect()
+    }
+
     /// Leave offline printing to its caller while the device needs the
     /// cores. A block already in progress always finishes with its team.
     pub fn set_serial_export(&self, serial: bool) {
@@ -240,6 +251,7 @@ impl Pool {
             quit: AtomicBool::new(false),
             serial_export: AtomicBool::new(false),
             parked: AtomicU64::new(0),
+            requested: (0..workers).map(|_| AtomicBool::new(false)).collect(),
             live_pass: AtomicBool::new(false),
             watch_ns: AtomicU64::new(HOT.as_nanos() as u64),
             priority: Mutex::new(None),
@@ -354,6 +366,7 @@ impl Pool {
                 break;
             }
             if parked & 1 << n != 0 {
+                shared.requested[n].store(true, Ordering::Release);
                 thread.unpark();
                 wake -= 1;
             }
@@ -431,6 +444,7 @@ fn claim_and_run(shared: &Shared, generation: u32) {
 /// for [`HOT`] after it, then parked until woken; taking the priority asked
 /// when it changes; gone when told to quit.
 fn work(shared: &Shared, n: usize) {
+    super::watch::SLOT.set(n + 1);
     let bit = 1u64 << n;
     let mut seen = 0u32;
     let mut asked = 0u64;
@@ -465,6 +479,7 @@ fn work(shared: &Shared, n: usize) {
         // Parked, said before the last look at the job (sequentially
         // consistent with the real-time thread's publishing): a job
         // published after this is either seen here or wakes this worker.
+        shared.requested[n].store(false, Ordering::Release);
         shared.parked.fetch_or(bit, Ordering::SeqCst);
         let generation = (shared.claim.load(Ordering::SeqCst) >> 32) as u32;
         if generation == seen && !shared.quit.load(Ordering::Acquire) && shared.priority_changes.load(Ordering::Acquire) == asked {
