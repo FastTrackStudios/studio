@@ -301,7 +301,7 @@ mod tests {
     }
 
     /// With the sends to the reverb on the faders, a send's envelope moves
-    /// them and the track's own doesn't.
+    /// them and the track's own doesn't; the send on the strip moves always.
     #[test]
     fn a_send_on_a_fader_is_where_its_envelope_plays_it() {
         let verb = TrackId(2);
@@ -331,8 +331,15 @@ mod tests {
             envelope: 0.5,
             first: false,
         };
-        assert_eq!(at, [half]);
-        assert_eq!(Rides::of(&song).at(2.0).len(), 1, "the track's own");
+        // Its strip has it too, whatever the faders are.
+        let its_own = Ride {
+            on: (KICK.into(), Drag::Send(routing::SendId(9))),
+            ..half
+        };
+        assert_eq!(at, [half, its_own]);
+        let own = Rides::of(&song).at(2.0);
+        assert_eq!(own.len(), 2, "the track's own, and the send's on its strip");
+        assert!(own.contains(&its_own), "{own:?}");
     }
 
     #[test]
