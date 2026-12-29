@@ -988,6 +988,23 @@ mod tests {
         }
     }
 
+    /// Two buttons counting their presses, the second switched off, in a row
+    /// that counts what is passed on to it.
+    #[allow(non_snake_case)]
+    fn Buttons() -> dioxus::prelude::Element {
+        let mut on = use_signal(|| 0);
+        let mut off = use_signal(|| 0);
+        let mut row = use_signal(|| 0);
+        rsx! {
+            div { "data-row": "{row}", onclick: move |_| row += 1,
+                button { "data-on": "{on}", style: "width:120px; height:40px;", onclick: move |_| on += 1,
+                    span { "Monitor" }
+                }
+                button { "data-off": "{off}", disabled: true, style: "width:120px; height:40px;", onclick: move |_| off += 1, "Render" }
+            }
+        }
+    }
+
     /// A button counting its clicks and double clicks.
     #[allow(non_snake_case)]
     fn Clicks() -> dioxus::prelude::Element {
@@ -1097,6 +1114,69 @@ mod tests {
         click(&mut screen, 1000.0);
         click(&mut screen, 1000.0);
         assert_eq!(counts(&screen).1, "1");
+    }
+
+    /// Blitz took a press that moved more than 2 px over a button's words for
+    /// a selection, and pressed a button that is switched off.
+    #[test]
+    fn a_button_is_pressed_when_the_hand_slips_and_not_when_it_is_switched_off() {
+        let mut screen = Headless::new(VirtualDom::new(Buttons), (400, 100), 0.0);
+        let mut press = |button: &str, now_ms: f64| {
+            let (x, y) = screen.middle(button).expect("drawn");
+            screen.down((x, y), now_ms);
+            screen.move_to((x + 6.0, y + 3.0), true, now_ms + 10.0);
+            screen.up((x + 6.0, y + 3.0), now_ms + 20.0);
+            screen.settle(now_ms + 30.0);
+            let tree = screen.tree();
+            ["data-on", "data-off", "data-row"].map(|name| {
+                let count = tree.elements.iter().find_map(|e| e.attr(name));
+                count.expect(name).parse::<u32>().expect("a count")
+            })
+        };
+        assert_eq!(press("[data-on]", 100.0), [1, 0, 1]);
+        assert_eq!(press("[data-off]", 1_000.0), [1, 0, 1], "nor what is round it");
+        assert_eq!(press("[data-on]", 2_000.0), [2, 0, 2]);
+    }
+
+    /// A list of buttons longer than its room.
+    #[allow(non_snake_case)]
+    fn Rows() -> dioxus::prelude::Element {
+        let mut pressed = use_signal(|| 0);
+        rsx! {
+            div { "data-pressed": "{pressed}", style: "width:200px; height:100px; overflow-y:scroll;",
+                for row in 0..12 {
+                    button { "data-row": "{row}", style: "display:block; width:180px; height:40px;", onclick: move |_| pressed += 1, "Row" }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tap_that_slips_a_little_is_a_tap_and_a_drag_over_a_button_scrolls_its_list() {
+        let mut screen = Headless::new(VirtualDom::new(Rows), (300, 200), 0.0);
+        screen.by_finger(true);
+        let pressed = |screen: &Headless| {
+            let tree = screen.tree();
+            let count = tree.elements.iter().find_map(|e| e.attr("data-pressed"));
+            count.expect("the list").to_owned()
+        };
+        let swipe = |screen: &mut Headless, by: f32, now_ms: f64| {
+            let (x, y) = screen.middle("[data-row=1]").expect("drawn");
+            screen.down((x, y), now_ms);
+            screen.move_to((x, y - by / 2.0), true, now_ms + 10.0);
+            screen.move_to((x, y - by), true, now_ms + 20.0);
+            screen.up((x, y - by), now_ms + 30.0);
+            screen.settle(now_ms + 40.0);
+        };
+        let top = screen.find("[data-row=1]").expect("drawn").1;
+        swipe(&mut screen, 6.0, 100.0);
+        assert_eq!(pressed(&screen), "1", "6 points of slip");
+        assert_eq!(screen.find("[data-row=1]").expect("drawn").1, top);
+        swipe(&mut screen, 40.0, 1_000.0);
+        assert_eq!(pressed(&screen), "1", "a drag is no tap");
+        // The first move crosses the tap threshold and starts the pan.
+        // The second moves the list by the remaining 20 points.
+        assert_eq!(screen.find("[data-row=1]").expect("still visible").1, top - 20.0);
     }
 
     #[test]
