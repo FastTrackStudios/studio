@@ -626,6 +626,9 @@ chip at the right of the status bar.
 - **When the line drops** home goes on and keeps the song. The window says
   "Connection lost" and joins again by itself. A move of the transport made
   meanwhile is refused, never kept for later; an edit goes there once it's back.
+  That's said of the line alone: when nothing at all has come over it for five
+  seconds (`home_link::desk`). Sound that doesn't come over a line that's up
+  "is late", and every control works on: a busy home makes none for seconds.
 - **Home started again** opened its song anew: every device goes on in that at
   once. What was done on one while home was away, or just before, may not be in
   it (`session_host::Host::is_lost`): it's kept beside, in "Not taken in", and

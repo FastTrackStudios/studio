@@ -1,10 +1,12 @@
 # Telemetry: where it goes, the key, and how to turn it off
 
 Every app calls `telemetry::setup::init(name)` first in `main`. It prints to
-stderr and exports OTLP (spans at info and above, and every metric) over HTTPS
-to **`https://otel.fasttrackstudio.app`**, the public OTLP endpoint in front of
-OpenObserve (`observe.fasttrackstudio.app`; infra#61). A shipped build does
-this out of the box, so debugging data from every install reaches us.
+stderr (events at info and above; with `RUST_LOG` set, what that asks for and
+each span as it closes) and exports OTLP (spans at info and above, and every
+metric) over HTTPS to **`https://otel.fasttrackstudio.app`**, the public OTLP
+endpoint in front of OpenObserve (`observe.fasttrackstudio.app`; infra#61). A
+shipped build does this out of the box, so debugging data from every install
+reaches us.
 
 What is built, and what is only designed, is marked on each line.
 

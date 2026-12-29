@@ -163,7 +163,7 @@ pub fn MasterLoudness(
                             "data-hear": "{name}",
                             "data-on": "{on == is}",
                             role: "button",
-                            style: if on == is { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; cursor:pointer; background:{accent}; color:#fff;" } else { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; color:{faint};" },
+                            style: if on == is { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; cursor:pointer; background:#3b82f6; color:#fff;" } else { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; color:{faint};" },
                             onclick: move |_| on_reference.call(is),
                             "{label}"
                         }

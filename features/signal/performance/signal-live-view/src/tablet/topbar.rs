@@ -51,6 +51,7 @@ pub fn TopBar(
     } else {
         format!("{} kHz", rate / 1000)
     };
+    let keys = super::status::keys_line(rig.profile.read().plays_keys(), health.keyboards.as_ref());
     let xruns = health.xruns.unwrap_or(0);
     let round_trip = format!("{:.1} ms", health.round_trip_ms);
     let label = format!(
@@ -111,6 +112,13 @@ pub fn TopBar(
             // says a clean engine); upright, the MIDI light gives its room.
             if !super::status::engine_warnings(engine.as_ref().and_then(|engine| engine.failed.as_deref()), &health).is_empty() {
                 super::status::EngineWarning { failed: engine.and_then(|engine| engine.failed) }
+            }
+            if let Some(keys) = keys.filter(|keys| keys.warn || !narrow) {
+                span {
+                    "data-signal-keys": pick(keys.warn, "warn", "ok"),
+                    style: "align-self: center; {label} color: {pick(keys.warn, WARN, INK_3)};",
+                    {cut(&keys.words, 28)}
+                }
             }
             if !narrow {
                 super::status::MidiLight {}

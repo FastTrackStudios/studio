@@ -2,7 +2,7 @@
   <Page name="mcp.strip">
     <Frame name="Strip" w=86 h=400>
       <Rectangle name="Ground" w=86 h=400 bind:w="w" bind:h="h" bind:fill="track.ground" />
-      <Rectangle name="Edge" w=1 h=400 bind:h="h" bind:fill="track.edge" bind:visible="track.has_edge" />
+      <Rectangle name="Edge" w=1 h=400 bind:h="h" bind:fill="$text.bright" bind:visible="track.has_edge" />
       <Rectangle name="Selected" w=86 h=2 bind:fill="$accent" bind:w="w" bind:visible="track.selected && !ui.rack" />
       <Rectangle name="Band" y=33 w=86 h=87 bind:w="w" bind:y="0" bind:h="98" bind:fill="track.tint" />
       <Frame name="Input" x=6 w=75 h=16 bind:x="6" bind:y="h - 73" bind:w="(w >= 172 ? 86 : w) - 12" bind:visible="!ui.mixing && w >= 78 && h >= 340" fill="#0a0a0c">
@@ -28,10 +28,13 @@
       <Instance name="@arm" of="arm" w=20 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2)" bind:y="h - 54" bind:visible="!ui.mixing && w >= 22" arg:armed="track.armed" />
       <Instance name="@monitor" of="monitor" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2) + 20" bind:y="h - 54" bind:visible="!ui.mixing && (w >= 172 ? 86 : w) >= 66 && track.armed" arg:mode="track.monitor" />
       <Frame name="@automation" x=2 y=52 w=28 h=42 bind:visible="h < 480 && w >= 78" fill="#17171b">
-        <Text name="Small mode" w=28 h=16 y=15 size=9 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))"></Text>
+        <!-- The line says it is the automation's mode: "Trim" alone, beside the
+             gain, read as one. -->
+        <Vector name="Small mark" x=8 y=7 w=12 h=10 geometry="M 0 9 L 3 3 L 6 6 L 9 1 L 12 4" stroke-weight=1.2 stroke="#a1a1aa" />
+        <Text name="Small mode" w=28 h=16 y=21 size=9 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))"></Text>
       </Frame>
       <Frame name="@trim" x=56 y=52 w=28 h=42 bind:visible="h < 480 && w >= 84 && track.trim_label != \"\"" fill="#17171b">
-        <Text name="Trim" w=28 h=13 y=8 size=9 text-align="center" fill="#a1a1aa">dB</Text>
+        <Text name="Trim" w=28 h=13 y=8 size=9 text-align="center" fill="#a1a1aa">Gain</Text>
         <Text name="Gain" w=28 h=13 y=21 size=9 text-align="center" bind:text="track.trim_label" fill="#d4d4d8"></Text>
       </Frame>
       <Frame name="Channel" x=0 y=50 w=86 h=154 bind:w="w" bind:visible="h >= 480">
@@ -73,7 +76,8 @@
       <Frame name="@icon" w=14 h=12 bind:x="w - 14" bind:y="h - 12" />
       <Instance name="@mute" of="mute" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 21) / 2)" bind:y="74 + (h >= 480 ? 156 : 0)" arg:on="track.mute" />
       <Instance name="@solo" of="solo" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 21) / 2)" bind:y="52 + (h >= 480 ? 156 : 0)" arg:on="track.solo" />
-      <Rectangle name="Name selected" x=2 w=82 h=2 fill="#38bdf8" bind:w="w - 4" bind:y="h - 38" bind:visible="track.selected" />
+      <Rectangle name="Name selected" w=86 h=21 fill="#ffffff2b" bind:w="w" bind:y="h - 33" bind:visible="track.selected" />
+      <Rectangle name="Name selected line" w=86 h=2 bind:fill="$text.bright" bind:w="w" bind:y="h - 33" bind:visible="track.selected" />
       <Text name="Name" x=1 w=86 h=16 size=11 text-align="center" bind:w="w - 2" bind:y="h - 38 + 13 + track.label_size / 3 - 0.8 * track.label_size - 1" bind:size="track.label_size" bind:visible="track.label_size > 9" bind:text="track.label" bind:fill="track.solo ? #eab308 : track.mute ? #71717a : track.selected ? #e4e4e7 : #a1a1aa">Track</Text>
       <Text name="Long name" letter-spacing=-0.4 x=1 w=86 h=16 size=9 text-align="center" bind:w="w - 2" bind:y="h - 30.2" bind:visible="!(track.label_size > 9)" bind:text="track.label" bind:fill="track.solo ? #eab308 : track.mute ? #71717a : track.selected ? #e4e4e7 : #a1a1aa">Track</Text>
       <Frame name="Scale" w=24 h=200 bind:x="max((((w >= 172 ? 86 : w) - 30) / 2) - 24, 1)" bind:y="h >= 480 ? 284 : 128" bind:h="max(h - (h >= 480 ? 284 : 128) - (ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="w >= 46 && h > (ui.mixing ? 169 : 188)">

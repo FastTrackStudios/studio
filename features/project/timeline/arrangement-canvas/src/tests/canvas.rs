@@ -111,7 +111,12 @@ fn a_frame_places_only_what_is_on_screen() {
     // Each row's ground and its 4 or 5 items, and the ruler's ticks: ten
     // 484 px bars, each with its line, 3 beats and 12 quarter-beats.
     let ticks = crate::ruler::ticks(&lanes.bars, &[4], (-1.0, 20.0), 242.0).len();
-    assert!(ticks < 200 && painted.placed < rows * 6 + ticks + 60, "{painted:?}, {ticks} ticks");
+    // The numbers over them, and the grid's line at each of those beats.
+    let numbers = crate::ruler::labels(&lanes.bars, &[4], (-1.0, 20.0), 242.0).len();
+    assert!(
+        ticks < 200 && numbers < 60 && painted.placed < rows * 6 + ticks + 2 * numbers + 10,
+        "{painted:?}, {ticks} ticks, {numbers} numbers"
+    );
     // The same frame again records nothing.
     let mut again = anyrender::Scene::new();
     assert_eq!(

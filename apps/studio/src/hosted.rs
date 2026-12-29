@@ -106,6 +106,10 @@ pub fn Hosted(props: HostedProps) -> Element {
                 },
                 App {}
             } }
+            // A phone has no pointer to rest.
+            if !cfg!(feature = "phone") {
+                crate::tips::Tips {}
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Made-up blocks for the rig to run, as an assembly's registry would make
 //! them: `gain` (its `gain` value, linear), `mute` (silence), `meter`
-//! (takes no sound), `keyed` (sounds only while a note is held), `echo` (its
+//! (takes no sound), `piano` and `keyboard` (every note sounding, summed;
+//! `keyboard` takes no sound, only MIDI), `keyed` (sounds only while a note is held), `echo` (its
 //! input, and once more [`ECHO`] frames later) and `drone` (a steady sound
 //! for ever). Anything else isn't made.
 
@@ -143,9 +144,13 @@ impl Processor for Echo {
     }
 }
 
+const KEYBOARD: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+
 /// An instrument to read off: every note sounding puts out [`sounds`] of it,
 /// summed. A note let go of with the pedal down sounds until it comes up.
 struct Piano {
+    /// It takes sound too, which it doesn't play.
+    takes_sound: bool,
     held: [u8; 128],
     pedalled: [u8; 128],
     pedal: bool,
@@ -162,10 +167,10 @@ impl Processor for Piano {
         "piano"
     }
     fn ports(&self) -> &[Port] {
-        KEYED
+        if self.takes_sound { KEYED } else { KEYBOARD }
     }
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let (Some(midi), Some(output)) = (inputs.get::<Midi>(1), outputs.get_mut::<Audio>(0)) else {
+        let (Some(midi), Some(output)) = (inputs.get::<Midi>(usize::from(self.takes_sound)), outputs.get_mut::<Audio>(0)) else {
             return;
         };
         for event in midi.as_slice() {
@@ -267,8 +272,9 @@ pub fn make() -> MakeBlock {
                     at: 0,
                 })));
             }
-            "piano" => {
+            kind @ ("piano" | "keyboard") => {
                 return Ok(plain(Box::new(Piano {
+                    takes_sound: kind == "piano",
                     held: [0; 128],
                     pedalled: [0; 128],
                     pedal: false,

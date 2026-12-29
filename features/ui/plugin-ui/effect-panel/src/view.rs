@@ -266,7 +266,9 @@ pub struct Label {
 pub fn label(library: &Library, looks: &Looks, effect: &str, face: Option<&str>, held: &Held) -> Option<Label> {
     let package = looks.shown(library, effect, face)?;
     let schema = package.face.schema();
-    let algorithm = schema.algorithm.as_ref().and_then(|algorithms| {
+    let added = schema.added_algorithm(held).map(|(_, name)| name.clone());
+    let algorithm = added.or_else(|| {
+        let algorithms = schema.algorithm.as_ref()?;
         let parameter = schema.parameter(&algorithms.param)?;
         let parameters::Unit::Choice(names) = &parameter.unit else {
             return None;

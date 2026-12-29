@@ -9,7 +9,7 @@
 //! parameter needs no new version (an old face just doesn't show it; an old
 //! Pro is refused for leaving it out, which is the truth).
 
-use effect_face::{Algorithms, Schema};
+use effect_face::{Added, Algorithms, Schema};
 
 /// The compressor's schema version.
 pub const COMP_VERSION: u32 = 1;
@@ -58,6 +58,7 @@ pub fn comp() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: comp_feeds(),
     }
@@ -141,6 +142,7 @@ pub fn gate() -> Schema {
                 .enumerate()
                 .map(|(at, name)| (name.to_lowercase(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: listed(&[DYNAMICS_FEEDS, PANEL_FEEDS]),
     }
@@ -172,6 +174,7 @@ pub fn eq() -> Schema {
         algorithm: Some(Algorithms {
             param: eq::id::MODEL.into(),
             values: eq::MODELS.iter().enumerate().map(|(at, m)| (m.id.to_string(), at as f64)).collect(),
+            added: None,
         }),
         feeds: eq_feeds(),
     }
@@ -279,6 +282,7 @@ pub fn saturation() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: saturation_feeds(),
     }
@@ -313,6 +317,7 @@ pub fn delay() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: DELAY_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
@@ -338,6 +343,7 @@ pub fn reverb() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: REVERB_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
@@ -347,8 +353,8 @@ pub fn reverb() -> Schema {
 pub const MODULATION_VERSION: u32 = 1;
 
 /// The modulation effect (`modulation`): its circuits (eleven choruses,
-/// two flangers, three vibratos, three tremolos, three wahs) as its
-/// algorithms, by their persisted ids. No analysis of its own; the levels
+/// two flangers, three vibratos, three tremolos, three wahs, and the two
+/// phasers added since) as its algorithms, by their persisted ids. No analysis of its own; the levels
 /// in and out are the chain's.
 #[must_use]
 pub fn modulation() -> Schema {
@@ -363,6 +369,13 @@ pub fn modulation() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: Some(Added {
+                param: modulation::id::ADDED.into(),
+                algorithms: modulation::profiles::ADDED
+                    .iter()
+                    .map(|p| (p.id.to_string(), p.name.to_string()))
+                    .collect(),
+            }),
         }),
         feeds: LEVEL_FEEDS.iter().chain(&MOTION_FEEDS).map(|f| (*f).to_string()).collect(),
     }
@@ -408,6 +421,7 @@ pub fn pitch() -> Schema {
                 .enumerate()
                 .map(|(at, id)| ((*id).to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: listed(&[LEVEL_FEEDS, SIDES_FEEDS]),
     }
@@ -432,6 +446,7 @@ pub fn unison() -> Schema {
                 .enumerate()
                 .map(|(at, id)| ((*id).to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: listed(&[LEVEL_FEEDS, SIDES_FEEDS]),
     }
@@ -605,6 +620,7 @@ mod tests {
         assert_eq!(reverb().parameters.len(), ::reverb::PARAMETER_COUNT);
         assert!(reverb().parameter("drate_8").is_some());
         assert_eq!(modulation().algorithm_value("flanger"), Some(("profile", 11.0)));
+        assert_eq!(modulation().algorithm_value("phaser"), Some(("circuit_added", 1.0)));
         assert_eq!(modulation().parameters.len(), ::modulation::PARAMETER_COUNT);
         assert_eq!(reverb().feeds, REVERB_FEEDS);
         assert_eq!(delay().feeds, DELAY_FEEDS);

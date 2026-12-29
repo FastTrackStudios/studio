@@ -32,17 +32,18 @@ pub struct Look {
 }
 
 impl Look {
-    /// Old Studio's: a 2 px line, a 90 px trail at 0.28, a 6 px glow at
-    /// 0.5, in `line`.
+    /// A 2 px line in `line` with a hint of a trail: old Studio's was a
+    /// 90 px one at 0.28 and a 6 px glow at 0.5, a bright band over an
+    /// empty arrangement.
     #[must_use]
     pub fn of(line: Color) -> Look {
         Look {
             line,
             width: 2.0,
-            trail: 90.0,
-            glow: 6.0,
-            trail_strength: 0.28,
-            glow_strength: 0.5,
+            trail: 40.0,
+            glow: 4.0,
+            trail_strength: 0.1,
+            glow_strength: 0.25,
         }
     }
 }

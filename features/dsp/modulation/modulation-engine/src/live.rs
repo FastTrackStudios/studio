@@ -75,6 +75,7 @@ impl Live {
                 phase: chains.wah.modulator.trigger.phase(),
                 slow: 0.0,
             },
+            Chain::Phaser => chains.phaser.moment(),
         };
         store(&self.phase, moment.phase);
         store(&self.slow, moment.slow);
@@ -200,7 +201,7 @@ impl Followed {
         let picture = &self.picture;
         let circuit = picture.settings.circuit;
         // Stopped, a synced chorus goes on and a synced tremolo stands still.
-        let on_the_beat = live.playing.load(Ordering::Relaxed) || !matches!(circuit, Circuit::Delay { .. });
+        let on_the_beat = live.playing.load(Ordering::Relaxed) || !matches!(circuit, Circuit::Delay { .. } | Circuit::Phaser);
         let cycles = picture.cycles_at(load(&live.beat)).filter(|_| on_the_beat).unwrap_or(self.cycles);
         let slow = (load(&live.slow) * SLOW_STEPS).round() / SLOW_STEPS;
         let scale = picture.scale;
@@ -217,8 +218,11 @@ impl Followed {
         }
         for (line, side) in picture.lines().iter().enumerate() {
             if side.is_some() {
-                readings.now[line] = height(picture.value(line, cycles, slow).unwrap_or_default());
-                readings.loud[line] = 1.0;
+                let now = height(picture.value(line, cycles, slow).unwrap_or_default());
+                readings.now[line] = now;
+                // A phaser's notches may leave the picture.
+                let seen = circuit != Circuit::Phaser || (0.0..=1.0).contains(&now);
+                readings.loud[line] = f64::from(u8::from(seen));
             }
         }
         readings.place = picture.stands();

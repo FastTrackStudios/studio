@@ -8,7 +8,7 @@
 
 use alloc::{string::String, vec::Vec};
 
-use signal::{Chain, Patches, PatchesError};
+use signal::{Chain, Notes, Patches, PatchesError};
 
 use crate::{Profile, presets::BlockPreset};
 
@@ -78,6 +78,15 @@ impl Profile {
             .flat_map(|lane| lane.blocks.iter().cloned())
             .collect()
     }
+
+    /// Whether a patch of it holds an instrument, so that it's played from
+    /// a keyboard.
+    #[must_use]
+    pub fn plays_keys(&self) -> bool {
+        let chains = self.stacks.iter().flat_map(|stack| &stack.patches).map(|patch| &patch.chain);
+        let mut blocks = chains.flat_map(|chain| &chain.lanes).flat_map(|lane| &lane.blocks);
+        blocks.any(|block| block.kind.is_instrument())
+    }
 }
 
 /// Why the rig refused, or couldn't be built.
@@ -104,6 +113,11 @@ pub enum RigError {
     /// or the patch's chain did.
     #[error("the session refused it: {why}")]
     Refused { why: String },
+    #[error("the rig isn't played from MIDI input {port}")]
+    NoInput { port: String },
+    /// It's so until the rig closes.
+    #[error("the choice wasn't saved: {why}")]
+    NotSaved { why: String },
 }
 
 impl From<PatchesError> for RigError {
@@ -145,6 +159,27 @@ pub struct DeviceHealth {
     pub round_trip_frames: u32,
 }
 
+/// The MIDI keyboards a rig is played from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyboardsHeard {
+    /// Every MIDI input there is, by name, and whether it's played from.
+    pub ports: Vec<(String, bool)>,
+    /// The one a key was last struck on, pulled out since or not.
+    pub playing: Option<String>,
+    /// Those pulled out while they were heard, until they're back.
+    pub gone: Vec<String>,
+    /// Part of the name of the port asked for; empty: every keyboard.
+    pub wanted: String,
+}
+
+impl KeyboardsHeard {
+    /// The ports it's played from now, by name.
+    #[must_use]
+    pub fn heard(&self) -> Vec<&str> {
+        self.ports.iter().filter(|(_, on)| *on).map(|(name, _)| name.as_str()).collect()
+    }
+}
+
 /// The rig playing: what the screen, the switches and the macros reach.
 /// Patches are named by [`patch_id`]; values are plain, as a block's
 /// contract has them.
@@ -161,6 +196,13 @@ pub trait LiveRig: Send + Sync {
     fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool;
     /// Whether block `block` of patch `patch` is bypassed.
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool>;
+    /// Which notes layer `layer` of patch `patch` plays, from now on: nothing
+    /// is built, cut or faded, and a key held goes on until it's released.
+    ///
+    /// # Errors
+    ///
+    /// No such patch or layer, notes no layer can play, or [`RigError::Busy`].
+    fn set_notes(&self, patch: &str, layer: &str, notes: &Notes) -> Result<(), RigError>;
     /// The output's peak since the last read, linear.
     fn take_peak(&self) -> f32;
     /// Mute the instrument into the chain (the tuner's), tails ringing on.
@@ -211,6 +253,22 @@ pub trait LiveRig: Send + Sync {
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>>;
     /// The audio device's health.
     fn health(&self) -> DeviceHealth;
+    /// The keyboards plugged in here that it's played from; none for a rig
+    /// whose keys come another way (a session's track).
+    fn keyboards(&self) -> Option<KeyboardsHeard> {
+        None
+    }
+    /// Play it from the MIDI input `port` from now on, or not, whatever its
+    /// name says of it; kept with the setup.
+    ///
+    /// # Errors
+    ///
+    /// Its keys come another way, or the choice wasn't saved (it's heeded
+    /// until the rig closes).
+    fn play_from(&self, port: &str, on: bool) -> Result<(), RigError> {
+        let _ = on;
+        Err(RigError::NoInput { port: port.into() })
+    }
     /// The rate the rig plays at, Hz.
     fn rate(&self) -> u32;
     /// Follow a song's tempo, or a tapped one: what turns in time (a
@@ -410,6 +468,9 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
         (**self).bypassed(patch, block)
     }
+    fn set_notes(&self, patch: &str, layer: &str, notes: &Notes) -> Result<(), RigError> {
+        (**self).set_notes(patch, layer, notes)
+    }
     fn take_peak(&self) -> f32 {
         (**self).take_peak()
     }
@@ -439,6 +500,12 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn health(&self) -> DeviceHealth {
         (**self).health()
+    }
+    fn keyboards(&self) -> Option<KeyboardsHeard> {
+        (**self).keyboards()
+    }
+    fn play_from(&self, port: &str, on: bool) -> Result<(), RigError> {
+        (**self).play_from(port, on)
     }
     fn rate(&self) -> u32 {
         (**self).rate()

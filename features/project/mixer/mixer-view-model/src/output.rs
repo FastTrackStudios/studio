@@ -633,6 +633,45 @@ mod tests {
         );
     }
 
+    /// A kick and a snare each with a verb of its own that has a room in it:
+    /// "Room in Verb" twice is no answer, so the folder over it is said too.
+    #[test]
+    fn rooms_in_verbs_of_one_name_say_whose_verb() {
+        let within = |n, name: &str, over| Track {
+            parent: Some(id(over)),
+            ..Track::new(id(n), name)
+        };
+        let song = ProjectState::from_parts(
+            [
+                Track::new(id(1), "Kick"),
+                within(2, "Verb", 1),
+                within(3, "Room", 2),
+                Track::new(id(4), "Snare"),
+                within(5, "Verb", 4),
+                within(6, "Room", 5),
+                within(7, "Plate", 5),
+                Track::new(id(8), "Vocal"),
+            ],
+            [],
+        );
+        let rows = finds(&song, id(8), &[]);
+        let said: Vec<&str> = rows
+            .iter()
+            .map(Row::label)
+            .filter(|label| label.contains("Verb") || *label == "Plate")
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "Verb  in Kick",
+                "Verb  in Snare",
+                "Room  in Verb, Kick",
+                "Room  in Verb, Snare",
+                "Plate"
+            ]
+        );
+    }
+
     /// Sent to by typing: every track picked, once each, whatever goes there
     /// already as it is.
     #[test]
