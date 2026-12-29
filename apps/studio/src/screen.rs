@@ -485,6 +485,9 @@ pub struct Screen {
     /// last laid out (a float's bounds are measured from its left).
     panels_across: Rc<Cell<Option<(f32, f32)>>>,
     pinned_effects: Signal<Vec<u64>>,
+    /// The body's size, px: what a layout put back fits in (`looks`).
+    #[cfg(feature = "window")]
+    size: Rc<Cell<(f32, f32)>>,
     removed_windows: Rc<RefCell<Vec<(u64, signal::BlockKind)>>>,
     /// The mixer shown: an agent's pointer on it, its scroll
     /// (`mixer_view.*`), where its strips are.
@@ -589,7 +592,7 @@ pub struct Screen {
     /// (None: no engine here, or no panel), read every [`LIVE_EVERY_FRAMES`].
     pub live: Signal<Option<signal_view::Live>>,
     /// Counts those reads: a panel with feeds of its own reads them again.
-    live_beat: Signal<u64>,
+    pub(crate) live_beat: Signal<u64>,
     taps: Rc<RefCell<crate::live::Taps>>,
     /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
     pub presets: Signal<signal::Presets>,
@@ -841,6 +844,8 @@ impl Screen {
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             effect_places: Rc::default(),
+            #[cfg(feature = "window")]
+            size: Rc::default(),
             panels_across: Rc::default(),
             removed_windows: Rc::default(),
             pinned_effects: Signal::new(Vec::new()),
@@ -1924,6 +1929,8 @@ impl Screen {
     /// panels beside it take its room; shown again in the same screenset
     /// (and form class), the layout it was hidden from comes back, the
     /// panel where it was. Anywhere else it opens where its kind lives.
+    /// Where it's all the middle holds (the mixer in Mix), hiding it shows
+    /// the arrangement, the Session screenset's, and never an empty window.
     pub fn toggle_panel(&self, kind: &str) -> Result<(), String> {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
@@ -1969,6 +1976,12 @@ impl Screen {
         if dock.shows(kind) {
             let layout = dock.space();
             dock.toggle_kind(kind);
+            if layout.center.is_some() && dock.space().center.is_none() {
+                dock.edit(|space| *space = layout);
+                drop(hidden);
+                crate::launcher::recall(self, crate::launcher::PROJECT);
+                return Ok(());
+            }
             hidden.retain(|each| each.kind != kind);
             hidden.push(Hidden {
                 kind: kind.to_owned(),
@@ -4326,6 +4339,8 @@ impl Screen {
         // First: the engine moved to another song (or session), every
         // window follows before any takes in what arrived.
         self.follow_sets(now);
+        #[cfg(feature = "window")]
+        crate::kept_view::follow(self, now);
         self.follow_song_view();
         self.turn_page();
         let song = self.platform.studio.borrow().songs();
@@ -5279,6 +5294,8 @@ pub fn App() -> Element {
         let screen = screen.clone();
         move || screen.attach(dock)
     });
+    #[cfg(feature = "window")]
+    looks::use_measured(&screen);
 
     // ⌘, and ⌘⇧,: Settings.
     let open_settings = use_open_settings_on(&screen);
@@ -6042,6 +6059,14 @@ fn catalog() -> Catalog {
             floating(140.0, 100.0, 1080.0, 600.0),
             Chrome::Bare,
             |_| rsx! { crate::dialogs::Floats { crate::bays::TrackManagerHere {} } },
+        ),
+        kind(
+            key_bindings::command::ENVELOPE_MANAGER,
+            "Envelope Manager",
+            "ENVS",
+            floating(200.0, 120.0, 720.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::EnvelopeManagerHere {} },
         ),
         kind(
             key_bindings::command::CLEAN_UP,
@@ -6883,6 +6908,8 @@ fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Opti
 
 pub(crate) mod item_views;
 mod lag;
+#[cfg(feature = "window")]
+mod looks;
 pub(crate) mod pending;
 
 /// A keyboard reversal of one validated pair. The writer and the next
@@ -8410,12 +8437,6 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         use_context_provider(|| pictures);
     }
     let project = screen.project.read().clone();
-    #[cfg(feature = "window")]
-    {
-        let drawn = screen.timeline;
-        // Picking a track need not change any hit rectangles.
-        use_effect(move || crate::launch::viewport::drawn(&drawn.read()));
-    }
     let timeline = screen.timeline.read().clone();
     // The Session and the Collaborate windows leave out the key and chord
     // bands, for the lanes' room; the editing ones keep them.
@@ -9361,11 +9382,11 @@ pub(crate) fn use_body() -> (f32, f32) {
     match (viewport, given) {
         (Some(Viewport(size)), _) => {
             let (w, h) = size();
-            (w as f32, (h as f32 - SHELL_TOP_BAR - 22.).max(0.0))
+            (w as f32, (h as f32 - SHELL_TOP_BAR - STATUS_LINE).max(0.0))
         }
         (None, given) => {
             let WindowSize(w, h) = given.unwrap_or_default();
-            (w as f32, (h as f32 - 22.).max(0.))
+            (w as f32, (h as f32 - STATUS_LINE).max(0.))
         }
     }
 }
@@ -9373,6 +9394,9 @@ pub(crate) fn use_body() -> (f32, f32) {
 /// What's over a native window's body, px: the title strip of tabs (the
 /// shell's top bar, a Mac's own 28) and the control bar under it (Logic's).
 const SHELL_TOP_BAR: f32 = (crate::tab_strip::STRIP_H + crate::tab_strip::CONTROL_BAR_H) as f32;
+
+/// The line along the window's bottom, px.
+const STATUS_LINE: f32 = 22.0;
 
 /// The song's lyrics, as its chart has them (each bar's words, at each time
 /// the bar plays), lit at the playhead; under the chart in Chart and Lyrics.

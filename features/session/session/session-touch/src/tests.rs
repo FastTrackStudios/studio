@@ -19,6 +19,7 @@ use transport::TransportAction;
 use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
+use crate::live::Turned;
 use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
 use crate::places::{Spot, left_at, spots};
 use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
@@ -601,4 +602,27 @@ fn effects_off_together_are_each_as_they_were() {
     let off = after(song, [crate::strip::effects_on(strip, false)]);
     assert_eq!(shown(&off), (false, vec![true]));
     assert_eq!(shown(&after(off, [crate::strip::effects_on(strip, true)])), (true, vec![true]));
+}
+
+#[test]
+fn a_compressors_figure_is_the_deepest_just_now_and_its_picture_keeps_every_peak() {
+    let mut by = vec![0.0; 480];
+    // Long ago, a moment ago, and none since.
+    (by[100], by[470]) = (-12.0, -3.26);
+    let mut came = vec![-60.0; 480];
+    came[241] = -2.0;
+    let feeds = vec![("gain_reduction_trace".to_owned(), by.clone()), ("input_trace".to_owned(), came)];
+    let turned = Turned::of(&feeds).expect("it turns down");
+    assert_eq!(turned.says(), "-3.3 dB");
+    assert!(turned.by.len() <= 160 && turned.by.contains(&-12.0), "one point wide, and drawn");
+    assert!(turned.came.contains(&-2.0));
+    by[470] = -0.01;
+    let rested = Turned::of(&[("gain_reduction_trace".to_owned(), by)]).expect("it plays");
+    assert_eq!(rested.says(), "0.0 dB");
+    assert!(rested.came.is_empty(), "what comes in isn't said by all");
+    assert_eq!(
+        Turned::of(&[("input".to_owned(), vec![-9.0, -9.0])]),
+        None,
+        "an effect that doesn't"
+    );
 }

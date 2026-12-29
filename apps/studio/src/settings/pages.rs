@@ -116,7 +116,7 @@ pub(super) fn Export(p: ExportDefaults) -> Element {
             Choice{label:"Level",group:"export_defaults",field:"level",value:p.level,options:&[(0,"As mixed"),(1,"−14 LUFS"),(2,"Peak −1 dBFS")]}
             Text{label:"Render folder",group:"export_defaults",field:"folder",value:p.folder,default:"Renders",hint:"Renders"}
             Text{label:"File name",group:"export_defaults",field:"pattern",value:p.pattern,default:"$project",hint:"$project"}
-            Note{"Use $project, $track, $tracknumber or $region."}
+            Note{"Use $project, $track, $tracknumber or $region. The folder is in the song's, or a whole path (~ is your home)."}
         }
     }
 }

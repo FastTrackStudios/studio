@@ -12,7 +12,9 @@
 pub mod arrange;
 pub mod effect;
 pub mod far;
+mod heard;
 pub mod icon;
+pub mod live;
 pub mod mix;
 pub mod places;
 pub mod play;
@@ -30,7 +32,9 @@ use timeline_view_model::Edit;
 pub use arrange::Shapes;
 pub use effect::Effects;
 pub use far::{Closed, Far};
+pub use heard::Heard;
 use icon::{I, Icon};
+pub use live::{Feeds, Live};
 use sheet::{Sheets, Showing, Shows};
 use strip::{Inside, Within};
 
@@ -78,12 +82,16 @@ pub struct Touch {
     pub recording: ReadSignal<bool>,
     /// The song is played on another computer: how the line there is.
     pub far: ReadSignal<Option<Far>>,
+    /// Its reference heard, or its tracks; none where that isn't chosen.
+    pub heard: Option<Heard>,
     /// The song that computer closed, opened there again.
     pub again: Callback<()>,
     /// What the recordings look like; none where nobody can say.
     pub shapes: Option<Shapes>,
     /// What the effects are.
     pub effects: Effects,
+    /// What an effect shows of itself while it plays; none where nobody can say.
+    pub live: Option<Live>,
     /// The host's clock, milliseconds.
     pub now_ms: fn() -> f64,
 }
@@ -115,6 +123,7 @@ pub fn TouchSession(
     let kept = arrange::use_kept();
     use_context_provider(|| kept);
     let down = far::use_gate();
+    let by_reference = heard::here(&use_context::<Touch>()).is_some_and(|heard| (heard.by_reference)());
     let place = play::use_place();
     use_context_provider(|| place);
     // Another page shows itself, not the songs.
@@ -127,7 +136,7 @@ pub fn TouchSession(
     }
     rsx! {
         style { {STYLE} }
-        div { class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if matches!(page, Page::Mixer | Page::Arrange) { "barred" }, "data-session-touch": "{page:?}",
+        div { class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if matches!(page, Page::Mixer | Page::Arrange) { "barred" }, "data-session-touch": "{page:?}",
             Head {}
             far::Cut { down }
             if choosing() {
@@ -174,6 +183,7 @@ fn Head() -> Element {
                 // What's behind it: the set's songs, and the line.
                 if of > 1 || far.is_some() { Icon { name: I::Down, size: 18 } }
             }
+            if let Some(heard) = heard::here(&touch) { heard::Switch { heard } }
             if let Some(key) = key { span { class: "st-fact key", "data-touch-key": "", "{key}" } }
             span { class: "st-fact num", "data-touch-tempo": "", "{tempo}" }
             span { class: "st-fact num", "{meter}" }
