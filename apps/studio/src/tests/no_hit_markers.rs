@@ -113,7 +113,11 @@ fn markers_with_no_hit_are_listed_gone_to_put_right_and_dragged_in_the_arrangeme
         std::fs::create_dir_all(&out).unwrap();
         headless_window::write_png(&out.join(name), &window.pixels()).unwrap();
     };
-    let row = |id: &str, press: &str| format!("[data-no-hit-row=\"{id}\"] [data-press=\"{press}\"]");
+    let row = |id: &str, press: &str| {
+        // A plain space separates selector steps in the headless window.
+        let press = press.replace(' ', "\u{a0}");
+        format!("[data-no-hit-row=\"{id}\"] [data-press=\"{press}\"]")
+    };
     let undo = |window: &mut headless_window::Headless| {
         window.in_runtime(|| screen.run_action(actions::Action::History(project::HistoryAction::Undo)));
     };
