@@ -236,6 +236,62 @@ fn the_song_ends_where_its_last_item_does_muted_or_not() {
     assert_eq!(odd.song_frames(48_000), 48_001, "0.528 of a frame rounds up");
 }
 
+/// Takes left on lanes that don't play lay minutes after a song of 2:29, and
+/// it was exported 7:09 long: nearly five minutes of silence at its end.
+#[test]
+fn a_take_nothing_plays_does_not_make_the_song_longer() {
+    use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
+    // On lane 1 a part to 10 s; on lane 2 a take of it to 12 s, and one left
+    // at 400 s.
+    let on = |id, lane, at, length| Item {
+        lane: Some(LaneId(lane)),
+        ..Item::new(ItemId(id), TrackId(1), "audio", at, length)
+    };
+    let end = |areas: &[Area], choice| {
+        let comp = Comp {
+            id: CompId(1),
+            name: "Comp".into(),
+            areas: areas.to_vec(),
+        };
+        let lanes = [Lane::new(LaneId(1), "1"), Lane::new(LaneId(2), "2")];
+        let mut parts = Parts::from(ProjectState::from_parts([track(1)], []));
+        parts.items = vec![on(1, 1, 0.0, 10.0), on(2, 2, 4.0, 8.0), on(3, 2, 400.0, 29.0)];
+        parts.compings.push(crate::lanes::OwnedComping {
+            owner: crate::lanes::Owner::Track(TrackId(1)),
+            comping: Comping::from_parts(lanes, None, [comp], choice),
+        });
+        let song = ProjectState::from(parts);
+        song.end()
+    };
+    let area = |start, end, lane| Area::new(start, end, LaneId(lane));
+    let comp = Some(Choice::Comp(CompId(1)));
+
+    assert_eq!(end(&[], Some(Choice::Lane(LaneId(1)))), 10.0, "the lane that plays");
+    assert_eq!(end(&[], Some(Choice::Lane(LaneId(2)))), 429.0, "and the other, chosen");
+    assert_eq!(end(&[], None), 0.0, "nothing is heard");
+    assert_eq!(end(&[area(0.0, 6.0, 1), area(6.0, 20.0, 2)], comp), 12.0, "a comp's last take");
+    assert_eq!(
+        end(&[area(0.0, 6.0, 2), area(6.0, 20.0, 1)], comp),
+        10.0,
+        "not the longer one under it"
+    );
+    assert_eq!(
+        end(&[area(0.0, 5.0, 2), area(5.0, 7.0, 1)], comp),
+        7.0,
+        "no further than the comp takes"
+    );
+    let faded = Area {
+        fade_out: 1.0,
+        ..area(5.0, 7.0, 1)
+    };
+    assert_eq!(end(&[faded], comp), 7.5, "half its fade is heard after it");
+    assert_eq!(
+        end(&[area(0.0, 6.0, 1), area(405.0, 410.0, 2)], comp),
+        410.0,
+        "what a comp takes there counts"
+    );
+}
+
 /// Untagged, a project action reads as the first part whose action has its
 /// name: two parts with one name would make one of them unreachable.
 #[test]
