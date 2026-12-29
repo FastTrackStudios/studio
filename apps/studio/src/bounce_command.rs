@@ -23,7 +23,8 @@ session bounce [song]... [options]
   no song named          the song that's open
   --set [name]           every song of a setlist (the one being played)
   --stems                a file per bus too
-  --buses Drums,Vox      these buses, by name, as the stems
+  --buses Drums,Vox      these buses, by name, as the stems; two of one name:
+                         with a folder (Vox/Lead) or the track's number (#98)
   --no-mix               the stems only
   --float                32-bit float (else 24-bit)
   --rate <hz>            else the project's own
@@ -119,6 +120,9 @@ fn table(report: &BounceReport) -> String {
         }
         if !song.missing.is_empty() {
             lines.push(format!("  no such bus: {}", song.missing.join(", ")));
+        }
+        if !song.shared.is_empty() {
+            lines.push(format!("  several tracks of one name: {}", song.shared.join(", ")));
         }
     }
     lines.push(report.folder.clone());
