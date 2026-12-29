@@ -479,8 +479,11 @@ pub struct Screen {
     /// The 3D stage viewer keys were last pressed in, which runs
     /// `stage_camera.*` (the keymap's `stage` context).
     pub stage_keyed: Rc<Cell<&'static str>>,
-    /// Effect floats keep their last rectangle while closed.
+    /// Where an effect's window was put by hand, kept while it's closed.
     effect_places: Rc<RefCell<std::collections::HashMap<u64, dock_model::dockspace::Rect>>>,
+    /// Where the panels' box is in the window, left and width, as it was
+    /// last laid out (a float's bounds are measured from its left).
+    panels_across: Rc<Cell<Option<(f32, f32)>>>,
     pinned_effects: Signal<Vec<u64>>,
     removed_windows: Rc<RefCell<Vec<(u64, signal::BlockKind)>>>,
     /// The mixer shown: an agent's pointer on it, its scroll
@@ -835,6 +838,7 @@ impl Screen {
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             effect_places: Rc::default(),
+            panels_across: Rc::default(),
             removed_windows: Rc::default(),
             pinned_effects: Signal::new(Vec::new()),
             mixer_remote: mixer_view::MixerRemote::default(),
@@ -1400,6 +1404,19 @@ impl Screen {
         let mut refused = self.refused;
         refused.set(Some(why.into()));
         false
+    }
+
+    /// Wait off the event loop until no edit is being worked out for this
+    /// window: false when another song was opened meanwhile.
+    pub(crate) async fn edits_done(&self) -> bool {
+        let song = self.studio().borrow().song();
+        while self.still_working().0 != 0 {
+            futures_timer::Delay::new(std::time::Duration::from_millis(16)).await;
+            if self.studio().borrow().song() != song {
+                return false;
+            }
+        }
+        true
     }
 
     fn progress(&self, now: f64) {
@@ -2003,8 +2020,29 @@ impl Screen {
             dock.edit(|space| space.close(panel).ok());
         }
         for id in reopen {
-            self.open_effect(effect_chains::BlockId(id));
+            self.open_effect(effect_chains::BlockId(id), OpenedFrom::Strip);
         }
+    }
+
+    /// What was opened over the panels, put away: the mix snapshots, then
+    /// the list of steps; false with neither.
+    fn close_top_list(&self) -> bool {
+        let mut steps = self.status.steps_open;
+        if *self.versions.peek() {
+            self.run_action(
+                mixer::MixerViewAction::MixVersions {
+                    operation: mixer::view::VersionOperation::Close,
+                    id: None,
+                }
+                .into(),
+            );
+            return true;
+        }
+        if *steps.peek() {
+            steps.set(false);
+            return true;
+        }
+        false
     }
 
     /// The effect's window drawn over the others, closed; false with none.
@@ -2024,9 +2062,48 @@ impl Screen {
         true
     }
 
+    /// The window of an effect listed beside the arrangement, or why it has
+    /// none here.
+    pub(crate) fn open_listed_effect(&self, block: effect_chains::BlockId) {
+        let loaded = self.project.peek().effects.block(block.0).is_some_and(|(_, _, it)| !it.unloaded);
+        if loaded && !self.unavailable_slots.peek().contains(&block.0) {
+            self.open_effect(block, OpenedFrom::Elsewhere);
+        } else {
+            let mut refused = self.refused;
+            refused.set(Some("This effect isn't loaded here. Its row in the mixer has what to do.".into()));
+        }
+    }
+
+    /// Where `owner`'s strip is among the panels; none when it's not in
+    /// sight.
+    fn strip_across(&self, owner: effect_chains::Owner) -> Option<StripAcross> {
+        let (from, _, width, _) = self.mixer_remote.surface()?;
+        let (start, wide) = self.panels_across.get().unwrap_or((0.0, (from + width) as f32));
+        let (left, right) = match owner {
+            effect_chains::Owner::Track(id) | effect_chains::Owner::Input(id) => {
+                let geometry = self.mixer_geometry.borrow();
+                let geometry = geometry.as_ref()?;
+                let rect = geometry.get(&format!("strip:{}", mixer_view_model::guid_of(id.into())))?.rect;
+                let x = rect.x - geometry.visible.x;
+                (x < width && x + rect.w > 0.0).then_some((x.max(0.0), (x + rect.w).min(width)))?
+            }
+            // Its strip begins where the tracks' end.
+            effect_chains::Owner::Master => (width, width),
+            _ => return None,
+        };
+        let among = |x: f64| (from + x) as f32 - start;
+        Some(StripAcross {
+            left: among(left),
+            right: among(right),
+            end: among(width),
+            wide,
+        })
+    }
+
     /// Effect `block`'s window: the one it has, brought to the front, or a
-    /// new one; a hosted plug-in's is its own editor.
-    fn open_effect(&self, block: effect_chains::BlockId) {
+    /// new one, beside its strip when it's asked for there; a hosted
+    /// plug-in's is its own editor.
+    fn open_effect(&self, block: effect_chains::BlockId, from: OpenedFrom) {
         let hosted = self
             .project
             .peek()
@@ -2070,25 +2147,21 @@ impl Screen {
             dock.edit(|space| space.close(id).ok());
         }
         let count = dock.space().of_kind(EFFECT).count();
-        let bounds = self.effect_places.borrow().get(&block.0).copied();
-        let strip = self.project.peek().effects.block(block.0).and_then(|(owner, ..)| {
-            let geometry = self.mixer_geometry.borrow();
-            let geometry = geometry.as_ref()?;
-            let width = geometry.visible.w;
-            let (left, right) = match owner {
-                effect_chains::Owner::Track(id) | effect_chains::Owner::Input(id) => {
-                    let rect = geometry.get(&format!("strip:{}", mixer_view_model::guid_of(id.into())))?.rect;
-                    let x = rect.x - geometry.visible.x;
-                    (x, x + rect.w)
-                }
-                effect_chains::Owner::Master => (width, width),
-                _ => return None,
-            };
-            Some((left as f32, right as f32, width as f32))
-        });
+        let by_hand = self.effect_places.borrow().get(&block.0).copied();
+        let (strip, kind) = match self.project.peek().effects.block(block.0) {
+            Some((owner, _, insert)) => (self.strip_across(owner), Some(insert.kind.clone())),
+            None => (None, None),
+        };
         let Some(panel) = dock.open(EFFECT) else { return };
         dock.set_state(panel, state);
         let stepped = 28.0 * (count % 6) as f32;
+        // Clear of the list it was picked in, at the left.
+        let left = dock.space().edges.get(Side::Left).clone();
+        let listed = if left.root.is_some() && left.shown == dock_model::dockspace::Shown::Open {
+            left.size + 12.0
+        } else {
+            0.0
+        };
         dock.edit(|space| {
             let Some(float) = space
                 .floats
@@ -2098,14 +2171,18 @@ impl Screen {
             else {
                 return;
             };
-            let mut bounds = bounds.unwrap_or(dock_model::dockspace::Rect {
-                x: float.1.x + stepped,
-                y: float.1.y + stepped,
-                ..float.1
+            let bounds = by_hand.unwrap_or_else(|| {
+                let mut opened = dock_model::dockspace::Rect {
+                    x: float.1.x.max(listed) + stepped,
+                    y: float.1.y + stepped,
+                    ..float.1
+                };
+                if let Some(strip) = strip {
+                    let shown = kind.as_ref().map_or(opened, |kind| no_bigger(opened, kind));
+                    opened.x = beside_strip(shown, strip, from);
+                }
+                opened
             });
-            if let Some((left, right, width)) = strip {
-                bounds = beside_strip(bounds, left, right, width);
-            }
             // It was just found there.
             let _ = space.set_float_bounds(float.0, bounds);
         });
@@ -2388,13 +2465,13 @@ impl Screen {
             let mut selected = self.hit_selection;
             selected.write().cleared_auto = false;
         }
-        // Escape puts the effect's window on top away first, once no
-        // sequence is waiting for it.
+        // Escape puts what lies over the panels away first, then the
+        // effect's window on top, once no sequence is waiting for it.
         if chord.key == "escape"
             && chord.modifiers == key_bindings::Modifiers::default()
             && !repeat
             && self.sequence.borrow().pending().0.is_empty()
-            && self.close_top_effect()
+            && (self.close_top_list() || self.close_top_effect())
         {
             return true;
         }
@@ -2976,7 +3053,7 @@ impl Screen {
             &self.unavailable_slots.peek(),
         );
         match first {
-            Some(block) => self.open_effect(block),
+            Some(block) => self.open_effect(block, OpenedFrom::Elsewhere),
             None => self.show_chain_panel(),
         }
     }
@@ -5196,6 +5273,7 @@ pub fn App() -> Element {
     use_context_provider(|| components::WindowPresses(presses));
     // The window's body, focused again when a menu that had the keys goes.
     let mut body = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let mut panels = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let keys_home = use_callback(move |()| {
         if let Some(body) = body.peek().clone() {
             spawn(async move {
@@ -5258,7 +5336,26 @@ pub fn App() -> Element {
                     crate::launcher::PlaceRailHere {}
                 }
                 NavigatorHere {}
-                div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} ParameterEnvelopeMenu {} }
+                div {
+                    style: "flex:1 1 0; min-width:0; display:flex; position:relative;",
+                    onmounted: move |e| panels.set(Some(e.data())),
+                    onresize: {
+                        let across = screen.panels_across.clone();
+                        move |_| {
+                            let (across, panels) = (across.clone(), panels.peek().clone());
+                            async move {
+                                if let Some(panels) = panels
+                                    && let Ok(rect) = panels.get_client_rect().await
+                                {
+                                    across.set(Some((rect.origin.x as f32, rect.size.width as f32)));
+                                }
+                            }
+                        }
+                    },
+                    DockHost {}
+                    WhichKeyPopup {}
+                    ParameterEnvelopeMenu {}
+                }
             }
             crate::record_space::Confirm {}
             KeyLine {}
@@ -7768,14 +7865,61 @@ pub(crate) fn SignalPanelHere() -> Element {
     }
 }
 
-fn beside_strip(mut rect: dock_model::dockspace::Rect, left: f32, right: f32, width: f32) -> dock_model::dockspace::Rect {
-    if rect.x + rect.w <= left || rect.x >= right {
-        return rect;
+/// Where an effect's window was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpenedFrom {
+    /// Its strip in the mixer: it opens beside it.
+    Strip,
+    /// Its track's row, a command: it opens where they all do, clear of its
+    /// strip.
+    Elsewhere,
+}
+
+/// A strip among the panels, px from their left.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct StripAcross {
+    pub left: f32,
+    pub right: f32,
+    /// Where the tracks' strips end; the master is after them.
+    pub end: f32,
+    /// How wide the panels are together.
+    pub wide: f32,
+}
+
+/// The left of an effect's window `rect` that belongs to `strip`: on the
+/// strip's right, else on its left, else over the master, else against the
+/// side with more room.
+pub(crate) fn beside_strip(rect: dock_model::dockspace::Rect, strip: StripAcross, from: OpenedFrom) -> f32 {
+    const GAP: f32 = 6.0;
+    let clear = rect.x + rect.w <= strip.left || rect.x >= strip.right;
+    if from == OpenedFrom::Elsewhere && clear {
+        return rect.x;
     }
-    let before = left >= width - right;
-    let room = if before { left } else { width - right };
-    if room >= rect.w + 12.0 {
-        rect.x = if before { left - rect.w - 6.0 } else { right + 6.0 };
+    let takes = rect.w + 2.0 * GAP;
+    let (before, after) = (strip.left, strip.wide - strip.right);
+    if strip.end - strip.right >= takes {
+        strip.right + GAP
+    } else if before >= takes {
+        strip.left - GAP - rect.w
+    } else if after >= takes {
+        strip.right + GAP
+    } else if after >= before {
+        strip.wide - GAP - rect.w
+    } else {
+        GAP
+    }
+}
+
+/// An effect's window no bigger than what it shows.
+fn no_bigger(mut rect: dock_model::dockspace::Rect, kind: &signal::BlockKind) -> dock_model::dockspace::Rect {
+    if let signal::BlockKind::Signal(kind) = kind {
+        let (width, height) = match kind.as_str() {
+            "bass-channel" => (rect.w, 620.),
+            "layers" => KIT_WINDOW,
+            _ => (rect.w, rect.h),
+        };
+        rect.w = rect.w.min(width);
+        rect.h = rect.h.min(height);
     }
     rect
 }
@@ -7972,6 +8116,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let body = use_body();
     let song = screen.project;
     let previous = use_hook(|| Rc::new(RefCell::new(None)));
+    let opened_at = use_hook(|| Rc::new(RefCell::new(None)));
     // Its panel is given its state just after it's made.
     use_effect(use_reactive!(|body| {
         let _ = dock.sets.read();
@@ -7987,21 +8132,17 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
                 .borrow()
                 .filter(|(_, applied)| *applied == float.bounds)
                 .map_or(float.bounds, |(desired, _)| desired);
-            let mut shown = desired;
-            if let Some((_, _, insert)) = song.read().effects.block(state)
-                && let signal::BlockKind::Signal(kind) = &insert.kind
-            {
-                let (width, height) = match kind.as_str() {
-                    "bass-channel" => (shown.w, 620.),
-                    "layers" => KIT_WINDOW,
-                    _ => (shown.w, shown.h),
-                };
-                shown.w = shown.w.min(width);
-                shown.h = shown.h.min(height);
-            }
+            let shown = match song.read().effects.block(state) {
+                Some((_, _, insert)) => no_bigger(desired, &insert.kind),
+                None => desired,
+            };
             let visible = fit_effect(shown, body);
             *previous.borrow_mut() = Some((desired, visible));
-            places.borrow_mut().insert(state, desired);
+            // Only where a hand put it: one that was never moved opens
+            // beside its strip, wherever that is by then.
+            if *opened_at.borrow_mut().get_or_insert(desired) != desired {
+                places.borrow_mut().insert(state, desired);
+            }
             if visible != float.bounds {
                 dock.edit(|space| space.set_float_bounds(float.id, visible).ok());
             }
@@ -8465,7 +8606,7 @@ pub fn MixerPanelHere() -> Element {
         } else if unavailable.peek().contains(&block.0) && crate::replace::offers(&opening.project.peek(), block) {
             replace.call(Some(block));
         } else {
-            opening.open_effect(block);
+            opening.open_effect(block, OpenedFrom::Strip);
         }
     });
     let mut freezing = use_signal(|| None::<track::TrackId>);
