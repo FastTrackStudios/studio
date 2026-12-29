@@ -344,11 +344,13 @@ impl Drop for Over<'_> {
 /// input, reads what the tuner hears, and builds a patch again and swaps it
 /// in (the one it replaces going back through the ring to be freed there);
 /// and a `patch` value lands at a frame inside a block, as automation does.
+/// All of it in time with the tracks beside it and not, a look-ahead turned
+/// and the graph waiting for it meanwhile.
 #[test]
 fn the_patches_rig_allocates_nothing_while_patches_are_switched_rebuilt_and_set() {
     const PATCHES: [&str; 3] = ["a/1", "b/1", "c/1"];
     const FRAMES: u32 = 128;
-    let two = || blocks::chain(&[("g", "gain"), ("h", "gain")]);
+    let two = || blocks::chain(&[("g", "gain"), ("t", "turned"), ("h", "gain")]);
     let patches = signal::Patches {
         patches: PATCHES.iter().map(|id| ((*id).to_owned(), two())).collect(),
         playing: "a/1".into(),
@@ -372,6 +374,9 @@ fn the_patches_rig_allocates_nothing_while_patches_are_switched_rebuilt_and_set(
                 switched += u64::from(control.play(PATCHES[((n + 1) % 3) as usize]));
                 control.set(id, "g", "gain", (n % 10) as f64 / 10.0);
                 control.bypass(id, "h", n % 2 == 0);
+                control.set(id, "t", "ahead", (n % 200) as f64);
+                control.bypass(id, "t", n % 5 == 0);
+                control.line_up(n % 11 < 8);
                 control.mute_input(n % 7 == 0);
                 // Busy (the audio thread hasn't taken the last swaps yet) is retried next time round.
                 if control.replace_patch(id, &two()).is_ok() {
@@ -399,6 +404,9 @@ fn the_patches_rig_allocates_nothing_while_patches_are_switched_rebuilt_and_set(
                     // A `patch` value, landing 17 frames into this block.
                     let place = (played / 250 % 3) as f64;
                     processor::Processor::automate(&mut rig, block.start + 17, 0, place / signal::LAST_PATCH);
+                }
+                if played % 60 == 0 {
+                    processor::Processor::compensate(&mut rig, (played % 256) as u32);
                 }
                 buffers.run(&mut rig, &block);
                 block = block.next();

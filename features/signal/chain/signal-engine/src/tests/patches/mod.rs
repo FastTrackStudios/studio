@@ -3,4 +3,5 @@
 //! promises.
 
 mod conformance;
+mod lined_up;
 mod switching;

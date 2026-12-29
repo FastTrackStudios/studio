@@ -316,6 +316,7 @@
    1 notation-conformance
    0 notation-fake
   23 notation-view
+   0 note-range
    4 notes-view
    7 null-device
    7 offline-device
