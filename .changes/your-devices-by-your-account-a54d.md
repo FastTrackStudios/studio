@@ -1,6 +1,7 @@
 ---
 "account-devices" = "patch"
 "home-machine" = "patch"
+"elsewhere-view" = "patch"
 "home-link" = "patch"
 "web-drive-access" = "patch"
 "studio-assembly" = "patch"
