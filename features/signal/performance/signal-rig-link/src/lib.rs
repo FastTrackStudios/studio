@@ -336,7 +336,7 @@ impl LiveRig for LinkedRig {
             _ => None,
         });
         if let Some(last) = last {
-            last.as_mut().clone_from(notes);
+            (**last).clone_from(notes);
             return Ok(());
         }
         mirror.outgoing.push(Command::Notes {
