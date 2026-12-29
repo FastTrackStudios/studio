@@ -13,10 +13,40 @@ pub(crate) fn browse_from(path: &Path, home: Option<PathBuf>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
+/// The export's folder and album name, for the album on the page: its name,
+/// and a folder of its own under `beside`. What somebody typed stays; what
+/// was `filled` in here before, for another album, doesn't.
+fn fill_in(fields: &mut [String; 8], filled: &mut [String; 2], beside: &Path, album: &str) {
+    let folder = beside.join("Masters").join(render::safe_name(album)).display().to_string();
+    for ((at, says), before) in [(1, folder), (4, album.to_owned())].into_iter().zip(filled) {
+        if fields[at].trim().is_empty() || fields[at] == *before {
+            fields[at].clone_from(&says);
+            *before = says;
+        }
+    }
+}
+
+#[test]
+fn an_album_is_exported_under_its_name_until_somebody_types_another() {
+    let mut fields: [String; 8] = Default::default();
+    let mut filled: [String; 2] = Default::default();
+    let mut open = |fields: &mut [String; 8], album| fill_in(fields, &mut filled, Path::new("/songs"), album);
+    open(&mut fields, "First");
+    assert_eq!((fields[1].as_str(), fields[4].as_str()), ("/songs/Masters/First", "First"));
+    open(&mut fields, "Second");
+    assert_eq!((fields[1].as_str(), fields[4].as_str()), ("/songs/Masters/Second", "Second"));
+    fields[1] = "/mine".into();
+    open(&mut fields, "Third");
+    assert_eq!((fields[1].as_str(), fields[4].as_str()), ("/mine", "Third"));
+}
+
 #[component]
 pub fn Masters(
     bounce: Option<render::BounceReport>,
     #[props(default)] album_page: bool,
+    /// The album's name, as its page shows it: what it's exported as.
+    #[props(default)]
+    album: String,
     planned_limit: Option<f64>,
     #[props(default)] album_ready: bool,
 ) -> Element {
@@ -28,6 +58,7 @@ pub fn Masters(
     let mut open = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut fields = use_signal(|| ["", "", "", "", "", "1", "", "-1"].map(String::from));
+    let mut filled = use_signal(<[String; 2]>::default);
     let mut status = use_signal(String::new);
     let mut picking = screen.picking;
     let destination = use_callback(move |folder: PathBuf| {
@@ -63,6 +94,10 @@ pub fn Masters(
         let [path, folder, title, artist, album, number, isrc, limit] = fields();
         if folder.trim().is_empty() {
             status.set("Choose an output folder".into());
+            return;
+        }
+        if sequence() && album.trim().is_empty() {
+            status.set("Type the album's name".into());
             return;
         }
         let (Ok(track), Ok(ceiling)) = (if sequence() { Ok(0) } else { number.parse() }, limit.parse()) else {
@@ -143,6 +178,9 @@ pub fn Masters(
                     sequence.set(album_page);
                     let actual=if album_page && !album_ready {None}else{for_open.platform.hub.as_ref().and_then(|h|h.borrow().engine().prepared_album()).and_then(|album|album.ceiling())};
                     album_limit.set(actual.or(planned_limit));
+                    if !album.is_empty() {
+                        fill_in(&mut fields.write(), &mut filled.write(), &for_open.folder_to_start_in(), &album);
+                    }
                 }
                 open.set(true);
             }, "Export masters…"

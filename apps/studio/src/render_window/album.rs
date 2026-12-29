@@ -373,16 +373,6 @@ fn bound(mut fields: Fields, from: f64, to: f64, time: f64, end: bool) -> Fields
     fields
 }
 
-fn name(title: &str) -> String {
-    let clean = title.replace('_', " ");
-    clean
-        .strip_suffix(" Mix")
-        .map(|t| t.trim_end_matches([' ', '·']))
-        .filter(|t| !t.trim().is_empty())
-        .unwrap_or(&clean)
-        .to_owned()
-}
-
 fn clock(t: f64) -> String {
     let ms = (t * 1000.).round() as u64;
     format!("{}:{:02}.{:03}", ms / 60000, (ms / 1000) % 60, ms % 1000)
@@ -539,7 +529,7 @@ fn Editor(
             draft.set(v);
         }
     };
-    let title = name(title);
+    let title = setlist::song_name(title);
     rsx! {
         div {class:"editor",onmousemove:move|e|update(e.client_coordinates().x),
             onmouseup:move|e|{if dragging().is_some(){update(e.client_coordinates().x);dragging.set(None);apply.call(draft());hold.call(false);}},
@@ -1114,7 +1104,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                             let available=m.is_some()&&!outdated;
                             let progress=report.progress.iter().find(|p|p.0==entry_id.0).map(|p|p.1);
                             let level=m.map_or(0.,|m|m.loudness.integrated_lufs-center);
-                            let title=name(title);
+                            let title=setlist::song_name(title);
                             let set=current.unwrap().id.clone();
                             rsx!{
                                 tr {key:"{entry_id.0}","data-selected":if focus==Some(entry_id){"true"}else{"false"},
@@ -1232,7 +1222,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                         }
                     }
                 }
-                div {class:"deliver", crate::delivery::Masters {bounce,album_page:true,planned_limit,album_ready:ready}}
+                div {class:"deliver", crate::delivery::Masters {bounce,album_page:true,album:current.map(|set|set.name.clone()).unwrap_or_default(),planned_limit,album_ready:ready}}
             }
             if picking(){WavPicker{start,pick:move|v|choose(v)}}
             if let (Some(there),Some(set))=(choosing(),current){
@@ -1278,8 +1268,5 @@ mod tests {
         assert_eq!(seconds("2:29.428"), Some(149.428));
         assert_eq!(seconds("1:60"), None);
         assert_eq!(clock(119.9999), "2:00.000");
-        assert_eq!(name("Another_song Mix"), "Another song");
-        assert_eq!(name("Mix"), "Mix");
-        assert_eq!(name("Shore · Mix"), "Shore", "told apart from another of its name");
     }
 }
