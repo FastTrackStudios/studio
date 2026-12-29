@@ -285,3 +285,26 @@ fn a_damaged_history_is_recovered_from_the_songs_own_file() {
     assert_eq!(session.save().unwrap(), file);
     assert_eq!(says(&file), 0.4);
 }
+
+#[test]
+fn a_history_from_somewhere_else_never_names_a_file_outside_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = text_at(&dir.path().join("Song/Song.session"), 0.8);
+    let folder = file.parent().unwrap();
+    let other = text_at(&dir.path().join("Other/Other.session"), 0.3);
+    for name in ["../Other/Other.session", "/tmp/Other.session", ".profile", ""] {
+        let session = opened(folder);
+        session
+            .inner()
+            .folder
+            .as_ref()
+            .unwrap()
+            .store
+            .store()
+            .set_meta("song_file", name)
+            .unwrap();
+        drop(session);
+        assert_eq!(worked(folder, 0.5), file, "{name}");
+    }
+    assert_eq!(says(&other), 0.3);
+}

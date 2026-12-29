@@ -181,7 +181,10 @@ impl Settled {
         }
         let texts = texts(folder);
         let settled = (|| {
+            // Only ever a text of this folder's, whoever the history is from.
             let noted = store.meta(FILE)?.map(|name| folder.join(name));
+            let noted =
+                noted.filter(|file| file.parent() == Some(folder) && file.extension().is_some_and(|extension| extension == EXTENSION));
             let noted = noted.filter(|file| file.is_file() || texts.is_empty());
             let own = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
             if texts.len() < 2 && (noted.is_some() || by_name == own) {
