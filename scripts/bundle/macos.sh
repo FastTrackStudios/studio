@@ -105,6 +105,7 @@ for program in $programs; do
         && { echo "ERROR: $program links libraries from /nix/store (see above)" >&2; exit 1; }
 done
 [ "$APP" != studio ] || [ -L "$app/Contents/MacOS/studio-mcp" ] || { echo "ERROR: no studio-mcp link in the app" >&2; exit 1; }
+[ "$APP" != signal ] || scripts/signal-factory-check.sh "$app/Contents/Resources/factory"
 codesign --verify --deep --strict "$app"
 if [ "$NOTARIZE" = 1 ]; then
     xcrun stapler validate "$dmg"
