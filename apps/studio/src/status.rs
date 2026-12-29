@@ -345,16 +345,21 @@ fn Activity(quiet: bool) -> Element {
         }
     };
     if quiet && text.is_empty() {
-        // Whole or not at all: with no room beside the notices it wraps to a
-        // line under the bar's, instead of a letter of it staying.
-        return rsx! {
-            span { "data-testid":"status-ready-room", style:"flex:1;min-width:0;height:18px;line-height:18px;display:flex;flex-wrap:wrap;overflow:hidden;",
-                span { style:"width:0;height:18px;" }
-                span { "data-testid":"status-ready", style:"flex:none;", "Ready" }
-            }
-        };
+        return rsx! { Ready {} };
     }
     rsx! {span{style:"flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;","{text}"}}
+}
+
+/// "Ready", whole or not at all: with no room beside the notices it wraps to
+/// a line under the bar's, instead of a part of its first letter staying.
+#[component]
+fn Ready() -> Element {
+    rsx! {
+        span { "data-testid":"status-ready-room", style:"flex:1;min-width:0;height:18px;line-height:18px;display:flex;flex-wrap:wrap;overflow:hidden;",
+            span { style:"width:0;height:18px;" }
+            span { "data-testid":"status-ready", style:"flex:none;", "Ready" }
+        }
+    }
 }
 
 #[component]
@@ -587,6 +592,35 @@ const CSS: &str = "
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ROOMS: [u32; 5] = [8, 20, 28, 60, 200];
+
+    fn rooms() -> Element {
+        rsx! {
+            for width in ROOMS {
+                div { key:"{width}", "data-room":"{width}",
+                    style:"width:{width}px;height:21px;display:flex;align-items:center;white-space:nowrap;font-size:12px;",
+                    Ready {}
+                }
+            }
+        }
+    }
+
+    /// Beside a full line of notices it was cut down to a part of its "R".
+    #[test]
+    fn ready_is_shown_whole_or_not_at_all() {
+        let mut window = headless_window::Headless::new(VirtualDom::new(rooms), (400, 200), 0.0);
+        window.settle(20.0);
+        let whole = ROOMS.map(|width| {
+            let at = |mark: &str| window.find(&format!("[data-room={width}] [data-testid={mark}]")).expect("drawn");
+            let (room, ready) = (at("status-ready-room"), at("status-ready"));
+            let inside = ready.0 + ready.2 <= room.0 + room.2 && ready.1 + ready.3 <= room.1 + room.3;
+            assert!(inside || ready.1 >= room.1 + room.3, "a part of it at {width}: {ready:?} in {room:?}");
+            inside
+        });
+        assert_eq!(whole, [false, false, false, true, true]);
+    }
+
     #[test]
     fn newest_counts_work_and_groups_waveforms() {
         assert_eq!(newest(&[]), "", "nothing being done says nothing");

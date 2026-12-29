@@ -735,39 +735,6 @@ fn the_status_bars_readings_stay_put() {
     assert_eq!(at(&mut window), before);
 }
 
-/// "Ready" beside the notices was cut down to a part of its first letter.
-#[test]
-fn ready_is_shown_whole_or_not_at_all() {
-    let (_room, person) = person();
-    let (mut window, mut screen) = drawn(person, "Edit");
-    window.in_runtime(|| {
-        screen.status.show_device(100, 139, Some(2 * 3600));
-        screen.told.set(Some("Song saved".into()));
-        screen.refused.set(Some("Stop recording first".into()));
-        let mut came_back = screen.status.came_back.said;
-        came_back.set(Some(project_file::CameBack {
-            unsaved: Some(project_file::When(1_700_000_000)),
-            ..Default::default()
-        }));
-    });
-    settle_layout(&mut window, 100.);
-    // Its line in the bar, or the one under it, which is out of sight.
-    let shown = |window: &headless_window::Headless| {
-        let room = window.find("[data-testid=status-ready-room]").expect("its room");
-        let ready = window.find("[data-testid=status-ready]").expect("it's ready");
-        let whole = ready.0 + ready.2 <= room.0 + room.2 + 0.5;
-        assert!(ready.1 < room.1 + 1.0 && whole || ready.1 >= room.1 + 18.0, "{ready:?} in {room:?}");
-        whole
-    };
-    let mut seen = Vec::new();
-    for (step, width) in (1200..=1600).rev().step_by(20).enumerate() {
-        window.resize((width, 900), 200. + 20. * step as f64);
-        seen.push(shown(&window));
-    }
-    assert!(seen[0], "with room for it");
-    assert!(!seen[20], "with none: {seen:?}");
-}
-
 #[cfg(feature = "phone")]
 #[test]
 fn a_phone_shows_no_status_bar_until_something_is_refused() {
