@@ -889,7 +889,33 @@ pub const FILES: &[(&str, &[u8])] = &[
     ),
     ("reverb/plate/face.styx", include_bytes!("../factory/reverb/plate/face.styx")),
     ("reverb/pro/face.frame", include_bytes!("../factory/reverb/pro/face.frame")),
+    (
+        "reverb/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/reverb/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "reverb/pro/face.frame.assets/manifest.json",
+        include_bytes!("../factory/reverb/pro/face.frame.assets/manifest.json"),
+    ),
     ("reverb/pro/face.styx", include_bytes!("../factory/reverb/pro/face.styx")),
+    ("reverb/pro/strip.frame", include_bytes!("../factory/reverb/pro/strip.frame")),
+    (
+        "reverb/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/reverb/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "reverb/pro/strip.frame.assets/manifest.json",
+        include_bytes!("../factory/reverb/pro/strip.frame.assets/manifest.json"),
+    ),
+    ("reverb/pro/tablet.frame", include_bytes!("../factory/reverb/pro/tablet.frame")),
+    (
+        "reverb/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/reverb/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "reverb/pro/tablet.frame.assets/manifest.json",
+        include_bytes!("../factory/reverb/pro/tablet.frame.assets/manifest.json"),
+    ),
     ("reverb/random/face.frame", include_bytes!("../factory/reverb/random/face.frame")),
     ("reverb/random/face.styx", include_bytes!("../factory/reverb/random/face.styx")),
     (

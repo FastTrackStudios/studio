@@ -382,6 +382,8 @@ pub fn Studio(ready: Ready) -> Element {
     let mut song = use_signal(|| None::<SongSheet>);
     let mut chart = use_signal(|| None::<Rc<SongRead>>);
     let mut said = use_signal(|| None::<String>);
+    // What the engine can't play of a song, once it was read and pressed away.
+    let mut silent_read = use_signal(|| None::<String>);
     let mut position = use_signal(|| player.position());
     // Where the song shown is, seconds; negative when it isn't the one playing.
     let mut seconds = use_signal(|| -1.0_f64);
@@ -1109,6 +1111,13 @@ pub fn Studio(ready: Ready) -> Element {
     #[cfg(not(feature = "session-pages"))]
     let away_notice = rsx! {};
     let note_passes = session_touched(width());
+    // What of the song on this page can't play, until something else is said.
+    let silent = players
+        .engine()
+        .filter(|_| position.read().song.is_some())
+        .and_then(|engine| engine.silent())
+        .filter(|words| silent_read.read().as_ref() != Some(words));
+    let silent_now = silent.clone();
     // A song elsewhere has its own strip there on a wide page, which says
     // whose it is.
     #[cfg(feature = "session-pages")]
@@ -1124,8 +1133,8 @@ pub fn Studio(ready: Ready) -> Element {
             }
             div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;", {body} }
             {away_notice}
-            if let Some(words) = said() {
-                div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:var(--surface-2, #24262c); color:var(--ink, #dfe2e8); font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
+            if let Some(words) = said().or(silent) {
+                div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:var(--surface-2, #24262c); color:var(--ink, #dfe2e8); font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| if said.peek().is_some() { said.set(None) } else { silent_read.set(silent_now.clone()) }, "{words}" }
             }
             if let Some(note) = note {
                 div { "data-note": "", "data-note-passes": "{note_passes}", style: "position:absolute; right:12px; {note_at} border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); pointer-events:none;", "{note}" }
