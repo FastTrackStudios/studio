@@ -295,9 +295,9 @@ fn time_put_in_moves_what_follows_and_grows_what_it_is_put_into() {
     let opened = |from: f64| song.apply(&AutomationAction::ShiftSpan { id, from, by: 5.0 }).unwrap();
     let same = |a: &Automation, parts: Vec<Part>| assert_eq!(points(ride(a)), points(ride(&trimmed(parts))));
     same(&opened(25.0), vec![part(10.0, 20.0, 1.5), part(35.0, 45.0, 0.5)]);
-    // Right where one begins: it moves, whole. Right where one ends: it stays.
+    // Right where one begins: it moves, whole. Right where one ends: it grows with the region.
     same(&opened(30.0), vec![part(10.0, 20.0, 1.5), part(35.0, 45.0, 0.5)]);
-    same(&opened(20.0), vec![part(10.0, 20.0, 1.5), part(35.0, 45.0, 0.5)]);
+    same(&opened(20.0), vec![part(10.0, 25.0, 1.5), part(35.0, 45.0, 0.5)]);
     same(&opened(12.0), vec![part(10.0, 25.0, 1.5), part(35.0, 45.0, 0.5)]);
     assert!(ride(&opened(12.0)).parts().is_some(), "still written in parts");
 }

@@ -2524,4 +2524,6 @@ fn a_sections_own_level_closes_up_and_makes_room_once() {
     };
     assert_eq!(of(&after(&project, &insert(1.0)).0), (8.0, 12.0));
     assert_eq!(of(&after(&project, &insert(7.0)).0), (6.0, 12.0));
+    assert_eq!(of(&after(&project, &insert(6.0)).0), (8.0, 12.0));
+    assert_eq!(of(&after(&project, &insert(10.0)).0), (6.0, 12.0));
 }
