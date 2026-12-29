@@ -337,7 +337,7 @@ mod tests {
         assert!(!riding.lanes().is_on(&song, VOX.into()));
         assert_eq!(riding.lanes().addresses().collect::<Vec<_>>(), [&envelope.target]);
         let step = seen(&song, vec![AutomationAction::AddEnvelope { envelope }.into()]);
-        assert_eq!(step[1..], [out(true).into()]);
+        assert_eq!(step[1..], [project::ProjectAction::Mixer(out(true))]);
         let after = song.apply_all(&step).expect("written");
         assert!(!after.mixer.look(BUS).hidden_in_arrangement);
     }
