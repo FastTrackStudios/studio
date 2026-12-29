@@ -612,11 +612,14 @@ mod tests {
         let mut window = headless_window::Headless::new(VirtualDom::new(rooms), (400, 200), 0.0);
         window.settle(20.0);
         let whole = ROOMS.map(|width| {
-            let at = |mark: &str| window.find(&format!("[data-room={width}] [data-testid={mark}]")).expect("drawn");
-            let (room, ready) = (at("status-ready-room"), at("status-ready"));
-            let inside = ready.0 + ready.2 <= room.0 + room.2 && ready.1 + ready.3 <= room.1 + room.3;
-            assert!(inside || ready.1 >= room.1 + room.3, "a part of it at {width}: {ready:?} in {room:?}");
-            inside
+            let at = |mark: &str| window.find(&format!("[data-room={width}] [data-testid={mark}]"));
+            let room = at("status-ready-room").expect("its room");
+            // Found only where it can be seen.
+            at("status-ready").is_some_and(|ready| {
+                let inside = ready.0 + ready.2 <= room.0 + room.2 && ready.1 + ready.3 <= room.1 + room.3;
+                assert!(inside, "a part of it at {width}: {ready:?} in {room:?}");
+                inside
+            })
         });
         assert_eq!(whole, [false, false, false, true, true]);
     }
