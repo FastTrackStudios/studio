@@ -1,5 +1,6 @@
 //! The track control panel: each track's row and each envelope lane's row,
-//! drawn by the look's pages (`tcp.row`, `tcp.envelope`, `tcp.empty`).
+//! drawn by the look's pages (`tcp.row`, or `tcp.finger` on a phone;
+//! `tcp.envelope`, `tcp.empty`).
 //!
 //! The view says what a row shows (its track, how deep it is, what is
 //! being typed into its name) and does what its hit areas are pressed for;
@@ -44,6 +45,65 @@ pub fn panel_width(look: &Look) -> f32 {
 /// narrower one (the thin panel, a phone's) is the full row, cut off.
 pub const NARROW: f32 = 230.0;
 
+/// Who the panel's rows are for: which page draws them, and says where each
+/// of their controls is pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RowsFor {
+    /// The desktop's rows (`tcp.row`).
+    #[default]
+    Mouse,
+    /// A phone's: the controls with room for a finger (`tcp.finger`).
+    Fingers {
+        /// Whether record arm is among them: in the recording mode.
+        arm: bool,
+    },
+}
+
+/// How big a finger's row writes a name, px.
+const FINGER_NAME_SIZE: f64 = 17.0;
+
+impl RowsFor {
+    /// The page that draws a row.
+    pub(crate) const fn page(self) -> &'static str {
+        match self {
+            RowsFor::Mouse => "tcp.row",
+            RowsFor::Fingers { .. } => "tcp.finger",
+        }
+    }
+
+    /// Whether a row has record arm.
+    const fn has_arm(self) -> bool {
+        match self {
+            RowsFor::Mouse => true,
+            RowsFor::Fingers { arm } => arm,
+        }
+    }
+
+    /// How big a name's letters are.
+    const fn name_size(self) -> f64 {
+        match self {
+            RowsFor::Mouse => NAME_SIZE,
+            RowsFor::Fingers { .. } => FINGER_NAME_SIZE,
+        }
+    }
+
+    /// The room a name's box `room` wide has for it, as wide as it would be
+    /// for the desktop's letters ([`crate::cut_name`]'s).
+    pub(crate) fn name_room(self, room: f64) -> f64 {
+        room * NAME_SIZE / self.name_size()
+    }
+
+    /// A row's height as its page is drawn.
+    pub(crate) fn height(self, look: &Look) -> f32 {
+        let page = self.page();
+        let drawn = look.pages.theme_of(page).and_then(|theme| theme.authored_size(page));
+        drawn.map_or(70.0, |(_, h)| h as f32)
+    }
+}
+
+/// How big the desktop's rows write a name, px.
+const NAME_SIZE: f64 = 11.0;
+
 /// How much narrower than its page a row is laid out in a panel `width` wide.
 fn less(look: &Look, width: f32) -> f32 {
     let full = panel_width(look);
@@ -54,10 +114,7 @@ fn less(look: &Look, width: f32) -> f32 {
 /// drawn, less the line under it.
 #[must_use]
 pub fn row_height(look: &Look) -> f32 {
-    look.pages
-        .theme_of("tcp.row")
-        .and_then(|t| t.authored_size("tcp.row"))
-        .map_or(70.0, |(_, h)| h as f32)
+    RowsFor::Mouse.height(look)
 }
 
 /// What a row's controls are called in a page (`@name`) and to a script
@@ -227,7 +284,8 @@ fn number_place(number: &str, indent: f32) -> (f32, f32) {
     (size, indent + (20.0 - 0.6 * size * number.len() as f32) / 2.0)
 }
 
-/// `track`'s fields for `tcp.row`: what the spec lists for it.
+/// `track`'s fields for its row's page (`tcp.row`, `tcp.finger`): what the
+/// spec lists for them.
 pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
     let own = track.color.map(painted::rgb);
     let colour = look.track(own);
@@ -282,10 +340,10 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .num("row.number_x", number_x.into())
         .num("row.icon_kind", icon_kind(track).number())
         .text("row.name", &name)
-        .num("row.name_size", 11.0)
+        .num("row.name_size", at.rows.name_size())
         .text("row.input", &input_text(track))
         .flag("row.renaming", at.renaming.is_some())
-        .flag("ui.recording", true)
+        .flag("ui.recording", at.rows.has_arm())
         .text(
             "track.automation",
             mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or("Trim"),
@@ -365,10 +423,11 @@ impl ByHeight {
     }
 }
 
-/// Where a row's hit areas are (`@number`, `@mute`…), as the pack's
-/// `tcp.row` puts them: what the arrangement publishes for its tools.
+/// Where a row's hit areas are (`@number`, `@mute`…), as the page that draws
+/// it puts them: what the arrangement publishes for its tools.
 pub(crate) fn row_targets(
     look: &Look,
+    rows: RowsFor,
     track: &Track,
     (width, height): (f32, f32),
     depth: u32,
@@ -376,6 +435,7 @@ pub(crate) fn row_targets(
     collapsed: bool,
 ) -> Vec<(String, kurbo::Rect)> {
     let at = RowAt {
+        rows,
         width,
         height,
         depth,
@@ -385,13 +445,14 @@ pub(crate) fn row_targets(
         hover: None,
     };
     look.pages
-        .places("tcp.row", (f64::from(width), f64::from(height)), &row_values(look, track, at))
+        .places(rows.page(), (f64::from(width), f64::from(height)), &row_values(look, track, at))
         .targets
 }
 
 /// Where a row is and what it shows beyond its track.
 #[derive(Clone, Copy)]
 pub(crate) struct RowAt<'a> {
+    pub(crate) rows: RowsFor,
     /// The panel's width.
     pub(crate) width: f32,
     pub(crate) height: f32,
@@ -496,6 +557,7 @@ pub fn TrackRow(
     let mut choosing_input = use_signal(|| false);
     let width = panel_width(&look);
     let at = RowAt {
+        rows: RowsFor::Mouse,
         width,
         height,
         depth,
@@ -879,6 +941,7 @@ mod tests {
                     each(
                         track,
                         RowAt {
+                            rows: RowsFor::Mouse,
                             width: 343.0,
                             height,
                             depth,
@@ -974,6 +1037,95 @@ mod tests {
         });
     }
 
+    /// A phone's rows: every button is inside the row, over no other and as
+    /// big as a finger; the name keeps room to be read, and the level under
+    /// it is a line, not a knob.
+    #[test]
+    fn a_fingers_rows_have_their_controls_inside_and_apart() {
+        const FINGER: f64 = 44.0;
+        let look = Look::fts();
+        let height = RowsFor::Fingers { arm: false }.height(&look);
+        assert_eq!(height, 60.0);
+        let plain = Track::new(track::TrackId(1), 0, "Kick");
+        let mut folder = plain.clone();
+        folder.is_folder = true;
+        for (width, track, arm, depth) in [402.0, 375.0, 320.0]
+            .into_iter()
+            .flat_map(|width| [&plain, &folder].map(|track| (width, track)))
+            .flat_map(|(width, track)| [false, true].map(|arm| (width, track, arm)))
+            .flat_map(|(width, track, arm)| (0..=4).map(move |depth| (width, track, arm, depth)))
+        {
+            let said = format!("{width} px, level {depth}, record {arm}, folder {}", track.is_folder);
+            let targets = row_targets(&look, RowsFor::Fingers { arm }, track, (width, height), depth, false, false);
+            let of = |name: &str| targets.iter().find(|(each, _)| each == name).map(|(_, at)| *at);
+            for (name, there) in [
+                ("folder", track.is_folder),
+                ("arm", arm),
+                ("fx", true),
+                ("mute", true),
+                ("solo", true),
+            ] {
+                let button = of(name);
+                assert_eq!(button.is_some(), there, "@{name}, {said}");
+                let small = button.is_some_and(|at| at.width() < FINGER || at.height() < FINGER);
+                assert!(!small, "@{name} {button:?} is as big as a finger, {said}");
+            }
+            let (name, level) = (of("name").expect("a name"), of("volume").expect("a level"));
+            assert!(name.width() >= 48.0, "its name is read: {name:?}, {said}");
+            assert!(level.width() > level.height() * 2.0, "a line: {level:?}, {said}");
+            assert_eq!(name.x0, level.x0, "one block, {said}");
+            for (n, (one, a)) in targets.iter().enumerate() {
+                assert!(
+                    a.x0 >= 0.0 && a.y0 >= 0.0 && a.x1 <= f64::from(width) && a.y1 <= f64::from(height),
+                    "@{one} {a:?} is in the row, {said}"
+                );
+                for (other, b) in &targets[n + 1..] {
+                    assert!(a.intersect(*b).is_zero_area(), "@{one} {a:?} over @{other} {b:?}, {said}");
+                }
+            }
+        }
+    }
+
+    /// The level and the fader's mark over it, where the canvas paints them.
+    #[test]
+    fn a_fingers_row_says_where_its_level_and_its_faders_mark_are() {
+        let look = Look::fts();
+        let rows = RowsFor::Fingers { arm: false };
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        let mut marks = Vec::new();
+        for gain in [0.0, 1.0] {
+            track.volume = gain;
+            let at = RowAt {
+                rows,
+                width: 402.0,
+                height: 60.0,
+                depth: 0,
+                selected: false,
+                collapsed: false,
+                renaming: None,
+                hover: None,
+            };
+            let places = look.pages.places(rows.page(), (402.0, 60.0), &row_values(&look, &track, at));
+            let of = |name: &str| places.slots.iter().find(|(each, ..)| each == name).map(|(_, at, _)| *at);
+            let (line, mark) = (of("meter").expect("a level"), of("mark").expect("a mark"));
+            assert_eq!((line.x0, line.x1, line.height()), (20.0, 266.0, 3.0));
+            assert_eq!((mark.width(), mark.height()), (3.0, 11.0));
+            assert!(mark.x0 >= line.x0 && mark.x1 <= line.x1, "{mark:?} on {line:?}");
+            marks.push(mark.x0);
+        }
+        assert!(
+            marks[0] == 20.0 && marks[1] > 100.0,
+            "silence at the left, 0 dB well along: {marks:?}"
+        );
+    }
+
+    #[test]
+    fn the_desktops_rows_are_tcp_row_unless_told() {
+        let desktops = RowsFor::default();
+        assert_eq!((desktops.page(), desktops.has_arm()), ("tcp.row", true));
+        assert_eq!(desktops.name_room(131.0), 131.0, "its names are cut as they were");
+    }
+
     /// A folder's number is under the mark that folds it, never through it:
     /// a whole song is seen in rows about 29 px high.
     #[test]
@@ -1043,7 +1195,7 @@ mod tests {
         let look = Look::fts();
         let mut track = Track::new(track::TrackId(1), 0, "Kick");
         track.armed = true;
-        let targets = row_targets(&look, &track, (343.0, 70.0), 0, false, false);
+        let targets = row_targets(&look, RowsFor::Mouse, &track, (343.0, 70.0), 0, false, false);
         let input = targets.into_iter().find(|(name, _)| name == "input").map(|(_, at)| at);
         let input = input.expect("an armed row's input");
         assert_eq!((input.x0, input.x1), (91.0, 246.0), "short of the button");
@@ -1054,6 +1206,11 @@ mod tests {
         let part = ::theme::spec::part("tcp.row").expect("the spec's row");
         for name in CONTROLS {
             assert!(part.targets.contains(name), "@{name} is not in the spec's tcp.row");
+        }
+        // A finger's row has some of them, by the same names.
+        let part = ::theme::spec::part("tcp.finger").expect("the spec's row for fingers");
+        for name in part.targets {
+            assert!(CONTROLS.contains(name), "@{name} of tcp.finger is a control of tcp.row's");
         }
     }
 
@@ -1066,6 +1223,7 @@ mod tests {
         let song = project::ProjectState::from_parts(tracks, []);
         let strips = mixer_view_model::strips(&song, None);
         let at = RowAt {
+            rows: RowsFor::Mouse,
             width: 343.0,
             height: 70.0,
             depth: 0,
@@ -1089,13 +1247,14 @@ mod tests {
     fn every_field_the_row_hands_is_one_the_spec_lists_for_it() {
         // Values panics on a field the spec lacks; the page's own list is
         // what a pack may bind.
-        let part = ::theme::spec::part("tcp.row").expect("the spec's row");
+        let parts = ["tcp.row", "tcp.finger"].map(|page| ::theme::spec::part(page).expect("the spec's row"));
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
         let values = row_values(
             &look,
             &track,
             RowAt {
+                rows: RowsFor::Mouse,
                 width: 343.0,
                 height: 70.0,
                 depth: 0,
@@ -1106,10 +1265,13 @@ mod tests {
             },
         );
         for name in values.named() {
-            assert!(
-                part.fields.contains(&name),
-                "the row hands {name}, which the spec doesn't list for tcp.row"
-            );
+            for part in &parts {
+                assert!(
+                    part.fields.contains(&name),
+                    "the row hands {name}, which the spec doesn't list for {}",
+                    part.name
+                );
+            }
         }
     }
 }
