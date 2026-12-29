@@ -124,15 +124,28 @@ fn a_file_found_is_this_windows_step_and_the_first_save_asks_where() {
     assert_eq!(source(&mut window), "/gone/Media/Kick.wav");
     assert!(window.html().contains(">1 missing file<"), "undone, it is missing again");
 
+    // Once what was just undone is written.
+    let mut until = |window: &mut Window, what: &str, there: &dyn Fn(&mut Window) -> bool| {
+        let begun = std::time::Instant::now();
+        while !there(window) {
+            let refused = window.does(|screen| screen.refused.peek().clone());
+            assert!(begun.elapsed() < std::time::Duration::from_secs(20), "{what}: {refused:?}");
+            room.pump();
+            window.tick();
+            window.settle();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
     window.does(|screen| screen.run_named("project_file.save_session"));
-    window.settle();
+    until(&mut window, "asked where", &|window| {
+        window.does(|screen| screen.picking.peek().is_some())
+    });
     let pick = window.does(|screen| screen.picking.peek().clone()).expect("asked where");
     assert!(matches!(pick.what, For::FirstSave { .. }));
     assert_eq!(window.does(|screen| screen.refused.peek().clone()), None);
     let to = folder.join("Kick song");
     window.does(|screen| screen.folder_picked(&pick.what, &to));
-    window.settle();
-    assert!(to.is_dir(), "saved: {:?}", window.does(|screen| screen.refused.peek().clone()));
+    until(&mut window, "saved", &|_| to.is_dir());
 }
 
 #[test]
