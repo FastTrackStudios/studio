@@ -88,7 +88,21 @@ fn macros_can_be_turned_in_any_order() {
             up = up.turned("Kick", &turned, 1.0);
         }
         let back = places.iter().fold(up, |song, (name, place)| song.moved_to("Kick", name, *place));
-        let changed = differences(&stood, &back, 1e-6);
+        // Turning a band on can change which free band another macro
+        // takes. Compare every written parameter against the effective
+        // default on the other side, including the band's on/off switch.
+        let (mut a, mut b) = (stood.values(), back.values());
+        let keys: BTreeSet<_> = a.keys().chain(b.keys()).cloned().collect();
+        for (song, values) in [(&stood, &mut a), (&back, &mut b)] {
+            for key in &keys {
+                if !values.contains_key(key) {
+                    let (block, id) = key.split_once('/').expect("a parameter");
+                    let (_, _, block) = song.project.effects.block(block.parse().expect("a block")).expect("same effect");
+                    values.insert(key.clone(), sets.value(block, id).expect("known default"));
+                }
+            }
+        }
+        let changed = compare(a, b, 1e-6);
         wrong.extend((!changed.is_empty()).then(|| format!("{set}: {changed:?}")));
     }
     assert!(wrong.is_empty(), "{wrong:#?}");

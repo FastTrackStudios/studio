@@ -227,7 +227,10 @@ impl Song {
 
 /// What isn't the same in both songs by more than `by`; at 0, to the last bit.
 fn differences(one: &Song, other: &Song, by: f64) -> Vec<String> {
-    let (one, other) = (one.values(), other.values());
+    compare(one.values(), other.values(), by)
+}
+
+fn compare(one: BTreeMap<String, f64>, other: BTreeMap<String, f64>, by: f64) -> Vec<String> {
     let is_same = |key: &String| match (one.get(key), other.get(key)) {
         (Some(a), Some(b)) => a.to_bits() == b.to_bits() || (a - b).abs() < by,
         _ => false,

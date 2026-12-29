@@ -9280,8 +9280,7 @@ fn ParameterEnvelopeMenu() -> Element {
     let Some(descriptor) = catalog.get(&processor) else {
         return rsx! {};
     };
-    let Some((address, parameter)) =
-        mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
+    let Some((address, parameter)) = mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
     else {
         return rsx! {};
     };

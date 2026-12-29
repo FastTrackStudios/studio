@@ -54,7 +54,7 @@ macros (
             {param threshold, by (0 -6)}
             {param attack, times (1 0.4)}
             {param release, times (1 0.8)}
-            {param makeup, by (-0.65 3.7)}
+            {param makeup, by (-0.65 4.7)}
         )
         adds (
             {param autothr, value 1}
@@ -79,7 +79,7 @@ macros (
             {param ratio, value 8}
             {param attack, value 1}
             {param release, value 60}
-            {param makeup, value 8}
+            {param makeup, value 9}
             {param mix, value 0}
         )
     }
@@ -97,13 +97,13 @@ macros (
         id bus-drive, name Drive, about "Tape pushed harder: denser and warmer, not louder"
         effect saturation, phase tone, family drive, reads level
         moves (
-            {param drive, off 0, by (0 0.5)}
-            {param mix, to (0 1)}
+            {param mix, off 0, to (0 1)}
+            {param drive, by (0 0.4)}
             {param output, by (0 -2.6)}
         )
         adds (
             {param profile, value 2}
-            {param drive, value 0}
+            {param drive, value 0.1}
             {param mix, value 0}
             {param output, value 0}
         )
@@ -132,14 +132,13 @@ macros (
     }
     // -------------------------------------------------------- the whole mix
     {
-        id master-loud, name Loud, about "As loud as a finished record: for listening, not for mixing"
+        id master-loud, name Loud, about "Up to 6 LU louder, its peaks held: for listening, not for mixing"
         effect limiter, phase polish, family level, reads level, wakes true
         moves (
-            {param in_gain, to (0 13)}
+            {param in_gain, to (0 6.3)}
+            {param ceiling, by (0 -3.5)}
             {param bypass, to (0 0)}
             {effect eq, when ({called ("master tone")}), param bypass, to (0 0)}
-            {effect saturation, when ({called (clip clipper)}), param bypass, to (0 0)}
-            {effect saturation, when ({called (clip clipper)}), param drive, off 0, times (0 1.3)}
             {effect comp, when ({called ("master glue")}), param bypass, to (0 0)}
             {effect comp, when ({called ("master glue")}), param ratio, off 1, by (0 0)}
         )

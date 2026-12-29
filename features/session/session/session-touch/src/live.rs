@@ -74,6 +74,32 @@ fn down(db: f64, quietest: f64, tall: f64) -> f64 {
     (db / quietest * tall).clamp(0.0, tall)
 }
 
+/// A tile follows the newest reduction, without drawing or thinning a trace.
+/// Twelve dB fills the light. An effect with no reading stays dark.
+pub(crate) fn glow(feeds: &Fed) -> f64 {
+    named(feeds, "gain_reduction_trace")
+        .and_then(|trace| trace.last())
+        .filter(|db| db.is_finite())
+        .map_or(0.0, |db| (-db / 12.0).clamp(0.0, 1.0))
+}
+
+impl Live {
+    pub(crate) fn activity(self, project: &project::ProjectState, id: BlockId) -> f64 {
+        let Some((owner, _, block)) = project.effects.block(id.0) else {
+            return 0.0;
+        };
+        if block.bypass || project.effects.chain(owner).is_some_and(|chain| chain.bypass) {
+            return 0.0;
+        }
+        let processor = block.kind.processor().to_string();
+        if !TURN_DOWN.iter().any(|(kind, _)| *kind == processor) {
+            return 0.0;
+        }
+        self.beat.read();
+        self.of.call(id).as_deref().map_or(0.0, glow)
+    }
+}
+
 /// What a compressor did of late.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Turned {

@@ -88,11 +88,11 @@ pub(crate) fn Head(id: StripId, strip: Whole, side: Signal<Side>) -> Element {
     let frame = try_use_context::<Frame>();
     let step = move |by: isize| fx.show(Some(beside(&touch.project.peek(), id, by)));
     rsx! {
-        div { class: "st-in-head",
+        div { class: "st-in-head", class: if frame.is_some() { "st-track-head" },
             if let Some(Frame { mut shows, .. }) = frame {
-                button { class: "st-step", "data-touch": "strip-before", aria_label: "The strip before", onclick: move |_| step(-1), Icon { name: I::Out, size: 22 } }
+                button { class: "st-step", "data-touch": "strip-before", aria_label: "The strip before", onclick: move |_| step(-1), Icon { name: I::Out, size: 20 } }
                 button { class: "st-whose", "data-touch": "strips", aria_haspopup: "dialog", onclick: move |_| shows.set(Some(Showing::Strips)), "{strip.name}" }
-                button { class: "st-step", "data-touch": "strip-after", aria_label: "The strip after", onclick: move |_| step(1), Icon { name: I::Into, size: 22 } }
+                button { class: "st-step", "data-touch": "strip-after", aria_label: "The strip after", onclick: move |_| step(1), Icon { name: I::Into, size: 20 } }
                 Sides { side }
             } else {
                 button { class: "st-up", "data-touch": "back-out", aria_label: "Back to the mixer", onclick: move |_| fx.show(None), Icon { name: I::Out, size: 24 } span { "{strip.name}" } }
@@ -116,7 +116,7 @@ fn Silence(id: StripId, muted: bool, soloed: Option<bool>) -> Element {
 }
 
 /// `effects` in the folders of their phases, in the order they're heard in
-/// each; none by name where there is one folder only. And whether they are
+/// each. An unclassified effect alone needs no heading. And whether they are
 /// heard in the folders' order too.
 pub fn by_phase(
     sets: &macro_sets::Sets,
@@ -133,7 +133,7 @@ pub fn by_phase(
     let rows = folders.all.iter().map(|folder| {
         let of = effects.iter().filter(|row| folder.blocks.contains(&row.guid));
         (
-            (!is_one).then(|| macro_page::phase_name(folder.phase)),
+            (!is_one || folder.phase.is_some()).then(|| macro_page::phase_name(folder.phase)),
             of.cloned().collect::<Vec<_>>(),
         )
     });
@@ -324,18 +324,20 @@ fn EffectRow(effect: FxRow) -> Element {
     let touch = use_context::<Touch>();
     let fx = use_context::<Fx>();
     let block = effect.slot;
+    let ink = crate::effect::processor_colour(&effect.plugin_name).unwrap_or("#d5d7dc");
     rsx! {
-        div { class: "st-effect", class: if !effect.enabled { "off" },
+        div { class: "st-effect", style: "--fx-ink:{ink};", class: if !effect.enabled { "off" },
             button { class: "go", "data-touch-effect": "{effect.name}", onclick: move |_| fx.go(FxDepth::Effect { block, from: None }),
                 span { class: "n", "{effect.name}" }
-                Icon { name: I::Into, size: 20 }
             }
-            Switch { on: effect.enabled, name: "{effect.name}", on_press: move |()| {
+            button { class: "st-power", role: "switch", "data-touch-switch": "{effect.name}", aria_label: "{effect.name}", aria_checked: "{effect.enabled}", onclick: move |_| {
                 let edit = inserts::toggle_bypass(&touch.project.peek(), block);
                 if let Some(edit) = edit {
                     touch.run.call(edit.into());
                 }
-            } }
+            },
+                Icon { name: I::Power, size: 18 }
+            }
         }
     }
 }

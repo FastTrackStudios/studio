@@ -181,15 +181,19 @@ fn beside_a_model_of_an_old_desk_one_eq_comes_in() {
 /// else's there.
 #[test]
 fn a_band_a_folders_macro_moves_isnt_offered_to_the_tracks_own() {
-    let sets = sets();
+    // A named EQ recipe reaches inside a folder. The generic regions
+    // describe only the track's own EQ.
+    let mut sets = sets();
+    sets.add("kick", "name Kick\nprofiles (kick)\nmacros (kick-mud regions)")
+        .expect("a set");
     let mut song = song().folder("Kick").track("Kick In").effect("eq", &[]).chosen("kick");
-    song.turn(&sets, "Kick", "Weight", 0.8);
-    song.turn(&sets, "Kick", "Weight", 0.5);
+    song.turn(&sets, "Kick", "Mud", 0.8);
+    song.turn(&sets, "Kick", "Mud", 0.5);
     let params = |cell: &Cell| -> BTreeSet<String> {
         let own = cell.knob.targets.iter().filter(|target| target.block == "1");
         own.map(|target| target.param.clone()).collect()
     };
-    let folders = params(&song.cell(&sets, "Kick", "Weight"));
+    let folders = params(&song.cell(&sets, "Kick", "Mud"));
     assert!(!folders.is_empty());
     for cell in &song.page(&sets, "Kick In").cells {
         assert!(folders.is_disjoint(&params(cell)), "{} has it too", cell.knob.name);

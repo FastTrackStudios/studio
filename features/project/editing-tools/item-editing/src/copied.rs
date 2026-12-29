@@ -2,11 +2,7 @@
 //! envelopes, its effects, and which of its takes plays. An item added has
 //! none of these; one split off has all but the effects and their envelopes.
 
-use alloc::{
-    collections::BTreeMap,
-    string::{String, ToString},
-    vec::Vec,
-};
+use alloc::{collections::BTreeMap, string::ToString, vec::Vec};
 
 use automation::{
     AutomationAction, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, EnvelopeTime, PoolId, Span, edits::pin_edges,

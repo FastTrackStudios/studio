@@ -1172,6 +1172,22 @@ fn any_strip_is_two_taps_away_on_the_fx_page() {
         "the list is gone"
     );
     tap(&mut window, "[data-touch=strips]", 700.0);
-    tap(&mut window, "[data-touch-to-in=\"Last used\"] [data-touch-to=Bass]", 900.0);
+    tap(&mut window, "[data-touch-to-in=\"Last\u{a0}used\"] [data-touch-to=Bass]", 900.0);
     assert!(window.find("[data-touch-whole=Bass]").is_some());
+}
+
+#[test]
+fn kick_macros_open_from_inside_the_drums() {
+    let mut window = opened(Page::Mix, false);
+    tap(&mut window, "[data-touch-into]", 100.0);
+    tap(&mut window, "[data-touch-strip=Kick] [data-touch=effects]", 300.0);
+    assert!(window.find("[data-macro-page=kick]").is_some());
+    keep(&mut window, "empty-kick-402.png");
+    window.by_finger(true);
+    slide(&mut window, "[data-macro=Mud]", -35.0, 500.0);
+    assert!(window.find("[data-macro-picture=Mud]").is_some());
+    keep(&mut window, "kick-402.png");
+    tap(&mut window, "[data-macro-picture=Mud]", 700.0);
+    assert!(window.find("[data-macro-close=Mud]").is_some());
+    keep(&mut window, "kick-eq-402.png");
 }

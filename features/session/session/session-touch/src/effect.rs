@@ -164,6 +164,10 @@ pub struct Shown {
     pub parameters: Vec<Parameter>,
 }
 
+pub(crate) fn processor_colour(processor: &str) -> Option<&'static str> {
+    COLOURS.iter().find(|(id, _)| *id == processor).map(|(_, colour)| *colour)
+}
+
 impl Shown {
     pub fn of(project: &ProjectState, id: BlockId, parameters: impl Fn(&str) -> Vec<Parameter>) -> Option<Shown> {
         let (owner, layer, block) = project.effects.block(id.0)?;
@@ -181,8 +185,7 @@ impl Shown {
 
     /// Its kind's colour, if it has one.
     pub(crate) fn colour(&self) -> Option<&'static str> {
-        let processor = self.block.kind.processor().to_string();
-        COLOURS.iter().find(|(id, _)| *id == processor).map(|(_, colour)| *colour)
+        processor_colour(&self.block.kind.processor().to_string())
     }
 
     /// Control `key`'s own colour: a band's.

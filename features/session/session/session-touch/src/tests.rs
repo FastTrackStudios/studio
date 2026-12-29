@@ -745,6 +745,9 @@ fn a_compressors_figure_is_the_deepest_just_now_and_its_picture_keeps_every_peak
     let mut came = vec![-60.0; 480];
     came[241] = -2.0;
     let feeds = vec![("gain_reduction_trace".to_owned(), by.clone()), ("input_trace".to_owned(), came)];
+    assert_eq!(crate::live::glow(&feeds), 0.0, "an old peak no longer lights the tile");
+    assert_eq!(crate::live::glow(&[("gain_reduction_trace".into(), vec![0.0, -6.0])]), 0.5);
+    assert_eq!(crate::live::glow(&[]), 0.0);
     let turned = Turned::of(&feeds).expect("it turns down");
     assert_eq!(turned.says(), "-3.3 dB");
     assert!(turned.by.len() <= 160 && turned.by.contains(&-12.0), "one point wide, and drawn");

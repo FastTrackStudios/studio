@@ -87,6 +87,53 @@ fn the_dsp_chain_builds_and_plays() {
     assert!(diff > 0.01, "the chain did nothing");
 }
 
+/// Compare both outputs bit for bit. The non-flat EQ makes a missing
+/// middle audible even if nobody sends the processor a knob event.
+fn check_macro_audio(input: &[f32]) {
+    let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
+    let render = |chain: &Preset| {
+        let (graph, report) = graph::build(chain, &opts(&factories, &NoHost));
+        assert!(report.all_active(), "{report:?}");
+        let mut processor = Processor::new();
+        let _ = processor.install(graph);
+        play(&mut processor, input, 2, 2, 256)
+    };
+    let mut chain = rigs::dsp_chain();
+    let mut tone = chain.macros.remove(0);
+    chain.macros.clear();
+    chain.lanes[0].blocks[0].params.insert("high_gain".into(), 2.0);
+    let before = render(&chain);
+    assert!(peak(&before[0]) > 0.001);
+    tone.targets[0].middle = Some(signal::Middle {
+        knob: tone.value,
+        value: 2.0,
+    });
+    let with = chain
+        .apply(&signal::ChainAction::PutMacro { knob: tone, at: None })
+        .expect("a macro");
+    let after = render(&with);
+    for (left, right) in before.iter().flatten().zip(after.iter().flatten()) {
+        assert_eq!(left.to_bits(), right.to_bits());
+    }
+}
+
+#[test]
+fn adding_a_macro_changes_no_sample() {
+    check_macro_audio(&sine(48_000));
+}
+
+/// Local check with a copy of recorded audio, mono 48 kHz little-endian f32.
+#[test]
+#[ignore = "needs a local audio copy"]
+fn adding_a_macro_changes_no_recorded_sample() {
+    let bytes = std::fs::read(std::env::var_os("MACRO_AUDIO").expect("MACRO_AUDIO")).expect("the audio copy");
+    let samples: Vec<_> = bytes
+        .chunks_exact(4)
+        .map(|frame| f32::from_le_bytes(frame.try_into().expect("four bytes")))
+        .collect();
+    check_macro_audio(&samples);
+}
+
 #[test]
 fn a_set_moves_the_base_and_a_modulation_keeps_it() {
     let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];

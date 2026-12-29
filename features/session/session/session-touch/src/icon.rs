@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum I {
+    Power,
     Play,
     Pause,
     Back,
@@ -72,6 +73,7 @@ impl I {
             I::Chart => "M9 18V6l10-2v11M6.5 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM16.5 12.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
             I::Lyrics => "M4 7h16M4 12h11M4 17h14",
             I::Progress => "M3 12h3M12 12h9M9 9a3 3 0 100 6 3 3 0 000-6z",
+            I::Power => "M12 3v9M6 6a9 9 0 1012 0",
             I::Quiet => "M4 9v6h4l5 4V5L8 9zM17 9.5l4 5M21 9.5l-4 5",
         }
     }

@@ -56,6 +56,7 @@ pub(crate) fn MacrosPage(id: StripId, width: f64, name: Option<String>, side: Si
         let effect = Shown::of(&project, block, touch.effects.parameters)?;
         picture_of(touch, effect, block, band.map(|band| band as usize), room())
     });
+    let works = use_callback(move |id| touch.live.map_or(0.0, |live| live.activity(&touch.project.peek(), id)));
     let title = use_callback(|block: signal::Block| mixer_view_model::inserts::block_name(&block));
     use_context_provider(|| Host {
         project: touch.project,
@@ -63,7 +64,7 @@ pub(crate) fn MacrosPage(id: StripId, width: f64, name: Option<String>, side: Si
         held: touch.held,
         picture: Some(picture),
         title,
-        works: None,
+        works: touch.live.map(|_| works),
         on_type: None,
     });
     let shown = use_memo(use_reactive!(|id| whole(&touch.project.read(), id)));

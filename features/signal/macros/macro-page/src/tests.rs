@@ -114,6 +114,11 @@ fn shown(window: &mut Headless) -> Shown {
     window.in_runtime(|| shown.peek().clone())
 }
 
+// The headless selector parser uses a nonbreaking space within a value.
+fn selector(name: &str) -> String {
+    format!("[data-macro=\"{}\"]", name.replace(' ', "\u{a0}"))
+}
+
 fn page(shown: &Shown) -> Page {
     Sets::factory().page(&Place::of(&shown.project, shown.owner).expect("a track"))
 }
@@ -125,9 +130,7 @@ fn a_track_with_nothing_on_it_has_macros_too() {
     window.settle(20.0);
     let page = page(&shown(&mut window));
     assert!(!page.cells.is_empty());
-    let (_, _, wide, high) = window
-        .find(&format!("[data-macro=\"{}\"]", page.cells[0].knob.name))
-        .expect("its first");
+    let (_, _, wide, high) = window.find(&selector(&page.cells[0].knob.name)).expect("its first");
     assert!(wide > 60.0 && high >= 44.0, "{wide} x {high}");
     assert!(SEEN.with_borrow(|seen| seen.written.is_empty()), "looking writes nothing");
 }
@@ -146,6 +149,7 @@ fn close_up_a_macros_controls_turn_what_it_moves() {
     window.settle(20.0);
     let at = window.middle("[data-macro=threshold]").expect("its threshold");
     window.down(at, 30.0);
+    window.move_to((at.0 + 12.0, at.1), true, 35.0);
     window.move_to((at.0 + 40.0, at.1), true, 40.0);
     window.up((at.0 + 40.0, at.1), 50.0);
     window.settle(60.0);
@@ -174,7 +178,7 @@ fn a_finger_only_ever_writes_to_what_it_took() {
     // Where the finger is, and what it took.
     let mut finger: Option<((f32, f32), usize, Owner)> = None;
     let mut turned = 0;
-    for step in 0..1_200 {
+    for step in 0..3_000 {
         at += 400.0;
         SEEN.with_borrow_mut(|seen| seen.written.clear());
         let what = next(&mut numbers) % 10;
@@ -183,7 +187,7 @@ fn a_finger_only_ever_writes_to_what_it_took() {
                 let now = shown(&mut window);
                 let cells = page(&now).cells;
                 let cell = &cells[next(&mut numbers) % cells.len()];
-                let Some(place) = window.middle(&format!("[data-macro=\"{}\"]", cell.knob.name)) else {
+                let Some(place) = window.middle(&selector(&cell.knob.name)) else {
                     continue;
                 };
                 if place.1 < 640.0 {
@@ -225,7 +229,7 @@ fn a_finger_only_ever_writes_to_what_it_took() {
 
 /// Where `name`'s cell is: left, top, width, height.
 fn cell(window: &Headless, name: &str) -> (f32, f32, f32, f32) {
-    let at = window.find(&format!("[data-macro=\"{name}\"]"));
+    let at = window.find(&selector(name));
     at.unwrap_or_else(|| panic!("{name} is on the page"))
 }
 
@@ -254,8 +258,9 @@ fn no_two_cells_lie_over_each_other() {
 fn a_drag_ends_with_its_song() {
     let mut window = opened();
     let name = page(&shown(&mut window)).cells[0].knob.name.clone();
-    let at = window.middle(&format!("[data-macro=\"{name}\"]")).expect("its first");
+    let at = window.middle(&selector(&name)).expect("its first");
     window.down(at, 30.0);
+    window.move_to((at.0 + 12.0, at.1), true, 35.0);
     window.move_to((at.0 + 30.0, at.1), true, 40.0);
     window.settle(45.0);
     let written = SEEN.with_borrow(|seen| seen.written.len());
