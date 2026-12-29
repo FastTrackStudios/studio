@@ -17,7 +17,7 @@ mod tests;
 use std::collections::BTreeSet;
 
 use history::ChangeKind;
-use mix_snapshot::SnapshotAction;
+use mix_snapshot::{Snapshot, SnapshotAction};
 use project::{ProjectState, lanes::Owner};
 use track::{TrackId, Tracks};
 
@@ -188,27 +188,44 @@ fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) 
     }
 }
 
-/// Mixes kept, kept again under the same name, renamed and taken away.
+/// Mixes taken away, kept, kept again under the same name and renamed.
 fn snapshots(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
     if before.snapshots == after.snapshots {
         return;
     }
-    let mut named = Vec::new();
+    let only_in = |song: &ProjectState, other: &ProjectState| -> Vec<String> {
+        let its = song.snapshots.all().filter(|(id, _)| other.snapshots.get(*id).is_none());
+        its.map(|(_, snapshot)| snapshot.name.clone()).collect()
+    };
+    let (gone, new) = (only_in(before, after), only_in(after, before));
+    // One replaced by a new one of its name is stored again, not deleted.
+    let deleted = gone.iter().filter(|name| !new.contains(name));
+    let mut named: Vec<String> = deleted.map(|name| format!("snapshot {} deleted", quoted(name))).collect();
     for (id, kept) in after.snapshots.all() {
         let how = match before.snapshots.get(id) {
+            None if gone.contains(&kept.name) => "stored again",
             None => "stored",
             Some(was) if was.name != kept.name => "renamed",
-            Some(was) if was != kept => "stored again",
-            Some(_) => continue,
+            Some(was) if same_mix(was, kept) => continue,
+            Some(_) => "stored again",
         };
         named.push(format!("snapshot {} {how}", quoted(&kept.name)));
     }
-    let gone = before.snapshots.all().filter(|(id, _)| after.snapshots.get(*id).is_none());
-    named.extend(gone.map(|(_, was)| format!("snapshot {} deleted", quoted(&was.name))));
     if named.is_empty() {
         named.push("snapshots changed".to_owned());
     }
     changes.extend(named.into_iter().map(|what| Change::song(ChangeKind::Mix, what)));
+}
+
+/// Whether two hold the same mix, whichever each was taken from: one whose
+/// parent is deleted has none from then on.
+fn same_mix(was: &Snapshot, now: &Snapshot) -> bool {
+    was == now
+        || *was
+            == Snapshot {
+                parent: was.parent,
+                ..now.clone()
+            }
 }
 
 /// A take swiped in, a comp made or chosen: on the track it's on.

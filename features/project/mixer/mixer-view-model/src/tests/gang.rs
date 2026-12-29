@@ -251,7 +251,8 @@ fn mixer_selection_moves_once_and_leaves_other_tracks_alone() {
 }
 
 /// A double click on one of several selected faders: each goes to 0 dB,
-/// not as far as that one went.
+/// not as far as that one went. The bass, grouped with the kick and not
+/// selected, goes as far as the kick does.
 #[test]
 fn putting_one_selected_strip_back_puts_each_of_them_back() {
     let song = grouped();
@@ -259,31 +260,54 @@ fn putting_one_selected_strip_back_puts_each_of_them_back() {
     for drag in [Drag::Volume, Drag::Pan, Drag::Width, Drag::Trim] {
         let start = if matches!(drag, Drag::Volume | Drag::Width) { 1.0 } else { 0.0 };
         let asked = crate::gesture::set(drag, KICK.into(), start).unwrap();
-        let away = selected.map(|id| match crate::gesture::set(drag, id.into(), 0.5) {
-            Some(Edit::Project(action)) => action,
-            other => panic!("{other:?}"),
-        });
+        let away =
+            [(KICK, 0.5), (SNARE, 0.5), (DRUMS, 0.5), (BASS, 0.25)].map(|(id, value)| match crate::gesture::set(drag, id.into(), value) {
+                Some(Edit::Project(action)) => action,
+                other => panic!("{other:?}"),
+            });
         let song = song.apply_all(&away).unwrap();
         let Edit::Together(step) = gang::put_back(&song, &selected, KICK.into(), drag, asked.clone()) else {
             panic!("one step")
         };
         let after = song.apply_all(&step).unwrap();
-        for id in selected {
+        let now = |id: TrackId| {
             let strip = after.mixer.strip(id);
-            let now = match drag {
+            match drag {
                 Drag::Volume => strip.gain,
                 Drag::Pan => strip.pan,
                 Drag::Width => strip.width,
                 _ => strip.trim,
-            };
-            assert_eq!(now, start, "{drag:?} of {id:?}");
+            }
+        };
+        for id in selected {
+            assert_eq!(now(id), start, "{drag:?} of {id:?}");
         }
+        let along = match drag {
+            Drag::Volume => 0.5,
+            Drag::Pan => -0.25,
+            Drag::Width => 0.75,
+            _ => 0.25,
+        };
+        assert_eq!(now(BASS), along, "{drag:?} of the group");
         // One that isn't selected goes back as it did, with its group.
         assert_eq!(
             gang::put_back(&song, &[SNARE, DRUMS], KICK.into(), drag, asked.clone()),
             gang::edit(&song, asked, false)
         );
     }
+}
+
+/// The snare is as loud as a fader goes, and put back itself: it stops the
+/// bass no more than it stops the kick.
+#[test]
+fn a_selected_strip_at_the_top_holds_none_of_its_group_back() {
+    let set = |id: TrackId, gain| MixerAction::SetVolume { id: id.into(), gain }.into();
+    let song = grouped().apply_all(&[set(SNARE, mixer::MAX_GAIN), set(BASS, 0.25)]).unwrap();
+    let asked = gesture::set_volume(KICK.into(), 1.0);
+    let Edit::Together(step) = gang::put_back(&song, &[KICK, SNARE], KICK.into(), Drag::Volume, asked) else {
+        panic!("one step")
+    };
+    assert_eq!(gains(&song.apply_all(&step).unwrap()), [1.0, 1.0, 0.5]);
 }
 
 #[test]

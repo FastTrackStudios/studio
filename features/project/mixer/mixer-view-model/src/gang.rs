@@ -55,7 +55,8 @@ pub fn selected(project: &ProjectState, picked: &[TrackId], asked: Edit, alone: 
 /// `drag` of strip `id` put back to where it starts, as `asked` has it, and
 /// of every other `picked` strip when it's one of them: each to where it
 /// starts, as one step. (A drag moves the others as far as the one under the
-/// hand; put back so, one raised from -9 dB would raise the rest by 9.)
+/// hand; put back so, one raised from -9 dB would raise the rest by 9.) The
+/// strips of its group that aren't `picked` go along as in a drag.
 #[must_use]
 pub fn put_back(project: &ProjectState, picked: &[TrackId], id: StripId, drag: Drag, asked: Edit) -> Edit {
     let start = match drag {
@@ -74,7 +75,15 @@ pub fn put_back(project: &ProjectState, picked: &[TrackId], id: StripId, drag: D
         Edit::Project(action) => Some(action),
         _ => None,
     });
-    Edit::Together(all.collect())
+    // Worked out without the other picked ones: one of them at the top would
+    // stop the rest of the group, and it's put back itself.
+    let others = picked.iter().filter(|other| **other != track);
+    let groups = others.fold(project.groups.clone(), |groups, other| groups.without_track(*other));
+    let along = match &asked {
+        Edit::Project(ProjectAction::Mixer(mixed)) => groups.ganged(&project.mixer, mixed),
+        _ => Vec::new(),
+    };
+    Edit::Together(all.chain(along.into_iter().skip(1).map(ProjectAction::Mixer)).collect())
 }
 
 fn moves(project: &ProjectState, asked: &MixerAction, picked: &[TrackId]) -> Vec<MixerAction> {
