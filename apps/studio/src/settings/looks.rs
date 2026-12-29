@@ -6,6 +6,9 @@ use effect_panel::view::{Dressed, dressed};
 use effect_panel::window::PanelLibrary;
 use std::collections::BTreeMap;
 
+/// The factory's own look.
+const FACTORY: &str = "Eclipse";
+
 /// The looks the window's panels draw from, and how the window is told that
 /// a setting changed (it looks for itself only once a second).
 #[derive(Clone, Default)]
@@ -110,7 +113,7 @@ pub(super) fn Looks(installed: Installed, chosen: Chosen) -> Element {
                     on,
                     words: {
                         let authors = authors.clone();
-                        move |n: u32| n.checked_sub(1).map_or_else(|| "Factory".to_string(), |n| authors[n as usize].clone())
+                        move |n: u32| n.checked_sub(1).map_or_else(|| FACTORY.to_string(), |n| authors[n as usize].clone())
                     },
                     onpick: {
                         let effects = effects.clone();
@@ -127,7 +130,7 @@ pub(super) fn Looks(installed: Installed, chosen: Chosen) -> Element {
                             on: Some(opens_with(&effect, &chosen)),
                             words: {
                                 let pros = effect.pros.clone();
-                                move |n: u32| if n == 0 { "Factory".to_string() } else { pros[n as usize].name.clone() }
+                                move |n: u32| if n == 0 { FACTORY.to_string() } else { pros[n as usize].name.clone() }
                             },
                             onpick: {
                                 let effect = effect.clone();
