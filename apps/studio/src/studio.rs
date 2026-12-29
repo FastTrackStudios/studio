@@ -600,12 +600,12 @@ impl Recording for studio_engine::Engine {
         shared: &SharedDocumentRef,
         still_open: &dyn Fn() -> Result<(), Refusal>,
     ) -> Result<Value, Refusal> {
-        self.read_comments(query, &**copy, &**shared, still_open)
+        self.read_comments(query, copy, shared, still_open)
     }
 
     fn review_on(&self, ask: &comment::ask::ReviewAction, copy: &ProjectRef) -> Result<Option<Value>, Refusal> {
-        let id = self.review_on(ask, &**copy)?;
-        Ok(self.reviewed(&**copy, &id))
+        let id = self.review_on(ask, copy)?;
+        Ok(self.reviewed(copy, &id))
     }
 
     fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal> {

@@ -102,11 +102,11 @@ impl Engine {
     pub(crate) fn run_review(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
         match action {
             actions::Action::Review(ask) => {
-                let id = self.review_on(ask, &*self.project)?;
+                let id = self.review_on(ask, &self.project)?;
                 self.record(request.by, vec![action.name().to_string()], None);
                 Ok(done(&self.with_sections(self.project.state()), &id))
             }
-            actions::Action::ReviewRead(query) => self.read_comments(query, &*self.project, &self.session, &|| Ok(())).map(Some),
+            actions::Action::ReviewRead(query) => self.read_comments(query, &self.project, &self.session, &|| Ok(())).map(Some),
             _ => unreachable!("routed here by `run`"),
         }
     }
