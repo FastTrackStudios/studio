@@ -51,6 +51,8 @@ pub fn TopBar(
     } else {
         format!("{} kHz", rate / 1000)
     };
+    let failed = engine.as_ref().and_then(|engine| engine.failed.as_deref());
+    let warnings = super::status::engine_warnings(failed, &super::use_missing(&rig).read(), &health);
     let keys = super::status::keys_line(rig.profile.read().plays_keys(), health.keyboards.as_ref());
     let xruns = health.xruns.unwrap_or(0);
     let round_trip = format!("{:.1} ms", health.round_trip_ms);
@@ -110,8 +112,8 @@ pub fn TopBar(
             }
             // The warning only while something is wrong (the Audio light
             // says a clean engine); upright, the MIDI light gives its room.
-            if !super::status::engine_warnings(engine.as_ref().and_then(|engine| engine.failed.as_deref()), &health).is_empty() {
-                super::status::EngineWarning { failed: engine.and_then(|engine| engine.failed) }
+            if !warnings.is_empty() {
+                super::status::EngineWarning { warnings }
             }
             if let Some(keys) = keys.filter(|keys| keys.warn || !narrow) {
                 span {

@@ -5405,6 +5405,7 @@ version = "26.12.3"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
+ "keyboard-focus",
  "lucide-dioxus",
  "theme",
 ]
@@ -22420,6 +22421,7 @@ dependencies = [
  "song-base-project",
  "song-key",
  "sound-card",
+ "studio-utils",
  "synth-dsp",
  "synth-engine",
  "tempfile",
@@ -22705,6 +22707,7 @@ dependencies = [
  "signal",
  "signal-performance",
  "signal-performance-conformance",
+ "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
@@ -23409,6 +23412,20 @@ dependencies = [
  "project",
  "serde",
  "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "song-view"
+version = "26.12.3"
+dependencies = [
+ "dock-model",
+ "facet-json",
+ "item",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "timeline",
  "track",
 ]
 
@@ -24209,6 +24226,7 @@ dependencies = [
  "song-base",
  "song-notes-lens",
  "song-template",
+ "song-view",
  "sound-layers",
  "sound-layers-view",
  "sound-stream",

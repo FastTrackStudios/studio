@@ -8,7 +8,7 @@ use render::{
 };
 use track::TrackId;
 
-use crate::geometry::{labels_that_fit, loudness_line, loudness_y, meter_at, readout, slices_across, waveform};
+use crate::geometry::{labels_that_fit, loudness_line, loudness_y, meter_at, readout, silent_end, slices_across, waveform};
 use crate::setup::{Heard, Level, Over, Setup, Songs};
 use crate::{Ask, Page, RenderWindow};
 
@@ -115,6 +115,45 @@ fn loudness_and_the_meter_sit_on_their_scales() {
     assert!((meter_at(0.0) - 60.0 / 63.0).abs() < 1e-9);
 }
 
+/// A song with something far to its right renders minutes of silence after
+/// it, and the window said nothing.
+#[test]
+fn a_whole_song_that_ends_in_silence_says_from_where() {
+    let quiet = vec![[0.00002, -0.00002]; 2];
+    let ending = |silent: usize| {
+        let mut file = file(true);
+        file.series.peaks.extend(vec![quiet.clone(); silent]);
+        file.length_s += silent as f64;
+        file
+    };
+    assert_eq!(silent_end(&ending(4)), None, "a few seconds are nothing to say");
+    assert_eq!(silent_end(&ending(312)), Some(312.0));
+    let mut partway = ending(312);
+    partway.series.peaks.truncate(100);
+    assert_eq!(silent_end(&partway), None, "not all there yet");
+    let mut empty = ending(312);
+    empty.series.peaks.fill(quiet.clone());
+    assert_eq!(silent_end(&empty), None, "silent all through isn't a late end");
+
+    let done = report(Phase::Finished, vec![ending(312)]);
+    let html = drawn(Page::Status, Some(done.clone()), 0);
+    assert!(html.contains("Nothing sounds after 0:04: 5:12 of silence at the end."), "{html}");
+    let mut passage = done.clone();
+    passage.request.request.range = Range::TimeSelection;
+    assert!(
+        !drawn(Page::Status, Some(passage), 0).contains("Nothing sounds after"),
+        "the ends asked for"
+    );
+    let running = RenderReport {
+        phase: Phase::Running { file: 0 },
+        ..done
+    };
+    assert!(
+        !drawn(Page::Status, Some(running), 0).contains("Nothing sounds after"),
+        "not before it's done"
+    );
+}
+
 #[test]
 fn the_readout_says_what_is_under_the_pointer() {
     let said = readout(&file(true), 250.0, 400.0).unwrap();
@@ -189,6 +228,12 @@ fn a_set_or_the_mix_with_its_buses_is_a_bounce() {
         (asked.songs, asked.mix, asked.stems, asked.tail_ms),
         (BounceSongs::Open, true, true, 0)
     );
+    assert_eq!(asked.folder, None, "its own: Renders");
+    let elsewhere = Setup {
+        folder: " /mixes ".into(),
+        ..buses
+    };
+    assert_eq!(elsewhere.bounce().unwrap().folder.as_deref(), Some("/mixes"));
     let album = Setup {
         songs: Songs::Set,
         ..Setup::default()
@@ -296,10 +341,10 @@ fn a_refused_render_says_why_beside_its_button() {
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom)
     };
-    let html = page(Some(render::RenderError::FolderOutside));
+    let html = page(Some(render::RenderError::NoRegions));
     let (_, after) = html.split_once("data-render-refused").expect("the reason");
     let (said, _) = after.split_once("data-render-button=\"render\"").expect("the button after it");
-    assert!(said.contains("Renders go in a folder beside the song"), "{said}");
+    assert!(said.contains("The song has no regions"), "{said}");
     assert!(!said.contains("data-choice"), "in the buttons' row: {said}");
     assert!(!page(None).contains("data-render-refused"), "nothing refused, nothing said");
 }
@@ -368,6 +413,12 @@ fn a_past_render_is_named_by_its_first_file_and_its_loudness() {
         crate::past_line(&past),
         "Mix.wav and 1 more · -14.0 LUFS-I, peak +3.5 · WAV: 24bit PCM, 44100Hz, 2ch, 2116kbps"
     );
+    let elsewhere = FileReport {
+        path: "/home/me/Desktop/Mix.wav".into(),
+        ..file(true)
+    };
+    let said = crate::past_line(&report(Phase::Finished, vec![elsewhere]));
+    assert!(said.starts_with("Mix.wav · ") && said.ends_with(" · in /home/me/Desktop"), "{said}");
 }
 
 #[test]

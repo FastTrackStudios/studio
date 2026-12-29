@@ -134,7 +134,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     levels.pane_switch(b, root, "Shape", PANE);
     controls(b, &mut deck, root);
     LOOK.header(b, root, g.on, "Gate", POWER);
-    LOOK.window(b, root, g.on, "Gate");
+    let heading = LOOK.window(b, root, g.on, "Gate");
+    LOOK.rest(b, heading, g.on);
     let bar = LOOK.footer(b, root, g.on);
     deck.foot_choice(
         b,

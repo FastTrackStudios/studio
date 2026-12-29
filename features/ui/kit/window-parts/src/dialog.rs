@@ -1,7 +1,10 @@
 //! What the parts sit in: a dialog over the window, a panel in its corner,
 //! and the head both have.
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
+use keyboard_focus::Over;
 
 use crate::Close;
 
@@ -40,6 +43,9 @@ pub fn Dialog(
     #[props(extends = GlobalAttributes, extends = div)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
+    // Its keys are its own, wherever the focus is in the window.
+    let window = try_use_context::<Over>();
+    use_hook(move || window.map(|window| Rc::new(window.menu(move || onclose.call(())))));
     rsx! {
         div {
             class: "fts-w-shade",
@@ -75,9 +81,14 @@ pub fn Corner(
     #[props(extends = GlobalAttributes, extends = div)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
+    // In front till the window beside it is pressed: until then a key that
+    // edits isn't meant for that.
+    let window = try_use_context::<Over>();
+    let front = use_hook(move || window.map(|window| Rc::new(window.window())));
     rsx! {
         div {
             class: "fts-w-box fts-w-corner",
+            onmousedown: move |_| if let Some(front) = &front { front.press() },
             role: "dialog",
             aria_label: "{title}",
             style: "z-index:{over}; width:{width}px; max-height:78%;",

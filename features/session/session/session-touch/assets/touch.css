@@ -36,6 +36,14 @@
 .st .st-cut button:disabled { opacity: .5; }
 .st.cut > *:not(.st-head):not(.st-cut):not(.st-under):not(.st-list):not(.st-scrim):not(.st-sheet) { opacity: .35; }
 .st-under { flex: none; }
+/* The finished mix or the tracks: the one heard is filled. It takes the
+   place of the song's facts where there's no room for both. */
+.st-heard { flex: none; display: flex; height: 44px; padding: 3px; border-radius: 13px; background: var(--surface-2); }
+.st .st-heard button { height: 38px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 650; color: var(--ink-2); }
+.st .st-heard button.on { background: var(--accent); color: var(--accent-ink); }
+.st:not(.wide) .st-heard ~ .st-fact { display: none; }
+/* By the reference: the tracks and the effects are out of play. The master still turns it up and down. */
+.st.by-reference .st-rows, .st.by-reference .st-in > .st-scroll { opacity: .45; }
 .st-fact { flex: none; font-size: 15px; font-weight: 650; color: var(--ink-2); }
 .st-fact.key { color: var(--accent-hover); }
 
@@ -145,7 +153,7 @@
 .st .st-in-head .st-key { flex: none; width: 52px; height: 48px; }
 .st-slides { display: grid; gap: 8px; padding: 0 12px 8px; align-content: start; }
 .st-slides .st-fader { height: 58px; }
-.st-off .st-slides, .st-off .st-curve { opacity: .5; }
+.st-off .st-slides, .st-off .st-curve, .st-off .st-turned { opacity: .5; }
 .st .st-pick { display: flex; align-items: center; gap: 10px; width: 100%; height: 58px; padding: 0 14px; border-radius: 14px; background: var(--surface); text-align: left; }
 .st-pick .n { flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-pick .db { font-size: 15px; font-weight: 600; color: var(--ink-2); }
@@ -172,9 +180,10 @@
 .st-curve { position: relative; margin: 0 12px; border-radius: 16px; background: var(--surface); overflow: hidden; touch-action: none; }
 .st-curve > * { pointer-events: none; }
 .st-curve svg { position: absolute; inset: 0; display: block; }
-.st-curve .grid { stroke: var(--rule); stroke-width: 1; }
-.st-curve .under { fill: var(--ink); fill-opacity: .1; }
-.st-curve .line { fill: none; stroke: var(--ink); stroke-width: 3; }
+/* How far an effect turns the sound down, over what comes in. */
+.st-turned { position: relative; margin: 0 12px 8px; border-radius: 16px; background: var(--surface); overflow: hidden; }
+.st-turned svg { position: absolute; inset: 0; display: block; }
+.st-turned .num { position: absolute; right: 12px; bottom: 8px; font-size: 19px; font-weight: 700; color: var(--ink); }
 .st-curve .hz { position: absolute; bottom: 5px; font-size: 12px; color: var(--ink-3); }
 .st-curve > i { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border: 2px solid var(--b); font: 700 14px/1 var(--font); }
 .st-curve > i.on { background: var(--b); color: var(--desk); }
@@ -185,7 +194,7 @@
 /* Beside the curve, which stays, the controls go by. */
 .st-beside { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-auto-rows: max-content; align-content: start; }
 .st-beside > * { grid-column: 2; }
-.st-beside > .st-curve { grid-column: 1; grid-row: 1 / span 6; align-self: start; position: sticky; top: 0; }
+.st-beside > .st-curve, .st-beside > .st-turned { grid-column: 1; grid-row: 1 / span 6; align-self: start; position: sticky; top: 0; }
 .st-beside > .st-bands { padding-top: 0; }
 .st-master { flex: none; padding: 8px 12px 0; }
 .st-master .st-fader { background: var(--surface-2); }
@@ -262,6 +271,7 @@
   .st .st-head, .st.wide .st-head { height: 54px; padding: 4px 16px 2px; }
   .st .st-head .title, .st.wide .st-head .title { font-size: 20px; }
   .st.barred .st-head { padding-right: 55%; }
+  .st .st-heard ~ .st-fact { display: none; }
   .st-nowbar { position: absolute; top: 2px; right: 0; width: 54%; padding: 2px 12px; grid-template-columns: 48px minmax(0,1fr) 48px 64px; }
   .st .st-nowbar > button:not(.st-here), .st .st-here { height: 48px; border-radius: 14px; }
   .st-play { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-rows: minmax(0,1fr) auto; }

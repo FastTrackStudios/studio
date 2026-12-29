@@ -414,6 +414,9 @@ fn the_socket_reads_the_windows_unpublished_edit_without_an_engine_round_trip() 
     assert_eq!(received, expected);
 }
 
+/// What a socket's request comes to.
+type Answered = Result<Option<serde_json::Value>, actions::Refusal>;
+
 /// A script moves the faders of a kit while the disk doesn't answer: every
 /// edit is made and says it isn't on the disk yet, none is called refused
 /// or waits for the disk, and what is refused still is.
@@ -458,12 +461,32 @@ fn an_edit_made_is_never_called_refused_because_the_disk_is_behind() {
         })
     };
     let said = |answer: &Option<serde_json::Value>| answer.as_ref().and_then(|answer| answer["not_on_disk"].as_str().map(str::to_owned));
-    let written = ask(level(1, 0.9)).expect("a fader");
-    assert_eq!(said(&written), None, "on the disk before it's answered: {written:?}");
+    // A busy computer's disk may be behind with what was done before: asked
+    // again once it isn't.
+    let on_disk = |ask: &mut dyn FnMut(Action) -> Answered, id: u64| {
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        let mut volume = 0.9;
+        loop {
+            while engine.saving_for().is_some() && std::time::Instant::now() < until {
+                std::thread::park_timeout(Duration::from_millis(5));
+            }
+            volume -= 0.001;
+            let answer = ask(level(id, volume)).expect("made");
+            if said(&answer).is_none() {
+                return true;
+            }
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+        }
+    };
+    assert!(on_disk(&mut ask, 1), "on the disk before it's answered");
 
     // The writer is held, as by a disk that doesn't answer.
     let (go, held) = std::sync::mpsc::channel::<()>();
-    engine.once_written(move || drop(held.recv()));
+    engine.once_written(move || {
+        let _ = held.recv();
+    });
     let begun = std::time::Instant::now();
     for id in 1..=8 {
         let answer = ask(level(id, 0.5)).expect("made, so not refused");
@@ -481,13 +504,7 @@ fn an_edit_made_is_never_called_refused_because_the_disk_is_behind() {
     ask(level(99, 0.5)).expect_err("no such track");
 
     drop(go);
-    let settled = ask(level(8, 0.25)).expect("a fader");
-    let settled = if said(&settled).is_some() {
-        ask(level(8, 0.3)).expect("a fader")
-    } else {
-        settled
-    };
-    assert_eq!(said(&settled), None, "the disk answers again");
+    assert!(on_disk(&mut ask, 8), "the disk answers again");
     use project::Project as _;
     let state = engine.project.state();
     let faders: Vec<f64> = (1..=7).map(|id| state.mixer.strip(TrackId(id)).gain).collect();
