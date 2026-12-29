@@ -164,6 +164,19 @@ fn the_setup_makes_the_request_it_shows() {
 }
 
 #[test]
+fn tracks_alone_are_asked_for_with_each_file_named_by_its_track() {
+    let tracks = [TrackId(1), TrackId(4)];
+    let setup = Setup {
+        heard: Heard::Alone,
+        ..Setup::default()
+    };
+    assert!(setup.bounce().is_none(), "a render, not a bounce");
+    let request = setup.request(&tracks);
+    assert_eq!(request.source, Source::Alone { tracks: tracks.into() });
+    assert_eq!(request.naming.pattern, "$project $tracknumber $track");
+}
+
+#[test]
 fn a_set_or_the_mix_with_its_buses_is_a_bounce() {
     assert_eq!(Setup::default().bounce(), None);
     let buses = Setup {
@@ -336,6 +349,7 @@ fn the_setup_page_offers_each_choice() {
     for choice in [
         "Master mix",
         "Stems (each track)",
+        "Tracks alone (before their folder)",
         "Each region",
         "24-bit PCM",
         "48 kHz",

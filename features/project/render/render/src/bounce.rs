@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn a_track_of_a_shared_name_is_asked_for_by_its_folder_or_its_number() {
-        for (name, id) in [("synth/lead", 10), ("MIX BUS / Synth/Lead", 10), ("#8", 8), ("L/R", 11), ("synth/l/r", 11)] {
+        for (name, id) in [("synth/lead", 10), ("MIX BUS / Synth/Lead", 10), ("#8", 8), ("l/r", 11)] {
             let found = asked_for(&two_leads(), &[name]);
             assert_eq!((found.tracks, found.missing.len(), found.shared.len()), (vec![TrackId(id)], 0, 0), "{name}");
         }

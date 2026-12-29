@@ -13,8 +13,10 @@ pub enum Heard {
     Master,
     /// The mix, and a file per bus, in one pass.
     MixAndBuses,
-    /// A file per track.
+    /// A file per track, through its folders and the master.
     Stems,
+    /// A file per track, before its folder.
+    Alone,
 }
 
 /// Of which songs.
@@ -99,10 +101,11 @@ impl Default for Setup {
 
 /// The choices each list offers, with what the form says for each.
 pub const SONGS: [(Songs, &str); 2] = [(Songs::This, "This song"), (Songs::Set, "Every song in the set")];
-pub const HEARD: [(Heard, &str); 3] = [
+pub const HEARD: [(Heard, &str); 4] = [
     (Heard::Master, "Master mix"),
     (Heard::MixAndBuses, "Mix and stems (each bus)"),
     (Heard::Stems, "Stems (each track)"),
+    (Heard::Alone, "Tracks alone (before their folder)"),
 ];
 pub const TAIL: [(bool, &str); 2] = [(true, "Until it has rung out"), (false, "None")];
 pub const OVER: [(Over, &str); 4] = [
@@ -154,14 +157,17 @@ impl Setup {
         })
     }
 
-    /// The request the form makes, `tracks` its stems when it's stems: a
-    /// stem's name gets the track's (`$track`) unless the pattern names it,
+    /// The request the form makes, `tracks` its files when it's one a track: a
+    /// track's name gets the track's (`$track`) unless the pattern names it,
     /// a region's (`$region`) likewise.
     #[must_use]
     pub fn request(&self, tracks: &[TrackId]) -> RenderRequest {
         let source = match self.heard {
             Heard::Master | Heard::MixAndBuses => Source::Master,
             Heard::Stems => Source::Stems {
+                tracks: tracks.iter().copied().collect(),
+            },
+            Heard::Alone => Source::Alone {
                 tracks: tracks.iter().copied().collect(),
             },
         };
@@ -186,7 +192,7 @@ impl Setup {
         if self.over == Over::EachRegion && !pattern.contains("$region") {
             pattern.push_str(" $region");
         }
-        if self.heard == Heard::Stems && !pattern.contains("$track") {
+        if matches!(self.heard, Heard::Stems | Heard::Alone) && !pattern.contains("$track") {
             pattern.push_str(" $tracknumber $track");
         }
         RenderRequest {

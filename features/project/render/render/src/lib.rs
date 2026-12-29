@@ -63,8 +63,12 @@ pub enum Source {
     /// folder brings what's inside it): one file. The old `MIX_RENDER`'s
     /// `tracks`, and "selected tracks" when the selection is given.
     Solo { tracks: BTreeSet<TrackId> },
-    /// One file per track, each soloed so: stems.
+    /// One file per track, each soloed so: stems. Each has been through its
+    /// folders, buses and the master, so together they are the mix.
     Stems { tracks: BTreeSet<TrackId> },
+    /// One file per track as it leaves its own fader, before its folder: the
+    /// track alone, at the level its fader gives it.
+    Alone { tracks: BTreeSet<TrackId> },
 }
 
 /// Which part of the song.
@@ -376,7 +380,8 @@ fn fill(pattern: &str, words: &Words) -> String {
 }
 
 /// The files `request` makes of `song`, in order: one per region for
-/// [`Range::EachRegion`], times one per track for [`Source::Stems`]; each
+/// [`Range::EachRegion`], times one per track for
+/// [`Source::Stems`] and [`Source::Alone`]; each
 /// with its span (the tail added) and what's heard. Two that would get
 /// the same name (on a disk that has one name for `Kick` and `kick` too)
 /// get `-2`, `-3`… Refused when it can't be made.
@@ -432,23 +437,24 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
     // (what's heard, the track it's a stem of)
     let hears: Vec<(Hears, Option<TrackId>)> = match &request.source {
         Source::Master => [(Hears::Master, None)].to_vec(),
-        Source::Solo { tracks } | Source::Stems { tracks } => {
+        Source::Solo { tracks } | Source::Stems { tracks } | Source::Alone { tracks } => {
             if tracks.is_empty() {
                 return Err(RenderError::NoTracks);
             }
             if let Some(track) = tracks.iter().find(|track| song.tracks.get(**track).is_none()) {
                 return Err(RenderError::NoSuchTrack { track: *track });
             }
+            // In track order, as a list shows them.
+            let each = |hears: fn(TrackId) -> Hears| {
+                let asked = song.tracks.all().iter().map(|track| track.id).filter(|id| tracks.contains(id));
+                asked.map(|id| (hears(id), Some(id))).collect()
+            };
             match &request.source {
-                Source::Solo { .. } => [(Hears::Solo { tracks: tracks.clone() }, None)].to_vec(),
-                // In track order, as a list shows them.
-                _ => song
-                    .tracks
-                    .all()
-                    .iter()
-                    .filter(|track| tracks.contains(&track.id))
-                    .map(|track| (Hears::Solo { tracks: [track.id].into() }, Some(track.id)))
-                    .collect(),
+                Source::Alone { .. } => each(|track| Hears::Point {
+                    point: Point::post_fader(track),
+                }),
+                Source::Stems { .. } => each(|track| Hears::Solo { tracks: [track].into() }),
+                _ => [(Hears::Solo { tracks: tracks.clone() }, None)].to_vec(),
             }
         }
     };

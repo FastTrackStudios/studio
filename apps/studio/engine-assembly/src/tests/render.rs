@@ -199,6 +199,47 @@ fn stems_sum_to_the_master_and_a_region_is_its_span_of_the_whole_song() {
     );
 }
 
+/// A track alone is what it was before anything was done to its folder; a
+/// stem has the folder in it.
+#[test]
+fn a_track_rendered_alone_has_nothing_of_its_folder_and_a_stem_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    let folder = dir.path().join("Song");
+    let made = |pattern: &str, source| {
+        let naming = render::Naming {
+            folder: "Out".into(),
+            pattern: format!("{pattern} $track"),
+        };
+        let request = render::RenderRequest {
+            source,
+            naming,
+            ..render::RenderRequest::default()
+        };
+        let files = render_mix(&engine, request);
+        files.iter().map(|file| samples(&folder.join(&file.path))).collect::<Vec<_>>()
+    };
+    let tracks = || [TrackId(1), TrackId(2)].into();
+    let before = made("before", render::Source::Stems { tracks: tracks() });
+    assert!(before.iter().all(|track| track.iter().any(|sample| sample.abs() > 0.05)), "both are heard");
+
+    let bus = Track::new(TrackId(3), "Bus");
+    run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: bus }));
+    // The bus first, then what's in it.
+    for (to, id, parent) in [(0, 3, None), (1, 1, Some(TrackId(3))), (2, 2, Some(TrackId(3)))] {
+        let id = TrackId(id);
+        run(&engine, ProjectAction::Track(TrackAction::MoveTrack { id, to, parent }));
+    }
+    let gain = |id, gain| run(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id, gain }));
+    gain(StripId::Track(TrackId(3)), 0.25);
+    gain(StripId::Master, 0.5);
+
+    assert_eq!(made("alone", render::Source::Alone { tracks: tracks() }), before);
+    let stems = made("stem", render::Source::Stems { tracks: tracks() });
+    let folded: Vec<Vec<f32>> = before.iter().map(|track| track.iter().map(|sample| sample * 0.125).collect()).collect();
+    assert_eq!(stems, folded, "a stem is as loud as in the mix");
+}
+
 #[test]
 fn a_stretch_is_copied_without_the_items_far_from_it_and_sounds_as_in_the_whole_song() {
     let dir = tempfile::tempdir().unwrap();
