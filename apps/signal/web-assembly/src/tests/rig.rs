@@ -184,3 +184,19 @@ fn a_synth_in_a_layer_plays_the_keys() {
         assert!(plays(&[], 4_800) < 1e-4, "{name} hangs");
     }
 }
+
+/// A guitar rig, a keyboard plugged in beside it.
+#[test]
+fn a_rig_without_an_instrument_sounds_the_same_whatever_is_played() {
+    for name in ["pitch-correction", "eq", "saturation", "bass-enhancer"] {
+        let [quiet, played] = [false, true].map(|played| {
+            let mut rig = WebRig::load(&one(Block::signal("x", name)), Arc::new(Assets::default()), RATE, QUANTUM)
+                .unwrap_or_else(|why| panic!("{name}: {why}"));
+            let (mut left, mut right) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+            let keys = [midi::MidiEvent::note_on(100, 0, 61, 100), midi::MidiEvent::note_on(200, 0, 66, 100)];
+            rig.play(&input(24_000), if played { &keys } else { &[] }, &mut left, &mut right);
+            left
+        });
+        assert!(quiet == played, "{name} heard the keyboard");
+    }
+}

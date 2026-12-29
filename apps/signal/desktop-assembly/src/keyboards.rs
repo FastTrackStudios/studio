@@ -1,7 +1,8 @@
 //! The keyboards the rigs are played from: MIDI ports opened as they're
 //! plugged in and heard on the sound card's own thread, each message at
 //! its frame, so a chord sounds as it was played. A keyboard pulled out
-//! lets go of its keys; one put back is heard again.
+//! lets go of its keys; one put back is heard again. Other apps go on
+//! hearing it: ALSA and CoreMIDI share a port.
 
 use std::sync::{
     Arc, Mutex, PoisonError,
@@ -201,6 +202,41 @@ mod tests {
         look(&ports, &choice(""));
         clock.set(20_000);
         assert_eq!(played.read(&block())[0].bytes, [0x80, 60, 0]);
+
+        // Back again, and heard.
+        let mut keys = computer.source("Stage 88", "Stage 88 MIDI 1");
+        look(&ports, &choice(""));
+        keys.send(&[0x90, 62, 100]);
+        clock.set(30_000);
+        assert_eq!(played.read(&block())[0].bytes, [0x90, 62, 100]);
+
+        // Out and in between two looks, the key down.
+        drop(keys);
+        let mut keys = computer.source("Stage 88", "Stage 88 MIDI 1");
+        look(&ports, &choice(""));
+        keys.send(&[0x90, 64, 100]);
+        clock.set(40_000);
+        let heard: Vec<_> = played.read(&block()).iter().map(|event| event.bytes).collect();
+        assert_eq!(heard, [[0x80, 62, 0], [0x90, 64, 100]]);
+    }
+
+    /// Session open beside Signal, on the same keyboard.
+    #[test]
+    fn a_keyboard_is_heard_by_two_apps_at_once() {
+        let computer = Computer::new();
+        let mut keys = computer.source("Stage 88", "Stage 88 MIDI 1");
+        let clock = Clock::manual(0);
+        let mut apps = ["Session", "Signal keys"].map(|client| {
+            let ports = computer.stepped(client, clock.clone()).expect("ports");
+            look(&ports, &choice(""));
+            let reader = ports.take_reader().expect("once");
+            let events = Events::with_capacity(16);
+            let clock = clock.clone();
+            (ports, Played { reader, clock, events })
+        });
+        keys.send(&[0x90, 60, 100]);
+        clock.set(10_000);
+        assert!(apps.iter_mut().all(|(_, played)| played.read(&block()).len() == 1));
     }
 
     #[test]

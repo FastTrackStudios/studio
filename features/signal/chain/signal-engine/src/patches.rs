@@ -1540,6 +1540,18 @@ impl PatchesProcessor {
         !self.retired.is_empty()
     }
 
+    /// Whether a patch of it holds an instrument, one ringing out among
+    /// them. Real-time safe.
+    #[must_use]
+    pub fn has_an_instrument(&self) -> bool {
+        self.patches
+            .iter()
+            .chain(&self.retired)
+            .flat_map(|patch| &patch.lanes)
+            .flat_map(|lane| &lane.stages)
+            .any(Stage::is_instrument)
+    }
+
     /// What a change replaced, handed back to the control side to be freed.
     /// Real-time safe: the ring is emptied at every change; were it
     /// ever full, it is leaked rather than freed on the audio thread.

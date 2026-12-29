@@ -93,10 +93,17 @@ impl WebRig {
         self.play(input, &[], left, right);
     }
 
-    /// The same, with the `keys` played in it, in time order: what a synth
-    /// in a layer plays, and what a pitch corrector follows. Real-time safe.
+    /// The same, with the `keys` played in it, in time order. A rig with no
+    /// instrument hears none: a keyboard that happens to be plugged in must
+    /// not move the notes a guitar rig's pitch corrector goes to. Real-time
+    /// safe.
     pub fn play(&mut self, input: &[f32], keys: &[MidiEvent], left: &mut [f32], right: &mut [f32]) {
         let frames = input.len().min(left.len()).min(right.len());
+        let keys = if !keys.is_empty() && self.processor.has_an_instrument() {
+            keys
+        } else {
+            &[]
+        };
         let mut at = 0;
         while at < frames {
             let len = (frames - at).min(self.max_frames as usize);
