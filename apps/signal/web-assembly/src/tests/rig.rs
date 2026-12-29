@@ -40,11 +40,9 @@ fn one(block: Block) -> Patches {
 
 #[test]
 fn every_engine_a_browser_has_is_made_and_sounds() {
-    for name in crate::effects::ENGINES.iter().chain(crate::effects::BLOCKS) {
-        // The capture and the amp-sim need files: their own test below.
-        if matches!(*name, "nam" | "amp-sim") {
-            continue;
-        }
+    // The capture, the amp-sim and the cabinet have no file yet: their sound
+    // goes through them.
+    for name in crate::effects::ENGINES.iter().chain(crate::effects::BLOCKS).chain(&["cab"]) {
         let mut rig = WebRig::load(&one(Block::signal("x", *name)), Arc::new(Assets::default()), RATE, QUANTUM)
             .unwrap_or_else(|why| panic!("{name}: {why}"));
         let out = play(&mut rig, &input(24_000));

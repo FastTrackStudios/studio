@@ -45,7 +45,12 @@ pub(crate) fn request(screen: &Screen) -> bool {
         return true;
     }
     let mut prompt = screen.closing;
-    if prompt.peek().is_some() {
+    // The red button's own quit can be asked once more after the window
+    // closed and took its page down: a page that's gone has nothing to ask.
+    let Ok(asking) = prompt.try_peek().map(|prompt| prompt.is_some()) else {
+        return true;
+    };
+    if asking {
         return false;
     }
     if !waiting(screen) {
@@ -55,19 +60,40 @@ pub(crate) fn request(screen: &Screen) -> bool {
     let screen = screen.clone();
     spawn(async move {
         let start = std::time::Instant::now();
-        while matches!(&*prompt.peek(), Some(Prompt::Saving)) {
-            if !waiting(&screen) {
-                leave(prompt);
-                break;
-            }
-            if screen.unwritten.peek().is_some() || start.elapsed() >= Duration::from_secs(3) {
-                prompt.set(Some(Prompt::Ask));
-                break;
+        loop {
+            let written = !waiting(&screen) && screen.picking.peek().is_none();
+            let late = screen.unwritten.peek().is_some() || start.elapsed() >= Duration::from_secs(3);
+            let step = next(prompt.peek().as_ref(), written, late);
+            match step {
+                Next::Leave => return leave(prompt),
+                Next::Ask => prompt.set(Some(Prompt::Ask)),
+                Next::Wait => {}
+                Next::Stop => return,
             }
             futures_timer::Delay::new(Duration::from_millis(80)).await;
         }
     });
     false
+}
+
+/// What a window that was asked to close does next.
+#[derive(Debug, PartialEq)]
+enum Next {
+    Leave,
+    Ask,
+    Wait,
+    Stop,
+}
+
+/// A slow drive makes it ask, and the question goes by itself once the
+/// song is written: the window closes, as it was asked to.
+fn next(step: Option<&Prompt>, written: bool, late: bool) -> Next {
+    match step {
+        Some(Prompt::Saving | Prompt::Ask | Prompt::Warning) if written => Next::Leave,
+        Some(Prompt::Saving) if late => Next::Ask,
+        Some(Prompt::Saving | Prompt::Ask | Prompt::Warning) => Next::Wait,
+        _ => Next::Stop,
+    }
 }
 
 fn leave(mut prompt: Signal<Option<Prompt>>) {
@@ -216,6 +242,20 @@ pub(crate) fn ConfirmClose() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_question_goes_once_the_song_is_written() {
+        assert_eq!(next(Some(&Prompt::Saving), false, false), Next::Wait);
+        assert_eq!(next(Some(&Prompt::Saving), false, true), Next::Ask);
+        assert_eq!(next(Some(&Prompt::Ask), false, true), Next::Wait);
+        for asking in [Prompt::Saving, Prompt::Ask, Prompt::Warning] {
+            assert_eq!(next(Some(&asking), true, true), Next::Leave);
+        }
+        // "Wait" put it away, or a copy is being made: that's the person's.
+        assert_eq!(next(None, true, true), Next::Stop);
+        assert_eq!(next(Some(&Prompt::Copying(Arc::new(()))), true, true), Next::Stop);
+    }
+
     #[test]
     fn a_copy_needs_no_original_drive_and_never_replaces_another_copy() {
         let dir = tempfile::tempdir().unwrap();

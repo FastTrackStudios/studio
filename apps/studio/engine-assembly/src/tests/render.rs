@@ -2,6 +2,7 @@
 //! engine produced before the render service (so the reference set stays
 //! as it is), and the render service's files hold what the engine plays.
 
+use super::instruments::{add_block, effect_block};
 use super::studio_parts;
 use std::path::Path;
 
@@ -126,6 +127,23 @@ fn a_whole_song_master_render_is_the_bytes_it_always_was() {
     assert_eq!((frames, fnv(legacy.get_ref())), PINNED);
 }
 
+/// Only a stem or a track alone frees a locked fader, and in its own copy:
+/// the whole song goes out as it stands, and the locks stay on in the song.
+#[test]
+fn a_whole_song_with_its_faders_locked_is_the_same_bytes() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let engine = small_song(dir.path());
+    let (open, _) = engine.render_song_wav().expect("a render");
+    let strips = [StripId::Track(TrackId(1)), StripId::Track(TrackId(2)), StripId::MASTER];
+    for id in strips {
+        run(&engine, ProjectAction::Mixer(MixerAction::SetVolumeLocked { id, locked: true }));
+    }
+    let (locked, _) = engine.render_song_wav().expect("a render");
+    assert!(open == locked, "the same bytes");
+    let song = engine.project.state();
+    assert!([1, 2].iter().all(|id| song.mixer.strip(TrackId(*id)).volume_locked), "still locked");
+}
+
 /// A WAV file's samples.
 pub(super) fn samples(path: &Path) -> Vec<f32> {
     hound::WavReader::open(path).unwrap().samples::<f32>().map(Result::unwrap).collect()
@@ -199,6 +217,41 @@ fn stems_sum_to_the_master_and_a_region_is_its_span_of_the_whole_song() {
     );
 }
 
+/// What a track's effects are at by a passage is what they are at there when
+/// the song plays from its start: a compressor held down by a steady tone is
+/// held down from the passage's first sample, not caught attacking.
+#[test]
+fn a_passage_of_a_compressed_track_is_the_one_the_whole_song_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    let folder = dir.path().join("Song");
+    let path = dir.path().join("Long.wav");
+    let tone = |n: usize| ((std::f64::consts::TAU * 220.0 * n as f64 / f64::from(RATE)).sin() * 0.8) as f32;
+    write(&path, &(0..8 * RATE as usize).map(tone).collect::<Vec<_>>());
+    let item = AudioItem::new(path.display().to_string()).item(ItemId(50), TrackId(1), 2.0, 8.0);
+    run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
+    let track = effect_chains::Owner::Track(TrackId(1));
+    run(&engine, add_block(track, effect_block(10, "fts:comp", "Compressor")));
+    let whole = render_mix(&engine, render::RenderRequest::default());
+    let request = render::RenderRequest {
+        range: render::Range::Span { from: 8.0, to: 9.0 },
+        naming: render::Naming {
+            folder: "Span".into(),
+            pattern: "$project".into(),
+        },
+        ..render::RenderRequest::default()
+    };
+    let span = samples(&folder.join(&render_mix(&engine, request)[0].path));
+    let whole = samples(&folder.join(&whole[0].path));
+    let there = &whole[2 * 8 * 48_000..2 * 9 * 48_000];
+    let worst = there.iter().zip(&span).map(|(a, b)| (a - b).abs()).fold(0.0_f32, f32::max);
+    let peak = there.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+    eprintln!("the passage against the song: worst {worst:e}, peak {peak}");
+    assert_eq!(span.len(), there.len());
+    assert!(peak > 0.1 && peak < 0.75, "heard, and held down: {peak}");
+    assert!(worst < 1e-3, "60 dB under the song: {worst:e}");
+}
+
 /// A track alone is what it was before anything was done to its folder; a
 /// stem has the folder in it.
 #[test]
@@ -236,6 +289,10 @@ fn a_track_rendered_alone_has_nothing_of_its_folder_and_a_stem_has() {
     let gain = |id, gain| run(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id, gain }));
     gain(StripId::Track(TrackId(3)), 0.25);
     gain(StripId::Master(mixer::MasterWord::Master), 0.5);
+    // Faders locked against a hand are no bar to a render.
+    for id in [StripId::Track(TrackId(1)), StripId::Track(TrackId(3))] {
+        run(&engine, ProjectAction::Mixer(MixerAction::SetVolumeLocked { id, locked: true }));
+    }
 
     assert_eq!(made("alone", render::Source::Alone { tracks: tracks() }), before);
     let stems = made("stem", render::Source::Stems { tracks: tracks() });

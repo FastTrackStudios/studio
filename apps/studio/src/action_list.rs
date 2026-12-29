@@ -10,6 +10,8 @@ use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use key_bindings::KeyAction;
 
+use window_parts::{Button, Choices, Tone};
+
 use crate::screen::Screen;
 
 /// The Action List, on this window's keymap and mouse map.
@@ -29,11 +31,13 @@ pub(crate) fn ActionListHere() -> Element {
     let mouse = mouse(&screen.mouse_rows(), &yours, &screen.your_tool_ids.borrow());
     let running = screen.clone();
     let ask = move |asked: Ask| run(&running, asked);
+    // Opened by hand, the search takes what's typed. Left open since last
+    // time, the keys stay the window's as it starts.
+    let typing = use_hook(|| screen.now() - screen.began > 3000.0);
+    // Escape closes the list where it floats; docked, it stays.
+    let onclose = try_use_context::<dock::host::Floating>().map(|floating| floating.0);
     rsx! {
-        div { style: "display:flex;flex-direction:column;width:100%;height:100%;min-height:0",
-            KeySet {}
-            div { style: "flex:1;min-height:0", action_list::ActionList { rows, mouse, ask } }
-        }
+        action_list::ActionList { rows, mouse, ask, typing, onclose, KeySet {} }
     }
 }
 
@@ -106,6 +110,10 @@ fn mouse(rows: &[key_bindings::MouseBinding], yours: &key_bindings::KeyBindings,
 fn run(screen: &Screen, asked: Ask) {
     let change = match asked {
         Ask::Run { name } => return screen.run_named(&name),
+        Ask::RunCall { run } => {
+            let name = run.name.clone();
+            return screen.run_binding(run, &name);
+        }
         Ask::Bind { binding } => KeyAction::Bind { binding },
         Ask::Unbind { keys, context } => KeyAction::Unbind { keys, context },
         Ask::Reset { keys, context } => KeyAction::Reset { keys, context },
@@ -215,71 +223,67 @@ fn KeySet() -> Element {
     let shown = preview();
     let ready = !shown.set.bindings.is_empty() || !shown.set.wheel.is_empty() || !shown.set.mouse.is_empty();
     rsx! {
-        style {"
-            .key-set {{background:#23252a;color:#e2e4eb;font:12px sans-serif;padding:6px;flex:none;}}
-            .key-set button,.key-set input {{color:inherit;font:inherit;border:1px solid #49505b;border-radius:4px;background:#32363d;padding:5px 8px;}}
-            .key-set button:hover {{background:#444b57}}
-            .key-set button.on {{background:#245f9d;border-color:#4e9cf0}}
-            .key-set button:disabled {{opacity:.45}}
-        "}
-        div { class: "key-set",
-            div { style: "display:flex;align-items:center;gap:5px;flex-wrap:wrap;",
-                span { "Key set" }
-                button { class: if !enabled {"on"} else {""}, onclick: move |_| switch.call(None), "Session" }
-                button { class: if enabled {"on"} else {""}, onclick: move |_| {
-                    if !enabled { switch.call(Some(previous().flatten().unwrap_or_default())); }
-                }, "REAPER" }
-                button { onclick: move |_| opened.set(true), "Import REAPER keys…" }
-                if let Some(old) = previous() {
-                    button {
-                        onclick: move |_| {
-                            let next = !redo();
-                            switch.call(old.clone());
-                            redo.set(next);
-                        },
-                        if redo() { "Redo key set" } else { "Undo key set" }
-                    }
-                }
+        span { class: "fts-w-note", style: "font-size:12px; padding-left:8px;", "Key set" }
+        Choices {
+            mark: "key-set",
+            names: vec!["Session".to_owned(), "REAPER".to_owned()],
+            lit: vec![usize::from(enabled)],
+            onpick: move |n| match n {
+                0 => switch.call(None),
+                _ if enabled => {}
+                _ => switch.call(Some(previous().flatten().unwrap_or_default())),
+            },
+        }
+        Button { bar: true, onpress: move |()| opened.set(true), "Import REAPER keys…" }
+        if let Some(old) = previous() {
+            Button { bar: true,
+                onpress: move |()| {
+                    let next = !redo();
+                    switch.call(old.clone());
+                    redo.set(next);
+                },
+                if redo() { "Redo key set" } else { "Undo key set" }
             }
-            if opened() {
-                div {
-                    style: "padding-top:6px",
-                    ondragover: move |e| e.prevent_default(),
-                    ondrop: move |e| {
-                        e.prevent_default();
-                        e.stop_propagation();
-                        if let Some(f) = e.files().first() { read.call(f.path().display().to_string()); }
-                    },
-                    div { style: "display:flex;gap:4px;",
-                        input {
-                            style: "flex:1;min-width:50px",
-                            placeholder: "Drop reaper-kb.ini or reaper-mouse.ini, or enter a path",
-                            value: "{path}",
-                            onmounted: move |e| field.set(Some(e.data())),
-                            onkeyup: move |e| e.stop_propagation(),
-                            onkeydown: move |e| {
-                                e.stop_propagation();
-                                match e.key() {
-                                    Key::Named(NamedKey::Enter) => read.call(path()),
-                                    Key::Named(NamedKey::Escape) => { blur.call(()); opened.set(false); }
-                                    _ => {}
-                                }
-                            },
-                            oninput: move |e| {
-                                path.set(e.value());
-                                preview.set(Default::default());
-                                notice.set(String::new());
+        }
+        if opened() {
+            div {
+                style: "flex:1 1 100%; padding-top:2px;",
+                ondragover: move |e| e.prevent_default(),
+                ondrop: move |e| {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    if let Some(f) = e.files().first() { read.call(f.path().display().to_string()); }
+                },
+                div { style: "display:flex; gap:8px;",
+                    input {
+                        class: "fts-w-field",
+                        style: "flex:1 1 0;",
+                        placeholder: "Drop reaper-kb.ini or reaper-mouse.ini, or enter a path",
+                        value: "{path}",
+                        onmounted: move |e| field.set(Some(e.data())),
+                        onkeyup: move |e| e.stop_propagation(),
+                        onkeydown: move |e| {
+                            e.stop_propagation();
+                            match e.key() {
+                                Key::Named(NamedKey::Enter) => read.call(path()),
+                                Key::Named(NamedKey::Escape) => { blur.call(()); opened.set(false); }
+                                _ => {}
                             }
+                        },
+                        oninput: move |e| {
+                            path.set(e.value());
+                            preview.set(Default::default());
+                            notice.set(String::new());
                         }
-                        button { onclick: move |_| read.call(path()), "Preview" }
-                        button { disabled: !ready, onclick: move |_| switch.call(Some(shown.set.clone())), "Apply" }
-                        button { onclick: move |_| { blur.call(()); opened.set(false); }, "Cancel" }
                     }
-                    div { style: "padding:5px 0", "{notice}" }
-                    div { style: "max-height:190px;overflow:auto;line-height:19px",
-                        for row in shown.rows {
-                            div { style: if row.starts_with("Conflict") {"color:#ffca78"} else if row.starts_with("No match") {"color:#afb4bf"} else {"color:#a4cdfa"}, "{row}" }
-                        }
+                    Button { onpress: move |()| read.call(path()), "Preview" }
+                    Button { tone: Tone::Main, disabled: !ready, onpress: move |()| switch.call(Some(shown.set.clone())), "Apply" }
+                    Button { onpress: move |()| { blur.call(()); opened.set(false); }, "Cancel" }
+                }
+                if !notice.read().is_empty() { div { class: "fts-w-note", style: "padding:6px 0;", "{notice}" } }
+                div { style: "max-height:190px; overflow:auto; line-height:19px;",
+                    for row in shown.rows {
+                        div { class: if row.starts_with("Conflict") { "fts-w-warn" } else if row.starts_with("No match") { "fts-w-note" } else { "" }, "{row}" }
                     }
                 }
             }

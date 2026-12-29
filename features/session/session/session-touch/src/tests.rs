@@ -9,6 +9,7 @@ use marker::{MarkId, Marker, MarkerAction, Region};
 use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
+use parameters::{Normalized, ParameterId};
 use progress_view_model::song;
 use project::{ProjectAction, ProjectState};
 use routing::{RoutingAction, Send, SendId};
@@ -338,6 +339,25 @@ fn a_shut_groups_waveform_is_the_loudest_of_its_recordings_each_where_it_plays()
     );
 }
 
+/// A loop is drawn as it sounds: its recording again and again, not once
+/// with silence after it.
+#[test]
+fn a_looped_recording_is_drawn_the_whole_way_along() {
+    let one = (0..48_000).map(|n| if n % 2 == 0 { 0.5 } else { -0.5 }).collect();
+    let peaks = Arc::new(MediaPeaks::of(&Decoded::new(48_000, 48_000, vec![one])));
+    let drawn_as = |looped| {
+        let mut item = audio_item::AudioItem::new("beat.wav").item(ItemId(1), KICK, 0.0, 4.0);
+        item.loop_source = looped;
+        let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
+        let shut = lanes(&project, &BTreeSet::from([DRUMS]));
+        let drawn = in_sight(&shut[0].blocks, 0.0, 10.0, 1.0);
+        shape(&drawn[0], 0.0, 1.0, 4, |_| Some(peaks.clone()))
+    };
+    let heard = |loudest: Vec<f32>| loudest.into_iter().map(|loud| loud > 0.45).collect::<Vec<_>>();
+    assert_eq!(heard(drawn_as(false)), [true, false, false, false], "it ends after its second");
+    assert_eq!(heard(drawn_as(true)), [true; 4]);
+}
+
 #[test]
 fn only_a_line_thats_down_takes_no_press() {
     let far = |cut, heard| Far {
@@ -451,6 +471,69 @@ fn a_strips_pan_and_an_effects_controls_are_taken_back() {
         made = after(made, history.step(true));
         assert_eq!(&made, before);
     }
+}
+
+/// An older song has an effect's values under numbers: a row shows what
+/// plays, and puts back to where it starts, not to what the song had.
+#[test]
+fn an_older_songs_effect_shows_what_plays() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:comp").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let song = after(song, [add]);
+    let shown = |song: &ProjectState| Shown::of(song, id, |_| comp::parameters()).expect("there");
+    let list = comp::parameters();
+    let ratio = list
+        .iter()
+        .position(|has| has.id == ParameterId::name("ratio"))
+        .expect("it has one");
+    let older = after(song.clone(), [shown(&song).set(&ratio.to_string(), 0.5)]);
+    let plays = list[ratio].plain(Normalized::new(0.5));
+    assert_ne!(plays, list[ratio].default);
+    assert_eq!(shown(&older).value("ratio", 0.0), plays);
+    let back = shown(&older).reset("ratio").expect("it isn't where it starts");
+    let back = after(older, [back]);
+    assert_eq!(shown(&back).value("ratio", 0.0), list[ratio].default);
+    assert_eq!(shown(&back).reset("ratio"), None);
+}
+
+/// A reverb's decay and pre-delay and a delay's time are each kept three or
+/// two ways, and one of them plays: that one has its row, the others none.
+#[test]
+fn a_time_has_the_row_that_is_heard() {
+    let song = a_song();
+    let of = |id: &str, parameters: fn() -> Vec<parameters::Parameter>, set: &[(&str, f64)]| {
+        let (block, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), id).expect("offered");
+        let Edit::Project(add) = add else { panic!("one action") };
+        let song = after(song.clone(), [add]);
+        let shown = |song: &ProjectState| Shown::of(song, block, |_| parameters()).expect("there");
+        let set: Vec<_> = set.iter().map(|(key, value)| shown(&song).set(key, *value)).collect();
+        shown(&after(song, set)).keys(None)
+    };
+    let times = |(first, others): (Vec<String>, Vec<String>), of: &[&str]| -> Vec<String> {
+        let all = first.into_iter().chain(others);
+        all.filter(|key| of.contains(&key.as_str())).collect()
+    };
+    let reverb = |set: &[(&str, f64)]| {
+        use reverb::id::{DECAY, DECAY_NOTE, DECAY_TIME, PREDELAY, PREDELAY_NOTE};
+        let all = [DECAY, DECAY_TIME, DECAY_NOTE, PREDELAY, PREDELAY_NOTE];
+        times(of("fts:reverb", reverb::parameters, set), &all)
+    };
+    assert_eq!(reverb(&[]), ["decay", "predelay"]);
+    assert_eq!(reverb(&[("decay_mode", 1.0)]), ["decay_time", "predelay"], "in seconds");
+    assert_eq!(
+        reverb(&[("77", 0.5)]),
+        ["decay_time", "predelay"],
+        "an older song's, under its place"
+    );
+    assert_eq!(
+        reverb(&[("decay_mode", 2.0), ("pre_sync", 1.0)]),
+        ["decay_div", reverb::id::PREDELAY_NOTE]
+    );
+
+    let delay = |set: &[(&str, f64)]| times(of("fts:delay", delay::parameters, set), &["time_l", "time_r", "div_l", "div_r"]);
+    assert_eq!(delay(&[("time_sync", 0.0)]), ["time_l", "time_r"], "in ms");
+    assert_eq!(delay(&[("time_sync", 1.0)]), ["div_l", "div_r"], "as notes");
 }
 
 #[test]

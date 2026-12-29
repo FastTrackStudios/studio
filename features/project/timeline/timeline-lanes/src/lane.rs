@@ -178,6 +178,7 @@ pub fn lanes(look: &Look, song: &Song, lanes: &[Lane], layout: Layout) -> Lanes 
             key: key_of(head_values.key()),
             values: head_values,
             meter: None,
+            at_height: None,
         });
         out.rows.push(Row {
             top,

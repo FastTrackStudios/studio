@@ -232,6 +232,7 @@ dependencies = [
  "key-bindings",
  "keyboard-focus",
  "serde_json",
+ "window-parts",
 ]
 
 [[package]]
@@ -949,7 +950,7 @@ dependencies = [
 [[package]]
 name = "app-shell"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=bedba8b10ee0747690a7243d86a64c3eb8037517#bedba8b10ee0747690a7243d86a64c3eb8037517"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=8703a29344d5c48bf48cdbb7fb140abd065dbd95#8703a29344d5c48bf48cdbb7fb140abd065dbd95"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -964,7 +965,7 @@ dependencies = [
 [[package]]
 name = "app-shell-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=bedba8b10ee0747690a7243d86a64c3eb8037517#bedba8b10ee0747690a7243d86a64c3eb8037517"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=8703a29344d5c48bf48cdbb7fb140abd065dbd95#8703a29344d5c48bf48cdbb7fb140abd065dbd95"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -996,6 +997,8 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry 0.31.0",
  "tracing-subscriber",
+ "wayland-backend",
+ "wayland-client",
 ]
 
 [[package]]
@@ -8392,6 +8395,7 @@ dependencies = [
  "modulation",
  "modulation-dsp",
  "parameters",
+ "pitch",
  "plugin-input",
  "reverb",
  "serde_json",
@@ -8415,6 +8419,7 @@ dependencies = [
  "eq",
  "gate",
  "limiter",
+ "mic-modeling",
  "modulation",
  "nam",
  "pitch",
@@ -15325,6 +15330,7 @@ dependencies = [
  "dioxus",
  "mixer",
  "mixer-view-model",
+ "routing",
  "tracing",
  "track",
 ]
@@ -15348,6 +15354,7 @@ dependencies = [
  "mixer-store",
  "mixer-view-model",
  "project",
+ "routing",
  "signal",
  "strip-art",
  "theme",
@@ -18948,6 +18955,7 @@ dependencies = [
  "frame",
  "gate",
  "limiter",
+ "mic-modeling",
  "modulation",
  "modulation-dsp",
  "nam",
@@ -21708,6 +21716,7 @@ dependencies = [
  "audio-item",
  "comp",
  "comping",
+ "delay",
  "dioxus",
  "effect-chains",
  "eq",
@@ -21720,6 +21729,7 @@ dependencies = [
  "parameters",
  "progress-view-model",
  "project",
+ "reverb",
  "routing",
  "signal",
  "song-key",
@@ -22440,6 +22450,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
+ "tempfile",
  "test-plugins",
  "tracing",
  "tracing-subscriber",
@@ -22478,6 +22489,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
+ "studio-utils",
  "tracing",
  "vocal-leveling-dsp",
 ]
@@ -24248,6 +24260,7 @@ dependencies = [
  "wgpu 30.0.2",
  "wgpu_context",
  "which-key",
+ "window-parts",
  "workspace",
 ]
 
@@ -24641,6 +24654,7 @@ dependencies = [
  "strip-meter",
  "studio-config",
  "studio-mcp",
+ "studio-utils",
  "surface-host",
  "sync",
  "synth",
@@ -29982,6 +29996,15 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "window-parts"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "keyboard-focus",
+]
 
 [[package]]
 name = "windows"

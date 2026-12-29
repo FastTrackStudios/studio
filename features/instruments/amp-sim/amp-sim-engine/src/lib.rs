@@ -22,6 +22,8 @@ use amp_sim::{PARAMETER_COUNT, number};
 use amp_sim_dsp::{Convolver, NamProcessor};
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
+pub use dsp_core::audio::sides::Reader;
+use dsp_core::audio::sides::{self, Tap};
 use dsp_core::playable;
 use parameters::{Automated, Normalized, Parameter, ParameterId};
 use plugin_instance::{PluginEvents, PluginInstance as _};
@@ -177,6 +179,10 @@ pub struct AmpSim {
     heard: [Vec<f32>; 2],
     /// What its envelopes hold.
     automated: Automated,
+    /// What its panel draws, while one is open.
+    #[control]
+    shown: Reader,
+    tap: Tap,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -191,6 +197,7 @@ impl AmpSim {
     )]
     pub fn new(rate: SampleRate, max_frames: u32) -> (AmpSimController, AmpSimProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
+        let (tap, shown) = sides::sides(f64::from(rate.hz()));
         AmpSim::pair(
             (Values::default(), amp_sim::parameters()),
             (rate, max_frames),
@@ -200,11 +207,19 @@ impl AmpSim {
             vec![0.0; max_frames as usize],
             core::array::from_fn(|_| vec![0.0; max_frames as usize]),
             Automated::new(amp_sim::parameters()),
+            shown,
+            tap,
         )
     }
 }
 
 impl AmpSimController {
+    /// What its panel reads while it is open.
+    #[must_use]
+    pub fn reader(&self) -> Reader {
+        self.shown.lock().clone()
+    }
+
     /// Play `models` from the next block on, the amp prepared here for the
     /// engine's rate and longest block, the cabinet cleared, with the
     /// parameters as set. The rig it replaces comes back here and is freed
@@ -378,6 +393,10 @@ impl Processor for AmpSimProcessor {
                 left.copy_from_slice(in_left);
                 right.copy_from_slice(in_right);
             }
+        }
+        if self.tap.is_watched() {
+            self.tap.before(in_left.iter().copied());
+            self.tap.after(left.iter().copied(), frames);
         }
     }
 }

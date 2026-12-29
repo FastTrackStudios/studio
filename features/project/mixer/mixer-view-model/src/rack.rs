@@ -193,7 +193,7 @@ pub fn released(rack: &Rack, project: &ProjectState, held: &Held, copy: bool) ->
         let Spot::Name(insert) = held.spot else { return None };
         let (column, place) = rack.gap(held.at.0, held.at.1)?;
         let owner = rack.columns[column].owner;
-        return inserts::dropped(project, insert, owner, inserts::place_of(project, owner, place), copy).map(Does::Edit);
+        return inserts::dropped(project, insert, owner, inserts::place_of(project, insert, owner, place), copy).map(Does::Edit);
     }
     if rack.at(held.at.0, held.at.1) != Some(held.spot) {
         return None;
@@ -292,6 +292,48 @@ mod tests {
         );
         let wobble = does(&song, (40.0, 10.0), (42.0, 11.0), false);
         assert_eq!(wobble, Some(Does::Open(BlockId(1))), "a hand isn't still");
+    }
+
+    /// A chain of two layers, a guitar rig's: the rack lists one under the
+    /// other, and a row stays in its own.
+    #[test]
+    fn a_row_dragged_past_its_layers_last_lands_at_its_end() {
+        let mut song = song();
+        let block = |id: &str, kind: &str| signal::Block::signal(id, kind);
+        let amp = signal::Layer {
+            name: "Amp".into(),
+            input: vec![0, 1],
+            blocks: vec![block("8", "saturation"), block("9", "gate")],
+            ..Default::default()
+        };
+        let layer = signal::ChainAction::AddLayer { layer: amp, at: None };
+        let third = signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block: block("7", "delay"),
+            at: None,
+        };
+        song = song
+            .apply_all(&[inserts::effects(KICK, layer), inserts::effects(KICK, third)])
+            .expect("allowed");
+        let row = |n: usize| (40.0, (n as f64 + 0.5) * ROW);
+        let slots = |song: &ProjectState| -> Vec<u64> { crate::fx_rows(song, KICK).iter().map(|row| row.slot.0).collect() };
+        assert_eq!(slots(&song), [1, 2, 7, 8, 9]);
+        // Row `n` let go just under row `under`: none when it stays.
+        let after = |n: usize, under: usize| {
+            let to = (40.0, (under as f64 + 0.8) * ROW);
+            does(&song, row(n), to, false).map(|does| {
+                let Does::Edit(Edit::Project(action)) = does else {
+                    panic!("an edit: {does:?}")
+                };
+                slots(&song.apply(&action).expect("allowed"))
+            })
+        };
+        assert_eq!(after(0, 2), Some(vec![2, 7, 1, 8, 9]), "the first, under its layer's last");
+        assert_eq!(after(1, 2), Some(vec![1, 7, 2, 8, 9]), "the second too, not to the top");
+        assert_eq!(after(1, 3), Some(vec![1, 7, 2, 8, 9]), "over the other's rows: its end");
+        assert_eq!(after(2, 2), None, "the last stays the last");
+        assert_eq!(after(3, 4), Some(vec![1, 2, 7, 9, 8]), "in the second layer");
+        assert_eq!(after(4, 0), Some(vec![1, 2, 7, 9, 8]), "up past its layer's first: its start");
     }
 
     #[test]

@@ -13,8 +13,10 @@ use crate::model::Lanes;
 /// What a page's values are at any inputs.
 #[derive(Clone)]
 pub(crate) enum ValuesOf {
-    /// The same at every size (a head, a row).
+    /// The same at every size (a row's ground).
     Fixed(theme::pages::Values),
+    /// A head's: what stands by its height, at that height.
+    Head(crate::model::Head),
     /// An item's: its fades from the inputs, and its name a stand-in when
     /// items alike share the fit.
     Item { values: theme::pages::Values, stand_in: bool },
@@ -24,6 +26,7 @@ impl ValuesOf {
     pub(crate) fn at(&self, x: &[f64; 4]) -> theme::pages::Values {
         match self {
             ValuesOf::Fixed(values) => values.clone(),
+            ValuesOf::Head(head) => head.values_at(x[1]),
             ValuesOf::Item { values, stand_in } => {
                 let values = values.clone().num("item.fade_in", x[2]).num("item.fade_out", x[3]);
                 if *stand_in {
