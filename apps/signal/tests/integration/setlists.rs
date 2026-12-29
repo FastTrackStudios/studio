@@ -73,19 +73,19 @@ fn a_set_is_opened_and_changed_from_the_sidebar_and_a_song_pressed_is_up() {
     picture(&mut run, "sidebar");
 
     run.step = "its name pressed";
-    run.tap("[data-signal-setlist-sets]");
+    run.press("[data-signal-setlist-sets]");
     run.until("the sets", SOON, |run| run.has("[data-signal-setlist=pages] [data-home-setlist]"));
     picture(&mut run, "sets");
-    run.tap("[data-signal-setlist=pages] [data-home-setlist]");
+    run.press("[data-signal-setlist=pages] [data-home-setlist]");
     run.until("the set's page", SOON, |run| run.has("[data-set-edit]"));
     picture(&mut run, "set");
 
     run.step = "its first song taken out";
     let EntryId(first) = library.entries[0].0;
-    run.tap(&format!("[data-set-edit=\"{first}\"]"));
+    run.press(&format!("[data-set-edit=\"{first}\"]"));
     run.until("the song's sheet", SOON, |run| run.has("[data-set-press=take-out]"));
     picture(&mut run, "entry");
-    run.tap("[data-set-press=take-out]");
+    run.press("[data-set-press=take-out]");
     run.until("it's kept", SOON, |_| songs() == before - 1);
     assert!(on_disk().entry(EntryId(first)).is_none());
 
