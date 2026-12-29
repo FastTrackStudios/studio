@@ -11,6 +11,7 @@ mod edits;
 mod file;
 mod keyboard;
 mod no_alloc;
+mod real_packs;
 mod settings;
 mod strikes;
 mod support;

@@ -1,6 +1,12 @@
 //! The control side: which layers are loaded and where they sit.
 
-use std::path::PathBuf;
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 use sampler_bank::SamplerBlock;
 use sound_layers::{Hit, Instrument, Layer, LayerId, MAX_LAYERS, Part};
@@ -9,6 +15,9 @@ use crate::{plan::Plan, slot::Slot};
 
 /// More keys than this and a layer loads its pack whole.
 const FEW_KEYS: u8 = 24;
+
+/// How many threads load at once: an engine may be playing meanwhile.
+const LOADERS: usize = 6;
 
 /// The file of the pack of that name; `None`: there is no such pack.
 pub type FindPack = Box<dyn Fn(&str) -> Option<PathBuf> + Send>;
@@ -132,10 +141,10 @@ impl Seats {
                 had.push((gone.layer, at));
             }
         }
-        for (id, wanted) in wanted {
-            if self.seats.iter().flatten().chain(&self.empty).any(|seat| seat.layer == id) {
-                continue;
-            }
+        let there = |id| self.seats.iter().flatten().chain(&self.empty).any(|seat| seat.layer == id);
+        let new: Vec<(LayerId, Wanted)> = wanted.into_iter().filter(|(id, _)| !there(*id)).collect();
+        let loaded = self.load(&new);
+        for ((id, wanted), loaded) in new.into_iter().zip(loaded) {
             let own = had.iter().find(|(layer, _)| *layer == id).map(|(_, at)| *at);
             let free = |at: &usize| self.seats[*at].is_none();
             let not_had = |at: &usize| had.iter().all(|(_, other)| other != at);
@@ -144,9 +153,9 @@ impl Seats {
                 .or_else(|| places.clone().find(|at| free(at) && not_had(at)))
                 .or_else(|| places.find(free))
                 .expect("a seat for each of an instrument's layers");
-            match self.load(&wanted) {
-                Ok((slot, mics, nothing_for)) => {
-                    let arrival = Some(Box::new(slot));
+            match loaded {
+                Ok(Loaded { slot, mics, nothing_for }) => {
+                    let arrival = Some(slot);
                     match arrivals.iter_mut().find(|(other, _)| *other == at) {
                         Some(place) => place.1 = arrival,
                         None => arrivals.push((at, arrival)),
@@ -197,10 +206,48 @@ impl Seats {
         instrument.parts.iter().flat_map(in_part).collect()
     }
 
-    fn load(&self, wanted: &Wanted) -> Result<(Slot, Vec<String>, Vec<usize>), Why> {
+    /// Each of `new`, in its order: decoding is most of the work and none
+    /// needs another, so several threads share them.
+    fn load(&self, new: &[(LayerId, Wanted)]) -> Vec<Result<Loaded, Why>> {
+        let (rate, max_frames) = (self.setup.rate, self.setup.max_frames);
+        let paths: Vec<Option<PathBuf>> = new.iter().map(|(_, wanted)| (self.setup.find)(&wanted.pack)).collect();
+        let done: Vec<Mutex<Option<Result<Loaded, Why>>>> = new.iter().map(|_| Mutex::new(None)).collect();
+        let next = AtomicUsize::new(0);
+        let work = || {
+            loop {
+                let at = next.fetch_add(1, Ordering::Relaxed);
+                let Some((_, wanted)) = new.get(at) else { return };
+                let loaded = Loaded::from(wanted, paths[at].as_deref(), rate, max_frames);
+                *done[at].lock().unwrap_or_else(PoisonError::into_inner) = Some(loaded);
+            }
+        };
+        std::thread::scope(|scope| {
+            for _ in 1..new.len().min(LOADERS) {
+                // Without another thread (a browser has none) this one does it all.
+                let _ = std::thread::Builder::new().name("sound-layers".into()).spawn_scoped(scope, work);
+            }
+            work();
+        });
+        done.into_iter()
+            .map(|loaded| loaded.into_inner().unwrap_or_else(PoisonError::into_inner))
+            .map(|loaded| loaded.expect("every one was taken by a thread that finished it"))
+            .collect()
+    }
+}
+
+/// One layer's sound, ready to play.
+struct Loaded {
+    slot: Box<Slot>,
+    mics: Vec<String>,
+    /// As [`Seat::nothing_for`].
+    nothing_for: Vec<usize>,
+}
+
+impl Loaded {
+    fn from(wanted: &Wanted, path: Option<&Path>, rate: u32, max_frames: u32) -> Result<Loaded, Why> {
         let pack = || wanted.pack.clone();
-        let path = (self.setup.find)(&wanted.pack).ok_or_else(|| Why::NoSuchPack { pack: pack() })?;
-        let mut block = SamplerBlock::from_pack(&path, self.setup.rate).map_err(|error| Why::Unreadable {
+        let path = path.ok_or_else(|| Why::NoSuchPack { pack: pack() })?;
+        let mut block = SamplerBlock::from_pack(path, rate).map_err(|error| Why::Unreadable {
             pack: pack(),
             reason: error.to_string(),
         })?;
@@ -210,8 +257,8 @@ impl Seats {
         if mics.is_empty() {
             mics.push(String::new());
         }
-        let slot = Slot::new(block, sounds, self.setup.max_frames, f64::from(self.setup.rate));
-        Ok((slot, mics, nothing_for))
+        let slot = Box::new(Slot::new(block, sounds, max_frames, f64::from(rate)));
+        Ok(Loaded { slot, mics, nothing_for })
     }
 }
 
