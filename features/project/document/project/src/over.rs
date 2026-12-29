@@ -141,7 +141,7 @@ impl ProjectState {
         for Carried { id, held } in rides {
             let ride = automation.get(*id).ok_or(AutomationError::NoSuchEnvelope { id: *id })?;
             let parts = self.parts_of(ride).ok_or(AutomationError::RiddenByHand { id: *id })?;
-            let ride = self.written(self.counted_in_seconds_if_needed(ride), ride.time, parts.at(held));
+            let ride = self.written(self.counted_in_seconds_if_needed(ride), ride.time, parts.carried(held)?);
             automation.put(ride);
         }
         Ok(automation)

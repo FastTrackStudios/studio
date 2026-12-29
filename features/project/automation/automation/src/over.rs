@@ -144,6 +144,24 @@ impl Parts {
             .map(|held| held.value)
     }
 
+    /// Move existing levels without letting a caller introduce a new one.
+    ///
+    /// # Errors
+    /// A span is invalid or its value did not belong to this ride.
+    pub fn carried(&self, held: &[Held]) -> Result<Parts, AutomationError> {
+        for part in held {
+            Span {
+                from: part.from,
+                to: part.to,
+            }
+            .check()?;
+            if !self.held.iter().any(|old| old.value == part.value) {
+                return Err(AutomationError::ValueOutOfRange { value: part.value });
+            }
+        }
+        Ok(self.at(held))
+    }
+
     /// These parts at `held` instead, a later one over an earlier.
     #[must_use]
     pub fn at(&self, held: &[Held]) -> Parts {
@@ -302,7 +320,7 @@ impl Envelope {
     #[must_use]
     pub fn parts(&self) -> Option<Parts> {
         let last = self.points.last()?;
-        if self.point_ids.iter().any(|id| self.author_of(*id) != Author::Sections) {
+        if self.point_ids.len() != self.points.len() || self.point_ids.iter().any(|id| self.author_of(*id) != Author::Sections) {
             return None;
         }
         let edge = Edge::of(&self.target);

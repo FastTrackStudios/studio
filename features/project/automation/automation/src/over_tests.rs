@@ -231,6 +231,9 @@ fn a_ride_made_by_hand_is_left_alone_however_flat_it_is() {
     }]);
     assert_eq!(ride(&by_hand).points, ride(&ours).points);
     assert_eq!(ride(&by_hand).parts(), None);
+    let mut unmarked = ride(&by_hand).clone();
+    unmarked.point_ids.clear();
+    assert_eq!(unmarked.parts(), None);
     let more = AutomationAction::SetOver {
         rides: vec![Over::one(trim(), 1.0, Span { from: 30.0, to: 40.0 }, Some(0.5))],
     };
@@ -353,4 +356,20 @@ fn it_is_said_in_json_as_simply_as_it_is_meant() {
         serde_json::from_value::<AutomationAction>(serde_json::to_value(&action).unwrap()).unwrap(),
         action
     );
+}
+
+#[test]
+fn carrying_a_ride_cannot_introduce_a_new_level_or_invalid_time() {
+    let song = trimmed(vec![part(10.0, 20.0, 1.5)]);
+    let carry = |to, value| {
+        song.apply(&AutomationAction::CarryOver {
+            rides: vec![Carried {
+                id: ride(&song).id,
+                held: vec![Held { from: 5.0, to, value }],
+            }],
+        })
+    };
+    assert_eq!(carry(15.0, 1.2), Err(AutomationError::ValueOutOfRange { value: 1.2 }));
+    assert!(matches!(carry(f64::INFINITY, 1.5), Err(AutomationError::BackwardsRange { .. })));
+    assert_eq!(over(&carry(15.0, 1.5).unwrap(), 5.0, 15.0), Some(1.5));
 }

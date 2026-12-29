@@ -1089,7 +1089,7 @@ impl Automation {
                         .filter(|ride| ride.time == EnvelopeTime::Seconds)
                         .and_then(Envelope::parts);
                     let parts = parts.ok_or(AutomationError::RiddenByHand { id: *id })?;
-                    next.put(there.with_parts(parts.at(held)));
+                    next.put(there.with_parts(parts.carried(held)?));
                 }
             }
             AutomationAction::SetOver { rides } => {

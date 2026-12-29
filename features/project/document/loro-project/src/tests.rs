@@ -71,6 +71,10 @@ fn one_undo_puts_a_dragged_section_and_its_own_level_back() {
     let after = project.state();
     assert_eq!(after.fader_over(guitar, Span { from: 10.0, to: 18.0 }), Some(1.5));
     assert_ne!(after.automation, before.automation);
+    let mut reopened = LoroProject::new(2);
+    reopened.import_all(&[project.snapshot()]).unwrap();
+    assert_eq!(reopened.state().automation, after.automation);
+    assert_eq!(reopened.state().fader_over(guitar, Span { from: 10.0, to: 18.0 }), Some(1.5));
     project.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
     assert_eq!(
         (project.state().marks, project.state().automation),
