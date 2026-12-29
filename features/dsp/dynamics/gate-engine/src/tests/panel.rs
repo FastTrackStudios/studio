@@ -4,6 +4,7 @@
 use super::play::{FORMAT, FRAMES, RATE, drum, input};
 use crate::{Gate, Values};
 use audio::Audio;
+use gate::id;
 use processor::{Processor, Rig};
 use time::Block;
 
@@ -54,7 +55,11 @@ fn looking_changes_no_sample() {
 
 #[test]
 fn it_reads_how_far_the_gate_is_shut() {
-    for values in [Values::default(), drum()] {
+    for mut values in [Values::default(), drum()] {
+        // Shut again well before the next hit.
+        for (name, ms) in [(id::HOLD, 10.0), (id::RELEASE, 10.0), (id::LENGTH, 50.0)] {
+            values.0[gate::position(name).expect("a gate parameter")] = ms;
+        }
         let (controller, mut gate) = Gate::with_values(values, RATE);
         let reader = controller.reader();
         let look = || drop(reader.feeds());

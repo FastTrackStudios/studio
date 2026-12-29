@@ -23,7 +23,8 @@ fn played(transient: &mut TransientProcessor, look: Option<&dyn Fn()>) -> [Vec<f
                 *sample = input(n * FRAMES as usize + i, channel);
             }
         }
-        if let Some(look) = look.filter(|_| n % 5 == 2) {
+        // From the first hit on: the ones after it come too soon to rise as far.
+        if let Some(look) = look.filter(|_| n % 5 == 0) {
             look();
         }
         architect::rt::assert_no_alloc(|| rig.run(transient, &block));
