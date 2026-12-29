@@ -678,9 +678,12 @@ mod tests {
         let master = Track {
             id: mixer::StripId::MASTER,
             index: 0,
+            output: String::new(),
             ..track
         };
-        assert!(!drawn(&master, 86.0, None).contains(">1</text>"), "in no row of the song");
+        let svg = drawn(&master, 86.0, None);
+        assert!(!svg.contains(">1</text>"), "in no row of the song");
+        assert!(!svg.contains('→'), "and goes to no other");
     }
 
     /// A name too long for its strip keeps its start, and the count of the
