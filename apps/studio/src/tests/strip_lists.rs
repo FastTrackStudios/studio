@@ -135,9 +135,8 @@ fn press(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
     settle(window, at_ms);
 }
 
-/// [`press`], as a mouse does it: the button is let go a moment later, with
-/// the list already open.
-pub(super) fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
+/// Where `target` is drawn in the window.
+fn place(window: &mut Headless, screen: &Screen, target: &str) -> (f32, f32) {
     let input = PointerInput::Place {
         at: Target::parse(target).expect("a target"),
     };
@@ -145,7 +144,13 @@ pub(super) fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &st
         .in_runtime(|| crate::control::point_in(screen, input))
         .expect("the mixer took it");
     let at = [0, 1].map(|n| there["at"][n].as_f64().expect("a point") as f32);
-    let at = (at[0], at[1]);
+    (at[0], at[1])
+}
+
+/// [`press`], as a mouse does it: the button is let go a moment later, with
+/// the list already open.
+pub(super) fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
+    let at = place(window, screen, target);
     window.down(at, at_ms);
     settle(window, at_ms);
     window.up(at, at_ms + 90.0);
@@ -183,6 +188,30 @@ fn picture(window: &mut Headless, name: &str) {
     let out = std::path::Path::new(crate::tests::target_tmpdir()).join("strip-lists");
     std::fs::create_dir_all(&out).expect("a folder for the pictures");
     headless_window::write_png(&out.join(name), &window.pixels()).expect("pictured");
+}
+
+/// The pointer on a strip's sign has the sign's words, and nothing once it is
+/// pressed: its list is there. Four strips have the room to be wide.
+#[test]
+fn a_sign_on_a_strip_says_what_it_is_until_its_pressed() {
+    let (_room, _cody, mut window, screen) = mixing();
+    settle(&mut window, 100.0);
+    let (kick, snare) = ("mixer.output[track=Kick]", "mixer.output[track=Snare]");
+    let (first, second) = (place(&mut window, &screen, kick), place(&mut window, &screen, snare));
+    assert!((second.0 - first.0 - 120.0).abs() < 0.5, "wide: {first:?}, {second:?}");
+    let mut rest_on = |window: &mut Headless, control: &str, now: f64| {
+        let at = place(window, &screen, &format!("mixer.{control}[track=Kick]"));
+        window.move_to(at, false, now);
+        settle(window, now);
+        window.html()
+    };
+    assert!(rest_on(&mut window, "output", 200.0).contains("title=\"Output: Drums\""));
+    assert!(rest_on(&mut window, "phase", 300.0).contains("title=\"Polarity: normal\""));
+    assert!(rest_on(&mut window, "automation", 400.0).contains("title=\"Automation: Trim/Read\""));
+    assert!(rest_on(&mut window, "sends", 500.0).contains("title=\"Sends: none\""));
+    picture(&mut window, "a-tall-strip.png");
+    press_by_mouse(&mut window, &screen, "mixer.sends[track=Kick]", 600.0);
+    assert!(!window.html().contains("title=\"Sends: none\""), "its list is open there");
 }
 
 /// One press on the routing bars took the track out of its bus: it opens
