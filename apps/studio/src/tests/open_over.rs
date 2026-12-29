@@ -385,6 +385,8 @@ fn what_is_drawn_over_the_whole_window_says_it_is_open() {
             }
         }
     }
-    assert!(covers > 12, "only {covers} found: they're drawn another way now");
+    // The questions and windows made of `window_parts::Dialog` aren't among
+    // them: that one says it for them all.
+    assert!(covers > 5, "only {covers} found: they're drawn another way now");
     assert!(silent.is_empty(), "`components::OnTop` belongs in {silent:#?}");
 }

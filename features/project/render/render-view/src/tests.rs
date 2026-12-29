@@ -321,6 +321,12 @@ fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
     assert_eq!(html.matches("Nothing sounds after").count(), 1, "only of the one that does");
 }
 
+/// Whether the element that has `mark` says `what` is so.
+fn is_on(html: &str, mark: &str, what: &str) -> bool {
+    html.split('<')
+        .any(|tag| tag.contains(mark) && tag.contains(&format!("{what}=\"true\"")))
+}
+
 fn drawn(page: Page, report: Option<RenderReport>, selected: usize) -> String {
     #[derive(Props, Clone, PartialEq)]
     struct Shown {
@@ -400,7 +406,7 @@ fn a_finished_render_shows_its_numbers_its_meter_and_what_to_do_next() {
     for button in ["launch", "open-folder", "media-explorer", "export", "back", "close", "charts"] {
         assert!(html.contains(&format!("data-render-button=\"{button}\"")), "{button}");
     }
-    assert!(html.contains("data-render-check=\"back-when-done\" data-on=\"true\""));
+    assert!(is_on(&html, "data-render-check=\"back-when-done\"", "data-on"));
     assert!(
         html.contains("data-render-stepper=\"1\"") && html.contains("File 2 of 2:"),
         "the stepper, on the picked file"
@@ -442,14 +448,14 @@ fn a_past_render_is_named_by_its_first_file_and_its_loudness() {
 fn the_setup_page_offers_each_choice() {
     let html = drawn(Page::Setup, None, 0);
     for choice in [
-        "Master mix",
-        "Stems (each track)",
-        "Tracks alone (before their folder)",
-        "Each region",
-        "24-bit PCM",
-        "48 kHz",
-        "Mono",
-        "−14 LUFS, −1 dBTP",
+        "Source-Master mix",
+        "Source-Stems (each track)",
+        "Source-Tracks alone (before their folder)",
+        "Bounds-Each region",
+        "Depth-24-bit PCM",
+        "Rate-48 kHz",
+        "Channels-Mono",
+        "Level-−14 LUFS, −1 dBTP",
     ] {
         assert!(html.contains(&format!("data-choice=\"{choice}\"")), "{choice}");
     }
@@ -552,7 +558,7 @@ fn back_from_a_render_the_form_is_as_it_was_left() {
         let report = report(Phase::Finished, vec![file(true)]);
         rsx! { RenderWindow { defaults, page, report, selected: 0, tracks: Vec::new(), close_when_done: false, back_when_done: false, on: move |_: Ask| {} } }
     }
-    let lit = |dom: &VirtualDom, name: &str| dioxus_ssr::render(dom).contains(&format!("data-choice=\"{name}\" data-lit=\"true\""));
+    let lit = |dom: &VirtualDom, name: &str| is_on(&dioxus_ssr::render(dom), &format!("data-choice=\"{name}\""), "aria-pressed");
     // The form as somebody left it, then what Settings says from there on.
     SHOWN.set((
         Page::Setup,
@@ -564,14 +570,14 @@ fn back_from_a_render_the_form_is_as_it_was_left() {
     ));
     let mut dom = VirtualDom::new(Host);
     dom.rebuild_in_place();
-    assert!(lit(&dom, "32-bit float") && lit(&dom, "Time selection"));
+    assert!(lit(&dom, "Depth-32-bit float") && lit(&dom, "Bounds-Time selection"));
     for page in [Page::Status, Page::Setup] {
         SHOWN.set((page, Setup::default()));
         dom.mark_dirty(ScopeId::APP);
         dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
         assert_eq!(dioxus_ssr::render(&dom).contains("data-choice"), page == Page::Setup);
     }
-    assert!(lit(&dom, "32-bit float") && lit(&dom, "Time selection"));
+    assert!(lit(&dom, "Depth-32-bit float") && lit(&dom, "Bounds-Time selection"));
 }
 
 /// The mix with its buses is always the whole song: said where the bounds
@@ -596,9 +602,9 @@ fn a_bounce_says_it_is_the_whole_song_where_the_bounds_are_chosen() {
         dioxus_ssr::render(&dom)
     }
     let master = setup_of(Heard::Master);
-    assert!(master.contains("data-choice=\"Time selection\"") && !master.contains("Entire song, always"));
+    assert!(master.contains("data-choice=\"Bounds-Time selection\"") && !master.contains("Entire song, always"));
     let bounce = setup_of(Heard::MixAndBuses);
-    assert!(!bounce.contains("data-choice=\"Time selection\"") && bounce.contains("Entire song, always"));
+    assert!(!bounce.contains("data-choice=\"Bounds-Time selection\"") && bounce.contains("Entire song, always"));
 }
 
 #[test]

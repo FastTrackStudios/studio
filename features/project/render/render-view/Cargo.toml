@@ -14,6 +14,7 @@ dioxus.workspace = true
 render.workspace = true
 render-page.workspace = true
 track.workspace = true
+window-parts.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true

@@ -20220,6 +20220,7 @@ dependencies = [
  "render",
  "render-page",
  "track",
+ "window-parts",
 ]
 
 [[package]]

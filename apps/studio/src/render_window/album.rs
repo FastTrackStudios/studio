@@ -13,16 +13,15 @@ const STYLE: &str = r#"
 .album {position:relative;background:#131519;color:#ebedf2;font:14px system-ui;display:flex;flex-direction:column;gap:10px;height:100%;box-sizing:border-box;padding:18px 26px;user-select:none;font-variant-numeric:tabular-nums}
 .album header,.album footer,.album section {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .album header {padding-bottom:12px;border-bottom:1px solid #323740}
-.album button:not(.fx-host *),.album input {box-sizing:border-box;background:#24282f;color:inherit;border:1px solid #373e48;padding:6px 11px;border-radius:5px;font:inherit}
+.album button:not(.fx-host *):where(:not([class^="fts-w-"])),.album input:where(:not([class^="fts-w-"])) {box-sizing:border-box;background:#24282f;color:inherit;border:1px solid #373e48;padding:6px 11px;border-radius:5px;font:inherit}
 .album button {cursor:pointer}
-.album button:hover,.album button:focus-visible{border-color:#559cfc}
-.album button:disabled{opacity:.46;cursor:default}
+.album button:where(:not([class^="fts-w-"])):hover,.album button:where(:not([class^="fts-w-"])):focus-visible{border-color:#559cfc}
+.album button:where(:not([class^="fts-w-"])):disabled{opacity:.46;cursor:default}
 .album .primary:disabled{opacity:1;background:#203555}
-.album .primary,.album .deliver>button {background:#2167cd!important;border-color:#367ade}
-.album .deliver>button{position:static!important;padding:8px 16px!important}
-.album input:not(.fx-host *){width:104px;background:#101216}
+.album .primary {background:#2167cd!important;border-color:#367ade}
+.album input:not(.fx-host *):where(:not([class^="fts-w-"])){width:104px;background:#101216}
 .album label{display:grid;gap:4px;color:#b4becd;font-size:13px}
-.album input:not(.fx-host *){color:#eff3fa}
+.album input:not(.fx-host *):where(:not([class^="fts-w-"])){color:#eff3fa}
 .album .fields{gap:8px;justify-content:space-between}
 .album .metric {display:grid;gap:1px;font-size:18px;font-weight:600;min-width:105px}
 .album small,.album .metric small{display:block;color:#a1adbf;font-size:12px;font-weight:400}
