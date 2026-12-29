@@ -111,7 +111,7 @@ impl MenuButton {
         if self.hosted {
             return rsx! {};
         }
-        drawn(self.menu, None)
+        drawn(self.menu, None, "display:contents;")
     }
 }
 
@@ -124,16 +124,14 @@ pub fn WindowMenuHere() -> Element {
     if menu.0.read().is_none() {
         return rsx! {};
     }
-    rsx! {
-        div { style: "position:fixed; inset:0; z-index:300;", {drawn(menu, room)} }
-    }
+    drawn(menu, room, "position:fixed; inset:0; z-index:300;")
 }
 
-fn drawn(menu: WindowMenu, room: Option<(f64, f64)>) -> Element {
+fn drawn(menu: WindowMenu, room: Option<(f64, f64)>, placed: &'static str) -> Element {
     let mut open = menu.0;
     let Some(asked) = open() else { return rsx! {} };
     rsx! {
-        div { "data-window-menu": asked.named, style: "display:contents;",
+        div { "data-window-menu": asked.named, style: placed,
             Menu {
                 rows: asked.rows,
                 left: asked.at.0,

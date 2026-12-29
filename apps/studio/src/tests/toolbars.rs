@@ -276,14 +276,14 @@ pub(super) mod drawn {
     #[test]
     fn the_headers_lists_are_whole_over_a_tall_mixer() {
         let (_room, cody) = person();
-        let (mut window, screen) = drawn((1280, 480), cody.clone(), "Edit");
+        let (mut window, screen) = drawn((1280, 560), cody.clone(), "Session");
         click(&mut window, "[data-mode]", 100.0);
         picture(&mut window, "mode-over-the-mixer.png");
         assert_eq!(missed(&window), Vec::<String>::new());
         // A press beside it shuts it, and reaches nothing below.
         let before = cody.borrow().project();
-        window.down((1000.0, 440.0), 200.0);
-        window.up((1000.0, 440.0), 230.0);
+        window.down((1000.0, 500.0), 200.0);
+        window.up((1000.0, 500.0), 230.0);
         window.settle(260.0);
         let _ = window.pixels();
         assert!(window.find("[data-window-menu]").is_none(), "shut");
