@@ -115,6 +115,35 @@ pub fn studio_compressor_settings(processor: &str, component: &[u8]) -> (Setting
     decode(processor, component).unwrap_or_else(|| (vec![], "Default Clean compressor · unrecognized or incomplete saved state".into()))
 }
 
+/// What the older Vocal plays as here. It finds the level from the peaks and
+/// is down before them; our own Vocal averages the level over 20 ms, so the
+/// loud beginnings of words came through about 1 dB too loud. Our Versatile
+/// finds the peaks too. Knee, recovery and look-ahead are the nearest to the
+/// original over twelve sung lines, compared every 10 ms in third octaves.
+struct OlderVocal {
+    style: f64,
+    /// Decibels the style adds to the knee.
+    style_knee: f64,
+    knee: f64,
+    /// Of the original's time.
+    release: f64,
+    /// Of the original's time.
+    lookahead: f64,
+    /// Automatic gain, dB per dB of threshold, where singing comes out as
+    /// loud. A sound under about -35 dB gains 0.67 there: 1 dB more at a
+    /// threshold of -12 dB.
+    gain: f64,
+}
+
+const OLDER_VOCAL: OlderVocal = OlderVocal {
+    style: 8.,
+    style_knee: 4.,
+    knee: 32.,
+    release: 0.365,
+    lookahead: 0.5,
+    gain: 0.59,
+};
+
 // The 46-word bank predates Auto Threshold, Character and the newer styles.
 // Its first eight styles follow Studio's order. Only reuse a conversion for
 // fields with the same units. Keep all other words visible in the preview.
@@ -124,16 +153,18 @@ fn older_settings(label: &str, bank: &[f32; 46]) -> (Settings, String) {
     for (i, &raw) in bank.iter().enumerate() {
         let x = f64::from(raw);
         let setting = match i {
+            0 if x == 3. => Some((id::STYLE, OLDER_VOCAL.style)),
             0 if x.fract() == 0. && (0.0..8.).contains(&x) => Some((id::STYLE, x)),
             1 => translate(1, x),
             // In Vocal, sweeping the stored ratio and knee leaves the
-            // response unchanged. Approximate its limiting slope with a
-            // 48 dB knee (44 dB from the native style) and faster recovery.
+            // response unchanged.
             2 if bank[0] == 3. && (0.0..=1.).contains(&x) => Some((id::RATIO, comp::RATIO_INFINITY_SENTINEL)),
-            3 if bank[0] == 3. && (0.0..=72.).contains(&x) => Some((id::KNEE, 4.)),
-            6 if bank[0] == 3. => translate(8, x).map(|(key, ms)| (key, (ms / 2.).max(comp::MIN_RELEASE_MS))),
+            3 if bank[0] == 3. && (0.0..=72.).contains(&x) => Some((id::KNEE, OLDER_VOCAL.knee)),
+            6 if bank[0] == 3. => translate(8, x).map(|(key, ms)| (key, (ms * OLDER_VOCAL.release).max(comp::MIN_RELEASE_MS))),
             2..=7 => translate(i + 2, x),
-            8 if (0.0..=comp::MAX_LOOKAHEAD_MS).contains(&x) => Some((id::LOOKAHEAD, x)),
+            8 if (0.0..=comp::MAX_LOOKAHEAD_MS).contains(&x) => {
+                Some((id::LOOKAHEAD, if bank[0] == 3. { x * OLDER_VOCAL.lookahead } else { x }))
+            }
             9 => translate(11, x),
             10..=14 => translate(i + 5, x),
             17 => translate(22, x),
@@ -148,9 +179,10 @@ fn older_settings(label: &str, bank: &[f32; 46]) -> (Settings, String) {
     }
     let mut estimate = String::new();
     if bank[0] == 3. {
-        estimate.push_str(" · estimated fixed Vocal ratio, knee and recovery");
+        estimate.push_str(" · estimated fixed Vocal ratio, knee and recovery in our Versatile style");
         if bank[14] == 1.
-            && let Some(trim) = vocal_adjustment(bank[5], &mut values)
+            && let Some((_, average)) = curve_gain(&values, OLDER_VOCAL.style_knee)
+            && let Some(trim) = vocal_adjustment(bank[5], OLDER_VOCAL.gain, average, &mut values)
         {
             estimate.push_str(&format!(" · estimated Vocal auto gain adjustment {trim:+.2} dB on wet gain"));
         }
@@ -164,11 +196,8 @@ fn older_settings(label: &str, bank: &[f32; 46]) -> (Settings, String) {
     )
 }
 
-// Mirror the Vocal soft knee in dynamics-dsp (styles and DynamicsCurve).
-fn vocal_gain(settings: &Settings) -> Option<(f64, f64)> {
-    curve_gain(settings, 44.)
-}
-
+// Mirror the soft knee in dynamics-dsp (styles and DynamicsCurve), its own
+// Vocal's at 44.
 fn curve_gain(settings: &Settings, knee_offset: f64) -> Option<(f64, f64)> {
     let get = |key: &str| settings.iter().find(|(k, _)| k == key).map(|(_, v)| *v);
     let threshold = get(id::THRESHOLD)?;
@@ -197,17 +226,19 @@ fn vocal_makeup(bank: &[f32; 100], settings: &mut Settings) -> Option<f64> {
     if bank[0] != 10. || bank[19] != 1. || bank[2] != 0. || bank[88] != 1. {
         return None;
     }
-    vocal_adjustment(bank[7], settings)
+    let (_, average) = curve_gain(settings, 44.)?;
+    vocal_adjustment(bank[7], 0.67, average, settings)
 }
 
-fn vocal_adjustment(attack: f32, settings: &mut Settings) -> Option<f64> {
-    let (_, average) = vocal_gain(settings)?;
+/// Make the automatic gain `gain` dB per dB of threshold, where ours alone
+/// makes it `average` dB.
+fn vocal_adjustment(attack: f32, gain: f64, average: f64, settings: &mut Settings) -> Option<f64> {
     let get = |key: &str| settings.iter().find(|(k, _)| k == key).map(|(_, v)| *v);
     let depth = (-get(id::THRESHOLD)?).min(get(id::RANGE)?);
     if !(0.0..=1.0).contains(&attack) {
         return None;
     }
-    let target = 0.67 * depth * (-5. * f64::from(attack).powi(2)).exp();
+    let target = gain * depth * (-5. * f64::from(attack).powi(2)).exp();
     let trim = target - average;
     let (_, makeup) = settings.iter_mut().find(|(k, _)| k == id::MAKEUP)?;
     if !(-36.0..=36.0).contains(&(*makeup + trim)) {
@@ -520,7 +551,7 @@ mod tests {
             assert_eq!(get(id::DRY_GAIN), comp::DRY_OFF_DB);
             assert_eq!(get(id::AUTO_MAKEUP), f64::from(auto));
             assert_eq!(summary.contains("estimated Vocal"), auto == 1.);
-            get(id::MAKEUP) + vocal_gain(&settings).unwrap().1 * f64::from(auto)
+            get(id::MAKEUP) + curve_gain(&settings, 44.).unwrap().1 * f64::from(auto)
         };
         for (threshold, range, attack, gain) in [
             (-12., 60., 0., 8.041),
@@ -615,21 +646,21 @@ mod tests {
                 get(id::RATIO),
                 get(id::KNEE),
                 get(id::RELEASE),
-                get(id::MAKEUP) + vocal_gain(&settings).unwrap().1,
+                get(id::MAKEUP) + curve_gain(&settings, 4.).unwrap().1,
             )
         };
         let first = read(&bank);
         bank[2] = 1.;
         bank[3] = 72.;
         assert_eq!(first, read(&bank));
-        assert!((first.3 - 4.02).abs() < 0.001);
+        assert!((first.3 - 3.54).abs() < 0.001);
         bank[4] = 60.;
-        assert!((read(&bank).3 - 12.06).abs() < 0.001);
+        assert!((read(&bank).3 - 10.62).abs() < 0.001);
         bank[0] = 0.;
         let (clean, _) = older_settings("", &bank);
         let get = |key: &str| clean.iter().find(|(k, _)| k == key).unwrap().1;
         assert_eq!(get(id::KNEE), 72.);
-        assert_eq!(get(id::RELEASE), first.2 * 2.);
+        assert!((get(id::RELEASE) * OLDER_VOCAL.release - first.2).abs() < 1e-9);
         assert!(!clean.iter().any(|(key, _)| key == id::OUTPUT_LEVEL));
     }
 
@@ -643,16 +674,16 @@ mod tests {
         b.extend(p.into_iter().flat_map(f32::to_le_bytes));
         let (params, line) = studio_compressor_settings(V2, &b);
         let get = |id: &str| params.iter().find(|v| v.0 == id).unwrap().1;
-        assert_eq!(get(id::STYLE), 3.);
+        assert_eq!(get(id::STYLE), 8., "ours finds the level from the peaks, as it does");
         assert_eq!(get(id::THRESHOLD), -12.);
         assert_eq!(get(id::RATIO), comp::RATIO_INFINITY_SENTINEL);
-        assert_eq!(get(id::KNEE), 4.);
+        assert_eq!(get(id::KNEE), 32.);
         assert_eq!(get(id::RANGE), 60.);
-        assert_eq!(get(id::LOOKAHEAD), 2.);
+        assert_eq!(get(id::LOOKAHEAD), 1.);
         assert_eq!(get(id::AUTO_MAKEUP), 1.);
         assert_eq!(get(id::DRY_GAIN), comp::DRY_OFF_DB);
         assert_eq!(get(id::SC_LEVEL), -2.);
-        assert!((get(id::MAKEUP) + vocal_gain(&params).unwrap().1 - 10.74).abs() < 0.001);
+        assert!((get(id::MAKEUP) + curve_gain(&params, 4.).unwrap().1 - 9.78).abs() < 0.001);
         assert!(line.contains("Vox") && line.contains("estimated Vocal") && line.contains("#45=0"));
         p[14] = 0.;
         let wet = |p: &[f32; 46]| older_settings("", p).0.into_iter().find(|(k, _)| k == id::MAKEUP).unwrap().1;
@@ -661,7 +692,7 @@ mod tests {
         p[4] = 0.;
         assert!((wet(&p) - 2.7).abs() < 0.001);
         p[2] = 2.;
-        assert!(vocal_gain(&older_settings("", &p).0).is_none());
+        assert!(curve_gain(&older_settings("", &p).0, 4.).is_none());
         assert!(decode(V2, &b[..b.len() - 1]).is_none());
         assert!(decode(V3, &b).is_none());
     }

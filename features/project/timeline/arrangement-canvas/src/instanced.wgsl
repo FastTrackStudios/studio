@@ -164,9 +164,17 @@ fn fragment(v: Varying) -> @location(0) vec4<f32> {
         let n = clamp(floor(x), 0.0, v.b.y - 1.0);
         let t = clamp(x - n, 0.0, 1.0);
         let first = i32(v.b.x) + i32(n);
-        let amp = mix(column(first), column(first + 1), t);
-        let reach = amp * v.c.y;
-        cover = clamp(reach - abs(p.y - v.c.x) + 0.5, 0.0, 1.0);
+        let y = abs(p.y - v.c.x);
+        if v.c.z > 0.0 {
+            // The distance to a vertical segment with round ends.
+            let radius = min(v.c.z, v.c.y);
+            let reach = max(column(first) * v.c.y - radius, 0.0);
+            let delta = vec2<f32>((t - 0.5) * v.b.z, max(y - reach, 0.0));
+            cover = clamp(radius + 0.5 - length(delta), 0.0, 1.0);
+        } else {
+            let amp = mix(column(first), column(first + 1), t);
+            cover = clamp(amp * v.c.y - y + 0.5, 0.0, 1.0);
+        }
     }
     if kind == LINE {
         // A segment with round ends, `c.x` wide.

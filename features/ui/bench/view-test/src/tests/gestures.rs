@@ -823,7 +823,7 @@ fn a_lighting_items_picture_is_drawn_where_its_swatches_were() {
 }
 
 /// How many pixels inside `rect` differ between two pictures of the window.
-fn changed_in(before: &(u32, u32, Vec<u8>), after: &(u32, u32, Vec<u8>), (x, y, w, h): (f32, f32, f32, f32)) -> usize {
+pub(super) fn changed_in(before: &(u32, u32, Vec<u8>), after: &(u32, u32, Vec<u8>), (x, y, w, h): (f32, f32, f32, f32)) -> usize {
     let width = before.0;
     let (x0, y0) = (x.max(0.0) as u32, y.max(0.0) as u32);
     let (x1, y1) = (((x + w) as u32).min(width), ((y + h) as u32).min(before.1));

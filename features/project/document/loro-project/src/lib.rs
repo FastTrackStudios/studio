@@ -857,6 +857,13 @@ impl LoroProject {
         VersionVector::decode(their_version).is_ok_and(|theirs| self.doc.oplog_vv().includes_vv(&theirs))
     }
 
+    /// Whether a copy at version `this` has all that one at `other` has;
+    /// bytes that aren't a version, it hasn't.
+    pub fn covers(this: &[u8], other: &[u8]) -> bool {
+        let read = |version| VersionVector::decode(version).ok();
+        read(this).zip(read(other)).is_some_and(|(this, other)| this.includes_vv(&other))
+    }
+
     /// The same for what `author` did alone.
     pub fn includes_of(&self, author: u64, their_version: &[u8]) -> bool {
         VersionVector::decode(their_version).is_ok_and(|theirs| {

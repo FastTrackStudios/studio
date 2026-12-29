@@ -439,9 +439,7 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
         }
         Hears::Point { point } => {
             let track = point.track;
-            if state.tracks.get(track).is_none() {
-                return Err(format!("there's no track {}", track.0));
-            }
+            crate::taps::check(state, point)?;
             actions.push(ProjectAction::Mixer(MixerAction::SoloOnly { id: track }));
             sends_out_muted(state, track, &mut actions);
             plain_route(state, track, &mut actions);

@@ -44,6 +44,7 @@ use session_people as people;
 use timeline::Timeline;
 use timeline::Tool;
 use timeline_view::ArrangementView;
+use timeline_view::tcp::RowsFor;
 use timeline_view_model::Edit;
 use timeline_view_model::people::Someone;
 use transport::{Transport, TransportAction, TransportState};
@@ -145,8 +146,8 @@ impl Renders {
 }
 
 /// A panel its key hid, and the layout on show when it did: the
-/// screenset and form class it was hidden in, and the layout to put back
-/// there, the panel where it was and the room it had.
+/// screenset and form class it was hidden in, and the layout that says
+/// where the panel was there and the room it had.
 #[derive(Debug, Clone)]
 struct Hidden {
     kind: String,
@@ -565,6 +566,9 @@ pub struct Screen {
     /// it ([`long`]): what's worked out of the song, and what measures it.
     computing: Rc<RefCell<Option<EngineAsks>>>,
     measurements: Rc<RefCell<Option<EngineAsks>>>,
+    /// The search for missing files walks whole drives: nothing waits for it
+    /// either, nor it for what's worked out.
+    searches: Rc<RefCell<Option<EngineAsks>>>,
     long: Signal<Vec<long::UnderWay>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
@@ -890,6 +894,7 @@ impl Screen {
             computing: Rc::default(),
             long: Signal::new(Vec::new()),
             measurements: Rc::default(),
+            searches: Rc::default(),
             engine_asks: Rc::default(),
             saves: Rc::default(),
             saving_since: Rc::default(),
@@ -1614,6 +1619,32 @@ impl Screen {
         Ok(())
     }
 
+    /// The song at `path` opened for an agent or a script, as a press on
+    /// Open does it: its folder held, read on a thread of its own while the
+    /// window goes on. Told once it's open, or why it isn't.
+    pub(crate) fn socket_open(&self, path: &str) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, project_file::ProjectFileError> {
+        let not_yet = |why: String| project_file::ProjectFileError::NotYet { why };
+        let action = Action::ProjectFile(project_file::ProjectFileAction::OpenSession {
+            name: None,
+            path: Some(path.to_owned()),
+        });
+        self.waits(&action).map_err(|why| not_yet(why.to_string()))?;
+        self.hear(|| serde_json::to_value(&action).unwrap_or_default());
+        let (Some(places), Some(hub)) = (&self.platform.home, &self.platform.hub) else {
+            return Err(not_yet("this window has no Home to open it from".into()));
+        };
+        let mut hub = hub.borrow_mut();
+        hub.engine().may_open(path)?;
+        crate::launcher::open_project(&mut hub, places, std::path::Path::new(path), self.now()).map_err(not_yet)?;
+        let opened = hub.when_opened();
+        drop(hub);
+        // Shown, not left behind Home. (A phone's Home goes to the song's pages.)
+        if !cfg!(feature = "phone") && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+            crate::launcher::recall(self, crate::launcher::PROJECT);
+        }
+        Ok(opened)
+    }
+
     /// Run one named action as this window's person and say what it
     /// answered: what a press does ([`Screen::run_action`]), and what a
     /// request from outside the process runs (`crate::control`).
@@ -1675,6 +1706,18 @@ impl Screen {
             return Ok(None);
         }
         self.waits(&action)?;
+        // Its file was written over by something else: which one is wanted
+        // is asked before it's written over again.
+        if matches!(
+            action,
+            Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: None })
+        ) && matches!(
+            self.platform.studio.borrow().source.get(),
+            crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
+        ) && self.status.came_back.asks_before_saving()
+        {
+            return Ok(None);
+        }
         // Saving a named song includes encoding the whole arrangement and
         // syncing it to disk. Explicit destinations also run on the writer.
         if matches!(action, Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. }))
@@ -1948,8 +1991,8 @@ impl Screen {
 
     /// A panel of `kind` shown in this window, or hidden. Hidden, the
     /// panels beside it take its room; shown again in the same screenset
-    /// (and form class), the layout it was hidden from comes back, the
-    /// panel where it was. Anywhere else it opens where its kind lives.
+    /// (and form class), it's where it was, and what was closed or moved
+    /// meanwhile stays so. Anywhere else it opens where its kind lives.
     /// Where it's all the middle holds (the mixer in Mix), hiding it shows
     /// the arrangement, the Session screenset's, and never an empty window.
     pub fn toggle_panel(&self, kind: &str) -> Result<(), String> {
@@ -2011,14 +2054,15 @@ impl Screen {
                 class,
                 layout,
             });
-        } else if let Some(at) = hidden
-            .iter()
-            .position(|each| each.kind == kind && each.set == set && each.class == class)
-        {
-            let back = hidden.remove(at).layout;
-            dock.edit(|space| *space = back);
-        } else if !dock.toggle_kind(kind) {
-            return Err(format!("this window has no {kind} to show"));
+        } else {
+            let was = hidden
+                .iter()
+                .position(|each| each.kind == kind && each.set == set && each.class == class)
+                .map(|at| hidden.remove(at).layout);
+            let back = was.is_some_and(|was| dock.edit(|space| space.put_back(kind, &was)));
+            if !back && !dock.toggle_kind(kind) {
+                return Err(format!("this window has no {kind} to show"));
+            }
         }
         drop(hidden);
         self.redraw();
@@ -2412,6 +2456,14 @@ impl Screen {
         self.redraw();
     }
 
+    /// `edit` as one step known by `called`.
+    fn run_called(&self, called: String, edit: Edit) {
+        let studio = || self.platform.studio.borrow_mut();
+        studio().known_by(Some(called));
+        self.run(edit);
+        studio().known_by(None);
+    }
+
     // Keep single gestures on their immediate path. A whole list can
     // keep the document writer busy for several frames.
     fn bulk_edit(&self, action: &Action) -> bool {
@@ -2543,6 +2595,11 @@ impl Screen {
         // Escape puts what lies over the panels away first, then the
         // effect's window on top, once no sequence is waiting for it.
         if escape && (self.close_top_list() || self.close_top_effect()) {
+            return true;
+        }
+        // Then, with the arrangement in front, what's still worked out.
+        let in_front = covers.is_none() && matches!(context, key_bindings::Context::Global | key_bindings::Context::Main);
+        if escape && in_front && self.stop_the_shown() {
             return true;
         }
         // A held binding (`z`, the zoom tool): run as its key goes down, its
@@ -3613,6 +3670,8 @@ impl Screen {
                 &self.saves
             } else if matches!(asked, AskedFor::Staging(_)) {
                 &self.measurements
+            } else if matches!(asked, AskedFor::MissingMedia) {
+                &self.searches
             } else if long {
                 &self.computing
             } else {
@@ -3739,7 +3798,7 @@ impl Screen {
     fn take_engine_answers(&self) {
         self.follow_open_song();
         let mut answers = Vec::new();
-        for queue in [&self.engine_asks, &self.saves, &self.computing, &self.measurements] {
+        for queue in [&self.engine_asks, &self.saves, &self.computing, &self.measurements, &self.searches] {
             answers.extend(queue.borrow().iter().flat_map(EngineAsks::answers));
         }
         // Of a song no longer open, or stopped: nobody's now.
@@ -3814,7 +3873,10 @@ impl Screen {
             return;
         }
         if let Some(before) = ran.stepped_from {
-            self.platform.studio.borrow_mut().stepped_apart(ran.song, before, ran.way);
+            self.platform
+                .studio
+                .borrow_mut()
+                .stepped_apart(ran.song, before, ran.way, ran.called);
         }
         if matches!(asked, AskedFor::Reverse(_)) {
             self.platform.studio.borrow().host().finish_reversal();
@@ -3835,6 +3897,13 @@ impl Screen {
             if left == 0 {
                 self.saving_since.set(None);
                 saving.set(false);
+            }
+            // Saved elsewhere, the song is in that folder from here on.
+            if matches!(asked, AskedFor::SaveAs(_))
+                && ran.answer.is_ok()
+                && let (Some(places), Some(hub)) = (&self.platform.home, &self.platform.hub)
+            {
+                places.holds_the_open_song(&hub.borrow());
             }
             let mut failure = self.status.save_error;
             failure.set(ran.answer.err().map(|why| why.to_string()));
@@ -3897,6 +3966,7 @@ impl Screen {
                 }
             }
             (Ok(_), _) => {}
+            (Err(why), _) if why.is_a_stop() => {}
             (Err(why), _) => {
                 let mut refused = self.refused;
                 refused.set(Some(why.to_string()));
@@ -3966,6 +4036,7 @@ impl Screen {
                 shown.set(why);
             }
         }
+        engine.look_outside();
         let playing = self.transport.peek().playing;
         // While it's being changed it says nothing: as it was, till then.
         if let Some((_, said)) = engine.song_stands() {
@@ -4043,23 +4114,25 @@ impl Screen {
     }
 
     /// The open song's name, as its tab shows it.
-    fn follow_song_name(&self) {
+    pub(crate) fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
+        // One on another computer has no folder here: that one says its name.
+        let there = crate::machines::song_there();
         // Looked up once a song: even checking a folder's metadata can block
         // a frame on a busy volume.
         let name = {
             let hub = hub.borrow();
-            let folder = hub.session_folder();
+            let folder = hub.session_folder().filter(|_| there.is_none());
             if folder.is_some() && *self.song_named.borrow() == folder {
                 return;
             }
             self.song_named.borrow_mut().clone_from(&folder);
             match folder {
                 Some(folder) => Some(studio_engine::song_name(&folder)),
-                None => hub
-                    .engine()
-                    .imported_from()
-                    .and_then(|file| file.file_stem().map(|name| name.to_string_lossy().into_owned())),
+                None => there.or_else(|| {
+                    let file = hub.engine().imported_from()?;
+                    Some(file.file_stem()?.to_string_lossy().into_owned())
+                }),
             }
         };
         let mut shown = self.song_name;
@@ -8532,9 +8605,18 @@ pub fn input_action(sent: input_select::Sent) -> Action {
 }
 
 /// The arrangement with no dock around it (Home's Session tab): `tcp`
-/// is the track panel's width, the look's own when `None`.
+/// is the track panel's width, the look's own when `None`. On a
+/// `phone`'s page the window's toolbars, the pointer's line and the key's
+/// lane leave their room to the tracks. With `only_tracks` the panel is all
+/// there is, as wide as the page, its rows for fingers: record arm among
+/// their buttons with `arm`.
 #[component]
-pub fn ArrangementHere(tcp: Option<f32>) -> Element {
+pub fn ArrangementHere(
+    tcp: Option<f32>,
+    #[props(default)] phone: bool,
+    #[props(default)] only_tracks: bool,
+    #[props(default)] arm: bool,
+) -> Element {
     let screen: Screen = use_context();
     // Its knobs where the envelopes, or this hand, have them.
     let tracks_alone = use_memo(|| None);
@@ -8623,6 +8705,8 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             }
         }
     });
+    let desk = !phone;
+    let frame = try_use_context::<session_touch::Frame>();
     rsx! {
     div {
         style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -8634,13 +8718,13 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
         // none in a mode that shows none there.
-        crate::toolbars::LeftToolbar {}
+        if desk { crate::toolbars::LeftToolbar {} }
         // The arrangement in the rest, its own box for what's drawn
         // over it in its coordinates (the pointer's line).
         div { style: "position:relative; flex:1 1 0; min-width:0; height:100%; display:flex;",
         ArrangementView {
             // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
-            view_settle_ms: 120,
+            view_settle_ms: if only_tracks { 0 } else { 120 },
             driver: Some(screen.driver.clone()),
             pointer: Some(screen.agent_pointer.clone()),
             meter: Some(screen.arrangement.clone()),
@@ -8649,22 +8733,33 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             play_position: screen.playhead,
             playing: Some(playing.into()),
             execute,
-            on_open: move |what| opening.open_editor(what),
-            add_effect,
+            on_open: move |what| match (what, frame) {
+                // On a phone a track's effects are a page, never a window.
+                (timeline_view_model::tools::Opens::Effects(track), Some(frame)) => {
+                    opening.pick_track(track);
+                    frame.open_fx(mixer::StripId::Track(track));
+                }
+                _ => opening.open_editor(what),
+            },
+            on_master_fx: frame.map(|frame| EventHandler::new(move |()| frame.open_fx(mixer::StripId::MASTER))),
+            add_effect: desk.then_some(add_effect),
             track_panel_width: tcp,
+            narrow: phone && !only_tracks,
+            rows_for: if only_tracks { RowsFor::Fingers { arm } } else { RowsFor::Mouse },
+            only_tracks,
             // The window's title bar carries its commands (`WindowButtons`);
             // the toolbars are the window's (`toolbars.rs`).
             toolbar: false,
-            top_bar: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Top } },
-            corner: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track } },
-            below_tracks: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } },
+            top_bar: desk.then(|| rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Top } }),
+            corner: rsx! { if desk { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track } } },
+            below_tracks: desk.then(|| rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } }),
             bands_open: (screen.ruler_open)(),
             // The loop on the ruler (its band, a drag there sets it).
             loop_range: (screen.transport)().loop_range,
             looping: (screen.transport)().looping,
             people: Some(screen.people.into()),
             found: Some(screen.found_places.into()),
-            key_and_chords,
+            key_and_chords: key_and_chords && desk,
             me: screen.me.read().clone(),
             media: screen.media.read().clone(),
             on_pointer: move |at| pointing.pointer_at(at),
@@ -8689,7 +8784,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 }
             },
         }
-        OwnPointer { row_w } }
+        if desk { OwnPointer { row_w } } }
         }
         }
 }

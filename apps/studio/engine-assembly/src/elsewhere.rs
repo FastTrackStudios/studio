@@ -382,6 +382,18 @@ impl crate::Engine {
         self.mouth.lock().unwrap_or_else(PoisonError::into_inner).say(word);
     }
 
+    /// Refused when `action` listens to files that are on the machine the
+    /// song is on, and that's another.
+    ///
+    /// # Errors
+    /// The song is elsewhere.
+    pub fn listens_here(&self, action: &Action) -> Result<(), Refusal> {
+        match self.not_here(action) {
+            Some(Err(why)) => Err(why),
+            _ => Ok(()),
+        }
+    }
+
     /// `action`, when it's one that works with files, inputs or a whole mix
     /// this machine hasn't got while the song is on another: saving is asked
     /// of that one, the rest is refused.
