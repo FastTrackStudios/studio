@@ -199,7 +199,7 @@ fn a_sign_on_a_strip_says_what_it_is_until_its_pressed() {
     let (kick, snare) = ("mixer.output[track=Kick]", "mixer.output[track=Snare]");
     let (first, second) = (place(&mut window, &screen, kick), place(&mut window, &screen, snare));
     assert!((second.0 - first.0 - 120.0).abs() < 0.5, "wide: {first:?}, {second:?}");
-    let mut rest_on = |window: &mut Headless, control: &str, now: f64| {
+    let rest_on = |window: &mut Headless, control: &str, now: f64| {
         let at = place(window, &screen, &format!("mixer.{control}[track=Kick]"));
         window.move_to(at, false, now);
         settle(window, now);
