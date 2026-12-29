@@ -131,8 +131,12 @@ pub fn SessionsView(
     let show_records = !records.is_empty() && kind() != Kind::Live && set.read().is_none() && words.is_empty();
     let layout = if phone { "ss ss-phone" } else { "ss" };
 
-    let first = shown.first().map(|(at, card)| (*at, (*card).clone()));
+    let first = shown
+        .iter()
+        .find(|(_, card)| card.device.as_ref().is_none_or(|device| device.online))
+        .map(|(at, card)| (*at, (*card).clone()));
     let duration: f64 = shown.iter().filter_map(|(_, card)| card.length).sum();
+    let can_play = first.is_some();
     let play = move |_| {
         if let Some((index, card)) = &first {
             match (&card.device, others) {
@@ -172,7 +176,7 @@ pub fn SessionsView(
                             span { "{shown.len()} sessions" if duration > 0.0 { " · {length_words(duration)}" } }
                         }
                         div { class: "ss-pair",
-                            button { class: "ss-play", disabled: shown.is_empty(), onclick: play, Icon { name: I::Play, size: 18 } "Play" }
+                            button { class: "ss-play", disabled: !can_play, onclick: play, Icon { name: I::Play, size: 18 } "Play" }
                             button { onclick: new_session, Icon { name: I::Plus, size: 18 } "Add" }
                         }
                     }
@@ -254,7 +258,7 @@ pub fn SessionsView(
                     }
                     div { class: "ss-head",
                         if phone {
-                            button { class: "ss-clear", aria_label: "Search and sort", onclick: move |_| filtering.toggle(), Icon { name: I::Search, size: 18 } }
+                            button { class: "ss-find", aria_label: "Search and sort", onclick: move |_| filtering.toggle(), Icon { name: I::Search, size: 18 } }
                         }
                         span { if narrowed { "Found" } else { "All sessions" } }
                         span { class: "ss-n",
@@ -277,7 +281,7 @@ pub fn SessionsView(
                     } else if shown.is_empty() {
                         p { class: "ss-empty", "No session matches." }
                     } else {
-                        div { class: "ss-list",
+                        div { class: "ss-list", "data-devices": "{sessions.iter().any(|card| card.device.is_some() || !card.copies.is_empty())}",
                             if !phone {
                                 div { class: "ss-row ss-cols",
                                     span {}
@@ -352,7 +356,19 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
     let away = card.device.as_ref();
     let offline = away.is_some_and(|device| !device.online);
     let opening = away.is_some_and(|device| device.opening);
-    let status = away.map(|device| format!("{} · {}", device.name, if offline { "Offline" } else { "Available" }));
+    let status = away.map(|device| {
+        format!(
+            "{} · {}",
+            device.name,
+            if offline {
+                "Offline"
+            } else if device.open {
+                "Open"
+            } else {
+                "Available"
+            }
+        )
+    });
     let target = card.device.clone();
     let selected = try_use_context::<Browse>().map(|browse| browse.selected);
     let restore = selected.is_some_and(|selected| *selected.peek() == card.path);

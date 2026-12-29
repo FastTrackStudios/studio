@@ -68,8 +68,9 @@
 
 .ss-entry { position: relative; }
 .ss-entry[data-offline="true"] .ss-row { opacity: .48; }
-.ss-list:has(.ss-device) .ss-row { padding-right: 44px; }
-.ss.ss-phone .ss-entry:has(.ss-device) .ss-row { padding-right: 42px; }
+.ss:not(.ss-phone) .ss-list[data-devices="true"] .ss-row { padding-right: 92px; }
+.ss-find { display: flex; align-items: center; justify-content: center; margin-left: -12px; width: 44px; height: 44px; color: var(--ink-2); border: 0; background: transparent; }
+.ss.ss-phone .ss-head { align-items: center; }
 .ss-device { position: absolute; top: 9px; right: 0; width: 40px; height: 42px; display: flex; align-items: center; justify-content: center; color: var(--ink-3); background: transparent; border: none; padding: 0; }
 .ss-device:hover, .ss-device[aria-expanded="true"] { color: var(--ink); }
 .ss-location { color: var(--ink-2); font-size: 13px; padding: 4px 8px 10px 66px; }
@@ -86,12 +87,12 @@
 .ss-pair button { flex: 1; height: 48px; border: none; border-radius: 24px; font-weight: 600; font-size: 16px; display: flex; gap: 8px; align-items: center; justify-content: center; background: #ffffff17; color: #fff; }
 .ss-pair .ss-play { background: #fff; color: #0b0c0f; }
 .ss.ss-phone .ss-entry { margin-left: 20px; }
-.ss.ss-phone .ss-entry .ss-row { display: flex; align-items: center; width: 100%; text-align: left; height: 56px; min-height: 56px; padding: 0 76px 0 0; gap: 14px; border-bottom: 1px solid #ffffff14; }
+.ss.ss-phone .ss-entry .ss-row { display: flex; align-items: center; width: 100%; text-align: left; height: 62px; min-height: 62px; padding: 0 94px 0 0; gap: 14px; border-bottom: 1px solid #ffffff14; }
 .ss.ss-phone .ss-art, .ss.ss-phone .ss-end { display: none; }
 .ss.ss-phone .ss-number { width: 14px; color: #ffffff6b; font-size: 15px; flex: none; }
 .ss.ss-phone .ss-mid { flex: 1; min-width: 0; }
 .ss.ss-phone .ss-t1 { font-weight: 500; text-overflow: ellipsis; }
 .ss.ss-phone .ss-t2 { color: #ffffff6b; font-size: 13px; }
-.ss.ss-phone .ss-more { right: 8px; top: 6px; }
-.ss.ss-phone .ss-device { right: 50px; top: 7px; }
+.ss.ss-phone .ss-more { right: 8px; top: 9px; }
+.ss.ss-phone .ss-device { right: 50px; top: 10px; }
 .ss.ss-phone .ss-head, .ss.ss-phone .ss-tools, .ss.ss-phone .ss-filters { margin: 0 20px 6px; }

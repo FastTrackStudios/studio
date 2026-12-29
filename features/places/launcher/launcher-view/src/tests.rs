@@ -382,7 +382,15 @@ mod devices {
                 let name = if phone { "phone.png" } else { "desktop.png" };
                 headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).unwrap();
             }
-            assert!(window.find(".ss-device").is_some());
+            let icon = window.middle(".ss-device").expect("a computer beside a remote song");
+            window.by_finger(phone);
+            window.down(icon, 510.0);
+            window.up(icon, 520.0);
+            window.settle(550.0);
+            assert!(
+                window.find(".ss-location").is_some(),
+                "the icon names the computer without opening the song"
+            );
             assert!(window.find("[data-offline=true]").is_some());
         }
     }
