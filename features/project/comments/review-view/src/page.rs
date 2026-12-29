@@ -5,7 +5,7 @@ use std::rc::Rc;
 use comment::{CommentAction, CommentId};
 use dioxus::html::{ScrollLogicalPosition, ScrollToOptions};
 use dioxus::prelude::*;
-use mix_wave::{Lit, MixWave, SCALE, Travels};
+use mix_wave::{Lit, MixWave, Travels};
 
 use crate::Review;
 use crate::list::{self, Row, Said};
@@ -13,7 +13,9 @@ use crate::writing::Writing;
 
 const STYLE: &str = include_str!("../assets/review.css");
 
-/// The wave, px tall, and what's left free over it for the pins.
+/// Pixels per second on Review.
+pub(crate) const SCALE: f64 = 13.0;
+/// Wave height and room above it for pins, in pixels.
 const WAVE: f64 = 104.0;
 const OVER: f64 = 26.0;
 /// A pin, px across, and how near its middle a press is its own: a finger is
@@ -165,7 +167,7 @@ fn Mix(width: f64) -> Element {
         }
     });
     rsx! {
-        MixWave { project: review.project, playhead: review.playhead, finger: page.finger, shapes: review.shapes, width, height: WAVE, top: OVER, on_go: review.go, on_press: press,
+        MixWave { project: review.project, playhead: review.playhead, finger: page.finger, shapes: review.shapes, width, scale: SCALE, height: WAVE, top: OVER, on_go: review.go, on_press: press,
             for row in page.rows.read().iter() {
                 if let Some(until) = row.until {
                     Lit { key: "{row.said.id}-through", from: row.at, to: until, colour: page.colour(&row.said), top: OVER }
@@ -213,7 +215,7 @@ fn CommentRow(row: Row, on: bool) -> Element {
     };
     let pressed = row.clone();
     rsx! {
-        div { class: "rv-comment", class: if row.done { "done" }, "data-review-comment": "{row.said.id}", aria_current: "{on}",
+        div { class: "rv-comment", class: if row.done { "done" }, "data-review-comment": "{row.said.id}", "data-review-playing": "{on}", aria_current: "{on}",
             onmounted: move |event| here.set(Some(event.data())),
             onclick: move |_| page.press(review, &pressed, &pressed.said.id),
             div { class: "rv-top",

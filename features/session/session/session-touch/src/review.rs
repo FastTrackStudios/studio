@@ -9,6 +9,8 @@ use crate::Touch;
 #[component]
 pub fn ReviewHere(width: f64, me: ReadSignal<Writer>) -> Element {
     let touch = use_context::<Touch>();
+    let frame = use_context::<crate::Frame>();
+    let playhead = use_memo(move || (frame.scrub)().unwrap_or_else(|| (touch.playhead)()));
     let run = use_callback(move |action: CommentAction| touch.run.call(project::ProjectAction::from(action).into()));
     let go = use_callback(move |seconds| touch.run.call(TransportAction::Seek { seconds }.into()));
     let today = use_callback(|()| {
@@ -17,7 +19,7 @@ pub fn ReviewHere(width: f64, me: ReadSignal<Writer>) -> Element {
     });
     use_context_provider(|| Review {
         project: touch.project,
-        playhead: touch.playhead,
+        playhead: playhead.into(),
         playing: touch.playing,
         me,
         run,

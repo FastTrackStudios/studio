@@ -168,7 +168,7 @@ fn a_comment_is_written_at_the_moment_heard() {
     keep(&mut window, "review.png");
     let playing = format!("[data-review-comment={}]", id_of("Kick"));
     assert!(
-        window.find(&format!("{playing}[aria-current=true]")).is_some(),
+        window.find(&format!("{playing}[data-review-playing=true]")).is_some(),
         "the one playing is marked"
     );
 
@@ -236,8 +236,8 @@ fn a_press_on_the_wave_goes_to_a_pin_or_a_place() {
     let mut window = opened(10.0);
     let (left, top, width, _) = window.find("[data-mix-wave]").expect("the wave");
     // `seconds` from the line in the middle.
-    let x_of = |seconds: f64| left + width / 2.0 + (seconds * mix_wave::SCALE) as f32;
-    let mut press = |window: &mut Headless, x: f32, at: f64| {
+    let x_of = |seconds: f64| left + width / 2.0 + (seconds * crate::page::SCALE) as f32;
+    let press = |window: &mut Headless, x: f32, at: f64| {
         window.down((x, top + 60.0), at);
         window.up((x, top + 60.0), at + 30.0);
         window.settle(at + 40.0);
@@ -254,11 +254,11 @@ fn a_range_is_lit_from_its_start_to_where_the_song_is() {
     assert_eq!(window.find("[data-mix-wave-lit=20]"), None);
     tap(&mut window, "[data-review-range]", 0.0);
     let (left, _, width, _) = window.find("[data-mix-wave]").expect("the wave");
-    window.down((left + width / 2.0 + 40.0, 60.0), 100.0);
-    window.up((left + width / 2.0 + 40.0, 60.0), 130.0);
+    window.down((left + width / 2.0 + 65.0, 60.0), 100.0);
+    window.up((left + width / 2.0 + 65.0, 60.0), 130.0);
     window.settle(140.0);
     let (_, _, wide, _) = window.find("[data-mix-wave-lit=20]").expect("lit");
-    assert!((wide - 40.0).abs() < 1.0, "{wide}");
+    assert!((wide - 65.0).abs() < 1.0, "{wide}");
     keep(&mut window, "review-range.png");
     tap(&mut window, "[data-review-range]", 200.0);
     tap(&mut window, "[data-review-write]", 400.0);
