@@ -591,8 +591,15 @@ fn a_knob_dragged_on_an_effects_face_is_one_undo() {
     window.up((x, y - 36.0), 2_500.0);
     settle(&mut window, 2_520.0);
     assert_ne!(comp().params, before.params, "the knob turned");
-    super::common::run(&cody, project::HistoryAction::Undo).expect("one step back");
+    let turned = comp();
+    // With its window in front the keys that take back and bring again are
+    // the song's still.
+    assert!(window.press("ctrl+z", 2_700.0));
+    settle(&mut window, 2_720.0);
     assert_eq!(comp(), before, "the drag taken back whole");
+    assert!(window.press("ctrl+shift+z", 2_900.0));
+    settle(&mut window, 2_920.0);
+    assert_eq!(comp(), turned, "and brought again");
 }
 
 /// The master's panel is one strip wide: its insert list opens beside it,
