@@ -874,7 +874,14 @@ fn built_in(
                 Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
             }
         ),
-        "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
+        "modulation" => made!(
+            modulation_engine::Modulation::new(making.rate, making.max_frames),
+            collect,
+            |controller: &Arc<modulation_engine::ModulationController>| {
+                let reader = modulation_engine::Reader::new(controller);
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            }
+        ),
         "pitch" => {
             let (controller, processor) = pitch_engine::Pitch::new(making.rate, making.max_frames);
             let feeds = read_by_panel(controller.reader(), pitch_engine::Reader::feeds);

@@ -3,6 +3,7 @@
 //! pull, and one opening of it at the left with its times on handles.
 
 use frame::document::proto::NodeId;
+use frame::feed::proto::ValueFormat;
 use frame::motion::proto::Target;
 use frame::surface::kit::draw;
 use frame::surface::proto::{Axis, Condition, CurveInput, CurveRef, DragMode, HandleAxis, PlotRange, PlotStyle, Share, SlotRole, Zoom};
@@ -377,8 +378,8 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
     deck.knob(b, classic, (id::RANGE, "Range", "dB"), big(second), whole());
     deck.knob(b, classic, (id::ATTACK, "Attack", "ms"), big(fourth), short());
     deck.knob(b, classic, (id::RELEASE, "Release", "ms"), big(fifth), whole());
-    deck.beside(b, classic, (id::HYSTERESIS, "Hysteresis"), 0, number(1, false));
-    deck.beside(b, classic, (id::HOLD, "Hold"), 3, whole());
+    deck.beside(b, classic, (id::HYSTERESIS, "Hysteresis"), 0, ValueFormat::decimals(1));
+    deck.beside(b, classic, (id::HOLD, "Hold"), 3, ValueFormat::decimals(0));
     deck.knob(b, own, (id::REDUCTION, "Range", "dB"), big(second), whole());
     deck.knob(b, own, (id::LENGTH, "Length", "ms"), big(fourth), whole());
     deck.knob(b, own, (id::DEBLEED, "Debleed", ""), big(fifth), number(0, true));
@@ -409,8 +410,8 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
 }
 
 /// A short time: hundredths under a millisecond.
-fn short() -> frame::feed::proto::ValueFormat {
-    frame::feed::proto::ValueFormat {
+fn short() -> ValueFormat {
+    ValueFormat {
         decimals: None,
         short: true,
         ..number(0, false)

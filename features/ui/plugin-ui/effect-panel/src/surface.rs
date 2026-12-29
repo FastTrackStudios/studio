@@ -12,10 +12,11 @@ use effect_face::{Held, Refused, Role};
 use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
-use frame::surface::proto::{Axis, ButtonMode, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, Source};
+use frame::surface::proto::{Axis, ButtonMode, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
+use crate::modulation::{Ring, Set};
 use crate::rest::{self, Watch};
 use crate::sync;
 use crate::tail::{self, Tail};
@@ -48,6 +49,8 @@ pub struct PanelSurface {
     local: BTreeMap<String, f64>,
     /// The block's values last shown.
     held: Held,
+    /// Where a modulation's slow second movement is.
+    slow: f64,
     /// Something changed since the last paint.
     stale: bool,
     /// A reading came since the last paint.
@@ -91,6 +94,8 @@ impl PanelSurface {
         embed.register_curve("sat.steps", crate::bend::steps);
         embed.register_curve("sat.wave", crate::bend::wave);
         embed.register_curve("sat.envelope", crate::bend::envelope);
+        embed.register_curve("modulation.motion", crate::modulation::motion);
+        embed.register_curve("modulation.now", crate::modulation::now);
         let (w, h) = package.face.size();
         embed.set_size(w, h);
         embed.register_curve(crate::repeats::NAME, crate::repeats::repeats);
@@ -120,6 +125,7 @@ impl PanelSurface {
             embed,
             local,
             held: Held::new(),
+            slow: 0.0,
             stale: true,
             news: false,
             moving: false,
@@ -152,7 +158,7 @@ impl PanelSurface {
     /// The block's values now: every control moves to them.
     pub fn show(&mut self, held: &Held) {
         held.clone_into(&mut self.held);
-        let catalog = &self.package.catalog;
+        self.stand_rings();
         let mut values: Vec<(String, f64)> = self.package.face.values(held);
         if self.tail.is_some() {
             values.retain(|(address, _)| !tail::is_place(address));
@@ -162,6 +168,16 @@ impl PanelSurface {
                 *value = *local;
             }
         }
+        self.put(values);
+        if let Some((_, places)) = &mut self.tail {
+            places.clear();
+        }
+        self.show_tail();
+    }
+
+    /// Controls at real values, on the face alone.
+    fn put(&mut self, values: impl IntoIterator<Item = (String, f64)>) {
+        let catalog = &self.package.catalog;
         let normalized = values.into_iter().filter_map(|(address, real)| {
             let addr = ParamAddr::new(address);
             let value = catalog.param(&addr)?.range.to_normalized(real);
@@ -169,10 +185,6 @@ impl PanelSurface {
         });
         self.embed.apply_values(normalized);
         self.stale = true;
-        if let Some((_, places)) = &mut self.tail {
-            places.clear();
-        }
-        self.show_tail();
     }
 
     /// Puts what stands on a reverb's axis of time where its settings and the
@@ -185,20 +197,53 @@ impl PanelSurface {
         if now == *places {
             return;
         }
-        let catalog = &self.package.catalog;
-        let values = now.iter().filter_map(|(address, real)| {
-            let addr = ParamAddr::new(address);
-            let value = catalog.param(&addr)?.range.to_normalized(*real);
-            Some(ParamValue { addr, value })
-        });
-        self.embed.apply_values(values.collect::<Vec<_>>());
-        *places = now;
-        self.stale = true;
+        places.clone_from(&now);
+        self.put(now);
     }
 
     /// Which length of its axis is shown.
     fn shown_of_tail(&self) -> f64 {
         self.local.get(tail::SHOWN).copied().unwrap_or(f64::NAN)
+    }
+
+    /// Puts a modulation's rings on their lines: their controls and heights.
+    /// None on another effect.
+    fn stand_rings(&mut self) -> Vec<(String, f64)> {
+        let set = Set {
+            schema: self.package.face.schema(),
+            held: &self.held,
+            slow: self.slow,
+        };
+        let mut stand = Vec::new();
+        for (address, height) in &mut self.local {
+            if let Some(ring) = Ring::at(address) {
+                *height = ring.height(set);
+                stand.push((address.clone(), *height));
+            }
+        }
+        stand
+    }
+
+    /// What the rings write, moved to these heights (`None`: reset) with
+    /// `out` already done: a line's height may depend on that too.
+    fn move_rings(&self, rings: Vec<(Ring, Option<f64>)>, out: &mut Vec<Change>) {
+        if rings.is_empty() {
+            return;
+        }
+        let mut held = self.held.clone();
+        for change in &*out {
+            change.apply(&mut held, &mut None);
+        }
+        let set = Set {
+            schema: self.package.face.schema(),
+            held: &held,
+            slow: self.slow,
+        };
+        let edits = rings.into_iter().filter_map(|(ring, height)| match height {
+            Some(height) => Some(ring.moved(height, set)),
+            None => ring.reset(set),
+        });
+        out.extend(changes(edits.map(|(id, value)| (id.to_owned(), value)).collect()));
     }
 
     /// The block's files now: each picker shows its file's name (or "None").
@@ -280,6 +325,15 @@ impl PanelSurface {
             .fold(0.0, f64::max);
         self.falling_until = self.falling_until.max(t + falls);
         self.news |= self.is_news(feed, values);
+        if let (Ring::SLOW, [slow]) = (feed, values) {
+            // What stands still is drawn from it: anew only when it moves.
+            if *slow == self.slow {
+                return;
+            }
+            self.slow = *slow;
+            let stand = self.stand_rings();
+            self.put(stand);
+        }
         for id in ids {
             self.embed.apply_frame(
                 FeedFrame {
@@ -557,6 +611,7 @@ impl PanelSurface {
 
     fn heard(&mut self, calls: Vec<EngineCall>) -> Vec<Change> {
         let mut out = Vec::new();
+        let mut rings = Vec::new();
         for call in calls {
             if let EngineCall::Invoke { action } = &call {
                 if self.package.face.files().any(|(key, _)| key == action.0) {
@@ -575,6 +630,10 @@ impl PanelSurface {
                 out.extend(changes(edits));
                 continue;
             }
+            if let Some(ring) = Ring::at(&addr.0) {
+                rings.push((ring, (value != info.default).then_some(real)));
+                continue;
+            }
             if let Some(local) = self.local.get_mut(&addr.0) {
                 *local = real;
                 if addr.0 == tail::SHOWN {
@@ -589,6 +648,11 @@ impl PanelSurface {
             if let Ok(edits) = self.package.face.edit(&addr.0, real) {
                 out.extend(self.kept(edits));
             }
+        }
+        self.move_rings(rings, &mut out);
+        // The next move may come before the block is shown again.
+        for change in &out {
+            change.apply(&mut self.held, &mut None);
         }
         out
     }
@@ -685,6 +749,41 @@ impl PanelSurface {
         changes(sync::kept(&self.package.face, &self.held, edits))
     }
 
+    /// What says control `address`'s value where it's drawn: itself, or the
+    /// view its readout shows (Hz, on a knob of 0 to 100 %). A value typed
+    /// on it is in that.
+    #[must_use]
+    pub fn said(&self, address: &str) -> String {
+        let face = &self.package.face;
+        let runtime = self.embed.runtime();
+        let surface = runtime.surface();
+        let addressed = |control: &frame::surface::proto::Control| match &control.binding.as_ref()?.source {
+            Source::Param { addr } => Some(addr.0.clone()),
+            _ => None,
+        };
+        // The control the readout stands on.
+        let stands_on = |mut node: NodeId| {
+            while let Some(parent) = surface.scene.node(node).and_then(|n| n.parent) {
+                if let Some(on) = surface.controls.get(&parent).and_then(addressed) {
+                    return Some(on);
+                }
+                node = parent;
+            }
+            None
+        };
+        let says = surface
+            .controls
+            .iter()
+            .filter(|(_, c)| c.slots.iter().any(|s| s.role == SlotRole::Value));
+        says.filter_map(|(node, control)| Some((*node, addressed(control)?)))
+            .find(|(node, view)| {
+                face.view(view).is_some_and(|v| v.synced.is_none())
+                    && stands_on(*node).as_deref() == Some(address)
+                    && runtime.is_shown(*node)
+            })
+            .map_or_else(|| address.to_string(), |(_, view)| view)
+    }
+
     /// Control `address`'s name and readout on the values last shown.
     #[must_use]
     pub fn readout(&self, address: &str) -> Option<(String, String)> {
@@ -760,6 +859,11 @@ impl PanelSurface {
     /// A click at `at`.
     pub fn click(&mut self, at: (f64, f64), t: f64) -> Vec<Change> {
         self.drag(at, at, t)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn runtime(&self) -> &frame::surface::runtime::Runtime {
+        self.embed.runtime()
     }
 
     /// Where control `address` is drawn: its centre, designed coordinates.

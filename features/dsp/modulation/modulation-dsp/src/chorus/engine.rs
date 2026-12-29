@@ -89,6 +89,16 @@ impl Default for Frame {
     }
 }
 
+/// Where an engine's movement stands, in cycles (0 to 1).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Moment {
+    /// The LFO, at the engine's first voice.
+    pub phase: f64,
+    /// The second, slower movement some have: the Orbit's rotation, the
+    /// Tri-Chorus's drift. 0 on the others.
+    pub slow: f64,
+}
+
 /// A complete stereo engine: stereo in, stereo *wet* out. The chain owns the
 /// dry path, the mix and the makeup.
 pub trait StereoEngine: Send {
@@ -100,6 +110,8 @@ pub trait StereoEngine: Send {
     fn tick(&mut self, l: f64, r: f64, f: &Frame) -> (f64, f64);
     /// The delay the first voice is reading at, ms (display only).
     fn delay_ms(&self) -> f64;
+    /// Where its movement stands.
+    fn moment(&self) -> Moment;
 }
 
 /// Common voice trait.
@@ -115,6 +127,8 @@ pub trait ChorusEngine: Send {
     /// rather than the engine, and the two would drift. See
     /// [`crate::chorus::analysis`], which is the only caller.
     fn delay_ms(&self) -> f64;
+    /// Where its LFO stands, its offset aside.
+    fn moment(&self) -> Moment;
 }
 
 // ─── Cubic Engine ───────────────────────────────────────────────────
@@ -168,6 +182,13 @@ impl ChorusEngine for CubicVoice {
 
     fn delay_ms(&self) -> f64 {
         self.last_delay_ms
+    }
+
+    fn moment(&self) -> Moment {
+        Moment {
+            phase: self.lfo_phase,
+            slow: 0.0,
+        }
     }
 
     fn reset(&mut self) {
@@ -264,6 +285,13 @@ impl ChorusEngine for BbdVoice {
         self.last_delay_ms
     }
 
+    fn moment(&self) -> Moment {
+        Moment {
+            phase: self.lfo_phase,
+            slow: 0.0,
+        }
+    }
+
     fn reset(&mut self) {
         self.line.clear();
         self.pre.reset();
@@ -349,6 +377,13 @@ impl ChorusEngine for TapeVoice {
         self.last_delay_ms
     }
 
+    fn moment(&self) -> Moment {
+        Moment {
+            phase: self.lfo_phase,
+            slow: 0.0,
+        }
+    }
+
     fn reset(&mut self) {
         self.delay.clear();
         self.lfo_phase = 0.0;
@@ -359,6 +394,9 @@ impl ChorusEngine for TapeVoice {
 }
 
 // ─── Orbit Engine ───────────────────────────────────────────────────
+
+/// The orbit's turns to one of its LFO.
+pub(crate) const ORBIT_TURN: f64 = 0.37;
 
 pub struct OrbitVoice {
     delay: ModLine,
@@ -395,7 +433,7 @@ impl ChorusEngine for OrbitVoice {
     fn tick(&mut self, input: f64, rate_hz: f64, depth: f64, feedback: f64, color: f64, effect_type: EffectType) -> f64 {
         let inc = rate_hz / self.sample_rate;
         self.orbit_phase = (self.orbit_phase + inc).fract();
-        self.theta += inc * 0.37;
+        self.theta += inc * ORBIT_TURN;
         if self.theta > 1.0 {
             self.theta -= 1.0;
         }
@@ -424,6 +462,13 @@ impl ChorusEngine for OrbitVoice {
 
     fn delay_ms(&self) -> f64 {
         self.last_delay_ms
+    }
+
+    fn moment(&self) -> Moment {
+        Moment {
+            phase: self.orbit_phase,
+            slow: self.theta,
+        }
     }
 
     fn reset(&mut self) {
@@ -455,8 +500,19 @@ pub struct JunoVoice {
     last_delay_ms: f64,
 }
 
+/// Where in the triangle's cycle a voice `offset` along starts: at
+/// `2·offset - 1`, going up from nought or above and down from below it.
+pub(crate) fn juno_start(offset: f64) -> f64 {
+    let at = offset.mul_add(2.0, -1.0);
+    if at >= 0.0 {
+        (at + 1.0) * 0.25
+    } else {
+        ((3.0 - at) * 0.25).fract()
+    }
+}
+
 impl JunoVoice {
-    const DELAY_MS: f64 = 7.0;
+    pub(crate) const DELAY_MS: f64 = 7.0;
     const LP_CUTOFF: f64 = 0.95;
     /// Original fixed DC-blocker pole (R = 0.995 at 48 kHz).
     const DC_R: f64 = 0.995;
@@ -553,6 +609,19 @@ impl ChorusEngine for JunoVoice {
         self.last_delay_ms
     }
 
+    fn moment(&self) -> Moment {
+        // Up from -1 over the first half of a cycle, down over the second.
+        let own = if self.lfo_sign > 0.0 {
+            (self.lfo_phase + 1.0) * 0.25
+        } else {
+            (3.0 - self.lfo_phase) * 0.25
+        };
+        Moment {
+            phase: (own - juno_start(self.phase_offset)).rem_euclid(1.0),
+            slow: 0.0,
+        }
+    }
+
     fn reset(&mut self) {
         self.delay.clear();
         self.lfo_phase = self.phase_offset.mul_add(2.0, -1.0);
@@ -609,6 +678,12 @@ pub fn legacy_depth(engine: EngineType, effect: EffectType, depth: f64, rate_hz:
     let swing = shaped * full_swing_ms * 0.001;
     let tamed = crate::chorus::dsp::tame_swing(swing, rate_hz, slope, effect.ceiling_cents());
     shaped * (tamed / swing)
+}
+
+/// What a [`VoiceBank`]'s gain is brought back by at `feedback` (see its
+/// `tick`).
+pub(crate) fn feedback_makeup(feedback: f64) -> f64 {
+    (1.0 - feedback.clamp(0.0, 0.98)).powf(0.6)
 }
 
 /// Up to [`MAX_VOICES`] mono voices per channel, summed in power.
@@ -705,7 +780,7 @@ impl StereoEngine for VoiceBank {
             (in_l, in_r)
         };
         if self.ctl == 0 {
-            self.fb_comp = (1.0 - f.feedback.clamp(0.0, 0.98)).powf(0.6);
+            self.fb_comp = feedback_makeup(f.feedback);
             let target = legacy_depth(self.engine, f.effect, f.depth, f.rate_hz);
             if self.primed {
                 self.depth_step = (target - self.depth) / Self::CTL as f64;
@@ -766,6 +841,10 @@ impl StereoEngine for VoiceBank {
         let (cl, cr) = (sum * bl, sum * br);
         let w = f.width.clamp(0.0, 1.0);
         ((wl - cl).mul_add(w, cl), (wr - cr).mul_add(w, cr))
+    }
+
+    fn moment(&self) -> Moment {
+        self.l.first().map_or_else(Moment::default, |v| v.moment())
     }
 
     fn delay_ms(&self) -> f64 {

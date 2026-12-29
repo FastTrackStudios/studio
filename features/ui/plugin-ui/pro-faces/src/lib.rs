@@ -21,6 +21,7 @@ mod eclipse_heat;
 mod eclipse_levels;
 mod eclipse_limiter;
 mod eclipse_menu;
+mod eclipse_modulation;
 mod eclipse_pitch;
 mod eclipse_reverb;
 mod eclipse_saturation;
@@ -31,7 +32,6 @@ mod eclipse_tuning;
 mod eclipse_unison;
 pub mod hardware;
 mod kit;
-mod modulation;
 mod small;
 
 use std::fmt::Write as _;
@@ -48,13 +48,13 @@ pub use self::eclipse_delay::delay;
 pub use self::eclipse_eq::eq;
 pub use self::eclipse_gate::gate;
 pub use self::eclipse_limiter::{limiter, master_limiter};
+pub use self::eclipse_modulation::modulation;
 pub use self::eclipse_pitch::pitch;
 pub use self::eclipse_reverb::reverb;
 pub use self::eclipse_saturation::saturation;
 pub use self::eclipse_transient::transient;
 pub use self::eclipse_tuning::pitch_correction;
 pub use self::eclipse_unison::unison;
-pub use self::modulation::modulation;
 pub use self::small::cab;
 
 /// Every effect's Pro.
