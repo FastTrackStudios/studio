@@ -260,22 +260,18 @@ fn the_delay_and_reverb_pictures_follow_the_hosts_tempo() {
 
     let space = face(&reverb());
     let synced = held(&[
-        (::reverb::id::DECAY_MODE, 2.0),
-        (::reverb::id::DECAY_NOTE, 3.0),
-        (effect_face::TEMPO, 60.0),
+        (::reverb::id::PREDELAY_SYNC, 1.0),
+        (::reverb::id::PREDELAY_NOTE, 9.0),
+        (effect_face::TEMPO, 160.0),
     ]);
-    assert!(
-        (at(&space, &synced, "reverb/decay_picture") - 2.0).abs() < 1e-9,
-        "a half note at 60 is 2 s"
-    );
-    assert_eq!(at(&space, &synced, "reverb/bpm_picture"), 60.0);
+    assert!((at(&space, &synced, "reverb/ms_wait") - 187.5).abs() < 1e-9, "an eighth at 160");
 }
 
-/// The EQ and the compressor are drawn for the desk, an iPad and a mixer
+/// The effects in the new look are drawn for the desk, an iPad and a mixer
 /// strip: the same controls, so what is a parameter at the desk is one there.
 #[test]
 fn a_drawing_for_each_place_checks_as_its_own_face() {
-    for pro in [eq(), comp(), delay()] {
+    for pro in [eq(), comp(), delay(), reverb(), saturation()] {
         let schema = effect_schemas::all()
             .into_iter()
             .find(|s| s.effect == pro.effect)

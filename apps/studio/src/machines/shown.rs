@@ -73,6 +73,21 @@ pub(crate) fn pressed(asked: elsewhere_view::Do) {
     });
 }
 
+/// The line to the computer the song is on, for a phone's pages.
+pub(crate) fn use_far() -> Memo<Option<session_touch::Far>> {
+    let known = use_known();
+    use_memo(move || {
+        let known = known.read();
+        let there = known.there.as_ref().filter(|there| there.inside)?;
+        Some(session_touch::Far {
+            name: there.name.clone(),
+            says: there.mark(),
+            cut: there.is_cut_off(),
+            heard: there.is_heard(),
+        })
+    })
+}
+
 /// The list of them on a phone's Home.
 #[component]
 pub(crate) fn Computers() -> Element {
@@ -136,6 +151,7 @@ pub(crate) fn EngineChip() -> Element {
         if open() {
             EngineList { shown, open }
         }
+        super::account::Came { shown }
     }
 }
 
@@ -145,9 +161,11 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
     let mut open = open;
     let screen: Screen = use_context();
     let settings = crate::screen::use_open_settings_on(&screen);
+    super::account::use_looking();
     let Some(now) = shown() else { return rsx! {} };
+    let signs_in = now.home.account.as_ref().is_some_and(|account| !account.signed_in);
     let away = now.there.as_ref().is_some_and(|there| there.inside);
-    let offers: Vec<_> = now.home.known.into_iter().filter(|machine| machine.offers).collect();
+    let offers: Vec<_> = now.home.known.iter().filter(|machine| machine.offers).cloned().collect();
     let (dim, rule) = (chrome.text_dim.css(), chrome.border.css());
     rsx! {
         div {
@@ -163,7 +181,7 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
             for machine in offers {
                 {
                     let there = now.there.clone().filter(|there| there.key == machine.key);
-                    let says = there.as_ref().map(line).unwrap_or_default();
+                    let says = there.as_ref().map_or_else(|| super::account::there(&now, &machine).to_owned(), line);
                     let key = machine.key.clone();
                     rsx! {
                         Computer {
@@ -184,7 +202,7 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
                     open.set(false);
                     settings.call(Some(crate::settings::Section::Devices));
                 },
-                "Pair another computer…"
+                if signs_in { "Sign in to find your computers…" } else { "Your computers…" }
             }
         }
     }

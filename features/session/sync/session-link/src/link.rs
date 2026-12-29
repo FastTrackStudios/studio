@@ -187,6 +187,8 @@ impl Link {
                     None => self.document = Some(theirs),
                     Some(ours) => arrived.moved = ours != theirs,
                 },
+                // Whoever shares the session asks for it.
+                Frame::Authors(_) => {}
                 Frame::Refused(document) => arrived.refused |= self.document.is_none_or(|ours| ours == document),
             }
         }

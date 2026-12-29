@@ -11,10 +11,11 @@
 //! What waits (a line, a pairing, a copy) does so on a thread of its own;
 //! what the windows do is done in their frames ([`step`]).
 
+pub(crate) mod account;
 mod here;
 mod shown;
 
-pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, use_known, use_shown};
+pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, use_far, use_known, use_shown};
 
 use std::{
     path::{Path, PathBuf},
@@ -118,6 +119,10 @@ pub(crate) enum Do {
     /// A buffer as short as the line allows, or a second and a half.
     Listen {
         closely: bool,
+    },
+    /// Sign in or out, and the account's devices.
+    Account {
+        ask: account::Ask,
     },
 }
 
@@ -233,7 +238,10 @@ pub(crate) fn start(engine: &Arc<Engine>, local: &Arc<dyn Network>, invite: &Inv
     let offering = Arc::clone(&machines);
     if HERE.set(machines).is_ok() {
         // Opening the line waits on the network.
-        apart(move || offering.offer());
+        apart(move || {
+            offering.offer();
+            account::start(&offering);
+        });
     }
 }
 
@@ -315,11 +323,13 @@ impl Machines {
             Do::Offer { on } => apart(move || machines.say(machines.remote.turn_on(on))),
             Do::QuietHere { on } => self.say(self.remote.keep_quiet_here(on)),
             Do::ShowCode => apart(move || machines.say(machines.remote.new_code().map(drop))),
+            Do::Account { ask } => account::act(self, ask),
             Do::Forget { key } => {
                 if self.visit().is_some_and(|visit| visit.key == key && !visit.arrives.is_inside()) {
                     self.now().visit = None;
                 }
-                self.say(self.remote.forget(&key));
+                // One of the account's is taken off it, which asks the server.
+                apart(move || machines.say(machines.remote.forget(&key)));
             }
         }
     }
@@ -621,8 +631,12 @@ fn go(machines: &Arc<Machines>, hub: &mut Hub, project: Option<(u64, bool)>, now
     let asked = Arc::clone(&visit);
     let began = hub.open_apart(
         &name,
-        loading::Opening::Session,
-        move |_| {
+        loading::Opening::Elsewhere,
+        move |engine| {
+            engine.loading.report(loading::Report::Working {
+                stage: loading::Stage::Reading,
+                name: there.name.clone(),
+            });
             let entered = entering.enter(&there, project);
             entering.say(entered.clone());
             if entered.is_err() {

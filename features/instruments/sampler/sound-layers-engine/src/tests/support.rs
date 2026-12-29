@@ -125,6 +125,10 @@ impl Player {
         let (controller, mut processor) = SoundLayers::new(setup);
         // As an export plays: a sample that isn't in memory yet is waited for.
         processor.set_offline(true);
+        Player::with(controller, processor, max_frames)
+    }
+
+    pub fn with(controller: SoundLayersController, processor: SoundLayersProcessor, max_frames: u32) -> Player {
         let rig = Rig::new(
             &processor,
             &Format {
