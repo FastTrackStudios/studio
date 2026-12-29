@@ -438,14 +438,17 @@ fn scheduled_edits_and_learned_cc_land_on_the_exact_sample_without_allocating() 
             midi.push(midi::MidiEvent {
                 offset: 75,
                 bytes: [0xb2, 7, 0],
+                turn: None,
             });
             midi.push(midi::MidiEvent {
                 offset: 80,
                 bytes: [0xb1, 7, 127],
+                turn: None,
             });
             midi.push(midi::MidiEvent {
                 offset: 145,
                 bytes: [0xb2, 7, 127],
+                turn: None,
             });
         }
         architect::rt::assert_no_alloc(|| rig.run(&mut processor, &Block::new(start, FRAMES, RATE)));

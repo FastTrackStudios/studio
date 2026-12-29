@@ -39,7 +39,11 @@ fn a_source_gone_from_the_graph_has_its_notes_and_pedals_let_go_once() {
         [0xb0, 64, 127],
         [0xe1, 0, 0x50],
     ] {
-        held.heard(&MidiEvent { offset: 0, bytes });
+        held.heard(&MidiEvent {
+            offset: 0,
+            bytes,
+            turn: None,
+        });
     }
     let shared = Arc::new(Shared::default());
     let (mut node, done) = LetGo::new(shared.clone());
@@ -59,7 +63,13 @@ fn a_source_gone_from_the_graph_has_its_notes_and_pedals_let_go_once() {
 #[test]
 fn all_notes_off_and_every_controller_reset_are_let_go_already() {
     let mut held = Held::default();
-    let mut hear = |bytes| held.heard(&MidiEvent { offset: 0, bytes });
+    let mut hear = |bytes| {
+        held.heard(&MidiEvent {
+            offset: 0,
+            bytes,
+            turn: None,
+        })
+    };
     for bytes in [[0x91, 60, 100], [0xb1, 64, 127], [0xe1, 0, 0x50], [0x92, 60, 100], [0xb2, 1, 90]] {
         hear(bytes);
     }

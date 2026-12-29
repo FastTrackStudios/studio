@@ -4443,7 +4443,12 @@ impl Screen {
         if stepped == Ok(true) && !cfg!(feature = "phone") && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
             crate::launcher::recall(self, crate::launcher::PROJECT);
         }
-        if let Err(why) = opened.unwrap_or(Ok(())).and(stepped.map(drop)) {
+        if matches!(&opened, Some(Err(_)))
+            && let Some(offer) = self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().refused_song())
+        {
+            let mut unreadable = self.status.came_back.unreadable;
+            unreadable.set(Some(offer));
+        } else if let Err(why) = opened.unwrap_or(Ok(())).and(stepped.map(drop)) {
             let mut refused = self.refused;
             refused.set(Some(why));
         }
@@ -5569,6 +5574,7 @@ pub fn App() -> Element {
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
             crate::came_back::Ask {}
+            crate::came_back::RefusedSong {}
             crate::own_song::Ask {}
             {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
@@ -8826,7 +8832,7 @@ fn BrowserHere() -> Element {
     let screen: Screen = use_context();
     let library = use_hook({
         let screen = screen.clone();
-        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary { screen }) as Rc<dyn browser::Library>)
+        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary::new(screen)) as Rc<dyn browser::Library>)
     });
     use_context_provider(|| library);
     // What it reads: the project (the rig, its patch; the track's
@@ -8851,7 +8857,7 @@ fn BrowserHere() -> Element {
         }
         *revision
     };
-    rsx! { browser::Browser { revision
+    rsx! { browser::Browser { revision, follows: screen.shown_dock().is_some_and(|dock| dock.shows("inspector"))
         }
     }
 }

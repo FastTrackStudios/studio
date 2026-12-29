@@ -1450,11 +1450,18 @@ impl SamplerBank {
     /// 2. If `id` matches a free-standing instrument, dispatch directly.
     /// 3. Otherwise — try `id` as a preset prefix and use its `note_routing`.
     pub fn note_on(&mut self, id: &str, note: u8, velocity: u8) {
+        self.note_on_in_turn(id, note, velocity, None);
+    }
+
+    /// [`note_on`](Self::note_on), with its turn among alternate recordings
+    /// where it brings one ([`SampleEngine::give_turn`](sampler_dsp::engine::SampleEngine::give_turn)).
+    pub fn note_on_in_turn(&mut self, id: &str, note: u8, velocity: u8, turn: Option<midi::Turn>) {
         // Free-standing fallback note routing.
         let routed = self.note_routing.get(&note).cloned();
         let target = routed.as_deref().unwrap_or(id);
 
         if let Some(slot) = self.instruments.get_mut(target) {
+            slot.engine.block.give_turn(turn);
             slot.engine.block.note_on(note, velocity);
             return;
         }
@@ -1463,7 +1470,9 @@ impl SamplerBank {
             && let Some(targets) = preset.note_routing.get_mut(&note)
         {
             for (ti, artic) in targets {
-                preset.engines[*ti].block.note_on_routed(note, velocity, artic);
+                let block = &mut preset.engines[*ti].block;
+                block.give_turn(turn);
+                block.note_on_routed(note, velocity, artic);
             }
             return;
         }
@@ -1472,6 +1481,7 @@ impl SamplerBank {
             && let Some(preset) = self.presets.get_mut(&prefix)
             && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id)
         {
+            preset.engines[idx].block.give_turn(turn);
             preset.engines[idx].block.note_on(note, velocity);
         }
     }
@@ -1625,12 +1635,12 @@ impl SamplerBank {
     /// [`midi_message`](Self::midi_message)'s dispatch for an instrument
     /// already resolved with [`channel_instrument`](Self::channel_instrument):
     /// note off, note on (velocity 0 is note off), CC, poly and channel
-    /// aftertouch; anything else is ignored.
-    pub fn midi_message_for(&mut self, id: &str, status: u8, data1: u8, data2: u8) {
+    /// aftertouch; anything else is ignored. `turn`: the note-on's.
+    pub fn midi_message_for(&mut self, id: &str, [status, data1, data2]: [u8; 3], turn: Option<midi::Turn>) {
         match status & 0xF0 {
             0x80 => self.note_off_with_velocity(id, data1, data2),
             0x90 if data2 == 0 => self.note_off_with_velocity(id, data1, data2),
-            0x90 => self.note_on(id, data1, data2),
+            0x90 => self.note_on_in_turn(id, data1, data2, turn),
             0xB0 => self.cc(id, data1, data2),
             0xA0 => self.poly_aftertouch(id, data1, data2),
             0xD0 => self.channel_aftertouch(id, data1),

@@ -159,8 +159,16 @@ impl Flashes {
 
     /// How many since `since` (exclusive).
     pub(crate) fn since(&self, since: f64, now: f64) -> usize {
-        // One after `now` was in a frame taken back.
         self.times.iter().filter(|t| **t > since && **t <= now).count()
+    }
+
+    /// Back to `now`, with the next one's place `next`: those after it were
+    /// in frames taken back, and never seen.
+    pub(crate) fn back_to(&mut self, next: usize, now: f64) {
+        self.next = next;
+        for time in self.times.iter_mut().filter(|time| **time > now) {
+            *time = f64::NEG_INFINITY;
+        }
     }
 }
 
