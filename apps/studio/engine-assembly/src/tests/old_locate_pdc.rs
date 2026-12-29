@@ -547,3 +547,23 @@ fn the_sound_that_leaves_says_which_sample_of_the_song_each_frame_is() {
         );
     }
 }
+
+#[test]
+fn a_guarded_locate_preserves_the_export_byte_for_byte() {
+    let song = song(
+        "locate-export",
+        &[("Kick", sine(220., 0.4, 1.)), ("Snare", sine(440., 0.2, 1.))],
+        &["Kick"],
+        200,
+    );
+    let (before, frames) = song.engine.render_song_wav().unwrap();
+    assert!(frames >= u64::from(SR));
+    let _ = play(&song, true, 80, &mut |song, b| {
+        if b == 30 {
+            song.transport(TransportAction::Seek { seconds: 0.5 });
+        }
+    });
+    let (after, rendered) = song.engine.render_song_wav().unwrap();
+    assert_eq!(frames, rendered);
+    assert!(before == after, "the exported WAV changed");
+}

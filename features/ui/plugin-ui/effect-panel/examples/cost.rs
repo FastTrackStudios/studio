@@ -1,4 +1,6 @@
 //! `cost <package folder> [frames]`: what one frame of a panel costs while its feeds move.
+//! `LAYERS=<folder>`: each of its layers as a picture there too, and what is in it: what is
+//! in `moving.png` is drawn with every reading.
 use effect_panel::PanelSurface;
 use frame::embed::PanelLayer;
 use std::sync::Arc;
@@ -46,6 +48,21 @@ fn main() {
             panel.feed(&format!("band_gain_{band}"), &[moves], t);
             panel.feed(&format!("band_trigger_{band}"), &[-40.0 + (k as f64 * 0.23).sin() * 9.0], t);
         }
+        // A saturator's: how it bends the sound and how far that goes, as a whole and in bands.
+        let sways = |every: f64, off: usize| (k as f64 / every + off as f64).sin();
+        for (of, n) in std::iter::once((String::new(), 0)).chain((1..=6).map(|n| (format!("_band_{n}"), n))) {
+            let drive = 3.0 + 0.2 * sways(9.0, n);
+            let transfer: Vec<f64> = (0..=64).map(|i| (drive * (f64::from(i) / 32.0 - 1.0)).tanh()).collect();
+            let far = 0.6 + 0.3 * sways(7.0, n);
+            panel.feed(&format!("transfer{of}"), &transfer, t);
+            panel.feed(&format!("reach{of}"), &[far, (-far * drive).tanh(), (far * drive).tanh()], t);
+            let harmonics: Vec<f64> = (0..7).map(|h| 0.4 + 0.3 * sways(5.0, n + h)).collect();
+            panel.feed(&format!("harmonics{of}"), &harmonics, t);
+        }
+        for n in 1..=6 {
+            panel.feed(&format!("band_input_{n}"), &[-20.0 + 8.0 * sways(6.0, n)], t);
+            panel.feed(&format!("band_drive_{n}"), &[0.6], t);
+        }
         panel.poll(t);
         let mid = Instant::now();
         let mut scene = anyrender::Scene::new();
@@ -73,4 +90,30 @@ fn main() {
         fed / n as f64 * 1e3,
         painted / n as f64 * 1e3
     );
+    if let Ok(folder) = std::env::var("LAYERS") {
+        let t = 16.0 * frames as f64;
+        for (layer, name) in [
+            (PanelLayer::Under, "under"),
+            (PanelLayer::Moving, "moving"),
+            (PanelLayer::Over, "over"),
+        ] {
+            let mut scene = anyrender::Scene::new();
+            panel.paint_layer(layer, &mut frame::embed::AnyRender(&mut scene), kurbo::Affine::IDENTITY, t);
+            let (mut strokes, mut fills, mut texts, mut points) = (0, 0, 0, 0);
+            for command in &scene.commands {
+                match command {
+                    anyrender::recording::RenderCommand::Stroke(c) => (strokes, points) = (strokes + 1, points + c.shape.elements().len()),
+                    anyrender::recording::RenderCommand::Fill(c) => (fills, points) = (fills + 1, points + c.shape.elements().len()),
+                    anyrender::recording::RenderCommand::GlyphRun(_) => texts += 1,
+                    _ => {}
+                }
+            }
+            println!("{name}: {strokes} strokes, {fills} fills, {texts} texts, {points} points");
+            let (w, h) = panel.size();
+            let mut raster = frame::embed::cpu::Rasterizer::new();
+            let ground = frame::embed::cpu::STRIP_GROUND;
+            let picture = raster.render(w as u32, h as u32, 1.0, ground, |c, at| panel.paint_layer(layer, c, at, t));
+            picture.save_png(format!("{folder}/{name}.png")).expect("a picture");
+        }
+    }
 }

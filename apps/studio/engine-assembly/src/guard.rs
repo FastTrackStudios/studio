@@ -94,6 +94,9 @@ impl Patience {
 /// What the control side, the ahead thread and the block share.
 #[derive(Default)]
 pub(crate) struct Shared {
+    /// Device runs recalled after a sustained absence of audio. Drained
+    /// by the reporting thread, never logged on the device thread.
+    pub(crate) fallbacks: AtomicU64,
     /// Buffer Guard on (the device setting): the block hands over.
     pub(crate) on: AtomicBool,
     /// What the tracks ahead are: changes with any edit to them.
@@ -425,6 +428,9 @@ pub(crate) struct Guarded {
     /// needs to be rendered (never on a device's thread).
     pub(crate) offline: bool,
     mode: Mode,
+    /// Consecutive device frames without a single frame from the worker.
+    missing: u64,
+    live_until: u64,
     /// Where the next block starts on the timeline, and whether it plays.
     next: Option<(f64, bool)>,
     /// A locate under way (the transport's declick said so): device frames
@@ -448,6 +454,8 @@ impl Guarded {
             transport,
             offline,
             mode: Mode::Whole,
+            missing: 0,
+            live_until: 0,
             next: None,
             locating: 0,
         }
@@ -475,6 +483,7 @@ impl Guarded {
                 self.follow(graph, block);
                 if let Some((at, true)) = self.next
                     && continuing
+                    && block.start >= self.live_until
                     && wanted
                     // This block can announce a locate. Handing over before
                     // it lands would advance the delay lines past the frame
@@ -489,6 +498,7 @@ impl Guarded {
                             .print
                             .store(self.shared.pending.load(Ordering::Acquire), Ordering::Release);
                     }
+                    self.missing = 0;
                     self.player.restart(at, frames, 0);
                     self.mode = Mode::Ahead;
                 }
@@ -531,9 +541,26 @@ impl Guarded {
                 if self.mode == Mode::Ahead {
                     self.wait_for(frames);
                 }
-                match self.player.window(start, frames, self.shared.wrap()) {
+                let heard = self.player.window(start, frames, self.shared.wrap());
+                let heard = if !self.offline && self.starved(heard, block) {
+                    // Do not drain a queue that cannot supply this place.
+                    // Reclaim only unclaimed steps. A busy pass retains its
+                    // steps until it finishes, just as on a lost locate.
+                    self.shared.fallbacks.fetch_add(1, Ordering::Relaxed);
+                    self.live_until = block.end().saturating_add(u64::from(block.rate.hz()));
+                    Heard::Elsewhere
+                } else {
+                    heard
+                };
+                match heard {
                     Heard::Took(_) => {
                         let _ = graph.process_live_into::<Audio>(block, &Lanes(self.player.heard()), outlet, out);
+                        // A partial window can prime a new course within
+                        // the block. The worker still owns the steps and
+                        // needs the new start before the next offline wait.
+                        if self.mode == Mode::Ahead {
+                            self.player.hand_over();
+                        }
                     }
                     Heard::Elsewhere => {
                         // A locate: whole at once when the steps are back
@@ -563,6 +590,17 @@ impl Guarded {
                 self.follow(graph, block);
             }
         }
+    }
+
+    /// Allow 50 ms of consecutive empty windows. Count delivered
+    /// frames, not sample amplitudes: a silent track is still delivery.
+    fn starved(&mut self, heard: Heard, block: &Block) -> bool {
+        if heard != Heard::Took(None) {
+            self.missing = 0;
+            return false;
+        }
+        self.missing += u64::from(block.frames);
+        self.missing >= u64::from(block.rate.hz()).div_ceil(20)
     }
 
     /// The ahead steps back: at once on a device's thread (it never
@@ -691,6 +729,15 @@ mod starvation {
 
     #[test]
     fn a_starved_guard_leaves_the_callback_the_unclaimed_work() {
+        without_worker(false);
+    }
+
+    #[test]
+    fn a_pending_locate_without_delivery_falls_back_to_live_after_50_ms() {
+        without_worker(true);
+    }
+
+    fn without_worker(locating: bool) {
         let format = Format {
             max_frames: 128,
             channels: 2,
@@ -711,6 +758,30 @@ mod starvation {
         let (player, _rings) = Player::new(Arc::default(), counters.clone(), 128, 16);
         let mut guard = Guarded::new(shared, player, outlet, false);
         let mut out = AudioBuffer::new(2, 128);
+        if locating {
+            // The private fill of a long latency line normally prevents
+            // immediate reclaim. No worker ever supplies a single chunk.
+            // Consume the graph commit before handing the steps over.
+            let rate = time::SampleRate::constant(48000);
+            guard.block(&mut graph, &Block::new(0, 128, rate), outlet, &mut out);
+            guard.next = Some((128., true));
+            guard.block(&mut graph, &Block::new(128, 128, rate), outlet, &mut out);
+            assert_eq!(guard.mode, Mode::Ahead);
+            assert!(guard.player.jump(128, 96_000., 48_000));
+            for k in 1..=25 {
+                let block = Block::new((k + 1) * 128, 128, rate);
+                guard.next = Some((block.start as f64, true));
+                architect::rt::assert_no_alloc(|| guard.block(&mut graph, &block, outlet, &mut out));
+                if k < 19 {
+                    assert_eq!(guard.mode, Mode::Ahead);
+                } else {
+                    assert_eq!(guard.mode, Mode::Whole);
+                    assert!(out.channel(0).iter().all(|sample| *sample > 0.));
+                }
+            }
+            assert_eq!(guard.shared.fallbacks.load(Ordering::Relaxed), 1);
+            return;
+        }
         let mut handed = 0;
         for k in 0..400 {
             let block = Block::new(k * 128, 128, time::SampleRate::constant(48000));

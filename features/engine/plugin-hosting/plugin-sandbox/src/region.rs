@@ -57,11 +57,13 @@ mod word {
     pub const SLEEPING: usize = 11;
     /// Whether the engine sleeps on `DONE` (1) or watches it (0).
     pub const WAITING: usize = 12;
+    /// Whether the block is played live (1), due within its own length.
+    pub const LIVE: usize = 13;
     /// Each run of the timeline ([`RUN`](super::RUN) words): its offset,
     /// position (two words), playing, tempo (two), metronome, rate (two),
     /// fraction (two), meter (numerator and denominator, a half each),
     /// whether it's looping, the loop's start and end (two each).
-    pub const RUNS: usize = 13;
+    pub const RUNS: usize = 14;
     pub const NOTE_COUNT: usize = RUNS + super::RUN * super::RUNS;
     /// Each note: its frame, then its three bytes.
     pub const NOTES: usize = NOTE_COUNT + 1;
@@ -103,6 +105,9 @@ pub struct Header {
     pub frames: u32,
     pub rate: u32,
     pub start: u64,
+    /// Played live: the engine needs it back within the block's own length.
+    /// One rendered offline takes as long as it takes.
+    pub live: bool,
 }
 
 /// One automation value: on clock position `at`, parameter `index` to
@@ -286,6 +291,7 @@ impl Region {
         self.store(word::FRAMES, header.frames.min(self.shape.max_frames));
         self.store(word::RATE, header.rate);
         self.store_u64(word::START, header.start);
+        self.store(word::LIVE, u32::from(header.live));
     }
 
     pub fn header(&self) -> Header {
@@ -293,6 +299,7 @@ impl Region {
             frames: self.load(word::FRAMES).min(self.shape.max_frames),
             rate: self.load(word::RATE),
             start: self.load_u64(word::START),
+            live: self.load(word::LIVE) != 0,
         }
     }
 
@@ -581,6 +588,7 @@ mod tests {
             frames: 8,
             rate: 48_000,
             start: 1 << 40,
+            live: true,
         };
         made.write_header(&header);
         made.write_notes([
