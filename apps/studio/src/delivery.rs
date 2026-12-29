@@ -204,6 +204,8 @@ pub fn Masters(
         if open() {
             Dialog { title: "Export masters", width: 640, onclose: move |()| open.set(false),
                 beside: rsx! { span { class: "fts-w-note", "WAV · 24-bit native + 16-bit 44.1 kHz" } },
+                // Its Escape, not the export window's under it.
+                crate::dialogs::Escape { close: move |()| open.set(false) }
                 Choices {
                     names: modes,
                     lit: vec![usize::from(sequence())],

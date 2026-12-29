@@ -184,13 +184,16 @@ pub fn FolderPickHere() -> Element {
         Dialog {
             title,
             width: 560,
-            over: 60,
+            // Over the dialog that asks for a folder (the masters', the missing files').
+            over: 910,
             onclose: move |()| close(),
             onoutside: move |()| close(),
             // Typed here, a key is the field's, never the window's (space
             // would play); Enter takes the folder.
             onkey: move |event: KeyboardEvent| if event.key() == Key::Named(NamedKey::Enter) { entering() },
             "data-testid": "folder-pick",
+            // Its Escape, not that of a window it was opened from.
+            crate::dialogs::Escape { close: move |()| close() }
             if let For::NewSong { why, .. } = &pick.what {
                 div { class: "fts-w-note", "data-testid": "folder-why", style: "flex:none; overflow-wrap:anywhere;", "{why}" }
             }
