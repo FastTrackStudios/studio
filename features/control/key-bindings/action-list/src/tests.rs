@@ -1,7 +1,10 @@
 //! The list's rows, its filter, the mouse map by place and what a key
 //! pressed asks for, with plain values.
 
+use std::{cell::Cell, rc::Rc};
+
 use action_call::Call;
+use dioxus::prelude::*;
 use key_bindings::{Binding, Context, Keys, Modifiers, MouseBinding};
 
 use crate::model::*;
@@ -98,6 +101,27 @@ fn an_action_its_keys_run_several_ways_is_a_row_for_each() {
             run: keymap[1].run.clone()
         }
     );
+}
+
+/// U undoes in the arrangement and in the audio editor: one row with the
+/// same keys twice, drawn again as what's bound to it changes.
+#[test]
+fn a_row_with_the_same_keys_in_two_places_is_drawn_again() {
+    #[component]
+    fn List() -> Element {
+        let turn = use_context::<Rc<Cell<usize>>>();
+        let undo = || Call::new("command.undo");
+        let mut keymap = vec![binding("u", undo()), binding("u", undo())];
+        keymap[1].context = Context::Custom("audio_editor".into());
+        if turn.replace(1) == 1 {
+            keymap.push(binding("<C-z>", undo()));
+        }
+        rsx! { crate::ActionList { rows: rows(&catalog(), &keymap, &[]), mouse: Vec::new(), ask: |_| {} } }
+    }
+    let mut window = VirtualDom::new(List).with_root_context(Rc::new(Cell::new(0_usize)));
+    window.rebuild_in_place();
+    window.mark_dirty(dioxus::dioxus_vdom::ScopeId::APP);
+    window.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
 }
 
 #[test]

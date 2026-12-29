@@ -291,24 +291,27 @@ pub(crate) fn WavePicker(
                 }
                 div { class: "fts-w-note", title: "{at().display()}", style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{here}" }
             }
-            div { key: "{at().display()}", class: "fts-w-list well", style: "height:46vh;",
-                if listed.read().is_empty() { div { class: "fts-w-note", style: "padding:8px;", "No sound files here" } }
-                for entry in listed.read().iter() {
-                    {
-                        let path = at().join(&entry.name);
-                        let folder = entry.kind != browser::Kind::Audio;
-                        rsx! {
-                            Item { key: "{entry.name}", lit: selected.read().contains(&path), "data-pick": "{entry.name}",
-                                onpress: move |()| press(path.clone(), folder),
-                                span { style: "flex:none; width:14px; height:14px; display:flex; color:{look::SECOND};",
-                                    if folder {
-                                        svg { width: "14", height: "14", view_box: "0 0 14 14", style: "width:14px;height:14px;",
-                                            path { d: "M1.5 3.5a1 1 0 0 1 1-1h2.6l1.4 1.5h5a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z", fill: "currentColor" }
+            // Another folder's list begins at its top.
+            for folder in [at()] {
+                div { key: "{folder.display()}", class: "fts-w-list well", style: "height:46vh;",
+                    if listed.read().is_empty() { div { class: "fts-w-note", style: "padding:8px;", "No sound files here" } }
+                    for entry in listed.read().iter() {
+                        {
+                            let path = at().join(&entry.name);
+                            let folder = entry.kind != browser::Kind::Audio;
+                            rsx! {
+                                Item { key: "{entry.name}", lit: selected.read().contains(&path), "data-pick": "{entry.name}",
+                                    onpress: move |()| press(path.clone(), folder),
+                                    span { style: "flex:none; width:14px; height:14px; display:flex; color:{look::SECOND};",
+                                        if folder {
+                                            svg { width: "14", height: "14", view_box: "0 0 14 14", style: "width:14px;height:14px;",
+                                                path { d: "M1.5 3.5a1 1 0 0 1 1-1h2.6l1.4 1.5h5a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z", fill: "currentColor" }
+                                            }
                                         }
                                     }
+                                    span { class: "fts-w-item-name", "{entry.name}" }
+                                    if !folder { span { class: "fts-w-note", style: "flex:none; font-size:12px;", "{entry.detail}" } }
                                 }
-                                span { class: "fts-w-item-name", "{entry.name}" }
-                                if !folder { span { class: "fts-w-note", style: "flex:none; font-size:12px;", "{entry.detail}" } }
                             }
                         }
                     }

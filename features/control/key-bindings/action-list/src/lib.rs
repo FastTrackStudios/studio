@@ -178,7 +178,8 @@ fn ActionLine(
             }
             div { class: "fts-al-keys",
                 for shortcut in row.shortcuts.iter().cloned() {
-                    ShortcutChip { key: "{shortcut.keys}", shortcut, ask }
+                    // No key of its own: the same keys can be there twice, in two places.
+                    ShortcutChip { shortcut, ask }
                 }
                 if capturing {
                     div {
