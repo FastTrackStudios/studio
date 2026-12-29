@@ -130,6 +130,10 @@ impl OnDisk {
         if raw.trim_matches(['\0', ' ', '\n', '\r', '\t']).is_empty() {
             return Err(damaged(text_file, "The song file is empty."));
         }
+        #[cfg(test)]
+        if let Some(reading) = READING_SONG.take() {
+            reading();
+        }
         let (name, text) = light_show::chosen(&raw);
         let (show, show_stamp) = match name {
             Some(name) if !light_show::is_name(&name) => return Err(unread(light_show::no_name(text_file))),
@@ -210,6 +214,7 @@ impl OnDisk {
 
 #[cfg(test)]
 thread_local! {
+    pub(super) static READING_SONG: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     pub(super) static SAVED_TEXT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
