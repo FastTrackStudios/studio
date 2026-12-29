@@ -61,6 +61,8 @@ pub fn finish() {
     } else if pending {
         eprintln!("studio: waiting for the drive to save recent edits in {}", folder.display());
         Duration::from_secs(30)
+    } else if engine.editor_changes_pending() {
+        Duration::from_secs(15)
     } else {
         AT_MOST
     };

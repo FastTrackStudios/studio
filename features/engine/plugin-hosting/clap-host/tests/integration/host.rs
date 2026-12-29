@@ -431,6 +431,33 @@ fn a_released_instance_whose_sound_is_still_in_a_graph_goes_when_the_sound_does(
 }
 
 #[test]
+fn a_replacement_takes_the_open_editor_with_it() {
+    use plugin_host::Reloading as _;
+    let windows = Arc::new(plugin_host_fake::windows::FakeWindows::default());
+    let host = host_with_windows(&windows);
+    let (instance, mut sound) = running(&host, gain());
+    let token = host.open_editor(instance).unwrap();
+    run(&mut sound, &vec![0.5; BLOCK as usize], 0);
+    host.set_value(
+        instance,
+        ParameterId::Number(0),
+        host.parameters(instance).unwrap()[0].normalize(-6.),
+    )
+    .unwrap();
+    run(&mut sound, &vec![0.5; BLOCK as usize], u64::from(BLOCK));
+    let report = host.reload(host.describe(gain()).unwrap().path.unwrap()).unwrap();
+    assert_eq!(report.reloaded, 1, "{report:?}");
+    let opened = windows.windows();
+    assert_eq!(opened.len(), 2);
+    assert!(!opened[0].open && opened[1].open);
+    assert_eq!(host.instance(instance).unwrap().editor, Some(token));
+    let out = run(&mut sound, &vec![0.5; 2 * BLOCK as usize], 2 * u64::from(BLOCK));
+    assert_eq!(out[out.len() - 1], 0.5 * sound::gain_factor(-12., false));
+    host.close_editor(instance).unwrap();
+    assert!(!windows.windows()[1].open);
+}
+
+#[test]
 fn a_bundle_reloaded_while_its_sound_plays_takes_over_at_the_next_block_with_its_state() {
     use plugin_host::Reloading;
     let host = host();
