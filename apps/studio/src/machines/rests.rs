@@ -41,7 +41,7 @@ impl Rests {
 impl Looks {
     /// `somebody` else is at the song.
     pub(crate) fn at(engine: &Engine, somebody: bool) -> Looks {
-        use jobs::Jobs as _;
+        use {jobs::Jobs as _, transport::Transport as _};
         let writes = || !engine.safe_to_close() || !matches!(engine.unwritten(), std::task::Poll::Ready(None));
         let busy = somebody
             || engine.transport.sent().playing

@@ -356,6 +356,8 @@ pub(crate) fn has_guests() -> bool {
 /// This Session ends: whoever is at its song from another device goes on with
 /// it, if this computer is reachable while Session is closed.
 pub(crate) fn ends(engine: &Engine) {
+    use transport::Transport as _;
+
     let Some(machines) = machines() else { return };
     let Some(song) = engine.session_folder().filter(|_| !machines.is_away()) else {
         return;
@@ -365,7 +367,7 @@ pub(crate) fn ends(engine: &Engine) {
     if !for_others && !goes_on {
         return;
     }
-    let transport = transport::Transport::state(&*engine.transport);
+    let transport = engine.transport.state();
     let left = Left {
         song,
         seconds: transport.rate.seconds(transport.position_at(engine.transport.now())).0.max(0.0),

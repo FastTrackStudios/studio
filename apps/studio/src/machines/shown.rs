@@ -391,9 +391,9 @@ fn NewSong(button: String, row: &'static str, open: Signal<bool>) -> Element {
     };
     let mut pressed = move |event: Event<KeyboardData>| {
         event.stop_propagation();
-        match event.key() {
-            Key::Enter => make(),
-            Key::Escape => asks.set(false),
+        match event.key().to_string().as_str() {
+            "Enter" => make(),
+            "Escape" => asks.set(false),
             _ => {}
         }
     };
