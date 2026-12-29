@@ -103,13 +103,21 @@ fn a_muted_print_is_drawn_under_the_clips_heard_with_it() {
     }
 }
 
-/// A print under clips over nearly all of it has no name to show through
-/// theirs; one that looks out past them keeps it.
+/// A muted print's name isn't written through that of the clip that's heard
+/// over its start; where nothing is, it's there to read.
 #[test]
-fn a_covered_print_has_no_name_and_one_that_looks_out_has() {
-    let covering = add(Item::new(ItemId(4), BASS, "audio", 8.0, 2.0));
-    for (more, named) in [(Vec::new(), true), (vec![covering], false)] {
-        let song = [printed(None, 2.0), more].concat();
+fn a_print_has_no_name_under_a_clip_thats_heard_at_its_start() {
+    let clip = add(Item::new(EARLY, BASS, "audio", 30.0, 8.0));
+    let track = || TrackAction::AddTrack {
+        track: Track::new(BASS, "Bass"),
+    };
+    // As long as the song in both: its name is where it starts.
+    for (from, named) in [(0.0, true), (29.0, false)] {
+        let print = Item {
+            muted: true,
+            ..Item::new(PRINT, BASS, "audio", from, 200.0)
+        };
+        let song = [track().into(), clip.clone(), add(print)];
         let project = ProjectState::default().apply_all(&song).expect("the song");
         let peaks: media::PeakStoreRef = std::sync::Arc::new(media::FakePeakStore::new());
         let lanes = crate::lanes_for(&project, &theme::Look::fts(), &peaks, false, (&[], &[]));
@@ -120,7 +128,7 @@ fn a_covered_print_has_no_name_and_one_that_looks_out_has() {
             assert_eq!(name, &*item.name);
             !name.is_empty()
         };
-        assert_eq!(name_of(PRINT), named);
+        assert_eq!(name_of(PRINT), named, "from {from} s");
         assert!(name_of(EARLY), "a clip that's heard keeps its name");
     }
 }

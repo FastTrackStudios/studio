@@ -91,15 +91,25 @@ pub(crate) fn level_label(gain: f64) -> String {
 }
 
 /// What a strip's sends section says in `room` pixels: where the send it
-/// shows goes, and how many more there are.
+/// shows goes, and how many more there are where there's room for both. A
+/// name too long is cut after what fits: a few letters of its start say more
+/// than one from each end.
 fn send_label(send: &mixer_view_model::StripSend, room: f64) -> String {
-    let more = if send.others == 0 {
-        String::new()
-    } else {
-        format!(" +{}", send.others)
+    let fits = |text: &str| {
+        matches!(
+            ::theme::pages::fit_label(text, room, 9.0, 9.0, 0.0).0,
+            std::borrow::Cow::Borrowed(_)
+        )
     };
-    let (name, _) = ::theme::pages::fit_label(&send.name, room - 5.0 * more.len() as f64, 9.0, 9.0, 0.0);
-    format!("{name}{more}")
+    if send.others > 0 {
+        let all = format!("{} +{}", send.name, send.others);
+        if fits(&all) {
+            return all;
+        }
+    }
+    let ends = send.name.char_indices().map(|(at, letter)| at + letter.len_utf8());
+    let end = ends.take_while(|end| fits(&send.name[..*end])).last().unwrap_or(0);
+    send.name[..end].trim_end().to_owned()
 }
 
 /// A meter reading (amplitude) as a meter's travel, 0 to 1: the meters'
@@ -557,6 +567,25 @@ mod tests {
         let drawn = look.pages.draw(STRIP, size, &values, "k", look.chrome.text, &mut |_, _| {});
         let svg = drawn.expect("drawn").svg;
         assert!(svg.contains("Verb +2</text>") && svg.contains("-6.0</text>"));
+    }
+
+    /// A name too long for its strip keeps its start, and the count of the
+    /// others only where the name leaves room.
+    #[test]
+    fn a_send_is_named_by_its_first_letters() {
+        let said = |name: &str, others, room| {
+            let send = mixer_view_model::StripSend {
+                name: name.into(),
+                others,
+                ..to_the_verb()
+            };
+            send_label(&send, room)
+        };
+        assert_eq!(said("Verb", 2, 36.0), "Verb +2");
+        assert_eq!(said("Verb", 2, 26.0), "Verb", "no room for the count");
+        let cut = said("Clean delay", 1, 26.0);
+        assert!(cut.starts_with("Clea") && "Clean delay".starts_with(&cut), "{cut}");
+        assert_eq!(said("", 0, 26.0), "");
     }
 
     /// A short strip says it either side of its routing, over nothing else.

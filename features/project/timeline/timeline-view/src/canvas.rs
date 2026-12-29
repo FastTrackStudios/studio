@@ -590,7 +590,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         let covered = item.muted
             && heard.get(&*item.track_guid).is_some_and(|heard| {
                 let start = item.position.as_seconds();
-                heard.covers(start, start + item.length.as_seconds())
+                heard.over_name(start, start + item.length.as_seconds())
             });
         let colour = index.get(&*item.track_guid).and_then(|i| tracks[*i].color);
         // Offline: its media isn't here and there's nothing of it to draw.

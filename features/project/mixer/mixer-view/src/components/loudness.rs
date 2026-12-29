@@ -160,7 +160,7 @@ pub fn MasterLoudness(
                     ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|open.call(()),"Loudness…"}
             }
             if let Some((on, db)) = reference {
-                div { style: "display:flex; height:28px; flex:none; border-radius:6px; overflow:hidden; background:rgba(255,255,255,0.06);",
+                div { style: "display:flex; height:22px; flex:none; border-radius:5px; overflow:hidden; background:rgba(255,255,255,0.06);",
                     // A switch pressed twice fast is two presses, not a reset.
                     ondoubleclick: move |event| event.stop_propagation(),
                     for (label, name, is) in [("Mix", "mix", false), ("Ref", "reference", true)] {

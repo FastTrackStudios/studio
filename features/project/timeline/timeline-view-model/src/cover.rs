@@ -21,20 +21,18 @@ impl FromIterator<(f64, f64)> for Heard {
     }
 }
 
+/// How much of a clip its name lies over, seconds, with a whole song in
+/// sight; nearer it's less.
+const NAME: f64 = 15.0;
+
 impl Heard {
-    /// Whether what's heard lies over nearly all of `start..end`: enough
-    /// that a name written on the clip under it would only show through.
+    /// Whether something heard lies over the name of the clip from `start`
+    /// to `end`, which stands at its start: the two would be written
+    /// through each other.
     #[must_use]
-    pub fn covers(&self, start: f64, end: f64) -> bool {
-        let first = self.0.partition_point(|stretch| stretch.1 <= start);
-        let under: f64 = self
-            .0
-            .iter()
-            .skip(first)
-            .take_while(|stretch| stretch.0 < end)
-            .map(|stretch| stretch.1.min(end) - stretch.0.max(start))
-            .sum();
-        end > start && under >= 0.9 * (end - start)
+    pub fn over_name(&self, start: f64, end: f64) -> bool {
+        let next = self.0.partition_point(|stretch| stretch.1 <= start);
+        self.0.get(next).is_some_and(|stretch| stretch.0 < end.min(start + NAME))
     }
 }
 
@@ -43,13 +41,14 @@ mod tests {
     use super::Heard;
 
     #[test]
-    fn a_clip_is_covered_by_what_is_heard_over_nearly_all_of_it() {
-        let heard: Heard = [(20.0, 30.0), (0.0, 10.0), (9.0, 12.0), (12.0, 14.0)].into_iter().collect();
-        assert!(heard.covers(0.0, 14.0), "three clips end to end");
-        assert!(heard.covers(1.0, 15.0), "all but its last second");
-        assert!(!heard.covers(0.0, 30.0), "six seconds of it show between them");
-        assert!(!heard.covers(14.0, 20.0), "in the gap");
-        assert!(!heard.covers(5.0, 5.0), "nothing to cover");
-        assert!(!Heard::default().covers(0.0, 1.0), "nothing heard");
+    fn a_name_is_under_what_is_heard_over_its_clips_start() {
+        let heard: Heard = [(40.0, 50.0), (0.0, 10.0), (9.0, 12.0)].into_iter().collect();
+        assert!(heard.over_name(0.0, 200.0), "over the start of a print as long as the song");
+        assert!(heard.over_name(11.0, 60.0), "the end of one over it");
+        assert!(heard.over_name(30.0, 60.0), "one that starts within the name");
+        assert!(!heard.over_name(12.0, 200.0), "nothing for a while: it can be read");
+        assert!(!heard.over_name(30.0, 38.0), "it ends before the next");
+        assert!(!heard.over_name(60.0, 90.0), "nothing after");
+        assert!(!Heard::default().over_name(0.0, 1.0), "nothing heard");
     }
 }

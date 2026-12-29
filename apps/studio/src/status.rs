@@ -46,9 +46,9 @@ impl Reading {
 }
 
 /// [`Reading::room`]: "CPU 100%", "999 dropouts", "Unsaved" at the bar's size.
-const LOAD_ROOM: u16 = 58;
-const DROPOUTS_ROOM: u16 = 82;
-const SAVED_ROOM: u16 = 50;
+const LOAD_ROOM: u16 = 62;
+const DROPOUTS_ROOM: u16 = 86;
+const SAVED_ROOM: u16 = 52;
 
 impl Status {
     /// The device as a test has it: its load, its dropouts, and the drive's
@@ -321,7 +321,7 @@ fn JobsList() -> Element {
     }
 }
 
-/// What's being done; with nothing to do and nothing to say (`quiet`), that
+/// What's being done; with nothing to do and nothing wrong (`quiet`), that
 /// it's ready.
 #[component]
 fn Activity(quiet: bool) -> Element {
@@ -478,7 +478,7 @@ pub(crate) fn Bar() -> Element {
                         onclick: move |_| open.toggle(),
                         if let Some(warning) = stalled {
                             span { "data-testid":"sound-standstill", style:"color:{tone.css()};flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left;", "{warning}" }
-                        } else if !stage { Activity { quiet: summary.is_empty() } }
+                        } else if !stage { Activity { quiet: !urgent } }
                         if !summary.is_empty() {
                             span { style: "color:{tone.css()}; overflow:hidden; text-overflow:ellipsis;", "●   {summary}" }
                         }

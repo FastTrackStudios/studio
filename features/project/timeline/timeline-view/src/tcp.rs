@@ -262,7 +262,6 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .text("row.number", &number)
         .num("row.number_size", 11.0)
         .num("row.number_x", f64::from(indent + (20.0 - number_w) / 2.0))
-        .flag("row.has_number", true)
         .num("row.icon_kind", icon_kind(track).number())
         .text("row.name", &name)
         .num("row.name_size", 11.0)
@@ -278,6 +277,10 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .text("ui.pressed", "");
     ByHeight::of(track, indent, panel_width(look)).put(values, at.height)
 }
+
+/// The lowest folder's row with room for its number under the mark that
+/// folds it (which ends 14 px down), and where the number stands then.
+const FOLDER_NUMBER_FROM: f32 = 24.0;
 
 /// What a row's number, icon and name's start stand by besides its height:
 /// the rows' zoom changes that with nothing else of the track.
@@ -310,12 +313,24 @@ impl ByHeight {
         let icon = self.icon(height);
         let (x, y, size) = icon.map_or((0.0, 0.0, 0.0), |icon| (icon.x, icon.y, icon.size));
         values
-            .num("row.number_baseline", f64::from(height / 2.0 + 4.0))
+            .num("row.number_baseline", f64::from(self.number_baseline(height)))
+            .flag("row.has_number", !self.folder || height >= FOLDER_NUMBER_FROM)
             .flag("row.icon", icon.is_some())
             .num("row.icon_x", f64::from(x))
             .num("row.icon_y", f64::from(y))
             .num("row.icon_size", f64::from(size))
             .num("row.lead", f64::from(line_lead(icon, self.indent)))
+    }
+
+    /// Its number's, in the rail's middle, and on a low folder's row under
+    /// the mark that folds it.
+    fn number_baseline(self, height: f32) -> f32 {
+        let middle = height / 2.0 + 4.0;
+        if self.folder {
+            middle.max((height - 2.0).min(FOLDER_NUMBER_FROM))
+        } else {
+            middle
+        }
     }
 
     fn icon(self, height: f32) -> Option<IconPlace> {
@@ -881,6 +896,27 @@ mod tests {
                 }
             }
         });
+    }
+
+    /// A folder's number is under the mark that folds it, never through it:
+    /// a whole song is seen in rows about 29 px high.
+    #[test]
+    fn a_low_folders_number_is_clear_of_its_mark() {
+        let row = |folder| ByHeight {
+            folder,
+            lanes: false,
+            indent: 0.0,
+            panel: 343.0,
+        };
+        // The mark's foot, and how far the number's digits rise.
+        let (foot, digits) = (|height: f32| 3.0 + 11.0 * (height / 24.0).min(1.0), 8.0);
+        for height in [24.0, 29.0, 36.0, 48.0, 90.0] {
+            let baseline = row(true).number_baseline(height);
+            assert!(baseline - digits >= foot(height) - 0.01, "{height}: {baseline}");
+            assert!(baseline <= height - 2.0, "{height}: {baseline}");
+        }
+        assert_eq!(row(true).number_baseline(90.0), 49.0, "in the middle where there's room");
+        assert_eq!(row(false).number_baseline(29.0), 18.5, "a track's is always");
     }
 
     /// The automation button was drawn over the inline icon (#1672).
