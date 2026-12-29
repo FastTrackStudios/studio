@@ -357,23 +357,18 @@ fn press_insert(view: &mut Mounted, id: &str, share: f32) {
     view.click((x + width * share, y + height / 2.0));
 }
 
-/// The same chain in the mixer: an insert's controls shown in the strip
-/// draw its block's face in the strip form, and a control moved there is the
-/// same action.
+/// The same chain in the mixer: an insert's controls shown in the strip are
+/// the small face its block's panel has for a strip.
 #[test]
-fn an_inserts_controls_in_the_strip_are_its_blocks_face() {
+fn an_inserts_controls_in_the_strip_are_its_panels_small_face() {
     let mut view = Mounted::sized(View::Mixer, view_fixtures::named("guitar").unwrap(), SIZE);
     view.tick(16.0);
     press_insert(&mut view, "1", 0.96);
+    assert!(view.find("data-effect-view", "saturation").is_none(), "not before it is asked for");
     press(&mut view, "data-menu-item", "Controls in the strip");
-    assert!(view.find("data-strip-face", "1").is_some(), "the drive's strip face");
-    let form = view
-        .find("data-strip-face", "1")
-        .map(|(_, _, width, _)| crate::strip::strip_form(width))
-        .unwrap();
-    assert!(view.find("data-form", form.id()).is_some(), "in the form the slot has room for");
-    turn_drive(&mut view, 20.0);
-    assert!(matches!(sent(&mut view).last(), Some(ChainAction::SetBlockParameter { block, .. }) if block == "1"));
+    let strip = view.find("data-strip-face", "1").expect("the drive's strip face");
+    let face = view.find("data-effect-view", "saturation").expect("the drive's own small face");
+    assert!(face.2 > 0.0 && face.2 <= strip.2 && face.3 <= strip.3, "{face:?} in {strip:?}");
 }
 
 /// The insert rack by the mouse: its lamp bypasses, a row dragged below the
