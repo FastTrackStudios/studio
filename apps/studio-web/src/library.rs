@@ -522,6 +522,33 @@ mod tests {
     }
 
     #[test]
+    fn a_muted_track_is_so_in_the_songs_file_and_when_the_page_is_loaded_again() {
+        let drive = crate::fixture::drive(20_000).unwrap();
+        let loaded = || pollster::block_on(open(AnyDrive::Fake(drive.clone()), crate::fixture::org(), Rc::new(|_| {}))).unwrap();
+        let read = |library: &Library| {
+            let set = setlist_named(&library.store, crate::fixture::MADE_UP_SET).unwrap();
+            let order = running_order(&library.store, &set).unwrap();
+            pollster::block_on(fetch_sessions(library, &order));
+            let RowKind::Song { folder: Some(folder), .. } = &order.songs()[1].what else {
+                panic!("a song")
+            };
+            let file = session_file(&library.store, Path::new(folder)).expect("its session");
+            (file, read_song(&library.store, &order, 1).unwrap().project.clone())
+        };
+        let page = loaded();
+        let (file, was) = read(&page);
+        let track = was.tracks.all().iter().find(|track| track.name == "Drums").unwrap().id;
+        let is_muted = |project: &ProjectState| project.mixer.strip(track).muted;
+        assert!(!is_muted(&was));
+        let id = mixer::StripId::Track(track);
+        let muted = was.apply(&mixer::MixerAction::SetMute { id, muted: true }.into()).unwrap();
+        keep_session(&page, &file, &was, &muted);
+        assert!(is_muted(&read(&page).1), "in its file");
+        pollster::block_on(save(&page)).unwrap();
+        assert!(is_muted(&read(&loaded()).1), "and on Drive");
+    }
+
+    #[test]
     fn an_edit_is_saved_over_the_version_read_and_one_changed_elsewhere_is_read_again() {
         let drive = crate::fixture::drive(20_000).unwrap();
         let org = crate::fixture::org();
