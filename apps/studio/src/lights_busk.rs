@@ -212,11 +212,50 @@ pub fn first_lights(project: &project::ProjectState) -> Result<Vec<actions::Acti
         .collect()
 }
 
-/// A song with no lights in it says so on the stage, and adds them when
-/// asked ([`first_lights`]): nothing is written in it before that.
+/// What a song lacks for its stage, and the press that gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lacks {
+    /// Nothing that plays its lights.
+    Lights,
+    /// Lights, and no venue to play them in.
+    Venue,
+}
+
+impl Lacks {
+    /// What `project` lacks, if anything a press can give: a song with a rig
+    /// of its own keeps it.
+    #[must_use]
+    pub fn of(project: &project::ProjectState) -> Option<Lacks> {
+        if !has_lights(project) {
+            Some(Lacks::Lights)
+        } else if show_import::pairing::venue_of(project).is_none() && show_import::pairing::rig(project).patch.fixtures().next().is_none()
+        {
+            Some(Lacks::Venue)
+        } else {
+            None
+        }
+    }
+}
+
+/// A song with no lights, or with no venue for them, says so on the stage,
+/// and is given them when asked ([`first_lights`]): nothing is written in it
+/// before that.
 #[component]
-pub fn AddLights() -> Element {
+pub fn AddLights(lacks: Lacks) -> Element {
     let screen: Screen = use_context();
+    let ours = launcher_model::live_fx::venue_name(crate::stage_pane::REALTIME_VENUE).unwrap_or("ours");
+    let (says, does, hint) = match lacks {
+        Lacks::Lights => (
+            "This song has no lights yet",
+            "Add lights".to_owned(),
+            "Pair a venue, make its desk and add a Lights track to the song. Undo takes them back.",
+        ),
+        Lacks::Venue => (
+            "This song has lights, but no venue to show them in",
+            format!("Show them in {ours}"),
+            "Pair this venue with the song, and make its desk if the song has none. Undo takes it back.",
+        ),
+    };
     let add = move |_| {
         // Let go of before it's written.
         let steps = first_lights(&screen.project.peek());
@@ -229,9 +268,9 @@ pub fn AddLights() -> Element {
         }
     };
     rsx! {
-        div { class: "gn-no-lights", "data-song-lights": "none",
-            b { "This song has no lights yet" }
-            button { class: "gn-key", "data-song-lights-add": "", title: "Pair a venue, make its desk and add a Lights track to the song. Undo takes them back.", onclick: add, "Add lights" }
+        div { class: "gn-no-lights", "data-song-lights": if lacks == Lacks::Lights { "none" } else { "no-venue" },
+            b { "{says}" }
+            button { class: "gn-key", "data-song-lights-add": "", title: hint, onclick: add, "{does}" }
         }
     }
 }
