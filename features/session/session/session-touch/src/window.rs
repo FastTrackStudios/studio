@@ -89,6 +89,7 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
     let record = use_callback(|()| {});
     let known = use_signal(|| 0_u64);
     let shaped = use_callback(|media: MediaId| Some(recorded(&media)));
+    let again = use_callback(|()| AGAIN.set(AGAIN.get() + 1));
     use_context_provider(|| Touch {
         project: project.into(),
         playhead: playhead.into(),
@@ -104,7 +105,7 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
         record: Some(record),
         recording: off.into(),
         far: far.into(),
-        again: use_callback(|()| AGAIN.set(AGAIN.get() + 1)),
+        again,
         shapes: Some(crate::Shapes {
             of: shaped,
             version: known.into(),
@@ -350,7 +351,10 @@ fn an_effect_opens_from_its_strip_and_fills_the_page() {
     }
     window.up((x - 80.0, y), 510.0);
     let asked = asked_of_effects();
-    assert!(!asked.is_empty() && asked.iter().all(|asked| asked.contains("threshold")), "{asked:?}");
+    assert!(
+        !asked.is_empty() && asked.iter().all(|asked| asked.contains("threshold")),
+        "{asked:?}"
+    );
     // Off, and on again.
     tap(&mut window, "[data-touch-switch=On]", 700.0);
     assert!(asked_of_effects().last().is_some_and(|asked| asked.contains("bypass: true")));
@@ -446,12 +450,19 @@ fn every_page_plays_undoes_and_leaves_a_marker_under_the_thumb() {
 #[test]
 fn a_phone_on_its_side_keeps_its_transport_in_sight() {
     for page in [Page::Play, Page::Mixer, Page::Arrange] {
-        let props = HeldProps { page, wide: true, far: None };
+        let props = HeldProps {
+            page,
+            wide: true,
+            far: None,
+        };
         let mut window = Headless::new(VirtualDom::new_with_props(Held, props), SIDEWAYS, 0.0);
         window.settle(0.0);
         window.settle(50.0);
         keep(&mut window, &format!("native-{page:?}-sideways.png").to_lowercase());
         let (x, y, wide, high) = window.find("[data-touch=play]").expect("play");
-        assert!(y + high <= 402.0 - 76.0 && x + wide <= 874.0 && high >= 48.0, "{page:?}: {x} {y} {wide} {high}");
+        assert!(
+            y + high <= 402.0 - 76.0 && x + wide <= 874.0 && high >= 48.0,
+            "{page:?}: {x} {y} {wide} {high}"
+        );
     }
 }

@@ -35,7 +35,16 @@ const FIRST: &[(&str, &[&str])] = &[
     (
         "fts:comp",
         &[
-            "threshold", "ratio", "attack", "release", "makeup", "mix", "knee", "style", "automake", "autorel",
+            "threshold",
+            "ratio",
+            "attack",
+            "release",
+            "makeup",
+            "mix",
+            "knee",
+            "style",
+            "automake",
+            "autorel",
         ],
     ),
     (
@@ -43,13 +52,29 @@ const FIRST: &[(&str, &[&str])] = &[
         &["threshold", "reduction", "length", "attack", "hold", "release", "range", "mode"],
     ),
     ("fts:limiter", &["in_gain", "ceiling", "release", "character", "true_peak"]),
-    ("fts:de-esser", &["threshold", "range", "split", "hp", "lp", "mode", "band", "monitor"]),
+    (
+        "fts:de-esser",
+        &["threshold", "range", "split", "hp", "lp", "mode", "band", "monitor"],
+    ),
     ("fts:saturation", &["drive", "mix", "output", "tilt", "profile"]),
     (
         "fts:delay",
-        &["time_l", "time_r", "time_sync", "div_l", "div_r", "feedback", "mix", "tone", "profile"],
+        &[
+            "time_l",
+            "time_r",
+            "time_sync",
+            "div_l",
+            "div_r",
+            "feedback",
+            "mix",
+            "tone",
+            "profile",
+        ],
     ),
-    ("fts:reverb", &["mix", "decay", "size", "predelay", "tone", "damping", "width", "profile"]),
+    (
+        "fts:reverb",
+        &["mix", "decay", "size", "predelay", "tone", "damping", "width", "profile"],
+    ),
     ("fts:modulation", &["rate", "depth", "mix", "output", "profile"]),
     ("fts:transient", &["attack", "sustain", "attack_time", "sustain_time", "output"]),
 ];
@@ -210,7 +235,10 @@ impl Shown {
             .take_while(|n| self.control(&format!("on_{n}")).is_some())
             .find(|n| self.value(&format!("on_{n}"), 0.0) < 0.5)?;
         let set = [("type", 0.0), ("freq", 1_000.0), ("gain", 0.0), ("q", 1.0), ("on", 1.0)];
-        Some((n, set.iter().map(|(what, value)| self.set(&format!("{what}_{n}"), *value)).collect()))
+        Some((
+            n,
+            set.iter().map(|(what, value)| self.set(&format!("{what}_{n}"), *value)).collect(),
+        ))
     }
 }
 
@@ -301,10 +329,16 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
         chosen.or_else(|| bands.first().map(|band| band.n))
     });
     let run = move |action: ProjectAction| touch.run.call(action.into());
-    let Some((effect, (whose, name, enabled))) = shown().zip(facts()) else { return rsx! {} };
+    let Some((effect, (whose, name, enabled))) = shown().zip(facts()) else {
+        return rsx! {};
+    };
     let row = width - 24.0;
     let (first, others) = effect.keys(on());
-    let away = touch.far.read().as_ref().map_or_else(|| "a computer".to_owned(), |far| far.name.clone());
+    let away = touch
+        .far
+        .read()
+        .as_ref()
+        .map_or_else(|| "a computer".to_owned(), |far| far.name.clone());
     rsx! {
         div { class: "st-in", "data-touch-effect-page": "{name}",
             div { class: "st-in-head",
@@ -369,7 +403,9 @@ fn called(name: &str) -> &str {
 fn Control(effect: Shown, of: String, width: f64) -> Element {
     let touch = use_context::<Touch>();
     let mut open = use_signal(|| false);
-    let Some(parameter) = effect.control(&of).cloned() else { return rsx! {} };
+    let Some(parameter) = effect.control(&of).cloned() else {
+        return rsx! {};
+    };
     let value = effect.value(&of, parameter.default);
     let name = called(&parameter.name).to_owned();
     match &parameter.unit {
@@ -443,7 +479,10 @@ fn Curve(effect: Shown, band: Option<usize>, width: f64, on_band: EventHandler<u
     let mut grab = use_signal(|| None::<Grab>);
     let mut tapped = use_signal(|| None::<(f64, usize)>);
     let bands = effect.bands();
-    let loudest = bands.iter().filter_map(|band| band.gain).fold(0.0_f64, |most, gain| most.max(gain.abs()));
+    let loudest = bands
+        .iter()
+        .filter_map(|band| band.gain)
+        .fold(0.0_f64, |most, gain| most.max(gain.abs()));
     let graph = grab().map_or(
         Graph {
             width,
@@ -451,9 +490,7 @@ fn Curve(effect: Shown, band: Option<usize>, width: f64, on_band: EventHandler<u
         },
         |grab| grab.graph,
     );
-    let hz: Vec<f64> = (0..POINTS)
-        .map(|n| graph.hz(width * n as f64 / (POINTS - 1) as f64))
-        .collect();
+    let hz: Vec<f64> = (0..POINTS).map(|n| graph.hz(width * n as f64 / (POINTS - 1) as f64)).collect();
     let levels = (touch.effects.response)(&|key, fallback| effect.value(key, fallback), &hz);
     let line = graph.path(&levels);
     let middle = TALL / 2.0;

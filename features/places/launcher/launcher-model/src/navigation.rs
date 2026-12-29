@@ -709,7 +709,11 @@ impl Where {
             (self.place, self.stack.clone())
         };
         // Notes over a setlist keep the song and the tab it shows, for back.
-        let (song, tab) = if matches!(opened, Opened::Notes(_)) { (self.song, self.tab) } else { (0, None) };
+        let (song, tab) = if matches!(opened, Opened::Notes(_)) {
+            (self.song, self.tab)
+        } else {
+            (0, None)
+        };
         stack.push(opened);
         Where {
             place,

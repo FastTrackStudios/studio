@@ -216,11 +216,18 @@ fn a_press_that_stops_the_lanes_goes_nowhere() {
 
 #[test]
 fn a_marker_has_the_room_before_the_next() {
-    let add = |id, at| ProjectAction::from(MarkerAction::AddMarker {
-        marker: Marker::new(MarkId(id), at, "Fill"),
-    });
+    let add = |id, at| {
+        ProjectAction::from(MarkerAction::AddMarker {
+            marker: Marker::new(MarkId(id), at, "Fill"),
+        })
+    };
     let project = after(ProjectState::default(), [add(1, 20.0), add(2, 10.0), add(3, 21.0)]);
-    let seen = |from, to| flags(&project, from, to, 10.0).into_iter().map(|(mark, room)| (mark.at, room)).collect::<Vec<_>>();
+    let seen = |from, to| {
+        flags(&project, from, to, 10.0)
+            .into_iter()
+            .map(|(mark, room)| (mark.at, room))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(seen(0.0, 20.5), [(10.0, 98.0), (20.0, 30.0)], "one a thumb still finds");
     assert_eq!(seen(20.5, 30.0), [(21.0, 220.0)]);
 }
@@ -405,12 +412,18 @@ fn a_strips_pan_and_an_effects_controls_are_taken_back() {
     let mut made = song.clone();
     let steps = [
         vec![shown(&song).set("threshold", -20.5), shown(&song).set("threshold", -31.0)],
-        vec![shown(&song).set("ratio", 6.0), shown(&song).set("threshold", -12.0), shown(&song).set("ratio", 8.0)],
-        vec![MixerAction::SetPan {
-            id: StripId::Track(VOX),
-            pan: -0.5,
-        }
-        .into()],
+        vec![
+            shown(&song).set("ratio", 6.0),
+            shown(&song).set("threshold", -12.0),
+            shown(&song).set("ratio", 8.0),
+        ],
+        vec![
+            MixerAction::SetPan {
+                id: StripId::Track(VOX),
+                pan: -0.5,
+            }
+            .into(),
+        ],
     ];
     let mut seen = vec![made.clone()];
     for step in steps {
@@ -466,5 +479,10 @@ fn an_eqs_dots_are_where_its_bands_are() {
     assert_eq!(first, ["freq_3", "gain_3", "q_3", "type_3", "output_gain", "model"]);
     assert!(others.contains(&"dynrange_3".to_owned()) && !others.contains(&"dynrange_2".to_owned()));
     let neve = shown(&after(song.clone(), [shown(&song).set("model", 2.0)]));
-    assert!(neve.keys(None).0.iter().all(|key| key.starts_with("neve_") || key == "output_gain" || key == "model"));
+    assert!(
+        neve.keys(None)
+            .0
+            .iter()
+            .all(|key| key.starts_with("neve_") || key == "output_gain" || key == "model")
+    );
 }

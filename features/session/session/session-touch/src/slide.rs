@@ -44,7 +44,10 @@ pub(crate) fn Slides(on_slide: EventHandler<(String, f64)>, on_reset: EventHandl
             return;
         }
         let at = (touch.now_ms)();
-        let twice = tapped.peek().as_ref().is_some_and(|(then, on)| *on == now.id && at - then < TWICE_MS);
+        let twice = tapped
+            .peek()
+            .as_ref()
+            .is_some_and(|(then, on)| *on == now.id && at - then < TWICE_MS);
         tapped.set((up && !twice).then(|| (at, now.id.clone())));
         if up && twice {
             on_reset.call(now.id);
