@@ -768,6 +768,10 @@ fn the_stack_pushes_and_pops() {
     let notes = at.push(Opened::Notes(sunday()));
     assert_eq!(notes.stack.len(), 2);
     assert_eq!(notes.pop(), at, "back to the setlist keeps its song");
+    let chart = at.show_tab(Tab::Chart);
+    let notes = chart.push(Opened::Notes(sunday()));
+    assert_eq!(notes.tab(), None, "Notes has no tabs");
+    assert_eq!(notes.pop(), chart, "and back to the page they were opened from");
     assert_eq!(notes.show_place(Place::Home), Where::at(Place::Home), "a place closes everything");
     // From the drawer, or from Signal, a thing opens in its own place.
     let drawer = Where::at(Place::Home).with_drawer(true);

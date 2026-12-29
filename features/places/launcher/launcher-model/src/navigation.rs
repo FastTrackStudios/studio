@@ -430,7 +430,8 @@ pub struct Where {
     pub place: Place,
     /// What's opened over the place, the top last.
     pub stack: Vec<Opened>,
-    /// The top's tab; `None` its first.
+    /// The top's tab; `None` its first. Under Notes, which has none, the tab
+    /// they were opened from, for back.
     pub tab: Option<Tab>,
     /// The More sheet is up.
     pub sheet: bool,
@@ -659,8 +660,8 @@ impl Where {
 
     /// The top's tab showing: its first unless another was picked.
     pub fn tab(&self) -> Option<Tab> {
-        let top = self.top()?;
-        self.tab.or_else(|| top.tabs().first().copied())
+        let first = self.top()?.tabs().first().copied()?;
+        Some(self.tab.unwrap_or(first))
     }
 
     /// `place`, from the sidebar, the pill or the drawer: whatever was
@@ -707,12 +708,13 @@ impl Where {
         } else {
             (self.place, self.stack.clone())
         };
-        // Notes over a setlist keep the song it shows, for back.
-        let song = if matches!(opened, Opened::Notes(_)) { self.song } else { 0 };
+        // Notes over a setlist keep the song and the tab it shows, for back.
+        let (song, tab) = if matches!(opened, Opened::Notes(_)) { (self.song, self.tab) } else { (0, None) };
         stack.push(opened);
         Where {
             place,
             stack,
+            tab,
             song,
             org: self.org.clone(),
             last: self.last.clone(),
@@ -733,11 +735,12 @@ impl Where {
             };
         }
         let first = self.top().and_then(|top| top.tabs().first().copied());
-        if self.tab.is_some() && self.tab != first {
+        if self.tab() != first {
             return Where { tab: None, ..self.clone() };
         }
         let mut stack = self.stack.clone();
-        stack.pop();
+        let from_notes = matches!(stack.pop(), Some(Opened::Notes(_)));
+        let tab = self.tab.filter(|_| from_notes && !stack.is_empty());
         // Back to a setlist under Notes keeps the song it showed.
         let song = if matches!(stack.last(), Some(Opened::Setlist(_))) {
             self.song
@@ -747,6 +750,7 @@ impl Where {
         Where {
             place: self.place,
             stack,
+            tab,
             song,
             org: self.org.clone(),
             last: self.last.clone(),
