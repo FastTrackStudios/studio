@@ -181,7 +181,8 @@ fn an_album_is_made_on_the_page_of_the_librarys_songs() {
 
     // Typed in a field and not entered: Escape takes it back, and the page
     // stays. What can't be taken goes back too, where it was.
-    let untouched = "[data-album-field=4][value=0]";
+    let untouched = "[data-album-field=4][data-shows=0]";
+    assert!(window.find(untouched).is_some(), "no gap yet");
     click(&mut window, "[data-album-field=4]", 1200.0);
     window.key("7", 1300.0);
     window.settle(1310.0);
@@ -197,7 +198,7 @@ fn an_album_is_made_on_the_page_of_the_librarys_songs() {
 
     // Another album, and one more: told apart by their names.
     for at_ms in [2000.0, 2400.0] {
-        click(&mut window, "[class=picker]", at_ms);
+        click(&mut window, "[data-albums]", at_ms);
         click(&mut window, "[data-new-album]", at_ms + 100.0);
         click(&mut window, "[data-songs-done]", at_ms + 200.0);
     }

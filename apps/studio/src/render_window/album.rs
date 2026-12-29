@@ -625,7 +625,7 @@ fn Editor(
                                 }
                                 else {"{LABELS[i]}"}
                                 input {style:if i==7 {"width:140px"}else{""},value:"{draft.read()[i]}",placeholder:if i<2{"Song"}else if i==5||i==6{"Default"}else{""},
-                                    "data-album-field":"{i}",
+                                    "data-album-field":"{i}","data-shows":"{draft.read()[i]}",
                                     oninput:move|e|{draft.write()[i]=e.value();typing.set(true);},
                                     onkeydown:move|e|match e.key(){
                                         Key::Named(NamedKey::Enter)=>{e.prevent_default();apply.call(draft());}
@@ -1066,7 +1066,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 }
             },
             header {
-                button {class:"picker",disabled:busy,onclick:move |_|menu.toggle(),"{title}   ▾"}
+                button {class:"picker","data-albums":"",disabled:busy,onclick:move |_|menu.toggle(),"{title}   ▾"}
                 if menu(){
                     div {class:"sets",
                         for set in list {
