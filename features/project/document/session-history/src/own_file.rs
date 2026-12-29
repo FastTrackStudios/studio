@@ -235,7 +235,7 @@ impl Settled {
                 None if by_name == own && own.is_file() => {
                     written_beside(folder, store, &last, &own, &texts)?.unwrap_or_else(|| own.clone())
                 }
-                None if is_named(folder, &by_name) => by_name,
+                None if is_named(folder, &by_name) && by_name.is_file() => by_name,
                 // The folder renamed. Any other text is no news of the song.
                 None => texts.iter().find(|text| last.was_in(folder, text)).unwrap_or(&own).clone(),
             };
