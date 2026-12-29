@@ -214,13 +214,19 @@ pub fn SongLine(there: There, on: EventHandler<Do>) -> Element {
                 span { class: "ew-name", "{there.name}" }
                 span { class: "ew-says", "data-line": "", "{says}" }
             }
-            div { class: "ew-choice", role: "group", aria_label: "How long the sound may wait",
-                for (closely , words , why) in [
-                    (false, "Mix", "As little behind as the line allows"),
-                    (true, "Listen", "A second and a half behind, so nothing the line does is heard"),
-                ] {
-                    button { class: if there.closely == closely { "on" }, "data-listen": "{words}", title: "{why}", aria_pressed: there.closely == closely,
-                        onclick: move |_| on.call(Do::Listen { closely }), "{words}"
+            if let Some((project, _)) = there.to_open_again().cloned() {
+                button { class: "ew-do main", "data-again": "", disabled: there.opening.is_some(),
+                    onclick: move |_| on.call(Do::Open { project, copy: false }), "Open again"
+                }
+            } else {
+                div { class: "ew-choice", role: "group", aria_label: "How long the sound may wait",
+                    for (closely , words , why) in [
+                        (false, "Mix", "As little behind as the line allows"),
+                        (true, "Listen", "A second and a half behind, so nothing the line does is heard"),
+                    ] {
+                        button { class: if there.closely == closely { "on" }, "data-listen": "{words}", title: "{why}", aria_pressed: there.closely == closely,
+                            onclick: move |_| on.call(Do::Listen { closely }), "{words}"
+                        }
                     }
                 }
             }

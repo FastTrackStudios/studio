@@ -12,7 +12,7 @@ use project::ProjectState;
 use timeline_view_model::Edit;
 use track::TrackId;
 
-use crate::{Far, Page, SetSong, Touch, TouchSession};
+use crate::{Closed, Far, Page, SetSong, Touch, TouchSession};
 
 const PHONE: (u32, u32) = (402, 874);
 const TABLET: (u32, u32) = (820, 1180);
@@ -23,6 +23,8 @@ const TOKENS: &str = ":root { --desk:#05080f; --surface:#0e141d; --surface-2:#17
 thread_local! {
     // layout:allow(static) what a test's window made of the presses, read after
     static NOW: RefCell<(ProjectState, Vec<Edit>)> = RefCell::default();
+    // layout:allow(static) and how often the closed song was asked for
+    static AGAIN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 #[component]
@@ -84,6 +86,7 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
         record: Some(record),
         recording: off.into(),
         far: far.into(),
+        again: use_callback(|()| AGAIN.set(AGAIN.get() + 1)),
         shapes: Some(crate::Shapes {
             of: shaped,
             version: known.into(),
@@ -182,7 +185,39 @@ fn far(cut: bool) -> Far {
         says: if cut { "Lost" } else { "38 ms" }.into(),
         cut,
         heard: !cut,
+        closed: None,
     }
+}
+
+#[test]
+fn a_song_closed_on_the_other_computer_stays_and_can_be_opened_there_again() {
+    let closed = |opens| Far {
+        closed: Some(Closed {
+            song: "Paper Boats".into(),
+            opens,
+            problem: None,
+        }),
+        says: "Closed".into(),
+        ..far(true)
+    };
+    let button = "[data-touch=open-again]";
+    for page in [Page::Play, Page::Mixer, Page::Arrange] {
+        let window = opened_far(page, false, Some(closed(false)));
+        let (_, _, wide, high) = window.find(button).expect("one press away");
+        assert!(wide > 300.0 && high >= 48.0, "{page:?}: {wide} x {high}");
+        assert!(window.find("[data-touch=play]").is_some(), "{page:?}: the song is still there");
+    }
+    AGAIN.set(0);
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let mut window = opened_far(Page::Mixer, false, Some(closed(false)));
+    keep(&mut window, "closed.png");
+    tap(&mut window, "[data-touch=mute]", 100.0);
+    assert_eq!(NOW.with_borrow(|now| now.1.len()), 0, "nothing gets into a closed song");
+    tap(&mut window, button, 200.0);
+    assert_eq!(AGAIN.get(), 1);
+    let mut opening = opened_far(Page::Mixer, false, Some(closed(true)));
+    tap(&mut opening, button, 100.0);
+    assert_eq!(AGAIN.get(), 1, "asked for once");
 }
 
 #[test]
