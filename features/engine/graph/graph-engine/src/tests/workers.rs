@@ -281,3 +281,34 @@ fn export_runs_each_processor_once_and_sums_in_connection_order() {
         assert_eq!(print.entered.load(Ordering::Relaxed), 0);
     }
 }
+
+#[test]
+fn sound_standstill_watch_leaves_parallel_audio_bit_exact_without_allocating() {
+    let mut watched = song(3);
+    let clock = watched.player.watch_sound();
+    let mut plain = song(3);
+    let mut block = Block::new(0, FRAMES, RATE);
+    for _ in 0..100 {
+        plain.player.process(&block).unwrap();
+        architect::rt::assert_no_alloc(|| {
+            clock.enter();
+            watched.player.process(&block).unwrap();
+            clock.finish();
+        });
+        for channel in 0..2 {
+            let samples = |s: &Song| {
+                s.player
+                    .output::<Audio>(s.master, 0)
+                    .unwrap()
+                    .channel(channel)
+                    .iter()
+                    .map(|x| x.to_bits())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(samples(&plain), samples(&watched));
+        }
+        assert!(clock.claims().is_empty());
+        block = block.next();
+    }
+    assert_eq!(clock.progress().0, 100);
+}

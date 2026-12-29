@@ -3,6 +3,8 @@
 //! Part of [`Engine`]: moved out of `lib.rs` as it was (see the crate's
 //! README for what goes where).
 
+pub(crate) mod standstill;
+
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
