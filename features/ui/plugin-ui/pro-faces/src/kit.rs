@@ -654,11 +654,6 @@ pub fn pad(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, x_id: &str, y
     area
 }
 
-/// Control `root` shown only while choice `address` is `value`.
-pub fn only_when(b: &mut Builder<'_>, root: NodeId, address: &str, value: f64) {
-    only_when_any(b, root, address, &[value]);
-}
-
 /// The controls in `root`'s subtree (a segmented row's cells too) shown
 /// only while choice `address` is one of `values`.
 pub fn only_when_any(b: &mut Builder<'_>, root: NodeId, address: &str, values: &[f64]) {
