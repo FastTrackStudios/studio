@@ -92,6 +92,8 @@ pub const HAIR: &str = "#c2c2c2";
 /// The lit rim of a cap, a button and a menu.
 pub const RIM: &str = "#d8d8d8";
 pub const WHITE: &str = "#ffffff";
+/// Something is wrong: as the "!" on an effect that isn't running.
+pub const WARNING: &str = "#ffbc71";
 
 /// The stops of a gradient that is always the same.
 type Stops<const N: usize> = [(f64, &'static str); N];

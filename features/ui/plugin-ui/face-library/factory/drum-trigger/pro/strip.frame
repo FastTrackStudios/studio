@@ -1,0 +1,16 @@
+<Document id="a7547958-d351-5f89-bc88-de7c2f2675b6">
+  <Page name="Surface" id="5cde7e30-578d-505e-9a83-e81386f5e3a9">
+    <Frame name="Hits in a strip" id="081080e8-445d-55ce-8b94-17910905f55d" w=94 h=96>
+      <Frame name="picture" id="8cb3ea48-5dfb-5eea-8044-ee2ff97cd832" x=6 y=4 w=81 h=84 radius=9 clip=true fill="#111111">
+        <Frame name="hits" id="996cb3ef-8e5b-5455-861e-be0d80a8c8bb" x=-162 w=243 h=84>
+          <Frame name="input" id="0dd46704-2e2d-57cd-9073-410003f1b29e" w=243 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"trigger/heard"}}}],"provider":"dynamics.history","series":"input","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"e8c47a6b-951d-51bc-86e9-0c327dcedc97","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="area" id="e8c47a6b-951d-51bc-86e9-0c327dcedc97" w=243 h=84 fill="#b0b0b066" />
+          </Frame>
+          <Frame name="stems" id="b29fadfe-b40c-5ef5-b576-a206fdb40db1" w=243 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"levels","source":{"Feed":{"id":"trigger/levels"}}},{"name":"velocities","source":{"Feed":{"id":"trigger/velocities"}}}],"provider":"trigger.hits","series":"stems","style":"Line","x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"76b84552-ebef-5d25-83aa-08a0a037cb60","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="76b84552-ebef-5d25-83aa-08a0a037cb60" w=243 h=84 stroke="#ffc928" stroke-weight=1.8 stroke-cap="round" stroke-join="round" />
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

@@ -1,6 +1,7 @@
 //! What is heard of a song in a set: its reference recording alone, in
 //! reference mode ([`reference_playback`]), and in its entry's key
-//! ([`in_key`]), on a computer, a phone and in a browser. Values only: the
+//! ([`in_key`]), on a computer, a phone and in a browser; and nothing of its
+//! sound where another app plays it ([`without_its_sound`]). Values only: the
 //! project itself never changes.
 
 use std::collections::BTreeSet;
@@ -103,6 +104,18 @@ pub fn heard_by_reference(project: &ProjectState, sounds: impl Fn(&str) -> bool,
 /// is off.
 pub fn reference_playback(project: &ProjectState, sounds: impl Fn(&str) -> bool, guide: bool) -> ProjectState {
     let mut heard = heard_by_reference(project, sounds, guide).unwrap_or_else(|| project.clone());
+    heard.effects = Default::default();
+    heard
+}
+
+/// What an engine plays of `project` while another app on this computer has
+/// it open and plays its sound: nothing of a kind that `sounds` (audio,
+/// MIDI) and no effect anywhere, so nothing is loaded or made for it;
+/// everything else (lighting, video, the chart, markers) is the session's.
+#[must_use]
+pub fn without_its_sound(project: &ProjectState, sounds: impl Fn(&str) -> bool) -> ProjectState {
+    let mut heard = project.clone();
+    heard.items = Items::from_items(project.items.all().iter().filter(|item| !sounds(&item.kind)).cloned());
     heard.effects = Default::default();
     heard
 }

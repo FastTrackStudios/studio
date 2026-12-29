@@ -5428,6 +5428,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "baf0a07a401f374238ab8e2f11a104d2851bf9ce711ec69804834de8af45c7af"
 
 [[package]]
+name = "connected-drives"
+version = "26.12.3"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "console_error_panic_hook"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7946,6 +7953,7 @@ dependencies = [
  "drum-trigger",
  "drum-trigger-dsp",
  "dsp-core",
+ "dynamics-dsp",
  "midi",
  "parameters",
  "processor",
@@ -8383,6 +8391,8 @@ dependencies = [
  "delay",
  "dioxus",
  "dioxus-native-dom",
+ "drum-trigger",
+ "drum-trigger-dsp",
  "dynamics-dsp",
  "effect-face",
  "effect-schemas",
@@ -8417,6 +8427,7 @@ dependencies = [
  "comp",
  "deesser",
  "delay",
+ "drum-trigger",
  "effect-face",
  "eq",
  "gate",
@@ -13279,6 +13290,7 @@ dependencies = [
  "base64 0.22.1",
  "chart",
  "chart-editing",
+ "connected-drives",
  "jiff 0.2.46",
  "launcher-model",
  "lighting-item",
@@ -18976,6 +18988,7 @@ dependencies = [
  "comp",
  "deesser",
  "delay",
+ "drum-trigger",
  "effect-face",
  "effect-schemas",
  "eq",
@@ -20160,6 +20173,7 @@ dependencies = [
  "audio",
  "audio-files",
  "blake3",
+ "connected-drives",
  "dsp-core",
  "hound",
  "jobs",
@@ -21881,6 +21895,7 @@ dependencies = [
 name = "setlist-files"
 version = "26.12.3"
 dependencies = [
+ "connected-drives",
  "event-report",
  "people",
  "people-text",
@@ -22479,6 +22494,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
+ "studio-utils",
  "tempfile",
  "test-plugins",
  "tracing",
@@ -22518,7 +22534,6 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
- "studio-utils",
  "tracing",
  "vocal-leveling-dsp",
 ]
@@ -24416,6 +24431,7 @@ dependencies = [
  "sound-layers-engine",
  "sound-link",
  "sound-stream",
+ "studio-utils",
  "sync",
  "synth",
  "synth-dsp",
@@ -24851,6 +24867,7 @@ dependencies = [
  "lyrics-view",
  "media",
  "mixer",
+ "mixer-view-model",
  "notation-view",
  "palette 26.12.3",
  "people",

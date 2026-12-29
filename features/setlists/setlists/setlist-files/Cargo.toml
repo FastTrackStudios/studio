@@ -10,6 +10,8 @@ description = "Songs and setlists as plain Styx files in two folders, read and w
 kind = "impl"
 
 [dependencies]
+# Nothing is made where a drive goes that isn't connected.
+connected-drives.workspace = true
 setlist.workspace = true
 people.workspace = true
 # A person's and a team's files, the same text as `people-files`.

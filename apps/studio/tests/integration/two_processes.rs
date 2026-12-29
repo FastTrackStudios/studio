@@ -5,7 +5,8 @@
 //! device); a second `studio` started on the same folder joins it through
 //! the launcher (the lock, the socket, the ticket) instead of opening it
 //! twice, and draws the same waveforms (it finds the session's media in the
-//! host's folder); a fader moved in one window shows in the other, an item moved in
+//! host's folder) and keeps to the host's place, its stop, seek and play done
+//! by the host; a fader moved in one window shows in the other, an item moved in
 //! the other shows in the first; the host stops and quits, the joined
 //! window hears it and ends; both exit cleanly, and the folder holds the
 //! edits, with no lock, socket or ticket left behind.
@@ -309,7 +310,7 @@ fn two_studios_started_on_one_folder_at_once_leave_one_host_and_one_joined() {
             "round {round}: one hosts (and plays), the other joined: {devices:?}"
         );
         let (host, guest) = (hosts[0], 1 - hosts[0]);
-        assert_eq!(devices[guest], "offline", "round {round}");
+        assert_eq!(devices[guest], "joined", "round {round}");
         both[guest].shows(json!({ "others": 1 }));
         let lock = std::fs::read_to_string(song.join(".session-host")).expect("the host's lock");
         assert!(
@@ -409,7 +410,7 @@ fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
     );
     assert_eq!(guests, hosts, "the second window draws the same waveforms as the host");
     let guest_status = guest.shows(json!({ "others": 1 }));
-    assert_eq!(guest_status["device"], "offline", "a joined window plays nothing itself");
+    assert_eq!(guest_status["device"], "joined", "a joined window plays nothing itself");
     host.shows(json!({ "others": 1 }));
 
     // An edit in each, seen in the other.
@@ -435,6 +436,20 @@ fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
         still["seconds"].as_f64().unwrap_or(0.0) > playing["seconds"].as_f64().unwrap_or(0.0),
         "still playing: {still}"
     );
+
+    // The joined window is where the host is, and its presses are the
+    // host's to do.
+    guest.shows(json!({ "playing_past": playing["seconds"] }));
+    guest.does("transport.stop", json!({}));
+    host.shows(json!({ "playing": false }));
+    guest.shows(json!({ "playing": false }));
+    guest.does("transport.seek", json!({ "seconds": 20.0 }));
+    host.shows(json!({ "playing_past": 19.9 }));
+    guest.does("transport.play", json!({}));
+    let on = host.shows(json!({ "playing_past": 20.5 }));
+    assert_eq!(on["playing"], true, "{on}");
+    let along = guest.shows(json!({ "playing_past": 20.5 }));
+    assert_eq!(along["device_loudest"], 0.0, "it's heard in the host alone: {along}");
 
     // Stop, and close the host: the joined window hears it and ends.
     host.does("transport.stop", json!({}));

@@ -255,6 +255,8 @@ pub fn MixerPanel(
     // that changes, or a panel made wider had strips that took no press.
     let mut measured_w = use_signal(|| 0.0f64);
     let _ = measured_w();
+    // The room and a strip's width, as the strips were last laid out.
+    let laid_out = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
     let reveal = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
     // A keyboard insertion comes through the window command, outside
     // the strip menu. Selection can arrive one publication after the row.
@@ -285,6 +287,13 @@ pub fn MixerPanel(
         scroll.set(length);
     }
     {
+        // The strip something is shown beside the mixer for stays in view.
+        let room = (view_w.get(), f64::from(width));
+        let before = laid_out.replace(room);
+        let kept = remote.as_ref().and_then(crate::MixerRemote::kept).filter(|_| before != room);
+        if let Some(nth) = kept.and_then(|kept| track_list.iter().position(|strip| strip.id == StripId::Track(kept))) {
+            scroll.set(crate::remote::still_in_view(scroll.get(), nth, before, room));
+        }
         let at = scroll.get().clamp(0.0, (length - view_w.get()).max(0.0));
         scroll.set(at);
         aim.set(mixer_canvas::Camera {
