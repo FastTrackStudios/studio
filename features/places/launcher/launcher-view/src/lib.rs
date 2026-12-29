@@ -77,6 +77,7 @@ pub use pages::home::AlsoOnHome;
 pub struct OtherSessions {
     pub list: Memo<OtherList>,
     pub settings: Callback<(), Element>,
+    pub set: &'static str,
     pub open: Callback<launcher_model::OnDevice>,
     pub new: Callback<(String, String, f64)>,
     pub leave: Callback<()>,
@@ -255,6 +256,20 @@ pub fn LauncherPage(
     let others = try_use_context::<OtherSessions>();
     let on_press = EventHandler::new(move |press: Press| {
         if let Some(other) = others
+            && matches!(press, Press::Back)
+        {
+            let here = at.peek().clone();
+            if !here.sheet && !here.drawer && matches!(here.top(), Some(Opened::Setlist(id)) if id.0 == other.set) {
+                on_does.call(Does::Go(Where {
+                    stack: Vec::new(),
+                    tab: None,
+                    song: 0,
+                    ..here
+                }));
+                return;
+            }
+        }
+        if let Some(other) = others
             && matches!(press, Press::Session(_) | Press::Recent(_) | Press::NewProject | Press::Song(_))
             && other.list.peek().current.is_some()
         {
@@ -316,10 +331,10 @@ pub fn LauncherPage(
     let progress_on_top = foot && !phone && laid_out && here.tab().is_some_and(Tab::is_lights);
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
-            Place::Home if others.is_none() || here.app != App::Session => {
+            Place::Home => {
                 rsx! { HomeView { home: listed.clone(), phone, lights: here.app.has(TabSet::Ignition), on_press } }
             }
-            Place::Home | Place::Sessions => rsx! {
+            Place::Sessions => rsx! {
                 pages::sessions::SessionsView {
                     records: listed.records.clone(),
                     sessions: listed.sessions.clone(),

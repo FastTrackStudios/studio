@@ -537,6 +537,7 @@ pub(crate) fn use_library() {
         });
     };
     use_context_provider(|| OtherSessions {
+        set: elsewhere_view::SET,
         settings: Callback::new(move |()| rsx! { Computers {} }),
         list,
         open: Callback::new(move |device: launcher_model::OnDevice| {

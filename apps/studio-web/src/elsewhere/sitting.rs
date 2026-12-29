@@ -892,6 +892,7 @@ impl Sitting {
         let back = self.clone();
         let there = self.signals.there;
         use_context_provider(|| launcher_view::OtherSessions {
+            set: elsewhere_view::SET,
             settings: Callback::new(move |()| {
                 let settings = settings.clone();
                 rsx! { elsewhere_view::Computers { known, apart: crate::browser::on_home_screen(), on: move |asked| settings.act(asked) } }

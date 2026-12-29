@@ -31,6 +31,7 @@ enum Order {
 /// The Sessions place. `today` dates the saves; `phone` lays it out for a phone.
 #[component]
 pub fn SessionsView(
+    #[props(default)] embedded: bool,
     records: Vec<RecordCard>,
     sessions: Vec<SessionCard>,
     /// Which of `sessions` are listed here (an organization's view lists
@@ -123,12 +124,10 @@ pub fn SessionsView(
         }
     };
     let places = others.map(|other| (other.list)().places).unwrap_or_default();
-    rsx! {
-        Page {
-            crate::chrome::PlaceBar { phone, on_press, tools: rsx! {
-                if others.is_some() { button { class: "ss-choice", aria_label: "Settings, Devices", onclick: move |_| devices.toggle(), "Devices" } }
-            } }
-            div { class: "body",
+    let tools = rsx! {
+        if others.is_some() { button { class: "ss-choice", aria_label: "Settings, Devices", onclick: move |_| devices.toggle(), "Devices" } }
+    };
+    let contents = rsx! {
                 if devices() && let Some(other) = others {
                     div { class: "ss-device-settings",
                         button { class: "ss-choice", onclick: move |_| devices.set(false), "Done" }
@@ -267,7 +266,14 @@ pub fn SessionsView(
                     }
                 }
                 }
-            }
+    };
+    if embedded {
+        return rsx! { div { class: "ss-embedded", {tools} {contents} } };
+    }
+    rsx! {
+        Page {
+            crate::chrome::PlaceBar { phone, on_press, tools }
+            div { class: "body", {contents} }
         }
     }
 }
