@@ -725,7 +725,7 @@ impl Processor for DelayChain {
         self.taps.update(config.sample_rate);
 
         // Update LR offset smoother and delay line
-        self.lr_offset_smoother.set_time_ms(5.0, config.sample_rate);
+        self.lr_offset_smoother.set_time_ms(20.0, config.sample_rate);
         self.lr_offset_smoother.set_target(self.lr_offset_ms);
 
         // Ensure delay line is large enough for max offset at this sample rate
@@ -1195,7 +1195,9 @@ impl DelayChain {
                 let offset_samples = offset_ms * self.sample_rate / 1000.0;
                 let offset = self.offset.tick(step);
                 self.lr_offset_delay.write(wet_r);
-                if offset_samples > 0.5 && offset > 0.0 {
+                // One sample back is the one just written: nearer, the line
+                // has only its oldest.
+                if offset_samples > 1.0 && offset > 0.0 {
                     let late = self.lr_offset_delay.read_cubic(offset_samples);
                     wet_r = if offset < 1.0 { offset.mul_add(late - wet_r, wet_r) } else { late };
                 }
