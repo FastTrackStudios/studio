@@ -139,7 +139,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     // other computer for a song that's there.
     let store = use_hook(|| screen.peak_store().map(|(peaks, _)| peaks));
     let looks = store.is_some();
-    let shaped = use_callback(move |id: media::MediaId| store.as_ref().and_then(|store| store.peaks(id)));
+    let shaped = use_callback(move |id: media::MediaId| store.as_ref().and_then(|store| media::PeakStore::peaks(&**store, id)));
     let version = screen.peaks;
     use_context_provider(|| Touch {
         project: screen.project.into(),
