@@ -179,10 +179,13 @@ pub fn jump(touch: Touch, song: &Song, n: usize) {
     touch.run.call(TransportAction::Seek { seconds }.into());
 }
 
-/// Back or Forward to `seconds`: the section that starts there, as a press
-/// on it.
+/// To `seconds`: the section that starts there, as a press on it.
 pub(crate) fn step(touch: Touch, song: &Song, seconds: f64) {
-    match song.sections.iter().position(|section| section.start == seconds) {
+    match song
+        .sections
+        .iter()
+        .position(|section| (section.start - seconds).abs() < ON_THE_LINE)
+    {
         Some(n) => jump(touch, song, n),
         None => touch.run.call(TransportAction::Seek { seconds }.into()),
     }
@@ -353,6 +356,7 @@ pub fn Songs() -> Element {
                 key: "{n}",
                 class: "st-song",
                 "data-touch-song": "{song.title}",
+                "data-touch-song-open": "{n == open}",
                 aria_current: if n == open { "true" } else { "false" },
                 onclick: move |_| {
                     // Listed over another page: back to it.

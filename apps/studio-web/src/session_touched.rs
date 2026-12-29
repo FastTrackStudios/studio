@@ -101,7 +101,8 @@ fn Read(tab: Tab, read: Rc<SongRead>, width: f64) -> Element {
     let touch = use_context::<Touch>();
     let on_seek = use_callback(move |seconds: f64| touch.run.call(transport::TransportAction::Seek { seconds }.into()));
     rsx! {
-        div { style: "position:absolute; inset:0; overflow-y:auto;",
+        // A column, for the page's height to reach the sheet (WEB_CSS).
+        div { style: "position:absolute; inset:0; display:flex; flex-direction:column; overflow-y:auto;",
             crate::sheet::SheetPage { tab, read, width, seconds: touch.playhead, on_seek }
         }
     }

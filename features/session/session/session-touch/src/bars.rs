@@ -2,6 +2,8 @@
 //! for, the position and the line; under it the song's sections, the
 //! transport and the pages.
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use progress_view_model::{Song, label, seek_to_fraction, short};
 use tempo_map::{BarPosition, TempoMap};
@@ -10,7 +12,7 @@ use time::Seconds;
 use crate::far::Far;
 use crate::frame::{Frame, Kept, Mode, Page, Slots};
 use crate::icon::{I, Icon};
-use crate::mix::{Goes, goes};
+use crate::mix::{Goes, goes, leaves};
 use crate::sheet::{Showing, Under};
 use crate::{Touch, heard, play};
 
@@ -100,6 +102,7 @@ pub(crate) fn Top(on_back: Callback<()>) -> Element {
             button { class: "leave", "data-touch": "leave", aria_label: "Back",
                 onclick: move |_| {
                     if !frame.out() {
+                        frame.leave();
                         on_back.call(());
                     }
                 },
@@ -108,12 +111,12 @@ pub(crate) fn Top(on_back: Callback<()>) -> Element {
             button { class: "title", "data-touch": "songs", aria_expanded: "{listed}",
                 onclick: move |_| {
                     if !(listed && frame.out()) {
-                        frame.go(Page::Songs);
+                        frame.over(Page::Songs);
                     }
                 },
                 "{title}"
             }
-            button { class: "chip", "data-touch": "mode", aria_label: "Mode: {kept.mode.name()}", aria_haspopup: "menu", onclick: move |_| shows.set(Some(Showing::Menu)),
+            button { class: "st-chip", "data-touch": "mode", aria_label: "Mode: {kept.mode.name()}", aria_haspopup: "menu", onclick: move |_| shows.set(Some(Showing::Menu)),
                 span { "{kept.mode.name()}" Icon { name: I::Down, size: 14 } }
             }
             At { shown: kept.transport }
@@ -135,7 +138,7 @@ fn At(shown: bool) -> Element {
         position(&touch.project.read().tempo, at)
     });
     rsx! {
-        button { class: "chip at num", "data-touch": "position", aria_label: "Show or hide the transport", aria_pressed: "{shown}",
+        button { class: "st-chip at num", "data-touch": "position", aria_label: "Show or hide the transport", aria_pressed: "{shown}",
             onclick: move |_| {
                 let kept = *frame.kept.peek();
                 frame.keep(Kept { transport: !kept.transport, ..kept });
@@ -176,10 +179,22 @@ fn Sign() -> Element {
 struct Drag {
     pointer: i32,
     x: f64,
-    /// Through the song, 0 to 1.
+    /// Along the bar, px.
     from: f64,
     moving: bool,
 }
+
+/// Where a finger let go, until the playhead is there: a song on another
+/// computer goes on from where it was until that has heard of it.
+#[derive(Clone, Copy, PartialEq)]
+struct Asked {
+    seconds: f64,
+    /// By the host's clock, milliseconds.
+    until: f64,
+}
+
+/// How long the line stands where a finger let go, milliseconds.
+const STANDS_MS: f64 = 2_000.0;
 
 /// The song's sections with the playhead: a press goes to a section, a
 /// finger along it to a bar.
@@ -190,7 +205,36 @@ pub(crate) fn Progress(width: f64) -> Element {
     let place = use_context::<play::Place>();
     let mut scrub = frame.scrub;
     let mut drag = use_signal(|| None::<Drag>);
-    let room = (width - 2.0 * MARGIN).max(1.0);
+    let mut asked = use_signal(|| None::<Asked>);
+    use_effect(move || {
+        let at = (touch.playhead)();
+        let Some(to) = asked() else { return };
+        let there = (-0.2..1.0).contains(&(at - to.seconds));
+        let cut = touch.far.read().as_ref().is_some_and(|far| far.cut);
+        if there || cut || (touch.now_ms)() > to.until {
+            asked.set(None);
+            scrub.set(None);
+        }
+    });
+    // As wide as it's drawn, once touched: a phone on its side leaves less
+    // of the window than `width`, and says so late.
+    let mut bar = use_signal(|| None::<Rc<MountedData>>);
+    let mut measured = use_signal(|| (0.0, 0.0));
+    let room = use_memo(use_reactive!(|width| match measured() {
+        (of, room) if of == width => room,
+        _ => (width - 2.0 * MARGIN).max(1.0),
+    }));
+    let measure = move || {
+        spawn(async move {
+            let Some(bar) = bar.peek().clone() else { return };
+            if let Ok(at) = bar.get_client_rect().await
+                && at.size.width > 1.0
+                && *measured.peek() != (width, at.size.width)
+            {
+                measured.set((width, at.size.width));
+            }
+        });
+    };
     let through = use_memo(move || {
         let song = place.song.read();
         let at = (frame.scrub)().unwrap_or_else(|| (touch.playhead)());
@@ -203,24 +247,40 @@ pub(crate) fn Progress(width: f64) -> Element {
             |at| progress_view_model::current(&place.song.read(), at),
         )
     });
-    let mut let_go = move |up: bool| {
+    let mut let_go = move |event: &PointerEvent, up: bool| {
+        // Another finger's: this one is still on it.
+        if drag.peek().is_none_or(|now| now.pointer != event.pointer_id()) {
+            return;
+        }
         let Some(was) = drag.write().take() else { return };
-        let to = scrub.write().take();
+        let to = *scrub.peek();
+        let cut = touch.far.peek().as_ref().is_some_and(|far| far.cut);
+        if !up || !was.moving || cut {
+            scrub.set(None);
+        }
         if !up {
             return;
         }
+        let from = (was.from / *room.peek()).clamp(0.0, 1.0);
         let song = place.song.peek();
         if let Some(seconds) = to.filter(|_| was.moving) {
-            touch.run.call(transport::TransportAction::Seek { seconds }.into());
-        } else if let Some(seconds) = seek_to_fraction(&song, was.from) {
-            match progress_view_model::current(&song, seconds) {
-                Some(n) => play::jump(touch, &song, n),
-                None => touch.run.call(transport::TransportAction::Seek { seconds }.into()),
+            play::step(touch, &song, seconds);
+            if !cut {
+                let until = (touch.now_ms)() + STANDS_MS;
+                asked.set(Some(Asked { seconds, until }));
             }
+            return;
+        }
+        // At the bar's very end is on its last section.
+        let pressed = seek_to_fraction(&song, from).map(|at| at.min(song.end - play::ON_THE_LINE));
+        if let Some(n) = pressed.and_then(|at| progress_view_model::current(&song, at)) {
+            play::jump(touch, &song, n);
+        } else if let Some(seconds) = landing(&song, &touch.project.peek().tempo, from) {
+            play::step(touch, &song, seconds);
         }
     };
     let song = place.song.read();
-    let names = names(&song, room);
+    let names = names(&song, room());
     rsx! {
         div { class: "st-progress",
             onpointermove: move |event| {
@@ -235,24 +295,28 @@ pub(crate) fn Progress(width: f64) -> Element {
                 if !now.moving {
                     drag.set(Some(Drag { moving: true, ..now }));
                 }
-                let to = landing(&place.song.peek(), &touch.project.peek().tempo, now.from + by / room);
+                let to = landing(&place.song.peek(), &touch.project.peek().tempo, (now.from + by) / *room.peek());
                 if *scrub.peek() != to {
                     scrub.set(to);
                 }
             },
-            onpointerup: move |_| let_go(true),
-            onpointercancel: move |_| let_go(false),
-            onpointerleave: move |_| let_go(false),
-            div { class: "bar", "data-touch-progress": "{song.sections.len()}", role: "slider", aria_label: "Through the song", aria_valuetext: "{place.now.read().name}",
-                onpointerdown: move |event: PointerEvent| {
-                    if drag.peek().is_none() {
-                        let from = (event.element_coordinates().x / room).clamp(0.0, 1.0);
-                        drag.set(Some(Drag { pointer: event.pointer_id(), x: event.client_coordinates().x, from, moving: false }));
-                    }
-                },
+            "data-pointer-capture": "",
+            onpointerdown: move |event: PointerEvent| {
+                if drag.peek().is_none() || event.is_primary() {
+                    asked.set(None);
+                    scrub.set(None);
+                    measure();
+                    let from = event.element_coordinates().x - MARGIN;
+                    drag.set(Some(Drag { pointer: event.pointer_id(), x: event.client_coordinates().x, from, moving: false }));
+                }
+            },
+            onpointerup: move |event| let_go(&event, true),
+            onpointercancel: move |event| let_go(&event, false),
+            onpointerleave: move |event| if leaves(&event) { let_go(&event, false) },
+            div { class: "st-parts", onmounted: move |event| bar.set(Some(event.data())), "data-touch-progress": "{song.sections.len()}", role: "slider", aria_label: "Through the song", aria_valuetext: "{place.now.read().name}",
                 if song.sections.is_empty() { i { class: "none", style: "left:0; width:100%" } }
                 for (n, (section, name)) in song.sections.iter().zip(names).enumerate() {
-                    i { key: "{n}", class: if on() == Some(n) { "on" }, "data-touch-progress-section": "{section.name}",
+                    i { key: "{n}", class: if on() == Some(n) { "on" }, class: if is_light(&section.colour) { "light" }, "data-touch-progress-section": "{section.name}",
                         style: "--c:{section.colour}; left:{section.from * 100.0}%; width:calc({section.width() * 100.0}% - 2px)",
                         "{name}"
                     }
@@ -263,6 +327,18 @@ pub(crate) fn Progress(width: f64) -> Element {
             if drag().is_some() { div { class: "st-over" } }
         }
     }
+}
+
+/// Whether dark letters are read better on `colour` (`#rrggbb`) than white.
+pub fn is_light(colour: &str) -> bool {
+    let part = |at: usize| {
+        let part = colour.strip_prefix('#').and_then(|hex| hex.get(at..at + 2));
+        let part = part.and_then(|part| u8::from_str_radix(part, 16).ok());
+        (f64::from(part.unwrap_or(0)) / 255.0).powf(2.2)
+    };
+    // As bright as the eye has it; white and dark letters are even at 0.18,
+    // white ones are the bar's where either does.
+    0.2126 * part(0) + 0.7152 * part(2) + 0.0722 * part(4) > 0.4
 }
 
 /// The sections' names on a bar `room` px wide, all of one kind: whole where

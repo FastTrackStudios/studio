@@ -65,6 +65,10 @@ fn keep(kept: Kept) {
 
 #[component]
 pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
+    // As wide as it's drawn: on its side, a phone's page is between its notch
+    // and as much across, of a window `width` wide.
+    let mut drawn = use_signal(|| None::<f64>);
+    let width = drawn().unwrap_or(width);
     let screen: Screen = use_context();
     let launcher: InLauncher = use_context();
     let playhead = use_memo({
@@ -171,6 +175,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     });
     let now_ms = screen.platform.now_ms;
     let far = crate::machines::use_far();
+    let elsewhere = use_memo(move || far.read().is_some());
     // What the recordings look like, from this device's engine: it asks the
     // other computer for a song that's there.
     let store = use_hook(|| screen.peak_store().map(|(peaks, _)| peaks));
@@ -270,6 +275,12 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     };
     rsx! {
         div { "data-home-session": "touch", style: "position:absolute; inset:0;",
+            onresize: move |event| {
+                let across = event.get_content_box_size().ok().map(|size| size.width).filter(|width| *width > 1.0);
+                if across.is_some() && *drawn.peek() != across {
+                    drawn.set(across);
+                }
+            },
             TouchSession {
                 page: page_of(page), width, wide: width > launcher_view::PHONE_WIDTH,
                 slots, also, on_also,
@@ -280,7 +291,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 },
                 on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },
                 on_back: move |()| press.call(Press::Back),
-                extra: rsx! { crate::machines::Elsewhere { always: true } },
+                extra: elsewhere().then(|| rsx! { crate::machines::Elsewhere { always: true } }),
                 under: rsx! { crate::machines::Elsewhere { always: false } },
             }
         }

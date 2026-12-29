@@ -413,7 +413,7 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     let mut all = use_signal(|| false);
     // Taken off, here or by someone else.
     use_effect(move || {
-        if shown.read().is_none() {
+        if shown.read().is_none() || facts.read().is_none() {
             fx.go(FxDepth::All);
         }
     });
@@ -445,7 +445,7 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     rsx! {
         div { class: "st-in", class: if colour.is_some() { "st-tint" }, style: "--fx:{colour.unwrap_or_default()}", "data-touch-effect-page": "{name}",
             div { class: "st-in-head",
-                button { class: "st-up", class: if framed { "plain" }, "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| fx.go(FxDepth::All),
+                button { class: "st-up", class: if framed { "framed" }, "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| fx.go(FxDepth::All),
                     if !framed { Icon { name: I::Out, size: 24 } }
                     span { "{name}" }
                     span { class: "of", "{whose}" }
