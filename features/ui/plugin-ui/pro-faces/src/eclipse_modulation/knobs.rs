@@ -5,7 +5,7 @@
 //! there is left out.
 
 use modulation::EngineType;
-use modulation::profiles::{ANALOG_STYLES, Knob as Own, WAH_SHAPES};
+use modulation::profiles::{ANALOG_STYLES, Circuit, Knob as Own, WAH_SHAPES};
 use modulation_dsp::profiles::{Controls, Settings, rate_hz_from};
 use modulation_dsp::wah::filter::WahFilter;
 
@@ -63,7 +63,10 @@ fn called(profile: &Profile, role: Character) -> &'static str {
         Character::Position => "Position",
         Character::Resonance => "Resonance",
         Character::Sensitivity => "Sensitivity",
+        // A phaser's are notches, and are counted as those.
+        Character::Stages if profile.voicing.circuit == Circuit::Phaser => "Notches",
         Character::Stages => "Stages",
+        Character::Centre => "Centre",
         Character::Pattern => "Pattern",
         Character::Shape => "Shape",
     }
@@ -79,7 +82,7 @@ fn does_something(profile: &Profile, role: Character) -> bool {
         // The clean line has no colour to give.
         Character::Colour => !matches!(
             profile.voicing.circuit,
-            modulation::profiles::Circuit::Delay {
+            Circuit::Delay {
                 engine: EngineType::Cubic,
                 ..
             }
@@ -94,6 +97,7 @@ fn does_something(profile: &Profile, role: Character) -> bool {
         | Character::Resonance
         | Character::Sensitivity
         | Character::Stages
+        | Character::Centre
         | Character::Pattern
         | Character::Shape => true,
     }
@@ -123,6 +127,7 @@ fn shown(profile: &Profile, slot: usize, knob: f64) -> f64 {
         Character::Groove => 50.0 + s.groove * 100.0 / 6.0,
         Character::Feel => 50.0 * s.feel,
         Character::Crossover => s.crossover_hz.unwrap_or_default(),
+        Character::Centre => s.centre_hz,
         Character::Position => WahFilter::frequency(s.position),
         Character::Resonance => s.resonance,
         Character::Analog => place(ANALOG_STYLES.iter().position(|a| *a == s.analog)),
@@ -135,7 +140,7 @@ fn reads(role: Character) -> (ValueFormat, &'static str) {
     match role {
         Character::Feel => (number(0, true), "ms"),
         Character::Accent => (number(0, true), "%"),
-        Character::Crossover | Character::Position => (hertz(), "Hz"),
+        Character::Crossover | Character::Position | Character::Centre => (hertz(), "Hz"),
         Character::Resonance => (number(1, false), "Q"),
         Character::None | Character::Voices | Character::Stages | Character::Analog | Character::Shape => (number(0, false), ""),
         Character::Colour | Character::Feedback | Character::Width | Character::Groove | Character::Sensitivity | Character::Pattern => {
@@ -306,7 +311,7 @@ pub(super) fn knobs(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeI
         radius: 30.0 * g.k,
         ..dial
     };
-    let wet: Vec<&str> = PROFILES.iter().filter(|p| p.voicing.wet_only).map(|p| p.id).collect();
+    let wet: Vec<&str> = circuits().filter(|p| p.voicing.wet_only).map(|p| p.id).collect();
     let none = shown_while(b, g, root, "no mix", picked(&wet));
     dial.draw(b, none, false);
     let there = shown_while(b, g, root, "mix", picked(&wet).negated());
@@ -340,7 +345,7 @@ fn own(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId) {
         from_the_middle: bool,
     }
     let mut all: Alike<Turned> = Vec::new();
-    for profile in PROFILES {
+    for profile in circuits() {
         let turns: Vec<(usize, Character)> = (profile.voicing.knobs.iter().enumerate())
             .map(|(slot, knob)| (slot, knob.role))
             .filter(|(_, role)| does_something(profile, *role) && !in_steps(*role))
@@ -422,7 +427,7 @@ struct Steps {
 /// How many voices, or stages: one to four.
 fn steps(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId) {
     let mut all: Alike<Steps> = Vec::new();
-    for profile in PROFILES {
+    for profile in circuits() {
         let rows = stepped(profile);
         for (row, (slot, role)) in rows.iter().enumerate() {
             if matches!(role, Character::Voices | Character::Stages) {
@@ -467,7 +472,7 @@ fn steps(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId) {
 /// A tremolo's drive and a wah's shape: a list each.
 fn lists(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: Above) {
     let mut all: Alike<(usize, usize, usize, Character, usize)> = Vec::new();
-    for profile in PROFILES {
+    for profile in circuits() {
         let rows = stepped(profile);
         for (row, (slot, role)) in rows.iter().enumerate() {
             if matches!(role, Character::Analog | Character::Shape) {
@@ -483,7 +488,7 @@ fn lists(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: A
         } else {
             (&SHAPES, &SHAPE_SIGNS)
         };
-        let profile = &PROFILES[profile_index(profiles[0]).expect("a circuit")];
+        let profile = circuit(place(profiles[0]) as usize);
         let name = called(profile, role);
         let id = OWN[slot];
         let at: Vec<f64> = (0..names.len()).map(|n| knob_for(profile, slot, n)).collect();

@@ -421,6 +421,8 @@ pub struct Screen {
     /// What the open song is called: its folder's name, or the project
     /// file's it was opened from. None until it has one.
     pub song_name: Signal<Option<String>>,
+    /// The folder [`song_name`](Self::song_name) was read in.
+    song_named: Rc<RefCell<Option<std::path::PathBuf>>>,
     #[cfg(feature = "window")]
     pub(crate) closing: Signal<Option<crate::closing::Prompt>>,
     /// The folder chooser, while it is open.
@@ -494,6 +496,8 @@ pub struct Screen {
     /// Each song's view of the arrangement as this window left it, for the
     /// run: a song shown first fits across the lanes (`crate::song_views`).
     song_views: Rc<RefCell<crate::song_views::SongViews>>,
+    /// The arrangement's page, turned as the song plays (`crate::page_turn`).
+    page_turn: Rc<Cell<crate::page_turn::PageTurn>>,
     /// What the last key did: the bottom line.
     pub key_line: Signal<Option<String>>,
     /// While a sequence waits for its next key, what can follow it: shown
@@ -801,6 +805,7 @@ impl Screen {
             kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
             song_name: Signal::new(None),
+            song_named: Rc::default(),
             #[cfg(feature = "window")]
             closing: Signal::new(None),
             picking: Signal::new(None),
@@ -835,6 +840,7 @@ impl Screen {
             pointer_on: Rc::default(),
             zooms: Rc::default(),
             song_views: Rc::default(),
+            page_turn: Rc::default(),
             key_line: Signal::new(None),
             which_key: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
@@ -1421,6 +1427,7 @@ impl Screen {
         }
         *self.presentation.borrow_mut() = Presentation::default();
         self.choices.switched();
+        self.song_views.borrow_mut().another_song();
         self.item_views.clear();
         self.riding.clone().set(Default::default());
         if let Some(queue) = self.engine_asks.borrow_mut().as_mut() {
@@ -2504,12 +2511,7 @@ impl Screen {
     /// shown in this run, as it was left after (`crate::song_views`).
     #[tracing::instrument(skip_all, name = "ui.follow_song_view")]
     fn follow_song_view(&self) {
-        let set = self.set.peek();
-        let key = set.current;
-        let part = key
-            .and_then(|entry| set.songs.iter().find(|song| song.entry == entry))
-            .and_then(|song| song.part);
-        drop(set);
+        let (key, part) = (self.set.peek().current, self.part_shown());
         let geometry = self.geometry.borrow().clone();
         let to = {
             let studio = self.platform.studio.borrow();
@@ -2533,6 +2535,42 @@ impl Screen {
         if let Some(actions) = to.filter(|actions| !actions.is_empty()) {
             self.run_actions(actions.into_iter().map(Action::from).collect());
         }
+    }
+
+    /// The arrangement turns its page as the playhead leaves it.
+    fn turn_page(&self) {
+        let playing = self.transport.peek().playing;
+        let Some(across_px) = self.geometry.borrow().as_deref().map(|geometry| geometry.visible.w) else {
+            return;
+        };
+        let (view, gesturing) = {
+            let studio = self.platform.studio.borrow();
+            let view = &studio.timeline().view;
+            ((view.zoom, view.scroll), studio.gesturing())
+        };
+        if view.0 <= 0.0 || across_px <= 0.0 || gesturing || self.song_views.borrow().settling() {
+            return;
+        }
+        let page = crate::page_turn::Page {
+            from: view.1,
+            across: across_px / view.0,
+        };
+        let Some(song) = self.song_views.borrow_mut().span_of(self.part_shown(), &self.project.peek()) else {
+            return;
+        };
+        let mut turning = self.page_turn.get();
+        let to = turning.turn(playing.then(|| f64::from(*self.playhead.peek())), page, song);
+        self.page_turn.set(turning);
+        if let Some(at) = to {
+            self.run_actions(vec![timeline::TimelineAction::ScrollTo { at }.into()]);
+        }
+    }
+
+    /// The part of a show that is the song shown, when it's one.
+    fn part_shown(&self) -> Option<(f64, f64)> {
+        let set = self.set.peek();
+        let entry = set.current?;
+        set.songs.iter().find(|song| song.entry == entry)?.part
     }
 
     /// A zoom key's frame (`z z`, `z v`…), fitted to the arrangement's
@@ -3618,7 +3656,7 @@ impl Screen {
             return;
         }
         if let Some(before) = ran.stepped_from {
-            self.platform.studio.borrow_mut().stepped_apart(ran.song, before);
+            self.platform.studio.borrow_mut().stepped_apart(ran.song, before, ran.way);
         }
         if matches!(asked, AskedFor::Reverse(_)) {
             self.platform.studio.borrow().host().finish_reversal();
@@ -3857,12 +3895,17 @@ impl Screen {
     /// The open song's name, as its tab shows it.
     fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
-        // The source already tells us whether this is a directory. Even
-        // checking its metadata can block a frame on a busy volume.
+        // Looked up once a song: even checking a folder's metadata can block
+        // a frame on a busy volume.
         let name = {
             let hub = hub.borrow();
-            match hub.session_folder() {
-                Some(folder) => folder.file_name().map(|name| name.to_string_lossy().into_owned()),
+            let folder = hub.session_folder();
+            if folder.is_some() && *self.song_named.borrow() == folder {
+                return;
+            }
+            self.song_named.borrow_mut().clone_from(&folder);
+            match folder {
+                Some(folder) => Some(studio_engine::song_name(&folder)),
                 None => hub
                     .engine()
                     .imported_from()
@@ -3933,6 +3976,7 @@ impl Screen {
         song.and_then(|folder| folder.parent().map(std::path::Path::to_path_buf))
             .or_else(|| self.platform.home.as_ref().map(|home| home.home.songs.clone()))
             .filter(|folder| folder.is_dir())
+            .or_else(std::env::home_dir)
             .unwrap_or_else(|| std::path::PathBuf::from("/"))
     }
 
@@ -3951,7 +3995,9 @@ impl Screen {
             .map(|home| home.home.songs.clone())
             // A fresh profile has no Songs folder yet. The first save
             // creates it along with the song, where Add songs looks.
-            .filter(|songs| !songs.exists() || songs.is_dir());
+            .filter(|songs| !songs.exists() || songs.is_dir())
+            // Nor made while its drive is away.
+            .filter(|songs| !launcher_home::drive::is_away(songs));
         let mut picking = self.picking;
         picking.set(Some(crate::folder_pick::Pick {
             what: crate::folder_pick::For::FirstSave { name },
@@ -3960,7 +4006,12 @@ impl Screen {
     }
 
     pub(crate) fn choose_project(&self) {
-        let at = std::env::home_dir().unwrap_or_else(|| self.folder_to_start_in());
+        let near = self.folder_to_start_in();
+        // Nothing open and no songs kept yet: the person's own folder.
+        let at = match std::env::home_dir() {
+            Some(home) if near.parent().is_none() => home,
+            _ => near,
+        };
         let mut picking = self.picking;
         picking.set(Some(crate::folder_pick::Pick {
             what: crate::folder_pick::For::OpenProject,
@@ -3972,17 +4023,13 @@ impl Screen {
     pub fn folder_picked(&self, what: &crate::folder_pick::For, folder: &std::path::Path) {
         match what {
             crate::folder_pick::For::OpenProject => {
-                let path = if folder.extension().is_some_and(|e| e.eq_ignore_ascii_case("session")) {
-                    folder.parent().unwrap_or(folder)
-                } else {
-                    folder
-                };
-                crate::launcher::press_open(self, &path.display().to_string());
+                crate::launcher::press_open(self, &folder.display().to_string());
             }
             crate::folder_pick::For::BassPresets(chosen)
             | crate::folder_pick::For::Masters(chosen)
             | crate::folder_pick::For::Recovery(chosen) => chosen.call(folder.to_owned()),
             crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
+            crate::folder_pick::For::NewSong { .. } => crate::launcher::press_new_in(self, folder),
             crate::folder_pick::For::FirstSave { .. } => {
                 // Use the same folder lock and recent-project registration as
                 // an automatic first save. Finish before the next File > Open.
@@ -4185,6 +4232,7 @@ impl Screen {
         // window follows before any takes in what arrived.
         self.follow_sets(now);
         self.follow_song_view();
+        self.turn_page();
         let song = self.platform.studio.borrow().songs();
         let mut heard = self.tuning_heard;
         if heard.peek().song() != song {
@@ -4841,9 +4889,7 @@ impl Screen {
             denominator: state.meter.denominator,
             rate: state.rate.hz(),
             play_rate: state.play_rate,
-            loop_range: state
-                .loop_range
-                .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
+            loop_range: self.platform.studio.borrow().loop_range(),
         };
         let mut transport = self.transport;
         // Where a playback starts: what Play pressed again goes back to.
@@ -5132,7 +5178,7 @@ pub fn App() -> Element {
     // outside `App` (app-shell's top bar), so `App`'s scope would leave
     // them dropped under a reader, and warn on every render (#1402).
     let sets = use_hook(move || Signal::new_in_scope(screensets(&starting), ScopeId::ROOT));
-    let class = use_window_class();
+    let class = use_window_class(sets);
     let dock = use_dock_provider(sets, class, catalog());
     use_hook({
         let screen = screen.clone();
@@ -5155,6 +5201,7 @@ pub fn App() -> Element {
         }
     });
     use_context_provider(|| components::WindowKeys(keys_home));
+    let lost_keys = try_use_context::<crate::dialogs::KeysHome>();
     #[cfg(feature = "window")]
     let close_prompt = rsx! {crate::closing::ConfirmClose {}};
     #[cfg(not(feature = "window"))]
@@ -5172,10 +5219,15 @@ pub fn App() -> Element {
             tabindex: "0",
             // The window takes keys from the start, before anything in it is
             // clicked (a key otherwise goes nowhere until a click focuses it).
-            onmounted: move |evt: MountedEvent| async move {
+            onmounted: move |evt: MountedEvent| {
                 body.set(Some(evt.data()));
-                // A host that can't focus leaves keys to the first click.
-                let _ = evt.set_focus(true).await;
+                if let Some(lost) = &lost_keys {
+                    lost.is(evt.data());
+                }
+                async move {
+                    // A host that can't focus leaves keys to the first click.
+                    let _ = evt.set_focus(true).await;
+                }
             },
             onmousedown: move |_| presses += 1,
             // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…),
@@ -5212,6 +5264,7 @@ pub fn App() -> Element {
             }
             SignalPedalHere {}
             crate::status::Bar {}
+            crate::steps::List {}
             // An open inside the window, over everything while it runs.
             crate::opening::OpeningOver {}
             // The lights link's menu, as the mode selector's.
@@ -5574,8 +5627,10 @@ pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent) {
     // Home isn't a session: no transport, no which-key; its
     // own fields take the typing.
     // (A panel that said the key is its own, Ignition's arrangement
-    // there, takes the profile's keys all the same.)
-    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
+    // there, takes the profile's keys all the same.) Open and New are
+    // asked for here as over a song.
+    let at_home = screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER);
+    if at_home && !screen.key_claimed() && !opens_a_song(&e.key().to_string(), held) {
         return;
     }
     // Typing, then the focused panel's tools (a key one used
@@ -5595,6 +5650,26 @@ pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent) {
         && screen.key(chord, e.is_auto_repeating(), used)
     {
         e.prevent_default();
+    }
+}
+
+/// Whether `key` is Open's or New's: Ctrl (⌘ on a Mac) with O or N.
+fn opens_a_song(key: &str, held: Modifiers) -> bool {
+    let one = held.ctrl() != held.meta() && !held.alt() && !held.shift();
+    one && matches!(key, "o" | "O" | "n" | "N")
+}
+
+#[cfg(test)]
+#[test]
+fn on_home_open_and_new_are_keys_and_typing_is_not() {
+    assert!(opens_a_song("o", Modifiers::CONTROL) && opens_a_song("n", Modifiers::META));
+    for (key, held) in [
+        ("o", Modifiers::empty()),
+        ("O", Modifiers::SHIFT),
+        ("s", Modifiers::CONTROL),
+        ("o", Modifiers::CONTROL | Modifiers::ALT),
+    ] {
+        assert!(!opens_a_song(key, held), "{key} {held:?}");
     }
 }
 
@@ -6401,6 +6476,36 @@ mod input_menu_tests {
 }
 
 #[cfg(test)]
+mod wide_tests {
+    use super::{FormClass, Screensets, carry_over, holds, layout, wide_layout};
+    use dock_model::dockspace::{Shown, Side};
+    use dock_model::screenset::Screenset;
+
+    fn on(name: &str) -> Screensets {
+        let holds = holds(name).expect("this window shows it");
+        Screensets::new(vec![
+            Screenset::new(name)
+                .with(FormClass::Desk, layout(holds))
+                .with(FormClass::Wide, wide_layout(holds)),
+        ])
+    }
+
+    #[test]
+    fn the_mixer_opened_on_a_desk_stays_when_the_window_gets_wide() {
+        let mut sets = on("Session");
+        sets.current(FormClass::Desk).set_shown(Side::Bottom, Shown::Open);
+        sets.current(FormClass::Desk).set_edge_size(Side::Bottom, 512.0);
+        carry_over(&mut sets, FormClass::Desk, FormClass::Wide);
+        let wide = sets.current(FormClass::Wide).edges.get_mut(Side::Bottom).clone();
+        assert_eq!((wide.shown, wide.size), (Shown::Open, 512.0));
+        // And back, shut meanwhile.
+        sets.current(FormClass::Wide).set_shown(Side::Bottom, Shown::Hidden);
+        carry_over(&mut sets, FormClass::Wide, FormClass::Desk);
+        assert_eq!(sets.current(FormClass::Desk).edges.get_mut(Side::Bottom).shown, Shown::Hidden);
+    }
+}
+
+#[cfg(test)]
 mod faces_tests {
     use super::{Faces, faces_shown};
 
@@ -6892,8 +6997,9 @@ pub struct Viewport(pub Signal<(f64, f64)>);
 /// The dock's form class, followed as the window is resized: an ultrawide
 /// ([`FormClass::desk_window`]) shows each screenset's wide layout, any
 /// other desk window its desk one. Each class keeps its own working copy
-/// (a divider dragged), so turning wide and back loses nothing.
-fn use_window_class() -> Signal<FormClass> {
+/// (a divider dragged), so turning wide and back loses nothing; where the
+/// two are laid out alike, what was open stays open ([`carry_over`]).
+fn use_window_class(mut sets: Signal<Screensets>) -> Signal<FormClass> {
     let viewport: Option<Viewport> = try_use_context();
     let given: Option<WindowSize> = try_use_context();
     let measured = move || match (viewport, given) {
@@ -6904,12 +7010,32 @@ fn use_window_class() -> Signal<FormClass> {
     // In the root's scope, as the screensets are ([`App`]).
     let mut class = use_hook(move || Signal::new_in_scope(measured(), ScopeId::ROOT));
     use_effect(move || {
-        let now = measured();
-        if *class.peek() != now {
+        let (was, now) = (*class.peek(), measured());
+        if was != now {
+            carry_over(&mut sets.write(), was, now);
             class.set(now);
         }
     });
     class
+}
+
+/// Whether an ultrawide shows a screenset holding `holds` its own way.
+fn apart_when_wide(holds: Holds) -> bool {
+    holds.centre == "arrangement" && matches!(holds.under, Some(("mixer", _)))
+}
+
+/// The window went from `was` to `now`: a screenset both show alike keeps
+/// what's on screen (the mixer opened, a divider dragged), where each class
+/// starting from its own copy would shut it.
+fn carry_over(sets: &mut Screensets, was: FormClass, now: FormClass) {
+    let alike = sets
+        .active_set()
+        .and_then(|set| holds(&set.name))
+        .is_some_and(|holds| !apart_when_wide(holds));
+    if alike {
+        let shown = sets.current(was).clone();
+        *sets.current(now) = shown;
+    }
 }
 
 /// The mixer's width beside the arrangement on an ultrawide, logical px:
@@ -6922,14 +7048,9 @@ pub const MIXER_BESIDE: f32 = 1070.0;
 /// Studio's main window, `apps/studio/src/stage.rs:126-131`); any other
 /// screenset as on a desk.
 pub fn wide_layout(holds: Holds) -> Dockspace {
-    let Holds {
-        centre: "arrangement",
-        under: Some(("mixer", _)),
-        ..
-    } = holds
-    else {
+    if !apart_when_wide(holds) {
         return layout(holds);
-    };
+    }
     let mut space = layout(Holds { under: None, ..holds });
     let arrangement = space
         .of_kind("arrangement")

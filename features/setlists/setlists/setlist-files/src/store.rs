@@ -2,14 +2,15 @@
 //! [`SetlistStore`] Studio runs.
 //!
 //! Every answer reads the folders again, so a file another machine synced
-//! in (or a person edited) is what's answered: nothing is kept between
-//! calls. A file that doesn't read is a [`FileProblem`] beside what did;
+//! in (or a person edited) is what's answered. Only which songs a folder
+//! holds is kept between calls, until something in it comes or goes. A file that doesn't read is a [`FileProblem`] beside what did;
 //! it never stops the rest loading.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Component, Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
+    time::SystemTime,
 };
 
 use people::{Org, Person, PersonKey, Team, TeamId, sharing_an_account};
@@ -77,6 +78,20 @@ pub struct FolderStore<F: Files = Disk> {
     files: F,
     /// One change at a time: each reads, decides and writes.
     writing: Mutex<()>,
+    /// What each folder of the songs held when it was last looked in, and
+    /// when that was so: a songs folder holds a hundred thousand files, and
+    /// one press in a setlist reads it three times.
+    seen: Mutex<BTreeMap<PathBuf, (SystemTime, Arc<InFolder>)>>,
+}
+
+/// What a look for songs wants of a folder, sorted.
+#[derive(Debug, Default)]
+struct InFolder {
+    songs: Vec<PathBuf>,
+    sessions: Vec<PathBuf>,
+    history: bool,
+    /// Its folders, and what may be one (a link, asked each time).
+    folders: Vec<(PathBuf, Option<bool>)>,
 }
 
 /// What the folders hold, read.
@@ -199,6 +214,41 @@ fn on_disk(root: &Path, path: &RelativePath) -> PathBuf {
 }
 
 /// Write `text` to `path` whole or not at all.
+/// A folder of the songs' folder: the name of the one it's in, if it isn't
+/// in the songs' folder itself, and its own.
+fn folder_names(place: &RelativePath) -> (Option<&str>, &str) {
+    let mut names = place.as_str().rsplit('/');
+    let name = names.next().unwrap_or_default();
+    (names.next(), name)
+}
+
+/// The sessions with no song file that share a title or an id (each song's
+/// `Album`), told apart by the folder they're in: every one's title says it,
+/// and every one's id but the first's, which a setlist may name already.
+fn tell_apart(placed: &mut [(Placed, Option<PathBuf>)]) {
+    let mut ids: BTreeMap<SongId, usize> = BTreeMap::new();
+    let mut titles: BTreeMap<String, usize> = BTreeMap::new();
+    for (Placed { song, .. }, _) in placed.iter() {
+        *ids.entry(song.id.clone()).or_default() += 1;
+        *titles.entry(song.title.clone()).or_default() += 1;
+    }
+    let mut met = BTreeSet::new();
+    for (placed, file) in placed {
+        let is_first = met.insert(placed.song.id.clone());
+        let is_alone = ids[&placed.song.id] < 2 && titles[&placed.song.title] < 2;
+        let (Some(above), name) = folder_names(&placed.folder) else {
+            continue;
+        };
+        if is_alone || file.is_some() {
+            continue;
+        }
+        placed.song.title = format!("{} · {}", above.trim(), old::title_of(name));
+        if !is_first && let Some(id) = slug(&format!("{above} {name}")) {
+            placed.song.id = SongId(id);
+        }
+    }
+}
+
 fn write_file(files: &impl Files, path: &Path, text: &str) -> Result<(), SetlistError> {
     files.write(path, text).map_err(files_error(path))
 }
@@ -225,6 +275,7 @@ impl<F: Files> FolderStore<F> {
             folders,
             files,
             writing: Mutex::new(()),
+            seen: Mutex::default(),
         }
     }
 
@@ -242,6 +293,7 @@ impl<F: Files> FolderStore<F> {
         let mut loaded = Loaded::default();
         let mut placed = Vec::new();
         self.songs_in(&self.folders.songs.clone(), 0, &mut placed, &mut loaded);
+        tell_apart(&mut placed);
         let mut library = Vec::new();
         for (song, file) in placed {
             match loaded.song_files.contains_key(&song.song.id) || library.iter().any(|p: &Placed| p.song.id == song.song.id) {
@@ -323,14 +375,15 @@ impl<F: Files> FolderStore<F> {
 
     /// Every song under `folder`: a folder with a song file is that song;
     /// one with session text and no song file is a song named for the
-    /// folder (old Studio's songs were session folders); a song's folder
+    /// folder (old Studio's songs were session folders) or its session's file
+    /// ([`song::session_title`]); a song's folder
     /// isn't looked into further (its arrangements are its own).
     fn songs_in(&self, folder: &Path, depth: usize, out: &mut Vec<(Placed, Option<PathBuf>)>, loaded: &mut Loaded) {
         if depth > DEPTH {
             return;
         }
-        let entries = listing(&self.files, folder, &mut loaded.problems);
-        let song_files: Vec<&PathBuf> = entries.iter().filter(|p| self.files.is_file(p) && has_extension(p, SONG)).collect();
+        let here = self.look_in(folder, &mut loaded.problems);
+        let song_files: Vec<&PathBuf> = here.songs.iter().filter(|p| self.files.is_file(p)).collect();
         let place = relative(&self.folders.songs, folder);
         if let (Some(file), Some(place)) = (song_files.first(), place.clone()) {
             for extra in &song_files[1..] {
@@ -347,24 +400,80 @@ impl<F: Files> FolderStore<F> {
             }
             return;
         }
-        let is_session =
-            entries.iter().any(|p| self.files.is_file(p) && has_extension(p, SESSION)) || self.files.is_file(&folder.join(HISTORY));
+        let is_session = here.history || here.sessions.iter().any(|p| self.files.is_file(p));
         if is_session && let Some(place) = place.filter(|place| !place.is_here()) {
-            let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let title = old::title_of(&name);
-            if let Some(id) = slug(&name) {
+            let texts: Vec<String> = here
+                .sessions
+                .iter()
+                .filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned()))
+                .collect();
+            let (above, name) = folder_names(&place);
+            let title = song::session_title(above, name, &texts);
+            // A setlist knows it by its folder, unless the folder is one of
+            // its song's (every song's `Mix`).
+            let known = if Some(title) == above.map(str::trim) { title } else { name };
+            let title = old::title_of(title);
+            if let Some(id) = slug(known) {
                 let song = Song {
                     id: SongId(id),
-                    artist: old::artist_of(&name),
+                    artist: old::artist_of(name),
                     ..Song::titled(&title)
                 };
                 out.push((Placed { folder: place, song }, None));
             }
             return;
         }
-        for entry in entries.iter().filter(|p| self.files.is_dir(p)) {
-            self.songs_in(entry, depth + 1, out, loaded);
+        for (entry, known) in &here.folders {
+            if known.unwrap_or_else(|| self.files.is_dir(entry)) {
+                self.songs_in(entry, depth + 1, out, loaded);
+            }
         }
+    }
+
+    /// What `folder` holds of songs and folders: read again only once an
+    /// entry of it came, went or was renamed.
+    fn look_in(&self, folder: &Path, problems: &mut Vec<FileProblem>) -> Arc<InFolder> {
+        let seen = || self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        // Asked before it's read: a change meanwhile shows the next time.
+        let changed = self.files.changed(folder);
+        if let Some(changed) = changed
+            && let Some((at, here)) = seen().get(folder)
+            && *at == changed
+        {
+            return Arc::clone(here);
+        }
+        let entries = match self.files.listed(folder) {
+            Ok(entries) => entries,
+            Err(why) => {
+                problems.push(problem(folder, why));
+                return Arc::default();
+            }
+        };
+        let mut here = InFolder::default();
+        for (path, is_folder) in entries {
+            let name = path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
+            if name == HISTORY {
+                here.history = is_folder.map_or_else(|| self.files.is_file(&path), |folder| !folder);
+            } else if name.starts_with('.') {
+                // Hidden.
+            } else if is_folder == Some(true) {
+                here.folders.push((path, is_folder));
+            } else if has_extension(&path, SONG) {
+                here.songs.push(path);
+            } else if has_extension(&path, SESSION) {
+                here.sessions.push(path);
+            } else if is_folder.is_none() {
+                here.folders.push((path, None));
+            }
+        }
+        here.songs.sort();
+        here.sessions.sort();
+        here.folders.sort();
+        let here = Arc::new(here);
+        if let Some(changed) = changed {
+            seen().insert(folder.to_path_buf(), (changed, Arc::clone(&here)));
+        }
+        here
     }
 
     fn setlists_in(&self, folder: &Path, depth: usize, found: &mut Found, loaded: &mut Loaded) {

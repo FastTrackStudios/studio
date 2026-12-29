@@ -148,6 +148,13 @@ pub trait BlockProcessor: Send {
         false
     }
 
+    /// Which of an EQ's bands (the first is bit 0) were saved with the engine
+    /// before and keep its curves ([`eq::StageEngine`]). Said when the block
+    /// is built, before its values. Every other block has none.
+    fn keep_old_curves(&mut self, bands: u32) {
+        let _ = bands;
+    }
+
     /// Clear its state (filters, tails, envelopes), keeping its parameters.
     fn reset(&mut self);
 

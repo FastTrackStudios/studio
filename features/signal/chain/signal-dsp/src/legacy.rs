@@ -11,7 +11,9 @@
 //!   on (on when it was used and on), and the shape, frequency, gain, Q
 //!   and slope of each band the block named, the gain scale and the output
 //!   when it named them. The values are written as `f64`, so they reach the
-//!   engine as they are and play the old bits (`tests/legacy_eq.rs`).
+//!   engine as they are and play the old bits (`tests/legacy_eq.rs`). A
+//!   band whose slope is still the saved one keeps that engine's curve too
+//!   ([`old_curves`]).
 //! - **`nam`** is the `nam` contract's: `input_db` and `output_db`, which
 //!   were `input` and `output` (same range, same dB).
 //!
@@ -99,20 +101,10 @@ fn same(value: f32) -> f32 {
 #[must_use]
 pub fn upgrade(preset: &Preset) -> Preset {
     let mut preset = preset.clone();
-    // A macro naming an old id says its block is old, even one that holds
-    // no value of its own (every value at the old defaults).
-    let named_old = |lane: &str, block: &BlockSpec| {
-        let kind = kind(block);
-        preset
-            .macros
-            .iter()
-            .flat_map(|m| &m.targets)
-            .any(|t| t.lane == lane && t.block == block.id && kind.is_some_and(|kind| only_old(kind, &t.param)))
-    };
     let mut old_blocks: Vec<(String, String, Kind)> = Vec::new();
     for at in 0..preset.lanes.len() {
         for b in 0..preset.lanes[at].blocks.len() {
-            let forced = named_old(&preset.lanes[at].name, &preset.lanes[at].blocks[b]);
+            let forced = named_old(&preset, &preset.lanes[at].name, &preset.lanes[at].blocks[b]);
             let lane = &mut preset.lanes[at];
             if let Some(kind) = upgrade_block(&mut lane.blocks[b], forced) {
                 old_blocks.push((lane.name.clone(), lane.blocks[b].id.clone(), kind));
@@ -133,6 +125,59 @@ pub fn upgrade(preset: &Preset) -> Preset {
         }
     }
     preset
+}
+
+/// Whether a macro names `block` by an old id: that says it is old, even one
+/// that holds no value of its own (every value at the old defaults).
+fn named_old(preset: &Preset, lane: &str, block: &BlockSpec) -> bool {
+    let kind = kind(block);
+    preset
+        .macros
+        .iter()
+        .flat_map(|m| &m.targets)
+        .any(|t| t.lane == lane && t.block == block.id && kind.is_some_and(|kind| only_old(kind, &t.param)))
+}
+
+/// Which bands (the first is bit 0) of `lane`'s EQ block `id` keep the
+/// curves of the engine they were saved with, as `saved` was before
+/// [`upgrade`]: all of an old block's, but those whose slope was set since,
+/// under its new id.
+///
+/// A cut between two whole slopes and a Flat Tilt off 48 kHz are designed
+/// anew since #2469, up to 5 dB from what they were. A song doesn't change by
+/// itself.
+#[must_use]
+pub(crate) fn old_curves(saved: &Preset, lane: &str, id: &str) -> u32 {
+    #[cfg(feature = "fx")]
+    {
+        let block = saved
+            .lanes
+            .iter()
+            .filter(|l| l.name == lane)
+            .flat_map(|l| &l.blocks)
+            .find(|block| block.id == id);
+        let Some(block) = block else { return 0 };
+        let named = named_old(saved, lane, block);
+        core::iter::successors(Some(block), |block| block.fallback.as_deref())
+            .filter(|block| kind(block) == Some(Kind::Eq))
+            .find(|block| named || block.params.keys().any(|key| only_old(Kind::Eq, key)))
+            .map_or(0, |block| {
+                (0..plugin_processors::eq::BANDS)
+                    .filter(|band| !block.params.contains_key(&eq_slope(*band)))
+                    .fold(0, |bands, band| bands | 1 << band)
+            })
+    }
+    #[cfg(not(feature = "fx"))]
+    {
+        let _ = (saved, lane, id);
+        0
+    }
+}
+
+/// Band `band`'s slope, by its new id.
+#[cfg(feature = "fx")]
+fn eq_slope(band: usize) -> String {
+    plugin_processors::eq::legacy::contract_id(&alloc::format!("band.{}.slope", band + 1)).unwrap_or_default()
 }
 
 /// `block`, written with old ids, read into the new ones: how a block

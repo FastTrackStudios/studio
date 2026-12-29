@@ -70,10 +70,7 @@ pub fn wanted(
         return None;
     }
     match path {
-        Some(path) if something_to_read(path) => Some(
-            path.file_stem()
-                .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned()),
-        ),
+        Some(path) if something_to_read(path) => Some(studio_engine::song_name(path)),
         Some(_) => None,
         None => setlists.last().cloned(),
     }
@@ -119,6 +116,23 @@ impl Splash {
         }
     }
 
+    /// A splash that says `name` waits for another Session to close it, on
+    /// screen from now until it's dropped.
+    pub fn waiting(name: &str) -> Option<Waiting> {
+        let mut splash = Splash::spawn(name)?;
+        let progress = Progress::began(name, Opening::Waiting, 0.0);
+        splash.say(&Line::Show { progress }).then_some(Waiting(Some(splash)))
+    }
+
+    /// Its window goes, then its process is collected, with nobody waiting
+    /// for it.
+    fn end(mut self) {
+        let _ = self.say(&Line::Close);
+        let Splash { mut child, stdin } = self;
+        drop(stdin);
+        let _ = std::thread::Builder::new().name("splash end".into()).spawn(move || child.wait());
+    }
+
     fn say(&mut self, line: &Line) -> bool {
         let text = serde_json::to_string(line).expect("our own values serialize");
         writeln!(self.stdin, "{text}").and_then(|()| self.stdin.flush()).is_ok()
@@ -154,6 +168,17 @@ impl Splash {
             let _ = splash.child.wait();
         });
         Following { stop }
+    }
+}
+
+/// A splash on screen while another Session closes.
+pub struct Waiting(Option<Splash>);
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        if let Some(splash) = self.0.take() {
+            splash.end();
+        }
     }
 }
 
@@ -345,6 +370,14 @@ mod tests {
             wanted(Some(&root.path().join("New Song")), &[], false, false, &none),
             None,
             "a New project is instant"
+        );
+        let mix = there.join("Mix");
+        std::fs::create_dir(&mix).unwrap();
+        std::fs::write(mix.join("Song.session"), "").unwrap();
+        assert_eq!(
+            wanted(Some(&mix), &[], false, false, &none),
+            Some("Song".into()),
+            "a song's own folder for its mix"
         );
         assert_eq!(wanted(Some(&there), &[], true, false, &none), None, "headless");
         assert_eq!(wanted(Some(&there), &[], false, true, &none), None, "joining: the host loaded it");

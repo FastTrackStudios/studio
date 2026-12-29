@@ -86,7 +86,7 @@ pub(crate) fn travel(level: f32) -> f64 {
 pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Levels, hover: Option<&'static str>) -> Values {
     let own = track.color.map(|c| Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
     let colour = look.track(own);
-    let tint = own.map_or(look.mixer.strip, |_| colour.mix(Color::rgb(0, 0, 0), 0.3));
+    let tint = own.map_or(look.mixer.strip, |_| look.mixer.strip.mix(colour, look.tracks.tint));
     let label = level_label(track.volume);
     let peak = levels.hold_left.max(levels.hold_right);
     // Keep fitting off the meter paint path. Console has a one-pixel

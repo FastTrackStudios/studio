@@ -25,4 +25,4 @@ tokio = { workspace = true, features = ["sync", "macros", "rt"] }
 media.workspace = true
 parameters.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }

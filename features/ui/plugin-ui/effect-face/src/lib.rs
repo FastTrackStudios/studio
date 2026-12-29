@@ -33,7 +33,7 @@ pub use self::face::{
     tempo, typed_beats,
 };
 pub use self::manifest::{Also, Drawing, Law, Manifest, PackageKind, Place, SyncedSpec};
-pub use self::schema::{Algorithms, Schema};
+pub use self::schema::{Added, Algorithms, Schema};
 
 /// A manifest's text read as a manifest (not yet checked).
 ///

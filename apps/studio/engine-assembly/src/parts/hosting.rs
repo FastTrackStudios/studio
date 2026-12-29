@@ -694,6 +694,32 @@ impl Engine {
         self.slot_problems(false)
     }
 
+    /// What each of `slots`' plug-ins shows for its parameters, in the
+    /// plug-in's own order. One that isn't running, or doesn't answer,
+    /// isn't in it; nothing is while the engine is making effects.
+    pub fn shown_values(&self, slots: &[u64]) -> BTreeMap<u64, Vec<String>> {
+        let (host, instances) = {
+            let Ok(mix) = self.settled_mix() else { return BTreeMap::new() };
+            let Some(hosting) = mix.hosting.as_ref() else {
+                return BTreeMap::new();
+            };
+            let instances: Vec<(u64, InstanceId)> = slots
+                .iter()
+                .filter_map(|slot| Some((*slot, mix.effects.get(&Effect::Block(*slot))?.instance?)))
+                .collect();
+            (Arc::clone(&hosting.host), instances)
+        };
+        let texts = |instance: InstanceId| {
+            let parameters = host.parameters(instance)?;
+            let text = |p: &parameters::Parameter| host.value_text(instance, p.id.clone(), host.value(instance, p.id.clone())?);
+            parameters.iter().map(text).collect::<Result<Vec<_>, _>>()
+        };
+        instances
+            .into_iter()
+            .filter_map(|(slot, instance)| Some((slot, texts(instance).ok()?)))
+            .collect()
+    }
+
     /// Include pending inserts for the window only. Replacement tools
     /// should never propose replacing a plug-in still on its way.
     pub fn pending_or_missing(&self) -> Option<Vec<(u64, String)>> {

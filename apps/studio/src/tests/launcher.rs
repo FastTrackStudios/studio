@@ -17,7 +17,7 @@ use studio_engine::{Config, Output};
 /// machine (423 ms at load 40, 40 ms alone).
 const NEW_PROJECT_MS: f64 = 300.0;
 
-fn places(root: &std::path::Path) -> Places {
+pub(super) fn places(root: &std::path::Path) -> Places {
     Places {
         home: launcher_home::Places {
             songs: root.join("Songs"),
@@ -102,6 +102,81 @@ fn a_recent_project_opens_again_and_comes_first() {
             .is_some_and(|load| load.finished() && load.name == "Untitled"),
         "a load, over"
     );
+}
+
+/// The card lay over the window till the engine had made all of a song, its
+/// last file too, and then till the whole of it had been sent to the window
+/// (one of 228 files: 98 s, and 10 more). The window has it, the real one,
+/// as soon as it's read: that's the end of the card, not of the load.
+#[test]
+fn a_song_is_in_the_window_before_the_engine_is_done_with_it() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = std::rc::Rc::new(places(root.path()));
+    let network = Arc::new(carrier_fake::FakeNetwork::new());
+    let mut running = super::two_studios::Running::on(network, super::common::engine(), 1, carrier::ConnectionAction::Share);
+    let song = home::new_project(&mut running.hub, &places, 0.0).expect("a new project");
+    let track = track::TrackId(1);
+    let add = track::TrackAction::AddTrack {
+        track: track::Track::new(track, "Drums"),
+    };
+    running.engine.project.execute_all(vec![add.into()]).expect("a song");
+    home::new_project(&mut running.hub, &places, 0.0).expect("another, shown now");
+    super::two_studios::settle(&mut [&mut running]);
+    assert_eq!(running.person.borrow().project().tracks.len(), 0);
+
+    home::open_project(&mut running.hub, &places, &song, 0.0).expect("opening");
+    assert!(running.hub.windows_wait(), "the load is laid over the last song");
+    let before = running.hub.sent();
+    while running.hub.windows_wait() {
+        assert!(running.hub.step_opening(0.0).is_none(), "not over before the window has it");
+        std::thread::yield_now();
+    }
+    assert!(running.hub.opening_in_window(), "the engine's part is still to be looked at");
+    assert!(running.engine.loading.loading(), "nor is the load over");
+    assert_eq!(running.person.borrow().project().tracks.len(), 1, "with nothing received");
+    assert_eq!(places.recents().list()[0].title, "Untitled", "and it's noted");
+    opened(&mut running.hub).expect("opens");
+    running.hub.receive(0.0);
+    let said = running.hub.sent() - before;
+
+    // What's done in it is done in the song itself, both ways.
+    let rename = |name: &str| track::TrackAction::RenameTrack {
+        id: track,
+        name: name.into(),
+    };
+    super::common::run(&running.person, rename("Kit")).expect("an edit");
+    super::two_studios::settle(&mut [&mut running]);
+    let named = |state: project::ProjectState| state.tracks.get(track).map(|track| track.name.clone());
+    assert_eq!(named(running.engine.project.state()).as_deref(), Some("Kit"));
+    running
+        .engine
+        .project
+        .execute_all(vec![rename("Drum kit").into()])
+        .expect("an edit");
+    super::two_studios::settle(&mut [&mut running]);
+    assert_eq!(named(running.person.borrow().project()).as_deref(), Some("Drum kit"));
+
+    // The same song opened with no copies made: the window is sent it.
+    home::new_project(&mut running.hub, &places, 0.0).expect("another, shown now");
+    super::two_studios::settle(&mut [&mut running]);
+    let before = running.hub.sent();
+    let work = move |engine: &studio_engine::Engine| engine.open_song_file(&song).map(drop).map_err(|why| why.to_string());
+    let then = Box::new(|hub: &mut Hub, now_ms: f64| {
+        hub.follow(now_ms);
+        Ok(())
+    });
+    running
+        .hub
+        .open_apart("Song", loading::Opening::Session, work, then)
+        .expect("opening");
+    while running.hub.step_opening(0.0).is_none() {
+        running.hub.receive(0.0);
+        running.person.borrow_mut().receive(0.0);
+        std::thread::yield_now();
+    }
+    assert_eq!(running.person.borrow().project().tracks.len(), 1);
+    let sent = running.hub.sent() - before;
+    assert!(said < sent, "which song it is ({said}), and not the song too ({sent})");
 }
 
 #[test]
@@ -253,14 +328,25 @@ fn a_song_not_on_this_machine_or_without_a_chart_says_why() {
     );
 }
 
+/// A Studio's network, in a private folder `name` of its own.
+fn network_in(root: &std::path::Path, name: &str) -> studio_assembly::LocalNetwork {
+    use std::os::unix::fs::PermissionsExt as _;
+    let folder = root.join(name);
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("private");
+    studio_assembly::local_network_in(&folder)
+}
+
 #[test]
 fn a_folder_opened_from_home_is_locked_and_another_studio_is_refused_it() {
     let root = tempfile::tempdir().expect("a folder");
     let (song, other) = (root.path().join("Songs/One"), root.path().join("Songs/Two"));
-    // Two Studios' relays, each answering on its socket.
-    let (ours, theirs) = (root.path().join("ours.sock"), root.path().join("theirs.sock"));
-    let _ours = std::os::unix::net::UnixListener::bind(&ours).expect("our relay");
-    let _theirs = std::os::unix::net::UnixListener::bind(&theirs).expect("their relay");
+    // Two Studios' relays, each answering at its door.
+    let (first, second) = (network_in(root.path(), "ours"), network_in(root.path(), "theirs"));
+    let (ours, theirs) = (
+        first.ready_to_share().expect("our relay"),
+        second.ready_to_share().expect("their relay"),
+    );
     let (mine, another) = (home::FolderLocks::default(), home::FolderLocks::default());
     mine.share_on(ours);
     another.share_on(theirs);
@@ -280,8 +366,8 @@ fn the_song_studio_started_on_is_opened_again_after_another() {
     let root = tempfile::tempdir().expect("a folder");
     let (song, other) = (root.path().join("One"), root.path().join("Two"));
     std::fs::create_dir_all(&song).expect("the song");
-    let ours = root.path().join("ours.sock");
-    let _ours = std::os::unix::net::UnixListener::bind(&ours).expect("our relay");
+    let network = network_in(root.path(), "ours");
+    let ours = network.ready_to_share().expect("our relay");
     let studio_assembly::FolderClaim::Host(launch) = studio_assembly::claim_folder(&song, &ours).expect("claimed") else {
         panic!("nobody else has it")
     };
@@ -340,12 +426,23 @@ fn art_is_read_from_a_songs_folder_and_from_beside_a_setlist() {
 /// An engine with two setlists, "sunday" and "friday", of songs 1–2 and
 /// 3–4 (empty sessions in `root`'s songs folder).
 fn two_sets(root: &std::path::Path) -> Hub {
-    use setlist::{Details, Piece, SetlistAction, SetlistId, SetlistStore as _};
     let hub = hub();
-    let engine = hub.engine().clone();
+    two_sets_on(hub.engine(), root);
+    hub
+}
+
+/// The same, played by `engine`; each song has a track of its own name.
+fn two_sets_on(engine: &studio_engine::Engine, root: &std::path::Path) {
+    use setlist::{Details, Piece, SetlistAction, SetlistId, SetlistStore as _};
     let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
     for n in 1..=4 {
-        engine.new_session(&songs.join(format!("Song {n}"))).expect("a session");
+        let name = format!("Song {n}");
+        engine.new_session(&songs.join(&name)).expect("a session");
+        let track = track::Track::new(track::TrackId(1), &name);
+        engine
+            .project
+            .execute_all(vec![track::TrackAction::AddTrack { track }.into()])
+            .expect("a track");
         engine.save().expect("saved");
     }
     engine.open_library(&studio_config::Config {
@@ -384,7 +481,6 @@ fn two_sets(root: &std::path::Path) -> Hub {
         }
     }
     assert!(store.problems().is_empty(), "{:?}", store.problems());
-    hub
 }
 
 fn loaded(hub: &Hub, playing: bool) -> launcher_model::loaded::Loaded {
@@ -489,6 +585,34 @@ fn a_set_opens_apart_from_the_window_and_what_follows_waits_for_it() {
     opened(&mut hub).expect("opened");
     assert_eq!(hub.sets().shown.as_ref(), Some(&friday));
     assert_eq!(*seen.borrow(), Some(EntryId(2)), "then what follows, on the song asked for");
+}
+
+/// The windows have a set's song as soon as it's read too; the set is shown,
+/// and what follows done, once the engine is.
+#[test]
+fn a_sets_song_is_in_the_window_before_the_engine_is_done_with_it() {
+    use setlist::{EntryId, SetlistId};
+    let root = tempfile::tempdir().expect("a folder");
+    let network = Arc::new(carrier_fake::FakeNetwork::new());
+    let mut running = super::two_studios::Running::on(network, super::common::engine(), 1, carrier::ConnectionAction::Share);
+    two_sets_on(&running.engine, root.path());
+    super::two_studios::settle(&mut [&mut running]);
+    let friday = SetlistId("friday".into());
+    home::open_as_it_says(&mut running.hub, &friday, EntryId(1), 0.0).expect("opening");
+    while running.hub.windows_wait() {
+        assert!(running.hub.step_opening(0.0).is_none(), "not over before the window has it");
+        std::thread::yield_now();
+    }
+    assert!(running.hub.follow(0.0), "the window follows in the same frame");
+    let tracks = |person: &crate::studio::Studio| -> Vec<String> {
+        let project = person.project();
+        project.tracks.all().iter().map(|track| track.name.clone()).collect()
+    };
+    assert_eq!(tracks(&running.person.borrow()), ["Song 3"], "with nothing received");
+    assert_eq!(running.hub.sets().shown, None, "the set isn't shown before it's open");
+    opened(&mut running.hub).expect("opens");
+    assert_eq!(running.hub.sets().shown.as_ref(), Some(&friday));
+    assert_eq!(tracks(&running.person.borrow()), ["Song 3"]);
 }
 
 /// A project opened from a file that isn't a session, edited: saved in a

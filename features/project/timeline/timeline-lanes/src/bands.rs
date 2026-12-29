@@ -140,11 +140,12 @@ pub fn hangs(shown: &Shown<'_>) -> bool {
         .any(|at| meets.place(at))
 }
 
-/// How wide a name hung under the ruler is (`band.tag`, 8 px): about 5 px a
-/// character and its inset.
+/// How wide a name hung under the ruler is (`band.tag`, 9 px semibold):
+/// about 5.4 px a character, a capital 7, and its inset.
 #[must_use]
 pub fn tag_width(text: &str) -> f64 {
-    text.chars().count() as f64 * 5.2 + 12.0
+    let wide = |c: char| if c.is_uppercase() { 7.0 } else { 5.4 };
+    text.chars().map(wide).sum::<f64>() + 12.0
 }
 
 /// The regions the lanes draw: condensed, the sections, not a region that

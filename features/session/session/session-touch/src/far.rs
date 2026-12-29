@@ -15,7 +15,7 @@ pub struct Far {
     pub says: String,
     /// Nothing said here reaches it.
     pub cut: bool,
-    /// All is well.
+    /// All is well. Without this and not `cut`, only the sound isn't here.
     pub heard: bool,
     /// The song isn't open there any more (its Session was started again);
     /// what's drawn is how it last was.
@@ -32,10 +32,10 @@ pub struct Closed {
     pub problem: Option<String>,
 }
 
-/// Whether the line is down after `far`: once cut, until all is well again
-/// (between the two, a line being joined takes nothing for sure).
-pub fn is_down(was: bool, far: Option<&Far>) -> bool {
-    far.is_some_and(|far| far.cut || (was && !far.heard))
+/// Whether a press would be lost: not for want of sound, which may come
+/// seconds after the line is up.
+pub fn is_down(far: Option<&Far>) -> bool {
+    far.is_some_and(|far| far.cut)
 }
 
 /// The line down, and whether something was pressed since.
@@ -43,8 +43,6 @@ pub fn is_down(was: bool, far: Option<&Far>) -> bool {
 pub struct Down {
     cut: Signal<bool>,
     refused: Signal<bool>,
-    /// By the song closed there, not by the line.
-    closed: Signal<bool>,
 }
 
 impl Down {
@@ -54,7 +52,7 @@ impl Down {
 
     /// Whether a press goes through; one that doesn't is said.
     fn lets(mut self, far: ReadSignal<Option<Far>>) -> bool {
-        let down = is_down(*self.cut.peek() && !*self.closed.peek(), far.peek().as_ref());
+        let down = is_down(far.peek().as_ref());
         if down && !*self.refused.peek() {
             self.refused.set(true);
         }
@@ -68,19 +66,11 @@ pub fn use_gate() -> Down {
     let host = use_context::<Touch>();
     let far = host.far;
     let mut down = Down {
-        cut: use_signal(|| is_down(false, far.peek().as_ref())),
+        cut: use_signal(|| is_down(far.peek().as_ref())),
         refused: use_signal(|| false),
-        closed: use_signal(|| far.peek().as_ref().is_some_and(|far| far.closed.is_some())),
     };
     use_effect(move || {
-        let far = far.read();
-        // Open again, it takes what's pressed before its sound comes.
-        let was = *down.cut.peek() && !*down.closed.peek();
-        let now = is_down(was, far.as_ref());
-        let closed = far.as_ref().is_some_and(|far| far.closed.is_some());
-        if *down.closed.peek() != closed {
-            down.closed.set(closed);
-        }
+        let now = is_down(far.read().as_ref());
         if *down.cut.peek() != now {
             down.cut.set(now);
             down.refused.set(false);

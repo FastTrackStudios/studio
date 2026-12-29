@@ -475,6 +475,11 @@ fn Panel(face: FaceProps) -> Element {
     });
     let mut cabinet = use_signal(|| false);
     let values = std::array::from_fn(|i| face.values.get(i).copied().unwrap_or(DEFAULTS[i]));
+    let state = face.session.as_ref().and_then(|session| session.state.clone());
+    let on = values[24] >= 0.5;
+    let missing = use_memo(use_reactive((&state, &on), |(state, on)| {
+        bass_channel_dsp::pack::missing(state.as_deref()).filter(|_| on).map(str::to_owned)
+    }));
     let meters = try_use_context::<Live>().and_then(|live| (live.1)());
     let gate = match meters {
         _ if values[2] < 0.5 => "Bypass",
@@ -536,6 +541,14 @@ fn Panel(face: FaceProps) -> Element {
                             }
                         }
                     }
+                }
+            }
+            if let Some(pack) = missing() {
+                div {
+                    "data-speaker": "missing",
+                    role: "alert",
+                    style: "background:#3a2a17;color:#ffc181;border-radius:4px;padding:8px 12px;margin-bottom:12px;",
+                    "No speaker: the microphone pack “{pack}” isn't on this computer. Install it, or choose another under Cabinet."
                 }
             }
             {row(&[0, 2, 3, 4, 40, 39, 1])}
@@ -631,6 +644,37 @@ mod screen {
             on_change,
             on_bypass: None,
         })
+    }
+    /// An amp whose pack is nowhere (such a name is never valid), its
+    /// cabinet switched on or off.
+    fn without_pack(cabinet: f64) -> Element {
+        let mut values = DEFAULTS.to_vec();
+        values[24] = cabinet;
+        panel(FaceProps {
+            session: Some(face::PanelSession {
+                slot: "1".into(),
+                state: Some("cabinet:../gone".into()),
+                apply: use_callback(|_| {}),
+            }),
+            parameters: bass_channel::parameters(),
+            values,
+            form: FormFactor::Panel,
+            name: "Bass Channel".into(),
+            processor: "fts:bass-channel".into(),
+            bypassed: false,
+            on_change: use_callback(|_| {}),
+            on_bypass: None,
+        })
+    }
+    #[test]
+    fn a_missing_speaker_is_said_on_the_amp() {
+        let said = |amp: fn() -> Element| {
+            let mut window = Headless::new(VirtualDom::new(amp), (900, 620), 0.);
+            window.middle("[data-speaker=missing]").is_some()
+        };
+        assert!(said(|| without_pack(1.)));
+        assert!(!said(|| without_pack(0.)), "a cabinet switched off is a choice");
+        assert!(!said(example), "the built-in microphones are always there");
     }
     #[test]
     fn channel_and_cabinet_panels() {

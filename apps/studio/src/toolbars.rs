@@ -246,9 +246,9 @@ pub fn length_text(measures: f64) -> String {
 }
 
 /// The toolbar's palette (the arrangement's bars).
-const FACE: &str = "#1f2024";
-const RIM: &str = "#2e3036";
-const INK: &str = "#c9ccd2";
+const FACE: &str = "#26282d";
+const RIM: &str = "#2a2c31";
+const INK: &str = "#e8e9ec";
 const DIM: &str = "#8b9099";
 const LIT: &str = "#3b82f6";
 /// The pre-roll's lit colour: the count-in's, as it was on the title bar.
@@ -256,7 +256,7 @@ const COUNT_IN: &str = "#8b5cf6";
 /// The post-roll's.
 const POST: &str = "#0e7fb5";
 const MENU: &str = "#1b1c20";
-const HOVER: &str = "#2a2c32";
+const HOVER: &str = "#31343a";
 
 /// The toolbar `slot` shows in the window's mode, drawn: its items in a
 /// row, in the slot's own box.
@@ -373,8 +373,8 @@ fn ModePicker(screen: crate::screen::ScreenHandle) -> Element {
                 "data-mode": "{label}",
                 class: "fts-mode",
                 title: "The workspace's mode: what the window shows, and its toolbars",
-                style: "height:18px; display:flex; align-items:center; gap:5px; padding:0 6px 0 7px; border-radius:5px; border:1px solid {RIM}; background:{FACE}; \
-                        cursor:pointer; font-size:11px; font-weight:600; color:{INK}; white-space:nowrap;",
+                style: "box-sizing:border-box; height:22px; display:flex; align-items:center; gap:5px; padding:0 7px 0 8px; border-radius:5px; border:1px solid {RIM}; background:{FACE}; \
+                        cursor:pointer; font-size:12px; font-weight:500; line-height:1; color:{INK}; white-space:nowrap;",
                 onclick: move |_| open.toggle(),
                 div { style: "width:6px; height:6px; border-radius:3px; background:{colour};" }
                 "{label}"
@@ -484,11 +484,11 @@ fn RollSetting(roll: Roll, screen: crate::screen::ScreenHandle) -> Element {
         div {
             "data-roll": kind,
             "data-on": "{on}",
-            style: "flex:none; height:18px; display:flex; align-items:stretch; border-radius:5px; border:1px solid {RIM}; overflow:hidden; font-size:11px; white-space:nowrap;",
+            style: "flex:none; box-sizing:border-box; height:22px; display:flex; align-items:stretch; border-radius:5px; border:1px solid {RIM}; overflow:hidden; font-size:12px; font-weight:500; line-height:1; white-space:nowrap;",
             div {
                 "data-roll-toggle": kind,
                 title: tip,
-                style: "display:flex; align-items:center; padding:0 7px; background:{face}; color:{ink}; font-weight:600; cursor:pointer;",
+                style: "display:flex; align-items:center; padding:0 7px; background:{face}; color:{ink}; cursor:pointer;",
                 onclick: move |_| {
                     let actions = turned(roll, &turning.project.peek().recording);
                     turning.run_actions(actions.into_iter().map(Into::into).collect());
@@ -599,7 +599,7 @@ fn WidgetHere(widget: Widget, screen: crate::screen::ScreenHandle) -> Element {
         div {
             "data-toolbar-widget": "{widget:?}",
             title: "{glyph_title}",
-            style: "flex:none; width:24px; height:16px; display:flex; align-items:center; justify-content:center; border-radius:4px; border:1px solid {RIM}; background:{bg}; cursor:pointer;",
+            style: "flex:none; box-sizing:border-box; width:26px; height:22px; display:flex; align-items:center; justify-content:center; border-radius:5px; border:1px solid {RIM}; background:{bg}; cursor:pointer;",
             onclick: move |_| press.call(()),
             svg { width: "14", height: "14", view_box: "0 0 16 16", style: "width:14px; height:14px;",
                 path { d: glyph, fill: "none", stroke: ink, stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
