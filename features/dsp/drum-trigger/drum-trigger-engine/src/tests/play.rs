@@ -26,9 +26,9 @@ use time::{Block, SampleRate};
 
 architect::rt::count_allocations!();
 
-const RATE: SampleRate = SampleRate::constant(48_000);
-const FRAMES: u32 = 256;
-const FORMAT: Format = Format {
+pub(super) const RATE: SampleRate = SampleRate::constant(48_000);
+pub(super) const FRAMES: u32 = 256;
+pub(super) const FORMAT: Format = Format {
     max_frames: FRAMES,
     channels: 2,
     events: 32,
@@ -36,7 +36,7 @@ const FORMAT: Format = Format {
 
 /// A drum: a decaying burst every 3,000 frames, each at its own level,
 /// a little quieter on the right.
-fn input(n: usize, channel: usize) -> f32 {
+pub(super) fn input(n: usize, channel: usize) -> f32 {
     let (hit, at) = (n / 3_000, n % 3_000);
     if at >= 600 {
         return 0.0;

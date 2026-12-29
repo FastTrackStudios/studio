@@ -3,7 +3,7 @@
 //! is pressed.
 
 use dioxus::prelude::*;
-use launcher_model::editing;
+use launcher_model::editing::{self, Shelf};
 use launcher_model::{Launcher, Press, RunningOrder};
 use setlist::{EntryId, SetlistId};
 
@@ -25,6 +25,8 @@ pub fn SetOver(
     let open = order.read().clone().filter(|open| open.id == id);
     let is_open = open.is_some();
     let shown = open.or_else(|| editing::order(&editing.shelf.read(), &id, &home.read().songs_folder));
+    // Listed, and no set read to change yet: it's on its way.
+    let reading = shown.is_none() && *editing.shelf.read() == Shelf::default();
     let place = home.read().setlists.iter().position(|card| card.id == id);
     let songs: Vec<EntryId> = shown
         .as_ref()
@@ -52,7 +54,7 @@ pub fn SetOver(
     rsx! {
         div { class: "scrim ln-scrim", "data-home-set-over-out": "", onclick: move |_| on_close.call(()) }
         div { class: "ln-setover", "data-home-set-over": "{id.0}", "data-form": if phone { "phone" } else { "desktop" },
-            SetView { order: shown, today: home.read().today, phone, listens: false, lighting: false, on_press: press }
+            SetView { order: shown, reading, today: home.read().today, phone, listens: false, lighting: false, on_press: press }
         }
     }
 }

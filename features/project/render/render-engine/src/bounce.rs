@@ -630,6 +630,9 @@ fn finish(part: &Path, path: &Path, holds: Holds, from: u32, format: render::For
     drop(played);
     let loudness = measure::loudness(&samples, format.sample_rate);
     let clips = samples.iter().filter(|sample| sample.abs() > 1.0).count() as u64;
+    let silent_end_s = matches!(holds, Holds::Mix)
+        .then(|| late_end(&samples, format.sample_rate))
+        .flatten();
     files::write_new(path, &samples, format)?;
     Ok(BouncedFile {
         losses: vec![],
@@ -639,7 +642,16 @@ fn finish(part: &Path, path: &Path, holds: Holds, from: u32, format: render::For
         sample_rate: format.sample_rate,
         loudness,
         clips,
+        silent_end_s,
     })
+}
+
+/// How long stereo `samples` are silent at their end, seconds, when that is
+/// long enough to say. None for silence all through.
+fn late_end(samples: &[f32], rate: u32) -> Option<f64> {
+    let last = samples.iter().rposition(|sample| sample.abs() > render::SILENT_END)?;
+    let silent_s = (samples.len() / 2 - last / 2 - 1) as f64 / f64::from(rate);
+    (silent_s >= render::LATE_END_S).then_some(silent_s)
 }
 
 fn failed(path: &Path, why: impl std::fmt::Display) -> ListenError {

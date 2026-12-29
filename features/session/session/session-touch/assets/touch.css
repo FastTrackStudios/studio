@@ -199,15 +199,21 @@
 .st-master { flex: none; padding: 8px 12px 0; }
 .st-master .st-fader { background: var(--surface-2); }
 .st .st-up { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 12px; font-size: 19px; font-weight: 700; color: var(--accent-hover); }
+/* One effect beside another page: closed at its corner. */
+.st.alone { --st-foot: 0px; }
+.st.alone .st-in-head { margin-top: 8px; padding-right: 60px; }
+.st.alone .shut { position: absolute; top: 8px; right: 8px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
 
 /* The arrangement: lanes to move through, the names pinned. */
 .st-arr { flex: 1 1 0; min-height: 0; position: relative; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; scrollbar-width: none; border-top: 1px solid var(--rule-soft); }
 .st-arr::-webkit-scrollbar { display: none; }
-.st-canvas { position: relative; }
+.st-canvas { position: relative; min-height: 100%; }
 .st-ruler { position: sticky; top: 0; z-index: 6; height: 84px; background: var(--desk); }
 .st .st-ruler button { position: absolute; top: 0; height: 42px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; padding: 0 8px; border-radius: 8px; font-size: 14px; font-weight: 700; background: color-mix(in srgb, var(--c) 60%, var(--desk)); border-right: 2px solid var(--desk); }
 .st-ruler .tick { position: absolute; top: 44px; height: 40px; padding-left: 5px; border-left: 1px solid var(--rule); font-size: 13px; font-weight: 600; color: var(--ink-3); line-height: 40px; pointer-events: none; }
 .st .st-ruler .mark { top: 44px; height: 38px; z-index: 1; padding: 0 10px 0 8px; font-size: 13px; border-radius: 0 8px 8px 0; border: 0; border-left: 3px solid var(--c); background: var(--surface-2); }
+/* No name: only its line, and the bar's number is seen. */
+.st .st-ruler .mark:empty { background: none; }
 .st-lane { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--rule-soft); }
 .st-lane .nm { position: sticky; left: 0; z-index: 5; display: inline-flex; align-items: center; height: 24px; max-width: 150px; margin: 3px 0 0 4px; padding: 0 8px; border-radius: 7px; background: rgba(5,8,15,.82); font-size: 13px; font-weight: 650; }
 .st-lane .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

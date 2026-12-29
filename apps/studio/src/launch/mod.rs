@@ -644,7 +644,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // outside player reads, from its own set, kept beside the setlist.
     if let Some(("follow-table", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         let options = crate::follow_table::Options::parse(rest)?;
-        let engine = start(Output::Offline, false, None, AudioRun::default())?;
+        let engine = start(Output::Offline, false, false, None, AudioRun::default())?;
         let (config, _) = crate::library::open(&engine, env, &crate::library::platform(), &crate::library::read_file)
             .map_err(|why| format!("the configuration: {why}"))?;
         print!("{}", crate::follow_table::run(&engine, &config, &options)?);
@@ -653,7 +653,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // `studio import-setlist …`: a setlist kept in a vault made Studio's own.
     if let Some(("import-setlist", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         let options = crate::setlist_import::Options::parse(rest)?;
-        let engine = start(Output::Offline, false, None, AudioRun::default())?;
+        let engine = start(Output::Offline, false, false, None, AudioRun::default())?;
         let config = studio_config::load(env, &crate::library::platform(), &crate::library::read_file)
             .map_err(|why| format!("the configuration: {why}"))?;
         print!("{}", crate::setlist_import::run(&engine, &config, &options)?);
@@ -838,8 +838,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             .as_ref()
             .is_some_and(|p| p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("session")));
     let splash = loading.as_deref().filter(|_| !direct_session).and_then(splash::Splash::spawn);
-    // A joined window's engine stays silent: the host plays. It finds the
-    // session's media where the host does, in the host's folder.
+    // A joined window's engine stays silent: the host plays, and this one
+    // runs the lights in time with it (`show_follow::beside`), on a clock of
+    // its own and never on the window's thread, as an offline one is. It
+    // finds the session's media where the host does, in the host's folder.
     // The platform's audio session, set before the sound card opens (a
     // phone's AVAudioSession; nothing on a desktop).
     let wanted = if interface.is_some() {
@@ -851,7 +853,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         tracing::warn!(error = %why, "the engine opens the sound card anyway");
     }
     let engine = Arc::new(start(
-        if joining.is_some() { Output::Offline } else { options.output },
+        match (&joining, options.output) {
+            (Some(_), Output::SoundCard) => Output::Null,
+            (_, output) => output,
+        },
+        joining.is_some(),
         // Always the sender (a joined window too): the 3D stage's viewer
         // hears the lights from this process's engine (`stage_pane`); it
         // binds nothing until an output is added.
@@ -1043,6 +1049,20 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             places.locks.start_with(folder, lock);
         }
     }
+    // Where this app plays, for the ones that join it; or where the one
+    // joined does.
+    let clock = match (&local, &joining) {
+        (Some(network), None) => crate::show_follow::beside::shared(&engine, network.share_clock(show_link::HOST)),
+        (Some(network), Some(invite)) => {
+            let (network, invite) = (network.clone(), invite.clone());
+            let me = crate::show_follow::follower_peer();
+            crate::show_follow::beside::follow(engine.clone(), move || {
+                network.connect_clock(&invite, me).map_err(|why| why.to_string())
+            })?;
+            None
+        }
+        (None, _) => None,
+    };
     let locks = places.locks.clone();
     if joining.is_none() {
         // A session with a folder is joined by the folder; one without (a
@@ -1308,7 +1328,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 }
                 if windowed {
                     eprintln!("studio: the host closed the session; closing");
-                    std::process::exit(0);
+                    #[cfg(feature = "window")]
+                    finishing::end_beside_the_windows();
                 }
             })
             .map_err(|why| format!("watching the host: {why}"))?;
@@ -1420,6 +1441,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             action: ConnectionAction::Disconnect.into(),
         });
     }
+    drop(clock);
     // The 3D stage's viewers end with Studio (their sockets would close
     // anyway when this process does).
     #[cfg(not(target_os = "ios"))]
@@ -1736,12 +1758,14 @@ fn saved_output(output: Output) -> Option<std::path::PathBuf> {
 /// and says so.
 fn start(
     output: Output,
+    heard_beside: bool,
     send_dmx: bool,
     interface: Option<&signal_performance::setup::RigSetup>,
     audio: AudioRun,
 ) -> Result<Engine, String> {
     let config = Config {
         output,
+        heard_beside,
         dmx: if send_dmx {
             studio_engine::DmxOutput::Sender
         } else {
@@ -1822,7 +1846,7 @@ fn start(
         (Ok(engine), _) => Ok(engine),
         (Err(why), Output::SoundCard) => {
             eprintln!("studio: no sound card ({why}); rendering offline instead");
-            start(Output::Offline, send_dmx, None, audio)
+            start(Output::Offline, heard_beside, send_dmx, None, audio)
         }
         (Err(why), Output::Offline | Output::Null) => Err(why.to_string()),
     }

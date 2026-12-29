@@ -936,15 +936,15 @@ pub fn EffectPanel(
             }
             }
             if let Some((key, label, accepts)) = picker {
-                FilePicker {
+                crate::picker::FilePicker {
                     label,
                     offered: sources.as_ref().map_or_else(|| crate::files::in_signal_home(&accepts), |s| (s.0)(&accepts)),
                     chosen: package.face.file(&key, &files),
                     narrow,
                     on_pick: {
                         let (package, files) = (package.clone(), files.clone());
-                        move |path: String| {
-                            if let Some(change) = view::choose_file(&package.face, &key, &path, &files) {
+                        move |path: Option<String>| {
+                            if let Some(change) = view::choose_file(&package.face, &key, path.as_deref(), &files) {
                                 on_change.call(vec![change]);
                             }
                             picking.set(None);
@@ -971,7 +971,7 @@ fn accent() -> &'static str {
 }
 
 /// `element` takes the keyboard: the panel's own, back from what was typed.
-fn take_keyboard(element: Signal<Option<Rc<MountedData>>>) {
+pub(crate) fn take_keyboard(element: Signal<Option<Rc<MountedData>>>) {
     if let Some(element) = element.peek().clone() {
         spawn(async move {
             let _ = element.set_focus(true).await;
@@ -1006,68 +1006,6 @@ pub struct FileSources(pub Arc<Offering>);
 
 /// What finds the files with any of some extensions.
 pub type Offering = dyn Fn(&[String]) -> Vec<crate::files::Offered> + Send + Sync;
-
-/// The picker over the panel: the files on offer, narrowed by what's typed,
-/// the chosen one lit. It holds the keyboard while it's open, ready to be
-/// typed in.
-#[component]
-fn FilePicker(
-    label: String,
-    offered: Vec<crate::files::Offered>,
-    chosen: Option<String>,
-    narrow: Signal<String>,
-    on_pick: EventHandler<String>,
-    on_close: EventHandler<()>,
-) -> Element {
-    let _typing = use_hook(|| Rc::new(keyboard_focus::claim()));
-    let mut field: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
-    let typed = narrow.read().to_lowercase();
-    let shown: Vec<crate::files::Offered> = offered
-        .iter()
-        .filter(|o| typed.is_empty() || o.name.to_lowercase().contains(&typed) || o.path.to_lowercase().contains(&typed))
-        .cloned()
-        .collect();
-    let count = shown.len();
-    let accent = accent();
-    rsx! {
-        div { "data-file-picker": "{label}",
-            // A click in the list leaves the typing on.
-            onpointerup: move |_| take_keyboard(field),
-            style: "position:absolute; left:0; top:0; right:0; bottom:0; z-index:20; display:flex; flex-direction:column; background:#121419f2; font-family:Fira Sans, DejaVu Sans, sans-serif; color:#d9dde5;",
-            div { style: "display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid #2c313b;",
-                span { style: "font-size:12px; color:{accent};", "Choose the {label}" }
-                input { "data-file-narrow": "",
-                    onmounted: move |e| {
-                        field.set(Some(e.data()));
-                        take_keyboard(field);
-                    },
-                    style: "flex:1; background:#14171c; color:#d9dde5; border:1px solid #2c313b; border-radius:4px; padding:3px 8px; font-size:12px;",
-                    placeholder: "Type to narrow", value: "{narrow}", oninput: move |e| narrow.set(e.value()) }
-                span { style: "font-size:11px; color:#8b93a3;", "{count} files" }
-                button { "data-file-close": "", style: "padding:2px 10px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#d9dde5;", onclick: move |_| on_close.call(()), "Cancel" }
-            }
-            div { style: "flex:1; min-height:0; overflow:auto; padding:6px 10px; display:flex; flex-direction:column; gap:2px;",
-                if shown.is_empty() {
-                    div { style: "font-size:12px; color:#8b93a3; padding:8px;", "No files here. Put them in the Signal home's library (rig-library)." }
-                }
-                for file in shown {
-                    {
-                        let lit = chosen.as_deref() == Some(file.path.as_str());
-                        let path = file.path.clone();
-                        rsx! {
-                            button { key: "{file.path}", "data-file": "{file.path}",
-                                style: if lit { "display:flex; justify-content:space-between; gap:12px; text-align:left; padding:5px 8px; border-radius:4px; border:1px solid {accent}; background:{accent}30; color:#d9dde5; font-size:12px;" } else { "display:flex; justify-content:space-between; gap:12px; text-align:left; padding:5px 8px; border-radius:4px; border:1px solid transparent; background:#191c22; color:#d9dde5; font-size:12px;" },
-                                onclick: move |_| on_pick.call(path.clone()),
-                                span { "{file.name}" }
-                                span { style: "color:#5d6574; font-size:10px; overflow:hidden; white-space:nowrap;", "{file.path}" }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /// What a drawing of `package` is keyed by: the same one stays as it is
 /// when others are read, one read again is drawn anew. (Its drawing holds

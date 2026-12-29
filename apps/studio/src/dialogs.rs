@@ -19,9 +19,11 @@ impl KeysHome {
 
     /// A dialog or a button that had the focus and is gone leaves it with no
     /// one, and every key (play, undo) would go nowhere until the next click.
+    /// A panel in the corner has it first, for Escape; the rest of its keys
+    /// go on to the window.
     #[cfg(feature = "window")]
-    fn take_lost(&self) {
-        let body = self.0.borrow().clone();
+    fn take_lost(&self, corners: &window_parts::Corners) {
+        let body = corners.last().or_else(|| self.0.borrow().clone());
         let Some(body) = body.as_ref().and_then(|body| body.downcast::<dioxus_native::NodeHandle>()) else {
             return;
         };
@@ -43,12 +45,13 @@ pub(crate) fn use_dialogs() {
     };
     let dialogs = use_context_provider(Dialogs::default);
     let home = use_context_provider(KeysHome::default);
+    let corners = use_context_provider(window_parts::Corners::default);
     let mut pressed = None;
     dioxus_native::use_window_event(move |event, _| {
         let WindowEvent::KeyboardInput { event, .. } = event else { return };
         // Heard here before the document gives the key to anyone.
         if event.state == ElementState::Pressed {
-            home.take_lost();
+            home.take_lost(&corners);
         }
         if event.logical_key != Key::Named(NamedKey::Escape) || event.repeat {
             return;
@@ -163,13 +166,53 @@ fn a_key_reaches_the_window_after_what_had_the_focus_is_gone() {
         .with_root_context(heard.clone());
     let mut window = headless_window::Headless::new(dom, (400, 300), 0.0);
     window.settle(16.0);
+    let corners = window_parts::Corners::default();
     // The dialog has the focus and keeps it: its key closes it.
-    home.take_lost();
+    home.take_lost(&corners);
     window.key("a", 32.0);
     assert!(heard.0.borrow().is_empty(), "the dialog's key is its own");
     window.settle(48.0);
     // It's gone, and the next key is the window's.
-    home.take_lost();
+    home.take_lost(&corners);
     window.key("b", 64.0);
     assert_eq!(*heard.0.borrow(), ["b"]);
+}
+
+#[cfg(all(test, feature = "window"))]
+#[test]
+fn escape_reaches_a_corner_panel_again_once_the_dialog_over_it_is_gone() {
+    use window_parts::{Corner, Corners, Dialog};
+    #[derive(Clone, Default)]
+    struct Shut(Rc<RefCell<Vec<&'static str>>>);
+    #[component]
+    fn Body() -> Element {
+        let mut asking = use_signal(|| true);
+        let shut: Shut = use_context();
+        let panel = shut.clone();
+        rsx! {
+            Corner { title: "Snapshots", onclose: move |()| panel.0.borrow_mut().push("panel"), "A panel" }
+            if asking() {
+                Dialog {
+                    title: "Delete?",
+                    onclose: move |()| {
+                        shut.0.borrow_mut().push("dialog");
+                        asking.set(false);
+                    },
+                    "A dialog"
+                }
+            }
+        }
+    }
+    let (home, corners, shut) = (KeysHome::default(), Corners::default(), Shut::default());
+    let dom = VirtualDom::new(Body)
+        .with_root_context(corners.clone())
+        .with_root_context(shut.clone());
+    let mut window = headless_window::Headless::new(dom, (900, 600), 0.0);
+    window.settle(16.0);
+    for at in [32.0, 96.0] {
+        home.take_lost(&corners);
+        window.key("Escape", at);
+        window.settle(at + 32.0);
+    }
+    assert_eq!(*shut.0.borrow(), ["dialog", "panel"]);
 }

@@ -233,6 +233,37 @@ fn a_songs_own_lights_play_to_its_rig() {
     assert_eq!(harness.engine.project.state(), before, "played as they are");
 }
 
+/// Lights somebody laid in the song by hand, on no venue: the stage says
+/// what's missing and gives it, and the song's own lights stay.
+#[test]
+fn a_song_with_lights_and_no_venue_is_given_one_when_asked() {
+    let root = tempfile::tempdir().expect("a folder");
+    let folder = root.path().join("Songs").join("Homeless Ground");
+    song(&folder, |_| {
+        let track = track::TrackId(2);
+        vec![
+            project::ProjectAction::Track(track::TrackAction::AddTrack {
+                track: track::Track::new(track, "Lights"),
+            }),
+            project::ProjectAction::Item(item::ItemAction::AddItem {
+                item: item::Item::new(item::ItemId(2), track, lighting_item::KIND, 0.0, 60.0),
+            }),
+        ]
+    });
+    let mut harness = Harness::open(&folder, options(root.path())).expect("the song opens");
+    let before = harness.engine.project.state();
+    harness.join("Desk").expect("the window");
+    until(&mut harness, "what it lacks", |harness| has(harness, "[data-song-lights=no-venue]"));
+    press(&mut harness, "[data-song-lights-add]");
+    until(&mut harness, "its stage", |harness| has(harness, "[data-home-stage=realtime]"));
+    assert!(!has(&harness, "[data-song-lights]"));
+    until(&mut harness, "a venue and its desk in the song", |harness| {
+        let song = harness.engine.project.state();
+        show_import::pairing::venue_of(&song).is_some() && !song.show.desk.columns.is_empty()
+    });
+    assert_eq!(harness.engine.project.state().items, before.items, "its own lights, and no others");
+}
+
 #[test]
 fn a_songs_first_lights_are_one_edit_that_undo_takes_back() {
     let root = tempfile::tempdir().expect("a folder");

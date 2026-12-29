@@ -100,7 +100,7 @@ fn signal_chain(
         max_block: making.max_frames as usize,
         port: None,
         factories: &factories,
-        host: &signal_dsp::DiskHost,
+        host: &signal_dsp::DiskHost(studio_utils::home::locate),
     };
     let (graph, report) = signal_dsp::graph::build(preset, &options);
     if !report.all_active() {
