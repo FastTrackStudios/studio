@@ -464,6 +464,10 @@ fn a_compressor_shows_what_is_reached_for_first() {
     assert_eq!(first[..4], ["threshold", "ratio", "attack", "release"]);
     assert_eq!(first.len(), 10, "each is one of its controls");
     assert!(others.iter().all(|key| !key.starts_with("mb_")), "it has one band");
+    assert!(
+        shown.colour().is_some() && shown.colour_of("mb_ratio_1").is_none(),
+        "one colour, its kind's"
+    );
 }
 
 #[test]
@@ -486,6 +490,11 @@ fn an_eqs_dots_are_where_its_bands_are() {
     let (first, others) = shown(&song).keys(Some(3));
     assert_eq!(first, ["freq_3", "gain_3", "q_3", "type_3", "output_gain", "model"]);
     assert!(others.contains(&"dynrange_3".to_owned()) && !others.contains(&"dynrange_2".to_owned()));
+    let colour = |song: &ProjectState, key| shown(song).colour_of(key);
+    assert_eq!(colour(&song, "gain_3"), colour(&song, "q_3"), "a band has one colour");
+    let higher = after(song.clone(), [shown(&song).set("freq_3", 8_000.0)]);
+    assert_ne!(colour(&song, "gain_3"), colour(&higher, "gain_3"), "its frequency's");
+    assert_eq!(colour(&song, "output_gain"), None);
     let neve = shown(&after(song.clone(), [shown(&song).set("model", 2.0)]));
     assert!(
         neve.keys(None)
