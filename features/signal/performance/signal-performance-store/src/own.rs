@@ -42,16 +42,17 @@ pub(crate) fn keep(captures: &Path, from: &Path) -> io::Result<PathBuf> {
 
 /// `bytes` at `to`, all of them or none.
 fn put(to: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut part = to.as_os_str().to_owned();
-    part.push(".tmp");
-    let part = PathBuf::from(part);
-    crate::write_through(&part, bytes)
-        .and_then(|()| std::fs::rename(&part, to))
-        .map_err(|why| {
-            // Left there, it only takes room.
-            let _ = std::fs::remove_file(&part);
-            io::Error::new(why.kind(), format!("it can't be copied to {}: {why}", to.display()))
-        })
+    use std::io::Write;
+
+    let copy = || -> io::Result<()> {
+        let mut part = tempfile::NamedTempFile::new_in(to.parent().expect("a file in the captures folder"))?;
+        part.write_all(bytes)?;
+        part.as_file().sync_all()?;
+        // Another window may have copied its own file since we chose the name.
+        part.persist_noclobber(to)?;
+        Ok(())
+    };
+    copy().map_err(|why| io::Error::new(why.kind(), format!("it can't be copied to {}: {why}", to.display())))
 }
 
 #[cfg(test)]
@@ -79,12 +80,10 @@ mod tests {
     fn a_copy_that_fails_leaves_nothing_that_looks_like_a_capture() {
         let home = tempfile::tempdir().expect("a folder");
         let amp = home.path().join("amp.nam");
-        std::fs::write(&amp, "one").expect("written");
-        let captures = home.path().join("captures");
-        // Where the copy is written to first can't be written.
-        std::fs::create_dir_all(captures.join(OWN).join("amp.nam.tmp")).expect("a folder");
-        let why = keep(&captures, &amp).expect_err("not copied").to_string();
-        assert!(why.contains("My captures"), "{why}");
-        assert!(!captures.join(OWN).join("amp.nam").exists());
+        std::fs::write(&amp, b"first").expect("another window copied it");
+        let why = put(&amp, b"second").expect_err("already taken");
+        assert_eq!(why.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&amp).expect("original"), b"first");
+        assert_eq!(std::fs::read_dir(home.path()).expect("folder").count(), 1);
     }
 }
