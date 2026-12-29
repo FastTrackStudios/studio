@@ -45,6 +45,43 @@ fn refuse(session: &SessionHistory) {
     folder.store.flush();
 }
 
+/// The last edits of the song that's left still going to a busy drive: the
+/// next one is read meanwhile, and they're in their file once it's open.
+#[test]
+fn the_next_song_is_read_while_the_last_edits_are_written() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = (root.path().join("A"), root.path().join("B"));
+    let session = SessionHistory::new(1);
+    for folder in [&b, &a] {
+        session.create(folder).unwrap();
+        session.save().unwrap();
+    }
+    let (release, busy) = std::sync::mpsc::channel::<()>();
+    let gave_up = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let gave_up = gave_up.clone();
+        session.inner().folder.as_ref().unwrap().store.after(move || {
+            let waited = busy.recv_timeout(std::time::Duration::from_secs(10));
+            gave_up.store(waited.is_err(), Ordering::Release);
+        });
+    }
+    add(&session, 1, "Late");
+    let opening = {
+        let (session, b) = (session.clone(), b.clone());
+        std::thread::spawn(move || session.open(&b).map(drop))
+    };
+    while session.folder().as_deref() != Some(&b) {
+        std::thread::yield_now();
+    }
+    assert!(
+        !gave_up.load(Ordering::Acquire),
+        "read only once the drive was done with the last song"
+    );
+    release.send(()).unwrap();
+    opening.join().unwrap().unwrap();
+    assert_eq!(read(&a), ["Late"]);
+}
+
 /// Edits its disk refused are only in the copy held here: that one comes
 /// back, whatever is in its folder by now.
 #[test]
