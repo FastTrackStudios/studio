@@ -3,7 +3,9 @@
 //!
 //! The words come from the song, not from the action that made the step: a
 //! fader, a key and an agent's batch of forty actions read the same, and a
-//! step says what it came to, not what was asked for.
+//! step says what it came to, not what was asked for. The one that needs its
+//! action is a mix gone back to ([`went_back`]): a hundred settings, and what
+//! was made since and left.
 
 mod chains;
 mod items;
@@ -15,6 +17,7 @@ mod tests;
 use std::collections::BTreeSet;
 
 use history::ChangeKind;
+use mix_snapshot::SnapshotAction;
 use project::{ProjectState, lanes::Owner};
 use track::{TrackId, Tracks};
 
@@ -93,6 +96,42 @@ pub fn said(before: &ProjectState, after: &ProjectState) -> Option<Said> {
     })
 }
 
+/// A mix gone back to by `recall`, in `after`, the song it left: its name, and
+/// how much newer than it there is, left as it was: "Back to “Mix 1”, 2 newer
+/// tracks and 1 newer effect left as they are". None for another action.
+#[must_use]
+pub fn went_back(after: &ProjectState, recall: &SnapshotAction) -> Option<String> {
+    let SnapshotAction::RecallSnapshot { id, scope, only } = recall else {
+        return None;
+    };
+    let snapshot = after.snapshots.get(*id)?;
+    let whole = scope.is_none() && only.as_ref().is_none_or(|only| only.is_empty() || only.is_superset(&snapshot.only));
+    let name = quoted(&snapshot.name);
+    let back = if whole {
+        format!("Back to {name}")
+    } else {
+        format!("Part of {name} put back")
+    };
+    let newer = mix_snapshot::newer(snapshot, scope.as_ref(), only.as_ref(), after.mix());
+    let counted = [
+        (newer.tracks.len(), "newer track"),
+        (newer.sends.len(), "newer send"),
+        (newer.effects.len(), "newer effect"),
+    ];
+    let counted: Vec<String> = counted
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}{}", if count == 1 { "" } else { "s" }))
+        .collect();
+    let list = match counted.as_slice() {
+        [] => return Some(back),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    };
+    let left = if newer.len() == 1 { "left as it is" } else { "left as they are" };
+    Some(format!("{back}, {list} {left}"))
+}
+
 /// Tracks made, taken away, renamed and moved.
 fn tracks(before: &Tracks, after: &Tracks) -> Vec<Change> {
     if before == after {
@@ -126,6 +165,7 @@ fn tracks(before: &Tracks, after: &Tracks) -> Vec<Change> {
 fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
     envelopes(before, after, changes);
     comps(before, after, changes);
+    snapshots(before, after, changes);
     let mut song = |changed: bool, kind, what: &str| {
         if changed {
             changes.push(Change::song(kind, what));
@@ -136,7 +176,6 @@ fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) 
     song(before.key != after.key, ChangeKind::Song, "key changed");
     song(before.chart != after.chart, ChangeKind::Song, "chart changed");
     song(before.groups != after.groups, ChangeKind::Mix, "groups changed");
-    song(before.snapshots != after.snapshots, ChangeKind::Mix, "snapshots changed");
     song(before.mix_variants != after.mix_variants, ChangeKind::Mix, "mixes changed");
     song(before.levelers != after.levelers, ChangeKind::Mix, "vocal leveler changed");
     song(before.editing != after.editing, ChangeKind::Items, "drum edit changed");
@@ -147,6 +186,29 @@ fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) 
     if changes.is_empty() && !after.same_as(before) && after != before {
         changes.push(Change::song(ChangeKind::Song, "song settings changed"));
     }
+}
+
+/// Mixes kept, kept again under the same name, renamed and taken away.
+fn snapshots(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
+    if before.snapshots == after.snapshots {
+        return;
+    }
+    let mut named = Vec::new();
+    for (id, kept) in after.snapshots.all() {
+        let how = match before.snapshots.get(id) {
+            None => "stored",
+            Some(was) if was.name != kept.name => "renamed",
+            Some(was) if was != kept => "stored again",
+            Some(_) => continue,
+        };
+        named.push(format!("snapshot {} {how}", quoted(&kept.name)));
+    }
+    let gone = before.snapshots.all().filter(|(id, _)| after.snapshots.get(*id).is_none());
+    named.extend(gone.map(|(_, was)| format!("snapshot {} deleted", quoted(&was.name))));
+    if named.is_empty() {
+        named.push("snapshots changed".to_owned());
+    }
+    changes.extend(named.into_iter().map(|what| Change::song(ChangeKind::Mix, what)));
 }
 
 /// A take swiped in, a comp made or chosen: on the track it's on.
@@ -169,19 +231,45 @@ fn comps(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>)
     }
 }
 
+/// The strip whose automation it is.
+fn owned(owner: automation::ModeOwner) -> On {
+    match owner {
+        automation::ModeOwner::Track(track) => On::Track(track),
+        automation::ModeOwner::Master => On::Named("Master"),
+    }
+}
+
+/// How strips' automation plays and writes: "Guitars: automation in Touch".
+fn modes(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
+    let (was, now) = (before.automation.modes(), after.automation.modes());
+    let owners: BTreeSet<_> = was.iter().chain(now.iter()).map(|set| set.owner).collect();
+    let there = |owner| match owner {
+        automation::ModeOwner::Track(track) => after.tracks.get(track).is_some(),
+        automation::ModeOwner::Master => true,
+    };
+    for owner in owners.into_iter().filter(|owner| there(*owner)) {
+        let mode = now.mode_of(owner);
+        if was.mode_of(owner) != mode {
+            changes.push(Change {
+                on: owned(owner),
+                what: format!("automation in {}", mixer_view_model::modes::mode_name(mode)),
+                kind: ChangeKind::Mix,
+            });
+        }
+    }
+}
+
 /// Automation drawn, moved, added and taken away.
 fn envelopes(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
     if before.automation == after.automation {
         return;
     }
+    modes(before, after, changes);
     let mut push = |song: &ProjectState, envelope: &automation::Envelope, how: &str| {
         let what = format!("{} automation {how}", timeline_view_model::envelope_name(song, &envelope.target));
         let on = automation::mode_owner_of(&envelope.target)
             .or_else(|| song.mode_owner(&envelope.target))
-            .map_or(On::Song, |owner| match owner {
-                automation::ModeOwner::Track(track) => On::Track(track),
-                automation::ModeOwner::Master => On::Named("Master"),
-            });
+            .map_or(On::Song, owned);
         changes.push(Change {
             on,
             what,

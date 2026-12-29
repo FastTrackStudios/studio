@@ -108,6 +108,7 @@ pub(crate) fn lanes(
             .filter(|(id, _)| matches!(track.id, mixer::StripId::Track(own) if own == *id))
             .map(|(_, typed)| typed);
         let at = crate::tcp::RowAt {
+            width: heads.width,
             height: *height,
             depth: heads.depths.get(i).copied().unwrap_or(0),
             selected: track.selected,
@@ -138,7 +139,7 @@ pub(crate) fn lanes(
                 ),
                 strip: track.guid.clone(),
             });
-        let by_height = crate::tcp::ByHeight::of_row(look, track, at.depth);
+        let by_height = crate::tcp::ByHeight::of_row(look, track, at.depth, at.width);
         let head = Some(arrangement_canvas::Head {
             strip: Some(track.guid.clone()),
             page: "tcp.row",

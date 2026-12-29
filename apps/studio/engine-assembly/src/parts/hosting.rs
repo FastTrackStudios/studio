@@ -14,6 +14,9 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+/// One budget for all the editors asked during a save.
+const WINDOW_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 type EffectFeeds = Vec<(String, Vec<f64>)>;
 
 impl Engine {
@@ -439,13 +442,7 @@ impl Engine {
                     None => Err(PluginError::NoSuchPlugin {
                         id: format!("slot {slot}"),
                     }),
-                    Some(instance) if open => host.open_editor(*instance).map(|token| json(serde_json::to_value(token))),
-                    Some(instance) => host.close_editor(*instance).map(|()| serde_json::Value::Null),
-                };
-                // Its changes are asked for while it's shown (`writing_tick`).
-                if let Some(instance) = instances.get(slot) {
-                    self.writing.editor_shown(*instance, open && done.is_ok());
-                    if open && done.is_ok() {
+                    Some(instance) if open => {
                         // Open already, or closed by hand since: what was
                         // done in it is kept before it's looked at anew.
                         if self
@@ -458,8 +455,17 @@ impl Engine {
                         {
                             self.keep_window_edits(&[*slot]);
                         }
-                        self.writing.opened_by(*slot, by);
+                        // Showing the editor can itself deliver its first gesture.
                         self.note_opened_window(*slot, &host, *instance);
+                        host.open_editor(*instance).map(|token| json(serde_json::to_value(token)))
+                    }
+                    Some(instance) => host.close_editor(*instance).map(|()| serde_json::Value::Null),
+                };
+                // Its changes are asked for while it's shown (`writing_tick`).
+                if let Some(instance) = instances.get(slot) {
+                    self.writing.editor_shown(*instance, open && done.is_ok());
+                    if open && done.is_ok() {
+                        self.writing.opened_by(*slot, by);
                     }
                 }
                 // Closed: what was done in it is kept in the document.
@@ -524,9 +530,14 @@ impl Engine {
     /// the document's (one never saved, a plug-in that writes it anew).
     fn note_opened_window(&self, block: u64, host: &plugin_host::PluginHostRef, instance: InstanceId) {
         use base64::Engine as _;
-        use plugin_host::PluginHost as _;
-        let Ok(state) = host.save_state(instance) else { return };
-        let holds = base64::engine::general_purpose::STANDARD.encode(state.0);
+        let Some(saved) = self
+            .writing
+            .read_window(host, instance)
+            .until(std::time::Instant::now() + WINDOW_WAIT)
+        else {
+            return;
+        };
+        let holds = base64::engine::general_purpose::STANDARD.encode(saved.0);
         let state = self.project.state();
         if let Some(written) = written(&state, block) {
             // One on its way counts as written, or it's taken for what the
@@ -741,6 +752,8 @@ impl Engine {
                         effects::Unmade::Host {
                             error: PluginError::NoSuchPlugin { .. },
                         } => "not on this computer".to_owned(),
+                        // Its name is beside it wherever this is said.
+                        effects::Unmade::Failed { why, .. } => why.clone(),
                         why => why.to_string(),
                     },
                 )),
@@ -945,6 +958,17 @@ fn written(state: &project::ProjectState, block: u64) -> Option<Option<&str>> {
     Some(block.state.as_deref())
 }
 
+pub(crate) struct WindowRead(std::sync::mpsc::Receiver<Option<plugin_host::State>>);
+
+impl WindowRead {
+    pub(crate) fn until(&self, deadline: std::time::Instant) -> Option<plugin_host::State> {
+        self.0
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .ok()
+            .flatten()
+    }
+}
+
 impl super::writing::Writing {
     /// The blocks whose hosted plug-ins' windows are open.
     pub(crate) fn blocks_with_open_editors(&self, mix: &Mutex<Mix>) -> Vec<u64> {
@@ -982,15 +1006,45 @@ impl super::writing::Writing {
         }
     }
 
+    fn read_window(&self, host: &plugin_host::PluginHostRef, instance: InstanceId) -> WindowRead {
+        use plugin_host::PluginHost as _;
+        let host = Arc::clone(host);
+        self.ask_window(instance, move || host.save_state(instance).ok())
+    }
+
+    /// Only the reply crosses back. A late plug-in cannot write into a
+    /// different song, or hold the mix lock while the device is running.
+    pub(crate) fn ask_window(
+        &self,
+        instance: InstanceId,
+        read: impl FnOnce() -> Option<plugin_host::State> + Send + 'static,
+    ) -> WindowRead {
+        let reading = Arc::clone(&self.reading_states);
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        if reading.lock().unwrap_or_else(PoisonError::into_inner).insert(instance)
+            && std::thread::Builder::new()
+                .name("editor state".into())
+                .spawn(move || {
+                    let result = read();
+                    reading.lock().unwrap_or_else(PoisonError::into_inner).remove(&instance);
+                    let _ = send.send(result);
+                })
+                .is_err()
+        {
+            self.reading_states.lock().unwrap_or_else(PoisonError::into_inner).remove(&instance);
+        }
+        WindowRead(receive)
+    }
+
     /// What keeps each of `blocks`' states that differs from its plug-in's,
     /// each plug-in's node told that it's its own.
     pub(crate) fn plugin_states(&self, project: &ProjectRef, mix: &Mutex<Mix>, blocks: &[u64]) -> Vec<HeldState> {
         use base64::Engine as _;
-        use plugin_host::PluginHost as _;
+        let until = std::time::Instant::now() + WINDOW_WAIT;
         if blocks.is_empty() {
             return Vec::new();
         }
-        let read: Vec<(u64, InstanceId, String)> = {
+        let read: Vec<_> = {
             let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(hosting) = mix.hosting.as_deref() else {
                 return Vec::new();
@@ -1001,14 +1055,22 @@ impl super::writing::Writing {
                 .filter_map(|block| Some((*block, mix.effects.get(&Effect::Block(*block))?.instance?)))
                 .collect();
             drop(mix);
-            instances
+            // Ask them all before waiting. A stalled sandbox must not
+            // prevent the other editors' answers from reaching the song.
+            let replies: Vec<_> = instances
                 .into_iter()
-                .filter_map(|(block, instance)| {
-                    Some((
+                .map(|(block, instance)| (block, instance, self.read_window(&host, instance)))
+                .collect();
+            replies
+                .into_iter()
+                .map(|(block, instance, reply)| {
+                    (
                         block,
                         instance,
-                        base64::engine::general_purpose::STANDARD.encode(host.save_state(instance).ok()?.0),
-                    ))
+                        reply
+                            .until(until)
+                            .map(|state| base64::engine::general_purpose::STANDARD.encode(state.0)),
+                    )
                 })
                 .collect()
         };
@@ -1024,6 +1086,21 @@ impl super::writing::Writing {
                 continue;
             };
             let Some((owner, layer, current)) = state.effects.block(block) else {
+                continue;
+            };
+            let Some(text) = text else {
+                let name = if current.name.is_empty() {
+                    current.kind.processor().to_string()
+                } else {
+                    current.name.clone()
+                };
+                let message = format!("{name} did not return its state. Its last change may be missing.");
+                tracing::warn!("{message}");
+                self.missing_states
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(block, message);
+                self.moved.lock().unwrap_or_else(PoisonError::into_inner).insert(block);
                 continue;
             };
             let was = &current.state;
