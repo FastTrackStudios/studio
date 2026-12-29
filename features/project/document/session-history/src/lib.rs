@@ -31,6 +31,7 @@
 )]
 
 mod batch;
+mod came_back;
 mod disk;
 mod kept;
 mod pending;
@@ -342,6 +343,8 @@ struct Folder {
     /// now, somebody else wrote them since.
     seen: Stamps,
     saved_text: Option<(Vec<u8>, Stamps)>,
+    /// What the song came back with that its file doesn't say.
+    back: came_back::Back,
 }
 
 /// The document up to an append to the history file.
@@ -896,6 +899,7 @@ impl SessionHistory {
             .map_err(history_error(&history))?;
         let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
         let has_updates = doc.version().len() > 1;
+        folder.recall(&doc).map_err(history_error(&history))?;
         let opened = folder.read_song(&mut doc, had_history, has_updates)?;
         if recovered {
             folder.recovered(format!(
@@ -910,20 +914,24 @@ impl SessionHistory {
                 folder.name
             ));
         }
+        let was_clean = folder.is_clean(&doc);
         disk::local_media(&mut doc, &mut folder)?;
+        if was_clean {
+            folder.still_clean(&doc);
+        }
         folder.resume_pending(&mut doc);
+        folder.recalled(&doc).map_err(history_error(&history))?;
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
-        Ok((
-            Inner {
-                fresh: doc.version().len() <= 1,
-                let_in: Default::default(),
-                doc,
-                id: fresh_document(),
-                folder: Some(folder),
-                kept,
-            },
-            opened,
-        ))
+        let mut inner = Inner {
+            fresh: doc.version().len() <= 1,
+            let_in: Default::default(),
+            doc,
+            id: fresh_document(),
+            folder: Some(folder),
+            kept,
+        };
+        inner.keep_found();
+        Ok((inner, opened))
     }
 
     /// Seed a window before it joins the session, under the same lock
@@ -1457,8 +1465,10 @@ impl SessionHistory {
             if actions.is_empty() {
                 return Ok(());
             }
+            let was_clean = inner.is_clean();
             inner.doc.mend(&actions)?;
             inner.keep();
+            inner.still_clean(was_clean);
         }
         self.changed();
         Ok(())
@@ -1529,6 +1539,12 @@ impl SessionHistory {
         if let Some(ready) = ready {
             let state = ready.state();
             let mut inner = ready.doc.take_inner();
+            if let Inner {
+                doc, folder: Some(folder), ..
+            } = &mut inner
+            {
+                folder.look_again(doc);
+            }
             let outgoing = {
                 let mut current = self.inner();
                 inner.kept.reopened(&current.kept.files);
@@ -1835,6 +1851,7 @@ impl SessionHistory {
             if let Some(stamp) = stamp {
                 let folder = inner.folder.as_mut().expect("same open folder");
                 folder.seen.song = stamp;
+                folder.now_clean(version.clone());
                 folder.saved_text = Some((version, folder.seen));
                 self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 return Ok(file);
@@ -1863,9 +1880,11 @@ impl SessionHistory {
     fn take_in_outside(&self) -> Result<Option<usize>, SessionError> {
         let mut inner = self.inner();
         let Inner { doc, folder, .. } = &mut *inner;
-        folder
+        let taken = folder
             .as_mut()
-            .map_or(Ok(None), |folder| folder.take_in_changed(doc, Unreadable::Refused))
+            .map_or(Ok(None), |folder| folder.take_in_changed(doc, Unreadable::Refused));
+        inner.keep_found();
+        taken
     }
 
     /// Import session text from `file`: its differences from the project
@@ -1899,6 +1918,7 @@ impl SessionHistory {
                     folder.note_written(&disk.written(&text))?;
                     folder.note_finished(&text)?;
                     folder.seen = stamps;
+                    folder.now_clean(doc.version());
                 }
             }
             actions.len()
@@ -1926,6 +1946,19 @@ impl Inner {
     /// [`SessionHistory::save`]'s work: somebody else's changes come in on
     /// the way, whether or not it's then saved.
     fn save(&mut self) -> Result<PathBuf, SessionError> {
+        let saved = self.write_out();
+        self.keep_found();
+        if saved.is_ok()
+            && let Inner {
+                doc, folder: Some(folder), ..
+            } = self
+        {
+            folder.still_clean_at(doc.version());
+        }
+        saved
+    }
+
+    fn write_out(&mut self) -> Result<PathBuf, SessionError> {
         let Inner { doc, folder, .. } = self;
         let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
         folder.keep(doc);
@@ -2055,6 +2088,7 @@ impl Folder {
             show: None,
             seen: Stamps::default(),
             saved_text: None,
+            back: came_back::Back::default(),
         }
     }
 

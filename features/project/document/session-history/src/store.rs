@@ -417,6 +417,26 @@ impl Store {
         })
     }
 
+    /// When the last change was kept.
+    pub fn last_change(&self) -> StoreResult<Option<i64>> {
+        run(async {
+            let mut rows = self
+                .conn
+                .query(
+                    "SELECT COALESCE((SELECT MAX(at) FROM updates), (SELECT MAX(at) FROM snapshots))",
+                    (),
+                )
+                .await?;
+            Ok(match rows.next().await? {
+                Some(row) => match row.get_value(0)? {
+                    turso::Value::Integer(at) => Some(at),
+                    _ => None,
+                },
+                None => None,
+            })
+        })
+    }
+
     /// Note text files about to be written, or read as they are.
     pub fn put_write(&self, written: &Written) -> StoreResult<()> {
         run(async {

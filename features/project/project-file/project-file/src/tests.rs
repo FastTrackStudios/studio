@@ -419,6 +419,7 @@ fn the_reads_answer_from_the_files() {
             title: "Song".to_string(),
             file: Some("/songs/Song.session".to_string()),
             version: MAIN_VERSION.to_string(),
+            came_back: None,
         }))
     );
 }
