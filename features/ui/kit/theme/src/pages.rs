@@ -790,6 +790,8 @@ mod tests {
                 .color("track.tint", tint)
                 .flag("track.folder", true)
                 .flag("track.collapsed", true)
+                // (In hand: on a track that isn't, they're quieter.)
+                .flag("track.selected", true)
                 .num("row.lead", 80.);
             let size = (343., 58.);
             let places = pages.places("tcp.row", size, &fields);
@@ -827,7 +829,8 @@ mod tests {
                 assert_eq!(rect.size(), kurbo::Size::new(24., 24.));
                 assert_eq!(rect.y0, arm.y0);
                 assert!(rect.intersect(name).is_zero_area(), "{height}: {rect:?} on {name:?}");
-                assert!(rect.y1 <= height.min(38.));
+                // A tall row has room to breathe: its lines 4 px lower.
+                assert!(rect.y1 <= height.min(if height >= 64. { 42. } else { 38. }));
             }
             // From 40 on the name has a line of its own over them.
             assert_eq!(name.y1 <= arm.y0, height >= 40., "{height}: {name:?}");
