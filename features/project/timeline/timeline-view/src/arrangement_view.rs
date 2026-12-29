@@ -1724,7 +1724,7 @@ pub fn ArrangementView(
                             let from = (
                                 tracks[*i].clone(),
                                 *i as u32,
-                                row_h.to_bits(),
+                                (row_w.to_bits(), row_h.to_bits()),
                                 depths[*i],
                                 view.is_folded(track),
                                 std::sync::Arc::as_ptr(&look) as usize,
@@ -1735,7 +1735,7 @@ pub fn ArrangementView(
                                     &look,
                                     &tracks[*i],
                                     *i as u32,
-                                    row_h,
+                                    (row_w, row_h),
                                     depths[*i],
                                     tracks[*i].selected,
                                     view.is_folded(track),
@@ -1748,7 +1748,7 @@ pub fn ArrangementView(
                             tracks[*i].id,
                             *top,
                             *height,
-                            std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], *i as u32, row_h, 0, false, false)),
+                            std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], *i as u32, (row_w, row_h), 0, false, false)),
                         )),
                     },
                     ArrangeRowKind::EnvelopeLane { .. } => None,
@@ -3750,7 +3750,7 @@ const PUBLISH_REST_MS: u64 = 300;
 
 /// A panel row's hit areas, with what they were laid out from: its strip,
 /// index, height, depth, whether it's folded, and the look.
-type RowTargets = ((Track, u32, u32, u32, bool, usize), std::sync::Arc<Vec<(String, kurbo::Rect)>>);
+type RowTargets = ((Track, u32, (u32, u32), u32, bool, usize), std::sync::Arc<Vec<(String, kurbo::Rect)>>);
 
 /// A number for `parts`.
 fn key_of_parts(parts: impl std::hash::Hash) -> u64 {
