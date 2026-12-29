@@ -10,6 +10,7 @@ description = "The sampler's voice engine: voices, round robins, articulations, 
 kind = "library"
 
 [dependencies]
+midi = { workspace = true }
 wide = "0.7.33"
 facet = { version = "0.50.0-rc.7", features = ["reflect"] }
 facet-styx = "5.0.0-rc.7"

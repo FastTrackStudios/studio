@@ -181,7 +181,7 @@ impl Keys {
                 ]
                 .into_iter()
                 .flatten()
-                .map(|bytes| MidiEvent { offset: 0, bytes })
+                .map(|bytes| MidiEvent { offset: 0, bytes, turn: None })
             })
     }
 
@@ -191,6 +191,7 @@ impl Keys {
             (0u8..128).filter(move |key| keys & (1u128 << key) != 0).map(move |key| MidiEvent {
                 offset: 0,
                 bytes: [0x90 | channel, key, 100],
+                turn: None,
             })
         })
     }

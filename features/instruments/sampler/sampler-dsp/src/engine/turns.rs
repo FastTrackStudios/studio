@@ -1,0 +1,79 @@
+//! Notes that bring their [`Turn`] among alternate recordings with them: a
+//! song's, which sound the same wherever playing starts. What is played live
+//! brings none and keeps the engine's own count, which a song's notes leave
+//! as it was.
+
+use midi::Turn;
+
+use super::{SampleEngine, TUNE_RNG_SEED};
+use crate::spec::ArticulationSpec;
+
+impl SampleEngine {
+    /// The next note-on is `turn`'s, and so is its key-up. `None`: played
+    /// live. Real-time safe.
+    pub fn give_turn(&mut self, turn: Option<Turn>) {
+        self.next_turn = turn;
+    }
+
+    /// The turn given to a strike of `note`, kept for its key-up.
+    pub(super) fn take_turn(&mut self, note: u8) -> Option<Turn> {
+        let turn = self.next_turn.take();
+        self.key_turns[usize::from(note & 127)] = turn;
+        turn
+    }
+
+    pub(super) fn turn_of(&self, note: u8) -> Option<Turn> {
+        self.key_turns[usize::from(note & 127)]
+    }
+
+    pub(super) fn forget_turns(&mut self) {
+        self.next_turn = None;
+        self.key_turns.fill(None);
+    }
+
+    /// `play` what `note` does: with `turn`, every count and every random
+    /// draw is the turn's own, and the engine's are left as they were.
+    pub(super) fn in_turn(&mut self, turn: Option<Turn>, note: u8, play: impl FnOnce(&mut Self)) {
+        let Some(turn) = turn else {
+            return play(self);
+        };
+        let number = turn.number();
+        let seed = seed(number, note);
+        let forced = self.forced_rr.replace(number as u32);
+        let outer = self.turn.replace(turn);
+        let counts = (self.zone_rr_counter, self.sustain_rr_counter, self.variant_counter);
+        let draws = (self.tune_rng, self.zone_rr_random_state);
+        (self.zone_rr_counter, self.sustain_rr_counter, self.variant_counter) = (number, number, number);
+        (self.tune_rng, self.zone_rr_random_state) = (seed, seed);
+        play(self);
+        (self.zone_rr_counter, self.sustain_rr_counter, self.variant_counter) = counts;
+        (self.tune_rng, self.zone_rr_random_state) = draws;
+        self.turn = outer;
+        self.forced_rr = forced;
+    }
+
+    /// Which of a short's `of` alternates it plays at `velocity`, from 0,
+    /// where its note brought a turn.
+    pub(super) fn short_turn(&self, articulation: &str, velocity: u8, of: usize) -> Option<usize> {
+        let turn = self.turn?;
+        let short = self.patch.spec.articulation(articulation)?;
+        let strength = strength(short, velocity);
+        Some(turn.alternate(of, |other| self::strength(short, other) == strength))
+    }
+}
+
+/// Which of a short's recorded strengths `velocity` plays, softest first
+/// (`short_band` has the levels too).
+fn strength(short: &ArticulationSpec, velocity: u8) -> usize {
+    let bounds = match short.vel_thresholds.as_slice() {
+        [inner @ .., 127] => inner,
+        all => all,
+    };
+    bounds.iter().take_while(|&&bound| velocity >= bound).count()
+}
+
+/// Where a note's random draws begin: never 0, which only draws itself.
+fn seed(number: usize, note: u8) -> u64 {
+    let of = (number as u64) << 8 | u64::from(note);
+    (TUNE_RNG_SEED ^ of.wrapping_mul(0x9e37_79b9_7f4a_7c15)) | 1
+}

@@ -93,10 +93,10 @@ fn zone_rr_selection_uses_declared_rr_index() {
     let indices = vec![0, 1, 2];
     let mut rng = 1;
 
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 0, None, &mut rng, None, &mut Vec::new()), 10);
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 1, None, &mut rng, None, &mut Vec::new()), 20);
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 2, None, &mut rng, None, &mut Vec::new()), 30);
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 3, None, &mut rng, None, &mut Vec::new()), 10);
+    assert_eq!(select_zone_rr_slot(&zones, &indices, 0, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()), 10);
+    assert_eq!(select_zone_rr_slot(&zones, &indices, 1, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()), 20);
+    assert_eq!(select_zone_rr_slot(&zones, &indices, 2, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()), 30);
+    assert_eq!(select_zone_rr_slot(&zones, &indices, 3, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()), 10);
     assert_eq!(select_zone_rr_index_by_slot(&zones, &indices, 20), 1);
 }
 
@@ -106,8 +106,8 @@ fn zone_rr_selection_keeps_multimic_slots_aligned() {
     let left_mic = vec![0, 1];
     let right_mic = vec![2, 3];
     let mut rng = 1;
-    let first_slot = select_zone_rr_slot(&zones, &left_mic, 0, None, &mut rng, None, &mut Vec::new());
-    let second_slot = select_zone_rr_slot(&zones, &left_mic, 1, None, &mut rng, None, &mut Vec::new());
+    let first_slot = select_zone_rr_slot(&zones, &left_mic, 0, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new());
+    let second_slot = select_zone_rr_slot(&zones, &left_mic, 1, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new());
 
     assert_eq!(first_slot, 0);
     assert_eq!(second_slot, 2);
@@ -128,7 +128,7 @@ fn zone_rr_no_repeat_random_avoids_previous_slot() {
     let mut last = None;
 
     for _ in 0..64 {
-        let slot = select_zone_rr_slot(&zones, &indices, 0, last, &mut rng, None, &mut Vec::new());
+        let slot = select_zone_rr_slot(&zones, &indices, 0, last, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new());
         assert_ne!(Some(slot), last);
         last = Some(slot);
     }

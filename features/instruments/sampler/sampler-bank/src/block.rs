@@ -263,6 +263,11 @@ impl SamplerBlock {
         self.engine.note_on(n, velocity);
     }
 
+    /// Whose turn the next note-on is: [`SampleEngine::give_turn`].
+    pub fn give_turn(&mut self, turn: Option<midi::Turn>) {
+        self.engine.give_turn(turn);
+    }
+
     pub fn warm_note_samples(&self, note: u8, velocity: u8) -> sample_stream::cache::PreloadStats {
         let n = transposed(note, self.params.transpose);
         self.engine.warm_note_samples(n, velocity)
