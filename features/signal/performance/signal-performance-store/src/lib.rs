@@ -26,6 +26,7 @@ use signal_performance::{
     setup::Setup,
 };
 
+mod own;
 pub mod places;
 pub mod presets;
 
@@ -429,6 +430,14 @@ impl RigFiles for Files {
             // Known to be gone, not only a Drive that didn't answer.
             Err(why) => why.silent,
         }
+    }
+
+    fn keep_capture(&self, from: &str) -> Result<String, PresetError> {
+        own::keep(&self.home.join("captures"), Path::new(from))
+            .map(|path| path.display().to_string())
+            .map_err(|why| PresetError::Files {
+                why: format!("{from}: {why}"),
+            })
     }
 
     fn captures_beside(&self, capture: &str) -> Vec<String> {

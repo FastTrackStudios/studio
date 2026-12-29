@@ -8362,7 +8362,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         // Listed, though there's one: only a list's keys are heeded, and what
         // one effect's window holds (its other setting) isn't the next one's.
         for id in [block()] {
-            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()), undo }
+            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()), undo, missing: screen.unavailable_slots.read().contains(&id) }
         }
     }
 }
