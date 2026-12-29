@@ -14,6 +14,8 @@ use dioxus::prelude::*;
 use headless_window::Headless;
 use item::ItemId;
 use project::ProjectState;
+use timeline_view::PointerInput;
+use timeline_view_model::pointing::Target;
 use track::{Track, TrackId};
 
 use crate::screen::Screen;
@@ -34,22 +36,49 @@ const EDITS: [&str; 9] = [
     "ctrl+Backspace",
 ];
 
-/// The arrangement over the mixer, two tracks with a clip each, the first
-/// copied and picked, the pointer's last press on it.
-fn picked() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+/// `screenset` with two tracks and a clip on each, the first as long as the
+/// view, picked and copied.
+fn picked(screenset: &str) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
     let song = ProjectState::from_parts(
         [Track::new(TrackId(1), "Kick"), Track::new(TrackId(2), "Verb")],
         [
-            item::Item::new(CLIP, TrackId(1), "audio", 1.0, 2.0),
+            item::Item::new(CLIP, TrackId(1), "audio", 0.0, 600.0),
             item::Item::new(ItemId(11), TrackId(2), "audio", 1.0, 2.0),
         ],
     );
-    let (room, cody, mut window, screen) = shown_over(song, (1600, 1100), "Edit");
-    press_by_mouse(&mut window, &screen, "item:10", 100.0);
+    let (room, cody, mut window, screen) = shown_over(song, (1600, 1100), screenset);
+    if screenset == "Edit" {
+        press_by_mouse(&mut window, &screen, "t=2,track=1", 100.0);
+    } else {
+        let items = vec![CLIP];
+        window.in_runtime(|| {
+            screen.run_action(
+                timeline::TimelineAction::SelectItems {
+                    items,
+                    how: timeline::Pick::Only,
+                }
+                .into(),
+            )
+        });
+    }
     assert_eq!(clips(&cody).1, [CLIP], "picked");
     window.press("ctrl+c", 250.0);
     settle(&mut window, 260.0);
     (room, cody, window, screen)
+}
+
+/// A press on the first clip where what's open (`inside`) isn't over it.
+fn press_beside(window: &mut Headless, screen: &Screen, inside: &str, at_ms: f64) {
+    let (x, _, wide, _) = window.find(inside).expect("open");
+    let clear = (1..600).map(|n| format!("t={},track=1", f64::from(n) / 2.0)).find(|words| {
+        let at = Target::parse(words).expect("a target");
+        let there = window
+            .in_runtime(|| crate::control::point_in(screen, PointerInput::Place { at }))
+            .expect("on the lane");
+        let across = there["at"][0].as_f64().expect("a point") as f32;
+        across < x - 20.0 || (across > x + wide + 20.0 && across < 1_580.0)
+    });
+    press_by_mouse(window, screen, &clear.expect("some of the clip is beside it"), at_ms);
 }
 
 /// The clips there are, and those picked.
@@ -59,52 +88,49 @@ fn clips(cody: &Rc<RefCell<Studio>>) -> (Vec<item::Item>, Vec<ItemId>) {
     (studio.project().items.all().to_vec(), picked)
 }
 
-/// Every key of [`EDITS`] with `what` open: the clips are as they were, and
-/// it's open still.
-fn edits_nothing(what: &str, cody: &Rc<RefCell<Studio>>, window: &mut Headless, screen: &Screen, at_ms: f64) {
-    let (before, covers) = (clips(cody), screen.over.covers());
+/// Every key of [`EDITS`] with `what` open: those that changed the clips or
+/// shut it.
+fn edited(what: &str, cody: &Rc<RefCell<Studio>>, window: &mut Headless, screen: &Screen, at_ms: f64) -> Vec<String> {
+    let mut wrong = Vec::new();
     for (n, key) in EDITS.into_iter().enumerate() {
+        let (before, covers) = (clips(cody), screen.over.covers());
         let at = at_ms + 40.0 * n as f64;
         assert!(window.press(key, at));
         settle(window, at + 5.0);
-        assert_eq!(clips(cody), before, "{key} went past {what}");
-        assert_eq!(screen.over.covers(), covers, "{key} shut {what}");
+        if clips(cody) != before {
+            wrong.push(format!("{key} went past {what}"));
+        }
+        if screen.over.covers() != covers {
+            wrong.push(format!("{key} shut {what}"));
+        }
     }
+    wrong
 }
 
-fn plays(what: &str, window: &mut Headless, screen: &Screen, at_ms: f64) {
-    let playing = || screen.transport.peek().playing;
-    assert!(!playing());
-    for (now, at) in [(true, at_ms), (false, at_ms + 100.0)] {
-        window.press("space", at);
-        settle(window, at + 5.0);
-        assert_eq!(playing(), now, "Space with {what} open");
-    }
+/// What Space ran, as the window says it (no engine plays here).
+fn space(window: &mut Headless, screen: &Screen, at_ms: f64) -> Option<String> {
+    let mut said = screen.key_line;
+    window.in_runtime(|| said.set(None));
+    window.press("space", at_ms);
+    settle(window, at_ms + 5.0);
+    window.in_runtime(|| said.peek().clone())
 }
+
+const PLAYED: &str = "<space> → Play / Stop";
 
 type Opens = fn(&mut Headless, &Screen, f64);
 
 /// What opens over the window, how, and whether Space plays with it open (a
 /// dialog's field or button takes it).
-const KINDS: [(&str, Opens, bool); 17] = [
+const KINDS: [(&str, Opens, bool); 15] = [
     (
         "a track header's routing menu",
-        |window, screen, at| press_by_mouse(window, screen, "tcp-row@routing[track=1]", at),
-        true,
-    ),
-    (
-        "a strip's routing list, with a field to type in",
-        |window, screen, at| press_by_mouse(window, screen, "mixer.routing[track=Kick]", at),
-        true,
-    ),
-    (
-        "a strip's sends, a plain list",
-        |window, screen, at| press_by_mouse(window, screen, "mixer.sends[track=Kick]", at),
+        |window, screen, at| press_by_mouse(window, screen, "tcp:1@routing", at),
         true,
     ),
     (
         "a track's menu",
-        |window, screen, at| right_press(window, screen, "tcp-row@number[track=1]", at),
+        |window, screen, at| right_press(window, screen, "tcp:1@number", at),
         true,
     ),
     ("the grid's menu", |window, _, at| click(window, "[data-grid]", at), true),
@@ -162,13 +188,27 @@ const KINDS: [(&str, Opens, bool); 17] = [
     ),
 ];
 
+/// The same of a mixer strip, for a window with room for whole strips.
+const STRIPS: [(&str, Opens, bool); 2] = [
+    (
+        "a strip's routing list, with a field to type in",
+        |window, screen, at| press_by_mouse(window, screen, "mixer.routing[track=Kick]", at),
+        true,
+    ),
+    (
+        "a strip's sends, a plain list",
+        |window, screen, at| press_by_mouse(window, screen, "mixer.sends[track=Kick]", at),
+        true,
+    ),
+];
+
 fn on(window: &mut Headless, mut open: Signal<bool>) {
     window.in_runtime(|| open.set(true));
 }
 
 fn right_press(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
-    let input = timeline_view::PointerInput::Press {
-        at: timeline_view_model::pointing::Target::parse(target).expect("a target"),
+    let input = PointerInput::Press {
+        at: Target::parse(target).expect("a target"),
         held: tool::Held::NONE,
         button: tool::Button::Right,
         clicks: 1,
@@ -177,40 +217,54 @@ fn right_press(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64)
     settle(window, at_ms);
 }
 
-#[test]
-fn no_key_edits_the_song_under_a_menu_or_a_dialog() {
-    let (_room, cody, mut window, screen) = picked();
-    let mut leaked = Vec::new();
-    for (n, (what, open, space)) in KINDS.into_iter().enumerate() {
+/// What's wrong with `kinds` opened one after another: a key that edited or
+/// shut one, Space that didn't play, Escape that left it open.
+fn faults(kinds: &[(&str, Opens, bool)], cody: &Rc<RefCell<Studio>>, window: &mut Headless, screen: &Screen) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for (n, (what, open, plays)) in kinds.iter().enumerate() {
         let at = 1_000.0 + 2_000.0 * n as f64;
-        open(&mut window, &screen, at);
-        settle(&mut window, at + 200.0);
-        assert_eq!(screen.over.covers(), Some(Covers::Menu), "{what} is open");
-        assert_eq!(clips(&cody).1, [CLIP], "{what}: the clip is picked still");
-        edits_nothing(what, &cody, &mut window, &screen, at + 300.0);
-        if space {
-            plays(what, &mut window, &screen, at + 900.0);
+        open(window, screen, at);
+        settle(window, at + 200.0);
+        if screen.over.covers() != Some(Covers::Menu) {
+            wrong.push(format!("{what} isn't open"));
+            continue;
+        }
+        wrong.extend(edited(what, cody, window, screen, at + 300.0));
+        if *plays && space(window, screen, at + 900.0).as_deref() != Some(PLAYED) {
+            wrong.push(format!("Space did nothing with {what} open"));
         }
         // A field in it has the first.
         for more in 0..3 {
             if screen.over.covers().is_some() {
                 window.key("Escape", at + 1_200.0 + 100.0 * f64::from(more));
-                settle(&mut window, at + 1_250.0 + 100.0 * f64::from(more));
+                settle(window, at + 1_250.0 + 100.0 * f64::from(more));
             }
         }
         if screen.over.covers().is_some() {
-            leaked.push(what);
+            wrong.push(format!("Escape left {what} open"));
+            window.in_runtime(|| screen.over.close_menu());
+            settle(window, at + 1_900.0);
         }
     }
-    assert!(leaked.is_empty(), "Escape shuts {leaked:?}");
+    wrong
+}
+
+#[test]
+fn no_key_edits_the_song_under_a_menu_or_a_dialog() {
+    let (_room, cody, mut window, screen) = picked("Edit");
+    assert_eq!(faults(&KINDS, &cody, &mut window, &screen), [""; 0]);
+    assert_eq!(clips(&cody).1, [CLIP], "the clip is picked still");
     window.key("Backspace", 90_000.0);
     settle(&mut window, 90_010.0);
     let left: Vec<ItemId> = clips(&cody).0.iter().map(|clip| clip.id).collect();
-    assert_eq!(
-        left,
-        [ItemId(11)],
-        "with nothing open it deletes the clip that was picked all along"
-    );
+    assert_eq!(left, [ItemId(11)], "with nothing open it deletes the clip picked all along");
+}
+
+#[test]
+fn no_key_edits_the_song_under_a_strips_list() {
+    let (_room, cody, mut window, screen) = picked("Mix");
+    assert_eq!(faults(&STRIPS, &cody, &mut window, &screen), [""; 0]);
+    assert_eq!(clips(&cody).1, [CLIP], "the clip is picked still");
 }
 
 /// An effect's window, and a tool's in the corner: in front as they open and
@@ -227,15 +281,15 @@ fn a_floating_window_keeps_the_editing_keys_until_the_arrangement_is_pressed() {
         ("an effect's window", effect, "[data-effect-window=1]"),
         ("the mix snapshots", snapshots, "[data-mix-versions]"),
     ] {
-        let (_room, cody, mut window, screen) = picked();
+        let (_room, cody, mut window, screen) = picked("Edit");
         open(&mut window, &screen, 400.0);
         settle(&mut window, 700.0);
         assert_eq!(screen.over.covers(), Some(Covers::Window), "{what} is in front");
         assert_eq!(clips(&cody).1, [CLIP], "{what}: the clip is picked still");
-        edits_nothing(what, &cody, &mut window, &screen, 800.0);
-        plays(what, &mut window, &screen, 1_300.0);
+        assert_eq!(edited(what, &cody, &mut window, &screen, 800.0), [""; 0]);
+        assert_eq!(space(&mut window, &screen, 1_300.0).as_deref(), Some(PLAYED), "with {what} open");
 
-        press_by_mouse(&mut window, &screen, "item:10", 1_600.0);
+        press_beside(&mut window, &screen, inside, 1_600.0);
         assert_eq!(screen.over.covers(), None, "the arrangement was pressed beside {what}");
         assert!(window.find(inside).is_some(), "{what} is open still");
         window.key("Backspace", 1_900.0);
@@ -250,7 +304,7 @@ fn a_floating_window_keeps_the_editing_keys_until_the_arrangement_is_pressed() {
         window.up((x + wide / 2.0, y + 6.0), 2_260.0);
         settle(&mut window, 2_300.0);
         assert_eq!(screen.over.covers(), Some(Covers::Window), "{what} was pressed");
-        edits_nothing(what, &cody, &mut window, &screen, 2_400.0);
+        assert_eq!(edited(what, &cody, &mut window, &screen, 2_400.0), [""; 0]);
         window.key("Escape", 3_000.0);
         settle(&mut window, 3_010.0);
         assert_eq!((screen.over.covers(), window.find(inside)), (None, None), "Escape shuts {what}");
