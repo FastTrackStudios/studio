@@ -119,6 +119,13 @@ export CXX_aarch64_apple_ios="$bin_ios/clang++-iphoneos"
 export CC_aarch64_apple_ios_sim="$bin_ios/clang-iphonesimulator"
 export CXX_aarch64_apple_ios_sim="$bin_ios/clang++-iphonesimulator"
 
+# An app's features on a phone. Signal's own default is its agents' side,
+# which is a desktop's (docs/signal/mcp.md).
+features_of() {
+    [ "$1" != signal ] || echo --no-default-features
+    echo --features phone
+}
+
 if [ "$mode" = check ]; then
     cd "$ROOT"
     failed=""
@@ -126,7 +133,8 @@ if [ "$mode" = check ]; then
         # The package is `<app>-app`, but Ignition's and Studio's.
         case "$app" in ignition | studio) package="$app" ;; *) package="$app-app" ;; esac
         echo "=== $app for iOS" >&2
-        cargo check --locked -p "$package" --bin "$app-ios" --features phone --target aarch64-apple-ios >&2 || failed="$failed $app"
+        # shellcheck disable=SC2046 # words, each an argument
+        cargo check --locked -p "$package" --bin "$app-ios" $(features_of "$app") --target aarch64-apple-ios >&2 || failed="$failed $app"
     done
     [ -z "$failed" ] || { echo "ERROR: doesn't compile for iOS:$failed" >&2; exit 1; }
     echo "every app compiles for iOS"
@@ -134,8 +142,9 @@ if [ "$mode" = check ]; then
 fi
 
 cd "$ROOT/apps/$APP"
+# shellcheck disable=SC2046 # words, each an argument
 DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform ios --renderer native --target "$target" \
-    --package-types ios --bin "$APP-ios" --features phone ${flags[@]+"${flags[@]}"} >&2
+    --package-types ios --bin "$APP-ios" $(features_of "$APP") ${flags[@]+"${flags[@]}"} >&2
 
 # Where TestFlight's signing (airlock's sign.sh) takes the .app from.
 out="$ROOT/target/dx/$APP-ios/$profile/ios"

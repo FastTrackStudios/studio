@@ -120,6 +120,12 @@ impl Here {
             .unwrap_or_else(|_| Err("no window opened it there".into()))
     }
 
+    fn put(&self, action: TransportAction) {
+        if let Err(why) = self.engine.transport.execute(action) {
+            tracing::warn!(error = %why, "the transport didn't move for a song opened from another computer");
+        }
+    }
+
     /// A frame of the first window: what's wanted opened in it, and whoever
     /// asked told how that went, as soon as the engine has it. Whether an
     /// open began.
@@ -131,7 +137,10 @@ impl Here {
         if let Some(Wanted { folder, answer }) = going {
             let done = match opened {
                 Some(Err(why)) => Err(why.clone()),
-                _ if self.engine.session_folder().as_deref() == Some(&folder) => Ok(()),
+                _ if self.engine.session_folder().as_deref() == Some(&folder) => {
+                    self.put(TransportAction::SeekNow { seconds: 0.0 });
+                    Ok(())
+                }
                 _ => Err("another song was opened there meanwhile".into()),
             };
             // Whoever asked may have gone.
@@ -142,6 +151,10 @@ impl Here {
         }
         let wanted = self.now().wanted.take();
         let Some(wanted) = wanted else { return false };
+        // The last song's playing isn't this one's: it waits for Play, at its start.
+        if self.engine.transport.state().playing {
+            self.put(TransportAction::Stop);
+        }
         match crate::launcher::open_project(hub, places, &wanted.folder, now_ms) {
             Ok(()) => {
                 self.now().going = Some(wanted);

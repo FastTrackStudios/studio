@@ -78,7 +78,10 @@ pub fn line(there: &There) -> String {
         Line::Connecting => "Connecting…".into(),
         Line::Dropped => "Connection lost · Joining again…".into(),
         Line::NotLetIn => "Not paired there".into(),
-        Line::Up if !there.inside => "Connected".into(),
+        Line::Up if !there.inside => match &there.opening {
+            Some(name) => format!("Opening {name}…"),
+            None => "Connected".into(),
+        },
         Line::Up => {
             if let Some((theirs, ours)) = there.rates_differ {
                 return format!("No sound: {theirs} Hz there, {ours} Hz here");
@@ -144,6 +147,13 @@ pub(crate) mod tests {
         assert_eq!(line(&converted), "62 ms · Direct · 44.1 → 48 kHz");
         let none = There { open: None, ..there() };
         assert_eq!(line(&none), "No song open there");
+        let looked_at = There { inside: false, ..there() };
+        assert_eq!(line(&looked_at), "Connected");
+        let opening = There {
+            opening: Some("Another".into()),
+            ..looked_at
+        };
+        assert_eq!(line(&opening), "Opening Another…");
         let silent = There { sounds: false, ..there() };
         assert_eq!(line(&silent), "Waiting for sound…");
         let dropped = There {

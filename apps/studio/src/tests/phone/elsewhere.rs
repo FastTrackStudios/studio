@@ -94,6 +94,9 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     eprintln!("on its pages after {:.1} s", asked.elapsed().as_secs_f64());
     assert!(engine.is_elsewhere());
 
+    // Whatever was playing there before, it waits at its start.
+    there.run.run_for(Duration::from_secs(1));
+    assert!(!there.run.harness.engine.transport.sent().playing, "it plays by itself");
     there.run.step = "playing it";
     there.run.tap("[data-touch=play]");
     let until = Instant::now() + Duration::from_secs(20);
@@ -102,6 +105,7 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
         assert!(Instant::now() < until, "nothing is heard of it:\n{}", there.words());
     }
     let from = there.playhead();
+    assert!(from < 10.0, "it began at {from} s, not its start");
     there.run.run_for(Duration::from_secs(5));
     let moved = there.playhead() - from;
     assert!((3.0..7.0).contains(&moved), "the playhead moves as it's heard: {moved} s in 5");
