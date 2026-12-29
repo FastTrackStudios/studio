@@ -249,18 +249,16 @@ pub fn FxRow(
 }
 
 /// The file the block plays without, and, where the computer can be asked
-/// for one, the button that puts another in its place.
+/// for one of its kind, the button that puts another in its place.
 #[component]
 fn FileMissing(missing: rig::Missing, compact: bool) -> Element {
     let rig = use_context::<Rig>();
-    let ask = try_use_context::<super::AskFile>();
-    let kind = if missing.file.to_ascii_lowercase().ends_with(".wav") {
-        "wav"
-    } else {
-        "nam"
-    };
+    let kind = ["nam", "wav"]
+        .into_iter()
+        .find(|kind| missing.file.to_ascii_lowercase().ends_with(&format!(".{kind}")));
+    let ask = try_use_context::<super::AskFile>().zip(kind);
     let path = missing.path.clone();
-    let choose = move |super::AskFile(ask): super::AskFile| {
+    let choose = move |(super::AskFile(ask), kind): (super::AskFile, &'static str)| {
         let (rig, missing) = (rig.clone(), path.clone());
         ask.call(super::FileAsked {
             missing: path.clone(),
