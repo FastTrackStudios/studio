@@ -15,9 +15,11 @@ const TALL: f64 = 60.0;
 /// A true peak over this, dBTP, is too close to clipping a player.
 const CEILING: f32 = -1.0;
 
-/// What opens from the panel: quiet beside its numbers, one like the other.
-const BUTTON: &str = "flex:none; height:24px; padding:0 8px; box-sizing:border-box; border:1px solid rgba(255,255,255,0.10); \
-                      border-radius:4px; background:transparent; color:#b4b4bd; font-size:11px; text-align:left;";
+/// What opens from the panel: the shape and colours of the window parts'
+/// button in a strip (`window-parts`, which a mixer drawn elsewhere has no
+/// sheet for).
+const BUTTON: &str = "flex:none; height:22px; padding:0 8px; box-sizing:border-box; border:1px solid #2a2c31; border-radius:5px; \
+                      background:#26282d; color:#e8e9ec; font-size:12px; font-weight:500; line-height:1; white-space:nowrap;";
 
 /// The master's loudness, from the window's levels, heard at `playhead`
 /// (seconds) of a song `length` long while it's `playing`.
