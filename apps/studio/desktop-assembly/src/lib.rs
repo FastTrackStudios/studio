@@ -328,6 +328,14 @@ pub fn audio_session() -> audio_session::AudioSessionRef {
     Arc::new(audio_session_none::NoAudioSession)
 }
 
+/// Whether the person at this machine asked it for less motion: what this
+/// returns answers now, each time it's called.
+#[must_use]
+pub fn less_motion() -> impl Fn() -> bool + Clone + 'static {
+    let motion = system_motion::Motion::of_this_system();
+    move || motion.less()
+}
+
 // ── between machines: the lights' link ──────────────────────────────────
 
 /// The port the lights' link listens on unless told another.

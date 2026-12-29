@@ -10,7 +10,7 @@
 //! own size, and a face draws its lights in one go, with nothing between.
 
 use frame::document::proto::NodeId;
-use frame::motion::proto::{Dynamics, Motion, Target};
+use frame::motion::proto::{Dynamics, Motion, Num, Target};
 use frame::surface::kit::draw;
 use frame::surface::widgets::Builder;
 
@@ -23,6 +23,14 @@ const FALL: f64 = 0.75;
 /// give the rest: from [`QUIET`] on, all of it 30 dB above.
 const COLD: f64 = 0.42;
 const QUIET: f64 = -38.0;
+/// How loud every sound counts where less motion is wanted: the light says
+/// how hard the effect is driven then, and doesn't swell with the music.
+const MIDDLE: f64 = 0.5;
+
+/// 1 where less motion is wanted, else 0.
+fn less_motion() -> String {
+    format!("or(param({}),0)", effect_face::host::LESS_MOTION)
+}
 
 /// How hot an effect, or one band of it, runs: 0 to 1.
 #[derive(Clone, Debug)]
@@ -35,6 +43,7 @@ impl Heat {
     pub fn new(b: &mut Builder<'_>, parent: NodeId, name: &str, driven: &str, heard: &str, here: &str) -> Self {
         // `level` is 0 to 1 over -60 to 0 dB.
         let loud = format!("clamp({}*or(level({heard}),0)-{:.4},0,1)", 60.0 / 30.0, (60.0 + QUIET) / 30.0);
+        let loud = format!("({loud}*(1-{0})+{MIDDLE}*{0})", less_motion());
         let input = format!("({here})*pow(clamp({driven},0,1),0.75)*({COLD}+{}*{loud})", 1.0 - COLD);
         Self::count(b, parent, name, input)
     }
@@ -50,9 +59,11 @@ impl Heat {
 
     fn count(b: &mut Builder<'_>, parent: NodeId, name: &str, input: String) -> Self {
         let holder = counter(b, parent);
+        // With less motion it is at its place at once.
+        let takes = |seconds: f64| Num::Expr(format!("{seconds}*(1-{})", less_motion()));
         let dynamics = Dynamics::Ballistic {
-            attack: RISE.into(),
-            release: FALL.into(),
+            attack: takes(RISE),
+            release: takes(FALL),
         };
         push(b, holder, Motion::new(Target::None).named(name).input(input).dynamics(dynamics));
         Self(name.into())

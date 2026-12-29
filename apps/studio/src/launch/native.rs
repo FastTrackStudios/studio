@@ -6,6 +6,7 @@
 //! which shell hosts it.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use crate::hosted::Hosted;
 use crate::screen::Platform;
@@ -21,6 +22,8 @@ thread_local! {
     static MAXIMIZED: Cell<bool> = const { Cell::new(false) };
     // layout:allow(static) what happens at the main window's first frame (the splash closes), handed from `main`
     static FIRST_FRAME: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+    // layout:allow(static) whether the system asks for less motion: asked once for all windows, which app-shell builds from fn pointers
+    static LESS_MOTION: Rc<dyn Fn() -> bool> = Rc::new(studio_assembly::less_motion());
 }
 
 /// A pop-out's id for the `n`th person (from 0).
@@ -134,6 +137,7 @@ fn main_window() -> Element {
     // An effect panel's key held as the window loses the keyboard is let
     // go: it comes up in another window. (A pop-out isn't told, as above.)
     let mut focus = effect_panel::window::use_window_focus();
+    use_less_motion();
     dioxus_native::use_window_event(move |event, event_loop| {
         if crate::closing::approved() {
             super::finishing::finish();
@@ -248,7 +252,14 @@ fn title_of(n: usize) -> String {
     TITLES.with(|all| all.borrow().get(n).cloned()).unwrap_or_else(|| "Studio".into())
 }
 
+/// The effects' panels in this window move less while the system asks for it.
+fn use_less_motion() {
+    let less = use_hook(|| LESS_MOTION.with(Rc::clone));
+    effect_panel::window::use_less_motion(move || less());
+}
+
 fn popout(id: WindowId) -> Element {
+    use_less_motion();
     // Settings: its own window, reading the engine the main window handed it.
     if id == WindowId::new(crate::settings::WINDOW) {
         return rsx! { crate::settings::SettingsWindow {} };
