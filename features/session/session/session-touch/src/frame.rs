@@ -95,7 +95,7 @@ impl Mode {
 /// padding, no scrolling and no handlers round it.
 #[derive(Clone, PartialEq, Default)]
 pub struct Slots {
-    /// Without one, today's own page is there.
+    /// The host supplies the two views of its timeline.
     pub tracks: Option<Element>,
     pub arrange: Option<Element>,
     pub fx: Option<Element>,
@@ -312,7 +312,8 @@ impl Frame {
         (self.page)()
     }
 
-    pub(crate) fn mode(self) -> Mode {
+    /// The active mode, including whether the connected host can record.
+    pub fn mode(self) -> Mode {
         (self.kept)().mode((self.records)())
     }
 

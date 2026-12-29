@@ -163,6 +163,7 @@ pub struct WebEngine {
     faders: BTreeMap<TrackId, Fader>,
     pre_faders: BTreeMap<TrackId, Fader>,
     trims: BTreeMap<TrackId, Fader>,
+    phases: BTreeMap<project_graph::PhaseRun, effect_slot::phase::Controller>,
     sends: BTreeMap<SendId, Fader>,
     meters: BTreeMap<TrackId, StripMeterController>,
     players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
@@ -283,6 +284,7 @@ impl WebEngine {
             faders: BTreeMap::new(),
             pre_faders: BTreeMap::new(),
             trims: BTreeMap::new(),
+            phases: BTreeMap::new(),
             sends: BTreeMap::new(),
             meters: BTreeMap::new(),
             players: BTreeMap::new(),
@@ -524,6 +526,11 @@ impl WebEngine {
         for (id, fader) in &mut self.pre_faders {
             fader.follow(strips::PRE_FX, strips::pre_fx_lanes(project, *id));
         }
+        for (run, control) in &mut self.phases {
+            if let Some((on, db, lanes)) = run.settings(project, strips::played) {
+                control.follow(on, db, lanes);
+            }
+        }
         for (id, trim) in &mut self.trims {
             trim.follow(strips::trim_settings(project, *id), strip_fader::Lanes::default());
         }
@@ -581,6 +588,7 @@ impl WebEngine {
                 }
                 Role::Fader(track) => drop(self.faders.remove(&track)),
                 Role::PreFx(track) => drop(self.pre_faders.remove(&track)),
+                Role::Phase(run) => drop(self.phases.remove(&run)),
                 Role::Trim(track) => drop(self.trims.remove(&track)),
                 Role::Send(send) => drop(self.sends.remove(&send)),
                 Role::Meter(track) => drop(self.meters.remove(&track)),
@@ -634,6 +642,11 @@ impl WebEngine {
             Role::PreFx(track) => {
                 let (controller, processor) = fader(strips::PRE_FX);
                 self.pre_faders.insert(track, Fader::new(controller));
+                self.graph.add(processor)
+            }
+            Role::Phase(run) => {
+                let (control, processor) = effect_slot::phase::PhaseMix::new(rate);
+                self.phases.insert(run, control);
                 self.graph.add(processor)
             }
             Role::Trim(track) => {
@@ -763,6 +776,7 @@ fn made_here(described: &Description<Role>, project: &ProjectState) -> Descripti
                 | Role::MasterMeter
                 | Role::Fader(_)
                 | Role::PreFx(_)
+                | Role::Phase(_)
                 | Role::Trim(_)
                 | Role::Effect(_)
                 | Role::Meter(_)

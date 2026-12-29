@@ -10,6 +10,8 @@
 //! the fader and the pan of a strip whose envelopes ride them. The meters
 //! come through a shared handle ([`Meters`]), set as often as they're
 //! measured: a meter moving asks for a frame, never a render or an element.
+//! The graphics card draws them itself ([`card_canvas`]): as paths they took
+//! longer than a frame at 240 Hz lasts.
 //! A sideways scroll is the camera's ([`Aim`]), not the window's.
 
 use std::cell::{Cell, RefCell};
@@ -19,6 +21,7 @@ use std::sync::Arc;
 
 use anyrender::PaintScene as _;
 use anyrender::recording::RenderCommand;
+use card_canvas::{Card, Picture};
 use dioxus::prelude::*;
 #[cfg(not(target_arch = "wasm32"))]
 use dioxus_native_dom::CustomWidgetAttr;
@@ -105,7 +108,7 @@ pub struct Reading {
 
 impl Reading {
     /// Its travels on the nearest of `steps`: one that moved less is the same
-    /// picture.
+    /// picture. The peak stays as it is: the scale's marks light up at it.
     fn in_steps(self, steps: f64) -> Reading {
         let near = |travel: f64| (travel * steps).round() / steps;
         Reading {
@@ -115,6 +118,17 @@ impl Reading {
             hold_right: near(self.hold_right),
             ..self
         }
+    }
+
+    /// `values` with this reading in them, by the names a strip's page knows.
+    fn told(self, values: Values) -> Values {
+        values
+            .num("meter.left", self.left)
+            .num("meter.right", self.right)
+            .num("meter.hold_left", self.hold_left)
+            .num("meter.hold_right", self.hold_right)
+            .num("meter.peak", self.peak)
+            .flag("meter.clip", self.clip)
     }
 }
 
@@ -396,8 +410,45 @@ pub struct Painter {
     /// Each strip's moving parts as last painted, by its index, and what they
     /// were painted from (its other fields, their readings, its size): painted
     /// again only when that changes. For one set of strips ([`Self::live_of`]).
-    live: HashMap<usize, (u64, Recorded)>,
+    live: HashMap<usize, (u64, Live)>,
     live_of: usize,
+    /// What draws them, where there is a graphics card.
+    card: Option<Rc<RefCell<Card>>>,
+}
+
+/// A strip's moving parts as last painted: the graphics card's to draw, or,
+/// with none or something in them it can't draw, a recording.
+#[derive(Clone)]
+enum Live {
+    Card(Rc<Picture>),
+    /// And whether the card was asked and can't draw what is in them: it isn't
+    /// asked again for each reading.
+    Recorded(Recorded, bool),
+}
+
+impl Live {
+    /// A strip's moving parts at `size`: on `card`, where it says, when it can
+    /// draw all of them and hasn't `refused` this strip's before.
+    fn drawn(pages: &Pages, size: (f64, f64), values: &Values, card: Option<(&mut Card, Affine)>, mut refused: bool) -> Live {
+        if let Some((card, at)) = card.filter(|_| !refused) {
+            let picture = card.picture(|canvas| {
+                pages.live(STRIP, size, values, canvas, at);
+            });
+            if picture.whole() {
+                return Live::Card(Rc::new(picture));
+            }
+            refused = !card.full();
+        }
+        let mut recording = anyrender::Scene::new();
+        pages.live(
+            STRIP,
+            size,
+            values,
+            &mut frame::theme::runtime::AnyRender(&mut recording),
+            Affine::IDENTITY,
+        );
+        Live::Recorded(Arc::new(recording.flattened()), refused)
+    }
 }
 
 /// What a frame did: pages placed, and recorded; strips whose live parts
@@ -437,6 +488,13 @@ impl Painter {
         Painter::default()
     }
 
+    /// The strips' moving parts are `card`'s to draw while it's ready.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn draw_on(mut self, card: Rc<RefCell<Card>>) -> Painter {
+        self.card = Some(card);
+        self
+    }
+
     /// `parts` of the strips the camera sees, at `scale` device pixels a
     /// logical one, each strip's live parts with its meter's reading.
     pub fn paint(
@@ -467,7 +525,19 @@ impl Painter {
         }
         let mut painted = Painted::default();
         let window = Affine::scale(scale);
-        scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, 0.0, camera.width, camera.height));
+        let card = self.card.clone().filter(|card| parts.live() && card.borrow().ready());
+        let mut card = card.as_ref().map(|card| card.borrow_mut());
+        if let Some(card) = &mut card {
+            card.clear();
+        }
+        let clip = |scene: &mut anyrender::Scene| {
+            scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, 0.0, camera.width, camera.height));
+        };
+        if parts.still() {
+            clip(scene);
+        }
+        // The moving parts vello draws, over the still ones.
+        let mut recorded = Vec::new();
         for index in strips.between(camera.scroll, camera.scroll + camera.width) {
             let strip = &strips.strips[index];
             let x = index as f64 * strips.width - camera.scroll;
@@ -506,6 +576,12 @@ impl Painter {
                 .map(|meters| meters.get(&strip.guid))
                 .unwrap_or_default()
                 .in_steps(size.1 * scale * 2.0);
+            // On the card it's painted for where between two pixels its strip
+            // is, and moved by whole ones.
+            let along = card.as_ref().map(|_| {
+                let pixel = (x * scale * 8.0).round() / 8.0;
+                (pixel.floor(), pixel - pixel.floor())
+            });
             // Its moving parts: as last painted while what they're drawn from
             // is the same (a silent strip's).
             let live_key = number(&(
@@ -521,37 +597,48 @@ impl Painter {
                     reading.hold_left,
                     reading.hold_right,
                     reading.peak,
+                    scale,
                 ]
                 .map(f64::to_bits),
                 reading.clip,
+                along.map(|(_, between)| between.to_bits()),
             ));
-            let live = match self.live.get(&index) {
-                Some((was, live)) if *was == live_key => live.clone(),
-                _ => {
-                    let values = values
-                        .num("meter.left", reading.left)
-                        .num("meter.right", reading.right)
-                        .num("meter.hold_left", reading.hold_left)
-                        .num("meter.hold_right", reading.hold_right)
-                        .num("meter.peak", reading.peak)
-                        .flag("meter.clip", reading.clip);
-                    let mut recording = anyrender::Scene::new();
-                    pages.live(
-                        STRIP,
-                        size,
-                        &values,
-                        &mut frame::theme::runtime::AnyRender(&mut recording),
-                        Affine::IDENTITY,
-                    );
-                    let live = Arc::new(recording.flattened());
-                    self.live.insert(index, (live_key, live.clone()));
-                    painted.live += 1;
-                    live
-                }
+            let was = self.live.get(&index);
+            let refused = matches!(was, Some((_, Live::Recorded(_, true))));
+            let kept = was.filter(|(was, _)| *was == live_key).map(|(_, live)| live.clone());
+            let held = |live: &Live| match (live, &card) {
+                (Live::Card(picture), Some(card)) => card.holds(picture),
+                (Live::Card(_), None) => false,
+                // Not even one that only found no room in the atlas is tried
+                // again: with too much for one atlas that would never end.
+                (Live::Recorded(..), _) => true,
             };
-            scene.append_shared(&live, at);
+            let live = kept.filter(held).unwrap_or_else(|| {
+                painted.live += 1;
+                let on = along.map(|(_, between)| Affine::translate((between, top * scale)) * window);
+                Live::drawn(&pages, size, &reading.told(values), card.as_deref_mut().zip(on), refused)
+            });
+            self.live.insert(index, (live_key, live.clone()));
+            match live {
+                Live::Recorded(live, _) => recorded.push((live, at)),
+                Live::Card(picture) => {
+                    if let (Some(card), Some((pixel, _))) = (&mut card, along) {
+                        card.place(&picture, pixel as i32, kurbo::Size::new(camera.width, camera.height) * scale);
+                    }
+                }
+            }
         }
-        scene.pop_layer();
+        // With all of them the card's nothing is painted, not even a clip:
+        // then there is nothing to render under it either.
+        if !parts.still() && !recorded.is_empty() {
+            clip(scene);
+        }
+        for (live, at) in &recorded {
+            scene.append_shared(live, *at);
+        }
+        if parts.still() || !recorded.is_empty() {
+            scene.pop_layer();
+        }
         painted
     }
 
@@ -600,12 +687,19 @@ const KEEP_MOVING: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// What a frame was painted from: the strips by identity, the camera, and
 /// how often what is drawn of the meters and the hover changed.
-#[derive(Clone, Copy, PartialEq)]
+///
+/// It keeps its strips, so that others made since are never where these were.
 struct Frame {
-    strips: usize,
+    strips: Rc<Strips>,
     camera: Camera,
     meters: u64,
     hover: u64,
+}
+
+impl PartialEq for Frame {
+    fn eq(&self, other: &Frame) -> bool {
+        Rc::ptr_eq(&self.strips, &other.strips) && (self.camera, self.meters, self.hover) == (other.camera, other.meters, other.hover)
+    }
 }
 
 struct Widget {
@@ -626,6 +720,12 @@ struct Widget {
 type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
 impl blitz_dom::Widget for Widget {
+    fn destroy_surfaces(&mut self) {
+        if let Some(card) = &self.painter.card {
+            card.borrow_mut().leave_device();
+        }
+    }
+
     fn paint(
         &mut self,
         _ctx: &mut dyn anyrender::RenderContext,
@@ -649,7 +749,7 @@ impl blitz_dom::Widget for Widget {
             ..self.aim.get().unwrap_or_default()
         };
         let frame = self.frame(&strips, camera);
-        if self.painted.is_none_or(|was| was.camera.scroll != camera.scroll) {
+        if self.painted.as_ref().is_none_or(|was| was.camera.scroll != camera.scroll) {
             self.moved = Some(web_time::Instant::now());
         }
         let mut scene = anyrender::Scene::new();
@@ -672,9 +772,10 @@ impl blitz_dom::Widget for Widget {
         span.record("placed", painted.placed);
         span.record("recorded", painted.recorded);
         span.record("live", painted.live);
-        let was = self.painted.replace(frame);
+        let reused = self.painted.as_ref() == Some(&frame);
+        self.painted = Some(frame);
         if let Some(meter) = &self.meter {
-            if was == Some(frame) {
+            if reused {
                 meter.reused();
             } else {
                 meter.painted(painted, started.elapsed());
@@ -704,13 +805,13 @@ impl blitz_dom::Widget for Widget {
 
     fn needs_redraw(&self) -> bool {
         self.moved.is_some_and(|at| at.elapsed() < KEEP_MOVING)
-            || self.painted.is_some_and(|was| {
+            || self.painted.as_ref().is_some_and(|was| {
                 let strips = self.strips.borrow();
                 let camera = Camera {
                     scroll: self.aim.get().map_or(was.camera.scroll, |aim| aim.scroll),
                     ..was.camera
                 };
-                strips.as_ref().is_none_or(|strips| self.frame(strips, camera) != was)
+                strips.as_ref().is_none_or(|strips| self.frame(strips, camera) != *was)
             })
     }
 }
@@ -718,7 +819,7 @@ impl blitz_dom::Widget for Widget {
 impl Widget {
     fn frame(&self, strips: &Rc<Strips>, camera: Camera) -> Frame {
         Frame {
-            strips: Rc::as_ptr(strips) as usize,
+            strips: strips.clone(),
             camera,
             // The still layer has the controls until an envelope rides them.
             meters: self
@@ -763,7 +864,7 @@ pub fn Canvas(
     // New strips reach the widget through the shared cell; it notices and
     // asks for a frame (`needs_redraw`). No attribute changes: an element
     // changing restyles the page, and the window then paints all of it.
-    let widget = |parts: Parts| {
+    let widget = |parts: Parts, painter: Painter| {
         let live = parts.live();
         Widget {
             parts,
@@ -773,7 +874,7 @@ pub fn Canvas(
             hover: hover.clone(),
             // What the mixer costs is the layer's that keeps moving.
             meter: meter.clone().filter(|_| live),
-            painter: Painter::new(),
+            painter,
             painted: None,
             // The still one is measured: they are the same size.
             size: if parts.still() { size.clone() } else { Rc::default() },
@@ -782,11 +883,24 @@ pub fn Canvas(
         }
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let [still, live] =
-        use_hook(|| [Parts::Still, Parts::Live].map(|parts| CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(widget(parts)))));
+    let [still, live] = use_hook(|| {
+        use fts_audio_ui::widget::Rasterized;
+        let card = Rc::new(RefCell::new(Card::default()));
+        let live = widget(Parts::Live, Painter::new().draw_on(card.clone()));
+        // Made for each window's device the layer is drawn on.
+        let on_device: fts_audio_ui::widget::PostPasses = Rc::new(move || {
+            card.borrow_mut().enter_device();
+            let card = card.clone();
+            Box::new(move |device, queue, target, format, size| card.borrow_mut().draw(device, queue, target, format, size))
+        });
+        [
+            CustomWidgetAttr::new(Rasterized::new(widget(Parts::Still, Painter::new()))),
+            CustomWidgetAttr::new(Rasterized::new(live).with_post_pass(on_device)),
+        ]
+    });
     // In a browser, in a canvas of its own (`web_canvas`), painted on the CPU.
     #[cfg(target_arch = "wasm32")]
-    let widget = use_hook(|| web_canvas::Hosted::new(widget(Parts::All)));
+    let widget = use_hook(|| web_canvas::Hosted::new(widget(Parts::All, Painter::new())));
     #[cfg(target_arch = "wasm32")]
     return rsx! {
         web_canvas::WidgetCanvas { widget, style: "display:block; pointer-events:none; {style}" }
@@ -885,6 +999,69 @@ mod tests {
         );
     }
 
+    /// With a graphics card its strips' moving parts are instances, none of
+    /// them vello's; without one, or once it's gone, vello draws them.
+    #[test]
+    fn a_card_draws_the_moving_parts_of_the_strips_on_screen() {
+        let strips = strips(100);
+        let card = Rc::new(RefCell::new(Card::default()));
+        let mut painter = Painter::new().draw_on(card.clone());
+        let meters = Meters::new();
+        let mut paint = |parts, scroll: f64, scale: f64| {
+            let camera = Camera {
+                scroll,
+                width: 860.0,
+                height: 371.0,
+            };
+            let mut scene = anyrender::Scene::new();
+            let painted = painter.paint(parts, &strips, &camera, (Some(&meters), None), scale, &mut scene);
+            (painted.live, scene.flattened().len(), card.borrow().len())
+        };
+        let (_, vellos, cards) = paint(Parts::Live, 0.0, 1.0);
+        assert!(vellos > 0 && cards == 0, "no device yet");
+        card.borrow_mut().enter_device();
+        let (live, vellos, all) = paint(Parts::Live, 0.0, 1.0);
+        assert_eq!((live, vellos), (10, 0));
+        assert_eq!(all % 10, 0, "ten strips alike");
+        assert_eq!(paint(Parts::Live, 0.0, 1.0), (0, 0, all), "nothing moved");
+        meters.set(
+            "3",
+            Reading {
+                left: 0.8,
+                ..Reading::default()
+            },
+        );
+        assert_eq!(paint(Parts::Live, 0.0, 1.0).0, 1, "one meter did");
+        assert_eq!(paint(Parts::Live, 43.0, 1.0).0, 1, "half a strip along: one more on screen");
+        assert_eq!(paint(Parts::Live, 43.25, 1.0).0, 11, "a quarter pixel on, all are smoothed anew");
+        assert_eq!(paint(Parts::Live, 43.0, 1.5).0, 11, "on another screen as well");
+        card.borrow_mut().leave_device();
+        let (live, vellos, cards) = paint(Parts::Live, 43.0, 1.5);
+        assert!(live == 11 && vellos > 0 && cards == 0, "its device is gone");
+    }
+
+    /// The scale's marks light up at a peak of just as much, and what the card
+    /// can't draw is painted for it once, not at every reading.
+    #[test]
+    fn a_peak_stays_as_it_is_and_a_refused_strip_is_not_asked_again() {
+        let peak = 56.0 / 68.0;
+        let reading = Reading {
+            left: 0.500_1,
+            peak,
+            ..Reading::default()
+        };
+        assert_eq!(reading.in_steps(742.0).left, 0.5);
+        assert_eq!(reading.in_steps(742.0).peak.to_bits(), peak.to_bits());
+        let (pages, mut card) = (Pages::fts(), Card::default());
+        let mut drawn = |at, refused| {
+            let values = reading.told(Values::new());
+            Live::drawn(&pages, (86.0, 371.0), &values, Some((&mut card, at)), refused)
+        };
+        assert!(matches!(drawn(Affine::IDENTITY, false), Live::Card(_)));
+        assert!(matches!(drawn(Affine::rotate(0.1), false), Live::Recorded(_, true)));
+        assert!(matches!(drawn(Affine::IDENTITY, true), Live::Recorded(_, true)));
+    }
+
     #[test]
     fn a_moving_meter_leaves_the_still_layer_as_it_is() {
         let meters = Meters::new();
@@ -943,6 +1120,16 @@ mod tests {
             });
         }
         assert_eq!(wants(&layers), [true, true], "a scroll is both's");
+        // Strips made anew are never where the painted ones were.
+        layers.iter().for_each(|layer| layer.aim.set(Camera::default()));
+        assert_eq!(wants(&layers), [false, false]);
+        let painted = Rc::downgrade(&shown);
+        drop(shown);
+        for layer in &layers {
+            layer.strips.replace(Some(Rc::new(strips(4))));
+        }
+        assert!(painted.upgrade().is_some(), "kept while they are the ones shown");
+        assert_eq!(wants(&layers), [true, true]);
     }
 
     #[test]

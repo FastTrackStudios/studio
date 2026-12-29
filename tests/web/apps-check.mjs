@@ -683,35 +683,45 @@ async function run() {
     await wait(200);
     check(`${tag}: and goes there let go`, Math.abs((await through()) - 0.6) < 0.05, String(await through()));
 
-    await go("TCP", "[data-session-touch=Tracks] [data-touch-strip]");
+    // The timeline paints the phone's rows on one canvas. Press their
+    // 60px rows (1px rule) and read the result on the independent mixer.
+    const tracks = "[data-session-touch=Tracks] [data-lanes=origin]";
+    const upright = `document.querySelector(".st-mix [data-touch-strip=Drums]")`;
+    const loud = () => js(`parseFloat(${upright}?.querySelector("[data-touch-fader]").dataset.touchFader)`);
+    const muted = `${upright}?.querySelector("[data-touch=mute]").getAttribute("aria-pressed")`;
+    await go("Mix", "[data-session-touch=Mix] [data-touch-master]");
+    const was = await loud();
+    await go("TCP", tracks);
     check(`${tag}: it plays on from page to page`, (await js(`document.querySelector("[data-touch=play]")?.getAttribute("aria-label")`)) === "Pause");
-    const strip = `document.querySelector(".st-rows [data-touch-strip=Drums]")`;
-    const level = () => js(`${strip}?.querySelector("[data-touch-fader]").dataset.touchFader`);
-    const box = await js(`(() => { const r = ${strip}.querySelector("[data-touch-fader]").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-    const was = await level();
-    const mouse = (type, dx) => page("Input.dispatchMouseEvent", { type, x: box[0] + dx, y: box[1], button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
-    await mouse("mousePressed", 0);
-    for (const dx of [-12, -30, -50, -70]) await mouse("mouseMoved", dx);
-    await mouse("mouseReleased", -70);
-    await wait(100);
-    const now = await level();
-    check(`${tag}: a fader dragged left turns down`, parseFloat(now) < parseFloat(was), `${was} -> ${now} dB`);
-    await js(`${strip}.querySelector("[data-touch=mute]").click()`);
-    check(`${tag}: Mute mutes`, (await until(`${strip}.querySelector("[data-touch=mute]").getAttribute("aria-pressed") === "true"`, 3000)) === true);
-    await shot(`${app.name}-${label}-tcp`);
-    await tap(".st-rows [data-touch-into]");
-    check(`${tag}: a group opens on its tracks`, (await until(`[...document.querySelectorAll(".st-rows [data-touch-strip]")].some((r) => r.dataset.touchStrip === "Bells")`, 3000)) === true);
+    await wait(300);
     await shot(`${app.name}-${label}-tcp-group`);
-    // A strip's effects are the FX page; Back returns to where it was pressed.
-    const inside = await js(`document.querySelector(".st-rows [data-touch-strip=Bells]") && "Bells"`);
-    await tap(`[data-touch-strip=${inside}] [data-touch=effects]`);
-    check(`${tag}: FX on a track shows its effects`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-touch-whole=${inside}]")`, 3000)) === true);
+    const panel = await js(`(() => { const r = document.querySelector("[data-timeline-zoom]").getBoundingClientRect(); return [r.x, r.y, r.width]; })()`);
+    const point = (type, x, y) => page("Input.dispatchMouseEvent", { type, x: panel[0] + x, y: panel[1] + y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    const touch = async (x, y) => {
+      await point("mousePressed", x, y);
+      await point("mouseReleased", x, y);
+      await wait(200);
+    };
+    const folded = `Number(document.querySelector("[data-folded]")?.dataset.folded)`;
+    // Chart opens with CHORD and Bells visible. Fold it to bring Drums up.
+    await touch(22, 30);
+    check(`${tag}: the chart folder closes`, (await until(`${folded} === 1`, 3000)) === true);
+    await point("mousePressed", 180, 61 + 44);
+    for (const dx of [-12, -30, -50, -70]) await point("mouseMoved", 180 + dx, 61 + 44);
+    await point("mouseReleased", 110, 61 + 44);
+    await wait(200);
+    await touch(panel[2] - 66, 61 + 30);
+    await shot(`${app.name}-${label}-tcp`);
+    await touch(22, 30);
+    check(`${tag}: a group opens on its tracks`, (await until(`${folded} === 0`, 3000)) === true);
+    await touch(panel[2] - 110, 2 * 61 + 30);
+    check(`${tag}: FX on a track shows its effects`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-touch-whole=Bells]")`, 3000)) === true);
     await tap("[data-touch=leave]");
     check(`${tag}: Back from there is the page it was pressed on`, (await until(`!!document.querySelector("[data-session-touch=Tracks]")`, 3000)) === true);
 
     await go("Mix", "[data-session-touch=Mix] [data-touch-master]");
-    const upright = `document.querySelector(".st-mix [data-touch-strip=Drums]")`;
-    const loud = () => js(`parseFloat(${upright}?.querySelector("[data-touch-fader]").dataset.touchFader)`);
+    check(`${tag}: a fader dragged left turns down`, (await loud()) < was, `${was} -> ${await loud()} dB`);
+    check(`${tag}: Mute mutes`, (await js(muted)) === "true");
     const slot = await js(`(() => { const r = ${upright}.querySelector("[data-touch-fader]").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     const louder = await loud();
     const finger = (type, dy) => page("Input.dispatchMouseEvent", { type, x: slot[0], y: slot[1] + dy, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
@@ -726,27 +736,23 @@ async function run() {
     await go("FX", "[data-session-touch=Fx] [data-touch-whole]");
     await shot(`${app.name}-${label}-fx`);
 
-    await go("Arrange", "[data-session-touch=Arrange] [data-touch-lane]");
-    const width = () => js(`document.querySelector(".st-canvas").getBoundingClientRect().width`);
-    const narrow = await width();
-    await tap("[data-touch=zoom-in]");
-    check(`${tag}: the arrangement zooms`, (await until(`document.querySelector(".st-canvas").getBoundingClientRect().width > ${narrow * 1.3}`, 3000)) === true, `${Math.round(narrow)} -> ${Math.round(await width())} px`);
+    await go("Arrange", "[data-session-touch=Arrange] [data-lanes=origin]");
+    const zoom = `Number(document.querySelector("[data-timeline-zoom]").dataset.timelineZoom)`;
+    const narrow = await js(zoom);
+    await page("Input.dispatchMouseEvent", { type: "mouseWheel", x: 200, y: 350, deltaX: 0, deltaY: -320, modifiers: 2 });
+    check(`${tag}: the arrangement zooms`, (await until(`${zoom} > ${narrow}`, 3000)) === true, `${narrow} -> ${await js(zoom)} px/s`);
     await wait(300);
     await shot(`${app.name}-${label}-arrange`);
 
-    // Undo from another page than the one the steps were made on: the mute, then the whole drag.
+    // Undo the mute from Arrange, then the whole TCP drag from Mix.
     await tap("[data-touch=undo]");
-    await go("TCP", "[data-session-touch=Tracks] [data-touch-strip]");
-    // TCP keeps the open group when returning from FX. On a phone the
-    // parent strip is one level up. A tablet shows both panes together.
-    if (label === "phone") {
-      check(`${tag}: TCP kept the open group`, await js(`!!document.querySelector(".st-rows [data-touch-strip=Bells]")`));
-      await tap("[data-touch=up]");
-    }
-    check(`${tag}: Undo takes the mute back`, (await until(`${strip}?.querySelector("[data-touch=mute]").getAttribute("aria-pressed") === "false"`, 3000)) === true);
+    await go("TCP", tracks);
+    check(`${tag}: TCP kept the open group`, (await js(folded)) === 0);
+    await go("Mix", "[data-session-touch=Mix] [data-touch-master]");
+    check(`${tag}: Undo takes the mute back`, (await until(`${muted} === "false"`, 3000)) === true);
     await tap("[data-touch=undo]");
-    await until(`${strip}?.querySelector("[data-touch-fader]").dataset.touchFader === ${JSON.stringify(was)}`, 3000);
-    check(`${tag}: a drag is one step of undo`, (await level()) === was, `${await level()} dB`);
+    await until(`parseFloat(${upright}?.querySelector("[data-touch-fader]").dataset.touchFader) === ${was}`, 3000);
+    check(`${tag}: a drag is one step of undo`, (await loud()) === was, `${await loud()} dB`);
     // The set, from the song's name.
     await tap("[data-touch=songs]");
     await until(`document.querySelectorAll("[data-touch-song]").length === 3`, 3000);

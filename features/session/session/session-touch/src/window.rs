@@ -10,7 +10,6 @@ use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, StripId};
 use project::{ProjectAction, ProjectState};
 use timeline_view_model::Edit;
-use track::TrackId;
 use transport::TransportAction;
 
 use crate::{Closed, Far, Page, SetSong, Touch, TouchSession};
@@ -234,6 +233,13 @@ fn Held(
                     TouchSession {
                         key: "{n}",
                         page, width, wide,
+                        slots: crate::Slots {
+                            // Exercise the frame with a host slot that can open FX.
+                            // The timeline's own rows and fingers run in view-test.
+                            tracks: Some(rsx! { crate::upright::MixPage {} }),
+                            arrange: Some(rsx! { div { "data-test-lanes": "", style: "position:absolute; inset:0;" } }),
+                            ..Default::default()
+                        },
                         on_back: move |()| LEFT.set(LEFT.get() + 1),
                         on_kept: move |kept: crate::Kept| KEPT.set(kept.written()),
                     }
@@ -309,40 +315,6 @@ fn every_page_fits_a_phone_and_a_tablet() {
             assert_eq!((width, height), (size.0 as f32, size.1 as f32), "{page:?}");
         }
     }
-}
-
-#[test]
-fn a_tablets_second_pane_opens_on_a_group() {
-    let kick = "[data-touch-strip=Kick]";
-    assert!(opened(Page::Tracks, false).find(kick).is_none(), "a phone's groups are shut");
-    assert!(opened(Page::Tracks, true).find(kick).is_some(), "the drums' tracks beside them");
-}
-
-#[test]
-fn a_finger_along_a_fader_moves_that_strip_only() {
-    let mut window = opened(Page::Tracks, false);
-    let before = view_fixtures::named("band").expect("the band").project;
-    let first = crate::mix::rows(&before, None, None).remove(0);
-    let StripId::Track(id) = first.id else { panic!("a track's") };
-    let (x, y) = window.middle("[data-touch-fader]").expect("a fader");
-    window.down((x, y), 0.0);
-    for by in [12.0, 40.0, 80.0] {
-        window.move_to((x - by, y), true, 10.0);
-    }
-    window.up((x - 80.0, y), 20.0);
-    let after = NOW.with_borrow(|now| now.0.clone());
-    assert!(after.mixer.strip(id).gain < before.mixer.strip(id).gain, "turned down");
-    let others = |project: &ProjectState| {
-        project
-            .tracks
-            .all()
-            .iter()
-            .map(|track| track.id)
-            .filter(|track: &TrackId| *track != id)
-            .map(|track| project.mixer.strip(track).gain)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(others(&after), others(&before));
 }
 
 fn far(cut: bool) -> Far {
@@ -478,13 +450,6 @@ fn a_slow_link_is_shown_while_the_song_can_still_be_heard() {
     assert!(window.find("[data-touch-cut]").is_none());
 }
 
-#[test]
-fn the_arrangement_shows_its_recordings() {
-    let window = opened(Page::Arrange, false);
-    let (_, _, wide, high) = window.find("[data-touch-wave]").expect("a waveform");
-    assert!(wide > 20.0 && high > 50.0, "{wide} x {high}");
-}
-
 /// Pressed and let go in the middle of `selector`, at `at` ms.
 fn tap(window: &mut Headless, selector: &str, at: f64) {
     let middle = window.middle(selector).unwrap_or_else(|| panic!("{selector} is there"));
@@ -523,21 +488,6 @@ fn an_effect_by_itself_leads_to_its_strip_and_is_closed() {
     let mut window = opened();
     tap(&mut window, "[data-touch=shut]", 0.0);
     assert_eq!(AGAIN.get(), 1);
-}
-
-#[test]
-fn a_thumbs_way_over_the_mixer_moves_no_fader() {
-    NOW.with_borrow_mut(|now| now.1.clear());
-    let mut window = opened(Page::Tracks, false);
-    let (x, y) = window.middle("[data-touch-fader]").expect("a fader");
-    window.down((x, y), 0.0);
-    // Upwards, and a good deal sideways as a thumb goes.
-    for n in 1..12_u8 {
-        let by = f32::from(n) * 9.0;
-        window.move_to((x + by * 0.7, y - by), true, 10.0);
-    }
-    window.up((x + 70.0, y - 99.0), 20.0);
-    assert_eq!(NOW.with_borrow(|now| now.1.len()), 0);
 }
 
 /// What was asked of a block, as text.
@@ -615,41 +565,6 @@ fn an_eqs_bands_are_dots_on_its_curve() {
         chain.lanes[0].blocks[1].params.clone()
     });
     assert!(gain["gain_3"] > 3.0 && gain["freq_3"] < 600.0, "up and to the left: {gain:?}");
-}
-
-#[test]
-fn only_a_press_on_the_arrangement_goes_to_a_place() {
-    NOW.with_borrow_mut(|now| now.1.clear());
-    let mut window = opened(Page::Arrange, false);
-    window.by_finger(true);
-    let (x, y) = window.middle("[data-touch-lane=Kick]").map(|(_, y)| (200.0, y)).expect("a lane");
-    let later = |ms: f64| {
-        CLOCK.set(CLOCK.get() + ms);
-        CLOCK.get()
-    };
-    // The lanes moved along with a finger, and up.
-    for (across, up) in [(-14.0, 0.0), (0.0, -14.0)] {
-        window.down((x, y), later(1_000.0));
-        for n in 1..10_u8 {
-            window.move_to((x + across * f32::from(n), y + up * f32::from(n)), true, later(8.0));
-        }
-        window.up((x + across * 9.0, y + up * 9.0), later(8.0));
-        window.settle(CLOCK.get());
-        assert_eq!(sought(), [0.0; 0]);
-        // A press straight after only stops them.
-        window.down((x, y), later(8.0));
-        window.up((x, y), later(8.0));
-        window.settle(CLOCK.get());
-        assert_eq!(sought(), [0.0; 0]);
-        // Until they stand still.
-        for _ in 0..100 {
-            window.settle(later(16.0));
-        }
-    }
-    window.down((x, y), later(1_000.0));
-    window.up((x, y), later(8.0));
-    window.settle(CLOCK.get());
-    assert_eq!(sought().len(), 1, "a press goes there");
 }
 
 /// Every page the foot can have here.
@@ -788,7 +703,7 @@ fn fx_pressed_again_shows_all_of_the_strip_and_its_arrows_go_to_the_next() {
 #[test]
 fn the_position_hides_the_transport_which_hides_the_songs_sections() {
     let mut window = opened(Page::Arrange, false);
-    let room = |window: &Headless| window.find("[data-touch-arrangement]").expect("the lanes").3;
+    let room = |window: &Headless| window.find("[data-test-lanes]").expect("the lanes").3;
     let first = room(&window);
     tap(&mut window, "[data-touch=progress]", 0.0);
     assert!(window.find("[data-touch-progress]").is_none());
@@ -1195,8 +1110,6 @@ fn a_page_left_with_a_finger_on_it_ends_its_drag() {
         assert!(shown(window, Page::Play), "{on}");
         HELD.with_borrow(Clone::clone)
     };
-    let mut window = opened(Page::Tracks, false);
-    assert_eq!(left(&mut window, "[data-touch-fader]", (30.0, 0.0)), [true, false]);
     let mut window = opened(Page::Mix, false);
     assert_eq!(left(&mut window, "[data-touch-fader]", (0.0, 30.0)), [true, false]);
     let mut window = opened(Page::Tracks, false);

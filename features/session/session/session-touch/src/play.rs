@@ -244,7 +244,7 @@ fn Wave(width: f64) -> Element {
                     drawn.set(Some(size.width));
                 }
             },
-            MixWave { project: touch.project, playhead: touch.playhead, finger: frame.scrub, shapes: touch.shapes.map(|shapes| mix_wave::Shapes { of: shapes.of, version: shapes.version }), width: drawn().unwrap_or(width), height: WAVE.0, top: WAVE.1, scale: SCALE,
+            MixWave { project: touch.project, playhead: touch.playhead, finger: frame.scrub, shapes: touch.shapes, width: drawn().unwrap_or(width), height: WAVE.0, top: WAVE.1, scale: SCALE,
                 on_go: move |seconds| frame.seek(seconds),
                 for (n, section) in song.sections.iter().enumerate() {
                     Travels { key: "{n}", at: section.start, span { class: if on() == Some(n) { "st-over-wave on" } else { "st-over-wave" }, "{section.name}" } }

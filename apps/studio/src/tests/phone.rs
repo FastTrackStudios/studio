@@ -17,6 +17,7 @@
 //! walks it: the pill's way, the same `Where`. One test a process: the
 //! variable is the process's.
 
+mod arrange;
 mod effects;
 mod elsewhere;
 
@@ -422,6 +423,10 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
     run.step = "an effect at work";
     effects::is_seen_at_work(&mut run, setlist);
     run.shot("an-effect");
+    run.step = "the arrangement by finger";
+    arrange::is_used_by_finger(&mut run, setlist);
+    run.step = "back from FX to the same track";
+    arrange::tracks_back_from_fx(&mut run);
     run.step = "the next song on the Session tab";
     run.go(&format!("setlist={setlist},set=session,tab=session,song=1"));
     run.run_for(Duration::from_millis(1500));

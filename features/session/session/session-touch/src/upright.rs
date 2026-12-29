@@ -177,7 +177,7 @@ pub fn MixPage() -> Element {
             onpointerup: move |event| let_go(&event, true),
             onpointercancel: move |event| let_go(&event, false),
             onpointerleave: move |event| if leaves(&event) { let_go(&event, false) },
-            crate::mix::Scrolled { offset: scroll.strips, across: true,
+            crate::mix::Scrolled { offset: scroll.strips,
                 for Column { row, depth } in shown() {
                     Upright {
                         key: "{row.id:?}",
