@@ -18,13 +18,15 @@ const BUTTON: &str = "flex-shrink:0;border:0;border-radius:5px;text-align:left;p
 const LIT: &str = ".fts-track-menu-item { background: transparent; color: inherit; }
 .fts-track-menu-item:hover { background: #2f6fea; color: #ffffff; }";
 
+/// The menu `open`, at its point from `origin` in a layer of `size`: the
+/// `whole` window, or the arrangement's box where the window doesn't say how
+/// big it is.
 pub fn show(
     mut open: Signal<Option<Menu>>,
     curve: Signal<CurveMenu>,
     song: &ProjectState,
     presence: &timeline::Presence,
-    origin: (f32, f32),
-    size: (f32, f32),
+    (origin, size, whole): ((f32, f32), (f32, f32), bool),
     run: impl Fn(Option<Edit>) + Copy + 'static,
 ) -> Element {
     let Some(menu) = open() else { return rsx! {} };
@@ -388,8 +390,9 @@ pub fn show(
             }
         }
     };
+    let layer = if whole { "position:fixed" } else { "position:absolute" };
     rsx! {
-        div {style:"position:absolute;left:0;top:0;width:100%;height:100%;z-index:200;",
+        div {style:"{layer};inset:0;z-index:200;",
             onmousedown:move |_|open.set(None),
             onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
             components::OnTop {on_close:move |()|open.set(None)}

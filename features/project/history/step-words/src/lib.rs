@@ -142,7 +142,9 @@ fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) 
     song(before.editing != after.editing, ChangeKind::Items, "drum edit changed");
     song(before.recording != after.recording, ChangeKind::Song, "recording settings changed");
     song(before.show != after.show, ChangeKind::Song, "light show changed");
-    if changes.is_empty() && !after.same_as(before) {
+    // The same song read again shares nothing with the one before: compared
+    // by what's in it, once nothing else was found.
+    if changes.is_empty() && !after.same_as(before) && after != before {
         changes.push(Change::song(ChangeKind::Song, "song settings changed"));
     }
 }
