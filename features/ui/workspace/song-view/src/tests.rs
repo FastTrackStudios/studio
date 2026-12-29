@@ -220,6 +220,17 @@ fn on_a_smaller_screen_everything_is_within_reach() {
     assert!(bounds.y >= 0.0 && bounds.y + bounds.h <= 720.0, "{bounds:?}");
 }
 
+/// What was written before windows were told apart says nothing of a hand.
+#[test]
+fn an_effects_window_is_known_to_be_put_there_by_hand() {
+    let panels = Panels::of("Session", &made(), &mixing(), &[]).unwrap().placed(vec![77]);
+    let mut value = serde_json::to_value(&panels).unwrap();
+    let read = |value| serde_json::from_value::<Panels>(value).unwrap();
+    assert!(read(value.clone()).is_placed(77) && !read(value.clone()).is_placed(78));
+    value.as_object_mut().unwrap().remove("placed");
+    assert!(read(value).is_placed(78), "it may be");
+}
+
 /// An effect's window wider than the whole window: as wide as fits, and
 /// less high too, or its face had empty bands above and under it.
 #[test]

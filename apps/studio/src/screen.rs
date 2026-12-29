@@ -485,8 +485,11 @@ pub struct Screen {
     /// last laid out (a float's bounds are measured from its left).
     panels_across: Rc<Cell<Option<(f32, f32)>>>,
     pinned_effects: Signal<Vec<u64>>,
-    /// The body's size, px: what a layout put back fits in (`looks`).
-    #[cfg(feature = "window")]
+    /// The effects' windows just opened at a size nobody set, till each is
+    /// drawn and takes its own.
+    effects_opened: Rc<RefCell<std::collections::HashMap<InstanceId, OpenedOver>>>,
+    /// The body's size, px: what a layout put back fits in (`looks`), and
+    /// an effect's window opens over.
     size: Rc<Cell<(f32, f32)>>,
     /// The panels put back as they were left, while nobody moved them.
     #[cfg(feature = "window")]
@@ -847,7 +850,7 @@ impl Screen {
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             effect_places: Rc::default(),
-            #[cfg(feature = "window")]
+            effects_opened: Rc::default(),
             size: Rc::default(),
             #[cfg(feature = "window")]
             fitted: Rc::default(),
@@ -2177,8 +2180,6 @@ impl Screen {
         let Some(panel) = dock.open(EFFECT) else { return };
         dock.set_state(panel, state);
         let stepped = 28.0 * (count % 6) as f32;
-        let (width, body) = self.size.get();
-        let window = (width, body + SHELL_TOP_BAR + STATUS_LINE);
         // Clear of the list it was picked in, at the left.
         let left = dock.space().edges.get(Side::Left).clone();
         let listed = if left.root.is_some() && left.shown == dock_model::dockspace::Shown::Open {
@@ -2191,27 +2192,29 @@ impl Screen {
                 .floats
                 .iter()
                 .find(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&panel)))
-                .map(|float| (float.id, float.bounds))
+                .map(|float| float.id)
             else {
                 return;
             };
             let bounds = by_hand.unwrap_or_else(|| {
-                let mut opened = dock_model::dockspace::Rect {
-                    x: float.1.x.max(listed) + stepped,
-                    y: float.1.y + stepped,
-                    ..float.1
+                let (width, body) = self.size.get();
+                let mut opened = OpenedOver {
+                    made: dock_model::dockspace::Rect {
+                        x: EFFECT_MADE.x.max(listed) + stepped,
+                        y: EFFECT_MADE.y + stepped,
+                        ..EFFECT_MADE
+                    },
+                    window: (width, body + SHELL_TOP_BAR + STATUS_LINE),
+                    room: strip.map(StripAcross::room),
                 };
-                if let Some(kind) = &kind {
-                    opened = no_bigger(opened, kind);
-                }
-                opened = beside_the_song(opened, window, strip.map(StripAcross::room));
                 if let Some(strip) = strip {
-                    opened.x = beside_strip(opened, strip, from);
+                    opened.made.x = beside_strip(opened.shows(opened.made, kind.as_ref()), strip, from);
                 }
-                opened
+                self.effects_opened.borrow_mut().insert(panel, opened);
+                opened.shows(opened.made, kind.as_ref())
             });
             // It was just found there.
-            let _ = space.set_float_bounds(float.0, bounds);
+            let _ = space.set_float_bounds(float, bounds);
         });
         self.redraw();
     }
@@ -6080,7 +6083,7 @@ fn catalog() -> Catalog {
             EFFECT,
             "Effect",
             "FX",
-            floating(160.0, 12.0, 1120.0, 760.0),
+            Place::Float(EFFECT_MADE),
             Chrome::Bare,
             |panel| rsx! { EffectPanelHere { panel } },
         ),
@@ -7999,39 +8002,69 @@ pub(crate) fn beside_strip(rect: dock_model::dockspace::Rect, strip: StripAcross
     }
 }
 
+/// How big the window of an effect is whose face has a size of its own and
+/// is cut off in a smaller one, not drawn smaller: none for the others.
+fn own_size(kind: &signal::BlockKind) -> Option<(f32, f32)> {
+    let signal::BlockKind::Signal(kind) = kind else { return None };
+    match kind.as_str() {
+        "bass-channel" => Some((f32::INFINITY, 620.)),
+        "layers" => Some(KIT_WINDOW),
+        _ => None,
+    }
+}
+
 /// An effect's window no bigger than what it shows.
 fn no_bigger(mut rect: dock_model::dockspace::Rect, kind: &signal::BlockKind) -> dock_model::dockspace::Rect {
-    if let signal::BlockKind::Signal(kind) = kind {
-        let (width, height) = match kind.as_str() {
-            "bass-channel" => (rect.w, 620.),
-            "layers" => KIT_WINDOW,
-            _ => (rect.w, rect.h),
-        };
+    if let Some((width, height)) = own_size(kind) {
         rect.w = rect.w.min(width);
         rect.h = rect.h.min(height);
     }
     rect
 }
 
+/// What an effect's window opened over: its size for each effect it shows
+/// comes from this till a hand sizes it.
+#[derive(Clone, Copy)]
+struct OpenedOver {
+    /// Where it opened, as big as it's made.
+    made: dock_model::dockspace::Rect,
+    /// The main window, as big as it was.
+    window: (f32, f32),
+    /// The room beside its strip then ([`StripAcross::room`]).
+    room: Option<f32>,
+}
+
+impl OpenedOver {
+    /// `rect` as big as the window is for an effect of this `kind`.
+    fn shows(&self, rect: dock_model::dockspace::Rect, kind: Option<&signal::BlockKind>) -> dock_model::dockspace::Rect {
+        match kind {
+            Some(kind) if own_size(kind).is_some() => no_bigger(rect, kind),
+            _ => beside_the_song(rect, self.window, self.room),
+        }
+    }
+}
+
 /// An effect's window as it opens in a main window this wide and high, before
 /// a hand sizes it: over a small one it takes two thirds of each side at
-/// most, for the song to stay in sight, and less where its strip leaves less
-/// `room` beside it, while it can still be read. What it shows keeps its
-/// shape.
+/// most, for the song to stay in sight, and there less still where its strip
+/// leaves less `room` beside it. What it shows keeps its shape.
 pub(crate) fn beside_the_song(
     rect: dock_model::dockspace::Rect,
     (width, height): (f32, f32),
     room: Option<f32>,
 ) -> dock_model::dockspace::Rect {
     const MOST: f32 = 2.0 / 3.0;
-    /// Smaller than this, of the size it's made at, its words can't be read.
+    /// Never this much smaller than it's made for its strip's sake.
     const LEAST: f32 = 0.6;
     let (shown_w, shown_h) = (rect.w, rect.h - EFFECT_TITLE);
     // Not measured yet, or no room for a title even.
-    if height * MOST <= EFFECT_TITLE || shown_w <= 0.0 || shown_h <= 0.0 {
+    if width <= 0.0 || height * MOST <= EFFECT_TITLE || shown_w <= 0.0 || shown_h <= 0.0 {
         return rect;
     }
-    let mut size = (width * MOST / shown_w).min((height * MOST - EFFECT_TITLE) / shown_h).min(1.0);
+    let mut size = (width * MOST / shown_w).min((height * MOST - EFFECT_TITLE) / shown_h);
+    if size >= 1.0 {
+        return rect;
+    }
     if let Some(beside) = room.map(|room| room / shown_w).filter(|beside| *beside >= LEAST) {
         size = size.min(beside);
     }
@@ -8231,6 +8264,14 @@ const KIT_WINDOW: (f32, f32) = (
     sound_layers_view::SIZE.0 as f32 + 16.,
     sound_layers_view::SIZE.1 as f32 + 48. + EFFECT_TITLE,
 );
+/// Where an effect's window opens and as big as it's made, before its strip
+/// and the main window have a say.
+const EFFECT_MADE: dock_model::dockspace::Rect = dock_model::dockspace::Rect {
+    x: 160.,
+    y: 12.,
+    w: 1120.,
+    h: 760.,
+};
 /// How high the bar is that an effect's window is moved by.
 const EFFECT_TITLE: f32 = 30.;
 
@@ -8246,6 +8287,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let song = screen.project;
     let previous = use_hook(|| Rc::new(RefCell::new(None)));
     let opened_at = use_hook(|| Rc::new(RefCell::new(None)));
+    let opened = use_hook(|| Rc::new(Cell::new(screen.effects_opened.borrow_mut().remove(&panel))));
     // Its panel is given its state just after it's made.
     use_effect(use_reactive!(|body| {
         let _ = dock.sets.read();
@@ -8257,20 +8299,33 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
                 .iter()
                 .find(|f| f.root.stacks().iter().any(|s| s.tabs.contains(&panel)))
         {
-            let desired = previous
-                .borrow()
-                .filter(|(_, applied)| *applied == float.bounds)
-                .map_or(float.bounds, |(desired, _)| desired);
-            let shown = match song.read().effects.block(state) {
-                Some((_, _, insert)) => no_bigger(desired, &insert.kind),
-                None => desired,
+            let bounds = float.bounds;
+            let desired = match (*previous.borrow(), opened.get()) {
+                (None, opened) => opened.map_or(bounds, |opened| opened.made),
+                (Some((desired, applied)), _) if applied == bounds => desired,
+                // Moved, its size nobody's still.
+                (Some((desired, applied)), Some(_)) if (applied.w, applied.h) == (bounds.w, bounds.h) => dock_model::dockspace::Rect {
+                    x: bounds.x,
+                    y: bounds.y,
+                    ..desired
+                },
+                _ => {
+                    opened.set(None);
+                    bounds
+                }
+            };
+            let kind = song.read().effects.block(state).map(|(_, _, insert)| insert.kind.clone());
+            let shown = match (opened.get(), &kind) {
+                (Some(opened), kind) => opened.shows(desired, kind.as_ref()),
+                (None, Some(kind)) => no_bigger(desired, kind),
+                (None, None) => desired,
             };
             let visible = fit_effect(shown, body);
             *previous.borrow_mut() = Some((desired, visible));
             // Only where a hand put it: one that was never moved opens
             // beside its strip, wherever that is by then.
             if *opened_at.borrow_mut().get_or_insert(desired) != desired {
-                places.borrow_mut().insert(state, desired);
+                places.borrow_mut().insert(state, shown);
             }
             if visible != float.bounds {
                 dock.edit(|space| space.set_float_bounds(float.id, visible).ok());

@@ -356,6 +356,61 @@ fn a_window_made_bigger_has_its_panels_as_they_were_left() {
     assert_eq!(app.mixer(), Some(200.0), "as somebody made it");
 }
 
+/// An effect's window left open comes back where it was. Only one a hand
+/// put there is known as that: the others open beside their strips again,
+/// as big as the window there is then has room for.
+#[test]
+fn an_effects_window_left_open_is_put_there_by_hand_only_when_it_was() {
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let song = app.new_song();
+    let block = signal::Block::signal("10", "eq");
+    let adds = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
+    let adds = effect_chains::EffectsAction {
+        owner: effect_chains::Owner::Track(KICK),
+        action: adds,
+    };
+    app.engine.project.execute_all(vec![adds.into()]).expect("an EQ");
+    app.arrives();
+    app.window.does(|screen| {
+        let dock = screen.shown_dock().expect("a dock");
+        let panel = dock.open("effect").expect("its window");
+        dock.set_state(panel, "10".into());
+    });
+    app.frames(4);
+    let placed = |app: &mut App| {
+        app.window.does(|screen| {
+            let space = screen.shown_dock().expect("a dock").space();
+            assert_eq!(space.of_kind("effect").count(), 1, "its window is open");
+            screen.placed_by_hand(&space)
+        })
+    };
+    assert!(placed(&mut app).is_empty(), "it opened there");
+    app.quit();
+
+    let mut app = App::start(computer.path(), Some(&song));
+    assert!(placed(&mut app).is_empty(), "nobody put it there");
+    app.window.does(|screen| {
+        screen.shown_dock().expect("a dock").edit(|space| {
+            let (id, was) = space.floats.first().map(|float| (float.id, float.bounds)).expect("its window");
+            let to = dock_model::dockspace::Rect { x: was.x + 60.0, ..was };
+            space.set_float_bounds(id, to).expect("moved");
+        });
+    });
+    app.frames(4);
+    assert_eq!(placed(&mut app), [10], "moved");
+    app.quit();
+    assert_eq!(
+        placed(&mut App::start(computer.path(), Some(&song))),
+        [10],
+        "and known the next time"
+    );
+}
+
 #[test]
 fn another_song_in_the_same_place_is_new() {
     let computer = tempfile::tempdir().expect("a folder");

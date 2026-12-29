@@ -115,7 +115,8 @@ impl Screen {
             let effects = tabs
                 .filter_map(|tab| layout.panel(*tab))
                 .filter(|panel| panel.kind.as_str() == EFFECT);
-            places.extend(effects.filter_map(|panel| Some((panel.state.parse().ok()?, float.bounds))));
+            let blocks = effects.filter_map(|panel| panel.state.parse().ok());
+            places.extend(blocks.filter(|block| panels.is_placed(*block)).map(|block| (block, float.bounds)));
         }
         drop(places);
         let mut pinned = self.pinned_effects;
@@ -152,6 +153,14 @@ impl Screen {
             self.put_panels(dock, left);
         }
         left
+    }
+
+    /// The effects whose windows are in `layout` where a hand put them.
+    pub(crate) fn placed_by_hand(&self, layout: &Dockspace) -> Vec<u64> {
+        let places = self.effect_places.borrow();
+        let effects = layout.panels.iter().filter(|panel| panel.kind.as_str() == EFFECT);
+        let blocks = effects.filter_map(|panel| panel.state.parse().ok());
+        blocks.filter(|block| places.contains_key(block)).collect()
     }
 
     /// The panels shown are nobody's from before: another song's window.

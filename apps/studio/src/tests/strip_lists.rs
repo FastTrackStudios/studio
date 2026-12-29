@@ -557,8 +557,11 @@ fn an_effects_window_opens_by_its_strip_wherever_the_mixer_is() {
 fn an_effects_window_leaves_a_small_main_window_in_sight() {
     use crate::screen::beside_the_song;
     let effect = dock_model::dockspace::Rect::new(160.0, 12.0, 1120.0, 760.0);
-    for big in [(1920.0, 1200.0), (2560.0, 1440.0), (3440.0, 1440.0), (0.0, 0.0)] {
-        assert_eq!(beside_the_song(effect, big, None), effect, "as made at {big:?}");
+    // The last one has said no size yet: its bars are all that's known.
+    for big in [(1920.0, 1200.0), (2560.0, 1440.0), (3440.0, 1440.0), (0.0, 96.0)] {
+        for room in [None, Some(962.0), Some(700.0)] {
+            assert_eq!(beside_the_song(effect, big, room), effect, "as made at {big:?}, {room:?} beside it");
+        }
     }
     for (width, height) in [(1280.0, 800.0), (1440.0, 900.0), (900.0, 1400.0)] {
         let opened = beside_the_song(effect, (width, height), None);
@@ -573,7 +576,6 @@ fn an_effects_window_leaves_a_small_main_window_in_sight() {
     let two_thirds = beside(1200.0);
     assert_eq!(beside(700.0), 700.0, "beside its strip");
     assert_eq!(beside(400.0), two_thirds, "too small to read there: over it");
-    assert_eq!(beside_the_song(effect, (3440.0, 1440.0), Some(1800.0)), effect, "as made");
 }
 
 /// Over a small main window an effect's window leaves its strip in sight; one
@@ -601,6 +603,8 @@ fn an_effects_window_over_a_small_main_window_leaves_its_strip_in_sight() {
             );
             let (most_w, most_h) = (size.0 as f32 * 2.0 / 3.0, size.1 as f32 * 2.0 / 3.0);
             assert!(w <= most_w + 1.0 && h <= most_h + 1.0, "{w} by {h} at {size:?}");
+            // Without its edges and title, what's in it is 1118 by 730.
+            assert!((w / h - 1118.0 / 730.0).abs() < 0.01, "its shape, {w} by {h} at {size:?}");
             let close = window.middle("[data-float-close]").expect("its title");
             let (title, put) = ((close.0 - 200.0, close.1), (close.0 - 260.0, close.1 + 40.0));
             window.down(title, 1_300.0);
@@ -617,6 +621,69 @@ fn an_effects_window_over_a_small_main_window_leaves_its_strip_in_sight() {
             settle(&mut window, 1_950.0);
             assert_eq!(at(&window), moved, "where it was put at {size:?}");
         }
+    }
+}
+
+/// A chain on the first track with a `kind` and an EQ after it, over a main
+/// window this big, the first's window open.
+fn before_an_eq(kind: &str, size: (u32, u32)) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+    let song = ProjectState::from_parts((1..=8).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
+    let (mut room, cody, mut window, screen) = mixing_over(song, size);
+    for (id, kind) in [("10", kind), ("11", "eq")] {
+        let action = signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block: signal::Block {
+                name: format!("Test {id}"),
+                ..signal::Block::signal(id, kind)
+            },
+            at: None,
+        };
+        let owner = effect_chains::Owner::Track(TrackId(1));
+        window.in_runtime(|| screen.run_action(actions::Action::Effects(effect_chains::EffectsAction { owner, action })));
+    }
+    room.pump();
+    settle(&mut window, 200.0);
+    click(&mut window, "[data-fx-slot-named=\"Test 10\"]", 300.0);
+    settle(&mut window, 400.0);
+    (room, cody, window, screen)
+}
+
+/// A drum kit and a bass channel aren't drawn smaller in a smaller window,
+/// they are cut off: theirs opens big enough to hold them.
+#[test]
+fn an_effect_that_has_one_size_is_shown_whole_over_a_small_main_window() {
+    let bar = (crate::tab_strip::STRIP_H + crate::tab_strip::CONTROL_BAR_H) as u32;
+    for (kind, least) in [("layers", sound_layers_view::SIZE.0 as f32), ("bass-channel", 864.0)] {
+        for size in [(1280, 800), (1440, 900), (1920, 1080)] {
+            let (_room, _cody, mut window, _screen) = before_an_eq(kind, (size.0, size.1 - bar));
+            let (_, _, w, h) = window.find("[data-effect-window]").expect("open");
+            picture(&mut window, &format!("whole-{kind}-{}.png", size.0));
+            assert!(w >= least, "{kind}: {w} by {h} at {size:?}");
+        }
+    }
+}
+
+/// The effect before or after it in the same window has the size it would
+/// have had, opened by itself.
+#[test]
+fn the_next_effect_in_the_window_has_its_own_size() {
+    for size in [(2560, 1440), (1280, 726)] {
+        let alone = {
+            let (_room, _cody, mut window, _screen) = before_an_eq("eq", size);
+            window.find("[data-effect-window]").map(|(_, _, w, h)| (w, h)).expect("open")
+        };
+        let (_room, _cody, mut window, _screen) = before_an_eq("bass-channel", size);
+        let of = |window: &Headless| window.find("[data-effect-window]").map(|(_, _, w, h)| (w, h)).expect("open");
+        let first = of(&window);
+        assert_ne!(first, alone, "a bass channel's is another size");
+        click(&mut window, "[data-effect-after]", 1_000.0);
+        settle(&mut window, 1_100.0);
+        assert!(window.find("[data-effect-window=11]").is_some(), "the EQ's");
+        assert_eq!(of(&window), alone, "at {size:?}");
+        windows_own_bar(&mut window, 1_200.0);
+        click(&mut window, "[data-effect-before]", 2_000.0);
+        settle(&mut window, 2_100.0);
+        assert_eq!(of(&window), first, "and back at {size:?}");
     }
 }
 
