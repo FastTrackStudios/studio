@@ -567,7 +567,33 @@ pub fn ArrangementView(
     // (`View::rows`, a multiple of the look's track height, REAPER's
     // "track height" zoom).
     *document_view.borrow_mut() = timeline.view.clone();
-    let view = moving.borrow_mut().settle(&timeline.view);
+    let mut view = moving.borrow_mut().settle(&timeline.view);
+    let riding = try_use_context::<RidingHost>();
+    let ridden = use_memo(move || riding.map(|host| host.0.read().lanes()).unwrap_or_default());
+    // The song's automation with the lanes being ridden: kept, so the lanes are made once.
+    let with_ridden = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(automation::Automation, _, automation::Automation)>)));
+    let ridden_song = {
+        let mut ridden = ridden.read().clone();
+        if view.automation {
+            ridden.alone.clear();
+        }
+        // With the lanes hidden, a ride's own is shown alone.
+        view.automation |= !ridden.alone.is_empty();
+        (view.automation && !ridden.is_empty()).then(|| {
+            let mut kept = with_ridden.borrow_mut();
+            let kept = match &mut *kept {
+                Some(kept) if kept.0 == project.automation && kept.1 == ridden => kept,
+                kept => {
+                    let shown = ridden.shown(&project);
+                    kept.insert((project.automation.clone(), ridden, shown))
+                }
+            };
+            ProjectState {
+                automation: kept.2.clone(),
+                ..project.clone()
+            }
+        })
+    };
     if *live_zoom.peek() != (view.zoom, view.rows) {
         live_zoom.set((view.zoom, view.rows));
     }
@@ -839,8 +865,11 @@ pub fn ArrangementView(
     };
     let row_h = crate::tcp::row_height(&look) * view.rows as f32;
 
+    for strip in strips.iter_mut().filter(|strip| strip.hidden_in_arrangement) {
+        strip.hidden_in_arrangement = !ridden.read().is_on(&project, strip.id);
+    }
     let (mut tracks, mut depths) = mixer_view_model::visible(&strips, &view.folded);
-    let master_shown = timeline_view_model::envelope::master_shown(&project, &view);
+    let master_shown = timeline_view_model::envelope::master_shown(ridden_song.as_ref().unwrap_or(&project), &view);
     if master_shown {
         tracks.push(mixer_view_model::master(&project));
         depths.push(0);
@@ -959,28 +988,6 @@ pub fn ArrangementView(
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     // Automation hidden (the default): no envelope lanes under the tracks.
     let lanes_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::LanesMemo::default())));
-    let riding = try_use_context::<RidingHost>();
-    let ridden = use_memo(move || riding.map(|host| host.0.read().lanes()).unwrap_or_default());
-    // The song's automation with the lanes being ridden: kept, so the lanes are made once.
-    let with_ridden = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(automation::Automation, _, automation::Automation)>)));
-    let ridden_song = view
-        .automation
-        .then(|| ridden.read().clone())
-        .filter(|ridden| !ridden.is_empty())
-        .map(|ridden| {
-            let mut kept = with_ridden.borrow_mut();
-            let kept = match &mut *kept {
-                Some(kept) if kept.0 == project.automation && kept.1 == ridden => kept,
-                kept => {
-                    let shown = ridden.shown(&project);
-                    kept.insert((project.automation.clone(), ridden, shown))
-                }
-            };
-            ProjectState {
-                automation: kept.2.clone(),
-                ..project.clone()
-            }
-        });
     let (mut env_lanes_snapshot, lanes_made) = if view.automation {
         let song = ridden_song.as_ref().unwrap_or(&project);
         lanes_memo.borrow_mut().lanes(song, drafting.read().as_ref())
@@ -1067,21 +1074,14 @@ pub fn ArrangementView(
     let base_plan = plan_rows(&tracks, &env_lanes_snapshot, (crate::tcp::row_height(&look), 1.0), &take_counts);
 
     // Where each ridden control's lane is, on the canvas's rows.
-    let ride_rows: Vec<RideRow> = {
-        let song = ridden_song.as_ref().unwrap_or(&project);
-        let ridden = ridden.read();
-        base_plan
-            .iter()
-            .filter(|_| !ridden.is_empty())
-            .filter_map(|(kind, top, height)| {
-                let ArrangeRowKind::EnvelopeLane { track, lane } = kind else {
-                    return None;
-                };
-                let id = env_lanes_snapshot.get(&tracks[*track].guid)?.get(*lane)?.id;
-                Some((song.automation.get(id)?.target.clone(), *top, *height))
-            })
-            .collect()
-    };
+    let ride_rows: Vec<RideRow> = base_plan
+        .iter()
+        .filter(|_| !ridden.read().is_empty())
+        .filter_map(|(kind, top, height)| {
+            let control = control_of(kind, &tracks, &env_lanes_snapshot, ridden_song.as_ref().unwrap_or(&project))?;
+            Some((control, *top, *height))
+        })
+        .collect();
 
     let waves: Option<Waves> = try_use_context();
     let pictures: Option<ItemPictures> = try_use_context();
@@ -1555,6 +1555,29 @@ pub fn ArrangementView(
     {
         let reveal = f64::from((top + height - lanes_h).max(0.));
         spawn(async move { move_view.call(timeline::TimelineAction::ScrollTracks { top: reveal }) });
+    }
+    // A ride begun on a lane out of sight, by a hand elsewhere (the mixer,
+    // an effect's window): the lane and its track are scrolled to, once.
+    let ridden_before = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(Vec::<parameters::Address>::new())));
+    let ridden_now: Vec<parameters::Address> = ridden.read().addresses().cloned().collect();
+    let begun = ridden_now.iter().find(|address| !ridden_before.borrow().contains(address)).cloned();
+    *ridden_before.borrow_mut() = ridden_now;
+    if let Some(begun) = begun.filter(|_| scene.borrow().holding.is_none())
+        && let Some(at) = plan.iter().position(|(kind, _, _)| {
+            control_of(kind, &tracks, &env_lanes_snapshot, ridden_song.as_ref().unwrap_or(&project)).as_ref() == Some(&begun)
+        })
+    {
+        let (_, top, height) = &plan[at];
+        let row = plan[..at].iter().rfind(|(kind, _, _)| matches!(kind, ArrangeRowKind::Track(_)));
+        let (first, last) = (row.map_or(*top, |(_, top, _)| *top), top + height);
+        let reveal = if f64::from(last) > down + f64::from(lanes_h) {
+            Some((last - lanes_h).max(0.0))
+        } else {
+            (f64::from(first) < down).then_some(first)
+        };
+        if let Some(reveal) = reveal {
+            spawn(async move { move_view.call(timeline::TimelineAction::ScrollTracks { top: f64::from(reveal) }) });
+        }
     }
     if let Some(crate::NewTrack(mut pending)) = try_use_context::<crate::NewTrack>()
         && let Some(id) = pending()
@@ -2749,7 +2772,7 @@ pub fn ArrangementView(
             onkeydown: {
                 let selected_strip=timeline.presence.tracks.last().copied().map(mixer::StripId::Track).unwrap_or(mixer::StripId::MASTER);
                 let presence=timeline::Presence{tracks:Vec::new(),time_selection:timeline.presence.time_selection,edit_cursor:timeline.presence.edit_cursor,envelope_points:timeline.presence.envelope_points.clone(),..Default::default()};
-                let editing_points=timeline.view.automation;
+                let editing_points=view.automation;
                 let (project, tools, drawn_geometry, zoom_dragged) = (project.clone(), tools.clone(), drawn_geometry.clone(), zoom_dragged.clone());
                 let held_changed = held_changed.clone();
                 move |evt: KeyboardEvent| {
@@ -4164,6 +4187,20 @@ fn MeterCopy(levels: arrangement_canvas::Levels, strips: Vec<String>) -> Element
         levels.set(strip, (scaled(now.peak_left), scaled(now.peak_right)));
     }
     rsx! {}
+}
+
+/// The control an envelope lane's row is of.
+fn control_of(
+    row: &ArrangeRowKind,
+    tracks: &[Track],
+    lanes: &HashMap<String, Vec<EnvelopeLaneView>>,
+    song: &ProjectState,
+) -> Option<parameters::Address> {
+    let ArrangeRowKind::EnvelopeLane { track, lane } = row else {
+        return None;
+    };
+    let id = lanes.get(&tracks[*track].guid)?.get(*lane)?.id;
+    Some(song.automation.get(id)?.target.clone())
 }
 
 /// A control's address, and its lane's top and height on the canvas.
