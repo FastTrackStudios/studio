@@ -1935,8 +1935,9 @@ fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collec
     loop {
         let mut rows = inside(top);
         let (Some(only), None) = (rows.next(), rows.next()) else { break };
-        // Seen before, what's made in it since isn't for this to shut.
-        if inside(Some(only.id)).next().is_none() || !seen.insert(only.id) {
+        // A chart's row is the whole chart. Seen before, what's made in it
+        // since isn't for this to shut.
+        if inside(Some(only.id)).next().is_none() || holds_chart(only.id) || !seen.insert(only.id) {
             break;
         }
         top = Some(only.id);
