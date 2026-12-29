@@ -207,7 +207,7 @@ mod tests {
         for (n, (name, start, end)) in sections.into_iter().enumerate() {
             let region = Region::new(MarkId(n as u64 + 1), start, end, name);
             song = song
-                .apply(&ProjectAction::Markers(MarkerAction::AddRegion { region }))
+                .apply(&ProjectAction::Marker(MarkerAction::AddRegion { region }))
                 .expect("a region");
         }
         song

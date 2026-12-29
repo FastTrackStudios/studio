@@ -296,7 +296,7 @@ pub fn fine(envelope: &Envelope) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use alloc::{vec, vec::Vec};
+    use alloc::vec;
 
     use super::*;
     use crate::{Automation, EnvelopeId, Target};
