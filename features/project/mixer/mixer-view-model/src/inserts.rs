@@ -193,7 +193,7 @@ pub fn add_menu(project: &ProjectState, owner: Owner, presets: &Presets) -> Vec<
 /// What a strip's count of effects opens: every one of `owner`'s chain by
 /// its whole name, ticked while it's on; picking one opens its window.
 #[must_use]
-pub fn chain_menu(project: &ProjectState, owner: Owner) -> Vec<Row<Ask>> {
+pub fn effects_menu(project: &ProjectState, owner: Owner) -> Vec<Row<Ask>> {
     let mut rows: Vec<Row<Ask>> = crate::fx_rows(project, owner)
         .into_iter()
         .map(|row| Row::Pick {
@@ -812,7 +812,7 @@ mod tests {
         let first = crate::fx_rows(&song, KICK)[0].slot;
         let song = done(&song, toggle_bypass(&song, first));
         let rows = |song: &ProjectState| -> Vec<(String, bool)> {
-            let rows = chain_menu(song, KICK).into_iter();
+            let rows = effects_menu(song, KICK).into_iter();
             rows.map(|row| match row {
                 Row::Pick {
                     label,
