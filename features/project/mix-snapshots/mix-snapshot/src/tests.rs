@@ -137,6 +137,33 @@ impl Song {
         self.run(&recall.changes);
         recall
     }
+
+    fn go_back(&mut self, snapshot: &Snapshot, only: Option<&[Category]>) -> Recall {
+        let only: Option<BTreeSet<Category>> = only.map(|only| only.iter().copied().collect());
+        let recall = go_back(snapshot, None, only.as_ref(), self.mix());
+        self.run(&recall.changes);
+        recall
+    }
+
+    /// Its sends as (number, from, to).
+    fn sent(&self) -> Vec<(u64, u64, u64)> {
+        let sends = self.routing.sends().iter();
+        let mut sent: Vec<_> = sends
+            .map(|send| (send.id.0, send.from.0, send.to_track_id().expect("a track").0))
+            .collect();
+        sent.sort_unstable();
+        sent
+    }
+}
+
+/// The send changes the tests of [`go_back`] are made of.
+fn sending(id: u64, from: u64, to: u64) -> Change {
+    let send = Send::to_track(SendId(id), t(from), t(to)).beside();
+    Change::Routing(RoutingAction::AddSend { send })
+}
+
+fn unsent(id: u64) -> Change {
+    Change::Routing(RoutingAction::RemoveSend { id: SendId(id) })
 }
 
 /// Whether two snapshots hold the same mix in what both keep (names and
@@ -561,7 +588,10 @@ fn recall_gives_the_changes_and_moves_the_head() {
         .expect("allowed");
     assert_eq!(snapshots.head, Some(s(1)));
     song.run(&recall.changes);
-    assert!(same(&song.snapshot(None, None), snapshots.get(s(1)).expect("there")));
+    // All of it, but for the send made since, which stays.
+    assert_eq!(recall.newer.sends, [SendId(9)]);
+    let differ = differences(&song.snapshot(None, None), snapshots.get(s(1)).expect("there"), None);
+    assert!(differ.iter().all(|one| one.subject == Subject::Send(SendId(9))), "{differ:?}");
     assert_eq!(
         snapshots
             .apply(
@@ -1080,4 +1110,168 @@ fn project_copies_share_saved_mixes_and_a_rename_detaches_only_its_own() {
     let json = serde_json::to_value(&changed).unwrap();
     assert_eq!(json["snapshots"]["1"]["name"], "Drums");
     assert_eq!(serde_json::from_value::<MixSnapshots>(json).unwrap(), changed);
+}
+
+/// A sampler, its send and its track were taken out of the mix by going back
+/// to one kept before them.
+#[test]
+fn going_back_leaves_what_was_made_since_and_says_what() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    let add = track::TrackAction::AddTrack {
+        track: Track::new(t(6), "Sampler"),
+    };
+    song.tracks = song.tracks.apply(&add).expect("a new track");
+    let sampler = |id: &str, owner| {
+        Change::Effects(EffectsAction {
+            owner,
+            action: ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: Block::new(id, signal::BlockKind::Signal("gate".into())),
+                at: None,
+            },
+        })
+    };
+    // It changes everything, and sends 9 from track 3.
+    song.run(&scramble());
+    song.run(&[
+        sampler("9", Chain::Track(t(2))),
+        sampler("10", Chain::Track(t(6))),
+        sending(10, 6, 5),
+        Change::Mixer(M::SetVolume {
+            id: t(6).into(),
+            gain: 0.3,
+        }),
+    ]);
+    let since = Newer {
+        tracks: [t(6)].to_vec(),
+        sends: [SendId(9)].to_vec(),
+        effects: [BlockId(9)].to_vec(),
+    };
+    let back = song.go_back(&kept, None);
+    assert_eq!(back.newer, since, "what's on a newer track is told with it");
+    assert!(back.switched_off.is_empty() && back.missing.is_empty());
+    let (_, _, gate) = song.effects.block(9).expect("the effect");
+    assert!(!gate.bypass);
+    assert_eq!(song.sent(), [(1, 4, 5), (2, 2, 5), (9, 3, 5), (10, 6, 5)]);
+    assert_eq!(song.mixer.strip(t(6)).gain, 0.3);
+    // All else is as it was kept: only the newer differ.
+    let subjects: BTreeSet<Subject> = differences(&kept, &song.snapshot(None, None), None)
+        .into_iter()
+        .map(|differs| differs.subject)
+        .filter(|subject| *subject != Subject::Strip(t(6).into()))
+        .collect();
+    assert_eq!(
+        subjects,
+        [
+            Subject::Send(SendId(9)),
+            Subject::Send(SendId(10)),
+            Subject::Effect(BlockId(9)),
+            Subject::Effect(BlockId(10))
+        ]
+        .into()
+    );
+    let again = song.go_back(&kept, None);
+    assert_eq!((again.changes.len(), again.newer), (0, since), "nothing more to do");
+    // Heard as it was, they are off.
+    let heard = song.recall(&kept, None);
+    assert_eq!(heard.switched_off, [BlockId(9)]);
+    assert_eq!(song.sent(), [(1, 4, 5), (2, 2, 5), (10, 6, 5)]);
+}
+
+#[test]
+fn what_is_newer_is_told_for_the_part_that_is_put_back() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[sending(8, 3, 5)]);
+    let newer = |song: &mut Song, only: &[Category]| song.go_back(&kept, Some(only)).newer;
+    assert!(
+        newer(&mut song, &[Category::Volume]).is_empty(),
+        "faders have nothing to do with it"
+    );
+    assert_eq!(newer(&mut song, &[Category::Sends]).sends, [SendId(8)]);
+    assert_eq!(
+        newer(&mut song, &[Category::Automation]).sends,
+        [SendId(8)],
+        "its envelope is its own"
+    );
+}
+
+/// Beside the one put back it would be twice as loud.
+#[test]
+fn a_send_made_again_is_the_one_it_was() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[
+        unsent(1),
+        sending(7, 4, 5),
+        Change::Routing(RoutingAction::SetSendLevel { id: SendId(7), gain: 0.1 }),
+    ]);
+    let back = song.go_back(&kept, None);
+    assert!(back.newer.is_empty());
+    assert_eq!(back.renumbered, [(SendId(1), SendId(7))].into());
+    assert_eq!(song.sent(), [(2, 2, 5), (7, 4, 5)]);
+    assert_eq!(song.routing.send(SendId(7)).expect("there").gain, 1.0);
+}
+
+#[test]
+fn a_kept_send_whose_number_a_newer_one_has_is_put_back_beside_it() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[unsent(1), sending(1, 4, 3)]);
+    let back = song.go_back(&kept, None);
+    assert_eq!(back.newer.sends, [SendId(1)]);
+    assert_eq!(song.sent(), [(1, 4, 3), (2, 2, 5), (3, 4, 5)]);
+    assert_eq!(back.renumbered, [(SendId(1), SendId(3))].into());
+    assert_eq!(song.go_back(&kept, None).changes, []);
+}
+
+/// A track's output is a setting it had: put back, unless it goes to a
+/// track made since, where it's heard once.
+#[test]
+fn a_tracks_output_is_put_back_unless_it_goes_to_a_newer_bus() {
+    let kept = Song::new().snapshot(None, None);
+    let put_on = |song: &mut Song, to: u64| {
+        let mut send = Send::to_track(SendId(8), t(3), t(to));
+        send.output = Some(true);
+        song.run(&[
+            Change::Routing(RoutingAction::SetParentSend { track: t(3), on: false }),
+            Change::Routing(RoutingAction::AddSend { send }),
+        ]);
+    };
+    let mut song = Song::new();
+    put_on(&mut song, 5);
+    assert!(song.go_back(&kept, None).newer.is_empty());
+    assert_eq!(song.sent(), Song::new().sent());
+    assert!(song.routing.parent_send(t(3)));
+
+    let mut song = Song::new();
+    let add = track::TrackAction::AddTrack {
+        track: Track::new(t(6), "Snare bus"),
+    };
+    song.tracks = song.tracks.apply(&add).expect("a new track");
+    put_on(&mut song, 6);
+    assert_eq!(song.go_back(&kept, None).newer.sends, [SendId(8)]);
+    assert_eq!(song.sent(), [(1, 4, 5), (2, 2, 5), (8, 3, 6)]);
+    assert!(!song.routing.parent_send(t(3)), "into its folder too, it's heard twice");
+}
+
+#[test]
+fn a_kept_send_that_would_now_close_a_loop_is_missing_and_the_rest_is_put_back() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[
+        unsent(1),
+        sending(8, 5, 4),
+        Change::Mixer(M::SetVolume {
+            id: t(2).into(),
+            gain: 1.0,
+        }),
+    ]);
+    let back = song.go_back(&kept, None);
+    assert_eq!(
+        (back.newer.sends, back.missing),
+        ([SendId(8)].to_vec(), [Missing::Send(SendId(1))].to_vec())
+    );
+    assert_eq!(song.mixer.strip(t(2)).gain, 0.5);
 }
