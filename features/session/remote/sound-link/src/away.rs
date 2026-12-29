@@ -22,7 +22,7 @@ use crate::{
 
 /// What can be said to home while [`Ear::next`] waits for sound.
 pub struct Mouth {
-    connection: Connection,
+    pub(crate) connection: Connection,
     pub(crate) sending: SendStream,
     bytes: Vec<u8>,
 }
