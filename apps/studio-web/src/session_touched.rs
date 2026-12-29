@@ -62,6 +62,8 @@ pub fn set_songs(order: &RunningOrder) -> Vec<SetSong> {
         .iter()
         .map(|row| SetSong {
             title: row.title.clone(),
+            hue: launcher_view::cover_hue(&row.title),
+            entry: (order.id.0.clone(), row.entry.0),
             key: key(&row.what),
         })
         .collect()
@@ -233,6 +235,7 @@ pub fn EffectBeside(opened: Opened, bench: Benched, there: Option<SongThere>, on
         far: far.into(),
         heard: None,
         again,
+        shapes: None,
         effects: EFFECTS,
         live,
         now_ms,
@@ -434,6 +437,8 @@ pub fn TouchedSession(
         let known = known.read();
         let there = known.there.as_ref()?;
         Some(session_touch::Far {
+            project: there.open_id.map(|id| (there.key.clone(), id)),
+            delay_ms: there.delay_ms,
             name: there.name.clone(),
             says: there.mark(),
             cut: there.is_cut_off(),
@@ -471,6 +476,10 @@ pub fn TouchedSession(
         }
     });
     // What the recordings look like: that computer's to say. A song of the page's own has none.
+    let shapes = session_touch::review::use_shapes(
+        there.as_ref().map(|there| there.shapes.clone() as media::PeakStoreRef),
+        known_shapes.into(),
+    );
     if let Some(there) = &there {
         use_context_provider(|| timeline_view::Waves {
             store: there.shapes.clone(),
@@ -500,7 +509,7 @@ pub fn TouchedSession(
             hear,
         }),
         again,
-
+        shapes,
         effects: EFFECTS,
         live,
         now_ms,
@@ -519,12 +528,8 @@ pub fn TouchedSession(
         comment::Writer::signed_out(&id, "Browser")
     });
     let me = use_memo(move || line.and_then(|(known, _)| known.read().me.clone()).unwrap_or_else(|| guest.clone()));
-    let shapes = session_touch::review::use_shapes(
-        there.as_ref().map(|there| there.shapes.clone() as media::PeakStoreRef),
-        known_shapes.into(),
-    );
     let mut pages = slots(&read, width);
-    pages.review = Some(rsx! { session_touch::review::ReviewHere { width, me, shapes } });
+    pages.review = Some(rsx! { session_touch::review::ReviewHere { width, me } });
     pages.arrange = Some(rsx! { timeline_view::PhoneLook { SongPanel { timeline, execute, tracks: false } } });
     pages.tracks = Some(rsx! { SongPanel { timeline, execute, tracks: true } });
     let extra = match line {
@@ -571,6 +576,8 @@ fn SongPanel(
 ) -> Element {
     let touch = use_context::<Touch>();
     let frame = use_context::<session_touch::Frame>();
+    let zoom = timeline.read().view.zoom;
+    let folded = timeline.read().view.folded.len();
     let position = use_memo(move || (touch.playhead)() as f32);
     use_effect(move || {
         if !tracks && !timeline.peek().view.follow {
@@ -578,7 +585,7 @@ fn SongPanel(
         }
     });
     rsx! {
-        div { style: "position:absolute; inset:0; display:flex; overflow:hidden;",
+        div { "data-timeline-zoom": "{zoom}", "data-folded": "{folded}", style: "position:absolute; inset:0; display:flex; overflow:hidden;",
             timeline_view::ArrangementView {
                 project: (touch.project)(),
                 timeline: timeline(),

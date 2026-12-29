@@ -90,6 +90,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 .iter()
                 .map(|row| SetSong {
                     title: row.title.clone(),
+                    hue: launcher_view::cover_hue(&row.title),
+                    entry: (order.id.0.clone(), row.entry.0),
                     key: key(&row.what),
                 })
                 .collect()
@@ -179,6 +181,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let now_ms = screen.platform.now_ms;
     let far = crate::machines::use_far();
     let elsewhere = use_memo(move || far.read().is_some());
+    let peaks = use_hook(|| screen.peak_store().map(|(store, _)| store));
+    let shapes = session_touch::review::use_shapes(peaks, screen.peaks.into());
     let again = use_callback(|()| crate::machines::open_again());
     // What an effect shows of itself, from this device's engine; what it said
     // last while the engine changes its mix.
@@ -223,6 +227,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             hear,
         }),
         again,
+        shapes,
         effects: session_touch::Effects {
             parameters: |processor| {
                 let name = processor.strip_prefix("fts:").unwrap_or_default();
@@ -249,11 +254,9 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     };
     #[expect(clippy::cast_possible_truncation, reason = "a page's width in pixels")]
     let across = width as f32;
-    let peaks = use_hook(|| screen.peak_store().map(|(store, _)| store));
-    let shapes = session_touch::review::use_shapes(peaks, screen.peaks.into());
     let me = crate::review::use_writer(&screen);
     let slots = Slots {
-        review: Some(rsx! { session_touch::review::ReviewHere { width, me, shapes } }),
+        review: Some(rsx! { session_touch::review::ReviewHere { width, me } }),
         arrange: Some(rsx! { crate::touch_arrange::Arrange {} }),
         tracks: Some(rsx! { crate::touch_arrange::Tracks {} }),
         chart: Some(rsx! {

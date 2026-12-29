@@ -12,14 +12,14 @@ use signal::{AssetRef, ChainAction};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
-use crate::bars::{is_light, landing, names, position};
+use crate::bars::{landing, names, position};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
 use crate::frame::{FxDepth, Kept, Mode, Page, Slots, beside, standing};
 use crate::live::Turned;
 use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
 use crate::places::{Spot, left_at, spots};
-use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
+use crate::play::{back, bars_between, comes, forward, loop_press, minutes, now};
 use crate::record::armables;
 use crate::undo::History;
 use crate::upright::columns;
@@ -79,24 +79,16 @@ fn a_song() -> ProjectState {
 }
 
 #[test]
-fn letters_on_a_light_section_are_dark() {
-    for light in ["#facc15", "#ffffff", "#7fe0c0"] {
-        assert!(is_light(light), "{light}");
-    }
-    for dark in ["#2f9e6e", "#2f6fee", "#9b59e0", "#4f7fa8", "#ef4444", "no colour"] {
-        assert!(!is_light(dark), "{dark}");
-    }
-}
-
-#[test]
-fn the_section_now_and_the_bars_left_in_it() {
+fn the_section_now_and_how_soon_the_next_comes() {
     let project = a_song();
     let song = song(&project);
     assert_eq!(song.sections.len(), 2);
     assert_eq!(now(&song, 17.0).name, "Chorus");
     assert_eq!(bars_between(&project.tempo, 0.0, 16.0), 8);
-    assert_eq!(bars_left(&project.tempo, &song, 0.0), 8);
-    assert_eq!(bars_left(&project.tempo, &song, 15.0), 1, "in the last bar: this one");
+    let says = |seconds| comes(&project.tempo, &song, seconds);
+    assert_eq!(says(0.0), "Chorus in 8 bars");
+    assert_eq!(says(15.0), "Chorus in 1 bar", "in the last bar: this one");
+    assert_eq!(says(17.0), "Ends in 8 bars");
     assert_eq!(minutes(72.9), "1:12");
 }
 
@@ -217,7 +209,7 @@ fn the_sections_names_are_all_whole_or_all_short() {
         ]
     };
     assert_eq!(named(even(), 380.0), ["Verse 1", "Chorus", "Bridge"]);
-    assert_eq!(named(even(), 150.0), ["VS 1", "CH", "BR"]);
+    assert_eq!(named(even(), 130.0), ["VS 1", "CH", "BR"]);
     // One that has no room makes them all short; one with none at all is bare.
     let brief = [
         part(1, 0.0, 2.0, "Intro"),
@@ -227,6 +219,20 @@ fn the_sections_names_are_all_whole_or_all_short() {
     assert_eq!(named(brief, 380.0), ["IN", "CH", "Your turn"]);
     let sliver = [part(1, 0.0, 0.5, "Intro"), part(2, 0.5, 16.0, "Chorus"), part(3, 16.0, 30.0, "")];
     assert_eq!(named(sliver, 380.0), ["", "CH", ""]);
+    // The last ends with the bar, over the end of the one before.
+    let ends = [
+        part(1, 0.0, 14.0, "Verse"),
+        part(2, 14.0, 29.0, "Chorus"),
+        part(3, 29.0, 30.0, "Outro"),
+    ];
+    assert_eq!(named(ends, 380.0), ["VS", "CH", "OUT"]);
+}
+
+#[test]
+fn similar_strip_names_keep_their_last_words() {
+    assert_eq!(crate::upright::label("Drums", 6), "Drums");
+    assert_eq!(crate::upright::label("Voices Left", 8), "Voi…Left");
+    assert_eq!(crate::upright::label("Voices Right", 8), "Voi…ight");
 }
 
 #[test]

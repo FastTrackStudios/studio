@@ -21935,6 +21935,7 @@ name = "session-touch"
 version = "26.12.3"
 dependencies = [
  "audio-item",
+ "base64 0.22.1",
  "comment",
  "comp",
  "comping",
@@ -21952,6 +21953,7 @@ dependencies = [
  "macro-sets",
  "marker",
  "media",
+ "mix-wave",
  "mixer",
  "mixer-view-model",
  "parameters",
