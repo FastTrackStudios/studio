@@ -216,7 +216,7 @@ mod page {
                     label { "This link asks for a password"
                         input { r#type: "password", "data-listen-password": "", autocomplete: "off", value: "{typed}",
                             oninput: move |event| typed.set(event.value()),
-                            onkeydown: move |event| if event.key() == Key::Enter { press.call(()) },
+                            onkeydown: move |event| if event.key() == Key::Named(NamedKey::Enter) { press.call(()) },
                         }
                     }
                 }
