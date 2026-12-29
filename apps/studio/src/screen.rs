@@ -488,6 +488,9 @@ pub struct Screen {
     /// The body's size, px: what a layout put back fits in (`looks`).
     #[cfg(feature = "window")]
     size: Rc<Cell<(f32, f32)>>,
+    /// The panels put back as they were left, while nobody moved them.
+    #[cfg(feature = "window")]
+    fitted: Rc<RefCell<Option<looks::Fitted>>>,
     removed_windows: Rc<RefCell<Vec<(u64, signal::BlockKind)>>>,
     /// The mixer shown: an agent's pointer on it, its scroll
     /// (`mixer_view.*`), where its strips are.
@@ -846,6 +849,8 @@ impl Screen {
             effect_places: Rc::default(),
             #[cfg(feature = "window")]
             size: Rc::default(),
+            #[cfg(feature = "window")]
+            fitted: Rc::default(),
             panels_across: Rc::default(),
             removed_windows: Rc::default(),
             pinned_effects: Signal::new(Vec::new()),
