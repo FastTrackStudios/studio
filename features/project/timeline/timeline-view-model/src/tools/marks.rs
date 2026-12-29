@@ -13,10 +13,34 @@ pub enum Target {
     Point(automation::EnvelopeId, automation::PointId),
     Marker(MarkId),
     Region(MarkId),
-    /// A clip, and the time it was pressed at (on the grid).
+    /// A clip and the time pressed, on the grid.
     Clip(item::ItemId, f64),
-    /// The empty lane of a track, at a time.
+    /// An empty lane and the time pressed.
     Lane(TrackId, f64),
+    /// The items selected.
+    Items,
+    /// A place in the song with nothing on it, seconds.
+    Place(f64),
+}
+
+impl Target {
+    /// The marker or the section meant at `x` pixels into the song by
+    /// something as wide as a finger (`reach` pixels either side): the
+    /// nearest marker, else the section there.
+    #[must_use]
+    pub fn mark_near(scene: &Scene, x: f64, reach: f64) -> Option<Target> {
+        let (scale, marks) = (scene.pixels_per_second, &scene.project.marks);
+        let off = |at: f64| (at * scale - x).abs();
+        let nearest = marks.markers().iter().min_by(|a, b| off(a.at).total_cmp(&off(b.at)));
+        let marker = nearest.filter(|marker| off(marker.at) <= reach);
+        let within = |start: f64, end: f64| (start * scale..end * scale).contains(&x);
+        marker.map(|marker| Target::Marker(marker.id)).or_else(|| {
+            let mut regions = marks.regions().iter().rev();
+            regions
+                .find(|region| within(region.start, region.end))
+                .map(|region| Target::Region(region.id))
+        })
+    }
 }
 
 #[derive(Clone, Copy)]

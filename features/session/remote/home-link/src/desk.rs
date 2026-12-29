@@ -60,6 +60,9 @@ pub enum Way {
 pub enum AskError {
     #[error("that computer can't be reached just now")]
     NotThere,
+    /// It heard, and doesn't know what was asked.
+    #[error("Session on that computer is older than this one and doesn't do that: update it there")]
+    Older,
     #[error("{0}")]
     Refused(String),
 }
@@ -86,15 +89,16 @@ impl State {
 pub struct Desk(Arc<State>);
 
 impl Desk {
-    /// A line to the machine at `home`, over `endpoint`. Made where its tasks
-    /// are to run. `hear` is told what comes, on one of them: it doesn't wait.
+    /// A line to the machine at `home`, over `endpoint`, from one called
+    /// `name`. Made where its tasks are to run. `hear` is told what comes, on
+    /// one of them: it doesn't wait.
     #[must_use]
-    pub fn open(endpoint: Endpoint, home: impl Into<EndpointAddr>, hear: Hear) -> Desk {
+    pub fn open(endpoint: Endpoint, home: impl Into<EndpointAddr>, name: String, hear: Hear) -> Desk {
         let state = Arc::new(State {
             now: Mutex::default(),
             left: Notify::new(),
         });
-        task::spawn(keep(endpoint, home.into(), hear, Arc::clone(&state)));
+        task::spawn(keep(endpoint, home.into(), name, hear, Arc::clone(&state)));
         Desk(state)
     }
 
@@ -121,6 +125,7 @@ impl Desk {
     pub fn ask(&self, ask: Ask) -> impl Future<Output = Result<Answer, AskError>> + Send + use<> {
         let connection = self.connection();
         async move {
+            let line = connection.clone();
             let answer = async {
                 let (mut sending, mut receiving) = connection?.open_bi().await.ok()?;
                 frame::write(&mut sending, &said(&ask)).await.then_some(())?;
@@ -129,39 +134,73 @@ impl Desk {
             match answer.await {
                 Some(Answer::Refused(why)) => Err(AskError::Refused(why)),
                 Some(answer) => Ok(answer),
+                None if line.is_some_and(|line| line.close_reason().is_none()) => Err(AskError::Older),
                 None => Err(AskError::NotThere),
             }
         }
     }
 }
 
+/// Read the rows on a separate desk line. No song or audio stream is joined.
+/// Older homes can still list their projects, without matching copies by id.
+pub async fn library(endpoint: Endpoint, home: EndpointAddr, name: String) -> Result<Vec<home_machine::desk::Listing>, AskError> {
+    let read = async {
+        let desk = Desk::open(endpoint, home, name, Arc::new(|_| {}));
+        while desk.way() == Way::Trying {
+            time::sleep(Duration::from_millis(50)).await;
+        }
+        if desk.way() == Way::NotLetIn {
+            return Err(AskError::Refused("this device is no longer paired".into()));
+        }
+        match desk.ask(Ask::Library).await {
+            Ok(Answer::Library(rows)) => Ok(rows),
+            Err(AskError::Older) => match desk.ask(Ask::Projects).await? {
+                Answer::Projects(rows) => Ok(rows.into_iter().map(Into::into).collect()),
+                _ => Err(AskError::Older),
+            },
+            Err(why) => Err(why),
+            _ => Err(AskError::Older),
+        }
+    };
+    time::timeout(Duration::from_secs(10), read)
+        .await
+        .unwrap_or(Err(AskError::NotThere))
+}
+
 impl Drop for Desk {
     fn drop(&mut self) {
         let mut now = self.0.now();
         now.left = true;
-        now.line = None;
+        let line = now.line.take();
         drop(now);
+        // Cancellation can win the select in keep before it closes the connection.
+        if let Some((connection, _)) = line {
+            connection.close(DONE.into(), b"left");
+        }
         self.0.left.notify_one();
     }
 }
 
-async fn keep(endpoint: Endpoint, home: EndpointAddr, hear: Hear, state: Arc<State>) {
+async fn keep(endpoint: Endpoint, home: EndpointAddr, name: String, hear: Hear, state: Arc<State>) {
     let mut wait = AT_FIRST;
     while !state.now().left {
         let line = async {
             let connection = endpoint.connect(home.clone(), DESK).await.ok()?;
-            let up = hold(&connection, &hear, &state).await;
+            let up = hold(&connection, &name, &hear, &state).await;
             let refused = matches!(
                 connection.close_reason(),
                 Some(ConnectionError::ApplicationClosed(close)) if close.error_code == NOT_LET_IN.into()
             );
             connection.close(DONE.into(), b"left");
+            {
+                let mut now = state.now();
+                now.line = None;
+                now.way = if refused { Way::NotLetIn } else { Way::Trying };
+            }
+            // After that: whoever hears it may ask at once.
             if up {
                 hear(Heard::Down);
             }
-            let mut now = state.now();
-            now.line = None;
-            now.way = if refused { Way::NotLetIn } else { Way::Trying };
             Some(up)
         };
         let up = tokio::select! {
@@ -180,7 +219,7 @@ async fn keep(endpoint: Endpoint, home: EndpointAddr, hear: Hear, state: Arc<Sta
 }
 
 /// Until the line ends: whether it was ever up.
-async fn hold(connection: &Connection, hear: &Hear, state: &State) -> bool {
+async fn hold(connection: &Connection, name: &str, hear: &Hear, state: &State) -> bool {
     let Ok((mut sending, mut receiving)) = connection.open_bi().await else {
         return false;
     };
@@ -214,7 +253,16 @@ async fn hold(connection: &Connection, hear: &Hear, state: &State) -> bool {
             }
         }
     };
+    // One way: a home from before it was said never looks at such a stream.
+    let naming = async {
+        if let Ok(mut telling) = connection.open_uni().await {
+            frame::write(&mut telling, name.as_bytes()).await;
+            let _: Result<(), _> = telling.finish();
+        }
+        std::future::pending::<()>().await;
+    };
     tokio::select! {
+        () = naming => {}
         () = hearing => {}
         () = saying => {}
         () = silence(connection, LOOK) => tracing::info!("nothing comes from that computer: it's called again"),

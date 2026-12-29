@@ -4,7 +4,7 @@
 //! - **A call per run of the timeline.** A block is split where its
 //!   timeline jumps (a locate, a loop wrap), so each call's first frame is
 //!   exactly its `ProcessContext` position and no call straddles a jump.
-//! - **Values** set on the control side cross a lock-free queue and land on
+//! - **Values** set on the control side cross lock-free slots and land on
 //!   the next block's first frame; automation lands on its own frame. Each
 //!   reaches the plug-in as a point in that call's parameter changes.
 //! - **Notes** reach it as note events, on their frames.
@@ -319,7 +319,7 @@ pub struct Vst3Processor {
     notes: ComWrapper<Notes>,
     takes_notes: bool,
     context: ProcessContext,
-    values: rtrb::Consumer<(ParamID, ParamValue)>,
+    values: std::sync::Arc<crate::objects::Values>,
     waiting: Vec<Waiting>,
     /// Each parameter by its number (a slot's), as VST3 knows it.
     parameters: Vec<ParamID>,
@@ -344,7 +344,7 @@ pub(crate) struct Making {
     pub processor: AudioHalf,
     pub ports: Ports,
     pub parameters: Vec<ParamID>,
-    pub values: rtrb::Consumer<(ParamID, ParamValue)>,
+    pub values: std::sync::Arc<crate::objects::Values>,
     pub max_frames: u32,
     pub rate: f64,
     pub latency: u32,
@@ -495,6 +495,11 @@ impl Vst3Processor {
             bus.point_at(from);
         }
         self.changes.clear();
+        let mut batch = [(0, 0); QUEUES];
+        let count = if from == 0 { self.values.take(&mut batch) } else { 0 };
+        for &(index, bits) in &batch[..count] {
+            self.changes.add(self.values.id(index), 0, f64::from_bits(bits));
+        }
         let end = block.start + (from + frames) as u64;
         let mut taken = 0;
         for waiting in self.waiting.iter().take_while(|waiting| waiting.at < end) {
@@ -555,7 +560,10 @@ impl Vst3Processor {
         // SAFETY: a live processor, set up and processing; every pointer in
         // `data` is ours and valid for `frames` frames from `from` (the
         // buses were pointed there above) for the length of the call.
-        unsafe { self.processor.0.process(&mut data) };
+        let result = unsafe { self.processor.0.process(&mut data) };
+        if count != 0 {
+            self.values.finish(&batch[..count], result == kResultOk);
+        }
         self.steady += frames as i64;
     }
 }
@@ -586,14 +594,6 @@ impl Processor for Vst3Processor {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = (block.frames as usize).min(self.max_frames);
-        while let Ok((id, value)) = self.values.pop() {
-            self.wait(Waiting {
-                at: 0,
-                id,
-                value,
-                automated: false,
-            });
-        }
         // The graph's sound into the main input (its pairs past the first
         // from their own ports), its key into the sidechain; every other
         // input silent. A mono graph buffer feeds both sides of its pair.

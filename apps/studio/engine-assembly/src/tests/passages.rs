@@ -30,13 +30,13 @@ fn hard(n: usize) -> bool {
     n.is_multiple_of(5)
 }
 
-/// A drum with a recording for a soft hit and one for a hard one, each a
+/// A drum with three recordings of a soft hit and four of a hard one, each a
 /// steady level of its own, louder the harder it is struck; where its spec is.
 fn drum(dir: &Path) -> String {
     let mut zones = String::new();
-    for (name, low, high, alternates) in [("soft", 0, 63, 1), ("hard", 64, 127, 1)] {
+    for (name, low, high, alternates) in [("soft", 0, 63, 3), ("hard", 64, 127, 4)] {
         for n in 0..alternates {
-            let level = (low / 8 + n + 1) as f32 * 0.05;
+            let level = (low / 8 + 3 * n + 1) as f32 * 0.03;
             write(&dir.join(format!("{name}{n}.wav")), &[level; 4_000]);
             zones += &format!(
                 "    {{ file {name}{n}.wav, key_min {DRUM}, key_max {DRUM}, root_key {DRUM}, vel_min {low}, vel_max {high}, articulation Hit, rr_index {n}, rr_mode cycle }}\n"
@@ -44,7 +44,7 @@ fn drum(dir: &Path) -> String {
         }
     }
     let spec = dir.join("library.styx");
-    let text = format!("name Drum\narticulations (\n    {{ id Hit, label Hit, kind @OneShot, rr 1 }}\n)\nzones (\n{zones})\n");
+    let text = format!("name Drum\narticulations (\n    {{ id Hit, label Hit, kind @OneShot, rr 4 }}\n)\nzones (\n{zones})\n");
     std::fs::write(&spec, text).expect("write the spec");
     spec.display().to_string()
 }

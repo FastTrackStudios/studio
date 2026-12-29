@@ -46,6 +46,8 @@ pub(crate) struct Notices {
     pub restart: AtomicBool,
     /// `params.request_flush` while it isn't processing.
     pub flush: AtomicBool,
+    /// A gesture was taken by process, even if another is waiting now.
+    pub flushed: AtomicU32,
     /// `latency.changed`: ask its latency again.
     pub latency: AtomicBool,
     /// `tail.changed`, from the audio thread.

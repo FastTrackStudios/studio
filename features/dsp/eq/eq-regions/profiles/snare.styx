@@ -1,0 +1,12 @@
+// A snare drum, over or under it.
+name Snare
+tracks (snare snr sn)
+low_cut 100
+regions (
+    {name Weight, low 120, high 220, usual boost}
+    {name Body, low 200, high 400, usual sweet}
+    {name Ring, low 250, high 600, usual sweep}
+    {name Box, low 500, high 1000, usual cut}
+    {name Smack, low 2000, high 6000, usual boost}
+    {name Air, low 6000, high 10000, usual boost}
+)

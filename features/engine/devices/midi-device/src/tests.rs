@@ -210,14 +210,17 @@ fn an_input_lets_through_its_channels_mapped_and_its_sync_only_when_followed() {
     let clock = MidiEvent {
         offset: 0,
         bytes: [0xf8, 0, 0],
+        turn: None,
     };
     let start = MidiEvent {
         offset: 0,
         bytes: [0xfa, 0, 0],
+        turn: None,
     };
     let sensing = MidiEvent {
         offset: 0,
         bytes: [0xfe, 0, 0],
+        turn: None,
     };
     assert_eq!((input.pass(clock), input.pass(start)), (None, None));
     assert_eq!(input.pass(sensing), Some(sensing));
@@ -240,6 +243,7 @@ fn every_channel_message_is_moved_to_the_mapped_channel() {
             .pass(MidiEvent {
                 offset: 0,
                 bytes: [status, 1, 2],
+                turn: None,
             })
             .unwrap();
         assert_eq!(passed.bytes, [(status & 0xf0) | 0x0f, 1, 2]);

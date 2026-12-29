@@ -46,6 +46,7 @@ pub mod drag;
 pub mod edge;
 pub mod editing_ui;
 pub mod envelope;
+pub mod fingers;
 pub mod folds;
 pub mod gesture;
 pub mod hits;

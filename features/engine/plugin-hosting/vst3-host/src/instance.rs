@@ -138,7 +138,19 @@ impl Made {
     /// Its state: the component's bytes and the controller's, each with
     /// its length first.
     pub fn save(&self) -> State {
-        State::vst3(&self.component_state(), &self.controller_state())
+        // Snapshot before getState. Even if the next block lands during
+        // that call, a stopped edit cannot fall between the two reads.
+        let pending = self.told.pending();
+        let mut state = State::vst3(&self.component_state(), &self.controller_state());
+        if !pending.is_empty() {
+            // Outside both opaque streams. Older readers ignore this tail.
+            state.0.extend_from_slice(b"FTSEdit1");
+            for (id, value) in pending {
+                state.0.extend_from_slice(&id.to_le_bytes());
+                state.0.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        state
     }
 
     /// Load what [`save`](Self::save) gave.
@@ -148,6 +160,23 @@ impl Made {
 
     fn give(&self, state: &State) -> Result<(), String> {
         let (component, controller) = state.vst3_parts().ok_or("not a VST3 state of this host's")?;
+        let mut edits = Vec::new();
+        if let Some(bytes) = state.0[8 + component.len() + controller.len()..].strip_prefix(b"FTSEdit1") {
+            let entries = bytes.chunks_exact(12);
+            if !entries.remainder().is_empty() {
+                return Err("incomplete VST3 editor state".into());
+            }
+            for entry in entries {
+                let id = u32::from_le_bytes(entry[..4].try_into().unwrap());
+                let value = f64::from_le_bytes(entry[4..].try_into().unwrap());
+                if !(0.0..=1.0).contains(&value) {
+                    return Err("bad VST3 editor value".into());
+                }
+                if self.parameters.iter().any(|(key, _)| *key == id) {
+                    edits.push((id, value));
+                }
+            }
+        }
         let stream = ComWrapper::new(Stream::of(component));
         let reading = stream.to_com_ptr::<IBStream>().ok_or("a stream")?;
         // SAFETY: a live component reading our stream.
@@ -161,7 +190,16 @@ impl Made {
             // SAFETY: a live controller reading our stream.
             unsafe { self.controller.setState(reading.as_ptr()) };
         }
+        for &(id, value) in &edits {
+            // SAFETY: live controller, a known parameter and normalized value.
+            unsafe { self.controller.setParamNormalized(id, value) };
+        }
+        self.told.restore(self.values(), edits);
         Ok(())
+    }
+
+    pub fn values(&self) -> Vec<(ParamID, f64)> {
+        self.parameters.iter().map(|(id, _)| (*id, self.value(*id).get())).collect()
     }
 
     fn list_parameters(&self) -> Vec<(ParamID, Parameter)> {

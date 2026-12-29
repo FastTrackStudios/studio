@@ -262,6 +262,11 @@ pub struct Block {
     // Written as f32 before; the text reads the same.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, f64>,
+    /// What it keeps in words, by key, as [`Self::params`] keeps numbers:
+    /// what an EQ's bands are called (`name_3`), the instrument it is set
+    /// for (`profile`). Nothing heard is in them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub texts: BTreeMap<String, String>,
     /// The layer this block listens to: a Gate's key (the piece's `Trig`),
     /// a Sample's hits (the layer whose trigger plays it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -350,6 +355,7 @@ impl Block {
             algorithm: None,
             face: None,
             params: BTreeMap::new(),
+            texts: BTreeMap::new(),
             key: None,
             asset: None,
             state: None,

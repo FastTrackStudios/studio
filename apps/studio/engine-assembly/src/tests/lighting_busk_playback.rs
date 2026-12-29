@@ -342,3 +342,84 @@ fn a_shaped_hit_or_fill_layers_on_the_show_and_takes_no_column() {
         assert!(stuck.is_empty(), "{name}: left on the desk: {stuck:?}");
     }
 }
+
+/// The most any light flashes in a second while a stutter is held as Fill for
+/// four, over the song's look 30 seconds in: each fixture's light as it's sent
+/// (its dimmer times its brightest emitter), a flash as the safety stage
+/// counts one. The first second only says which way each light goes.
+fn busiest_second_of_a_fill(rules: &[light_safety::SafetyAction]) -> usize {
+    /// A tenth of full (`light-safety-engine`'s rule).
+    const FLASH: f32 = 0.1;
+    let imported = import_out_of_the_black();
+    let effects = tempfile::tempdir().expect("effects tempdir");
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: 480,
+        ..Config::default()
+    })
+    .expect("start");
+    load_show(&engine, &imported, effects.path(), true);
+    for rule in rules {
+        engine.project.execute(rule.clone().into()).expect("a rule");
+    }
+    for moved in [TransportAction::SeekNow { seconds: 30.0 }, TransportAction::Play] {
+        engine.execute(EngineAction::Transport(moved)).expect("played");
+    }
+    let desk = phone_desk(&engine);
+    let fill = launcher_model::live_fx::FxItem::Effect("stutter".into());
+    let groups: Vec<String> = desk.groups.iter().map(|g| g.name.clone()).collect();
+    apply_shaped(&engine, &fill, true, &groups, 1.0);
+    let project = engine.project.state();
+    let rig = show_import::pairing::rig(&project);
+    let mut scratch = Vec::new();
+    // By fixture: whether it last went up, how far, and the frames it flashed in.
+    let mut lights: std::collections::BTreeMap<_, (bool, f32, Vec<usize>)> = std::collections::BTreeMap::new();
+    let second = HZ as usize;
+    for frame in 0..5 * second {
+        engine.render_into(DMX_FRAME_SAMPLES, &mut scratch).expect("render");
+        let sent = engine.lights().expect("lights");
+        for (n, reading) in stage_picture::readings(&rig.patch, &rig.fixtures, |n| sent.universe(n))
+            .into_iter()
+            .enumerate()
+        {
+            let light = reading.fixture.intensity;
+            let (up, edge, flashes) = lights.entry(n).or_insert((false, light, Vec::new()));
+            if *up {
+                if *edge - light >= FLASH {
+                    (*up, *edge) = (false, light);
+                }
+                *edge = edge.max(light);
+            } else if light - *edge >= FLASH {
+                (*up, *edge) = (true, light);
+                flashes.extend((frame >= second).then_some(frame));
+            } else {
+                *edge = edge.min(light);
+            }
+        }
+    }
+    lights
+        .values()
+        .flat_map(|(_, _, flashes)| {
+            flashes
+                .iter()
+                .map(|at| flashes.iter().filter(|f| (*at..at + second).contains(*f)).count())
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// What the audience sees of Fill is held to the venue's number, and with
+/// strobes off to one flash a second; a venue that says none has none.
+#[test]
+fn a_held_fill_flashes_no_faster_than_the_venue_lets() {
+    use light_safety::SafetyAction::{SetStrobe, SetVenueCeiling};
+    let as_played = busiest_second_of_a_fill(&[]);
+    assert!(as_played > 4, "nobody said: {as_played}");
+    let own = busiest_second_of_a_fill(&[SetVenueCeiling { hz: 3.0 }]);
+    assert_eq!(own, 3, "the venue's own three");
+    let off = busiest_second_of_a_fill(&[SetStrobe {
+        max_hz: 22.0,
+        enabled: false,
+    }]);
+    assert_eq!(off, 1, "strobes off");
+}

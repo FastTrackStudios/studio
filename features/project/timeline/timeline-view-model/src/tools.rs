@@ -568,11 +568,12 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
     // A muted print under the clip pressed has no edges there to take.
     let muted = |item: item::ItemId| scene.project.items.get(item).is_some_and(|item| item.muted);
     let buried = |item: item::ItemId| muted(item) && body.is_some_and(|body| !muted(body));
+    let wide = |item: item::ItemId| scene.project.items.get(item).is_some_and(|item| drag::has_edges(item, near));
     let first = |kinds: &[(&str, drag::ItemEdge)]| {
         under.iter().find_map(|anchor| {
             let edge = kinds.iter().find(|(kind, _)| anchor.kind == *kind)?.1;
             item_of_anchor(anchor)
-                .filter(|item| here(*item) && !buried(*item))
+                .filter(|item| here(*item) && !buried(*item) && wide(*item))
                 .map(|item| (item, edge))
         })
     };

@@ -44,9 +44,15 @@ impl Dynamics {
 /// A hand velocity wins. No notes are written to the project.
 #[must_use]
 pub fn strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<GeneratedNote> {
+    named_strikes(song, group, track).into_iter().map(|(_, note)| note).collect()
+}
+
+/// [`strikes`], each with a number of its own that stays when others are
+/// added or taken away, or when it is moved.
+fn named_strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<(u64, GeneratedNote)> {
     let playing = Playing::of(song, group);
     let notes = group.written_notes();
-    let mut pieces = BTreeMap::<u8, Vec<(f64, &Event)>>::new();
+    let mut pieces = BTreeMap::<u8, Vec<(f64, &Event, u64)>>::new();
     for event in &group.events {
         let Some(&key) = notes.get(&event.class) else { continue };
         if [Flag::Unsure, Flag::Bleed, Flag::FalseDouble]
@@ -56,9 +62,14 @@ pub fn strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<GeneratedN
         {
             continue;
         }
-        for at in playing.heard(event) {
+        // Heard more than once where its item was copied. The one nearest to
+        // where it was recorded is the first: a copy before it changes
+        // nothing about it.
+        let mut heard = playing.heard(event);
+        heard.sort_by(|a, b| (a - event.at).abs().total_cmp(&(b - event.at).abs()));
+        for (time, at) in (0..).zip(heard) {
             if at.is_finite() && at >= 0.0 {
-                pieces.entry(key).or_default().push((at, event));
+                pieces.entry(key).or_default().push((at, event, time));
             }
         }
     }
@@ -76,11 +87,11 @@ pub fn strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<GeneratedN
             }
             true
         });
-        let Some(range) = Dynamics::measured(hits.iter().map(|(_, e)| e.peak_db).collect()) else {
+        let Some(range) = Dynamics::measured(hits.iter().map(|(_, e, _)| e.peak_db).collect()) else {
             continue;
         };
-        result.extend(hits.into_iter().map(|(at, e)| {
-            GeneratedNote {
+        result.extend(hits.into_iter().map(|(at, e, time)| {
+            let note = GeneratedNote {
                 track,
                 at,
                 pitch,
@@ -89,29 +100,40 @@ pub fn strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<GeneratedN
                     .velocity
                     .unwrap_or_else(|| range.velocity(e.peak_db, e.has(Flag::Ghost)))
                     .clamp(1, 127),
-            }
+            };
+            (number(&e.id.0, time), note)
         }));
     }
-    result.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.pitch.cmp(&b.pitch)));
+    result.sort_by(|(_, a), (_, b)| a.at.total_cmp(&b.at).then(a.pitch.cmp(&b.pitch)));
     result
+}
+
+/// The number of a hit's `time`th hearing, from its id alone (FNV-1a): the
+/// same in every version, as what is heard goes by it.
+fn number(id: &str, time: u64) -> u64 {
+    let bytes = id.bytes().chain(time.to_le_bytes());
+    bytes.fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// Feed the existing MIDI player without adding any items to the song.
 /// Each private note starts at tick zero at the strike's exact position,
-/// so a tempo change cannot round the attack onto a beat subdivision.
+/// so a tempo change cannot round the attack onto a beat subdivision. Its
+/// id is the strike's own: which alternate recording it plays goes by it.
 #[must_use]
 pub fn for_player(items: &item::Items, group: &EditGroup, track: TrackId, params: &BTreeMap<String, f64>) -> Vec<item::Item> {
     let song = Song {
         items: items.clone(),
         ..Song::default()
     };
-    strikes(&song, group, track)
+    named_strikes(&song, group, track)
         .into_iter()
         .enumerate()
-        .map(|(index, hit)| {
+        .map(|(index, (id, hit))| {
             let mut part = midi_item::MidiItem::new();
             part.notes
-                .insert(midi_item::NoteId(1), midi_item::Note::new(0, 8, hit.pitch, hit.velocity));
+                .insert(midi_item::NoteId(id), midi_item::Note::new(0, 8, hit.pitch, hit.velocity));
             // Align a piece to its close mic without moving the source marker.
             let delay = params
                 .get(&format!("align_ms_{}", hit.pitch))
@@ -164,5 +186,30 @@ mod tests {
         group.events[3].velocity = Some(63);
         group.events[3].at = 2.5;
         assert_eq!(read(&group)[3], (2.5, 35, 63));
+    }
+
+    #[test]
+    fn a_strikes_note_keeps_its_id_when_others_come_and_go() {
+        let mut group = EditGroup::new(EditGroupId(1), "Drums", edit_classes_dsp::presets::drums());
+        let kick = ClassLabel::new("Kick");
+        group.note_map.insert(kick.clone(), 35);
+        for (id, at) in [("a", 1.0), ("b", 2.0), ("c", 3.0)] {
+            let mut hit = Event::new(EventId::new(id), kick.clone(), at);
+            hit.peak_db = -10.0;
+            group.events.push(hit);
+        }
+        let ids = |group: &EditGroup| -> Vec<u64> {
+            let items = for_player(&item::Items::default(), group, TrackId(9), &BTreeMap::new());
+            let notes = items.iter().filter_map(midi_item::MidiItem::of);
+            notes
+                .flat_map(|item| item.notes.keys().map(|id| id.0).collect::<Vec<_>>())
+                .collect()
+        };
+        let all = ids(&group);
+        assert!(all.len() == 3 && all[0] != all[1] && all[1] != all[2], "{all:?}");
+        group.events.remove(0);
+        group.events[0].at = 2.5;
+        assert_eq!(ids(&group), all[1..]);
+        assert_ne!(number("a", 0), number("a", 1));
     }
 }
