@@ -55,6 +55,7 @@ mod edits;
 mod in_beats;
 pub mod lanes;
 mod new_tracks;
+mod numbers;
 mod on_beats;
 mod outline;
 mod parts;
@@ -278,30 +279,6 @@ impl ProjectState {
         .into()
     }
 
-    /// The number the next effect gets: past every one in the song, and
-    /// past those a mix kept has settings for or an envelope is still on,
-    /// or the next effect would be taken for one deleted.
-    #[must_use]
-    pub fn next_block(&self) -> u64 {
-        let chains = self.effects.chains().iter().flat_map(|owned| &owned.chain.lanes);
-        let there = chains.flat_map(|layer| &layer.blocks).filter_map(|block| block.id.parse().ok());
-        let kept = self
-            .snapshots
-            .all()
-            .flat_map(|(_, snapshot)| snapshot.fx.keys())
-            .map(|block| block.0);
-        let envelopes = self.automation.envelopes().iter();
-        let automated = envelopes.filter_map(|envelope| match envelope.target.holder {
-            parameters::Holder::Slot(block) => Some(block),
-            _ => None,
-        });
-        there
-            .chain(kept)
-            .chain(automated)
-            .max()
-            .map_or(1, |last: u64| last.saturating_add(1))
-    }
-
     /// Whether what holds the parameter at `address` is there: the track,
     /// send, item (or the item's take), or effect block, by its id; the
     /// master, the project and the lighting and video systems always are.
@@ -407,13 +384,15 @@ impl ProjectState {
 
 impl ProjectState {
     /// Where the song ends, in seconds: `render::song_end`, the latest of
-    /// where its last item ends (muted ones too), its last marker and its
-    /// last region's end, or an `=END` marker; 0 with none of them. A
+    /// where its last item heard ends ([`items_end`](Self::items_end): muted
+    /// ones too, not a take left on a lane that doesn't play), its last
+    /// marker and its last region's end, or an `=END` marker; 0 with none of
+    /// them. A
     /// whole-song render runs from 0 to here. (The old engine counted
     /// items only, `engine-listen/src/mix_measure.rs:954` at `6985ad98f`,
     /// so a song of markers alone rendered nothing.)
     pub fn end(&self) -> f64 {
-        render::song_end(self.items.all().iter().map(Item::end).fold(0.0, f64::max), &self.marks)
+        render::song_end(self.items_end(), &self.marks)
     }
 
     /// How many frames a whole-song render is at `rate`: [`end`](Self::end)
@@ -823,6 +802,7 @@ fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
         C::SetBlockWet { .. } => "Effect wet",
         C::SetBlockFace { .. } => "Effect view",
         C::SetBlockParameter { .. } | C::ResetBlockParameter { .. } => "Effect parameter",
+        C::SetBlockText { .. } => "Name in effect",
         C::SetBlockState { .. } => "Effect state",
         C::BypassChain { .. } => "Bypass effects",
         C::ReplaceChain { .. } => "Replace effects",

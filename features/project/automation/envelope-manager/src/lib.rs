@@ -8,6 +8,10 @@
 //! step. A name pressed goes to its lane. Every gesture is one `execute` of
 //! named actions, worked out first as plain values ([`model`]).
 //!
+//! An envelope whose effect hasn't the parameter (any more) moves nothing:
+//! its line says so, and has it pointed at another of the track's effects'
+//! parameters, or removed.
+//!
 //! Only the lines in sight are drawn, so a song of 200 tracks lists as fast
 //! as a small one.
 
@@ -15,7 +19,7 @@ mod model;
 #[cfg(test)]
 mod tests;
 
-pub use model::{Asked, Control, Heading, Line, Switch, gone_to, lines, switched};
+pub use model::{Asked, Control, Heading, Line, Switch, gone_to, lines, pointed, removed, switched};
 
 use std::rc::Rc;
 
@@ -25,6 +29,7 @@ use effect_chains::BlockId;
 use mixer_view_model::modes;
 use parameters::Parameter;
 use project::ProjectState;
+use timeline_view_model::envelope_name;
 use window_parts::{Button, Choices, Field, Parts, Tone};
 
 /// What the list may hold: only what's automated, or all that can be.
@@ -48,6 +53,8 @@ pub type Parameters = Callback<BlockId, Option<Rc<Vec<Parameter>>>>;
 #[component]
 pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: EventHandler<Vec<Action>>) -> Element {
     let mut asked = use_signal(Asked::default);
+    // What was listed before another parameter was picked for an envelope.
+    let mut before = use_signal(|| (Asked::default(), 0.0));
     let mut at = use_signal(|| 0.0_f64);
     let mut room = use_signal(|| 520.0_f64);
     let mut panel = use_signal(|| None::<Rc<MountedData>>);
@@ -57,6 +64,16 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
     }))));
     // What each line's gestures are worked out against: shared, not copied for each.
     let project = Rc::new(project);
+    let pointing = asked
+        .read()
+        .pointed(&project)
+        .map(|envelope| (envelope.id, envelope_name(&project, &envelope.target)));
+    let picking = pointing.as_ref().map(|(id, _)| *id);
+    let mut back = move || {
+        let (was, top) = before.peek().clone();
+        asked.set(was);
+        at.set(top);
+    };
     let listed = all();
     let end = (listed.len() as f64 * LINE - room()).max(0.0);
     let top = at().clamp(0.0, end);
@@ -66,7 +83,11 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
         Line::Control(control) => Some(control),
         Line::Track(_) => None,
     });
-    let count = counted(controls.clone().count(), listed.len());
+    let count = counted(
+        controls.clone().count(),
+        listed.len(),
+        controls.clone().filter(|control| control.gone).count(),
+    );
     // The bar's length and place, when there's more than fits.
     let thumb = (end > 0.0).then(|| {
         let length = (room() * room() / (listed.len() as f64 * LINE)).max(24.0);
@@ -112,26 +133,32 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
             onmouseup: move |_| sliding.set(None),
             onmouseleave: move |_| sliding.set(None),
             div { class: "fts-em-head",
-                span { class: "fts-em-title", "Automation" }
+                span { class: "fts-em-title",
+                    if let Some((_, name)) = &pointing { "Point “{name}” at" } else { "Automation" }
+                }
                 Field {
                     style: "flex:0 1 240px;",
                     "data-envelope-filter": "",
-                    placeholder: "Find track, effect or parameter",
+                    placeholder: if pointing.is_some() { "Find effect or parameter" } else { "Find track, effect or parameter" },
                     value: asked.read().words.clone(),
                     oninput: move |words| {
                         asked.write().words = words;
                         at.set(0.0);
                     },
                 }
-                Choices {
-                    names: WHICH.map(String::from).to_vec(),
-                    lit: vec![usize::from(asked.read().all)],
-                    mark: "envelopes",
-                    onpick: move |which| {
-                        let words = asked.peek().words.clone();
-                        asked.set(Asked { words, all: which == 1, ..Asked::default() });
-                        at.set(0.0);
-                    },
+                if pointing.is_some() {
+                    Button { "data-point-cancel": "", onpress: move |()| back(), "Cancel" }
+                } else {
+                    Choices {
+                        names: WHICH.map(String::from).to_vec(),
+                        lit: vec![usize::from(asked.read().all)],
+                        mark: "envelopes",
+                        onpick: move |which| {
+                            let words = asked.peek().words.clone();
+                            asked.set(Asked { words, all: which == 1, ..Asked::default() });
+                            at.set(0.0);
+                        },
+                    }
                 }
                 span { class: "fts-em-count", "{count}" }
             }
@@ -178,14 +205,15 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                 if listed.is_empty() {
                     div { class: "fts-em-empty",
                         if !asked.read().words.trim().is_empty() { "Nothing here is called that" }
+                        else if pointing.is_some() { "Every parameter this track's effects list is automated already" }
                         else { "Nothing is automated yet. Set a track to Touch and move its fader while the song plays, or pick Everything to show a lane." }
                     }
                 }
                 for (n, line) in listed.iter().enumerate().take(last).skip(first) {
                     {
                         let y = n as f64 * LINE - top;
-                        match line.clone() {
-                            Line::Track(heading) => rsx! {
+                        match (line.clone(), picking) {
+                            (Line::Track(heading), _) => rsx! {
                                 TrackLine {
                                     key: "{heading.strip:?}",
                                     y,
@@ -198,7 +226,20 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                                     },
                                 }
                             },
-                            Line::Control(control) => rsx! {
+                            (Line::Control(control), Some(id)) => rsx! {
+                                button {
+                                    key: "{control.address:?}",
+                                    class: "fts-em-line place",
+                                    style: "top:{y}px;",
+                                    "data-envelope-place": "{control.name}",
+                                    onclick: move |_| {
+                                        execute.call(pointed(id, &control));
+                                        back();
+                                    },
+                                    "{control.name}"
+                                }
+                            },
+                            (Line::Control(control), None) => rsx! {
                                 ControlLine {
                                     key: "{control.address:?}",
                                     y,
@@ -208,9 +249,18 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                                         move |which| execute.call(switched(&project, which, [&control]))
                                     },
                                     on_go: {
-                                        let project = project.clone();
+                                        let (project, control) = (project.clone(), control.clone());
                                         move |()| execute.call(gone_to(&project, &control))
                                     },
+                                    on_point: {
+                                        let envelope = control.envelope;
+                                        move |()| {
+                                            before.set((asked.peek().clone(), top));
+                                            asked.set(Asked { pointing: envelope, ..Asked::default() });
+                                            at.set(0.0);
+                                        }
+                                    },
+                                    on_remove: move |()| execute.call(removed(&control)),
                                 }
                             },
                         }
@@ -228,13 +278,19 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
     }
 }
 
-/// How much is listed: its parameters, or its tracks with every one shut.
-fn counted(parameters: usize, lines: usize) -> String {
-    match (parameters, lines) {
+/// How much is listed: its parameters, or its tracks with every one shut;
+/// and how many of them move nothing.
+fn counted(parameters: usize, lines: usize, gone: usize) -> String {
+    let many = match (parameters, lines) {
         (0, 1) => "1 track".to_owned(),
         (0, 2..) => format!("{lines} tracks"),
         (1, _) => "1 parameter".to_owned(),
         _ => format!("{parameters} parameters"),
+    };
+    match gone {
+        0 => many,
+        1 => format!("{many}, 1 moves nothing"),
+        _ => format!("{many}, {gone} move nothing"),
     }
 }
 
@@ -283,7 +339,14 @@ fn TrackLine(y: f64, heading: Heading, on_turn: EventHandler<()>) -> Element {
 }
 
 #[component]
-fn ControlLine(y: f64, control: Control, on_switch: EventHandler<Switch>, on_go: EventHandler<()>) -> Element {
+fn ControlLine(
+    y: f64,
+    control: Control,
+    on_switch: EventHandler<Switch>,
+    on_go: EventHandler<()>,
+    on_point: EventHandler<()>,
+    on_remove: EventHandler<()>,
+) -> Element {
     let points = match (control.points, control.items) {
         (0, true) => "items".to_owned(),
         (0, false) => String::new(),
@@ -296,8 +359,17 @@ fn ControlLine(y: f64, control: Control, on_switch: EventHandler<Switch>, on_go:
             style: "top:{y}px;",
             "data-envelope-line": "{control.name}",
             button { class: "c-name", title: "Go to its lane", onclick: move |_| on_go.call(()), "{control.name}" }
+            if control.gone {
+                span { class: "gone", "not in the effect any more" }
+            }
             span { class: "c-points", "{points}" }
-            for which in Switch::ALL {
+            if control.gone {
+                span { class: "c-gone",
+                    Button { bar: true, "data-point": "", title: "Its effect has no such parameter: point it at another, its points as they are", onpress: move |()| on_point.call(()), "Point at…" }
+                    Button { bar: true, tone: Tone::Quiet, "data-remove": "", title: "Remove it with its points", onpress: move |()| on_remove.call(()), "Remove" }
+                }
+            }
+            for which in Switch::ALL.into_iter().filter(|_| !control.gone) {
                 span { class: "c-switch",
                     if which == Switch::Clear {
                         if which.can(&control) {

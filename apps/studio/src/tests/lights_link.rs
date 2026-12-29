@@ -134,12 +134,11 @@ fn the_window_hosts_the_lights_link_with_no_lights_panel_across_song_changes_and
     harness.people[0].screen.perform(setlist::PerformAction::GoToSong {
         entry: setlist::EntryId(2),
     });
+    // It opens on a thread of its own.
+    until("Two is the song now", &mut harness, Some(&mut link), |h, _| {
+        h.people[0].screen.set.peek().current == Some(setlist::EntryId(2))
+    });
     harness.settle_on_the_engines().expect("the window follows to Two");
-    assert_eq!(
-        harness.people[0].screen.set.peek().current,
-        Some(setlist::EntryId(2)),
-        "Two is the song now"
-    );
     assert_eq!(
         lights_link::hosted(),
         Some((port, pass.clone())),

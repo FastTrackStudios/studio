@@ -17,13 +17,15 @@ pub mod journey;
 
 use std::{
     collections::BTreeMap,
+    fs::File,
     io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use carrier::{CarrierError, CarrierRef, PeerId};
+pub use home_link::desk::AskError;
 use home_link::{DESK, HELLO, PAIRING, hello, pair};
 use home_machine::{
     code::{Code, LASTS},
@@ -32,6 +34,7 @@ use home_machine::{
 };
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl, SecretKey, endpoint::Connection};
 use iroh_carrier::{Gate, SESSION};
+pub use setlist_files::text::song_from_text;
 use sound_link::{
     SOUND,
     device::{self, OUR_RELAY, Reach},
@@ -68,6 +71,13 @@ struct Inner {
 #[derive(Default)]
 struct Now {
     machines: Machines,
+    /// The file they're kept in, as it was last read or written here.
+    file: Option<Stamp>,
+    /// A writer may see another program's change before the next poll.
+    reconcile: bool,
+    unreadable: bool,
+    /// Another program on this computer answers by its key.
+    waits: bool,
     offer: Option<Arc<Offer>>,
     /// Made when first needed.
     endpoint: Option<Endpoint>,
@@ -82,6 +92,7 @@ struct Now {
 struct Answering {
     task: JoinHandle<()>,
     sound: sound_home::Home,
+    desk: home_link::home::Home,
     /// Keeps the tap open, so whoever starts to listen has the last moments.
     _tap: live_tap::OutgoingReader,
 }
@@ -120,6 +131,8 @@ pub struct Status {
     pub quiet_here: bool,
     /// Others can reach it.
     pub listening: bool,
+    /// They reach another program on this computer, for as long as that runs.
+    pub waits: bool,
     pub problem: Option<String>,
     /// The code shown, and how long it's still good for.
     pub code: Option<(String, u64)>,
@@ -137,6 +150,7 @@ impl Remote {
     /// `folder`. Nothing is opened yet.
     #[must_use]
     pub fn new(folder: PathBuf, name: String) -> Remote {
+        let file = Stamp::of(&folder.join(MACHINES));
         let (machines, problem) = match read(&folder.join(MACHINES)) {
             Ok(machines) => (machines, None),
             // Not written over, and nobody is let in by it.
@@ -154,6 +168,8 @@ impl Remote {
             around: around::Around::default(),
             now: Mutex::new(Now {
                 machines,
+                file,
+                unreadable: problem.is_some(),
                 problem,
                 ..Now::default()
             }),
@@ -198,6 +214,7 @@ impl Remote {
             on: now.machines.on,
             quiet_here: now.machines.quiet_here,
             listening: now.answering.is_some(),
+            waits: now.waits,
             problem: now.problem.clone(),
             code: now.code.as_ref().map(|shown| {
                 (
@@ -219,6 +236,20 @@ impl Remote {
             .answering
             .as_ref()
             .is_some_and(|answering| !answering.sound.listeners().is_empty())
+    }
+
+    /// Whether anyone is at this machine's song: hears it, or has it open.
+    /// One that only looks at what there is isn't.
+    #[must_use]
+    pub fn has_guests(&self) -> bool {
+        self.now().lines.values().any(|(_, what, _)| matches!(*what, "sound" | "session"))
+    }
+
+    /// Another program on this computer answers by its key: until it doesn't
+    /// (`false`), no line is opened here, for the relay would lead the others
+    /// to that one.
+    pub fn waits(&self, waits: bool) {
+        self.now().waits = waits;
     }
 
     /// Everyone listening, for telemetry: numbers, no names.
@@ -257,11 +288,14 @@ impl Remote {
     /// It couldn't be kept or opened, in words.
     pub fn turn_on(&self, on: bool) -> Result<(), String> {
         self.change(|machines| machines.on = on)?;
-        if on {
-            self.listen()
-        } else {
-            self.stop();
-            Ok(())
+        match on {
+            // The one that does answer reads it.
+            true if self.now().waits => Ok(()),
+            true => self.listen(),
+            false => {
+                self.stop();
+                Ok(())
+            }
         }
     }
 
@@ -297,12 +331,77 @@ impl Remote {
     /// Change what's known, on the disk first.
     fn change(&self, change: impl FnOnce(&mut Machines)) -> Result<(), String> {
         let mut now = self.now();
+        let _alone = alone(&self.0.folder);
+        self.read_anew(&mut now);
+        if now.unreadable {
+            return Err("the list of paired computers can't be read".into());
+        }
         let mut machines = now.machines.clone();
         change(&mut machines);
-        write(&self.0.folder.join(MACHINES), &machines).map_err(|why| format!("the paired computers couldn't be kept: {why}"))?;
+        now.file =
+            write(&self.0.folder.join(MACHINES), &machines).map_err(|why| format!("the paired computers couldn't be kept: {why}"))?;
         now.machines = machines;
+        now.send_away();
         now.problem = None;
         Ok(())
+    }
+
+    /// What another program on this computer has written of the machines since
+    /// they were read here.
+    fn read_anew(&self, now: &mut Now) {
+        let file = self.0.folder.join(MACHINES);
+        // Looked at first: one written in between is read again.
+        let stamp = Stamp::of(&file);
+        if !now.unreadable && stamp == now.file {
+            return;
+        }
+        now.file = stamp;
+        match read(&file) {
+            Ok(mut machines) => {
+                machines.heard_already(&now.machines);
+                now.machines = machines;
+                now.reconcile = true;
+                if now.unreadable {
+                    now.unreadable = false;
+                    now.problem = None;
+                }
+            }
+            Err(why) => {
+                now.problem = Some(format!("the list of paired computers can't be read: {why}"));
+                now.unreadable = true;
+            }
+        }
+    }
+
+    /// Several programs on this computer may change what's known of the
+    /// machines: what another one wrote is so here too. Whoever isn't let in
+    /// any more is sent away, and they're answered, or not, as was said
+    /// there. Asked about once a second.
+    pub fn look_again_on_the_disk(&self) {
+        let (on, answers) = {
+            let mut now = self.now();
+            self.read_anew(&mut now);
+            if !std::mem::take(&mut now.reconcile) {
+                return;
+            }
+            now.send_away();
+            (now.machines.on, now.answering.is_some())
+        };
+        match (on, answers) {
+            (true, false) if self.now().offer.is_some() => self.listen_or_say_why(),
+            (false, true) => self.stop(),
+            _ => {}
+        }
+        self.ask_if_signed_in();
+    }
+
+    /// The machine whose key is `key` calls, and says it's called `name`:
+    /// kept when that's news.
+    fn called(&self, key: &str, name: &str) {
+        let is_news = self.now().machines.clone().calls_itself(key, name);
+        if is_news && let Err(why) = self.change(|machines| _ = machines.calls_itself(key, name)) {
+            tracing::warn!(%why, "a machine's new name");
+        }
     }
 
     fn runtime(&self) -> Result<Arc<Runtime>, String> {
@@ -327,6 +426,9 @@ impl Remote {
     fn device(&self) -> Result<(Arc<Runtime>, Endpoint), String> {
         let runtime = self.runtime()?;
         let mut now = self.now();
+        if now.waits {
+            return Err(ANOTHER.into());
+        }
         if let Some(endpoint) = &now.endpoint {
             return Ok((runtime, endpoint.clone()));
         }
@@ -344,6 +446,19 @@ impl Remote {
     }
 
     /// Where the machine whose key is `key` is found.
+    /// Ask only for the rows on a computer this person may open.
+    pub fn library(&self, key: &str) -> Result<Vec<home_machine::desk::Listing>, home_link::desk::AskError> {
+        use home_link::desk::AskError;
+        if !self.status().known.iter().any(|machine| machine.key == key && machine.offers) {
+            return Err(AskError::NotThere);
+        }
+        let (runtime, endpoint) = self.device().map_err(|_| AskError::NotThere)?;
+        let address = self
+            .address(key.parse().map_err(|_| AskError::NotThere)?)
+            .map_err(|_| AskError::NotThere)?;
+        runtime.block_on(home_link::desk::library(endpoint, address, self.0.name.clone()))
+    }
+
     fn address(&self, key: EndpointId) -> Result<EndpointAddr, String> {
         let relay: RelayUrl = self.0.relay.parse().map_err(|_| "the relay's address isn't one")?;
         Ok(EndpointAddr::new(key).with_relay_url(relay))
@@ -358,10 +473,13 @@ impl Remote {
 
     /// Answer the machines that may come in.
     fn listen(&self) -> Result<(), String> {
+        if self.now().offer.is_none() {
+            return Err(ANOTHER.into());
+        }
         let (runtime, endpoint) = self.device()?;
         let mut now = self.now();
         let Some(offer) = now.offer.clone() else {
-            return Err("this app has no song to offer".into());
+            return Err(ANOTHER.into());
         };
         if now.answering.is_some() {
             return Ok(());
@@ -371,6 +489,10 @@ impl Remote {
             move |who: EndpointId| remote.now().machines.may(&who.to_string())
         };
         let (listens, edits) = (may.clone(), may.clone());
+        let called = {
+            let remote = self.clone();
+            move |who: EndpointId, name: &str| remote.called(&who.to_string(), name)
+        };
         let sound = sound_home::Home::new(
             Arc::new(Tap {
                 mix: offer.sound.clone(),
@@ -378,6 +500,7 @@ impl Remote {
             }),
             Arc::new(move |who| listens(who).listen),
         );
+        let desk = home_link::home::Home::new(Arc::clone(&offer.house), Arc::new(may), Arc::new(called));
         let answers = Answers {
             sound: sound.clone(),
             gate: Gate::new(
@@ -385,13 +508,14 @@ impl Remote {
                 Arc::clone(&offer.inside),
                 iroh_carrier::Traffic::default(),
             ),
-            desk: home_link::home::Home::new(Arc::clone(&offer.house), Arc::new(may)),
+            desk: desk.clone(),
         };
         endpoint.set_alpns([SOUND, SESSION, DESK, HELLO].map(<[u8]>::to_vec).into());
         let task = runtime.spawn(answer_all(self.clone(), endpoint, answers));
         now.answering = Some(Answering {
             task,
             sound,
+            desk,
             _tap: offer.sound.read(),
         });
         tracing::info!("this machine's projects can be opened from its paired ones");
@@ -416,6 +540,32 @@ impl Remote {
         tracing::info!("this machine's projects can't be opened from others any more");
     }
 
+    /// Another program on this computer answers from now on: what was asked
+    /// here is answered, whoever is here is sent to call again, and the line
+    /// is gone when this returns, for the relay knows one end by this key.
+    pub fn leave(&self) {
+        let (desk, endpoint) = {
+            let mut now = self.now();
+            (now.offer, now.waits) = (None, true);
+            (now.answering.as_ref().map(|answering| answering.desk.clone()), now.endpoint.clone())
+        };
+        let Some(runtime) = self.0.runtime.get() else { return };
+        if let Some(desk) = desk {
+            let answered = async { tokio::time::timeout(LEAVES_WITHIN, desk.answered_all()).await };
+            if runtime.block_on(answered).is_err() {
+                tracing::warn!("another program answers from now on, and an answer hadn't got there yet");
+            }
+        }
+        self.stop();
+        self.now().endpoint = None;
+        if let Some(endpoint) = endpoint {
+            let closed = async { tokio::time::timeout(LEAVES_WITHIN, endpoint.close()).await };
+            if runtime.block_on(closed).is_err() {
+                tracing::warn!("the line of this computer was slow to close");
+            }
+        }
+    }
+
     /// A new code, shown in [`Status::code`]: whoever types it at their
     /// machine within ten minutes may open this one's projects from there.
     ///
@@ -426,11 +576,12 @@ impl Remote {
         if !self.now().machines.on {
             return Err("turn on opening this computer's projects first".into());
         }
-        let (runtime, endpoint) = self.device()?;
+        // Whichever program here answers knows them once it's written down.
+        let (runtime, me) = (self.runtime()?, self.key()?.public());
         let mut random = [0; 8];
         getrandom::fill(&mut random).map_err(|why| why.to_string())?;
         let code = Code::from_random(random);
-        let task = runtime.spawn(wait_for(self.clone(), code.clone(), endpoint.id()));
+        let task = runtime.spawn(wait_for(self.clone(), code.clone(), me));
         let shown = code.to_string();
         let new = Shown {
             code,
@@ -461,6 +612,16 @@ impl Remote {
         }
         self.change(|machines| machines.offered_by(&met.key.to_string(), &met.name))?;
         Ok(met.name)
+    }
+}
+
+impl Now {
+    /// Whoever isn't let in any more.
+    fn send_away(&self) {
+        self.lines
+            .values()
+            .filter(|(who, _, _)| !self.machines.may(&who.to_string()).listen)
+            .for_each(|(_, _, line)| line.close(ENDED.into(), b"not let in any more"));
     }
 }
 
@@ -566,8 +727,20 @@ impl sound_home::Mix for Reading {
     }
 }
 
+/// The sound of a home that has no song open.
+#[must_use]
+pub fn silence() -> live_tap::Outgoing {
+    live_tap::outgoing(1).1
+}
+
 /// Closed because this machine has done with it.
 const ENDED: u32 = 2;
+
+/// How long what's under way is waited for as another program takes over.
+const LEAVES_WITHIN: Duration = Duration::from_secs(3);
+
+/// Why nothing is asked of another machine here just now.
+const ANOTHER: &str = "another Session on this computer is there for your devices: this one is once that ends";
 
 const MACHINES: &str = "machines.json";
 const KEY: &str = "device.key";
@@ -580,8 +753,39 @@ fn read(file: &Path) -> io::Result<Machines> {
     }
 }
 
+/// Which of the files that were ever there it is: each write makes a new one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Stamp {
+    modified: Option<SystemTime>,
+    size: u64,
+    number: u64,
+}
+
+impl Stamp {
+    fn of(file: &Path) -> Option<Stamp> {
+        let about = file.metadata().ok()?;
+        Some(Stamp {
+            modified: about.modified().ok(),
+            size: about.len(),
+            #[cfg(unix)]
+            number: std::os::unix::fs::MetadataExt::ino(&about),
+            #[cfg(not(unix))]
+            number: 0,
+        })
+    }
+}
+
+/// The machines are changed by one program at a time, for as long as this is
+/// held. A disk that knows no locks goes without.
+fn alone(folder: &Path) -> Option<File> {
+    std::fs::create_dir_all(folder).ok()?;
+    let mut options = File::options();
+    let file = options.write(true).create(true).truncate(false).open(folder.join("machines.lock"));
+    file.ok().filter(|file| file.lock().is_ok())
+}
+
 /// Whole or not at all, and for its user alone.
-fn write(file: &Path, machines: &Machines) -> io::Result<()> {
+fn write(file: &Path, machines: &Machines) -> io::Result<Option<Stamp>> {
     use std::io::Write as _;
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
@@ -594,5 +798,9 @@ fn write(file: &Path, machines: &Machines) -> io::Result<()> {
     let mut made = options.open(&part)?;
     made.write_all(&serde_json::to_vec_pretty(machines)?)?;
     made.sync_all()?;
-    std::fs::rename(part, file)
+    std::fs::rename(part, file)?;
+    Ok(Stamp::of(file))
 }
+
+#[cfg(test)]
+mod tests;

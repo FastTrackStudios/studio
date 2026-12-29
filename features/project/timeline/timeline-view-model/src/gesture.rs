@@ -153,17 +153,16 @@ pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackI
 
 /// A double-click on the track panel's empty space, below the last track:
 /// a new track at the end, named by its number ("Track 4", or the next no
-/// track has), with the next id after the highest in the project (REAPER's
+/// track has), with the next id no track or kept mix has (REAPER's
 /// `MM_CTX_TCP_DBLCLK` on empty space: insert a track).
 pub fn add_track(project: &project::ProjectState) -> Edit {
     let tracks = project.tracks.all();
-    let id = tracks.iter().map(|track| track.id.0).max().unwrap_or(0) + 1;
     let name = (tracks.len() + 1..)
         .map(|number| format!("Track {number}"))
         .find(|name| tracks.iter().all(|track| track.name != *name))
         .expect("some number is free");
     Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack {
-        track: track::Track::new(TrackId(id), name),
+        track: track::Track::new(project.next_track(), name),
     }))
 }
 
@@ -286,18 +285,22 @@ pub fn ruler_range(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<
 /// ([`ruler_range`]) becomes the loop range and the time selection with
 /// it. Never a seek: the playhead stays where it is. Nothing for a click.
 pub fn loop_drag(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<f64>) -> Vec<Edit> {
-    ruler_range(from_x, to_x, pixels_per_second, grid).map_or_else(Vec::new, |range| {
-        // Logic's cycle area: dragging a range there loops it.
-        vec![
-            TimelineAction::SetTimeSelection { range: Some(range) }.into(),
-            TransportAction::SetLoopRange {
-                start: range.start,
-                end: range.end,
-            }
-            .into(),
-            TransportAction::SetLooping { on: true }.into(),
-        ]
-    })
+    ruler_range(from_x, to_x, pixels_per_second, grid).map_or_else(Vec::new, looped)
+}
+
+/// `range` looped, and the time selection with it: a stretch dragged across
+/// the ruler (Logic's cycle area), a section picked from its menu.
+#[must_use]
+pub fn looped(range: timeline::Range) -> Vec<Edit> {
+    vec![
+        TimelineAction::SetTimeSelection { range: Some(range) }.into(),
+        TransportAction::SetLoopRange {
+            start: range.start,
+            end: range.end,
+        }
+        .into(),
+        TransportAction::SetLooping { on: true }.into(),
+    ]
 }
 
 /// The arrangement's surface scrolled to `left`, `top` pixels (the wheel,

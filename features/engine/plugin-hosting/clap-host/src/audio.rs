@@ -138,11 +138,18 @@ impl Buffers {
     }
 }
 
+/// The plug-in and its control queue travel together. A flush only
+/// delivers untimed changes. Later events keep their original clock.
+pub(crate) struct Active {
+    pub audio: PluginAudioProcessor<Host>,
+    pub values: CommandReceiver<ParameterIn>,
+    pub later: Vec<ParameterIn>,
+}
+
 /// A hosted instance's sound ([`crate::ClapHost::sound`]).
 pub struct HostedProcessor {
     instance: InstanceId,
-    /// The plug-in's audio-thread half; `None` only once dropped.
-    audio: Option<PluginAudioProcessor<Host>>,
+    audio: Option<Box<Active>>,
     /// A rebuilt instance's half, to run from the next block, and where the
     /// old one goes back.
     swap_in: rtrb::Consumer<Swap>,
@@ -172,7 +179,6 @@ pub struct HostedProcessor {
     out_ports: AudioPorts,
     events_in: EventBuffer,
     events_out: EventBuffer,
-    values: CommandReceiver<ParameterIn>,
     /// Values taken off the queue that land in a later block, in time order.
     waiting: Vec<ParameterIn>,
     /// Each parameter by its number (an effect slot's), with CLAP's id for
@@ -247,9 +253,16 @@ impl HostedProcessor {
         };
         let main_pairs_in: Vec<usize> = plugin_audio::MAIN_PAIRS.iter().map_while(|name| input(name)).collect();
         let main_pairs_out: Vec<usize> = plugin_audio::MAIN_PAIRS.iter().map_while(|name| output(name)).collect();
+        let active = Box::new(Active {
+            audio: making.audio,
+            values: making.values,
+            later: Vec::new(),
+        });
+        const { assert!(crossbeam_utils::atomic::AtomicCell::<Option<Box<Active>>>::is_lock_free()) };
+        making.link.parked.store(Some(active));
         HostedProcessor {
             instance: making.instance,
-            audio: Some(making.audio),
+            audio: None,
             swap_in: making.swap_in,
             swap_out: making.swap_out,
             latency: making.link.latency.load(Ordering::Acquire),
@@ -270,7 +283,6 @@ impl HostedProcessor {
             outs,
             events_in: EventBuffer::with_capacity(EVENTS),
             events_out: EventBuffer::with_capacity(EVENTS_OUT),
-            values: making.values,
             waiting: Vec::with_capacity(QUEUE),
             parameters,
             changes: making.changes,
@@ -302,9 +314,8 @@ impl HostedProcessor {
         if due && let Some(new) = self.pending.take() {
             self.tail = new.tail;
             self.latency = new.latency;
-            if let Some(old) = self.audio.replace(new.audio) {
-                self.give_back(old);
-            }
+            let old = std::mem::replace(&mut self.audio.as_mut().unwrap().audio, new.audio);
+            self.give_back(old);
         }
     }
 
@@ -319,8 +330,12 @@ impl HostedProcessor {
 
     /// Take every value off the queue into `waiting`, in time order.
     fn take_values(&mut self) {
+        let active = self.audio.as_mut().unwrap();
+        self.link.immediate.store(false, Ordering::Release);
         while self.waiting.len() < self.waiting.capacity() {
-            let Some(value) = self.values.pop() else { break };
+            let Some(value) = active.later.pop().or_else(|| active.values.pop()) else {
+                break;
+            };
             let at = value.place(&self.waiting);
             self.waiting.insert(at, value);
         }
@@ -457,7 +472,7 @@ impl HostedProcessor {
             events_out,
             ..
         } = self;
-        let Some(audio) = audio.as_mut() else { return };
+        let audio = &mut audio.as_mut().unwrap().audio;
         let Ok(started) = audio.ensure_processing_started() else { return };
         let input_buffers = in_ports.with_input_buffers(ins.ports.iter_mut().enumerate().map(|(index, port)| AudioPortBuffer {
             latency: 0,
@@ -470,6 +485,11 @@ impl HostedProcessor {
             latency: 0,
             channels: AudioPortBufferType::f32_output_only(port.iter_mut().map(|buffer| &mut buffer[span.clone()])),
         }));
+        started.access_shared_handler(|shared| {
+            if shared.notices.flush.swap(false, Ordering::AcqRel) {
+                shared.notices.flushed.fetch_add(1, Ordering::Release);
+            }
+        });
         let ran = started.process(
             &input_buffers,
             &mut output_buffers,
@@ -582,9 +602,40 @@ impl Processor for HostedProcessor {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         mark_audio_thread();
+        let Some(active) = self.link.parked.take() else {
+            // A stopped editor flush met the first block. Never wait for
+            // the main thread, and keep the dry signal on every main pair.
+            self.link.dropped.fetch_add(1, Ordering::Relaxed);
+            let pairs = self
+                .inputs
+                .0
+                .into_iter()
+                .zip([0])
+                .chain(self.main_pairs_in.iter().copied().zip(self.main_pairs_out.iter().copied()));
+            for (from, to) in pairs {
+                if let (Some(input), Some(output)) = (inputs.get::<Audio>(from), outputs.get_mut::<Audio>(to)) {
+                    for ch in 0..output.channels() {
+                        let samples = output.channel_mut(ch);
+                        let frames = samples.len().min(block.frames as usize);
+                        if input.channels() > 0 {
+                            samples[..frames].copy_from_slice(&input.channel(ch.min(input.channels() - 1))[..frames]);
+                        }
+                    }
+                }
+            }
+            return;
+        };
+        self.audio = Some(active);
+        self.process_exclusive(block, inputs, outputs);
+        self.link.parked.store(self.audio.take());
+    }
+}
+
+impl HostedProcessor {
+    fn process_exclusive(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         self.take_swaps();
         let frames = (block.frames as usize).min(self.max_frames);
-        let Some(audio) = self.audio.as_mut() else { return };
+        let audio = &mut self.audio.as_mut().unwrap().audio;
         let wanted =
             self.link.active.load(Ordering::Acquire) && self.link.run.load(Ordering::Acquire) && !self.link.failed.load(Ordering::Acquire);
         if !wanted {
@@ -671,11 +722,25 @@ impl Drop for HostedProcessor {
         if let Some(waiting) = pending {
             let _ = self.back.send(Box::new(move |state| state.returned(instance, waiting.audio)));
         }
-        let Some(mut audio) = self.audio.take() else { return };
-        if audio.is_started() {
-            audio.ensure_processing_stopped();
+        let link = Arc::clone(&self.link);
+        if let Some(mut active) = self.audio.take().or_else(|| link.parked.take()) {
+            active.audio.ensure_processing_stopped();
+            let _ = self.back.send(Box::new(move |state| state.returned(instance, active.audio)));
+        } else {
+            // A stopped flush has the processor. Its worker has returned
+            // by the time this job runs. Stop on a symbolic audio thread.
+            let _ = self.back.send(Box::new(move |state| {
+                if let Some(mut active) = link.parked.take() {
+                    std::thread::scope(|scope| {
+                        scope.spawn(|| {
+                            mark_audio_thread();
+                            active.audio.ensure_processing_stopped();
+                        });
+                    });
+                    state.returned(instance, active.audio);
+                }
+            }));
         }
-        let _ = self.back.send(Box::new(move |state| state.returned(instance, audio)));
     }
 }
 

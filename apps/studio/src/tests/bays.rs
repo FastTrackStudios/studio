@@ -64,6 +64,30 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
     assert_eq!(window.does(|screen| screen.refused.peek().clone()), None);
 }
 
+/// Clean Up put away while the Track Manager was open, the Track Manager
+/// closed by its own button since, Clean Up opened again: it came alone.
+#[test]
+fn a_panel_closed_meanwhile_stays_closed_when_another_is_shown_again() {
+    let (_room, studio) = person();
+    let mut window = Window::open_on(studio, None, "Session");
+    for command in ["command.toggle_track_manager", "command.toggle_clean_up", "command.toggle_clean_up"] {
+        window.does(|screen| screen.run_named(command));
+        window.settle();
+    }
+    window.does(|screen| {
+        let dock = screen.dock().expect("the dock is built");
+        let list = dock.space().of_kind("track manager").next().expect("it's open").id;
+        dock.edit(|space| space.close(list)).expect("closed");
+    });
+    window.settle();
+
+    window.does(|screen| screen.run_named("command.toggle_clean_up"));
+    window.settle();
+
+    assert!(matches!(area_of(&mut window, "clean up"), Some(AreaRef::Float(_))));
+    assert_eq!(area_of(&mut window, "track manager"), None);
+}
+
 #[test]
 fn the_track_managers_switch_mutes_the_track_as_the_windows_person() {
     let (_room, studio) = person();
@@ -182,7 +206,12 @@ impl Hold {
 }
 
 impl crate::studio::Recording for Slow {
-    fn work_out(&self, project: project::ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
+    fn work_out(
+        &self,
+        project: project::ProjectState,
+        edit: &Action,
+        _: &studio_engine::Stop,
+    ) -> Result<studio_engine::WorkedOut, Refusal> {
         let Action::Arrange(request) = edit else {
             unreachable!("only items are edited here")
         };
@@ -566,7 +595,9 @@ fn a_socket_undo_of_a_thousand_items_leaves_the_window_then_publishes_one_step()
     assert_eq!(studio.borrow().state().items.all().len(), 1001);
     let ran = apart.run(undo);
     ran.answer.unwrap();
-    studio.borrow_mut().stepped_apart(ran.song, ran.stepped_from.unwrap(), ran.way);
+    studio
+        .borrow_mut()
+        .stepped_apart(ran.song, ran.stepped_from.unwrap(), ran.way, None);
     assert_eq!(studio.borrow().state(), original);
 }
 
@@ -592,4 +623,20 @@ fn an_in_place_save_does_not_refuse_undo_while_the_drive_is_busy() {
     assert!(matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)));
     hold.go_on();
     done.recv_timeout(LONG).unwrap().unwrap();
+}
+
+/// A track's whole effect chain has no button in the title bar: it opens from
+/// the View menu, whose command shows it and hides it again.
+#[test]
+fn the_effect_chain_opens_by_its_command() {
+    let (_room, studio) = person();
+    let mut window = Window::open_on(studio, None, "Session");
+    let shown = |window: &mut Window| window.does(|screen| screen.dock().is_some_and(|dock| dock.shows("fx-row")));
+    let before = shown(&mut window);
+    for now in [!before, before] {
+        window.does(|screen| screen.run_named("command.toggle_effect_chain"));
+        window.settle();
+        assert_eq!(shown(&mut window), now, "the command shows it, then hides it");
+    }
+    assert_eq!(window.does(|screen| screen.refused.peek().clone()), None);
 }

@@ -200,19 +200,6 @@ impl Screen {
         }
     }
 
-    /// `layout` is shown again as it was a while ago: its effects' windows
-    /// have been elsewhere since, and no hand put them back.
-    pub(super) fn shown_again(&self, layout: &Dockspace) {
-        let mut windows = self.effect_windows.borrow_mut();
-        for float in &layout.floats {
-            for panel in float.root.stacks().iter().flat_map(|stack| &stack.tabs) {
-                if let Some(window) = windows.get_mut(panel) {
-                    window.applied = float.bounds;
-                }
-            }
-        }
-    }
-
     /// What a hand did to the effects' windows in `layout`.
     pub(crate) fn by_hand(&self, layout: &Dockspace) -> ByHand {
         let places = self.effect_places.borrow();

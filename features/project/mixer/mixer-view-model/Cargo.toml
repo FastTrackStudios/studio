@@ -42,5 +42,7 @@ comp.workspace = true
 deesser.workspace = true
 eq.workspace = true
 gate.workspace = true
+# A track's printed audio.
+item.workspace = true
 key-bindings.workspace = true
 tool-conformance.workspace = true

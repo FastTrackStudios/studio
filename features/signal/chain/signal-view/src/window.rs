@@ -55,9 +55,10 @@ fn presets_of(library: &signal::Presets, owner: Owner, layer: &str, now: &Block)
     let same = (library.blocks.iter()).filter(|preset| preset.block.kind.processor() == now.kind.processor());
     let mut set = None;
     let presets = same.enumerate().map(|(i, preset)| {
-        // Whatever it is shown through.
+        // Whatever it is shown through, and whatever its bands are called.
         let block = Block {
             face: now.face.clone(),
+            texts: now.texts.clone(),
             ..preset.block.clone()
         };
         if set.is_none() && edit::restore(owner, layer, now, &block).is_none() {
@@ -92,6 +93,9 @@ pub fn EffectWindow(
     chains: EffectChains,
     block: u64,
     track: String,
+    /// The folders the track is in, from the inside out.
+    #[props(default)]
+    folders: Vec<String>,
     registry: Registry,
     catalog: Catalog,
     execute: Callback<SignalEdit, Result<(), String>>,
@@ -115,6 +119,12 @@ pub fn EffectWindow(
 ) -> Element {
     let focus = use_signal(Focus::default);
     use_context_provider(|| crate::Holding(hold));
+    let mut names = use_signal(Vec::new);
+    use_context_provider(|| crate::TrackNames(names.into()));
+    let called: Vec<String> = std::iter::once(track.clone()).chain(folders).collect();
+    if *names.peek() != called {
+        names.set(called);
+    }
     let compare = use_signal(Compare::default);
     let mut show_presets = use_signal(|| false);
     // For a face with a header of its own: the window's things in it, and

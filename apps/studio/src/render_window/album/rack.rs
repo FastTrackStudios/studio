@@ -207,6 +207,7 @@ pub(super) fn Rack(
     use_context_provider(|| mixer_view::InsertsHost {
         refused: screen.refused,
         unavailable: unavailable.into(),
+        why_not: None,
         song: song.into(),
         timeline: timeline.into(),
         replace,

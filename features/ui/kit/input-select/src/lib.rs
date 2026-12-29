@@ -320,6 +320,9 @@ pub fn InputMenu(
     left: f32,
     top: f32,
     #[props(default = 220.0)] width: f32,
+    /// The layer's width and height, when the menu has to be whole in it.
+    #[props(default)]
+    room: Option<(f64, f64)>,
     onchosen: EventHandler<()>,
 ) -> Element {
     let sources = try_use_context::<Sources>();
@@ -336,6 +339,7 @@ pub fn InputMenu(
                 left: f64::from(left),
                 top: f64::from(top),
                 width: f64::from(width.max(200.0)),
+                room,
                 on_pick: move |n: usize| {
                     let Some(choice) = menu.choice(n) else { return };
                     match sources {

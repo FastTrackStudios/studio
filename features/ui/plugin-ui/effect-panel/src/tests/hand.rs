@@ -461,3 +461,72 @@ fn a_file_is_asked_for_as_the_button_comes_up() {
     let _ = hand.press(&mut panel, press, 2000.0);
     assert_eq!(asked(hand.close(&mut panel, 2020.0)), []);
 }
+
+/// A face calls its controls what it likes; a right press on one has to
+/// name the effect's own parameter, or nothing can be automated there.
+#[test]
+fn a_right_press_finds_the_effects_own_parameter_under_it() {
+    let library = super::library();
+    for (effect, wanted) in [
+        ("comp", &["threshold", "ratio", "attack", "release"][..]),
+        ("eq", &["output_gain"]),
+        ("gate", &["threshold"]),
+        ("reverb", &["mix"]),
+        ("delay", &["mix"]),
+    ] {
+        let mut panel = PanelSurface::new(Arc::clone(view::shown(&library, effect, None).expect("its Pro")));
+        panel.show(&Held::new());
+        let (wide, tall) = panel.package().face.size();
+        let places = (0..tall as usize / 6).flat_map(|y| (0..wide as usize / 6).map(move |x| (x as f64 * 6.0, y as f64 * 6.0)));
+        let found: std::collections::BTreeSet<String> = places.filter_map(|(x, y)| panel.drives_at(x, y)).collect();
+        for wanted in wanted {
+            assert!(found.contains(*wanted), "{effect}: no {wanted} among {found:?}");
+        }
+        let schema = panel.package().face.schema();
+        let unknown: Vec<_> = found.iter().filter(|id| schema.parameter(id).is_none()).collect();
+        assert!(unknown.is_empty(), "{effect}: {unknown:?}");
+    }
+}
+
+/// A band's point in the EQ's graph moves a frequency and a gain: the gain is
+/// what's ridden.
+#[test]
+fn a_right_press_on_a_bands_point_finds_its_gain() {
+    let library = super::library();
+    let mut panel = PanelSurface::new(Arc::clone(view::shown(&library, "eq", None).expect("its Pro")));
+    panel.show(&Held::from([("gain_1".to_string(), 6.0)]));
+    let (wide, tall) = panel.package().face.size();
+    // Above the middle of the face there is only the graph.
+    let places = (0..tall as usize / 12).flat_map(|y| (0..wide as usize / 6).map(move |x| (x as f64 * 6.0, y as f64 * 6.0)));
+    let found: Vec<_> = places
+        .filter(|(x, y)| panel.drives_at(*x, *y).as_deref() == Some("gain_1"))
+        .collect();
+    let (left, right) = (found.first().expect("its point").0, found.iter().map(|at| at.0).fold(0.0, f64::max));
+    assert!(right - left <= 40.0, "one point, not the graph: {found:?}");
+}
+
+/// A double-click on a band's point takes its gain back to 0 dB, and leaves
+/// the frequency and the Q that were found for it.
+#[test]
+fn a_double_click_on_a_bands_point_resets_its_gain_alone() {
+    let library = super::library();
+    let set = [("gain_1", 3.0), ("freq_1", 5000.0), ("q_1", 2.0)];
+    let held = Held::from([("on_1", 1.0), ("type_1", 0.0), set[0], set[1], set[2]].map(|(id, value)| (id.to_string(), value)));
+    let mut bench = Bench {
+        panel: super::eq_pro(&library, &held),
+        hand: Hand::default(),
+        held,
+        t: 0.0,
+    };
+    let at = super::on_graph(5000.0, 3.0);
+    let heard = bench.double(at, OPTION);
+    assert!(heard.entry.is_some(), "its gain is typed: {heard:?}");
+    // A press writes where the point stands, near enough.
+    let stands = |bench: &Bench, gain: f64| {
+        let [now, hz, q] = set.map(|(id, _)| bench.holds(id));
+        (now - gain).abs() < 1e-6 && (hz - 5000.0).abs() < 1e-6 && q == 2.0
+    };
+    assert!(stands(&bench, 3.0), "{:?}", bench.held);
+    let heard = bench.double(at, NONE);
+    assert!(stands(&bench, 0.0), "{heard:?}");
+}

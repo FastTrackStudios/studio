@@ -163,6 +163,9 @@ pub(crate) struct Mix {
     pub(crate) compared: reference_compare::Compared,
     /// [`Mix::compared`], for whoever reads it without the mix's lock.
     pub(crate) compared_now: Arc<Mutex<reference_compare::Compared>>,
+    /// Another app on this computer plays the song's sound: nothing of it is
+    /// made here ([`crate::Config::heard_beside`]).
+    pub(crate) heard_beside: bool,
     /// The project last followed in reference mode, and what was heard of
     /// it: made again only when the project changes.
     pub(crate) heard: Option<(ProjectState, Option<Arc<ProjectState>>)>,
@@ -190,6 +193,7 @@ pub(crate) struct Mix {
     /// Each trimmed track's trim (a fader of its own at the centre: one
     /// gain both sides, ramped as a fader is).
     pub(crate) trims: BTreeMap<TrackId, Fader>,
+    pub(crate) phases: BTreeMap<project_graph::PhaseRun, effect_slot::phase::Controller>,
     /// Each send's level and pan, applied (a fader of its own).
     pub(crate) sends: BTreeMap<routing::SendId, Fader>,
     /// Every strip's meter, as readers read them.
@@ -1124,6 +1128,12 @@ impl Mix {
         }
     }
 
+    /// Whether only some of the project is played: its references alone
+    /// ([`Mix::hearing`]), or none of its sound ([`Mix::heard_beside`]).
+    pub(crate) fn hears_a_part(&self) -> bool {
+        self.heard_beside || self.hearing.is_reference()
+    }
+
     /// Whether items of `kind` make sound (audio, MIDI): what reference
     /// mode leaves out of every track but the references.
     pub(crate) fn sounds(kinds: &ItemKinds, kind: &str) -> bool {
@@ -1141,8 +1151,16 @@ impl Mix {
     /// What's heard of `project`: in reference mode a playback session, its
     /// references alone and no effect anywhere; with its chart played
     /// ([`Mix::chart_piano`]), the piano's track beside its own (each kept
-    /// while the project is the same); `None` when it's heard as it is.
+    /// while the project is the same); nothing that sounds while another app
+    /// plays it ([`Mix::heard_beside`]); `None` when it's heard as it is.
     fn as_heard(&mut self, project: &ProjectState) -> Option<Arc<ProjectState>> {
+        if self.heard_beside {
+            if self.heard.as_ref().is_none_or(|(from, _)| from != project) {
+                let silent = self.heard_ahead(project).map(Arc::new);
+                self.heard = Some((project.clone(), silent));
+            }
+            return self.heard.as_ref().and_then(|(_, silent)| silent.clone());
+        }
         let compared = reference_compare::following(self.compared, project);
         if compared != self.compared {
             self.set_compared(compared);
@@ -1438,6 +1456,11 @@ impl Mix {
         made: Option<&std::collections::BTreeSet<Effect>>,
         by_track: &document::ByTrack,
     ) {
+        for (run, control) in &mut self.phases {
+            if let Some((on, db, lanes)) = run.settings(project, strips::played) {
+                control.follow(on, db, lanes);
+            }
+        }
         let shared = |id: &Effect| made.is_some_and(|made| !made.contains(id));
         let rolling = self.transport_clock.sent().playing;
         let effects_span = tracing::info_span!("mix.effects", effects = self.effects.len()).entered();
@@ -2127,7 +2150,7 @@ impl Mix {
         self.metronome.follow(&project.tempo);
         // Reference mode is the references alone: no click.
         self.metronome
-            .silence(self.following || self.hearing == setlist::Hearing::Reference);
+            .silence(self.following || self.heard_beside || self.hearing == setlist::Hearing::Reference);
         let mut master = strips::master_settings(project);
         master.silent |= waiting || self.following || (self.hearing.is_reference() && !self.monitor.on);
         self.master.follow(master, strips::master_lanes(project));
@@ -2157,9 +2180,14 @@ impl Mix {
     }
 
     /// `project` made ready as it will be heard: in reference mode, its
-    /// references alone; otherwise with its chart, when charts are played.
+    /// references alone; none of its sound while another app plays it;
+    /// otherwise with its chart, when charts are played.
     fn heard_ahead(&self, project: &ProjectState) -> Option<ProjectState> {
-        if self.hearing.is_reference() {
+        if self.heard_beside {
+            Some(reference_playback::without_its_sound(project, |kind| {
+                Self::sounds(&self.kinds, kind)
+            }))
+        } else if self.hearing.is_reference() {
             Some(reference_playback::reference_playback(
                 project,
                 |kind| Self::sounds(&self.kinds, kind),
@@ -2618,6 +2646,9 @@ impl Mix {
                 Role::PreFx(track) => {
                     self.pre_faders.remove(&track);
                 }
+                Role::Phase(run) => {
+                    self.phases.remove(&run);
+                }
                 Role::Trim(track) => {
                     self.trims.remove(&track);
                 }
@@ -2705,6 +2736,11 @@ impl Mix {
             Role::PreFx(track) => {
                 let (fader, processor) = StripFader::new(strips::PRE_FX, self.rate);
                 self.pre_faders.insert(track, Fader::new(fader));
+                self.graph.add(processor)
+            }
+            Role::Phase(run) => {
+                let (controller, processor) = effect_slot::phase::PhaseMix::new(self.rate);
+                self.phases.insert(run, controller);
                 self.graph.add(processor)
             }
             Role::Trim(track) => {

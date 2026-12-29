@@ -34,6 +34,7 @@ fn song<'a>(tracks: &'a Tracks, marks: &'a Marks, items_end: f64) -> Song<'a> {
         tracks,
         marks,
         items_end,
+        longer: &[],
         selection: None,
     }
 }
@@ -52,6 +53,56 @@ fn a_song_of_markers_alone_ends_at_its_last_region() {
     let files = plan(&RenderRequest::default(), song(&tracks(), &markers_only(), 0.0)).expect("planned");
     assert_eq!((files[0].from, files[0].to), (0.0, 12.0));
     assert_eq!(files[0].frames(48_000), 576_000);
+}
+
+/// A click that only goes to the headphones plays for ten minutes under a
+/// song of four: the mix and the stems in it are the song's length, its own
+/// file is as long as it is, and each has its tail.
+#[test]
+fn a_track_that_isnt_in_the_mix_is_as_long_as_it_is_when_asked_for() {
+    let (tracks, marks, longer) = (tracks(), Marks::default(), [(t(3), 601.0)]);
+    let lengths = |source: Source, range: Range, marks: &Marks| -> Vec<f64> {
+        let request = RenderRequest {
+            source,
+            range,
+            tail_ms: 2_000,
+            ..RenderRequest::default()
+        };
+        let song = Song {
+            longer: &longer,
+            ..song(&tracks, marks, 240.0)
+        };
+        plan(&request, song).expect("planned").iter().map(|file| file.to).collect()
+    };
+    let all = || [t(1), t(2), t(3)].into();
+
+    assert_eq!(
+        lengths(Source::Master, Range::WholeSong, &marks),
+        [242.0],
+        "its last note still rings out"
+    );
+    assert_eq!(
+        lengths(Source::Stems { tracks: all() }, Range::WholeSong, &marks),
+        [242.0, 242.0, 603.0]
+    );
+    assert_eq!(
+        lengths(Source::Alone { tracks: all() }, Range::WholeSong, &marks),
+        [242.0, 242.0, 603.0]
+    );
+    assert_eq!(lengths(Source::Solo { tracks: [t(1)].into() }, Range::WholeSong, &marks), [242.0]);
+    assert_eq!(lengths(Source::Solo { tracks: [t(3)].into() }, Range::WholeSong, &marks), [603.0]);
+    let passage = Range::Span { from: 10.0, to: 20.0 };
+    assert_eq!(
+        lengths(Source::Stems { tracks: all() }, passage, &marks),
+        [22.0; 3],
+        "a passage is what was asked"
+    );
+    let ends = Marks::from_parts([Marker::new(m(1), 200.0, END_MARKER)], [], []);
+    assert_eq!(
+        lengths(Source::Stems { tracks: all() }, Range::WholeSong, &ends),
+        [202.0; 3],
+        "=END ends them all"
+    );
 }
 
 #[test]

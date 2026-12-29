@@ -1396,3 +1396,47 @@ fn a_songs_lighting_in_words() {
     assert_eq!(SongLights::InTheSession.words(), "Lighting in the session");
     assert_eq!(SongLights::Dark.words(), "No light show");
 }
+
+#[test]
+fn browsing_prefers_local_songs_and_compares_only_stored_ids() {
+    use crate::{OnDevice, SessionCard, together};
+    let local = SessionCard {
+        title: "Paper Boats".into(),
+        path: "local".into(),
+        song_id: Some("one".into()),
+        revision: Some(5),
+        ..Default::default()
+    };
+    let remote = |id: Option<&str>, revision, project, online| SessionCard {
+        title: local.title.clone(),
+        path: format!("there-{project}"),
+        song_id: id.map(str::to_owned),
+        revision: Some(revision),
+        device: Some(OnDevice {
+            key: format!("computer-{project}"),
+            name: "Studio".into(),
+            project,
+            online,
+            opening: false,
+            open: false,
+        }),
+        ..Default::default()
+    };
+    let rows = together(
+        vec![local.clone()],
+        &[
+            remote(Some("one"), 5, 1, true),
+            remote(Some("one"), 7, 2, true),
+            remote(Some("two"), 3, 3, false),
+            remote(Some("two"), 3, 4, true),
+            remote(None, 5, 5, true),
+            remote(None, 5, 6, true),
+        ],
+    );
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0].path, "local");
+    assert_eq!(rows[0].copies.len(), 1);
+    assert_eq!(rows[0].copies[0].project, 2);
+    assert_eq!(rows[1].path, "there-4");
+    assert!(rows[1].copies.is_empty());
+}

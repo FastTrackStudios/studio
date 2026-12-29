@@ -100,7 +100,7 @@ pub(crate) fn lanes(
             .flag("track.mute", track.muted)
             .flag("lane.alt", i % 2 == 1);
         row_of[i] = Some(lanes.rows.len());
-        // Its head in the track panel: the pack's `tcp.row`, as the panel
+        // Its head in the track panel: the pack's page for it, as the panel
         // drew it (its folder depth indents it).
         let collapsed = matches!(track.id, mixer::StripId::Track(id) if heads.folded.contains(&id));
         let renaming = heads
@@ -108,6 +108,8 @@ pub(crate) fn lanes(
             .filter(|(id, _)| matches!(track.id, mixer::StripId::Track(own) if own == *id))
             .map(|(_, typed)| typed);
         let at = crate::tcp::RowAt {
+            rows: heads.rows,
+            width: heads.width,
             height: *height,
             depth: heads.depths.get(i).copied().unwrap_or(0),
             selected: track.selected,
@@ -118,9 +120,10 @@ pub(crate) fn lanes(
         let mut head_values = crate::tcp::row_values(look, track, at);
         let places = look
             .pages
-            .places("tcp.row", (f64::from(heads.width), f64::from(*height)), &head_values);
+            .places(heads.rows.page(), (f64::from(heads.width), f64::from(*height)), &head_values);
         if renaming.is_none()
-            && let Some(room) = places.target("name").map(|name| name.width())
+            && heads.width > 0.0
+            && let Some(room) = places.target("name").map(|name| heads.rows.name_room(name.width()))
             && let Some(cut) = crate::cut_name::cut(&track.name, shared[i], room)
         {
             head_values = head_values.text("row.name", &cut);
@@ -138,10 +141,10 @@ pub(crate) fn lanes(
                 ),
                 strip: track.guid.clone(),
             });
-        let by_height = crate::tcp::ByHeight::of_row(look, track, at.depth);
+        let by_height = crate::tcp::ByHeight::of_row(look, track, at.depth, at.width);
         let head = Some(arrangement_canvas::Head {
             strip: Some(track.guid.clone()),
-            page: "tcp.row",
+            page: heads.rows.page(),
             key: key_of(head_values.key()),
             values: head_values,
             meter,
@@ -1220,6 +1223,8 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
 
 /// What the rows' heads in the track panel show besides their tracks.
 pub(crate) struct Heads<'a> {
+    /// Who the rows are for: the page they're drawn by.
+    pub rows: crate::tcp::RowsFor,
     /// How deep in folders each track is, by its index.
     pub depths: &'a [u32],
     /// The folders shut.

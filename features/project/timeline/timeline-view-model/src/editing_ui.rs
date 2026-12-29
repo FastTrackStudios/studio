@@ -275,6 +275,34 @@ pub fn best_comp(folder: TrackId) -> Edit {
     }])
 }
 
+/// Those of `choices` whose take is still as it was in `before`, the song they
+/// were worked out from, on every track in `folder`: the same lane by name,
+/// and the same items on it there. A long song's best comp takes a while, and
+/// the takes may be moved or cut meanwhile.
+pub fn still_fit(before: &ProjectState, now: &ProjectState, folder: TrackId, choices: Vec<BestCompChoice>) -> Vec<BestCompChoice> {
+    let mut tracks = inside(now, folder);
+    tracks.extend(inside(before, folder));
+    tracks.push(folder);
+    // What `choice`'s take is made of on `track`: none where it has no lane.
+    let plays = |song: &ProjectState, track: TrackId, choice: &BestCompChoice| {
+        let lane = song
+            .comping(Owner::Track(track))
+            .lanes()
+            .iter()
+            .find(|lane| lane.name == choice.take.0)?
+            .id;
+        let on_it = song.items.on(track).filter(|item| item.lane == Some(lane));
+        let there = on_it.filter(|item| item.position < choice.stretch.end && item.end() > choice.stretch.start);
+        Some(there.cloned().collect::<Vec<_>>())
+    };
+    let fits = |choice: &BestCompChoice| {
+        tracks
+            .iter()
+            .all(|track| plays(before, *track, choice) == plays(now, *track, choice))
+    };
+    choices.into_iter().filter(fits).collect()
+}
+
 /// A proposed best comp applied to every track in `folder` with takes, as
 /// one step: on each, a new comp named [`AUTO_COMP`] (a copy of the comp
 /// that plays; with a lane playing, that lane over the track's items) is
@@ -741,5 +769,50 @@ mod tests {
             [(0.0, 4.0, 2), (4.0, 8.0, 1)]
         );
         assert_eq!(after.comp(CompId(5)), Some(&mine), "the comp that played is left as it was");
+    }
+
+    #[test]
+    fn a_choice_fits_while_its_take_is_as_it_was() {
+        use comping::{Lane, LaneId, Stretch, Take};
+        let mut set_up = Vec::new();
+        for n in [1, 2] {
+            set_up.push(ProjectAction::from(LaneAction {
+                owner: Owner::Track(TrackId(2)),
+                action: CompingAction::AddLane {
+                    lane: Lane::new(LaneId(n), n.to_string()),
+                    at: None,
+                },
+            }));
+            for (id, from) in [(10 * n, 0.0), (10 * n + 1, 4.0)] {
+                let mut item = Item::new(ItemId(id), TrackId(2), "take", from, 4.0);
+                item.lane = Some(LaneId(n));
+                set_up.push(ItemAction::AddItem { item }.into());
+            }
+        }
+        let before = kit().apply_all(&set_up).unwrap();
+        let choice = |start: f64, take: &str| BestCompChoice {
+            stretch: Stretch { start, end: start + 4.0 },
+            take: Take(take.into()),
+            score: 1.0,
+        };
+        let choices = vec![choice(0.0, "1"), choice(4.0, "2")];
+        let fit = |after: ProjectAction| {
+            let now = before.apply_all(&[after]).unwrap();
+            still_fit(&before, &now, TrackId(1), choices.clone())
+        };
+        let moved = |id, position| {
+            fit(ItemAction::MoveItem {
+                id: ItemId(id),
+                track: TrackId(2),
+                position,
+            }
+            .into())
+        };
+        assert_eq!(moved(3, 1.0), choices, "a track without takes");
+        assert_eq!(moved(20, 0.5), choices[..1], "it reaches the second take's stretch now");
+        assert_eq!(moved(11, 4.5), choices, "the first take where the second plays");
+        assert_eq!(moved(10, 9.0), choices[1..], "the first take where it plays");
+        assert_eq!(fit(TrackAction::RemoveTrack { id: TrackId(3) }.into()), choices);
+        assert_eq!(fit(TrackAction::RemoveTrack { id: TrackId(2) }.into()), [], "the takes are gone");
     }
 }

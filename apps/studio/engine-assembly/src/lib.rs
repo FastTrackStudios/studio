@@ -52,7 +52,9 @@ mod peaks;
 mod quiet;
 pub mod rig;
 mod song_analysis;
+mod song_differences;
 mod song_transport;
+mod stop;
 mod taps;
 
 pub use elsewhere::Away;
@@ -61,7 +63,7 @@ pub use parts::chart_piano::ChartPiano;
 pub(crate) use parts::devices::Device;
 pub use parts::devices::{at_startup, on_saved_output};
 pub use parts::gain_staging::gain_staged;
-pub use parts::health::ProcessorMeter;
+pub use parts::health::{Outside, ProcessorMeter};
 pub(crate) use parts::hosting::Hosted;
 pub use parts::hosting::{EffectReport, Settling};
 pub use parts::import_export::song_name;
@@ -137,6 +139,7 @@ use set_performance::Performer;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};
 use sound_card::SoundCard;
+pub use stop::Stop;
 use sync::SharedDocumentRef;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use vocal_tuning::{Tuner as _, TunerRef, TuningAction};
@@ -259,6 +262,10 @@ pub struct Config {
     /// and what its tuned takes were heard to be. `false`: playing a song
     /// writes nothing near it.
     pub keep_beside_media: bool,
+    /// Another app on this computer has the song open and plays its sound:
+    /// this engine runs its lights in time with it, and neither loads nor
+    /// makes anything of its sound (no media, no effect, no plug-in).
+    pub heard_beside: bool,
 }
 
 impl Default for Config {
@@ -283,6 +290,7 @@ impl Default for Config {
             transport: None,
             prepare_set: true,
             keep_beside_media: true,
+            heard_beside: false,
         }
     }
 }
@@ -465,6 +473,8 @@ pub struct Engine {
     /// (`patch_import.pairing`): a session that copied a venue in, opened,
     /// is paired and its copy dropped (features/lighting/WIRING.md).
     paired: Mutex<Option<Result<show_import::pairing::Migration, show_import::pairing::PairError>>>,
+    /// Looking whether something else wrote the song's file.
+    looking_outside: Arc<std::sync::atomic::AtomicBool>,
     /// What the session just opened had of its drums' markers moved to hit
     /// items (`show_import::drum_markers`; read with
     /// `lighting_item_read.drum_hits`'s `opened`).
@@ -1025,6 +1035,7 @@ fn start_shared(
         hearing_now: hearing_now.clone(),
         compared: reference_compare::Compared::default(),
         compared_now: compared_now.clone(),
+        heard_beside: config.heard_beside,
         heard: None,
         chart_piano: None,
         checked: std::collections::HashMap::new(),
@@ -1053,6 +1064,7 @@ fn start_shared(
         faders: BTreeMap::new(),
         pre_faders: BTreeMap::new(),
         trims: BTreeMap::new(),
+        phases: BTreeMap::new(),
         sends: BTreeMap::new(),
         meters: meters.clone(),
         players: BTreeMap::new(),
@@ -1422,6 +1434,7 @@ fn start_shared(
         pictures,
         recorder,
         paired: Mutex::new(None),
+        looking_outside: Arc::default(),
         drums_moved: Mutex::new(None),
         fixture_tests: Mutex::default(),
         frozen: Mutex::new(None),

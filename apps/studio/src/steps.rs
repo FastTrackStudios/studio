@@ -46,11 +46,13 @@ impl By {
 }
 
 /// Which way an edit went through the undo.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub enum Way {
     /// A step of its own.
     #[default]
     New,
+    /// A mix gone back to: a step of its own that says what it left.
+    Back(mix_snapshot::SnapshotAction),
     Undo,
     Redo,
 }
@@ -60,6 +62,7 @@ impl Way {
         match action.project() {
             Some(project::ProjectAction::History(project::HistoryAction::Undo)) => Way::Undo,
             Some(project::ProjectAction::History(project::HistoryAction::Redo)) => Way::Redo,
+            Some(project::ProjectAction::Snapshot(recall @ mix_snapshot::SnapshotAction::RecallSnapshot { .. })) => Way::Back(recall),
             _ => Way::New,
         }
     }
@@ -77,11 +80,14 @@ pub struct Line {
 }
 
 /// A step made and not described yet.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Made {
     by: By,
     way: Way,
     at: i64,
+    /// What was asked for, when that says more than what it changed
+    /// (`Best comp, Bass`).
+    called: Option<String>,
 }
 
 /// The steps made in this window, as its undo has them.
@@ -96,6 +102,8 @@ pub struct Steps {
     unsaid: Option<(ProjectState, i64)>,
     /// Made since `seen`. Mostly one; more when the song is read behind.
     made: Vec<Made>,
+    /// How many an undo could take back, since the song was opened.
+    depth: i64,
 }
 
 /// A step to put in the song's history, for whoever asks the engine for it.
@@ -112,10 +120,22 @@ impl Steps {
         &self.lines
     }
 
+    pub(crate) fn depth(&self) -> i64 {
+        self.depth
+    }
+
     /// A step was made: described when the song after it is read
     /// ([`Steps::read`]).
     pub(crate) fn made(&mut self, by: By, way: Way, at: i64) {
-        self.made.push(Made { by, way, at });
+        self.depth += if way == Way::Undo { -1 } else { 1 };
+        self.made.push(Made { by, way, at, called: None });
+    }
+
+    /// The step just made is a computed edit's, known by its name.
+    pub(crate) fn last_is_called(&mut self, name: String) {
+        if let Some(last) = self.made.last_mut().filter(|made| made.way == Way::New) {
+            last.called = Some(name);
+        }
     }
 
     /// The song as it is now, `at` (seconds): what was made since the last
@@ -138,16 +158,21 @@ impl Steps {
             let kind = said.as_ref().map_or_else(Default::default, |said| said.kind);
             let track = said.as_ref().and_then(|said| said.track).map(|track| track.0);
             let words = said.map_or_else(|| "A setting changed".to_owned(), |said| said.words);
-            for Made { by, way, at } in made {
+            for Made { by, way, at, called } in made {
                 let (words, kind) = match way {
-                    Way::New => {
+                    Way::New | Way::Back(_) => {
+                        let back = match &way {
+                            Way::Back(recall) => step_words::went_back(now, recall),
+                            _ => None,
+                        };
+                        let words = back.or(called).unwrap_or_else(|| words.clone());
                         self.push(Line {
                             by,
                             words: words.clone(),
                             at,
                             undone: false,
                         });
-                        (words.clone(), kind)
+                        (words, kind)
                     }
                     Way::Undo => (format!("Undo: {}", self.back()), history::ChangeKind::Undo),
                     Way::Redo => (format!("Redo: {}", self.forward()), history::ChangeKind::Undo),
@@ -232,6 +257,9 @@ pub(crate) fn go(screen: &Screen, steps: i64) {
     };
     let screen = screen.clone();
     spawn(async move {
+        // Asked for after the step gone back to: never mind it.
+        let back_to = screen.studio().borrow().depth() + steps.min(0);
+        screen.stop_those_since(back_to);
         for _ in 0..steps.unsigned_abs() {
             if !screen.edits_done().await || screen.answered(|screen| screen.run_action(way.into())).is_err() {
                 return;
@@ -409,6 +437,20 @@ mod tests {
             read(&steps),
             [(By::You, mine, false), (By::You, "Snare: volume -6.0 \u{2192} 0.0 dB", false)]
         );
+    }
+
+    #[test]
+    fn a_computed_edit_is_listed_by_its_name() {
+        let mut steps = Steps::default();
+        steps.read(&song(1.0), 0);
+        steps.made(By::You, Way::New, 1);
+        steps.last_is_called("Best comp, Bass".into());
+        assert_eq!(steps.read(&song(0.5), 0)[0].words, "Best comp, Bass");
+        steps.made(By::You, Way::Undo, 2);
+        assert_eq!(steps.read(&song(1.0), 0)[0].words, "Undo: Best comp, Bass");
+        steps.made(By::You, Way::New, 3);
+        steps.read(&song(0.5), 0);
+        assert_eq!(read(&steps), [(By::You, "Snare: volume 0.0 \u{2192} -6.0 dB", false)]);
     }
 
     #[test]

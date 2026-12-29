@@ -292,9 +292,7 @@ const TOLD_AT_MOST: usize = 16;
 /// The song open is only in memory, was edited, and couldn't be saved in a
 /// folder of its own: it isn't left, as its edits would be gone.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "the song open was edited and has no folder, and couldn't be saved in {folder}: {why}. Save it somewhere else, or undo its edits, first"
-)]
+#[error("Could not save the current song in {folder}. {why}")]
 pub struct Unkept {
     pub folder: String,
     pub why: String,
@@ -755,7 +753,7 @@ impl Engine {
     pub(crate) fn leave_song(&self) -> Result<(), Unkept> {
         self.stop_before_leaving();
         self.end_rides();
-        self.keep_windows_changes(Windows::All);
+        self.keep_windows_changes(Windows::All)?;
         self.keep_if_untitled()
     }
 
@@ -775,7 +773,7 @@ impl Engine {
             Windows::Changed
         } else {
             Windows::All
-        });
+        })?;
         self.keep_if_untitled()
     }
 
@@ -792,12 +790,29 @@ impl Engine {
 
     /// What was done in a plug-in's window still open, or not yet kept, kept
     /// in the document.
-    pub(crate) fn keep_windows_changes(&self, of: Windows) {
+    pub(crate) fn keep_windows_changes(&self, of: Windows) -> Result<(), Unkept> {
         let open = match of {
             Windows::All => self.writing.blocks_with_open_editors(&self.mix),
             Windows::Changed => Vec::new(),
         };
-        self.writing.keep_changes(&self.session, &self.project, &self.mix, open);
+        self.writing
+            .keep_changes(&self.session, &self.project, &self.mix, open)
+            .map_err(|why| Unkept {
+                folder: self
+                    .session_folder()
+                    .map_or_else(|| "the untitled session".into(), |folder| folder.display().to_string()),
+                why,
+            })
+    }
+
+    /// Whether closing should first ask the plug-in windows for their changes.
+    pub fn editor_changes_pending(&self) -> bool {
+        self.writing.edits_pending()
+    }
+
+    /// Keep editor changes before letting the window close. Call off the UI thread.
+    pub fn keep_editor_changes(&self) -> Result<(), String> {
+        self.keep_windows_changes(Windows::All).map_err(|error| error.why)
     }
 
     /// The app is ending: what the others in the session sent is taken in,
@@ -809,7 +824,9 @@ impl Engine {
         self.stop_before_leaving();
         self.end_rides();
         self.finish_files();
-        self.keep_windows_changes(Windows::All);
+        if let Err(why) = self.keep_windows_changes(Windows::All) {
+            tracing::error!(%why,"could not finish saving plug-in windows");
+        }
         self.finish_files();
     }
 
@@ -842,6 +859,14 @@ impl Engine {
     pub fn take_told(&self) -> Option<String> {
         self.session
             .take_recovery()
+            .or_else(|| {
+                self.writing
+                    .missing_states
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .pop_first()
+                    .map(|(_, message)| message)
+            })
             .or_else(|| self.leaving.told.0.lock().unwrap_or_else(PoisonError::into_inner).pop_front())
     }
 }

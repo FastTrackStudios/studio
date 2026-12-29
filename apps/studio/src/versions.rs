@@ -12,7 +12,8 @@ use window_parts::{Button, Choices, Corner, Field, Tone};
 pub(crate) enum Preview {
     #[default]
     Idle,
-    Working(Arc<()>),
+    /// Which measurement it is, and what is measured.
+    Working(Arc<()>, &'static str),
     Ready(Arc<Pair>, Option<Op>),
     Failed(String),
 }
@@ -22,6 +23,16 @@ pub(crate) struct Pair {
     samples: [Vec<[f32; 2]>; 2],
 }
 
+/// Where a comparison starts, what it never goes past, and what that is
+/// called: in the loop, when one is on, for that is what's being mixed; else
+/// from the cursor.
+fn starts(shown: &crate::screen::Shown, cursor: f64) -> (f64, Option<f64>, &'static str) {
+    match shown.loop_range.filter(|_| shown.looping) {
+        Some((start, end)) => (start, Some(end), "Measuring in the loop…"),
+        None => (cursor, None, "Measuring from the cursor…"),
+    }
+}
+
 fn loudness(data: &[f32], rate: u32) -> Result<f64, String> {
     let mut meter = ebur128::EbuR128::new(2, rate, ebur128::Mode::I).map_err(|e| e.to_string())?;
     meter.add_frames_f32(data).map_err(|e| e.to_string())?;
@@ -29,7 +40,7 @@ fn loudness(data: &[f32], rate: u32) -> Result<f64, String> {
         .loudness_global()
         .ok()
         .filter(|l| l.is_finite())
-        .ok_or_else(|| "Silent excerpt. Move the cursor and try again.".into())
+        .ok_or_else(|| "Silent excerpt. Try another part of the song.".into())
 }
 fn matched(name: String, data: [Vec<f32>; 2], rate: u32) -> Result<Pair, String> {
     let levels = [loudness(&data[0], rate)?, loudness(&data[1], rate)?];
@@ -73,16 +84,18 @@ pub(crate) fn execute(screen: &Screen, op: Op, id: Option<u64>) -> Result<Option
             let name = screen.project.peek().snapshots.get(id).ok_or("No such snapshot")?.name.clone();
             let e = engine()?;
             e.audition.stop();
-            let from = screen.timeline.peek().presence.edit_cursor;
+            let (from, until, measuring) = starts(&screen.transport.peek(), screen.timeline.peek().presence.edit_cursor);
             let token = Arc::new(());
-            preview.set(Preview::Working(token.clone()));
+            preview.set(Preview::Working(token.clone(), measuring));
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                let result = e.snapshot_pair(id, from).and_then(|data| matched(name, data, e.audition.rate));
+                let result = e
+                    .snapshot_pair(id, from, until)
+                    .and_then(|data| matched(name, data, e.audition.rate));
                 let _ = tx.send(result);
             });
             spawn(async move {
-                while matches!(&*preview.peek(),Preview::Working(now) if Arc::ptr_eq(now,&token)) {
+                while matches!(&*preview.peek(),Preview::Working(now, _) if Arc::ptr_eq(now,&token)) {
                     match rx.try_recv() {
                         Ok(result) => {
                             preview.set(match result {
@@ -111,7 +124,7 @@ pub(crate) fn execute(screen: &Screen, op: Op, id: Option<u64>) -> Result<Option
     }
     Ok(Some(match &*preview.peek() {
         Preview::Idle => serde_json::json!({"status":"idle"}),
-        Preview::Working(_) => serde_json::json!({"status":"measuring"}),
+        Preview::Working(..) => serde_json::json!({"status":"measuring"}),
         Preview::Ready(pair, side) => serde_json::json!({"status":"ready","selected":side,"name":pair.name,"lufs":pair.levels}),
         Preview::Failed(why) => serde_json::json!({"status":"error","reason":why}),
     }))
@@ -137,6 +150,10 @@ fn Panel() -> Element {
     let invalid = only.is_empty() || scope.as_ref().is_some_and(BTreeSet::is_empty);
     let next = SnapshotId(song.snapshots.all().map(|(id, _)| id.0).max().unwrap_or(0) + 1);
     let versions = song.snapshots.all().map(|(id, s)| (id, s.name.clone())).collect::<Vec<_>>();
+    let here = use_memo({
+        let project = screen.project;
+        move || project.read().at_snapshot()
+    })();
     let duplicate = song.snapshots.named(name().trim()).is_some();
     let command = use_callback({
         let screen = screen.clone();
@@ -205,47 +222,11 @@ fn Panel() -> Element {
                     },
                 }
             }
-            div { style: "flex:none; display:flex; gap:8px;",
-                Field {
-                    style: "flex:1 1 0;",
-                    "data-version-name": "yes",
-                    placeholder: "Snapshot name",
-                    value: name(),
-                    oninput: move |text| name.set(text),
-                    onenter: move |()| if !invalid && !nameless { keep.call(entered.clone()) },
-                }
-                Button { tone: Tone::Main, disabled: invalid || nameless, "data-keep-version": "yes",
-                    onpress: move |()| keep.call(store.clone()),
-                    if duplicate { "Replace" } else { "Store" }
-                }
-            }
-            if !versions.is_empty() {
-                div { class: "fts-w-list",
-                    for (id, title) in versions.into_iter().rev() {
-                        {
-                            let recall = Edit::RecallSnapshot { id, scope: scope.clone(), only: Some(only.clone()) };
-                            rsx! {
-                                div { key: "{id.0}", class: "fts-w-row",
-                                    span { class: "fts-w-row-name", "{title}" }
-                                    Button { bar: true, "data-version-compare": "{id.0}",
-                                        title: "Hear it against the mix as it is now, both at the same loudness",
-                                        onpress: move |()| command.call((Op::Prepare, Some(id.0))),
-                                        "Compare A/B"
-                                    }
-                                    Button { bar: true, "data-version-recall": "{id.0}", disabled: invalid,
-                                        onpress: move |()| edit.call(recall.clone()),
-                                        "Recall"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            // Over the list: the panel grows upwards, and its rows stay under the hand.
             match &*status {
                 Preview::Idle => rsx! {},
                 Preview::Failed(why) => rsx! { div { class: "fts-w-row fts-w-warn", "{why}" } },
-                Preview::Working(_) => rsx! { div { class: "fts-w-row fts-w-note", "Measuring from the cursor…" } },
+                Preview::Working(_, measuring) => rsx! { div { class: "fts-w-row fts-w-note", "{measuring}" } },
                 Preview::Ready(pair, side) => rsx! {
                     div { class: "fts-w-row", style: "padding-top:8px;",
                         span { class: "fts-w-row-name",
@@ -262,12 +243,73 @@ fn Panel() -> Element {
                     }
                 },
             }
+            if !versions.is_empty() {
+                div { class: "fts-w-list",
+                    for (id, title) in versions.into_iter().rev() {
+                        {
+                            let recall = Edit::RecallSnapshot { id, scope: scope.clone(), only: Some(only.clone()) };
+                            rsx! {
+                                div { key: "{id.0}", class: "fts-w-row",
+                                    div { class: "fts-w-row-name", style: "display:flex; align-items:center; gap:6px; flex-wrap:wrap;",
+                                        span { "{title}" }
+                                        match here.filter(|(head, _)| *head == id) {
+                                            Some((_, true)) => rsx! { span { class: "fts-w-here", "data-version-here": "{id.0}", "The mix is here" } },
+                                            Some(_) => rsx! { span { class: "fts-w-note", "data-version-left": "{id.0}", "The mix has changed since" } },
+                                            None => rsx! {},
+                                        }
+                                    }
+                                    Button { bar: true, "data-version-compare": "{id.0}",
+                                        title: "Hear it against the mix as it is now, both at the same loudness",
+                                        onpress: move |()| command.call((Op::Prepare, Some(id.0))),
+                                        "Compare A/B"
+                                    }
+                                    Button { bar: true, "data-version-recall": "{id.0}", disabled: invalid,
+                                        onpress: move |()| edit.call(recall.clone()),
+                                        "Recall"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Under the list, at the foot the panel stands on: it stays where it
+            // is while the list grows.
+            div { style: "flex:none; display:flex; gap:8px;",
+                Field {
+                    style: "flex:1 1 0;",
+                    "data-version-name": "yes",
+                    placeholder: "Snapshot name",
+                    value: name(),
+                    oninput: move |text| name.set(text),
+                    onenter: move |()| if !invalid && !nameless { keep.call(entered.clone()) },
+                }
+                Button { tone: Tone::Main, disabled: invalid || nameless, "data-keep-version": "yes",
+                    onpress: move |()| keep.call(store.clone()),
+                    if duplicate { "Replace" } else { "Store" }
+                }
+            }
         }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_comparison_plays_the_loop_when_one_is_on_and_else_from_the_cursor() {
+        let mut shown = crate::screen::Shown {
+            loop_range: Some((80.0, 100.0)),
+            ..Default::default()
+        };
+        let from_the_cursor = (3.0, None, "Measuring from the cursor…");
+        assert_eq!(starts(&shown, 3.0), from_the_cursor);
+        shown.looping = true;
+        assert_eq!(starts(&shown, 3.0), (80.0, Some(100.0), "Measuring in the loop…"));
+        shown.loop_range = None;
+        assert_eq!(starts(&shown, 3.0), from_the_cursor);
+    }
+
     #[test]
     fn snapshot_matched_pair_is_level_without_changing_the_song() {
         let tone = |gain: f32| (0..48000).flat_map(|i| [(i as f32 * 0.12).sin() * gain; 2]).collect::<Vec<_>>();
@@ -312,7 +354,12 @@ fn snapshot_song_preview() {
         ])
         .unwrap();
     let before = engine.project.state();
-    let pair = matched("Full mix".into(), engine.snapshot_pair(id, 48.).unwrap(), engine.audition.rate).unwrap();
+    let pair = matched(
+        "Full mix".into(),
+        engine.snapshot_pair(id, 48., None).unwrap(),
+        engine.audition.rate,
+    )
+    .unwrap();
     assert_eq!(engine.project.state(), before);
     let heard = pair
         .samples

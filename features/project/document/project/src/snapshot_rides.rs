@@ -5,8 +5,28 @@ use alloc::{
     collections::{BTreeMap, BTreeSet},
     vec::Vec,
 };
-use automation::{Automation, AutomationItemAction as Edit, AutomationItems, ModeOwner, PoolId};
-use mix_snapshot::{Category, Rides, Snapshot, SnapshotAction as Action};
+use automation::{Automation, AutomationItemAction as Edit, AutomationItemId, AutomationItems, EnvelopeId, ModeOwner, PoolId};
+use mix_snapshot::{Category, Recall, Rides, Snapshot, SnapshotAction as Action, SnapshotId};
+use parameters::{Address, Holder};
+
+/// Whether `target` is of a send or an effect made since the snapshot, which
+/// `recall` leaves as it is: its envelope with it.
+fn is_newer(recall: &Recall, target: &Address) -> bool {
+    match target.holder {
+        Holder::Send(id) => recall.newer.sends.contains(&routing::SendId(id)),
+        Holder::Slot(id) => recall.newer.effects.contains(&effect_chains::BlockId(id)),
+        _ => false,
+    }
+}
+
+/// `id`, or the first number past none that `taken` hasn't, where it has it.
+fn free(id: u64, taken: impl Fn(u64) -> bool) -> u64 {
+    if taken(id) {
+        (1..).find(|id| !taken(*id)).expect("finite numbers")
+    } else {
+        id
+    }
+}
 
 impl ProjectState {
     fn covered_ride(&self, snapshot: &Snapshot, target: &parameters::Address) -> bool {
@@ -19,6 +39,62 @@ impl ProjectState {
             None => false,
         }
     }
+    /// The snapshot last taken or gone back to, and whether the mix still is
+    /// as it says: nothing of it to put back, and nothing made since.
+    pub fn at_snapshot(&self) -> Option<(SnapshotId, bool)> {
+        let id = self.snapshots.head?;
+        Some((id, self.matches_snapshot(id)))
+    }
+
+    /// Versions of each decision, with the one heard now in its own scope.
+    pub fn choices(&self) -> Vec<mix_snapshot::Choice> {
+        self.snapshots.choices(|id| self.matches_snapshot(id))
+    }
+
+    fn matches_snapshot(&self, id: SnapshotId) -> bool {
+        let Some(snapshot) = self.snapshots.get(id) else { return false };
+        let back = mix_snapshot::go_back(snapshot, None, None, self.mix());
+        if !back.changes.is_empty() || !back.missing.is_empty() || !back.newer.is_empty() {
+            return false;
+        }
+        let Some(saved) = &snapshot.rides else { return true };
+        let now = self.capture_rides(snapshot);
+        if saved.envelopes.len() != now.envelopes.len() {
+            return false;
+        }
+        // Send, envelope, item and pool numbers can change during recall.
+        // Compare what plays, independent of the lane's appearance and arm.
+        saved.envelopes.iter().all(|lane| {
+            let mut target = lane.target.clone();
+            if let Holder::Send(id) = &mut target.holder
+                && let Some(send) = back.renumbered.get(&routing::SendId(*id))
+            {
+                *id = send.0;
+            }
+            let Some(actual) = now.envelopes.iter().find(|e| e.target == target) else {
+                return false;
+            };
+            let a = saved.items.items().iter().filter(|i| i.envelope == lane.id);
+            let b = now.items.items().iter().filter(|i| i.envelope == actual.id);
+            lane.points == actual.points
+                && lane.time == actual.time
+                && lane.scaling == actual.scaling
+                && lane.bypassed == actual.bypassed
+                && a.clone().count() == b.clone().count()
+                && a.zip(b).all(|(a, b)| {
+                    let pools = saved.items.pool(a.pool).zip(now.items.pool(b.pool));
+                    let same = pools.is_some_and(|(x, y)| x.length == y.length && x.points == y.points);
+                    same && *a
+                        == automation::AutomationItem {
+                            id: a.id,
+                            envelope: a.envelope,
+                            pool: a.pool,
+                            ..*b
+                        }
+                })
+        })
+    }
+
     fn capture_rides(&self, snapshot: &Snapshot) -> Rides {
         let envelopes: Vec<_> = self
             .automation
@@ -43,25 +119,53 @@ impl ProjectState {
         }
     }
 
-    fn restore_rides(&mut self, snapshot: &Snapshot) -> Result<(), ProjectError> {
+    /// The kept rides put back, but for what `recall` left as newer.
+    fn restore_rides(&mut self, snapshot: &Snapshot, recall: &Recall) -> Result<(), ProjectError> {
         let Some(saved) = &snapshot.rides else { return Ok(()) };
+        // With no inventory of sends or effects, only replace rides we
+        // actually captured. A control added later must keep its own ride.
+        let unknown = |target: &Address| {
+            let absent = match target.holder {
+                Holder::Send(_) => !snapshot.only.contains(&Category::Sends),
+                Holder::Slot(_) => snapshot.only.is_disjoint(&Category::fx()),
+                _ => false,
+            };
+            absent && !saved.envelopes.iter().any(|e| e.target == *target)
+        };
         let keep = self
             .automation
             .envelopes()
             .iter()
-            .filter(|e| !self.covered_ride(snapshot, &e.target))
+            .filter(|e| !self.covered_ride(snapshot, &e.target) || is_newer(recall, &e.target) || unknown(&e.target))
             .cloned();
         let mut rides = Automation::from_parts(keep, self.automation.modes().clone());
         let mut items = self.automation_items.retain_envelopes(|id| rides.get(id).is_some());
-        let mut taken = BTreeSet::new();
+        // Each envelope put back, by its number then: one that stayed may
+        // have it now, as another send may have a kept one's.
+        let mut taken = BTreeMap::new();
         for e in &saved.envelopes {
+            let mut e = e.clone();
+            if let Holder::Send(id) = &mut e.target.holder
+                && let Some(now) = recall.renumbered.get(&routing::SendId(*id))
+            {
+                *id = now.0;
+            } else if is_newer(recall, &e.target) {
+                continue;
+            }
             if self.has_target(&e.target) && self.covered_ride(snapshot, &e.target) {
-                rides.add(e.clone())?;
-                taken.insert(e.id);
+                let was = e.id;
+                let kept = |id| rides.get(EnvelopeId(id)).is_none() && saved.envelopes.iter().any(|e| e.id.0 == id && id != was.0);
+                e.id = EnvelopeId(free(was.0, |id| rides.get(EnvelopeId(id)).is_some() || kept(id)));
+                taken.insert(was, e.id);
+                rides.add(e)?;
             }
         }
         let mut pools = BTreeMap::new();
-        for mut item in saved.items.items().iter().filter(|i| taken.contains(&i.envelope)).copied() {
+        for mut item in saved.items.items().iter().copied() {
+            let Some(&envelope) = taken.get(&item.envelope) else { continue };
+            item.envelope = envelope;
+            let kept = |id| saved.items.items().iter().any(|i| i.id.0 == id && i.id != item.id);
+            item.id = AutomationItemId(free(item.id.0, |id| items.item(AutomationItemId(id)).is_some() || kept(id)));
             let mut pool = saved
                 .items
                 .pool(item.pool)
@@ -93,7 +197,19 @@ impl ProjectState {
         Ok(())
     }
 
-    pub(super) fn snapshot_rides(&mut self, previous: &Self, action: &Action) -> Result<(), ProjectError> {
+    /// The rides back that were there before the compare `previous` had on,
+    /// unless they were changed while it was.
+    fn rides_before_the_compare(&mut self, previous: &Self) -> Result<(), ProjectError> {
+        if let Some((heard, before)) = &previous.snapshots.comparing
+            && let Some(s) = previous.snapshots.get(*heard)
+            && s.rides.as_ref() == Some(&previous.capture_rides(s))
+        {
+            self.restore_rides(before, &Recall::default())?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn snapshot_rides(&mut self, previous: &Self, action: &Action, recall: &Recall) -> Result<(), ProjectError> {
         match action {
             Action::TakeSnapshot { id, .. } | Action::UpdateSnapshot { id } => {
                 if let Some(s) = self.snapshots.get(*id)
@@ -103,21 +219,20 @@ impl ProjectState {
                     self.snapshots.keep_rides(*id, rides);
                 }
             }
+            Action::DeleteSnapshot { .. } if previous.snapshots.comparing.is_some() && self.snapshots.comparing.is_none() => {
+                self.rides_before_the_compare(previous)?;
+            }
             Action::RecallSnapshot { id, only, scope } => {
+                self.rides_before_the_compare(previous)?;
                 if let Some(s) = self.snapshots.get(*id)
                     && s.only.contains(&Category::Automation)
                     && only.as_ref().is_none_or(|k| k.is_empty() || k.contains(&Category::Automation))
                 {
-                    self.restore_rides(&s.restricted(&self.tracks, scope.as_ref()))?;
+                    self.restore_rides(&s.restricted(&self.tracks, scope.as_ref()), recall)?;
                 }
             }
             Action::CompareSnapshot { id } => {
-                if let Some((heard, before)) = &previous.snapshots.comparing
-                    && let Some(s) = previous.snapshots.get(*heard)
-                    && s.rides.as_ref() == Some(&previous.capture_rides(s))
-                {
-                    self.restore_rides(before)?;
-                }
+                self.rides_before_the_compare(previous)?;
                 if let Some(s) = self.snapshots.get(*id).cloned()
                     && s.rides.is_some()
                     && self.snapshots.comparing.is_some()
@@ -130,7 +245,7 @@ impl ProjectState {
                     if let Some((_, snap)) = &mut self.snapshots.comparing {
                         snap.rides = Some(before)
                     }
-                    self.restore_rides(&s)?;
+                    self.restore_rides(&s, &Recall::default())?;
                 }
             }
             _ => {}

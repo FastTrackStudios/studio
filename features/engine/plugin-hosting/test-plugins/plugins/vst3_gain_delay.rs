@@ -508,6 +508,20 @@ impl IEditControllerTrait for Controller {
     }
 
     unsafe fn createView(&self, _: *const c_char) -> *mut IPlugView {
+        // With Probe enabled, opening the view simulates one turn of
+        // Gain, including the controller's real edit notifications.
+        if self.probe.get() >= 0.5
+            && let Some(handler) = &*self.handler.borrow()
+        {
+            let value = normalized_of(-12.0);
+            self.gain.set(value);
+            // SAFETY: the host's live handler, held through the gesture.
+            unsafe {
+                handler.beginEdit(GAIN);
+                handler.performEdit(GAIN, value);
+                handler.endEdit(GAIN);
+            }
+        }
         ComWrapper::new(View)
             .to_com_ptr::<IPlugView>()
             .map_or(ptr::null_mut(), |view| view.into_raw())

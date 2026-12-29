@@ -180,6 +180,11 @@ fn a_recording_outside_the_song_is_kept_in_the_songs_own_folder() {
     assert_eq!(fs::read_dir(other.path()).unwrap().count(), 1, "nothing written beside it");
     assert!(song.path("Peaks").is_dir());
 
+    // The song's drive gone, with the recording's still there.
+    fs::remove_dir_all(song.folder.path()).unwrap();
+    assert!(kept.write(&heard).is_err());
+    assert!(!song.folder.path().exists(), "the song's folder isn't made again");
+
     assert!(Kept::of("", &source).is_none(), "no song, nowhere to keep it");
     assert!(song.kept(&"Media/Gone.wav".into()).is_none());
 }

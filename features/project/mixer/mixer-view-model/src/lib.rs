@@ -61,6 +61,7 @@ pub mod rack;
 pub mod rides;
 pub mod sends;
 pub mod staging;
+pub mod tip;
 pub mod transfer;
 
 /// The send a strip shows: where the last one made goes, and its level.
@@ -553,11 +554,6 @@ pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow
             }
         })
         .collect()
-}
-
-/// The id a new track gets: past the highest in the song.
-fn fresh_track(project: &ProjectState) -> TrackId {
-    TrackId(project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0) + 1)
 }
 
 /// `name`, or `name 2` and on when a track has it.

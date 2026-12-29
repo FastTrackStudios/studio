@@ -320,6 +320,23 @@ impl Node {
         }
     }
 
+    /// Every panel in it.
+    fn panels(&self) -> Vec<InstanceId> {
+        self.stacks().into_iter().flat_map(|s| s.tabs.iter().copied()).collect()
+    }
+
+    /// Each split `now` has too, divided as it is there.
+    fn take_shares(&mut self, now: &Self) {
+        if let Self::Split {
+            id, share, first, second, ..
+        } = self
+        {
+            *share = now.share_of(*id).unwrap_or(*share);
+            first.take_shares(now);
+            second.take_shares(now);
+        }
+    }
+
     fn for_each_stack_mut(&mut self, f: &mut impl FnMut(&mut Stack)) {
         match self {
             Self::Stack(s) => f(s),
@@ -696,6 +713,10 @@ impl Dockspace {
         center.into_iter().chain(edges).chain(floats)
     }
 
+    fn root(&self, area: AreaRef) -> Option<&Node> {
+        self.areas().find(|(each, _)| *each == area).map(|(_, root)| root)
+    }
+
     /// The stack showing `id`, and its area.
     #[must_use]
     pub fn locate(&self, id: InstanceId) -> Option<(AreaRef, StackId)> {
@@ -754,6 +775,56 @@ impl Dockspace {
         let at = self.panels.iter().position(|p| p.id == id).ok_or(DockError::NoPanel(id))?;
         self.take_out(id);
         Ok(self.panels.remove(at))
+    }
+
+    /// Opens again the `kind` panels `was` has and this layout hasn't, each
+    /// where it was then, with the room it had. Everything else stays as it
+    /// is now: a panel closed since doesn't return, one moved since stays.
+    /// False when there was none to open, or a panel has come into its area
+    /// since, so that its old place means nothing there.
+    pub fn put_back(&mut self, kind: &str, was: &Self) -> bool {
+        let gone: Vec<InstanceId> = was.of_kind(kind).map(|p| p.id).filter(|id| self.panel(*id).is_none()).collect();
+        let mut any = false;
+        for id in gone {
+            any |= self.put_back_one(id, was).is_some();
+        }
+        if any {
+            self.maximized = was.maximized.filter(|id| self.panel(*id).is_some());
+        }
+        any
+    }
+
+    fn put_back_one(&mut self, id: InstanceId, was: &Self) -> Option<()> {
+        let at = was.panels.iter().position(|p| p.id == id)?;
+        let (area, _) = was.locate(id)?;
+        let now = self.root(area);
+        let here: Vec<InstanceId> = now.map(Node::panels).unwrap_or_default();
+        let mut root = was.root(area)?.clone().retain(&mut |tab| tab == id || here.contains(&tab))?;
+        if root.panels().len() != here.len() + 1 {
+            return None;
+        }
+        if let Some(now) = now {
+            root.take_shares(now);
+        }
+        match area {
+            AreaRef::Center => self.center = Some(root),
+            AreaRef::Edge(side) => {
+                let edge = self.edges.get_mut(side);
+                edge.root = Some(root);
+                if edge.shown == Shown::Hidden {
+                    edge.shown = Shown::Open;
+                }
+            }
+            AreaRef::Float(float) => match self.floats.iter_mut().find(|f| f.id == float) {
+                Some(open) => open.root = root,
+                None => {
+                    let float = was.floats.iter().find(|f| f.id == float)?;
+                    self.floats.push(Float { root, ..float.clone() });
+                }
+            },
+        }
+        self.panels.insert(at.min(self.panels.len()), was.panels[at].clone());
+        Some(())
     }
 
     /// Brings `id` to the front of its stack.

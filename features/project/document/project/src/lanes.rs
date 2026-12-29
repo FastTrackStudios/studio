@@ -124,6 +124,46 @@ pub enum TakesAction {
 }
 
 impl ProjectState {
+    /// Where `item` is last heard, in seconds: its end on no lane or on the
+    /// lane that plays; in a comp, no later than the last of it the comp
+    /// takes, with half that area's fade; None for a take nothing plays.
+    /// Muted ones count, as anywhere a song's length is asked.
+    #[must_use]
+    pub fn heard_until(&self, item: &Item) -> Option<f64> {
+        let (Some(lane), Some(comping)) = (item.lane, self.compings.get(Owner::Track(item.track))) else {
+            return Some(item.end());
+        };
+        match comping.active()? {
+            Choice::Lane(playing) => (playing == lane).then(|| item.end()),
+            // In time order and never over each other, so only the ones
+            // beside the item are looked at, from its end.
+            Choice::Comp(_) => {
+                let areas = &comping.active_comp()?.areas;
+                areas[..areas.partition_point(|area| area.start < item.end())]
+                    .iter()
+                    .rev()
+                    .take_while(|area| area.end > item.position)
+                    .find(|area| area.lane == lane)
+                    .map(|area| item.end().min(area.end + area.fade_out / 2.0))
+            }
+        }
+    }
+
+    /// Where the last item heard ends, in seconds; 0 with none. A take left
+    /// on a lane that doesn't play is no part of the song: it would end in
+    /// minutes of silence for one.
+    #[must_use]
+    pub fn items_end(&self) -> f64 {
+        self.items.all().iter().fold(0.0, |end, item| {
+            // Asked while a screen is drawn: only one that could end later
+            // is looked up.
+            if item.end() <= end {
+                return end;
+            }
+            self.heard_until(item).map_or(end, |heard| heard.max(end))
+        })
+    }
+
     /// End every temporary lane comparison when reopening a song.
     /// The chosen comp or take underneath it is unchanged.
     pub fn end_lane_auditions(&self) -> impl Iterator<Item = LaneAction> + '_ {

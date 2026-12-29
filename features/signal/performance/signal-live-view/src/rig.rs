@@ -52,11 +52,14 @@ pub fn files_of(block: &Block) -> Vec<String> {
 }
 
 /// `file` in the place of `missing` in every block of every patch of
-/// `profile` that plays from it.
+/// `profile` that plays from it, those kept to go back to too.
 pub(crate) fn stand_in(profile: &mut Profile, missing: &str, file: &str) {
     let patches = profile.stacks.iter_mut().flat_map(|stack| &mut stack.patches);
-    let lanes = patches.flat_map(|patch| &mut patch.chain.lanes);
-    for block in lanes.flat_map(|lane| &mut lane.blocks) {
+    let blocks = patches.flat_map(|patch| {
+        let playing = patch.chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks);
+        playing.chain(patch.variations.iter_mut().map(|variation| &mut variation.block))
+    });
+    for block in blocks {
         if !files_of(block).iter().any(|each| each == missing) {
             continue;
         }
@@ -169,6 +172,15 @@ mod tests {
         stand_in(&mut profile, "/c/cab.wav", "/c/mine.wav");
         let sim = profile.stacks[0].patches[0].chain.lanes[0].blocks.last().unwrap();
         assert_eq!(files_of(sim), ["/c/amp.nam", "/c/mine.wav"]);
+
+        let kept = sim.clone();
+        profile.stacks[0].patches[0].variations = vec![signal_performance::blocks::Variation {
+            name: "Before".into(),
+            block: kept,
+        }];
+        stand_in(&mut profile, "/c/amp.nam", "/c/mine.nam");
+        let before = &profile.stacks[0].patches[0].variations[0].block;
+        assert_eq!(files_of(before), ["/c/mine.nam", "/c/mine.wav"], "one kept to go back to as well");
     }
 
     #[test]

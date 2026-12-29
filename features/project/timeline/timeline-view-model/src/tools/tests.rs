@@ -519,6 +519,96 @@ fn a_click_on_a_shut_folders_span_selects_the_items_it_was_made_from() {
     }
 }
 
+/// A kit's track cut in slices `long` seconds each, crossfaded over a fifth
+/// of one, `shut` in its folder or not.
+fn sliced(long: f64, shut: bool) -> (SceneRef, Geometry) {
+    let slices = (0..40u32).map(|n| Item::new(ItemId(20 + u64::from(n)), BASS, "audio", 2.0 + f64::from(n) * long, long * 1.2));
+    let actions: Vec<ProjectAction> = [
+        TrackAction::AddTrack {
+            track: Track::new(GUITAR, "Kit"),
+        }
+        .into(),
+        TrackAction::AddTrack {
+            track: Track {
+                parent: Some(GUITAR),
+                ..Track::new(BASS, "Snare")
+            },
+        }
+        .into(),
+    ]
+    .into_iter()
+    .chain(slices.map(|item| ItemAction::AddItem { item }.into()))
+    .collect();
+    let mut scene = Scene {
+        project: ProjectState::default().apply_all(&actions).expect("builds"),
+        pixels_per_second: PPS,
+        ..Scene::default()
+    };
+    scene.timeline.presence.items = (0..40).map(|n| ItemId(20 + n)).collect();
+    let r = |x, w| Rect { x, y: 1.0, w, h: 67.0 };
+    let mut anchors = vec![Anchor::new("lane", "lane", r(0.0, 9000.0)).with("track", Value::Num(if shut { 1.0 } else { 2.0 }))];
+    if shut {
+        scene.timeline.view.folded = vec![GUITAR];
+        anchors.push(Anchor::new("item:folded:1:1", "item", r(200.0, 40.2 * long * PPS)).inside("lane"));
+    } else {
+        for item in scene.project.items.on(BASS) {
+            let (id, x, w) = (
+                format!("item:{}", item.id.0),
+                item.position * PPS,
+                (item.end() - item.position) * PPS,
+            );
+            anchors.push(Anchor::new(id.clone(), "item", r(x, w)).inside("lane"));
+            for (edge, x) in [("start", x), ("end", x + w - 6.0)] {
+                anchors.push(Anchor::new(format!("{id}@{edge}"), format!("item@{edge}"), r(x, 6.0)).inside(id.clone()));
+            }
+        }
+    }
+    let geometry = Geometry {
+        view: "arrangement".into(),
+        anchors,
+        axes: vec![Axis {
+            along: Along::X,
+            unit: "seconds".into(),
+            points: vec![(0.0, 0.0), (PPS, 1.0)],
+        }],
+        ..Geometry::default()
+    };
+    (Rc::new(RefCell::new(scene)), geometry)
+}
+
+/// How many of the presses along the kit take hold of the whole of it, to
+/// move it, and how many do anything else.
+fn moved_of(long: f64, shut: bool) -> (usize, usize) {
+    let (scene, geometry) = sliced(long, shut);
+    let taken = (0..30).map(|n| {
+        let at = Point {
+            x: 200.0 + long * PPS * (3.0 + f64::from(n) * 1.1),
+            y: 40.0,
+        };
+        let scene = scene.borrow();
+        let grab = super::folded_grab(&scene, &geometry, at, crate::bindings::Held::NONE)
+            .map(|(grab, _)| grab)
+            .or_else(|| super::taken(&scene, &geometry, at, crate::bindings::Held::NONE));
+        matches!(grab, Some(Grab::Move { .. }))
+    });
+    let moved = taken.filter(|moved| *moved).count();
+    (moved, 30 - moved)
+}
+
+#[test]
+fn a_cut_up_kit_is_moved_wherever_its_pressed_with_the_song_in_view() {
+    for shut in [true, false] {
+        // Slices under a pixel wide, and of 8.
+        assert_eq!(moved_of(0.005, shut), (30, 0), "shut {shut}");
+        assert_eq!(moved_of(0.08, shut), (30, 0), "shut {shut}");
+    }
+    // Closer, a slice has a middle to move by and edges to take.
+    for long in [0.2, 1.0] {
+        let (moved, edges) = moved_of(long, true);
+        assert!(moved >= 8 && edges >= 4, "{long}: {moved} moved, {edges} edges");
+    }
+}
+
 /// The drag, checked against the tool contract's promises.
 struct DragRig(Drag);
 
@@ -2314,11 +2404,31 @@ fn armed_panel_rides_send_the_same_values_as_the_mixer_without_setting_the_balan
 
 #[test]
 fn panel_fx_and_sends_open_without_changing_the_route() {
-    let mut panel = Panel::new(scene());
+    let scene = scene();
+    let mut panel = Panel::new(scene.clone());
     let down = |x| press(Point { x, y: 12. }, tool::Held::default());
+    let field = Rect {
+        x: -86.0,
+        y: 4.0,
+        w: 20.0,
+        h: 20.0,
+    };
     assert_eq!(
         panel.input(&panel_geometry(), &down(-76.)),
-        Out::Commit(vec![Act::Open(Opens::Effects(GUITAR))])
+        Out::Commit(vec![Act::AddEffect { track: GUITAR, field }]),
+        "none yet: the ones to add, under the button"
+    );
+    let owner = effect_chains::Owner::Track(GUITAR);
+    let (_, added) = mixer_view_model::inserts::add(&scene.borrow().project, owner, "fts:eq").expect("an EQ to add");
+    let mixer_view_model::Edit::Project(added) = added else {
+        panic!("the project's own: {added:?}")
+    };
+    let with = scene.borrow().project.apply(&added).expect("added");
+    scene.borrow_mut().project = with;
+    assert_eq!(
+        panel.input(&panel_geometry(), &down(-76.)),
+        Out::Commit(vec![Act::Open(Opens::Effects(GUITAR))]),
+        "with one, its window"
     );
     assert_eq!(
         panel.input(&panel_geometry(), &down(-16.)),

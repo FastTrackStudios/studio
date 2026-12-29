@@ -409,6 +409,20 @@ impl Face {
         }
     }
 
+    /// The effect's own parameter that `address` moves, by its id: a control's
+    /// first write, a view's time or (while the effect plays notes) its
+    /// note. A face names its controls as it likes, so this is what an
+    /// envelope of one is made for. `None`: a page, or one that moves
+    /// nothing.
+    #[must_use]
+    pub fn drives(&self, address: &str, held: &Held) -> Option<&str> {
+        let view = self.views.iter().find(|v| v.beats && v.address == address);
+        if let Some((v, s)) = view.and_then(|v| Some((v, v.synced.as_ref()?))) {
+            return Some(if self.plays_notes(s, held) { &s.note } else { &v.param });
+        }
+        self.control(address)?.writes.first().map(|(param, _)| param.as_str())
+    }
+
     fn plays_notes(&self, s: &Synced, held: &Held) -> bool {
         (self.schema.value(held, &s.when) - s.is).abs() < 0.5
     }

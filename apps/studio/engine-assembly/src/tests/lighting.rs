@@ -375,12 +375,23 @@ fn the_lighting_reaches_the_dmx_output_a_universe_is_patched_to() {
 /// time, the red cue's level is in the pars' bytes; none before it plays.
 #[test]
 fn the_engine_reads_out_the_lights_it_sends() {
+    reads_out_its_lights(false);
+}
+
+/// The same where another app plays the song: its lights are still made here.
+#[test]
+fn a_song_another_app_plays_has_its_lights_here() {
+    reads_out_its_lights(true);
+}
+
+fn reads_out_its_lights(heard_beside: bool) {
     use crate::{Config, EngineAction, Output};
     use project::Project as _;
 
     let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
+        heard_beside,
         ..Config::default()
     })
     .expect("the offline output opens");

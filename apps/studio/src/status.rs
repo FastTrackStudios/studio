@@ -7,6 +7,8 @@ use jobs::{Job, Jobs as _};
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Status {
     pub open: Signal<bool>,
+    /// Where across the window it was last asked for, px: it opens over there.
+    at: Signal<f64>,
     jobs: Signal<Vec<Job>>,
     pub(crate) standstill: Signal<Option<String>>,
     device: Signal<Device>,
@@ -53,6 +55,11 @@ const DROPOUTS_ROOM: u16 = 86;
 const SAVED_ROOM: u16 = 52;
 
 impl Status {
+    /// The work the bar shows, when it can be stopped.
+    pub(crate) fn stoppable(&self) -> Option<Job> {
+        stoppable(&self.jobs.peek()).cloned()
+    }
+
     /// The device as a test has it: its load, its dropouts, and the drive's
     /// time left (told while a track is armed).
     #[cfg(test)]
@@ -123,7 +130,11 @@ impl Status {
             parts.push(Reading::new("Saving…", SAVED_ROOM));
         } else if let Some(saved) = engine.song_saved() {
             let kept = saved && screen.unwritten.peek().is_none() && self.save_error.peek().is_none();
-            parts.push(Reading::new(if kept { "Saved" } else { "Unsaved" }, SAVED_ROOM));
+            // "Unsaved changes from …" is in the bar already, with the way back.
+            let told = self.came_back.said.peek().as_ref().is_some_and(|back| back.unsaved.is_some());
+            if kept || !told {
+                parts.push(Reading::new(if kept { "Saved" } else { "Unsaved" }, SAVED_ROOM));
+            }
         }
         let now = Device {
             recording_seconds_left: engine.recording_seconds_left(),
@@ -167,21 +178,34 @@ fn measurement(jobs: &[Job]) -> Option<&Job> {
         .find(|job| matches!(job.label.as_str(), "Analysing audio" | "Measuring loudness"))
 }
 
-/// The newest work and how many more there are; empty with none.
-fn newest(jobs: &[Job]) -> String {
+/// The work the bar shows, the newest, and how many more there are.
+fn shown(jobs: &[Job]) -> Option<(&Job, usize)> {
     if let Some(job) = measurement(jobs) {
-        return job_text(job);
+        return Some((job, 0));
     }
     // Each uncached file also has its own cancel button inside the list.
     let batch = jobs.iter().any(|j| j.label == "Loading waveforms");
-    let mut visible = jobs.iter().rev().filter(|j| !batch || !j.label.starts_with("Peaks for "));
-    let Some(job) = visible.next() else { return String::new() };
-    let mut title = job_text(job);
-    let more = visible.count();
-    if more > 0 {
-        title.push_str(&format!("   +{more}"));
+    let mut visible = jobs.iter().rev().filter(|j| !batch || !j.label.starts_with(PEAKS));
+    let job = visible.next()?;
+    Some((job, visible.count()))
+}
+
+/// What a recording's waveform is called while it's read.
+const PEAKS: &str = "Peaks for ";
+
+/// The newest work and how many more there are; empty with none.
+fn newest(jobs: &[Job]) -> String {
+    match shown(jobs) {
+        None => String::new(),
+        Some((job, 0)) => job_text(job),
+        Some((job, more)) => format!("{}   +{more}", job_text(job)),
     }
-    title
+}
+
+/// The work the bar shows, when it's one a person asked for and can stop.
+fn stoppable(jobs: &[Job]) -> Option<&Job> {
+    let (job, _) = shown(jobs)?;
+    (job.cancellable && !job.cancelled && !job.label.starts_with(PEAKS)).then_some(job)
 }
 
 #[derive(Default, Clone, PartialEq, serde::Serialize)]
@@ -349,7 +373,30 @@ fn Activity(quiet: bool) -> Element {
     if quiet && text.is_empty() {
         return rsx! { Ready {} };
     }
-    rsx! {span{style:"flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;","{text}"}}
+    let stop = stoppable(&jobs).map(|job| (job.clone(), format!("Stop {}", job.label)));
+    let stopping = screen.clone();
+    rsx! {
+        div { style:"flex:1;min-width:0;display:flex;align-items:center;",
+            span { style:"min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;", "{text}" }
+            if let Some((job, stops)) = stop {
+                div {
+                    key: "{job.id.0}",
+                    "data-testid": "stop-job",
+                    role: "button",
+                    title: "{stops}",
+                    aria_label: "{stops}",
+                    style: "flex:none;width:32px;height:22px;line-height:22px;text-align:center;font-size:15px;cursor:pointer;",
+                    onclick: move |event| {
+                        event.stop_propagation();
+                        if !stopping.stop_job(&job) {
+                            stopping.run_action(jobs::JobsAction::CancelJob { id: job.id }.into());
+                        }
+                    },
+                    "×"
+                }
+            }
+        }
+    }
 }
 
 /// "Ready", whole or not at all: with no room beside the notices it wraps to
@@ -360,23 +407,6 @@ fn Ready() -> Element {
         span { "data-testid":"status-ready-room", style:"flex:1;min-width:0;height:18px;line-height:18px;display:flex;flex-wrap:wrap;overflow:hidden;",
             span { style:"width:0;height:18px;" }
             span { "data-testid":"status-ready", style:"flex:none;", "Ready" }
-        }
-    }
-}
-
-#[component]
-fn CancelMeasurement() -> Element {
-    let screen: Screen = use_context();
-    let job = measurement(&screen.status.jobs.read())
-        .filter(|job| job.cancellable && !job.cancelled)
-        .map(|job| job.id);
-    rsx! {
-        if let Some(id) = job {
-            button { "data-testid": "cancel-measurement",
-                style:"flex:none;padding:0 12px;font-size:12px;color:inherit;background:transparent;cursor:pointer;",
-                onclick: move |_| screen.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob { id })),
-                "Cancel"
-            }
         }
     }
 }
@@ -400,7 +430,7 @@ fn Details() -> Element {
 #[component]
 fn Readings() -> Element {
     let screen: Screen = use_context();
-    let mut open = screen.status.open;
+    let (mut open, mut from) = (screen.status.open, screen.status.at);
     let device = screen.status.device.read();
     let dim = theme::current::use_look().chrome.text_dim.css();
     rsx! {
@@ -410,7 +440,10 @@ fn Readings() -> Element {
             title: "Status (F8)",
             style: "flex:none; align-items:center; gap:14px; padding:0 10px; white-space:nowrap; font-size:12px; \
                     font-variant-numeric:tabular-nums; color:{dim}; background:transparent; cursor:pointer;",
-            onclick: move |_| open.toggle(),
+            onclick: move |evt| {
+                from.set(evt.client_coordinates().x);
+                open.toggle();
+            },
             for (at, reading) in device.readings.iter().enumerate() {
                 span { key: "{at}", style: "min-width:{reading.room}px; text-align:left;", "{reading.text}" }
             }
@@ -421,7 +454,7 @@ fn Readings() -> Element {
 #[component]
 pub(crate) fn Bar() -> Element {
     let screen: Screen = use_context();
-    let mut open = screen.status.open;
+    let (mut open, mut from) = (screen.status.open, screen.status.at);
     let look = theme::current::use_look();
     let chrome = look.chrome;
     let watch = screen.clone();
@@ -489,7 +522,10 @@ pub(crate) fn Bar() -> Element {
                         aria_expanded: open(),
                         style: "flex:1; min-width:0; display:flex; align-items:center; gap:18px; padding:0 10px; white-space:nowrap; \
                                 font-size:12px; color:{chrome.text_dim.css()}; background:transparent; cursor:pointer;",
-                        onclick: move |_| open.toggle(),
+                        onclick: move |evt| {
+                            from.set(evt.client_coordinates().x);
+                            open.toggle();
+                        },
                         if let Some(warning) = stalled {
                             span { "data-testid":"sound-standstill", style:"color:{tone.css()};flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left;", "{warning}" }
                         } else if !stage { Activity { quiet: !urgent } }
@@ -503,7 +539,6 @@ pub(crate) fn Bar() -> Element {
                     if !stage {
                         crate::steps::LastStep {}
                         crate::came_back::InBar {}
-                        CancelMeasurement {}
                         Readings {}
                         crate::machines::EngineChip {}
                     }
@@ -512,7 +547,8 @@ pub(crate) fn Bar() -> Element {
         }
         div {
             "data-testid": "status-list",
-            style: "display:{visible}; position:absolute; bottom:22px; left:0; width:min(560px,100%); max-height:65%; \
+            style: "display:{visible}; position:absolute; bottom:22px; left:clamp(0px,{from() - LIST_W / 2.0}px,100vw - {LIST_W}px); \
+                    width:min({LIST_W}px,100%); max-height:65%; \
                     overflow-y:auto; flex-direction:column; z-index:66; background:{chrome.surface_raised.css()}; \
                     color:{chrome.text.css()}; border:1px solid {chrome.border.css()}; font-size:13px;",
             div { style:"display:flex; align-items:center; justify-content:space-between; flex:none; padding:4px 12px;",
@@ -583,6 +619,9 @@ pub(crate) fn Bar() -> Element {
     }
 }
 
+/// The list's width, px, in a window that has it.
+const LIST_W: f64 = 560.0;
+
 // Narrow windows keep the readings inside the list.
 const CSS: &str = "
 .studio-details { padding:6px 12px; font-size:12px; }
@@ -643,5 +682,17 @@ mod tests {
         assert_eq!(newest(board.jobs()), "Loading audio 66 of 228   +3");
         let board = board.finish(audio);
         assert!(newest(board.cancel(id).unwrap().jobs()).starts_with("Stopping"));
+    }
+
+    #[test]
+    fn what_the_bar_shows_is_stopped_there_unless_nobody_asked_for_it() {
+        let label = |board: &jobs::JobBoard| stoppable(board.jobs()).map(|job| job.label.clone());
+        let (board, _) = jobs::JobBoard::default().start("Peaks for Kick", 20, true);
+        assert_eq!(label(&board), None, "a waveform would stay unread");
+        let (board, comp) = board.start("Best comp, Bass", 100, true);
+        assert_eq!(label(&board).as_deref(), Some("Best comp, Bass"));
+        assert_eq!(label(&board.cancel(comp).unwrap()), None, "it's stopping already");
+        let (board, _) = board.start("Scanning plug-ins", 0, false);
+        assert_eq!(label(&board), None, "not one behind it: that isn't what it says");
     }
 }

@@ -382,6 +382,18 @@ impl crate::Engine {
         self.mouth.lock().unwrap_or_else(PoisonError::into_inner).say(word);
     }
 
+    /// Refused when `action` listens to files that are on the machine the
+    /// song is on, and that's another.
+    ///
+    /// # Errors
+    /// The song is elsewhere.
+    pub fn listens_here(&self, action: &Action) -> Result<(), Refusal> {
+        match self.not_here(action) {
+            Some(Err(why)) => Err(why),
+            _ => Ok(()),
+        }
+    }
+
     /// `action`, when it's one that works with files, inputs or a whole mix
     /// this machine hasn't got while the song is on another: saving is asked
     /// of that one, the rest is refused.
@@ -619,6 +631,16 @@ mod tests {
         };
         let refused = run(recording::RecorderAction::ToggleRecording.into());
         assert!(matches!(refused, Err(Refusal::Action(ActionError::SongElsewhere { .. }))));
+        // A window's own way to it: a track is armed, and still no take of it.
+        let id = track::TrackId(1);
+        let track = track::Track::new(id, "Voice");
+        run(track::TrackAction::AddTrack { track }.into()).unwrap();
+        run(mixer::MixerAction::SetRecordArm { id, armed: true }.into()).unwrap();
+        let moves = line.said.lock().unwrap().len();
+        let refused = engine.start_recording(recording::RecordMode::Normal, session::Author::LOCAL, true);
+        assert!(matches!(refused, Err(recording::RecordingError::NoRecorder { .. })), "{refused:?}");
+        assert!(!engine.recorder.state().recording());
+        assert_eq!(line.said.lock().unwrap().len(), moves, "and nothing is asked of the other computer");
         line.down.store(false, Ordering::Relaxed);
         run(ProjectFileAction::SaveSession { to: None }.into()).unwrap();
         assert_eq!(line.said.lock().unwrap().last(), Some(&Say::Save));

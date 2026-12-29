@@ -15,6 +15,8 @@ mod segmented_control;
 mod select;
 mod switch;
 mod tabs;
+mod told;
+mod window_menu;
 
 pub use button::*;
 pub use card::*;
@@ -24,3 +26,5 @@ pub use segmented_control::*;
 pub use select::*;
 pub use switch::*;
 pub use tabs::*;
+pub use told::*;
+pub use window_menu::*;

@@ -41,6 +41,9 @@ pub mod arrangement_view;
 pub mod builder;
 mod canvas;
 mod cut_name;
+mod fingers;
+mod phone;
+pub use phone::PhoneLook;
 mod found;
 mod geometry;
 mod levelled;
@@ -60,7 +63,7 @@ mod prelude {
 }
 
 pub use agent_pointer::{AgentPointer, Pointed, PointerInput};
-pub use arrangement_view::{ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
+pub use arrangement_view::{AddEffect, ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
 pub use arrangement_view::{Driver, lanes_for};
 pub use found::Found;
 pub use meter::{ArrangementMeter, ArrangementReport};

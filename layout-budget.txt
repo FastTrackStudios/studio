@@ -51,6 +51,7 @@
    1 benchmark-scenarios
   10 block-faces
    4 browser
+  19 card-canvas
   61 carrier
    8 carrier-conformance
   12 carrier-fake
@@ -78,6 +79,7 @@
  200 comping
    8 comping-dsp
   25 components
+  22 connected-drives
   24 control-surface
    0 cradle-mix
    4 crash-report
@@ -156,6 +158,7 @@
   76 eq
   45 eq-dsp
   11 eq-engine
+   0 eq-regions
   18 eq-view
    8 event-dsp
    8 event-report
@@ -298,6 +301,7 @@
   10 midi-sync
  103 mix-snapshot
  102 mix-variants
+   0 mix-wave
  116 mixer
   17 mixer-canvas
   18 mixer-store

@@ -63,8 +63,8 @@ pub struct Reading {
     pub lost: bool,
     /// The MIDI ports and each one's settings.
     pub ports: midi_device::MidiState,
-    /// The devices it can play on.
-    pub outputs: Vec<String>,
+    /// The devices it can play on, each with whether it's open.
+    pub outputs: Vec<(String, bool)>,
     /// The devices tracks can record from, each with whether it's open.
     pub inputs: Vec<(String, bool)>,
     /// The MIDI inputs, and messages heard on the ports; none before they open.
@@ -96,7 +96,11 @@ pub(crate) fn reading_for(engine: &studio_engine::Engine, others: Vec<(String, S
         guard: engine.device_settings().render_ahead,
         lost: status.lost,
         ports: engine.midi_state(),
-        device: engine.device_name(),
+        device: if engine.config.heard_beside {
+            "Heard in the app that opened it first".to_owned()
+        } else {
+            engine.device_name()
+        },
         rate,
         block: status.config.map(|config| config.block_frames),
         xruns: status.xruns,
@@ -401,7 +405,7 @@ pub fn status_rows(panel: Panel, reading: &Reading) -> (Vec<components::MenuRow>
                 reading.latency_ms.map_or("–".to_owned(), |ms| format!("{ms:.1} ms round trip")),
             ),
             info("Glitches", reading.xruns.to_string()),
-            info("Late sampler reads", reading.sampler_late_reads.to_string()),
+            info("Sampler", format!("{} late reads", reading.sampler_late_reads)),
             (MenuRow::Separator, None),
             (
                 MenuRow::item("Audio Settings…", false),

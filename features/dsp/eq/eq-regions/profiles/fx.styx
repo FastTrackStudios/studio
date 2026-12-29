@@ -1,0 +1,8 @@
+// Impacts, risers and other effects.
+name FX
+tracks (fx impact boom riser sweep whoosh laser noise)
+regions (
+    {name Mud, low 100, high 400, usual cut}
+    {name Impact, low 2000, high 4000, usual boost}
+    {name Brightness, low 10000, high 20000, usual sweet}
+)

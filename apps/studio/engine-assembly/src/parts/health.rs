@@ -422,6 +422,46 @@ impl Engine {
         self.session.keep_came_back();
     }
 
+    /// Whether something else has written the song's file since, looked at
+    /// on a thread of its own ([`came_back`](Self::came_back) says it): asked
+    /// every moment or so by whoever shows the song.
+    pub fn look_outside(&self) {
+        use std::sync::atomic::Ordering::AcqRel;
+        if self.is_elsewhere() || self.looking_outside.swap(true, AcqRel) {
+            return;
+        }
+        let (session, looking) = (self.session.clone(), Looking(self.looking_outside.clone()));
+        let look = move || {
+            let _looking = looking;
+            session.look_outside(crate::song_differences::differences);
+        };
+        if let Err(why) = std::thread::Builder::new().name("song file".into()).spawn(look) {
+            tracing::warn!(%why, "whether the song's file was written by something else isn't known");
+        }
+    }
+
+    /// What was chosen of a song's file written by something else while the
+    /// song was open. Reads and writes the song's file: never on a window's
+    /// thread.
+    ///
+    /// # Errors
+    /// In words: the file doesn't read, or the copy couldn't be written.
+    pub fn choose_outside(&self, choice: Outside) -> Result<(), String> {
+        match choice {
+            Outside::Mine => self.session.keep_mine()?,
+            Outside::Both => self.session.take_both()?,
+        }
+        Ok(())
+    }
+
+    /// The song's file as it is on disk now, as a song.
+    ///
+    /// # Errors
+    /// It doesn't read, in words.
+    pub fn file_as_song(&self) -> Result<ProjectState, String> {
+        self.session.file_as_song()
+    }
+
     /// Time on the recording volume at the armed inputs’ current PCM rate.
     pub fn recording_seconds_left(&self) -> Option<u64> {
         self.effect_load.try_lock().ok()?.remaining
@@ -544,4 +584,22 @@ fn identifies_overloaded_chain_and_forgets_old_spikes() {
     assert_eq!(monitor.worst, Some((TrackId(4), 120)));
     monitor.observe(&sample(300, 300.), 1000.);
     assert_eq!(monitor.worst, None);
+}
+
+/// What is wanted of a song's file written by something else meanwhile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outside {
+    /// The song as it is here: the next save writes the file over.
+    Mine,
+    /// What each changed, together.
+    Both,
+}
+
+/// One look at a time, over however it ends.
+struct Looking(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for Looking {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::Release);
+    }
 }

@@ -223,8 +223,10 @@ pub enum Press {
     Open(Menu),
     /// Type a value.
     Type(Entry),
-    /// Nothing: the strip has no such thing (the master has no solo), or
-    /// the meter's clip lamp, which only the meter clears.
+    /// Put out every strip's clip lamp, till the next clip: one clip lights
+    /// each strip it goes through.
+    ClearClips,
+    /// Nothing: the strip has no such thing (the master has no solo).
     Nothing,
 }
 
@@ -266,6 +268,7 @@ pub fn press(control: Control, strip: &Strip) -> Press {
         Control::Name | Control::Notes => Press::Nothing,
         Control::Readout => Press::Type(Entry::Volume),
         Control::Folder if strip.is_folder => Press::Fold,
-        Control::Folder | Control::Clip => Press::Nothing,
+        Control::Folder => Press::Nothing,
+        Control::Clip => Press::ClearClips,
     }
 }

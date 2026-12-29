@@ -293,10 +293,10 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         }
         Command::DuplicateTracks | Command::WrapTracks | Command::DissolveFolders => together(crate::track_edits::plan(now.project, &presence.tracks,command)),
         Command::InsertTrack => {
-            let id = now.project.tracks.all().iter().map(|t| t.id.0).max().unwrap_or(0) + 1;
+            let id = now.project.next_track();
             edit(Edit::Project(
                 track::TrackAction::AddTrack {
-                    track: track::Track::new(TrackId(id), "Track"),
+                    track: track::Track::new(id, "Track"),
                 }
                 .into(),
             ))
@@ -482,6 +482,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleInspector
         | Command::ToggleMediaBay
         | Command::ToggleFxBay
+        | Command::ToggleEffectChain
         | Command::ToggleTrackManager
         | Command::ToggleEnvelopeManager
         | Command::ToggleCleanUp

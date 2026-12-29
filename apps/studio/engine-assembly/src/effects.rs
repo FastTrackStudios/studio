@@ -305,8 +305,7 @@ pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
         && block.asset.is_none()
         && block.requires.is_none()
         && block.fallback.is_none()
-        && block.phase.is_none()
-        && block.module.is_none()
+        // Phase and module controls belong to the graph, not the insert.
         && block.analysis.is_none();
     let contract = listed(block, built_ins);
     if contract.is_none() && only_in_a_chain(block, built_ins) {

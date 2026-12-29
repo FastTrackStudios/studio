@@ -2,10 +2,10 @@
   <Page name="tcp.row">
     <Frame name="Row" w=343 h=70>
       <Rectangle name="Tint" w=343 h=70 bind:w="w" bind:h="h" bind:fill="track.tint" />
-      <Rectangle name="Gutter" x=296 w=47 h=70 bind:h="h" fill="#09090b" />
+      <Rectangle name="Gutter" x=296 bind:x="296 - row.less" w=47 h=70 bind:h="h" fill="#09090b" />
       <Frame name="Body" w=343 h=70 bind:w="w" bind:h="h" bind:visible="h >= 11">
         <!-- The selected track: its row lit and a line down it, over any colour. -->
-        <Rectangle name="Selected" w=296 h=70 bind:w="min(w, 296)" bind:h="h" fill="#ffffff26" bind:visible="track.selected" />
+        <Rectangle name="Selected" w=296 h=70 bind:w="min(w, 296 - row.less)" bind:h="h" fill="#ffffff26" bind:visible="track.selected" />
         <Rectangle name="Column" w=20 h=70 bind:w="row.indent + 20" bind:h="h" fill="#0a0a0c" />
         <Frame name="%steps" w=343 h=70 bind:w="w" bind:h="h" />
         <Rectangle name="Rail" w=20 h=70 bind:x="row.indent" bind:h="h" bind:fill="track.band" />
@@ -21,6 +21,9 @@
         </Frame>
         <Text name="Number" w=400 h=15 size=11 bind:x="row.number_x - 1" bind:y="row.number_baseline - 0.8 * row.number_size - 1" bind:size="row.number_size" bind:text="row.number" bind:fill="(luma(track.band) > 0.179 ? #000000 : #e8e8ea)" bind:visible="row.has_number">1</Text>
         <Frame name="%icon" w=16 h=16 bind:x="row.icon_x" bind:y="row.icon_y" bind:w="row.icon_size" bind:h="row.icon_size" bind:visible="row.icon" />
+        <!-- A panel narrower than this page by `row.less`, more than 20: what
+             stands at the right stays there, the name has the room of the
+             routing, and in a row of one line that of the knobs. -->
         <!-- The top line, left to right: the icon, record, the name, volume,
              pan, routing, FX (the owner, 2026-12-15); mute and solo in the
              gutter. The row's automation button: its mode. -->
@@ -39,68 +42,108 @@
           <Vector name="Drums" w=24 h=24 geometry="M5,11 L19,11 L19,18 L5,18 Z M5,11 L19,18 M19,11 L5,18 M7,4 L11,9 M17,4 L13,9" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 4" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
           <Vector name="Guitar" w=24 h=24 geometry="M19,4 L13,10 M17,3 L20,6 M13,10 L10,9 L6,12 L5,16 L8,19 L12,18 L15,14 L14,11 Z M9,14 L10,15" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 5" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
         </Frame>
-        <Text name="Name" w=96 h=15 size=11 truncate="end" bind:w="max((h >= 38 || h < 22 ? min(w - 6, 288) : min(w - 30, 131)) - row.lead, 0)" bind:x="h >= 38 || h < 22 ? row.lead : row.lead + 24" bind:y="h >= 64 ? 4 : h >= 38 ? 0 : (h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + (h >= 58 ? 24 : min(24, max(h - 2, 1))) / 2 + 0.35 * row.name_size - 0.8 * row.name_size - 1" bind:size="row.name_size" bind:text="row.name" bind:fill="luma(track.tint) > 0.5 ? #18181b : (luma(track.tint) > 0.08 ? #fafafa : (track.selected ? #e4e4e7 : #a1a1aa))">Track</Text>
-        <Rectangle name="Renaming" w=97 h=15 bind:x="h >= 38 || h < 22 ? row.lead : row.lead + 24" bind:y="h >= 64 ? 4 : h >= 38 ? 0 : (h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + 4" bind:w="max((h >= 38 || h < 22 ? min(w - 6, 288) : min(w - 30, 131)) - row.lead, 0)" bind:fill="alpha($accent, 0.35)" bind:visible="row.renaming" />
-        <Rectangle name="%meter" x=291 y=2 w=4 h=66 bind:h="max(h - 4, 1)" arg:ink="$meter.safe" />
+        <Text name="Name" w=96 h=15 size=11 truncate="end" bind:w="max((h >= 38 || h < 22 ? min(w - 6, 288 - row.less) : (row.less > 20 ? 216 : min(w - 30, 131)) - row.less) - row.lead, 0)" bind:x="h >= 38 || h < 22 ? row.lead : row.lead + 24" bind:y="h >= 64 ? 4 : h >= 38 ? 0 : (h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + (h >= 58 ? 24 : min(24, max(h - 2, 1))) / 2 + 0.35 * row.name_size - 0.8 * row.name_size - 1" bind:size="row.name_size" bind:text="row.name" bind:fill="luma(track.tint) > 0.5 ? #18181b : (luma(track.tint) > 0.08 ? #fafafa : (track.selected ? #e4e4e7 : #a1a1aa))">Track</Text>
+        <Rectangle name="Renaming" w=97 h=15 bind:x="h >= 38 || h < 22 ? row.lead : row.lead + 24" bind:y="h >= 64 ? 4 : h >= 38 ? 0 : (h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + 4" bind:w="max((h >= 38 || h < 22 ? min(w - 6, 288 - row.less) : (row.less > 20 ? 216 : min(w - 30, 131)) - row.less) - row.lead, 0)" bind:fill="alpha($accent, 0.35)" bind:visible="row.renaming" />
+        <Rectangle name="%meter" x=291 bind:x="291 - row.less" y=2 w=4 h=66 bind:h="max(h - 4, 1)" arg:ink="$meter.safe" />
         <!-- The automation button: the right end of the second line, under FX,
              where no indent brings the icon or the rail; an armed track's
              input field ends short of it (#1672). -->
-        <Frame name="Envelopes" x=248 y=38 bind:y="h >= 64 ? 42 : 38" w=36 h=16 bind:visible="h >= 58 && ui.automation">
+        <Frame name="Envelopes" x=248 bind:x="248 - row.less" y=38 bind:y="h >= 64 ? 42 : 38" w=36 h=16 bind:visible="h >= 58 && ui.automation">
           <Rectangle name="Face" w=36 h=16 radius=3 bind:fill="alpha(mix(track.tint, #09090b, 0.72), track.selected || ui.hover == \"envelopes\" ? 1 : 0.45)" />
           <Text name="Mode" y=2 w=36 h=12 size=10 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : alpha(#f4f4f5, track.selected || ui.hover == \"envelopes\" ? 1 : 0.7))))))">Trim</Text>
         </Frame>
-        <Frame name="@envelopes" x=248 y=38 bind:y="h >= 64 ? 42 : 38" w=36 h=20 bind:visible="h >= 58 && ui.automation" />
-        <Frame name="Folder tools" bind:x="clamp(row.lead - 2, 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=16 bind:visible="h >= 58 && track.folder">
+        <Frame name="@envelopes" x=248 bind:x="248 - row.less" y=38 bind:y="h >= 64 ? 42 : 38" w=36 h=20 bind:visible="h >= 58 && ui.automation" />
+        <Frame name="Folder tools" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=16 bind:visible="h >= 58 && track.folder">
           <Rectangle name="Hits face" w=34 h=16 radius=3 bind:fill="alpha(mix(track.tint, #09090b, 0.72), track.selected || ui.hover == \"hits\" ? 1 : 0.45)" />
           <Text name="Hits" w=34 y=2 h=12 size=10 text-align="center" bind:fill="alpha(#f4f4f5, track.selected || ui.hover == \"hits\" ? 1 : 0.7)">Hits</Text>
         </Frame>
-        <Frame name="Comp tool" bind:x="clamp(row.lead - 2, 56, 164) + (track.folder ? 38 : 0)" y=38 bind:y="h >= 64 ? 42 : 38" w=58 h=16 bind:visible="h >= 58 && (track.folder || (!track.armed && track.lanes > 1))">
-          <Rectangle name="Comp face" x=0 w=58 h=16 radius=3 bind:fill="alpha(mix(track.tint, #09090b, 0.72), track.selected || ui.hover == \"best-comp\" ? 1 : 0.45)" />
-          <Text name="Best comp" x=0 y=2 w=58 h=12 size=10 text-align="center" bind:fill="alpha(#f4f4f5, track.selected || ui.hover == \"best-comp\" ? 1 : 0.7)">Best comp</Text>
+        <Frame name="Comp tool" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164) + (track.folder ? 38 : 0)" y=38 bind:y="h >= 64 ? 42 : 38" w=58 bind:w="row.less > 20 ? 38 : 58" h=16 bind:visible="h >= 58 && (track.folder || (!track.armed && track.lanes > 1))">
+          <Rectangle name="Comp face" x=0 w=58 bind:w="row.less > 20 ? 38 : 58" h=16 radius=3 bind:fill="alpha(mix(track.tint, #09090b, 0.72), track.selected || ui.hover == \"best-comp\" ? 1 : 0.45)" />
+          <Text name="Best comp" x=0 y=2 w=58 bind:w="row.less > 20 ? 38 : 58" h=12 size=10 text-align="center" bind:text="row.less > 20 ? \"Comp\" : \"Best comp\"" bind:fill="alpha(#f4f4f5, track.selected || ui.hover == \"best-comp\" ? 1 : 0.7)">Best comp</Text>
         </Frame>
-        <Frame name="@hits" bind:x="clamp(row.lead - 2, 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=20 bind:visible="h >= 58 && track.folder" />
-        <Frame name="@best-comp" bind:x="clamp(row.lead - 2, 56, 164) + (track.folder ? 38 : 0)" y=38 bind:y="h >= 64 ? 42 : 38" w=58 h=20 bind:visible="h >= 58 && (track.folder || (!track.armed && track.lanes > 1))" />
+        <Frame name="@hits" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=20 bind:visible="h >= 58 && track.folder" />
+        <Frame name="@best-comp" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164) + (track.folder ? 38 : 0)" y=38 bind:y="h >= 64 ? 42 : 38" w=58 bind:w="row.less > 20 ? 38 : 58" h=20 bind:visible="h >= 58 && (track.folder || (!track.armed && track.lanes > 1))" />
         <!-- Lanes: in the gutter under mute and solo (the owner, 2026-12-15), only on a
              track with more than one take lane (the owner, 2026-12-16). -->
-        <Frame name="Lanes" x=298 y=38 bind:y="h >= 64 ? 42 : 38" w=43 h=16 bind:visible="h >= 58 && ((!track.folder && track.lanes > 1) || track.collapsed)">
+        <Frame name="Lanes" x=298 bind:x="298 - row.less" y=38 bind:y="h >= 64 ? 42 : 38" w=43 h=16 bind:visible="h >= 58 && ((!track.folder && track.lanes > 1) || track.collapsed)">
           <Rectangle name="Lanes face" w=43 h=16 radius=3 bind:fill="mix(track.tint, #09090b, 0.72)" />
           <Text name="Lanes label" w=43 y=2 h=12 size=10 text-align="center" fill="#f4f4f5">Lanes</Text>
         </Frame>
-        <Frame name="@lanes" x=298 y=38 bind:y="h >= 64 ? 42 : 38" w=43 h=20 bind:visible="h >= 58 && ((!track.folder && track.lanes > 1) || track.collapsed)" />
+        <Frame name="@lanes" x=298 bind:x="298 - row.less" y=38 bind:y="h >= 64 ? 42 : 38" w=43 h=20 bind:visible="h >= 58 && ((!track.folder && track.lanes > 1) || track.collapsed)" />
         <Frame name="Row two" w=343 h=70 bind:visible="h >= 58 && track.armed && !track.folder">
           <!-- Monitoring: off, on (lit), or auto (lit dimmer, "Auto"). -->
-          <Rectangle name="Monitor" bind:x="clamp(row.lead - 2, 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=20 bind:fill="track.monitor == 1 ? alpha($accent, 0.45) : (track.monitor == 2 ? alpha($accent, 0.2) : #0a0a0c)" />
-          <Text name="Monitor label" bind:x="clamp(row.lead - 2, 56, 164)" y=43 bind:y="h >= 64 ? 47 : 43" w=34 h=14 size=10 text-align="center" bind:text="track.monitor == 2 ? \"Auto\" : \"Mon\"" bind:fill="track.monitor == 0 ? #71717a : #fafafa">Mon</Text>
-          <Rectangle name="Input" bind:x="clamp(row.lead - 2, 56, 164) + 35" y=38 bind:y="h >= 64 ? 42 : 38" w=195 h=20 bind:w="(ui.automation ? 211 : 251) - clamp(row.lead - 2, 56, 164)" fill="#0a0a0c" />
-          <Text name="Input name" bind:x="clamp(row.lead - 2, 56, 164) + 38" y=42.2 bind:y="h >= 64 ? 46.2 : 42.2" w=175 bind:w="(ui.automation ? 191 : 231) - clamp(row.lead - 2, 56, 164)" truncate="middle" h=15 size=11 text-align="center" bind:text="row.input" fill="#a1a1aa">None</Text>
-          <Vector name="Caret" x=272 bind:x="ui.automation ? 232 : 272" y=46 bind:y="h >= 64 ? 50 : 46" w=7 h=4 geometry="M 0 0 L 7 0 L 3.5 4 Z" fill="#71717a" />
+          <Rectangle name="Monitor" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=20 bind:fill="track.monitor == 1 ? alpha($accent, 0.45) : (track.monitor == 2 ? alpha($accent, 0.2) : #0a0a0c)" />
+          <Text name="Monitor label" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" y=43 bind:y="h >= 64 ? 47 : 43" w=34 h=14 size=10 text-align="center" bind:text="track.monitor == 2 ? \"Auto\" : \"Mon\"" bind:fill="track.monitor == 0 ? #71717a : #fafafa">Mon</Text>
+          <Rectangle name="Input" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164) + 35" y=38 bind:y="h >= 64 ? 42 : 38" w=195 h=20 bind:w="(ui.automation ? 211 : 251) - row.less - clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" fill="#0a0a0c" />
+          <Text name="Input name" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164) + 38" y=42.2 bind:y="h >= 64 ? 46.2 : 42.2" w=175 bind:w="(ui.automation ? 191 : 231) - row.less - clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" truncate="middle" h=15 size=11 text-align="center" bind:text="row.input" fill="#a1a1aa">None</Text>
+          <Vector name="Caret" x=272 bind:x="(ui.automation ? 232 : 272) - row.less" y=46 bind:y="h >= 64 ? 50 : 46" w=7 h=4 geometry="M 0 0 L 7 0 L 3.5 4 Z" fill="#71717a" />
         </Frame>
-        <Instance name="Mute" of="mute" w=21 h=20 bind:x="298" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)) / 2" bind:scale-y="(min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20) / 20)" arg:on="track.mute" />
-        <Instance name="Solo" of="solo" w=21 h=20 bind:x="320" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)) / 2" bind:scale-y="(min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20) / 20)" arg:on="track.solo" />
-        <Instance name="FX" of="fx" w=36 h=22 bind:x="248" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" arg:count="track.fx" />
-        <Instance name="Routing" of="routing" w=28 h=22 bind:x="214" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" arg:parent_send="track.parent_send" arg:sends="track.sends" arg:receives="track.receives" />
-        <Instance name="Phase" of="phase" w=16 h=16 bind:x="320" bind:y="h - 24" bind:visible="h >= 94" arg:on="track.phase" />
+        <Instance name="Mute" of="mute" w=21 h=20 bind:x="298 - row.less" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)) / 2" bind:scale-y="(min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20) / 20)" arg:on="track.mute" />
+        <Instance name="Solo" of="solo" w=21 h=20 bind:x="320 - row.less" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)) / 2" bind:scale-y="(min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20) / 20)" arg:on="track.solo" />
+        <Instance name="FX" of="fx" w=36 h=22 bind:x="248 - row.less" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" arg:count="track.fx" />
+        <Instance name="Routing" of="routing" w=28 h=22 bind:x="214 - row.less" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && row.less <= 20" arg:parent_send="track.parent_send" arg:sends="track.sends" arg:receives="track.receives" />
+        <Instance name="Phase" of="phase" w=16 h=16 bind:x="320 - row.less" bind:y="h - 24" bind:visible="h >= 94" arg:on="track.phase" />
         <Instance name="Arm" of="arm" w=20 h=20 bind:x="row.lead" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - 20) / 2" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && ui.recording" arg:armed="track.armed" arg:behind="$field" />
-        <Instance name="Volume" of="volume" w=24 h=24 bind:x="169 - 12 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1)" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:scale="min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1)" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" arg:value="track.fader" />
-        <Instance name="Pan" of="pan" w=24 h=25 bind:x="184" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - 25 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 25, 1)) / 2" bind:scale="min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 25, 1)" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" arg:value="track.pan" />
-        <Rectangle name="Name hover" w=97 h=1 bind:x="h >= 38 || h < 22 ? row.lead : row.lead + 24" bind:y="h >= 64 ? 17 : h >= 38 ? 13 : (h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + (h >= 58 ? 24 : min(24, max(h - 2, 1))) - 1" bind:w="max((h >= 38 || h < 22 ? min(w - 6, 288) : min(w - 30, 131)) - row.lead, 0)" fill="#38bdf8" bind:visible="!!(ui.pressed == \"name\" || (ui.hover == \"name\" && ui.pressed == \"\"))" />
-        <Frame name="@name" w=10 h=10 bind:x="h >= 38 || h < 22 ? row.lead : row.lead + 24" bind:y="h >= 64 ? 4 : h >= 38 ? 0 : (h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="max((h >= 38 || h < 22 ? min(w - 6, 288) : min(w - 30, 131)) - row.lead, 0)" bind:h="(h >= 38 ? 14 : min(24, max(h - 2, 1)))" />
+        <Instance name="Volume" of="volume" w=24 h=24 bind:x="169 - row.less + (row.less > 20 ? 34 : 0) - 12 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1)" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:scale="min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1)" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && (row.less <= 20 || h >= 38)" arg:value="track.fader" />
+        <Instance name="Pan" of="pan" w=24 h=25 bind:x="184 - row.less + (row.less > 20 ? 34 : 0)" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - 25 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 25, 1)) / 2" bind:scale="min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 25, 1)" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && (row.less <= 20 || h >= 38)" arg:value="track.pan" />
+        <Rectangle name="Name hover" w=97 h=1 bind:x="h >= 38 || h < 22 ? row.lead : row.lead + 24" bind:y="h >= 64 ? 17 : h >= 38 ? 13 : (h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + (h >= 58 ? 24 : min(24, max(h - 2, 1))) - 1" bind:w="max((h >= 38 || h < 22 ? min(w - 6, 288 - row.less) : (row.less > 20 ? 216 : min(w - 30, 131)) - row.less) - row.lead, 0)" fill="#38bdf8" bind:visible="!!(ui.pressed == \"name\" || (ui.hover == \"name\" && ui.pressed == \"\"))" />
+        <Frame name="@name" w=10 h=10 bind:x="h >= 38 || h < 22 ? row.lead : row.lead + 24" bind:y="h >= 64 ? 4 : h >= 38 ? 0 : (h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="max((h >= 38 || h < 22 ? min(w - 6, 288 - row.less) : (row.less > 20 ? 216 : min(w - 30, 131)) - row.less) - row.lead, 0)" bind:h="(h >= 38 ? 14 : min(24, max(h - 2, 1)))" />
         <Frame name="@folder-art" w=24 h=24 bind:x="row.icon_x" bind:y="row.icon_y" bind:w="row.icon_size" bind:h="row.icon_size" bind:visible="track.folder && row.icon" />
         <Frame name="@folder" w=10 h=10 bind:x="row.indent" bind:y="0" bind:w="20" bind:h="min(h, 16)" bind:visible="track.folder" />
         <Frame name="@number" w=10 h=10 bind:x="row.indent" bind:y="track.folder ? 16 : 0" bind:w="20" bind:h="track.folder ? max(h - 16, 1) : h" />
-        <Frame name="@fx" w=10 h=10 bind:x="248" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="36" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
-        <Frame name="@routing" w=10 h=10 bind:x="214" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="26" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
-        <Frame name="@pan" w=10 h=10 bind:x="184" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="25" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
-        <Frame name="@volume" w=10 h=10 bind:x="169 - (((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) ? 24 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1) : 24) / 2" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="(((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) ? 24 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1) : 24)" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
+        <Frame name="@fx" w=10 h=10 bind:x="248 - row.less" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="36" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
+        <Frame name="@routing" w=10 h=10 bind:x="214 - row.less" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="26" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && row.less <= 20" />
+        <Frame name="@pan" w=10 h=10 bind:x="184 - row.less + (row.less > 20 ? 34 : 0)" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="25" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && (row.less <= 20 || h >= 38)" />
+        <Frame name="@volume" w=10 h=10 bind:x="169 - row.less + (row.less > 20 ? 34 : 0) - (((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) ? 24 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1) : 24) / 2" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="(((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) ? 24 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1) : 24)" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && (row.less <= 20 || h >= 38)" />
         <Frame name="@arm" w=10 h=10 bind:x="row.lead" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="24" bind:h="min(24, h - 2)" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && ui.recording" />
-        <Frame name="@solo" w=10 h=10 bind:x="319" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="24" bind:h="min(24, max(h - 2, 1))" />
-        <Frame name="@mute" w=10 h=10 bind:x="295" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="24" bind:h="min(24, max(h - 2, 1))" />
-        <Frame name="@monitor" bind:x="clamp(row.lead - 2, 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=20 bind:visible="h >= 58 && track.armed && !track.folder" />
-        <Frame name="@input" bind:x="clamp(row.lead - 2, 56, 164) + 35" y=38 bind:y="h >= 64 ? 42 : 38" w=195 h=20 bind:w="(ui.automation ? 211 : 251) - clamp(row.lead - 2, 56, 164)" bind:visible="h >= 58 && track.armed && !track.folder" />
-        <Frame name="@phase" w=10 h=10 bind:x="320" bind:y="h - 24" bind:w="16" bind:h="16" bind:visible="h >= 94" />
+        <Frame name="@solo" w=10 h=10 bind:x="319 - row.less" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="24" bind:h="min(24, max(h - 2, 1))" />
+        <Frame name="@mute" w=10 h=10 bind:x="295 - row.less" bind:y="(h >= 64 ? 18 : h >= 38 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="24" bind:h="min(24, max(h - 2, 1))" />
+        <Frame name="@monitor" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=20 bind:visible="h >= 58 && track.armed && !track.folder" />
+        <Frame name="@input" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164) + 35" y=38 bind:y="h >= 64 ? 42 : 38" w=195 h=20 bind:w="(ui.automation ? 211 : 251) - row.less - clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" bind:visible="h >= 58 && track.armed && !track.folder" />
+        <Frame name="@phase" w=10 h=10 bind:x="320 - row.less" bind:y="h - 24" bind:w="16" bind:h="16" bind:visible="h >= 94" />
       </Frame>
     </Frame>
 
+  </Page>
+
+  <!-- A track's row for fingers (a phone's page of tracks), over whatever is
+       behind it: `tcp.row`'s fields and names. Its block is one thing to a
+       finger: the name and the volume in dB, over the line the volume is
+       dragged along, which its level fills in the track's colour (`%meter`)
+       under the fader's mark (`%mark`). The block starts 20 px in and 16
+       more a folder; it ends 136 px from the right, 180 with record there.
+       The dB give way to a name with under 48 px. Then record (in the
+       recording mode), FX, mute and solo, 44 px each to press. -->
+  <Page name="tcp.finger">
+    <Frame name="Row" w=402 h=60>
+      <Rectangle name="Selected" w=402 h=60 bind:w="w" bind:h="h" bind:fill="$local.finger.selected" bind:visible="track.selected" />
+      <Rectangle name="Rule" x=20 y=59 w=382 h=1 bind:y="h - 1" bind:w="w - 20" bind:fill="$local.finger.rule" />
+      <Frame name="Fold" x=18 y=17.5 w=14 h=14 bind:x="20 + 16 * min(track.depth, 3) - 2" bind:y="h / 2 - 12.5" bind:visible="track.folder">
+        <Vector name="Open" w=14 h=14 geometry="M3.5,5.25 L7,8.75 L10.5,5.25" stroke-weight=1.3 stroke-cap="round" stroke-join="round" bind:stroke="$local.finger.faint" bind:visible="!track.collapsed" />
+        <Vector name="Shut" w=14 h=14 geometry="M5.25,3.5 L8.75,7 L5.25,10.5" stroke-weight=1.3 stroke-cap="round" stroke-join="round" bind:stroke="$local.finger.faint" bind:visible="track.collapsed" />
+      </Frame>
+      <Text name="Name" x=20 y=14 w=194 h=21 size=17 truncate="end" bind:x="20 + 16 * min(track.depth, 3) + (track.folder ? 18 : 0)" bind:y="h / 2 - 16" bind:w="max(w - (ui.recording ? 180 : 136) - (20 + 16 * min(track.depth, 3) + (track.folder ? 18 : 0)) - ((w - (ui.recording ? 180 : 136) - (20 + 16 * min(track.depth, 3) + (track.folder ? 18 : 0)) >= 108) ? 52 : 0), 0)" bind:size="row.name_size" bind:text="row.name" bind:fill="track.mute ? $local.finger.muted : $local.finger.text" bind:visible="!row.renaming">Track</Text>
+      <Text name="Volume" x=218 y=16.5 w=48 h=16 size=13 text-align="right" bind:x="w - (ui.recording ? 180 : 136) - 48" bind:y="h / 2 - 13.5" bind:text="track.volume < 0.00003 ? \"−∞\" : (round(db(track.volume) * 10) < 0 ? \"−\" : \"\") + fmt(abs(round(db(track.volume) * 10)) / 10, 1)" bind:fill="$local.finger.faint" bind:visible="(w - (ui.recording ? 180 : 136) - (20 + 16 * min(track.depth, 3) + (track.folder ? 18 : 0)) >= 108)">0.0</Text>
+      <Rectangle name="Line" x=20 y=43 w=246 h=3 radius=1.5 bind:x="20 + 16 * min(track.depth, 3)" bind:y="h / 2 + 13" bind:w="w - (ui.recording ? 180 : 136) - (20 + 16 * min(track.depth, 3))" bind:fill="$local.finger.line" />
+      <Rectangle name="%meter" x=20 y=43 w=246 h=3 bind:x="20 + 16 * min(track.depth, 3)" bind:y="h / 2 + 13" bind:w="w - (ui.recording ? 180 : 136) - (20 + 16 * min(track.depth, 3))" arg:ink="track.color" />
+      <Rectangle name="Mark" x=194 y=39 w=3 h=11 radius=1.5 bind:x="20 + 16 * min(track.depth, 3) + track.fader * (w - (ui.recording ? 180 : 136) - (20 + 16 * min(track.depth, 3)) - 3)" bind:y="h / 2 + 9" bind:fill="$local.finger.mark" />
+      <Rectangle name="%mark" x=194 y=39 w=3 h=11 bind:x="20 + 16 * min(track.depth, 3) + track.fader * (w - (ui.recording ? 180 : 136) - (20 + 16 * min(track.depth, 3)) - 3)" bind:y="h / 2 + 9" arg:ink="$local.finger.mark" />
+      <Rectangle name="Arm" x=253 y=24 w=12 h=12 radius=6 bind:x="w - 149" bind:y="h / 2 - 6" bind:fill="track.armed ? $local.finger.record : $local.finger.off" bind:visible="ui.recording" />
+      <Text name="FX" x=275 y=20.5 w=44 h=19 size=15 weight=500 text-align="center" bind:x="w - 127" bind:y="h / 2 - 9.5" bind:fill="$local.finger.fx">FX</Text>
+      <Rectangle name="Mute on" x=321 y=16 w=28 h=28 radius=14 bind:x="w - 81" bind:y="h / 2 - 14" bind:fill="$local.finger.mute" bind:visible="track.mute" />
+      <Text name="Mute" x=313 y=20.5 w=44 h=19 size=15 weight=600 text-align="center" bind:x="w - 89" bind:y="h / 2 - 9.5" bind:fill="track.mute ? $local.finger.mute_ink : $local.finger.button">M</Text>
+      <Rectangle name="Solo on" x=359 y=16 w=28 h=28 radius=14 bind:x="w - 43" bind:y="h / 2 - 14" bind:fill="$local.finger.solo" bind:visible="track.solo" />
+      <Text name="Solo" x=351 y=20.5 w=44 h=19 size=15 weight=600 text-align="center" bind:x="w - 51" bind:y="h / 2 - 9.5" bind:fill="track.solo ? $local.finger.solo_ink : $local.finger.button">S</Text>
+      <!-- The block's two: a tap on either picks the track, a finger along
+           either drags the volume. -->
+      <Frame name="@name" x=20 w=194 h=36 bind:x="(track.folder ? max(20 + 16 * min(track.depth, 3) + 18, 44) : 20 + 16 * min(track.depth, 3))" bind:w="max(w - (ui.recording ? 180 : 136) - (track.folder ? max(20 + 16 * min(track.depth, 3) + 18, 44) : 20 + 16 * min(track.depth, 3)) - ((w - (ui.recording ? 180 : 136) - (20 + 16 * min(track.depth, 3) + (track.folder ? 18 : 0)) >= 108) ? 52 : 0), 0)" bind:h="h / 2 + 6" />
+      <Frame name="@volume" x=20 y=36 w=246 h=24 bind:x="(track.folder ? max(20 + 16 * min(track.depth, 3) + 18, 44) : 20 + 16 * min(track.depth, 3))" bind:y="h / 2 + 6" bind:w="max(w - (ui.recording ? 180 : 136) - (track.folder ? max(20 + 16 * min(track.depth, 3) + 18, 44) : 20 + 16 * min(track.depth, 3)), 0)" bind:h="h / 2 - 6" />
+      <Frame name="@folder" w=44 h=60 bind:w="max(20 + 16 * min(track.depth, 3) + 18, 44)" bind:h="h" bind:visible="track.folder" />
+      <Frame name="@arm" x=226 w=44 h=60 bind:x="w - 176" bind:h="h" bind:visible="ui.recording" />
+      <Frame name="@fx" x=270 w=44 h=60 bind:x="w - 132" bind:h="h" />
+      <Frame name="@mute" x=314 w=44 h=60 bind:x="w - 88" bind:h="h" />
+      <Frame name="@solo" x=358 w=44 h=60 bind:x="w - 44" bind:h="h" />
+    </Frame>
   </Page>
 
   <!-- An envelope lane's row: arm, bypass, its name, a fader and the
@@ -113,15 +156,15 @@
       <Frame name="Flow" x=24 y=14 w=313 h=20 bind:y="max((h - 20) / 2, 1)">
         <Rectangle name="Arm" w=18 h=18 y=1 radius=9 bind:fill="envelope.armed ? $rec : $hardware" />
         <Rectangle name="Bypass" x=22 y=1 w=18 h=18 radius=2 bind:fill="envelope.bypassed ? $hardware.mark : $hardware" />
-        <Text name="Name" x=44 y=3 w=145 h=15 size=12 truncate="end" bind:text="lane.name" bind:fill="lighten($hardware.mark, 0.35)">Volume</Text>
+        <Text name="Name" x=44 y=3 w=145 bind:w="145 - (w >= 230 ? max(343 - w, 0) : 0) + ((w >= 230 ? max(343 - w, 0) : 0) > 20 ? 28 : 0)" h=15 size=12 truncate="end" bind:text="lane.name" bind:fill="lighten($hardware.mark, 0.35)">Volume</Text>
         <Text name="ArmLabel" x=0 y=3 w=18 h=14 size=11 text-align="center" bind:fill="#ffffff">R</Text>
         <Text name="BypassLabel" x=22 y=3 w=18 h=14 size=11 text-align="center" bind:fill="envelope.bypassed ? #18181b : #f0f0f2">B</Text>
-        <Text name="Readout" x=188 y=4 w=88 h=14 size=11 text-align="right" bind:text="envelope.readout" bind:fill="$accent">0.0 dB</Text>
-        <Text name="Hide" x=286 y=4 w=27 h=14 size=14 text-align="center" bind:fill="#f0f0f2">−</Text>
+        <Text name="Readout" x=188 bind:x="188 - (w >= 230 ? max(343 - w, 0) : 0) + ((w >= 230 ? max(343 - w, 0) : 0) > 20 ? 32 : 0)" y=4 w=88 bind:w="(w >= 230 ? max(343 - w, 0) : 0) > 20 ? 56 : 88" h=14 size=11 text-align="right" bind:text="envelope.readout" bind:fill="$accent">0.0 dB</Text>
+        <Text name="Hide" x=286 bind:x="286 - (w >= 230 ? max(343 - w, 0) : 0)" y=4 w=27 h=14 size=14 text-align="center" bind:fill="#f0f0f2">−</Text>
       </Frame>
       <Frame name="@arm" x=23 w=21 h=20 bind:y="max((h - 20) / 2, 1)" />
       <Frame name="@bypass" x=44 w=22 h=20 bind:y="max((h - 20) / 2, 1)" />
-      <Frame name="@hide" x=310 w=27 h=20 bind:y="max((h - 20) / 2, 1)" />
+      <Frame name="@hide" x=310 bind:x="310 - (w >= 230 ? max(343 - w, 0) : 0)" w=27 h=20 bind:y="max((h - 20) / 2, 1)" />
     </Frame>
   </Page>
 
