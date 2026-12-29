@@ -1107,11 +1107,11 @@ pub struct SampleEngine {
     /// normal CC59 / cycle / random behaviour.
     forced_rr: Option<u32>,
     /// The turn of the note being played now (`turns.rs`).
-    turn: Option<midi::Turn>,
+    turn: Option<::midi::Turn>,
     /// The next note-on's.
-    next_turn: Option<midi::Turn>,
+    next_turn: Option<::midi::Turn>,
     /// Each key's last strike's, for its key-up.
-    key_turns: Vec<Option<midi::Turn>>,
+    key_turns: Vec<Option<::midi::Turn>>,
     /// Document-scheduler arrival alignment for the CURRENT dispatch: wall
     /// frames from now to the note's grid tick (the schedule's pre-roll
     /// lead). While `Some`, every attack voice spawned is held back by
