@@ -13976,6 +13976,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "listen-link"
+version = "26.12.3"
+dependencies = [
+ "base64 0.22.1",
+ "blake3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "litemap"
 version = "0.7.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -23460,6 +23471,7 @@ name = "sound-link"
 version = "26.12.3"
 dependencies = [
  "iroh",
+ "listen-link",
  "n0-future",
  "noq-proto",
  "sound-stream",
@@ -23996,6 +24008,7 @@ dependencies = [
  "app-frame",
  "app-shell",
  "app-shell-native",
+ "arboard",
  "architect-luau",
  "architect-mcp",
  "architect-process-view",
@@ -24104,6 +24117,7 @@ dependencies = [
  "lighting-item-view",
  "lighting-lens",
  "lights",
+ "listen-link",
  "loading",
  "loading-view",
  "lyrics-view",
@@ -24293,6 +24307,7 @@ dependencies = [
  "lighting-pictures",
  "limiter",
  "limiter-engine",
+ "listen-link",
  "live-tap",
  "loopback-carrier",
  "media",
@@ -24776,6 +24791,7 @@ dependencies = [
  "launcher-model",
  "launcher-view",
  "lighting-item",
+ "listen-link",
  "lyrics-view",
  "media",
  "mixer",
@@ -24840,6 +24856,7 @@ dependencies = [
  "iroh-carrier",
  "js-sys",
  "kept-drive-access",
+ "listen-link",
  "media",
  "pollster",
  "project",
