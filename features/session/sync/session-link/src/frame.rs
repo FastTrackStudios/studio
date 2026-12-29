@@ -7,6 +7,7 @@
 //! | `Version` | "here is what I have" | the next one, a heartbeat later, does the job |
 //! | `Session` | someone joining, their presence, leaving | the next one replaces it |
 //! | `Document` | which document the session is of, from who shares it | the next one, a heartbeat later, does the job |
+//! | `Refused` | a copy's changes aren't taken: it holds another song ([`crate::door`]) | it's led to let go of it all the same |
 //!
 //! The first byte says which; an update and a version are the document's
 //! own bytes after it, a session frame its author and actions as JSON. A
@@ -38,6 +39,9 @@ const DOCUMENT: u8 = 4;
 /// Which document the session is of: 8 bytes, little-endian. A program from
 /// before it drops it, as any frame it can't read.
 const SHOWN: u8 = 5;
+/// A copy's changes weren't taken into this document: 8 bytes, little-endian.
+/// Dropped by a program from before it.
+const REFUSED: u8 = 6;
 
 /// One message between the copies of a session.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,6 +57,9 @@ pub enum Frame {
     /// says it, so a copy left on the last song is never taken for a song
     /// they opened.
     Document(u64),
+    /// Whoever this is sent to holds another song under this document's name:
+    /// nothing it sends is taken until it has let go of it.
+    Refused(u64),
 }
 
 /// Session actions, and who they're by.
@@ -69,6 +76,7 @@ impl Frame {
             Frame::Version(version) => (VERSION, version.0.clone()),
             Frame::Session(said) => (SESSION, serde_json::to_vec(said).expect("session actions are plain data")),
             Frame::Document(document) => (SHOWN, document.to_le_bytes().to_vec()),
+            Frame::Refused(document) => (REFUSED, document.to_le_bytes().to_vec()),
         };
         [&[kind][..], &body].concat()
     }
@@ -81,6 +89,7 @@ impl Frame {
             VERSION => Some(Frame::Version(Version(body.to_vec()))),
             SESSION => serde_json::from_slice(body).ok().map(Frame::Session),
             SHOWN => body.try_into().ok().map(|document| Frame::Document(u64::from_le_bytes(document))),
+            REFUSED => body.try_into().ok().map(|document| Frame::Refused(u64::from_le_bytes(document))),
             _ => None,
         }
     }
@@ -262,6 +271,7 @@ mod tests {
             Frame::Update(Update(Vec::new())),
             Frame::Version(Version::NOTHING),
             Frame::Document(u64::MAX - 1),
+            Frame::Refused(3),
             Frame::Session(Said {
                 by,
                 actions: vec![SessionAction::SetPresence {

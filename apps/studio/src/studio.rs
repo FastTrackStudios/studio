@@ -854,6 +854,13 @@ impl Studio {
         self.publish_presence(now_ms);
     }
 
+    /// What this window has, when the computer whose session it's in refuses
+    /// it: it isn't of the song there.
+    pub fn refused(&self) -> Option<Option<sync::Update>> {
+        let is_refused = self.host.is_refused();
+        is_refused.then(|| self.shared.updates_since(sync::Version::NOTHING).ok().flatten())
+    }
+
     /// This window's copy is of `document` (the engine's song, as the hub
     /// says): frames of another document are dropped, never merged.
     pub fn set_document(&self, document: Option<u64>) {

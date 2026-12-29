@@ -118,8 +118,19 @@ struct Notices {
     other: Vec<String>,
 }
 
-fn urgent_message(message: &str) -> bool {
-    message.starts_with("Recording stopped") || message.contains("couldn't be saved") || message.contains("wasn't kept")
+/// What can't wait, in a word or two: it opens the list, on a phone too.
+pub(crate) fn urgent_message(message: &str) -> Option<&'static str> {
+    if message.starts_with("Recording stopped") {
+        Some("Recording stopped")
+    } else if message.contains("couldn't be saved") || message.contains("wasn't kept") {
+        Some("Changes not saved")
+    } else if message.starts_with(studio_engine::NOT_OF_THE_SONG) {
+        Some("Changes not taken")
+    } else if message.starts_with(studio_engine::ANOTHER_SONG_IN_IT) {
+        Some("Two songs mixed")
+    } else {
+        None
+    }
 }
 
 fn notices(screen: &Screen) -> Notices {
@@ -147,17 +158,9 @@ fn notices(screen: &Screen) -> Notices {
         list.urgent.push("Save failed".into());
     }
     if let Some(told) = screen.told.read().as_deref() {
-        if urgent_message(told) {
-            list.urgent.push(
-                if told.starts_with("Recording stopped") {
-                    "Recording stopped"
-                } else {
-                    "Changes not saved"
-                }
-                .into(),
-            );
-        } else {
-            list.other.push("Song notice".into());
+        match urgent_message(told) {
+            Some(short) => list.urgent.push(short.into()),
+            None => list.other.push("Song notice".into()),
         }
     }
     if let Some(finding) = crate::missing_media::current(screen) {
@@ -409,7 +412,7 @@ pub(crate) fn Bar() -> Element {
                     }
                 }
             }
-            if !stage || screen.told.read().as_deref().is_some_and(urgent_message) {
+            if !stage || screen.told.read().as_deref().is_some_and(|told| urgent_message(told).is_some()) {
                 crate::unwritten::ToldHere {}
             }
             if !stage || list.save_refused { crate::screen::RefusedLine {} }

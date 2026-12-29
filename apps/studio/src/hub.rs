@@ -29,6 +29,9 @@ const APART_EVERY: std::time::Duration = std::time::Duration::from_millis(2);
 /// frames do it every 120, half a second at 240 Hz).
 const HEARTBEAT_EVERY_MS: f64 = 500.0;
 
+/// How long until what couldn't be kept here is tried again.
+const REFUSED_AGAIN_MS: f64 = 5_000.0;
+
 /// The engine, on the carrier.
 pub struct Hub {
     /// Home turned listening by the references on: a set opened to be
@@ -99,6 +102,8 @@ struct Following {
     /// one's leaving, arriving after, would take the new one off the
     /// engine's list of peers, and it would never be answered).
     rejoins: u64,
+    /// When what the other computer refused was last tried to be kept.
+    refused_ms: Option<f64>,
 }
 
 impl Hub {
@@ -456,6 +461,7 @@ impl Hub {
         if self.engine_is_opening() {
             return false;
         }
+        self.begin_again_if_refused(now_ms);
         let performance = self.engine.performer().and_then(|performer| performer.performance());
         let song = performance.as_ref().map(|p| (p.setlist.clone(), p.current));
         let now = Opened {
@@ -534,6 +540,39 @@ impl Hub {
         // Whatever the engine had announced was for the old copies.
         self.announce();
         followed
+    }
+
+    /// The computer whose song this is refuses what's here: it's kept beside
+    /// and the song fetched again, which the windows follow. Tried again now
+    /// and then when it can't be kept: until then nothing is let go of.
+    fn begin_again_if_refused(&mut self, now_ms: f64) {
+        let windows: Vec<_> = self
+            .following
+            .windows
+            .iter()
+            .filter_map(|(studio, _)| studio.try_borrow().ok()?.refused())
+            .collect();
+        if windows.is_empty() && !self.engine.is_refused_there() {
+            return;
+        }
+        if self
+            .following
+            .refused_ms
+            .is_some_and(|at| (0.0..REFUSED_AGAIN_MS).contains(&(now_ms - at)))
+        {
+            return;
+        }
+        self.following.refused_ms = Some(now_ms);
+        match self.engine.begin_again(windows.into_iter().flatten().collect()) {
+            Ok(()) => self.following.refused_ms = None,
+            Err(why) => {
+                tracing::error!(%why, "what the other computer refused couldn't be kept here");
+                self.engine.tell(format!(
+                    "{}, so it isn't taken there. It couldn't be kept here either: {why}. Save it somewhere before you leave the song.",
+                    studio_engine::NOT_OF_THE_SONG
+                ));
+            }
+        }
     }
 
     /// Every window's copy is of `document`: what it sends from now on is

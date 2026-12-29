@@ -20,7 +20,8 @@
 //!   in the song it was made in.
 //! - **Another song.** Who shares the session says which document it's of
 //!   ([`Frame::Document`]); a copy joined from elsewhere follows when that
-//!   changes, onto an empty copy they fill.
+//!   changes, onto an empty copy they fill. Another song sent under this
+//!   one's name is refused by who shares it ([`Host::with_home`]).
 //! - **Who is here** is never saved: session actions travel as frames and
 //!   every host applies them by the session's rule, timed by its own clock
 //!   as they arrive (two programs' clocks needn't agree); a device not heard
@@ -32,11 +33,13 @@
 //!   joins one by invite, and only on this machine (127.0.0.1, or a Unix socket); leaving
 //!   drops the carrier, and everyone else with it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use carrier::{CarrierError, CarrierRef, Connection, ConnectionAction, ConnectionStatus, Event, Network, PeerId, Standing, Standings, To};
 use session::{Author, DeviceKind, PersonKind, Presence, Role, Session, SessionAction, SessionError, SessionHost};
 use session_link::{
+    door::{Heard, HomeRef},
     frame::{Frame, Said, decode_tagged, is_part},
     link::{Arrived, Link},
 };
@@ -78,6 +81,8 @@ type Follow = Arc<dyn Fn(u64) -> bool + Send + Sync>;
 #[derive(Clone)]
 pub struct Host {
     inner: Arc<Mutex<Inner>>,
+    /// `Inner::let_go`, read by the frames: not held while a change is taken in.
+    let_go: Arc<AtomicBool>,
 }
 
 /// A joining copy can repeat its version while the first answer is still
@@ -144,6 +149,12 @@ struct Inner {
     /// The document each update held while locked is of, arrived and made:
     /// a song switched to meanwhile gets neither.
     held_of: (Vec<Option<u64>>, Vec<Option<u64>>),
+    /// Sharing, the song as the others are held to it, what each one's copy
+    /// holds, and what to do once another song was sent to everyone here.
+    home: Option<(HomeRef, Arc<dyn Fn() + Send + Sync>)>,
+    copies: std::collections::BTreeMap<PeerId, session_link::door::Copy>,
+    /// Who shares the session we joined doesn't take our copy for their song.
+    let_go: Arc<AtomicBool>,
 }
 
 impl Host {
@@ -177,9 +188,13 @@ impl Host {
             shown: None,
             refused: None,
             held_of: Default::default(),
+            home: None,
+            copies: std::collections::BTreeMap::new(),
+            let_go: Arc::default(),
         };
         inner.join_me(now_ms);
         Host {
+            let_go: Arc::clone(&inner.let_go),
             inner: Arc::new(Mutex::new(inner)),
         }
     }
@@ -218,6 +233,30 @@ impl Host {
     ) -> Host {
         self.inner().documents = Some((Arc::new(take), Arc::new(follow)));
         self
+    }
+
+    /// Sharing, take nothing of another song sent as `home`'s: whoever sent
+    /// it is told. `sent` is called when one was, for it went to everyone in
+    /// the session: this computer's windows have it.
+    #[must_use]
+    pub fn with_home(self, home: HomeRef, sent: impl Fn() + Send + Sync + 'static) -> Host {
+        self.inner().home = Some((home, Arc::new(sent)));
+        self
+    }
+
+    /// Whether who shares the session we joined refuses our copy: it isn't
+    /// of their song. It's to be kept beside, and an empty one begun
+    /// ([`Host::starts_afresh`]); until then we follow nowhere.
+    pub fn is_refused(&self) -> bool {
+        self.let_go.load(Ordering::Acquire)
+    }
+
+    /// Our copy is an empty one now: they're asked for the song.
+    pub fn starts_afresh(&self) {
+        let mut inner = self.inner();
+        inner.let_go.store(false, Ordering::Release);
+        inner.announced = inner.shared.version();
+        inner.say_version();
     }
 
     /// Our copy is of `document` (a window following the engine to a
@@ -395,6 +434,8 @@ impl Inner {
 
     fn drop_link(&mut self) {
         self.transfers.clear();
+        self.copies.clear();
+        self.let_go.store(false, Ordering::Release);
         if let Some(link) = self.link.take() {
             self.sent_before += link.sent;
         }
@@ -592,8 +633,29 @@ impl Inner {
             }
             Frame::Session(said) => said.by.peer() == from.0,
             // Which song is open isn't a guest's to say.
-            Frame::Document(_) => false,
+            Frame::Document(_) | Frame::Refused(_) => false,
         }
+    }
+
+    /// Sharing: whether a frame from `from` is taken, or it holds another
+    /// song under this one's name, and is told so.
+    fn is_of_ours(&mut self, from: PeerId, bytes: &[u8], arrived: &mut Arrived) -> bool {
+        let Some((home, sent)) = self.home.clone().filter(|_| self.sharing.is_some()) else {
+            return true;
+        };
+        let Some((tag, frame)) = decode_tagged(bytes) else { return true };
+        let copy = self.copies.entry(from).or_insert_with(session_link::door::Copy::trusted);
+        let Heard::Stays(told) = copy.heard(&*home, tag, &frame) else {
+            return true;
+        };
+        if let Some(told) = told {
+            if matches!(told, Frame::Refused(_)) {
+                sent();
+            }
+            self.send(To::Peer(from), &told);
+        }
+        arrived.frames += 1;
+        false
     }
 
     /// `session-link`'s taking in, with the lock: updates that arrive while
@@ -623,6 +685,7 @@ impl Inner {
                 }
                 Event::Left { peer } => {
                     self.transfers.remove(&peer);
+                    self.copies.remove(&peer);
                     if let Some(link) = &mut self.link {
                         link.left(peer);
                     }
@@ -637,6 +700,9 @@ impl Inner {
             let Some(bytes) = self.link.as_mut().and_then(|link| link.whole(from, bytes)) else {
                 continue;
             };
+            if !self.is_of_ours(from, &bytes, &mut arrived) {
+                continue;
+            }
             // Another document's (a copy still on another song): put there,
             // where that song is kept.
             let Some(frame) = self
@@ -702,6 +768,12 @@ impl Inner {
                     arrived.said.push(heard_at(said, now_ms));
                 }
                 Frame::Document(document) => shown = Some(document),
+                Frame::Refused(document) => {
+                    if self.sharing.is_none() && ours.is_none_or(|ours| ours == document) {
+                        self.let_go.store(true, Ordering::Release);
+                        arrived.refused = true;
+                    }
+                }
             }
         }
         // A document learned from the first update: ours from now on.
@@ -721,7 +793,8 @@ impl Inner {
                 self.send_of(now, To::Peer(to), &frame);
             }
         }
-        if let Some(theirs) = shown {
+        // What's refused is kept beside before it's let go.
+        if let Some(theirs) = shown.filter(|_| !self.let_go.load(Ordering::Acquire)) {
             self.follow(theirs);
         }
         for (document, updates) in elsewhere {

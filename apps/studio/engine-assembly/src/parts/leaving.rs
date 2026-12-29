@@ -26,6 +26,33 @@ impl std::fmt::Debug for UntitledHome {
     }
 }
 
+/// The song open here, as what the others send is held to it: only changes
+/// to it are taken, whatever they say it's of.
+pub(crate) struct SongOpen(pub(crate) SessionHistory);
+
+impl session_link::door::Home for SongOpen {
+    fn document(&self) -> Option<u64> {
+        self.0.which().1
+    }
+
+    fn has(&self, document: u64, version: &sync::Version) -> Option<bool> {
+        self.0.has_of(document, version)
+    }
+
+    fn takes(&self, document: u64, update: &sync::Update) -> bool {
+        self.0.is_of(document, update).unwrap_or(true)
+    }
+}
+
+/// How what's said of a copy that was refused begins.
+pub const NOT_OF_THE_SONG: &str = "What was on this device didn't belong to the song on the other computer";
+
+/// The same of a song opened with another mixed into it.
+pub const ANOTHER_SONG_IN_IT: &str = session_history::ANOTHER_SONG_IN_IT;
+
+/// What a copy that was refused is called where it's kept.
+const KEPT_BESIDE: &str = "Not taken in";
+
 /// What leaving a song needs to know.
 #[derive(Default)]
 pub(crate) struct Leaving {
@@ -189,6 +216,68 @@ impl Engine {
         if *joined == Some(before) {
             *joined = Some(now);
         }
+    }
+
+    /// The way in for devices elsewhere: their carriers into this session go
+    /// through it, and nothing of another song gets past it.
+    #[must_use]
+    pub fn door(&self) -> session_link::door::Door {
+        session_link::door::Door::new(Arc::new(SongOpen(self.session.clone())))
+    }
+
+    /// Whether the computer whose session this is refuses our copy of its
+    /// song: it holds something that isn't of it.
+    #[must_use]
+    pub fn is_refused_there(&self) -> bool {
+        self.session_host.is_refused()
+    }
+
+    /// What was refused there kept in a folder of its own, with what the
+    /// `windows` here have, and the song asked for afresh. Nothing is let go
+    /// of until it's kept.
+    ///
+    /// # Errors
+    ///
+    /// Why it isn't kept: it's still what's open.
+    pub fn begin_again(&self, windows: Vec<sync::Update>) -> Result<(), String> {
+        use sync::SharedDocument as _;
+        if !self.session.is_a_copy() {
+            if self.is_refused_there() {
+                return Err("the song open here is this computer's own".into());
+            }
+            // Ours, and only windows here were sent another: they take the
+            // song from us again.
+            self.session.seen_afresh();
+            return Ok(());
+        }
+        let ours = self.session.updates_since(sync::Version::NOTHING).ok().flatten();
+        let held = SessionHistory::new(session_history::fresh_peer());
+        // Whatever of it reads: the rest was never a song.
+        let _ = held.receive(windows.into_iter().chain(ours).collect());
+        if held.version() != SessionHistory::new(session_history::fresh_peer()).version() {
+            let folder = {
+                let home = self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner);
+                let home = home.as_ref().ok_or("there's nowhere to keep it")?;
+                (home.folder)(Some(KEPT_BESIDE))
+            };
+            let save = project_file::ProjectFileAction::SaveSession {
+                to: Some(folder.display().to_string()),
+            };
+            let when = project_file::When(now_seconds());
+            project_file::ProjectFiles::run(&held, save, when).map_err(|why| why.to_string())?;
+            if let Some(home) = &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
+                (home.saved)(&folder);
+            }
+            tracing::warn!(folder = %folder.display(), "the session's computer refused what was here: kept, and the song is asked for again");
+            self.tell(format!(
+                "{NOT_OF_THE_SONG}, so it wasn't put into it. It's kept in {}. The song is fetched again.",
+                folder.display()
+            ));
+        }
+        self.session.begin_again();
+        self.is_theirs();
+        self.session_host.starts_afresh();
+        Ok(())
     }
 
     /// Whether everybody else in the session joined is gone.

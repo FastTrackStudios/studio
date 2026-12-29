@@ -125,23 +125,30 @@ fn two_studios_share_one_project_over_loopback() {
 
 /// A studio as it runs: its engine shares its session or joined another's,
 /// and its window follows the engine from song to song.
-struct Running {
-    engine: Arc<Engine>,
-    hub: Hub,
-    person: Rc<RefCell<Studio>>,
+pub(super) struct Running {
+    pub(super) engine: Arc<Engine>,
+    pub(super) hub: Hub,
+    pub(super) person: Rc<RefCell<Studio>>,
 }
+
+/// Where a studio's carriers come from, its engine's and its window's.
+pub(super) type Lines = Arc<dyn carrier::Network>;
 
 impl Running {
     /// `connect`s, sharing or joining, on `network`.
     fn start(network: &carrier_fake::FakeNetwork, person: u64, connect: carrier::ConnectionAction) -> Running {
-        let engine = common::engine();
-        engine.set_session_network(Arc::new(network.clone()));
+        Running::on(Arc::new(network.clone()), common::engine(), person, connect)
+    }
+
+    /// The same for `engine`, its carriers from `lines`.
+    pub(super) fn on(lines: Lines, engine: Arc<Engine>, person: u64, connect: carrier::ConnectionAction) -> Running {
+        engine.set_session_network(lines.clone());
         run_on(&engine, connect);
         let invite = carrier::Invite::loopback(4100);
         let author = common::author(person);
         let join = {
-            let network = network.clone();
-            move |peer: u64| -> carrier::CarrierRef { Arc::new(network.join(carrier::PeerId(peer))) }
+            let invite = invite.clone();
+            move |peer: u64| lines.connect(&invite, carrier::PeerId(peer)).expect("a carrier into the session")
         };
         let copy = studio_assembly::copy(author.peer());
         let parts = Parts {
@@ -165,20 +172,20 @@ impl Running {
     }
 
     /// One frame, as the window's: the engine followed, then what arrived.
-    fn frame(&mut self) -> usize {
+    pub(super) fn frame(&mut self) -> usize {
         self.hub.follow(0.0);
         let hub = self.hub.receive(0.0);
         let person = self.person.borrow_mut().receive(0.0);
         hub.frames + hub.joined.len() + person.frames + person.joined.len()
     }
 
-    fn heartbeat(&mut self) {
+    pub(super) fn heartbeat(&mut self) {
         self.hub.heartbeat(0.0);
         self.person.borrow_mut().heartbeat(0.0);
     }
 
     /// The person adds a track in their window.
-    fn add(&self, id: u64, name: &str) {
+    pub(super) fn add(&self, id: u64, name: &str) {
         common::run(
             &self.person,
             TrackAction::AddTrack {
@@ -188,13 +195,13 @@ impl Running {
         .expect("a track");
     }
 
-    fn tracks(&self) -> [Vec<String>; 2] {
+    pub(super) fn tracks(&self) -> [Vec<String>; 2] {
         [self.person.borrow().project(), self.engine.project.state()]
             .map(|project| project.tracks.all().iter().map(|track| track.name.clone()).collect())
     }
 }
 
-fn run_on(engine: &Engine, action: impl Into<actions::Action>) {
+pub(super) fn run_on(engine: &Engine, action: impl Into<actions::Action>) {
     engine
         .run(actions::Request {
             by: Author::LOCAL,
@@ -204,7 +211,7 @@ fn run_on(engine: &Engine, action: impl Into<actions::Action>) {
 }
 
 /// Frames for everyone until nothing arrives, then two heartbeats' worth.
-fn settle(studios: &mut [&mut Running]) {
+pub(super) fn settle(studios: &mut [&mut Running]) {
     for _ in 0..3 {
         for round in 0.. {
             assert!(round < 64, "frames still arriving after 64 rounds");

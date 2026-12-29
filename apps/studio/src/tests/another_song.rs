@@ -1,0 +1,414 @@
+//! Another song sent into the session's: by a Session from before a copy was
+//! told so, by one whose own copy went wrong, from elsewhere (through the
+//! door) and on this computer (beside it). Home's song stays its own, on disk
+//! and in every window and device; whoever sent it ends with home's song.
+
+use std::sync::Arc;
+
+use carrier::{Carrier as _, CarrierRef, ConnectionAction, Event, Invite, Network, PeerId, To};
+use carrier_fake::FakeNetwork;
+use project::Project as _;
+use session_link::{
+    door::Door,
+    frame::{Frame, decode_tagged},
+    link::Link,
+};
+use sync::SharedDocument as _;
+use track::{Track, TrackAction, TrackId};
+
+use super::common;
+use super::two_studios::{Lines, Running, run_on, settle};
+
+/// The session's network as a device elsewhere has it: through home's door.
+struct Elsewhere(FakeNetwork, Door);
+
+impl Network for Elsewhere {
+    fn share(&self, _: PeerId) -> Result<carrier::Shared, carrier::CarrierError> {
+        unreachable!("the session is home's")
+    }
+
+    fn connect(&self, _: &Invite, me: PeerId) -> Result<CarrierRef, carrier::CarrierError> {
+        Ok(self.1.through(Arc::new(self.0.join(me))))
+    }
+}
+
+/// How a device gets to home's session.
+fn lines(network: &FakeNetwork, home: &Running, from_elsewhere: bool) -> Lines {
+    if from_elsewhere {
+        Arc::new(Elsewhere(network.clone(), home.engine.door()))
+    } else {
+        Arc::new(network.clone())
+    }
+}
+
+fn connect() -> ConnectionAction {
+    ConnectionAction::Connect {
+        invite: Invite::loopback(4100),
+    }
+}
+
+/// Two songs in folders, each with a track, made on another day.
+fn songs(root: &std::path::Path) -> [std::path::PathBuf; 2] {
+    ["A", "B"].map(|name| {
+        let folder = root.join(name);
+        let engine = common::engine();
+        engine.new_session(&folder).expect("a song");
+        run_on(
+            &engine,
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), format!("{name}1")),
+            },
+        );
+        engine.finish();
+        folder
+    })
+}
+
+/// What a song's folder holds, read anew.
+fn on_disk(home: &Running, folder: &std::path::Path) -> Vec<String> {
+    home.engine.finish();
+    let read = common::engine();
+    read.open(folder).expect("the song opens");
+    let project = project::Project::state(&*read.project);
+    project.tracks.all().iter().map(|track| track.name.clone()).collect()
+}
+
+/// A device's Session up to 26.12.3, as far as it matters: its copy, renamed
+/// once with the last song in it as home opens the next.
+struct Old {
+    link: Link,
+    peers: u64,
+    goes_wrong: bool,
+}
+
+impl Old {
+    fn on(lines: &Lines) -> Old {
+        let carrier = lines.connect(&Invite::loopback(4100), PeerId(77)).unwrap();
+        let mut old = Old {
+            link: Link::new(studio_assembly::copy(7_700).shared, carrier),
+            peers: 7_700,
+            goes_wrong: true,
+        };
+        old.link.say_version();
+        old
+    }
+
+    fn tracks(&self) -> bool {
+        self.link.shared.updates_since(sync::Version::NOTHING).unwrap().is_some()
+    }
+
+    fn frame(&mut self) -> usize {
+        let events = self.link.carrier.receive();
+        let count = events.len();
+        for event in events {
+            let Event::Received { from, bytes } = event else { continue };
+            let Some((tag, frame)) = decode_tagged(&bytes) else { continue };
+            let is_ours = tag.is_none() || tag == self.link.document;
+            match frame {
+                Frame::Document(document) if self.link.document != Some(document) => {
+                    let is_kept = std::mem::take(&mut self.goes_wrong) && self.tracks();
+                    self.goes_wrong |= !is_kept && self.goes_wrong_yet();
+                    if !is_kept {
+                        self.peers += 1;
+                        self.link.shared = studio_assembly::copy(self.peers).shared;
+                    }
+                    self.link.document = Some(document);
+                    self.link.say_version();
+                }
+                Frame::Update(update) if is_ours => self.link.shared.receive(vec![update]).unwrap(),
+                Frame::Version(version) if is_ours => {
+                    if let Ok(Some(missing)) = self.link.shared.updates_since(version) {
+                        self.link.send(To::Peer(from), &Frame::Update(missing));
+                    }
+                }
+                _ => {}
+            }
+        }
+        count
+    }
+
+    /// It has had no song to go wrong with so far.
+    fn goes_wrong_yet(&self) -> bool {
+        self.peers == 7_700
+    }
+
+    /// The song's names, by a copy that has all of it.
+    fn names(&self) -> Vec<String> {
+        let copy = studio_assembly::copy(1);
+        let all = self.link.shared.updates_since(sync::Version::NOTHING).unwrap();
+        copy.shared.receive(all.into_iter().collect()).unwrap();
+        copy.project.state().tracks.all().iter().map(|track| track.name.clone()).collect()
+    }
+}
+
+fn settle_with(studios: &mut [&mut Running], old: &mut Old) {
+    for _ in 0..8 {
+        for _ in 0..12 {
+            for studio in studios.iter_mut() {
+                studio.frame();
+            }
+            old.frame();
+        }
+        for studio in studios.iter_mut() {
+            studio.heartbeat();
+        }
+        old.link.say_version();
+    }
+}
+
+/// A device that still has the last song under the next one's name, another
+/// device beside it, and home opening the next song: whether it comes from
+/// elsewhere or is a Session on this computer.
+fn an_old_session_sends_the_last_song_into_the_next(from_elsewhere: bool) {
+    let root = tempfile::tempdir().unwrap();
+    let [a, b] = songs(root.path());
+    let network = FakeNetwork::new();
+    let mut home = Running::on(Arc::new(network.clone()), common::engine(), 1, ConnectionAction::Share);
+    home.engine.open(&a).unwrap();
+    settle(&mut [&mut home]);
+    let ways = lines(&network, &home, from_elsewhere);
+    let mut guest = Running::on(ways.clone(), kept_in(&root.path().join("guest")), 2, connect());
+    let mut old = Old::on(&ways);
+    settle_with(&mut [&mut home, &mut guest], &mut old);
+    assert_eq!(old.names(), ["A1"]);
+    assert_eq!(guest.tracks(), [["A1"], ["A1"]]);
+
+    home.engine.open(&b).unwrap();
+    // What the other device did just before is in the song it was made in.
+    guest.add(2, "A2");
+    settle_with(&mut [&mut home, &mut guest], &mut old);
+    let everywhere: Vec<_> = home.tracks().into_iter().chain(guest.tracks()).chain([old.names()]).collect();
+    // Home's windows and engine, the other device's, and the old one's.
+    assert_eq!(everywhere, [["B1"]; 5], "the next song is its own, everywhere");
+    assert_eq!(home.engine.take_told(), None, "nothing home's person has to know");
+    assert_eq!(on_disk(&home, &b), ["B1"]);
+
+    // It's heard again, in the song it has now.
+    let device = studio_assembly::copy(8_000);
+    let all = old.link.shared.updates_since(sync::Version::NOTHING).unwrap().unwrap();
+    device.shared.receive(vec![all]).unwrap();
+    let before = device.shared.version();
+    let track = Track::new(TrackId(5), "B2");
+    device.project.execute(TrackAction::AddTrack { track }.into()).unwrap();
+    let edit = device.shared.updates_since(before).unwrap().unwrap();
+    old.link.shared.receive(vec![edit.clone()]).unwrap();
+    old.link.send(To::Everyone, &Frame::Update(edit));
+    settle_with(&mut [&mut home, &mut guest], &mut old);
+    for tracks in home.tracks().into_iter().chain(guest.tracks()) {
+        assert_eq!(tracks, ["B1", "B2"]);
+    }
+    assert_eq!(on_disk(&home, &a), ["A1", "A2"]);
+}
+
+#[test]
+fn an_old_device_elsewhere_sends_the_last_song_into_the_next() {
+    an_old_session_sends_the_last_song_into_the_next(true);
+}
+
+#[test]
+fn an_old_session_on_this_computer_sends_the_last_song_into_the_next() {
+    an_old_session_sends_the_last_song_into_the_next(false);
+}
+
+/// An engine that keeps songs with no folder in `root`, as the app does.
+fn kept_in(root: &std::path::Path) -> Arc<studio_engine::Engine> {
+    let engine = common::engine();
+    let root = root.to_path_buf();
+    engine.keep_untitled_in(studio_engine::UntitledHome {
+        folder: Box::new(move |name| root.join(name.unwrap_or("Untitled"))),
+        claim: Box::new(|_| Ok(())),
+        saved: Box::new(|_| {}),
+    });
+    engine
+}
+
+/// The engine's own clockwork, as the app runs it beside the frames.
+fn tick(studios: &mut [&mut Running]) {
+    for studio in studios {
+        studio.engine.link_tick(studio.engine.midi_now_us());
+        studio.frame();
+    }
+}
+
+/// Home is started again while a device's copy is still empty, and goes on
+/// to its next song: that song stays alone. (How two were mixed.)
+fn home_started_again_and_going_on_to_the_next_song(from_elsewhere: bool) {
+    let root = tempfile::tempdir().unwrap();
+    let [a, b] = songs(root.path());
+    let network = FakeNetwork::new();
+    let start = |song: &std::path::Path| {
+        let engine = common::engine();
+        engine.open(song).unwrap();
+        Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share)
+    };
+    // From each moment of the device's coming in.
+    for after in 0..8 {
+        let mut home = start(&a);
+        let guest_home = root.path().join(format!("guest {after}"));
+        let mut guest = Running::on(lines(&network, &home, from_elsewhere), kept_in(&guest_home), 2, connect());
+        for _ in 0..after {
+            tick(&mut [&mut guest, &mut home]);
+        }
+        drop(home);
+        tick(&mut [&mut guest]);
+        tick(&mut [&mut guest]);
+        let mut home = start(&a);
+        // Its line comes back by itself: into the session that's there now.
+        let mut guest = if from_elsewhere {
+            drop(guest);
+            Running::on(lines(&network, &home, true), kept_in(&guest_home), 2, connect())
+        } else {
+            guest
+        };
+        for _ in 0..6 {
+            for _ in 0..12 {
+                tick(&mut [&mut home, &mut guest]);
+            }
+            home.heartbeat();
+            guest.heartbeat();
+        }
+        assert_eq!(guest.tracks(), [["A1"], ["A1"]], "after {after}");
+        home.engine.open(&b).unwrap();
+        for _ in 0..6 {
+            for _ in 0..12 {
+                tick(&mut [&mut home, &mut guest]);
+            }
+            home.heartbeat();
+            guest.heartbeat();
+        }
+        for tracks in home.tracks().into_iter().chain(guest.tracks()) {
+            assert_eq!(tracks, ["B1"], "after {after}");
+        }
+    }
+    let home = start(&a);
+    assert_eq!((on_disk(&home, &a), on_disk(&home, &b)), (vec!["A1".into()], vec!["B1".into()]));
+}
+
+#[test]
+fn home_started_again_beside_a_device_elsewhere_keeps_its_songs_apart() {
+    home_started_again_and_going_on_to_the_next_song(true);
+}
+
+#[test]
+fn a_session_started_again_beside_another_on_this_computer_keeps_its_songs_apart() {
+    home_started_again_and_going_on_to_the_next_song(false);
+}
+
+/// What a person did on a device before home's song came isn't of it: home
+/// takes none of it, it's kept on the device and said, and the song comes.
+#[test]
+fn what_was_done_before_the_song_came_is_kept_on_the_device() {
+    let root = tempfile::tempdir().unwrap();
+    let [a, _] = songs(root.path());
+    let network = FakeNetwork::new();
+    let engine = common::engine();
+    engine.open(&a).unwrap();
+    let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+    settle(&mut [&mut home]);
+    let guest_home = root.path().join("guest");
+    let mut guest = Running::on(lines(&network, &home, true), kept_in(&guest_home), 2, connect());
+    guest.add(3, "mine");
+    for _ in 0..4 {
+        settle(&mut [&mut home, &mut guest]);
+    }
+    for tracks in home.tracks().into_iter().chain(guest.tracks()) {
+        assert_eq!(tracks, ["A1"]);
+    }
+    let said: Vec<_> = std::iter::from_fn(|| guest.engine.take_told()).collect();
+    // It opens the list, on a phone too.
+    assert!(
+        said.iter()
+            .any(|said| crate::status::urgent_message(said) == Some("Changes not taken")),
+        "{said:?}"
+    );
+    let said = said.join(" ");
+    let kept = guest_home.join("Not taken in");
+    assert!(said.contains(&kept.display().to_string()), "{said}");
+    assert!(on_disk(&guest, &kept).contains(&"mine".to_owned()));
+    guest.add(4, "A2");
+    settle(&mut [&mut home, &mut guest]);
+    assert_eq!(home.tracks()[1], ["A1", "A2"]);
+}
+
+/// A page in a browser: home opens the next song, and is started again. It
+/// says its copy is over, and nothing of the last song gets into the next.
+#[test]
+fn a_page_whose_song_was_opened_anew_has_a_copy_to_let_go_of() {
+    use elsewhere_view::Song;
+    use timeline_view_model::Edit;
+    use view_shell::Source as _;
+
+    struct Silent;
+    impl elsewhere_view::Way for Silent {
+        fn say(&self, _: home_machine::desk::Say) -> bool {
+            true
+        }
+        fn heard(&self) -> (Option<sound_stream::Moment>, u64) {
+            (None, 0)
+        }
+        fn rate(&self) -> time::SampleRate {
+            time::SampleRate::constant(48_000)
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let [a, b] = songs(root.path());
+    let network = FakeNetwork::new();
+    let engine = common::engine();
+    engine.open(&a).unwrap();
+    let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+    settle(&mut [&mut home]);
+    let ways = lines(&network, &home, true);
+    let page = |person: u64| {
+        let author = common::author(person);
+        let copy = studio_assembly::copy(author.peer());
+        let carrier = ways.connect(&Invite::loopback(4100), PeerId(author.peer())).unwrap();
+        let who = (author, format!("Person {person}"), session::DeviceKind::Browser);
+        Song::new(who, (copy.project, copy.shared), carrier, std::rc::Rc::new(Silent), 0.0)
+    };
+    let mut now = 0.0;
+    let mut pass = |home: &mut Running, pages: &mut [&mut Song]| {
+        for _ in 0..4 {
+            for _ in 0..12 {
+                now += 200.0;
+                home.frame();
+                pages.iter_mut().for_each(|page| page.tick(now));
+            }
+            home.heartbeat();
+        }
+    };
+    let names = |song: &Song| {
+        song.project()
+            .tracks
+            .all()
+            .iter()
+            .map(|track| track.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let add = |song: &mut Song, id: u64, name: &str| {
+        let track = Track::new(TrackId(id), name);
+        song.execute(Edit::Project(TrackAction::AddTrack { track }.into()), 0.0).unwrap();
+    };
+    let mut first = page(11);
+    pass(&mut home, &mut [&mut first]);
+    add(&mut first, 2, "A2");
+    pass(&mut home, &mut [&mut first]);
+    assert_eq!((names(&first).len(), first.is_over(), home.tracks()[1].len()), (2, false, 2));
+
+    home.engine.open(&b).unwrap();
+    // On its way as the song changes: it's in the one it was made in.
+    add(&mut first, 3, "A3");
+    pass(&mut home, &mut [&mut first]);
+    assert!(first.is_over(), "home has another song open");
+    add(&mut first, 4, "A4");
+    pass(&mut home, &mut [&mut first]);
+    assert_eq!(home.tracks(), [["B1"], ["B1"]]);
+    let mut next = page(12);
+    pass(&mut home, &mut [&mut next, &mut first]);
+    assert_eq!((names(&next), next.is_over()), (vec!["B1".to_owned()], false));
+    add(&mut next, 2, "B2");
+    pass(&mut home, &mut [&mut next, &mut first]);
+    assert_eq!(home.tracks()[1], ["B1", "B2"]);
+    assert_eq!(on_disk(&home, &a), ["A1", "A2", "A3", "A4"]);
+    assert_eq!(on_disk(&home, &b), ["B1", "B2"]);
+}
