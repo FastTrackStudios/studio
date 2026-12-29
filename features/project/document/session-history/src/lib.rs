@@ -642,11 +642,12 @@ impl SessionHistory {
 
     fn tell(&self) {
         let followers = self.shared.followers.lock().unwrap_or_else(PoisonError::into_inner);
-        if followers.is_empty() {
-            return;
-        }
         // Asked first: a document that comes meanwhile is told of after this.
         let (of, _) = self.which();
+        if followers.is_empty() {
+            self.shared.followed.store(of, std::sync::atomic::Ordering::Release);
+            return;
+        }
         let project = {
             let _span = tracing::info_span!("history.state").entered();
             self.state()

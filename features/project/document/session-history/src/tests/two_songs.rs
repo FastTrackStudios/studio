@@ -698,6 +698,7 @@ fn another_song_counts_as_followed_once_every_follower_has_been_told() {
     let (a, b) = (root.path().join("A"), root.path().join("B"));
     drop(song(&b, "B1"));
     let session = song(&a, "A1");
+    assert_eq!(session.followed(), Some(session.which().0), "nobody is left to tell");
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     {
         let (asked, seen) = (session.clone(), std::sync::Arc::clone(&seen));
