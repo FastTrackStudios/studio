@@ -220,3 +220,25 @@ fn a_macro_that_brings_its_effect_in_stays_in_its_group() {
         assert_eq!(song.cell(&sets, "Kick", name).phase, before, "{name}");
     }
 }
+
+#[test]
+fn instrument_macros_start_in_the_middle_and_restore_the_mix() {
+    let sets = Sets::factory();
+    for (track, effect, name) in [
+        ("Kick", "eq", "Weight"),
+        ("Snare", "eq", "Crack"),
+        ("Bass", "bass-channel", "Growl"),
+        ("Rhythm", "eq", "Chug"),
+    ] {
+        let original = song().track(track).effect(effect, &[]);
+        let cell = original.cell(&sets, track, name);
+        assert_eq!(cell.knob.rest().get(), 0.5, "{name}");
+        let middle = original.turned(track, &cell, 0.5);
+        for end in [0.0, 1.0] {
+            let turned = original.turned(track, &cell, end);
+            assert!(!differences(&middle, &turned, 0.0).is_empty(), "{name} at {end}");
+            let restored = turned.moved_to(track, name, 0.5);
+            assert!(differences(&middle, &restored, 0.0).is_empty(), "{name} at {end}");
+        }
+    }
+}

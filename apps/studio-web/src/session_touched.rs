@@ -383,7 +383,7 @@ pub fn TouchedSession(
                 if let Some(before) = before {
                     let mut history = history.borrow_mut();
                     if let [action] = &actions[..]
-                        && session_touch::undo::inverse(&before, action).is_some()
+                        && !session_touch::undo::inverse(&before, action).is_empty()
                     {
                         history.did(&before, action);
                     } else {

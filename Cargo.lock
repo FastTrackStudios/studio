@@ -5425,9 +5425,11 @@ version = "26.12.3"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
+ "headless-window",
  "keyboard-focus",
  "lucide-dioxus",
  "theme",
+ "web-time",
 ]
 
 [[package]]
@@ -21245,6 +21247,7 @@ version = "26.12.3"
 dependencies = [
  "anyrender",
  "atomic_float",
+ "components",
  "crossbeam-channel",
  "dioxus",
  "dioxus-ssr",
