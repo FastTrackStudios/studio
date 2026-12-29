@@ -94,10 +94,12 @@ fn classes(group: &EditGroup) -> Vec<ClassLabel> {
 /// (the whole recording when none), as one detection's result. A mic whose
 /// recording isn't there is passed over and said: its class is heard on its
 /// next source, and a class with none left keeps the events it has.
+/// `next` is asked before each mic is heard.
 ///
 /// # Errors
 ///
-/// No class whose media can be read; a class with no track to hear it on.
+/// No class whose media can be read; a class with no track to hear it on;
+/// `next` refused as cancelled.
 pub fn detect(
     media: &MediaStoreRef,
     song: &Song,
@@ -105,8 +107,10 @@ pub fn detect(
     span: Option<Span>,
     asked: &[ClassLabel],
     patch: &DetectPatch,
+    mut next: impl FnMut() -> Result<(), RequestError>,
 ) -> Result<(EditingAction, Vec<String>), RequestError> {
     analyse(song, group, span, asked, patch, |items, range| {
+        next()?;
         audio::hear(media, items, range).map(Some)
     })
 }
@@ -117,7 +121,7 @@ pub(super) fn analyse(
     span: Option<Span>,
     asked: &[ClassLabel],
     patch: &DetectPatch,
-    read: impl Fn(&[item::Item], (f64, f64)) -> Result<Option<audio::Heard>, RequestError>,
+    mut read: impl FnMut(&[item::Item], (f64, f64)) -> Result<Option<audio::Heard>, RequestError>,
 ) -> Result<(EditingAction, Vec<String>), RequestError> {
     let Some(whole) = extent(song, group) else {
         let nothing = EditingAction::ReplaceFound {
@@ -194,6 +198,9 @@ pub(super) fn analyse(
         .filter(|t| !t.key && only_bleeds(group, t))
         .filter_map(hear)
         .collect();
+    if unheard.values().any(|why| matches!(why, RequestError::Cancelled)) {
+        return Err(RequestError::Cancelled);
+    }
     if !signals.iter().any(|(class, ..)| wanted(class))
         && let Some((_, why)) = unheard.pop_first()
     {

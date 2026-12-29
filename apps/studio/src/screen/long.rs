@@ -7,7 +7,7 @@
 //! it.
 
 use std::sync::{
-    Arc,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicU8, Ordering},
 };
 
@@ -15,6 +15,7 @@ use actions::Action;
 use comping::BestCompChoice;
 use dioxus::prelude::*;
 use editing::EditGroupId;
+use jobs::{Job, JobId, Jobs as _};
 use project::ProjectState;
 use timeline_view_model::editing_ui;
 use track::TrackId;
@@ -25,9 +26,16 @@ use super::{AskedFor, Screen};
 /// right after it.
 const NEARLY_DONE: f64 = 1000.;
 
+/// What the engine calls it while it measures how loud tracks are.
+const MEASURING: &str = "Measuring loudness";
+
 /// How one of them ends: in the song or stopped, whichever comes first.
 #[derive(Debug, Default)]
-pub(crate) struct Long(AtomicU8);
+pub(crate) struct Long {
+    ended: AtomicU8,
+    /// What it's at now, on the engine's board.
+    job: Mutex<Option<JobId>>,
+}
 
 const LANDS: u8 = 1;
 const STOPPED: u8 = 2;
@@ -44,15 +52,24 @@ impl Long {
     }
 
     pub(crate) fn stopped(&self) -> bool {
-        self.0.load(Ordering::Acquire) == STOPPED
+        self.ended.load(Ordering::Acquire) == STOPPED
     }
 
     fn landing(&self) -> bool {
-        self.0.load(Ordering::Acquire) == LANDS
+        self.ended.load(Ordering::Acquire) == LANDS
+    }
+
+    /// It's at `job` from here on.
+    pub(crate) fn begins(&self, job: JobId) {
+        *self.job.lock().unwrap_or_else(PoisonError::into_inner) = Some(job);
+    }
+
+    fn is_at(&self, job: JobId) -> bool {
+        *self.job.lock().unwrap_or_else(PoisonError::into_inner) == Some(job)
     }
 
     fn ends(&self, how: u8) -> bool {
-        self.0.compare_exchange(0, how, Ordering::AcqRel, Ordering::Acquire).is_ok()
+        self.ended.compare_exchange(0, how, Ordering::AcqRel, Ordering::Acquire).is_ok()
     }
 }
 
@@ -198,7 +215,13 @@ impl Screen {
         if (asked == 0 || !choices.is_empty())
             && let Some(edit) = editing_ui::apply_best_comp(&project, folder, &choices)
         {
-            self.run(edit);
+            let folder = project.tracks.get(folder).map_or("", |folder| &folder.name);
+            let called = if folder.is_empty() {
+                "Best comp".into()
+            } else {
+                format!("Best comp, {folder}")
+            };
+            self.run_called(called, edit);
         }
         if kept == 0 {
             return;
@@ -216,8 +239,38 @@ impl Screen {
         }
     }
 
+    /// What the line at the bottom shows is no longer wanted: false when
+    /// that isn't one of these, such as an export.
+    pub(super) fn stop_the_shown(&self) -> bool {
+        self.status.stoppable().is_some_and(|job| self.stop_job(&job))
+    }
+
+    /// `job` is no longer wanted: false when it's none of these.
+    pub(crate) fn stop_job(&self, job: &Job) -> bool {
+        let measures = job.label == MEASURING;
+        let is_it = |each: &&UnderWay| each.long.is_at(job.id) || measures && each.measures();
+        let Some(this) = self.long.peek().iter().find(is_it).cloned() else {
+            return false;
+        };
+        // Its thread hears of it at its next look, and the line says so. What
+        // is landing this very moment is left to land.
+        if self.stop(&this.long)
+            && let Some(hub) = &self.platform.hub
+        {
+            let _ = hub.borrow().engine().jobs.cancel(job.id);
+        }
+        true
+    }
+
     /// The loudness being measured is no longer wanted.
     pub(super) fn stop_measuring(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let jobs = hub.borrow().engine().jobs.list();
+        let shown = jobs.iter().rev().find(|job| job.label == MEASURING);
+        if shown.is_some_and(|job| self.stop_job(job)) {
+            return;
+        }
+        // Not begun yet.
         let measuring = self.long.peek().iter().rev().find(|each| each.measures()).cloned();
         if let Some(measuring) = measuring {
             self.stop(&measuring.long);

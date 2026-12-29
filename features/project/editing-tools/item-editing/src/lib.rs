@@ -451,6 +451,8 @@ pub enum ArrangeError {
     Listens,
     #[error("the recording couldn't be read: {why}")]
     Media { why: String },
+    #[error("stopped part way: nothing was changed")]
+    Stopped,
     #[error(transparent)]
     #[serde(untagged)]
     Item(#[from] item::ItemError),

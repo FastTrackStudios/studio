@@ -2,6 +2,7 @@ mod comps;
 mod conformance;
 mod every_mic;
 mod gaps;
+mod heard;
 mod lanes;
 mod not_plain;
 pub(crate) mod support;

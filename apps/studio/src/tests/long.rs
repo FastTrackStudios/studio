@@ -12,10 +12,11 @@ use comping::{BestCompChoice, CompAnalysisAnswer, CompId, CompingAction, Lane, L
 use dioxus::prelude::ReadableExt as _;
 use item::{ItemAction, ItemId};
 use item_editing::{ArrangeRequest, On};
+use jobs::Jobs as _;
 use mixer::{MixerAction, StripId};
 use project::{HistoryAction, Project as _, ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use project_file::ProjectFileAction;
-use studio_engine::Engine;
+use studio_engine::{Engine, Stop};
 use track::{Track, TrackAction, TrackId};
 
 use super::common::{Room, Window, engine};
@@ -24,6 +25,8 @@ use crate::studio::{Recording, Studio};
 
 const LONG: Duration = Duration::from_secs(60);
 const BASS: TrackId = TrackId(1);
+/// What the bottom line calls it.
+const LISTENING: &str = "Best comp, Bass";
 
 /// The engine, but what takes long is done only when it's let go on: the
 /// second take is the best everywhere, and items land a second later.
@@ -34,19 +37,35 @@ struct Slow {
 }
 
 impl Slow {
-    fn listen(&self) {
-        // The test may have stopped listening.
+    fn listen(&self, stop: &Stop) -> Result<(), Refusal> {
+        let jobs = stop.among(&self.engine.jobs);
+        let job = jobs.start(LISTENING.into(), 100, true);
+        let _ = jobs.progress(job, 35, 100);
+        // Begun once the one before it has stopped: it would take the go
+        // meant for this one. The test may have stopped listening.
+        let go = self.go.lock().expect("one at a time");
         let _ = self.began.send(());
-        let _ = self.go.lock().expect("one at a time").recv_timeout(LONG);
+        let begun = Instant::now();
+        let heard = loop {
+            if stop.unwanted() || jobs.is_cancelled(job) {
+                break Err(Refusal::Edit(editing::RequestError::Cancelled));
+            }
+            let let_go = go.recv_timeout(Duration::from_millis(1));
+            if let_go != Err(mpsc::RecvTimeoutError::Timeout) || begun.elapsed() > LONG {
+                break Ok(());
+            }
+        };
+        jobs.finish(job);
+        heard
     }
 }
 
 impl Recording for Slow {
     fn serve(&self, request: actions::Request) -> Result<Option<serde_json::Value>, Refusal> {
-        let Action::CompAnalysis(_) = request.action else {
-            return Recording::serve(&*self.engine, request);
-        };
-        self.listen();
+        Recording::serve(&*self.engine, request)
+    }
+    fn analyse_comps(&self, _: ProjectState, _: &actions::CompAnalysisRequest, stop: &Stop) -> Result<serde_json::Value, Refusal> {
+        self.listen(stop)?;
         let choice = |start: f64| BestCompChoice {
             stretch: Stretch { start, end: start + 4.0 },
             take: Take("Take 2".into()),
@@ -56,10 +75,10 @@ impl Recording for Slow {
             phrases: 2,
             choices: vec![choice(0.0), choice(4.0)],
         };
-        Ok(Some(serde_json::to_value(best).expect("an answer serializes")))
+        Ok(serde_json::to_value(best).expect("an answer serializes"))
     }
-    fn work_out(&self, song: ProjectState, _: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
-        self.listen();
+    fn work_out(&self, song: ProjectState, _: &Action, stop: &Stop) -> Result<studio_engine::WorkedOut, Refusal> {
+        self.listen(stop)?;
         let later = ArrangeRequest::NudgeItems {
             on: On::items(vec![ItemId(11)]),
             by: 1.0,
@@ -191,6 +210,13 @@ impl Song {
         done.map(drop).map_err(|why| why.to_string())
     }
 
+    /// As [`does`](Self::does), once the step before it is made: seen in the
+    /// song, it may not be answered yet.
+    fn does_next(&mut self, action: impl Into<Action>) {
+        let action = action.into();
+        self.until("nothing holds it up", |song| song.does(action.clone()).is_ok());
+    }
+
     fn best_comp(&mut self) {
         self.window
             .does(|screen| screen.run(timeline_view_model::editing_ui::best_comp(BASS)));
@@ -220,6 +246,12 @@ impl Song {
         }
     }
 
+    /// The bottom line as it is now: it looks a few times a second.
+    fn bottom_line(&mut self) {
+        self.window.does(|screen| screen.status.sample(screen, false));
+        self.frame();
+    }
+
     fn refused(&mut self) -> Option<String> {
         self.window.does(|screen| screen.refused.peek().clone())
     }
@@ -234,8 +266,7 @@ impl Song {
 
     /// Saved from the window: the song's file says `what` of itself.
     fn save(&mut self) {
-        self.does(ProjectFileAction::SaveSession { to: None })
-            .expect("nothing holds a save up");
+        self.does_next(ProjectFileAction::SaveSession { to: None });
         self.until("saved", |song| {
             song.window
                 .does(|screen| !*screen.status.saving.peek() && screen.status.save_error.peek().is_none())
@@ -313,10 +344,11 @@ fn a_song_is_edited_undone_saved_and_shut_while_its_best_comp_is_worked_out() {
 
     // An edit made since is undone and done again, and the comp goes on.
     song.does(volume(0.5)).expect("a fader moves");
-    song.does(HistoryAction::Undo).expect("nothing holds an undo up");
-    song.until("undone", |song| gain(&song.song()) == 1.0);
-    assert_eq!(song.working(), 1);
-    song.does(HistoryAction::Redo).expect("nor a redo");
+    song.does_next(HistoryAction::Undo);
+    song.until("undone, the comp still at it", |song| {
+        (gain(&song.song()), song.working()) == (1.0, 1)
+    });
+    song.does_next(HistoryAction::Redo);
     song.until("done again", |song| gain(&song.song()) == 0.5);
     song.save();
     let saved = song.in_its_file();
@@ -327,10 +359,12 @@ fn a_song_is_edited_undone_saved_and_shut_while_its_best_comp_is_worked_out() {
     song.until("the comp", |song| comps(&song.song()).0 == 2);
     assert_eq!(comps(&song.song()).1, [(0.0, 4.0), (4.0, 8.0)]);
     assert_eq!((song.working(), song.refused()), (0, None));
-    song.does(HistoryAction::Undo).unwrap();
+    let last = song.studio.borrow().steps().last().map(|step| step.words.clone());
+    assert_eq!(last.as_deref(), Some("Best comp, Bass"));
+    song.does_next(HistoryAction::Undo);
     song.until("without it", |song| comps(&song.song()) == (1, vec![]));
     assert_eq!(gain(&song.song()), 0.5);
-    song.does(HistoryAction::Redo).unwrap();
+    song.does_next(HistoryAction::Redo);
     song.until("with it", |song| comps(&song.song()).0 == 2);
 
     // Shut while another one is worked out: all but that is there.
@@ -354,12 +388,60 @@ fn an_undo_with_nothing_done_since_stops_it_and_the_next_one_begins_at_once() {
     // Asked for again while the first is still at it.
     song.best_comp();
     song.go_on();
-    song.go_on();
     song.until("the comp", |song| comps(&song.song()).0 == 2);
     for _ in 0..50 {
         song.frame();
     }
     assert_eq!((comps(&song.song()).0, song.working()), (2, 0), "one of them, not both");
+}
+
+/// The bottom line says what's worked out and how far it is, with a × beside
+/// it; that and Escape stop it, and nothing is said to have gone wrong.
+#[test]
+fn it_is_shown_and_stopped_from_the_bottom_line_or_with_escape() {
+    let mut song = Song::open();
+    for escape in [false, true] {
+        song.best_comp();
+        song.bottom_line();
+        let html = song.window.html();
+        assert!(html.contains("Best comp, Bass  35%"), "{html}");
+        assert!(html.contains("stop-job"), "{html}");
+        if escape {
+            let key = crate::keys::chord("Escape", false, false, false, false).expect("a key");
+            assert!(song.window.does(|screen| screen.key(key, false, false)), "it stops that");
+        } else {
+            let id = song.room.engine.jobs.list()[0].id;
+            song.does(jobs::JobsAction::CancelJob { id }).unwrap();
+        }
+        song.until("over", |song| song.room.engine.jobs.list().is_empty() && song.working() == 0);
+        song.bottom_line();
+        assert!(!song.window.html().contains("stop-job"));
+        assert_eq!((comps(&song.song()), song.refused()), ((1, vec![]), None));
+    }
+}
+
+/// Escape stops what the line shows, and only one of these: an export, or a
+/// comp behind it, goes on.
+#[test]
+fn escape_stops_what_the_line_shows_and_never_an_export() {
+    let mut song = Song::open();
+    let escape = |song: &mut Song| {
+        let key = crate::keys::chord("Escape", false, false, false, false).expect("a key");
+        song.window.does(|screen| screen.key(key, false, false));
+        song.frame();
+    };
+    song.best_comp();
+    let export = song.room.engine.jobs.start("Exporting River".into(), 100, true);
+    song.bottom_line();
+    assert!(song.window.html().contains("Exporting River"));
+    escape(&mut song);
+    assert!(song.room.engine.jobs.list().iter().all(|job| !job.cancelled), "neither");
+
+    song.room.engine.jobs.finish(export);
+    song.bottom_line();
+    escape(&mut song);
+    song.until("over", |song| song.room.engine.jobs.list().is_empty());
+    assert_eq!((comps(&song.song()), song.refused()), ((1, vec![]), None));
 }
 
 /// Items that are listened to are cut by the engine's thread, not by the
