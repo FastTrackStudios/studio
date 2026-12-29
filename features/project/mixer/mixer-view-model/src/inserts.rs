@@ -68,19 +68,28 @@ pub const OFFERED: [(&str, &str); 21] = [
     ("fts:limiter", "Limiter"),
     ("fts:bass-channel", "Bass Channel"),
     ("fts:master-limiter", "True peak limiter"),
-    ("fts:transient", "Transient shaper"),
-    ("fts:bass-enhancer", "Bass Enhancer"),
+    ("fts:transient", "Transient"),
+    ("fts:bass-enhancer", "Bass enhancer"),
     ("fts:reverb", "Reverb"),
     ("fts:delay", "Delay"),
     ("fts:modulation", "Modulation"),
-    ("fts:pitch-correction", "Pitch correction"),
+    ("fts:pitch-correction", "Tuning"),
     ("fts:pitch", "Pitch"),
     ("fts:unison", "Unison"),
-    ("fts:mic-modeling", "Mic modelling"),
+    ("fts:mic-modeling", "Microphone"),
     ("fts:amp-sim", "Amp"),
     ("fts:cab", "Cabinet"),
     ("fts:drum-trigger", "Drum trigger"),
     ("fts:layers", "Drum kit"),
+];
+
+/// What some of ours were called before: a block that was given its effect's
+/// name then still has it.
+const FORMERLY: [(&str, &str); 4] = [
+    ("fts:transient", "Transient shaper"),
+    ("fts:pitch-correction", "Pitch correction"),
+    ("fts:mic-modeling", "Mic modelling"),
+    ("fts:bass-enhancer", "Bass Enhancer"),
 ];
 
 /// What an effect is called: ours by its name, another's by its own.
@@ -95,7 +104,7 @@ pub fn block_name(block: &Block) -> String {
     let given = block.name.trim();
     let processor = block.kind.processor().to_string();
     // A block of ours named by its id (`eq`) wasn't named by anyone.
-    if given.is_empty() || processor.strip_prefix("fts:") == Some(given) {
+    if given.is_empty() || processor.strip_prefix("fts:") == Some(given) || FORMERLY.contains(&(&processor, given)) {
         return match &block.kind {
             BlockKind::Plugin(plugin) if !plugin.name.is_empty() => product(&plugin.name).to_owned(),
             _ => effect_name(&processor).to_owned(),
@@ -802,6 +811,24 @@ mod tests {
             "EQ",
         ];
         assert_eq!(names.map(product), ["Comp 3", "Verb", "Keys", "Vocal: Air (wide)", "EQ"]);
+    }
+
+    #[test]
+    fn a_block_given_its_effects_former_name_has_its_name() {
+        let named = |processor: &str, name: &str| {
+            let kind = BlockKind::from_processor(&PluginId::parse(processor).expect("an id"), "");
+            block_name(&Block {
+                name: name.into(),
+                ..Block::new("1", kind)
+            })
+        };
+        assert_eq!(named("fts:mic-modeling", "Mic modelling"), "Microphone");
+        assert_eq!(named("fts:mic-modeling", ""), "Microphone");
+        assert_eq!(named("fts:mic-modeling", "Room"), "Room", "a name someone gave it");
+        assert_eq!(named("fts:eq", "Mic modelling"), "Mic modelling");
+        for (processor, before) in FORMERLY {
+            assert_eq!(named(processor, before), effect_name(processor));
+        }
     }
 
     /// A strip's count opens its effects by their names, ticked while on; a

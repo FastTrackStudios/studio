@@ -2,6 +2,7 @@ use super::*;
 use crate::eclipse::{Screen, Theme};
 use crate::eclipse_menu::{Above, Row};
 use effect_face::host::Ask;
+use frame::document::proto::{Node, NodeKind};
 use frame::surface::proto::Source;
 
 #[test]
@@ -51,6 +52,25 @@ fn every_pro_draws_every_parameter_and_checks() {
         assert!(missing.is_empty(), "{}: not drawn: {missing:?}", pro.effect);
         effect_face::load(&manifest(&pro), &schema, pro.effect).unwrap_or_else(|why| panic!("{why}"));
     }
+}
+
+/// How often `pro`'s window has the text `words`.
+fn says(pro: &Pro, words: &str) -> usize {
+    let is = |n: &&Node| matches!(&n.kind, NodeKind::Text(text) if text.characters == words);
+    pro.scene.nodes.values().filter(is).count()
+}
+
+#[test]
+fn a_window_is_headed_by_its_effects_name() {
+    for pro in all() {
+        assert!(says(&pro, pro.name) > 0, "{}'s window doesn't say {:?}", pro.effect, pro.name);
+    }
+}
+
+#[test]
+fn the_unisons_voices_and_their_level_are_two_knobs() {
+    let pro = unison();
+    assert_eq!(["Voices", "Voice level"].map(|name| says(&pro, name)), [1, 1]);
 }
 
 #[test]

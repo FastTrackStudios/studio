@@ -2,8 +2,12 @@
 //! segments. Breakpoints read from the host's parameter display, in ms.
 use signal::Block;
 
-/// How late our right side plays, ms.
-const SIDE_OFFSET_MS: f64 = 8.;
+/// How late the right side comes back, ms, where the original's repeats are
+/// smeared, each side in its own way: as wide as that is.
+const WIDE_MS: f64 = 8.;
+
+/// The times our Clean delay plays, ms (`delay::DelayStyle::time_range_ms`).
+const TIMES_MS: std::ops::RangeInclusive<f64> = 60.0..=2500.;
 
 fn milliseconds(x: f64) -> f64 {
     let mut left = (0., 5.);
@@ -38,6 +42,7 @@ fn filter_shape(cut: bool, slope: f64, peak: f64, style: f64) -> Option<(f64, f6
 /// How loud the first repeat comes back, from its input and output levels.
 /// An envelope that turns either down while something plays becomes what it
 /// takes off on average: ours cannot follow a sound that quiet.
+/// Over 1 is louder than ours goes.
 fn main_level(value: impl Fn(usize) -> f64) -> f64 {
     const ENVELOPES: [f64; 2] = [25., 26.];
     const LEVELS: [f64; 2] = [85., 88.];
@@ -47,7 +52,7 @@ fn main_level(value: impl Fn(usize) -> f64) -> f64 {
         .map(|at| value(at + 1).clamp(0., 1.).powf(2.6))
         .sum();
     let level = value(83) * 10_f64.powf((value(747) + value(749) - 15. * ducked) / 20.);
-    if level.is_finite() { level.clamp(0., 1.) } else { 1. }
+    if level.is_finite() { level.max(0.) } else { 1. }
 }
 
 fn decode(data: &[u8]) -> Option<(f64, f64, f64, Option<f64>)> {
@@ -118,21 +123,36 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
             new.params.insert(key.into(), x);
         }
     }
+    let mut louder = String::new();
     if value(82) == 1. {
         new.params.insert("taps".into(), 1.);
-        new.params.insert("main_level".into(), main_level(value));
+        let level = main_level(value);
+        new.params.insert("main_level".into(), level.min(1.));
+        if level > 1.01 {
+            louder = format!(
+                " · the original's repeats are {:.1} dB louder: ours stop at 0 dB",
+                20. * level.log10()
+            );
+        }
     }
-    let time = ms.min(4000.);
+    // Panned to a side, that side's time is up to two octaves longer.
+    let pan = if note.is_none() { value(1).clamp(-2., 2.) } else { 0. };
+    let theirs = [-pan, pan].map(|to| ms * to.max(0.).exp2());
+    let [left, right] = theirs.map(|time| time.clamp(*TIMES_MS.start(), *TIMES_MS.end()));
     let feedback = fb.min(1.1);
+    // Its diffusion smears each side in its own way, turned down to nothing
+    // too, so the repeats come back wide. Without it both come back together.
+    let diffused = value(150) == 1.;
     new.params.extend(
         [
-            ("time_l", time),
-            // Ours plays the right side late, to spread a linked pair; its
-            // two sides come back together.
-            ("time_r", (time - SIDE_OFFSET_MS).max(1.)),
+            ("time_l", left),
+            ("time_r", right),
+            ("right_late", if diffused { WIDE_MS } else { 0. }),
             ("link", f64::from(note.is_some())),
             ("time_sync", f64::from(note.is_some())),
             ("feedback", feedback),
+            // Its loop has no treble cut besides the filters carried above.
+            ("tone", 1.),
             ("mix", mix),
             ("unity_center", 1.),
         ]
@@ -143,10 +163,22 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
         new.params.insert("div_r".into(), div);
         format!("Synced 1/{} note", 1 << (div as u32 / 3))
     } else {
-        format!("Free time {time:.1} ms")
+        let both = |[left, right]: [f64; 2]| {
+            if (left - right).abs() > 0.05 {
+                format!("{left:.1} ms left and {right:.1} ms right")
+            } else {
+                format!("{left:.1} ms")
+            }
+        };
+        let (ours, theirs) = (both([left, right]), both(theirs));
+        if ours == theirs {
+            format!("Free time {ours}")
+        } else {
+            format!("Free time {ours}, not the original's {theirs}: ours plays 60 ms to 2.5 s")
+        }
     };
     format!(
-        "{timing}, feedback {:.1}%, mix {:.1}% (unity at center), {filters} loop filters with slope, resonance and pan, crossfeed, polarity and level · original only: time and feedback pan, offset, read mode, additional taps, filter styles, effects, ducking (its average is in the level), modulation, MIDI and routing",
+        "{timing}, feedback {:.1}%, mix {:.1}% (unity at center), {filters} loop filters with slope and pan, cuts with their resonance, crossfeed, polarity and level{louder} · original only: the width of bells, shelves, band-passes and notches, feedback pan, a synced time's pan and offset, read mode, additional taps, filter styles, effects, ducking (its average is in the level), diffusion (its width is kept), modulation, MIDI and routing",
         feedback * 100.,
         mix * 100.
     )
@@ -156,7 +188,7 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
 mod tests {
     use super::*;
 
-    fn carried(edit: &[(usize, f32)]) -> Block {
+    fn program(edit: &[(usize, f32)]) -> Vec<u8> {
         let mut v = [0_f32; 1007];
         // 200 ms, the first repeat on and as loud as it went in.
         for (i, x) in [(0, 0.2157), (82, 1.), (83, 1.)].iter().chain(edit) {
@@ -164,8 +196,12 @@ mod tests {
         }
         let mut data = b"FFBS\x01\0\0\0\xef\x03\0\0".to_vec();
         data.extend(v.into_iter().flat_map(f32::to_le_bytes));
+        data
+    }
+
+    fn carried(edit: &[(usize, f32)]) -> Block {
         let mut block = Block::signal("1", "delay");
-        carry(&data, &mut block);
+        carry(&program(edit), &mut block);
         block
     }
 
@@ -226,11 +262,68 @@ mod tests {
     }
 
     #[test]
-    fn its_sides_come_back_together() {
-        let p = carried(&[]).params;
-        assert!((p["time_l"] - p["time_r"] - SIDE_OFFSET_MS).abs() < 1e-9);
-        assert_eq!(p["link"], 0.);
-        assert_eq!(carried(&[(3, 3.)]).params["link"], 1.);
+    fn its_sides_come_back_together_and_a_diffused_one_comes_back_wide() {
+        let late = |edit: &[(usize, f32)]| {
+            let p = carried(edit).params;
+            assert_eq!(p["time_l"], p["time_r"], "equal, or each repeat drifts further apart");
+            p["right_late"]
+        };
+        assert_eq!(late(&[]), 0.);
+        assert_eq!(late(&[(149, 0.5), (150, 0.)]), 0., "a diffusion that's off");
+        assert_eq!(late(&[(149, 0.), (150, 1.)]), WIDE_MS, "one of nothing still smears");
+        assert_eq!(late(&[(149, 0.5), (150, 1.)]), WIDE_MS);
+        assert_eq!(late(&[(3, 3.)]), 0., "a synced one too");
+        assert_eq!(late(&[(3, 3.), (150, 1.)]), WIDE_MS);
+    }
+
+    #[test]
+    fn its_loop_cuts_no_treble_of_its_own() {
+        assert_eq!(
+            carried(&[]).params["tone"],
+            1.,
+            "at its default each repeat is duller than the last"
+        );
+    }
+
+    #[test]
+    fn a_time_panned_to_a_side_is_longer_there() {
+        let times = |pan: f32| {
+            let p = carried(&[(1, pan)]).params;
+            (p["time_l"] / 199.9, p["time_r"] / 199.9)
+        };
+        // As an impulse measured it: 32, 101 and 301 % longer.
+        for (pan, longer) in [(0.4, 1.32), (1., 2.), (2., 4.)] {
+            let (left, right) = times(pan);
+            assert!((left - 1.).abs() < 0.01 && (right - longer).abs() < 0.01, "{pan}: {left} {right}");
+            assert_eq!(times(-pan), (right, left));
+        }
+        assert_eq!(
+            carried(&[(1, 1.), (3, 3.)]).params["time_r"],
+            carried(&[]).params["time_r"],
+            "a synced one's is not carried"
+        );
+    }
+
+    #[test]
+    fn a_time_ours_cannot_play_is_named_with_the_one_it_plays() {
+        let report = |edit: &[(usize, f32)]| {
+            let mut block = Block::signal("1", "delay");
+            let report = carry(&program(edit), &mut block);
+            assert!(TIMES_MS.contains(&block.params["time_l"]) && TIMES_MS.contains(&block.params["time_r"]));
+            report
+        };
+        assert!(report(&[]).starts_with("Free time 199.9 ms, feedback"));
+        let short = report(&[(0, 0.11)]);
+        assert!(short.starts_with("Free time 60.0 ms, not the original's 31.0 ms"), "{short}");
+        let long = report(&[(0, 1.)]);
+        assert!(long.starts_with("Free time 2500.0 ms, not the original's 5000.0 ms"), "{long}");
+        let one_side = report(&[(0, 0.5), (1, 2.)]);
+        assert!(
+            one_side.starts_with("Free time 804.2 ms left and 2500.0 ms right, not the original's 804.2 ms left and 3216.8 ms right"),
+            "{one_side}"
+        );
+        assert!(report(&[(749, 4.)]).contains("the original's repeats are 4.0 dB louder"));
+        assert!(!report(&[(749, -4.)]).contains("louder"));
     }
 
     #[test]

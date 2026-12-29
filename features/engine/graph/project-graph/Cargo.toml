@@ -30,10 +30,12 @@ midi-conventions.workspace = true
 # Sends: what each taps and where it goes.
 routing.workspace = true
 
+# The phase controls and their strip automation.
+automation.workspace = true
+parameters.workspace = true
+curve.workspace = true
+
 [dev-dependencies]
 item.workspace = true
 # The timeline port, for checking a described graph's ports.
 transport.workspace = true
-# An envelope for the pre-FX node test.
-automation.workspace = true
-curve.workspace = true

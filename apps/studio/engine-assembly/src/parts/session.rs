@@ -144,16 +144,9 @@ impl Engine {
                 Ok(Some(serde_json::json!({ "show": show, "shows": shows, "actions": actions })))
             }
             Action::ProjectFile(
-                project_file::ProjectFileAction::OpenSession { path: Some(path), .. }
-                | project_file::ProjectFileAction::OpenAsItsOwnSong { path }
+                project_file::ProjectFileAction::OpenAsItsOwnSong { path }
                 | project_file::ProjectFileAction::NewSession(project_file::NewSong { from: Some(path), .. }),
-            ) if self.old_song(Path::new(path)).is_some() => {
-                let format = self.old_song(Path::new(path)).map(|found| found.format).unwrap_or_default();
-                Err(Refusal::ProjectFile(project_file::ProjectFileError::OldSession {
-                    path: path.clone(),
-                    format,
-                }))
-            }
+            ) if self.old_song(Path::new(path)).is_some() => Err(Refusal::ProjectFile(self.old_song_refused(path))),
             Action::ProjectFile(project_file::ProjectFileAction::OpenAsItsOwnSong { path }) if !path.trim().is_empty() => {
                 let text = Path::new(path);
                 let opened = self.open_as_its_own_song(text, &session_history::folder_for(text));
@@ -175,18 +168,7 @@ impl Engine {
                 } = file
                 {
                     // Before the song open is left.
-                    session_history::refuse_in_another_songs_folder(Path::new(path)).map_err(|why| {
-                        let why = match why {
-                            session_history::SessionError::InAnotherSongsFolder { path, song } => {
-                                project_file::ProjectFileError::InAnotherSongsFolder { path, song }
-                            }
-                            why => project_file::ProjectFileError::Disk {
-                                path: path.clone(),
-                                why: why.to_string(),
-                            },
-                        };
-                        Refusal::ProjectFile(why)
-                    })?;
+                    self.may_open(path).map_err(Refusal::ProjectFile)?;
                 }
                 if matches!(file, ProjectFileAction::NewSession(_) | ProjectFileAction::OpenSession { .. }) {
                     self.leave_song().map_err(|unkept| {
@@ -198,6 +180,12 @@ impl Engine {
                 }
                 let _writing = match file {
                     ProjectFileAction::SaveSession { .. } | ProjectFileAction::CheckpointSession { .. } => {
+                        self.keep_windows_changes(Windows::All).map_err(|error| {
+                            Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                                path: error.folder,
+                                why: error.why,
+                            })
+                        })?;
                         Some(crate::Activity::start(&self.jobs, "Saving song"))
                     }
                     ProjectFileAction::BackupSession { .. } => Some(crate::Activity::start(&self.jobs, "Copying media")),
@@ -510,7 +498,7 @@ impl Engine {
     /// What was done in a plug-in's window still open, or not yet kept, is
     /// kept first.
     pub fn save(&self) -> Result<std::path::PathBuf, OpenError> {
-        self.keep_windows_changes(Windows::All);
+        self.keep_windows_changes(Windows::All)?;
         let _job = crate::Activity::start(&self.jobs, "Saving song");
         Ok(self.session.save()?)
     }
@@ -827,6 +815,32 @@ impl Engine {
         }
     }
 
+    /// Whether the song at `path` can be opened as the song open.
+    ///
+    /// # Errors
+    ///
+    /// It's one old Studio saved, to be imported; it's in another song's folder.
+    pub fn may_open(&self, path: &str) -> Result<(), project_file::ProjectFileError> {
+        use project_file::ProjectFileError;
+        if self.old_song(Path::new(path)).is_some() {
+            return Err(self.old_song_refused(path));
+        }
+        session_history::refuse_in_another_songs_folder(Path::new(path)).map_err(|why| match why {
+            session_history::SessionError::InAnotherSongsFolder { path, song } => ProjectFileError::InAnotherSongsFolder { path, song },
+            why => ProjectFileError::Disk {
+                path: path.to_owned(),
+                why: why.to_string(),
+            },
+        })
+    }
+
+    fn old_song_refused(&self, path: &str) -> project_file::ProjectFileError {
+        project_file::ProjectFileError::OldSession {
+            path: path.to_owned(),
+            format: self.old_song(Path::new(path)).map(|found| found.format).unwrap_or_default(),
+        }
+    }
+
     /// The song old Studio saved at `path`, if it is one and this app imports them.
     pub(crate) fn old_song(&self, path: &Path) -> Option<project_import::OldSong> {
         self.importing()?.find_old(path)
@@ -880,4 +894,19 @@ fn whole_paths(state: &ProjectState, at: impl Fn(&str) -> Option<std::path::Path
         .into_iter()
         .map(Into::into)
         .collect()
+}
+
+impl OpenError {
+    /// A refused file can have an older, readable history. Only a copy may
+    /// use it. Called on the opening thread while the folder is held.
+    pub fn refused_song(&self, path: &Path) -> Option<(&'static str, Option<ProjectState>)> {
+        use session_history::ReadFailure;
+        let Self::Session(why) = self else { return None };
+        let reason = match why.read_failure()? {
+            ReadFailure::Newer => "This song needs a newer version of Session.",
+            ReadFailure::Damaged => "Session couldn’t read part of this song.",
+            ReadFailure::Drive => return None,
+        };
+        Some((reason, SessionHistory::readable_history(path)))
+    }
 }

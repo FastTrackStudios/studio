@@ -21,11 +21,19 @@ const CLEAN: &str = "clean";
 const NONE: &str = "-";
 const QUESTION: &str = "came_back";
 
+/// How long a file something else writes must stay as it is to be read.
+const STILL: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// What's known of it, with the folder open.
 #[derive(Default)]
 pub(crate) struct Back {
     /// The document's version that says what the text files do.
     clean: Option<Vec<u8>>,
+    /// The song as it is at that version, once it's been changed from there:
+    /// undoing makes new versions, and one that says the same is saved too.
+    as_saved: Option<ProjectState>,
+    /// The version last found to say something else.
+    differs_at: Option<Vec<u8>>,
     /// Noted in the history file that there's no clean version.
     noted_none: bool,
     /// Opened with steps past its last save, the last made then: whether
@@ -34,6 +42,11 @@ pub(crate) struct Back {
     said: Option<CameBack>,
     /// Taken in from the files just now, still to be kept in the history.
     found: Option<Found>,
+    /// The files as something else left them while the song was open, looked
+    /// at already.
+    looked: Option<Stamps>,
+    /// Exact text of the version the person was shown.
+    offered: Option<crate::store::Written>,
 }
 
 /// What something else wrote in the song's files, taken in.
@@ -45,6 +58,17 @@ pub(crate) struct Found {
     outside: When,
     /// The files as they were found, as one text.
     text: String,
+    /// And as the disk has them, before a save writes them again.
+    stamps: Stamps,
+}
+
+impl Back {
+    /// The files say what the document does at `version`, or at none.
+    fn clean_is(&mut self, version: Option<Vec<u8>>) {
+        self.clean = version;
+        self.as_saved = None;
+        self.differs_at = None;
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -86,7 +110,7 @@ impl Folder {
 
     /// The song isn't what its file says, whatever the last save was.
     pub(crate) fn is_not_the_file(&mut self) {
-        self.back.clean = None;
+        self.back.clean_is(None);
     }
 
     /// `doc` was changed by the app itself, clean before.
@@ -96,7 +120,7 @@ impl Folder {
         }
         let version = doc.version();
         let at = hex(&version);
-        self.back.clean = Some(version);
+        self.back.clean_is(Some(version));
         self.store
             .write_until_done("what the song's file says", move |store| store.set_meta(CLEAN, &at));
     }
@@ -133,12 +157,14 @@ impl Folder {
     #[must_use]
     pub(crate) fn found(&self, doc: &crate::LoroProject, apart: bool, text: &str) -> Found {
         let unsaved = (apart && !self.is_clean(doc)).then(|| self.last_change());
-        let written = [Stamps::of(self).song, self.seen.song].into_iter().flatten().next();
+        let stamps = Stamps::of(self);
+        let written = stamps.song.or(self.seen.song);
         Found {
             before: doc.version(),
             unsaved,
             outside: written.map_or(When(kept::now()), |(_, at)| seconds(at)),
             text: text.to_owned(),
+            stamps,
         }
     }
 
@@ -153,17 +179,41 @@ impl Folder {
         self.still_clean_at(version);
     }
 
+    /// The files are about to be written: until that's done they may say
+    /// neither what they did nor what the song does.
+    pub(crate) fn being_written(&mut self) {
+        self.back.as_saved = None;
+    }
+
+    /// The files were written from `version`, the song as `state`, while
+    /// more was done to it perhaps; no state when they said so already.
+    pub(crate) fn now_saved(&mut self, version: Vec<u8>, state: Option<ProjectState>) {
+        let as_saved = state.or_else(|| self.back.as_saved.take());
+        self.now_clean(version);
+        self.back.as_saved = as_saved;
+    }
+
     /// As [`now_clean`](Self::now_clean), with what's said still to say.
     pub(crate) fn still_clean_at(&mut self, version: Vec<u8>) {
-        self.back.clean = Some(version);
+        self.back.clean_is(Some(version));
         if std::mem::take(&mut self.back.noted_none) {
             self.store
                 .write_until_done("what the song's file says", |store| store.set_meta(CLEAN, ""));
         }
     }
 
+    /// The files say something else than any version of the document, noted
+    /// for the next opening too.
+    fn note_unlike_its_file(&mut self) {
+        self.back.clean = None;
+        self.back.noted_none = true;
+        self.store
+            .write_until_done("the song isn't as its file has it", |store| store.set_meta(CLEAN, NONE));
+    }
+
     /// Nobody has to say any more which they want.
     fn answered(&mut self) {
+        self.back.offered = None;
         self.back.look = None;
         if self.back.said.take().is_some_and(|said| said.is_a_question()) {
             self.store.write_until_done("the song chosen", |store| store.set_meta(QUESTION, ""));
@@ -178,6 +228,39 @@ impl Inner {
 
     pub(crate) fn is_clean(&self) -> bool {
         self.folder.as_ref().is_some_and(|folder| folder.is_clean(&self.doc))
+    }
+
+    /// The document is about to change: what a saved song says now is kept,
+    /// to know it by when all that comes is undone.
+    pub(crate) fn about_to_change(&mut self) {
+        let Inner { doc, folder, .. } = self;
+        if let Some(folder) = folder.as_mut().filter(|folder| folder.is_clean(doc)) {
+            folder.back.as_saved = Some(doc.state());
+        }
+    }
+
+    /// Whether the song's files say what it does, changes made and undone
+    /// again included. None with no song file. Each version is compared
+    /// once, and one that differs mostly does so near the beginning.
+    pub(crate) fn is_saved(&mut self) -> Option<bool> {
+        let Inner { doc, folder, .. } = self;
+        let folder = folder.as_mut()?;
+        if folder.is_clean(doc) {
+            return Some(true);
+        }
+        let Some(as_saved) = &folder.back.as_saved else {
+            return Some(false);
+        };
+        if folder.back.differs_at.as_ref().is_some_and(|version| doc.is_at(version)) {
+            return Some(false);
+        }
+        let is_back = *as_saved == doc.state();
+        if is_back {
+            folder.still_clean(doc);
+        } else {
+            folder.back.differs_at = Some(doc.version());
+        }
+        Some(is_back)
     }
 
     /// After what the app does by itself: a song that `was` clean before
@@ -204,19 +287,22 @@ impl Inner {
             return;
         }
         let before = self.keep_two_steps(found.before, found.unsaved.is_some());
-        let file_kept_as = found.unsaved.and_then(|_| self.keep_file_found(found.text, found.outside));
+        let file_kept_as = found
+            .unsaved
+            .and_then(|_| self.keep_file_found(found.text, found.outside, found.stamps));
         let said = CameBack {
             unsaved: found.unsaved,
             outside: Some(found.outside),
             before: Some(before),
             file_kept_as,
+            ..CameBack::default()
         };
         let Some(folder) = &mut self.folder else { return };
         folder.back.look = None;
         if said.is_a_question() {
             // The save point noted for the files is of what they say, which
             // isn't what the song does.
-            folder.back.clean = None;
+            folder.back.clean_is(None);
             folder.back.noted_none = true;
             let asked = serde_json::to_string(&said).expect("a question serializes");
             folder.store.write_until_done("what the song came back with", move |store| {
@@ -230,8 +316,15 @@ impl Inner {
     }
 
     /// The file as it was found, a version of the song's. Its name.
-    fn keep_file_found(&mut self, text: String, when: When) -> Option<String> {
+    fn keep_file_found(&mut self, text: String, when: When, stamps: Stamps) -> Option<String> {
         let folder = self.folder.as_ref()?;
+        // Kept as it was noticed, before it came in.
+        if let Some(waiting) = folder.back.said.as_ref().filter(|said| said.waiting)
+            && waiting.file_kept_as.is_some()
+            && folder.back.looked == Some(stamps)
+        {
+            return waiting.file_kept_as.clone();
+        }
         let song = self.kept.files.song.as_mut()?;
         let taken: Vec<&str> = song.versions.iter().map(|version| version.name.as_str()).collect();
         let name = history::unique_mark_name(&format!("File changed outside {}", kept::stamp(when.0)), &taken);
@@ -253,6 +346,35 @@ impl Inner {
             parent: None,
         });
         Some(name)
+    }
+
+    /// `file`, written by something else while the song is open, waits to be
+    /// chosen or not.
+    fn wait_with(&mut self, file: FileNow, written: Stamps, differences: Vec<String>) {
+        let unsaved = !self.is_clean();
+        let Some(folder) = &mut self.folder else { return };
+        folder.back.looked = Some(written);
+        // Its own last save put back: nothing in it that isn't known here.
+        if unsaved && crate::disk::writes(folder).is_ok_and(|saved| file.disk.is_last_of(&saved)) {
+            folder.seen = written;
+            folder.answered();
+            return;
+        }
+        let outside = file.stamps.song.map_or(When(kept::now()), |(_, at)| seconds(at));
+        let unsaved = unsaved.then(|| folder.last_change());
+        folder.back.said = None;
+        folder.back.look = None;
+        folder.back.offered = Some(file.disk.written(&file.text));
+        let file_kept_as = self.keep_file_found(file.text, outside, written);
+        let Some(folder) = &mut self.folder else { return };
+        folder.back.said = Some(CameBack {
+            unsaved,
+            outside: Some(outside),
+            before: None,
+            file_kept_as,
+            waiting: true,
+            differences,
+        });
     }
 
     /// The song's file as it is on disk, as one text.
@@ -326,18 +448,15 @@ impl SessionHistory {
     /// one moment. None while the session is being changed: ask again, it
     /// says nothing of the song. Never waits.
     pub fn stands(&self) -> Option<(Option<bool>, Option<CameBack>)> {
-        let inner = self.shared.inner.try_lock().ok()?;
-        let folder = inner.folder.as_ref();
-        Some((folder.map(|folder| folder.is_clean(&inner.doc)), inner.came_back().cloned()))
+        let mut inner = self.shared.inner.try_lock().ok()?;
+        Some((inner.is_saved(), inner.came_back().cloned()))
     }
 
-    /// Whether the song's file says what the song does, by what was done
-    /// since. None with no song file, and while the session is being
-    /// changed (ask again): this never waits.
+    /// Whether the song's file says what the song does: nothing was done
+    /// since, or all of it was undone. None with no song file, and while the
+    /// session is being changed (ask again): this never waits.
     pub fn is_saved(&self) -> Option<bool> {
-        let inner = self.shared.inner.try_lock().ok()?;
-        let folder = inner.folder.as_ref()?;
-        Some(folder.is_clean(&inner.doc))
+        self.shared.inner.try_lock().ok()?.is_saved()
     }
 
     /// What the song came back with that its file doesn't say, once
@@ -352,6 +471,166 @@ impl SessionHistory {
         if let Some(folder) = &mut self.inner().folder {
             folder.answered();
         }
+    }
+
+    /// Look whether something else has written the song's files while it's
+    /// open, and say so ([`came_back`](Self::came_back)): nothing of it goes
+    /// in the song, which is as it was, and the file as it was found is kept
+    /// as a version. `differences` puts what the second has otherwise than
+    /// the first in words. Asks the disk, and reads the song's whole text
+    /// when it was written: on a thread that can wait.
+    pub fn look_outside(&self, differences: impl FnOnce(&ProjectState, &ProjectState) -> Vec<String>) {
+        // A save under way writes it itself, and takes in what's there.
+        let Ok(_saving) = self.shared.saving.try_lock() else { return };
+        let (id, folder, file, show, seen, looked) = {
+            let inner = self.inner();
+            let Some(folder) = &inner.folder else { return };
+            (
+                inner.id,
+                folder.path.clone(),
+                folder.text_file(),
+                folder.show_file(),
+                folder.seen,
+                folder.back.looked,
+            )
+        };
+        let now = || Stamps {
+            song: crate::disk::stamp(&file),
+            show: show.as_ref().and_then(|show| crate::disk::stamp(show)),
+        };
+        let written = now();
+        // Not there (its disk is away, or it's being replaced) is no other version.
+        if written == seen || Some(written) == looked || written.song.is_none() || seen.song.is_none() {
+            return;
+        }
+        drop(_saving);
+        // Whoever writes it may be at it still.
+        std::thread::sleep(STILL);
+        if now() != written {
+            return;
+        }
+        let (version, state) = {
+            let inner = self.inner();
+            if inner.id != id {
+                return;
+            }
+            (inner.doc.version(), inner.doc.state())
+        };
+        let read = || -> Result<Option<(FileNow, Vec<project::ProjectAction>)>, String> {
+            let (stamps, disk) = OnDisk::read(&folder, &file).map_err(|why| why.to_string())?;
+            let Some(disk) = disk else { return Ok(None) };
+            let text = disk.joined(&folder, &state).map_err(|why| why.to_string())?;
+            let actions = session_text::import(&text, &state).map_err(|why| why.to_string())?;
+            Ok(Some((FileNow { stamps, disk, text }, actions)))
+        };
+        let read = read();
+        let differences = match &read {
+            Ok(Some((_, actions))) if !actions.is_empty() => state
+                .apply_all(actions)
+                .map(|theirs| differences(&state, &theirs))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let Ok(_saving) = self.shared.saving.try_lock() else { return };
+        if now() != written {
+            return;
+        }
+        let mut inner = self.inner();
+        if inner.id != id
+            || inner
+                .folder
+                .as_ref()
+                .is_none_or(|folder| folder.seen != seen || folder.back.looked != looked)
+        {
+            return;
+        }
+        let (file, actions) = match read {
+            Ok(Some(read)) => read,
+            // Not whole (yet): looked at again once it's written again.
+            other => {
+                if let Err(why) = other {
+                    tracing::warn!(%why, "the song's file was written by something else, and can't be read");
+                }
+                if let Some(folder) = &mut inner.folder {
+                    folder.back.looked = Some(written);
+                }
+                return;
+            }
+        };
+        if actions.is_empty() {
+            if inner.doc.is_at(&version) {
+                inner.is_the_file(&file);
+            }
+            return;
+        }
+        inner.wait_with(file, written, differences);
+    }
+
+    /// The song stays as it is here, whatever its file was changed to: the
+    /// next save writes it over. The file as it was found is a version of it.
+    pub fn keep_mine(&self) -> Result<(), String> {
+        let _saving = self.shared.saving.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut inner = self.inner();
+        let file = inner.file_now()?;
+        let folder = inner.folder.as_mut().ok_or("No song is open")?;
+        Folder::check_drive(&folder.path.join(crate::HISTORY), folder.file).map_err(|why| why.to_string())?;
+        if !folder
+            .back
+            .said
+            .as_ref()
+            .is_some_and(|said| said.waiting && said.file_kept_as.is_some())
+        {
+            return Err("The other version couldn't be kept. Check the song folder before saving.".into());
+        }
+        let written = file.disk.written(&file.text);
+        if folder.back.offered.as_ref() != Some(&written) || folder.back.looked != Some(Stamps::of(folder)) {
+            return Err("The file changed again. Compare it again before choosing.".into());
+        }
+        // Record exactly the text we declined. Until the next save the
+        // document differs from that text, even after a restart.
+        folder.note_unlike_its_file();
+        folder
+            .check()
+            .and_then(|()| folder.note_written(&written))
+            .and_then(|()| folder.note_finished(&file.text))
+            .map_err(|why| why.to_string())?;
+        folder.seen = folder.back.looked.expect("the stamps matched");
+        folder.saved_text = None;
+        folder.answered();
+        Ok(())
+    }
+
+    /// Combine the two only if the file is still the version offered.
+    pub fn take_both(&self) -> Result<(), String> {
+        let _saving = self.shared.saving.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut inner = self.inner();
+        let file = inner.file_now()?;
+        let Inner { doc, folder, .. } = &mut *inner;
+        let folder = folder.as_mut().ok_or("No song is open")?;
+        Folder::check_drive(&folder.path.join(crate::HISTORY), folder.file).map_err(|why| why.to_string())?;
+        if folder.back.offered.as_ref() != Some(&file.disk.written(&file.text)) {
+            return Err("The file changed again. Compare it again before choosing.".into());
+        }
+        let saved = crate::disk::writes(folder).map_err(|why| why.to_string())?;
+        crate::disk::take_in(doc, folder, &file.disk, &saved).map_err(|why| why.to_string())?;
+        folder.seen = file.stamps;
+        inner.keep_found();
+        if let Some(folder) = &mut inner.folder {
+            folder.answered();
+        }
+        drop(inner);
+        drop(_saving);
+        self.changed();
+        Ok(())
+    }
+
+    /// The song's file as a song, for a copy of it.
+    ///
+    /// # Errors
+    /// It doesn't read, in words.
+    pub fn file_as_song(&self) -> Result<ProjectState, String> {
+        let file = self.inner().file_now()?;
+        session_text::from_text(&file.text).map_err(|why| why.to_string())
     }
 
     /// Whether [`look_back`](Self::look_back) has anything to look at.
@@ -398,7 +677,7 @@ impl SessionHistory {
                 ..CameBack::default()
             });
         } else if doc.is_at(&version) {
-            folder.back.clean = Some(version);
+            folder.back.clean_is(Some(version));
         }
     }
 

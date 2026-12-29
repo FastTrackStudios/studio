@@ -256,6 +256,12 @@ fn a_blocks_other_setting_is_put_back_whole() {
             block: "1".into(),
             algorithm: Some("ssl".into()),
         },
+        signal::ChainAction::SetBlockText {
+            layer: "Main".into(),
+            block: "1".into(),
+            key: "name_3".into(),
+            text: Some("Mud".into()),
+        },
     ];
     let c = c
         .into_iter()

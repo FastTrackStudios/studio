@@ -153,8 +153,8 @@
           <Rectangle name="peak" id="8aaa2af3-39be-5ae0-86fc-40174c416753" x=17 w=6 h=1.5 fill="#ffffff" />
         </Frame>
       </Frame>
-      <Frame name="peak" id="6fd17525-9990-52c7-ab74-587f98e886e1" x=970 y=48 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"pitch/out"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"756b6bb8-7078-5a63-828f-0da6f4eeb00a","role":"Value"}],"tint_shades":false,"to_edges":false}}>
-        <Text name="value" id="756b6bb8-7078-5a63-828f-0da6f4eeb00a" x=-2 y=0.23500000000000032 w=42 h=15 fill="#e4e4e4" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" />
+      <Frame name="peak" id="6fd17525-9990-52c7-ab74-587f98e886e1" x=970 y=48 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"pitch/out"}}},"format":{"decimals":1,"marks":[{"at":-120.0,"label":"−∞"}],"minus":true,"sign":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"756b6bb8-7078-5a63-828f-0da6f4eeb00a","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+        <Text name="value" id="756b6bb8-7078-5a63-828f-0da6f4eeb00a" x=-2 y=0.23500000000000032 w=42 h=15 fill="#e4e4e4" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" motion={[{"input":"or(param(pitch/out/over),0)","target":{"fill":{"colors":["#e4e4e4","#ffbc71"]}}}]} />
       </Frame>
       <Rectangle name="deck" id="74c30858-91d1-5734-b7e5-2acc924fb946" y=449 w=926 h=175 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#0a0a0a00","position":0.0},{"color":"#0a0a0ab8","position":0.16},{"color":"#0a0a0aed","position":0.4},{"color":"#0a0a0af7","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} />
       <Frame name="interval" id="4d3d3573-c37e-5e05-83c4-5222a639b818" x=40 y=96 w=842 h=28>

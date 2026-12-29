@@ -3,14 +3,17 @@
 //! recorder.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
 use effect_chains::BlockId;
+use launcher_model::Press;
 use launcher_model::RowKind;
+use launcher_model::navigation::Tab;
 use launcher_model::phone_page::SessionPage;
 use launcher_view::InLauncher;
-use session_touch::{Page, SetSong, Touch, TouchSession};
+use session_touch::{Kept, Page, SetSong, Slots, Touch, TouchSession};
 use setlist::PerformAction;
 use timeline_view_model::Edit;
 
@@ -25,14 +28,47 @@ pub fn is_touched(width: f64) -> bool {
 fn page_of(page: SessionPage) -> Page {
     match page {
         SessionPage::Arrangement => Page::Play,
-        SessionPage::Mixer => Page::Mixer,
+        SessionPage::Mixer => Page::Mix,
         SessionPage::Editor => Page::Arrange,
-        SessionPage::Fx => Page::Record,
+        SessionPage::Fx => Page::Fx,
+    }
+}
+
+/// The Launcher's tab for `page`; the frame's other pages have none.
+fn tab_of(page: Page) -> Option<Tab> {
+    match page {
+        Page::Play => Some(Tab::Session),
+        Page::Mix => Some(Tab::Mixer),
+        Page::Arrange => Some(Tab::Editor),
+        Page::Fx => Some(Tab::SessionFx),
+        Page::Tracks | Page::Review | Page::Takes | Page::Songs | Page::Chart | Page::Lyrics => None,
+    }
+}
+
+/// Where the frame's mode, and which of its bars show, are kept.
+fn frame_file() -> Option<PathBuf> {
+    dirs::config_dir().map(|dir| dir.join("studio").join("session-frame"))
+}
+
+fn kept() -> Kept {
+    let line = frame_file().and_then(|path| std::fs::read_to_string(path).ok());
+    line.map_or_else(Kept::default, |line| Kept::read(&line))
+}
+
+fn keep(kept: Kept) {
+    let Some(path) = frame_file() else { return };
+    let folder = path.parent().map_or(Ok(()), std::fs::create_dir_all);
+    if let Err(why) = folder.and_then(|()| std::fs::write(&path, kept.written())) {
+        tracing::warn!(%why, path = %path.display(), "the song's bars weren't remembered");
     }
 }
 
 #[component]
 pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
+    // As wide as it's drawn: on its side, a phone's page is between its notch
+    // and as much across, of a window `width` wide.
+    let mut drawn = use_signal(|| None::<f64>);
+    let width = drawn().unwrap_or(width);
     let screen: Screen = use_context();
     let launcher: InLauncher = use_context();
     let playhead = use_memo({
@@ -40,8 +76,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         move || f64::from((screen.playhead)())
     });
     let shown = screen.transport;
-    let playing = use_memo(move || shown.read().playing);
-    let looping = use_memo(move || shown.read().looping);
+    let playing = use_memo(move || shown.read().asked_playing);
+    let looping = use_memo(move || shown.read().asked_looping);
     let recording = use_memo(move || shown.read().recording);
     let songs = use_memo(move || {
         launcher.order.read().as_ref().map_or_else(Vec::new, |order| {
@@ -111,6 +147,9 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             }
             let mut refused = screen.refused;
             let mut hub = hub.borrow_mut();
+            if !crate::launcher::local_song(&screen, &mut hub, &setlist, (screen.platform.now_ms)()) {
+                return;
+            }
             // Entries are numbered within their set.
             let action = if hub.sets().shown.as_ref() == Some(&setlist) {
                 PerformAction::GoToSong { entry }
@@ -139,12 +178,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     });
     let now_ms = screen.platform.now_ms;
     let far = crate::machines::use_far();
-    // What the recordings look like, from this device's engine: it asks the
-    // other computer for a song that's there.
-    let store = use_hook(|| screen.peak_store().map(|(peaks, _)| peaks));
-    let looks = store.is_some();
-    let shaped = use_callback(move |id: media::MediaId| store.as_ref().and_then(|store| media::PeakStore::peaks(&**store, id)));
-    let version = screen.peaks;
+    let elsewhere = use_memo(move || far.read().is_some());
     let again = use_callback(|()| crate::machines::open_again());
     // What an effect shows of itself, from this device's engine; what it said
     // last while the engine changes its mix.
@@ -189,10 +223,6 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             hear,
         }),
         again,
-        shapes: looks.then(|| session_touch::Shapes {
-            of: shaped,
-            version: version.into(),
-        }),
         effects: session_touch::Effects {
             parameters: |processor| {
                 let name = processor.strip_prefix("fts:").unwrap_or_default();
@@ -204,11 +234,51 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         live: listens.then(|| session_touch::Live { of, beat: beat.into() }),
         now_ms,
     });
+    let press = launcher.press;
+    let settings = crate::screen::use_open_settings_on(&screen);
+    let beside = launcher.at.read().beside_session();
+    let also: Vec<String> = beside
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(["Settings"])
+        .map(str::to_owned)
+        .collect();
+    let on_also = move |n: usize| match beside.get(n) {
+        Some((_, to)) => press.call(to.clone()),
+        None => settings.call(None),
+    };
+    #[expect(clippy::cast_possible_truncation, reason = "a page's width in pixels")]
+    let across = width as f32;
+    let slots = Slots {
+        arrange: Some(rsx! { crate::touch_arrange::Arrange {} }),
+        tracks: Some(rsx! { crate::touch_arrange::Tracks {} }),
+        chart: Some(rsx! {
+            div { "data-home-chart": "live", style: "position:absolute; inset:0; overflow-y:auto;",
+                crate::screen::ChartSheet { width: across, height: None, stand: false, bare: true }
+            }
+        }),
+        lyrics: Some(rsx! {
+            div { "data-home-lyrics": "live", style: "position:absolute; inset:0;",
+                crate::screen::LyricsSheet { width: across, height: 520.0 }
+            }
+        }),
+        ..Slots::default()
+    };
     rsx! {
         div { "data-home-session": "touch", style: "position:absolute; inset:0;",
+            onresize: move |event| {
+                let across = event.get_content_box_size().ok().map(|size| size.width).filter(|width| *width > 1.0);
+                if across.is_some() && *drawn.peek() != across {
+                    drawn.set(across);
+                }
+            },
             TouchSession {
                 page: page_of(page), width, wide: width > launcher_view::PHONE_WIDTH,
-                extra: rsx! { crate::machines::Elsewhere { always: true } },
+                slots, also, on_also,
+                kept: use_hook(kept), on_kept: keep,
+                on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },
+                on_back: move |()| press.call(Press::Back),
+                extra: elsewhere().then(|| rsx! { crate::machines::Elsewhere { always: true } }),
                 under: rsx! { crate::machines::Elsewhere { always: false } },
             }
         }

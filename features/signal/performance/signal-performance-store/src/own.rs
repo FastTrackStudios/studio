@@ -31,13 +31,28 @@ pub(crate) fn keep(captures: &Path, from: &Path) -> io::Result<PathBuf> {
             Ok(there) if there == bytes => return Ok(to),
             Ok(_) => {}
             Err(why) if why.kind() == io::ErrorKind::NotFound => {
-                crate::write_through(&to, &bytes)?;
+                put(&to, &bytes)?;
                 return Ok(to);
             }
             Err(why) => return Err(why),
         }
     }
     unreachable!("a number is always free")
+}
+
+/// `bytes` at `to`, all of them or none.
+fn put(to: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+
+    let copy = || -> io::Result<()> {
+        let mut part = tempfile::NamedTempFile::new_in(to.parent().expect("a file in the captures folder"))?;
+        part.write_all(bytes)?;
+        part.as_file().sync_all()?;
+        // Another window may have copied its own file since we chose the name.
+        part.persist_noclobber(to)?;
+        Ok(())
+    };
+    copy().map_err(|why| io::Error::new(why.kind(), format!("it can't be copied to {}: {why}", to.display())))
 }
 
 #[cfg(test)]
@@ -59,5 +74,16 @@ mod tests {
         assert_eq!(keep(&captures, &amp).expect("kept"), captures.join(OWN).join("amp 2.nam"));
         assert_eq!(std::fs::read_to_string(&kept).expect("read"), "one");
         assert!(keep(&captures, &desk.join("gone.nam")).is_err());
+    }
+
+    #[test]
+    fn a_copy_that_fails_leaves_nothing_that_looks_like_a_capture() {
+        let home = tempfile::tempdir().expect("a folder");
+        let amp = home.path().join("amp.nam");
+        std::fs::write(&amp, b"first").expect("another window copied it");
+        let why = put(&amp, b"second").expect_err("already taken");
+        assert_eq!(why.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&amp).expect("original"), b"first");
+        assert_eq!(std::fs::read_dir(home.path()).expect("folder").count(), 1);
     }
 }

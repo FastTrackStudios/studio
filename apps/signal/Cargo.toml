@@ -99,7 +99,8 @@ dioxus = { workspace = true, features = ["web"] }
 # The file dialog, for a capture of the player's own (Keyflow's save dialog
 # is the same crate).
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
-rfd = { version = "0.17.1", default-features = false, features = ["xdg-portal"] }
+# `wayland`: the dialog opens over its window there too.
+rfd = { version = "0.17.1", default-features = false, features = ["wayland", "xdg-portal"] }
 
 # iOS: the UIScene lifecycle iOS 27 requires (`ios_scene`), as Studio's phone.
 # The window as a device of its owner's: `--agents` links it to a hub.

@@ -419,6 +419,32 @@ fn a_clips_content_fades_speed_intensity_blend_loop_and_params_are_set() {
     assert_eq!(at.iter().find(|c| c.path[0] == ClipId(3)).map(|c| c.at), Some(0.0));
 }
 
+/// A clip at three times the speed inside one at half, on an item played
+/// twice as fast: its content runs at all three together.
+#[test]
+fn how_fast_content_runs_is_every_speed_it_came_through() {
+    let one = |id, speed, content| LightingItem {
+        lanes: vec![Lane::new(HITS, "Hits")],
+        clips: BTreeMap::from([(
+            ClipId(id),
+            Clip {
+                speed,
+                ..Clip::new(ClipId(id), HITS, 0.0, 32.0, content)
+            },
+        )]),
+    };
+    let inner = one(1, 3.0, effect("circle"));
+    let outer = one(2, 0.5, ClipContent::Item { item: ItemId(7) });
+    let lookup = |id: ItemId| (id == ItemId(7)).then(|| inner.clone());
+    let speeds = |found: Vec<Contribution>| found.iter().map(|c| c.speed).collect::<Vec<_>>();
+    assert_eq!(speeds(outer.contributions_at(1.0, &lookup)), [1.5]);
+    let item = Item {
+        rate: 2.0,
+        ..outer.item(ItemId(8), TrackId(1), 0.0, 8.0)
+    };
+    assert_eq!(speeds(outer.contributions(&item, Seconds(1.0), &tempo(), &lookup)), [3.0]);
+}
+
 #[test]
 fn each_refusal_says_why() {
     let refused = |edit: Edit| example().apply(&edit).unwrap_err();

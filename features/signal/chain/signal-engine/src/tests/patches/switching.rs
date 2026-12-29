@@ -435,6 +435,7 @@ fn a_blocks_midi_is_the_rigs() {
     let note = |offset, status| MidiEvent {
         offset,
         bytes: [status, 60, 100],
+        turn: None,
     };
     assert!(run(0, None).iter().all(|sample| *sample == 0.0));
     let started = run(1, Some(note(40, 0x90)));
@@ -491,7 +492,11 @@ fn the_pedal_and_the_wheel_are_where_they_were_left() {
             let midi = buffers.input::<Midi>(1).expect("the rig takes MIDI");
             midi.clear();
             for bytes in events {
-                midi.push(MidiEvent { offset: 0, bytes: *bytes });
+                midi.push(MidiEvent {
+                    offset: 0,
+                    bytes: *bytes,
+                    turn: None,
+                });
             }
             buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
             buffers.output::<Audio>(0).expect("an output").channel(0)[..128].to_vec()
@@ -523,6 +528,7 @@ fn keys_held_over_a_switch_are_the_next_blocks_too() {
                 midi.push(MidiEvent {
                     offset: 0,
                     bytes: [status, 60, 100],
+                    turn: None,
                 });
             }
             buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));

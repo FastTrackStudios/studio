@@ -2,6 +2,7 @@
 //! and its way to the outputs.
 
 use audio::Audio;
+use midi::Turn;
 use processor::Outputs;
 use sampler_bank::SamplerBlock;
 use sampler_dsp::engine::voice::{StrikeShape, Voice};
@@ -37,6 +38,8 @@ pub(crate) enum What {
         velocity: u8,
         sound: u16,
         gain: f32,
+        /// As this layer hears it.
+        turn: Option<Turn>,
     },
     Release {
         struck: u8,
@@ -180,6 +183,7 @@ impl Slot {
                 velocity,
                 sound,
                 gain,
+                turn,
             } => {
                 let Some(sound) = self.sounds.get_mut(usize::from(sound)) else {
                     return;
@@ -190,6 +194,7 @@ impl Slot {
                     skip_seconds: self.skip_seconds,
                     end: self.end,
                 }));
+                self.block.give_turn(turn);
                 self.block.note_on_routed(plays, velocity, &mut sound.named);
                 if let Some(held) = self.held.get_mut(usize::from(struck)) {
                     *held = Some(Held { plays, gain });

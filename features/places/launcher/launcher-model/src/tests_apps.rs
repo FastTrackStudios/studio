@@ -4,7 +4,8 @@
 
 use setlist::SetlistId;
 
-use crate::navigation::{App, Opened, PLACES, Place, Tab, TabSet, Where};
+use crate::Press;
+use crate::navigation::{App, More, Opened, PLACES, Place, Tab, TabSet, Where};
 
 const APPS: [App; 4] = [App::Studio, App::Session, App::Ignition, App::Signal];
 
@@ -257,4 +258,24 @@ fn ignition_is_its_lighting_view_and_nothing_in_front_of_it() {
         assert!(!app.is_its_view_alone());
         assert_eq!(Where::default().within(app).top(), None, "{app:?} opens on Home");
     }
+}
+
+#[test]
+fn a_thumbs_session_leads_to_the_rest_of_its_app() {
+    let beside = |app| on_set(app).open_view().beside_session();
+    assert_eq!(
+        beside(App::Session),
+        [("Notes", Press::More(More::Notes))],
+        "its own pages are in its foot"
+    );
+    let all = beside(App::Studio);
+    assert!(all.contains(&("Signal", Press::Tab(TabSet::Signal.main()))), "{all:?}");
+    assert!(all.contains(&("Ignition", Press::Tab(TabSet::Ignition.main()))), "{all:?}");
+    let own = [
+        Press::More(More::Session),
+        Press::More(More::Mixer),
+        Press::More(More::LightingVisualizer),
+        Press::Tab(Tab::Overview),
+    ];
+    assert!(!all.iter().any(|(_, to)| own.contains(to)), "{all:?}");
 }

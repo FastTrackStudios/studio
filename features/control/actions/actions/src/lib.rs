@@ -815,6 +815,20 @@ pub enum Refusal {
     Action(ActionError),
 }
 
+impl Refusal {
+    /// Whether nothing went wrong: it was stopped part way, as asked.
+    #[must_use]
+    pub fn is_a_stop(&self) -> bool {
+        matches!(
+            self,
+            Refusal::Edit(editing::RequestError::Cancelled)
+                | Refusal::Arrange(item_editing::ArrangeError::Stopped)
+                | Refusal::Listen(render::ListenError::Cancelled)
+                | Refusal::GainStaging(gain_staging::Refused::Stopped)
+        )
+    }
+}
+
 impl From<project::ProjectError> for Refusal {
     fn from(why: project::ProjectError) -> Refusal {
         use project::ProjectError as E;
@@ -2295,6 +2309,7 @@ actions! {
         EditBlock "edit_block" Changes,
         SetBlockKey "set_block_key" Changes,
         SetBlockAsset "set_block_asset" Changes,
+        SetBlockText "set_block_text" Changes,
         SetBlockPhase "set_block_phase" Changes,
         SetBlockAnalysis "set_block_analysis" Changes,
         MarkAnalysisStale "mark_analysis_stale" Changes,

@@ -17,6 +17,7 @@
 //! walks it: the pill's way, the same `Where`. One test a process: the
 //! variable is the process's.
 
+mod arrange;
 mod effects;
 mod elsewhere;
 
@@ -117,6 +118,10 @@ impl Run {
         // SAFETY of the call: one test in this process, set before any
         // thread that reads it is started.
         unsafe { std::env::set_var("STUDIO_LAUNCHER_FOLLOW", &follow) };
+        // What the window remembers for the next time (the frame's mode) is
+        // this test's, never the person's whose machine it runs on.
+        // SAFETY of the call: as above.
+        unsafe { std::env::set_var("XDG_CONFIG_HOME", root.join("config")) };
         let env = |name: &str| match name {
             studio_config::ENV_SONGS => Some(folders.songs.display().to_string()),
             studio_config::ENV_SETLISTS => Some(folders.setlists.display().to_string()),
@@ -222,8 +227,121 @@ impl Run {
         self.harness.engine.transport.state().playing
     }
 
+    /// The set's song the engine is on.
+    fn song(&self) -> Option<setlist::EntryId> {
+        dioxus::prelude::ReadableExt::peek(&self.harness.people[0].screen.set).current
+    }
+
     fn has(&self, selector: &str) -> bool {
         self.window().find(selector).is_some()
+    }
+
+    /// A picture `name`, where `STUDIO_SHOTS` names a folder for them.
+    fn shot(&mut self, name: &str) {
+        if let Some(folder) = std::env::var_os("STUDIO_SHOTS") {
+            let to = PathBuf::from(folder).join(format!("{name}.png"));
+            self.harness.shot("Phone", &to).expect("a picture");
+        }
+    }
+}
+
+/// Each of a mode's pages by its button in the foot, and the bars over it
+/// put away and brought back.
+fn over_the_foot(run: &mut Run) {
+    for (mode, pages) in [
+        ("Live", ["Songs", "Chart", "Lyrics", "Mix", "FX", "Play"]),
+        ("Mix", ["TCP", "Arrange", "Mix", "FX", "Mix", "Play"]),
+    ] {
+        run.tap("[data-touch=mode]");
+        run.until("the modes", Duration::from_secs(5), |run| run.has("[data-touch-mode]"));
+        run.shot("modes");
+        run.tap(&format!("[data-touch-mode={mode}]"));
+        run.run_for(Duration::from_millis(200));
+        for page in pages {
+            run.tap(&format!("[data-touch-tab={page}]"));
+            run.run_for(Duration::from_millis(500));
+            let shown = match page {
+                "TCP" => "Tracks",
+                "FX" => "Fx",
+                page => page,
+            };
+            assert!(run.has(&format!("[data-session-touch={shown}]")), "{mode}: {page}");
+            run.shot(&format!("{mode}-{page}"));
+        }
+    }
+    for shown in [false, true] {
+        run.tap("[data-touch=position]");
+        run.run_for(Duration::from_millis(200));
+        assert_eq!(run.has("[data-touch=play]"), shown, "the transport");
+    }
+}
+
+/// Settings, from under the mode button: over the whole phone, and shut again.
+fn settings_and_back(run: &mut Run) {
+    // Live's menu fits this phone in the combined app; Mix's is scrolled.
+    run.tap("[data-touch=mode]");
+    run.run_for(Duration::from_millis(200));
+    run.tap("[data-touch-mode=Live]");
+    run.run_for(Duration::from_millis(200));
+    run.tap("[data-touch=mode]");
+    run.until("the menu", Duration::from_secs(5), |run| run.has("[data-touch-menu=Settings]"));
+    run.tap("[data-touch-menu=Settings]");
+    run.until("Settings", Duration::from_secs(5), |run| run.has("[data-settings-drawer]"));
+    run.run_for(Duration::from_millis(300));
+    run.shot("settings");
+    run.tap("[data-settings-shut]");
+    run.run_for(Duration::from_millis(200));
+    assert!(!run.has("[data-settings-drawer]"), "Settings is shut");
+    assert!(run.has("[data-session-touch]"), "and the song is there again");
+}
+
+/// A computer the song is on, which is asked and never heard.
+#[derive(Default)]
+struct Unheard(Mutex<Vec<transport::TransportAction>>);
+
+impl studio_engine::Away for Unheard {
+    fn say(&self, say: home_machine::desk::Say) -> bool {
+        if let home_machine::desk::Say::Move { action, .. } = say {
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).push(action);
+        }
+        true
+    }
+    fn look_at(&self, _: &media::MediaId) {}
+    fn look_into(&self, _: Vec<u64>) {}
+}
+
+/// The song plays on another computer and no sound of it comes: a press
+/// starts it there, and the next one stops it.
+fn paused_unheard(run: &mut Run) {
+    use transport::TransportAction::{Play, Stop};
+    let there = std::sync::Arc::new(Unheard::default());
+    run.harness.engine.go_elsewhere(there.clone());
+    run.run_for(Duration::from_millis(300));
+    there.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    for _ in 0..2 {
+        run.tap("[data-touch=play]");
+        run.run_for(Duration::from_millis(300));
+    }
+    let asked = there.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    assert_eq!(asked, [Play, Stop]);
+    run.harness.engine.come_home();
+}
+
+/// Another of the set's songs picked from the frame's own list, which the
+/// next presses in the foot stay on.
+fn another_song(run: &mut Run) {
+    run.tap("[data-touch=songs]");
+    run.until("the songs", Duration::from_secs(5), |run| run.has("[data-session-touch=Songs]"));
+    let was = run.song();
+    run.tap("[data-touch-song-open=false]");
+    run.until("the song picked", Duration::from_secs(20), |run| run.song() != was);
+    run.run_for(Duration::from_millis(500));
+    let picked = run.song();
+    for page in ["Mix", "Play"] {
+        run.tap(&format!("[data-touch-tab={page}]"));
+        run.run_for(Duration::from_millis(1_000));
+        assert!(run.has(&format!("[data-session-touch={page}]")), "{page}");
+        assert_eq!(run.song(), picked, "{page} is the picked song's");
     }
 }
 
@@ -295,11 +413,27 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
         run.go(&format!("setlist={setlist},set=session,tab={tab},song=0"));
         run.run_for(Duration::from_millis(400));
     }
+    run.step = "every page of the frame's foot";
+    over_the_foot(&mut run);
+    // A window's Settings is a window of its own.
+    if cfg!(feature = "phone") {
+        run.step = "Settings, opened and shut";
+        settings_and_back(&mut run);
+    }
     run.step = "an effect at work";
     effects::is_seen_at_work(&mut run, setlist);
+    run.shot("an-effect");
+    run.step = "the arrangement by finger";
+    arrange::is_used_by_finger(&mut run, setlist);
+    run.step = "back from FX to the same track";
+    arrange::tracks_back_from_fx(&mut run);
     run.step = "the next song on the Session tab";
     run.go(&format!("setlist={setlist},set=session,tab=session,song=1"));
     run.run_for(Duration::from_millis(1500));
+    run.step = "a song picked from the frame's list";
+    another_song(&mut run);
+    run.step = "a song elsewhere, paused unheard";
+    paused_unheard(&mut run);
 
     run.step = "Play the set from the Overview";
     run.go(&at("overview", 0));

@@ -192,7 +192,11 @@ impl Keys {
                 ]
                 .into_iter()
                 .flatten()
-                .map(|bytes| MidiEvent { offset: 0, bytes })
+                .map(|bytes| MidiEvent {
+                    offset: 0,
+                    bytes,
+                    turn: None,
+                })
             })
     }
 
@@ -200,7 +204,11 @@ impl Keys {
     fn let_go(self) -> impl Iterator<Item = MidiEvent> {
         let used = (0u8..16).filter(move |channel| self.used & (1 << channel) != 0);
         used.flat_map(|channel| [[0xb0 | channel, 123, 0], [0xb0 | channel, 64, 0]])
-            .map(|bytes| MidiEvent { offset: 0, bytes })
+            .map(|bytes| MidiEvent {
+                offset: 0,
+                bytes,
+                turn: None,
+            })
     }
 
     /// Each as a note-on at frame 0.
@@ -209,6 +217,7 @@ impl Keys {
             (0u8..128).filter(move |key| keys & (1u128 << key) != 0).map(move |key| MidiEvent {
                 offset: 0,
                 bytes: [0x90 | channel, key, 100],
+                turn: None,
             })
         })
     }
@@ -291,7 +300,11 @@ impl Stage {
             heard.clear();
         }
         self.notes.change(notes, &mut |bytes| {
-            heard.push(MidiEvent { offset: 0, bytes });
+            heard.push(MidiEvent {
+                offset: 0,
+                bytes,
+                turn: None,
+            });
         });
     }
 }
@@ -421,11 +434,19 @@ struct Run<'a> {
     left: bool,
 }
 
-/// `event` into a block's MIDI `heard`, as `notes` play it.
-fn hear(notes: &mut LayerNotes, event: MidiEvent, heard: &mut Events<MidiEvent>) {
-    let offset = event.offset;
+/// `event` into a block's MIDI `heard`, as `notes` play it. A written note's
+/// turn among alternate recordings goes with it, by how hard the layer plays
+/// each of the hits in it.
+pub(crate) fn hear(notes: &mut LayerNotes, event: MidiEvent, heard: &mut Events<MidiEvent>) {
+    let (offset, [status, key, _]) = (event.offset, event.bytes);
+    let turn = event
+        .turn
+        .map(|turn| turn.heard(|velocity| notes.strength(status & 0x0f, key, velocity)));
     notes.hear(event.bytes, &mut |bytes| {
-        heard.push(MidiEvent { offset, bytes });
+        // The end of what the key played before isn't the note's.
+        let strikes = bytes[0] & 0xf0 == 0x90 && bytes[2] > 0;
+        let turn = turn.filter(|_| strikes);
+        heard.push(MidiEvent { offset, bytes, turn });
     });
 }
 
