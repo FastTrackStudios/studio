@@ -46,6 +46,7 @@ pub use glue::{GlueFiles, with_glue_files};
 pub mod judge;
 pub mod levels;
 pub mod lines;
+mod no_hit;
 mod passes;
 pub mod pattern;
 pub mod quantize;
@@ -59,8 +60,8 @@ use std::{
 };
 
 use editing::{
-    ClassLabel, EditAnswer, EditGroup, EditOutcome, EditQuery, EditRequest, EditingAction, Editor, EventId, Method, RequestError, Song,
-    Span, Target,
+    ClassLabel, EditAnswer, EditGroup, EditOutcome, EditQuery, EditRequest, EditingAction, Editor, EventId, Method, RequestError, Shift,
+    Song, Span, Target,
     request::{BenchFrom, Fix, FixTo},
     service::read_document,
 };
@@ -336,10 +337,9 @@ impl EditingEngine {
     ) -> Result<EditOutcome, RequestError> {
         let song = comps::as_cut(song, group);
         work.total += group.tracks.len() as u64;
-        // One on two drums is heard twice. After this one come the end of
-        // the listening and the end of the job.
+        // One on two drums is heard twice.
         let next = || {
-            work.total = work.total.max(work.done + 3);
+            work.total = work.total.max(work.done + 2);
             work.step()
         };
         let (found, unheard) = detect::detect(&self.media, &song, song.group(group.id)?, span, classes, patch, next)?;
@@ -462,6 +462,29 @@ impl EditingEngine {
         Ok(slip_dsp::solve::Edit::from_decisions(&fixed.to_decisions()))
     }
 
+    /// The marker of `id` put at `to`, or on the attack there, and what rides
+    /// it with it. Each is as loud as what is under it then.
+    fn move_marker(&self, song: &Song, group: &EditGroup, id: &EventId, to: Shift, snap: bool) -> Result<EditOutcome, RequestError> {
+        let was = group
+            .event(id)
+            .ok_or_else(|| editing::EditingError::NoSuchEvent { id: id.clone() })?;
+        let ids: Vec<EventId> = group.with_riders(id).into_iter().map(|event| event.id.clone()).collect();
+        let heard = comps::as_cut(song, group);
+        // The marks that go along aren't ones to stay clear of.
+        let mut others = heard.group(group.id)?.clone();
+        others.events.retain(|event| !ids.contains(&event.id));
+        let to = detect::snapped(&self.media, &heard, &others, &was.class, to.from(was.at), snap)?;
+        let mut moved = group.marker_moved(id, to)?;
+        // Measure against the new positions of the whole flam.
+        others.events.extend(moved.iter().cloned());
+        for event in &mut moved {
+            event.peak_db = detect::peak_at(&self.media, &heard, &others, &event.class, event.at);
+        }
+        let mut actions = vec![EditingAction::RemoveEditEvents { id: group.id, ids }];
+        actions.extend(moved.into_iter().map(|event| EditingAction::AddEvent { id: group.id, event }));
+        Ok(editing_only(actions))
+    }
+
     fn work(&self, song: &Song, request: &EditRequest, work: &mut Work<'_>) -> Result<EditOutcome, RequestError> {
         if let EditRequest::SetUpKit { group, folder } = request {
             return set_up_kit(song, *group, *folder);
@@ -521,6 +544,7 @@ impl EditingEngine {
                 };
                 editing_only(vec![EditingAction::AddEvent { id: group.id, event }])
             }
+            EditRequest::MoveMarker { id, to, snap, .. } => self.move_marker(song, &group, id, *to, *snap)?,
             EditRequest::Apply { decisions, list, .. } => {
                 let mut edit = Edit::from_decisions(decisions);
                 if let Some(list) = list {
@@ -1204,6 +1228,9 @@ impl Editor for EditingEngine {
                     lines: &lines,
                 };
                 Ok(EditAnswer::Judge(judge::judge(&song, &group, &against, &kinds, limit)?))
+            }
+            EditQuery::NoHit { group: id, span, limit } => {
+                Ok(EditAnswer::NoHit(no_hit::no_hit(&self.media, &song, &group(id)?, span, limit)?))
             }
             EditQuery::Preview {
                 request,
