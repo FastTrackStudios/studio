@@ -1682,6 +1682,18 @@ fn the_view_isnt_written() {
 }
 
 #[test]
+fn a_song_without_comments_has_no_comments_section() {
+    let has = |song: &ProjectState| to_text(song).lines().any(|line| line.starts_with("comments"));
+    let mut song = song();
+    song.comments = comment::Comments::default();
+    assert!(!has(&song), "an older Session refuses a section it doesn't know");
+    assert_eq!(from_text(&to_text(&song)).unwrap().comments, song.comments);
+    let said = comment::Comment::new(comment::Writer::person(1, "Ana"), 1, comment::Moment::at(1.0), "Louder");
+    song.comments = comment::Comments::from_parts([said]);
+    assert!(has(&song));
+}
+
+#[test]
 fn it_reads_as_a_person_would_write_it() {
     let text = to_text(&song());
     let mut lines = text.lines().filter(|line| !line.starts_with("//"));
