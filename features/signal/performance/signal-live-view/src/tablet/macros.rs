@@ -147,6 +147,9 @@ fn knobs(rig: &Rig) -> Vec<Knob> {
 pub fn PhoneMacros() -> Element {
     let rig = use_context::<Rig>();
     let knobs = knobs(&rig);
+    // Each patch its own cells: one held as the patch changes is let go, or
+    // it would put this patch's macro where the last one's was.
+    let playing = rig.profile.read().playing_id();
     let out = rig.health.read().level();
     let heard = Heard {
         output: out,
@@ -163,7 +166,7 @@ pub fn PhoneMacros() -> Element {
                 }
             }
             for k in knobs.into_iter() {
-                div { key: "{k.id}", style: "min-height: 0; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column;",
+                div { key: "{playing}/{k.id}", style: "min-height: 0; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column;",
                     Cell {
                         id: k.id.clone(),
                         name: k.name.clone(),
@@ -189,6 +192,9 @@ pub fn PhoneMacros() -> Element {
 pub fn TouchMacroBar() -> Element {
     let rig = use_context::<Rig>();
     let knobs = knobs(&rig);
+    // Each patch its own cells: one held as the patch changes is let go, or
+    // it would put this patch's macro where the last one's was.
+    let playing = rig.profile.read().playing_id();
     let out = rig.health.read().level();
     let heard = Heard {
         output: out,
@@ -202,7 +208,7 @@ pub fn TouchMacroBar() -> Element {
             div { style: "display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 1px; background: #000;",
                 for k in knobs.iter().cloned() {
                     Cell {
-                        key: "{k.id}",
+                        key: "{playing}/{k.id}",
                         id: k.id.clone(),
                         name: k.name.clone(),
                         label: k.name.clone(),

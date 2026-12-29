@@ -39,7 +39,7 @@ pub(crate) struct Writing {
     unkept: Mutex<BTreeMap<u64, std::time::Instant>>,
     /// A slow editor never starts a second read while the first is outstanding.
     pub(super) missing_states: Mutex<BTreeMap<u64, String>>,
-    pub(super) reading_states: Arc<Mutex<std::collections::BTreeSet<plugin_host::InstanceId>>>,
+    pub(super) reading_states: Mutex<BTreeMap<(u64, plugin_host::InstanceId), Arc<super::hosting::WindowRead>>>,
     /// Every block whose plug-in said its state changed while an envelope
     /// moves it: the envelope's doing, or a preset chosen in its window.
     /// Kept as the song is left or saved, not as it plays.
@@ -136,7 +136,7 @@ impl Default for Writing {
             editors: Mutex::default(),
             open_editors: Mutex::default(),
             missing_states: Mutex::default(),
-            reading_states: Arc::default(),
+            reading_states: Mutex::default(),
             unkept: Mutex::default(),
             moved: Mutex::default(),
             openers: Mutex::default(),
@@ -261,6 +261,19 @@ impl Writing {
     /// The instances whose editors are open.
     pub(crate) fn open_editors(&self) -> std::collections::BTreeSet<plugin_host::InstanceId> {
         self.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub(crate) fn edits_pending(&self) -> bool {
+        !self.open_editors().is_empty()
+            || self
+                .passes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .any(|pass| matches!(pass.of, Of::Window(..)))
+            || !self.unkept.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
+            || !self.moved.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
+            || !self.reading_states.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
     }
 
     /// Every block a window changed, or may have, that isn't kept yet,

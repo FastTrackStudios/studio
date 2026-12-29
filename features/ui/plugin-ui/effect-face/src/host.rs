@@ -22,6 +22,13 @@ pub const LESS_MOTION: &str = "host/less_motion";
 /// hasn't got (a microphone's model). A face with a place for it says so.
 pub const MISSING: &str = "host/missing";
 
+/// 1 while the highest reading of level `stream` that is shown is over 0 dB:
+/// it stands in the warning colour then.
+#[must_use]
+pub fn over(stream: &str) -> String {
+    format!("{stream}/over")
+}
+
 /// Something a header asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {

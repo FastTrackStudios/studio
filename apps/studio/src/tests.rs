@@ -4,6 +4,7 @@ mod another_song;
 mod app;
 mod audio_editor;
 mod bays;
+mod browsing;
 mod came_back;
 mod chart_keys;
 #[cfg(feature = "showcase")]
@@ -68,6 +69,7 @@ mod together;
 mod toolbars;
 mod tuning_editor;
 mod two_studios;
+mod typed_words;
 mod unwritten;
 pub(crate) mod window_point;
 mod your_tools;

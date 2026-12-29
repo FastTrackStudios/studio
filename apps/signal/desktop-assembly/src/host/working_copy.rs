@@ -493,6 +493,40 @@ mod tests {
         assert!(again.has_changes());
     }
 
+    /// The patch playing deleted on this machine and, before the phone hears
+    /// of it, the next one there: what's kept plays the one that's left.
+    #[test]
+    fn patches_deleted_on_both_sides_leave_a_rig_that_plays() {
+        let home = home();
+        let copy = WorkingCopy::open(home.path(), "Worship Guitar");
+        let mut was = copy.now();
+        let stack = was.stacks[0].id.clone();
+        was.stacks[0].patches.truncate(3);
+        let on = |profile: &mut Profile, patch: usize| {
+            profile.playing = signal_performance::Playing {
+                stack: stack.clone(),
+                patch: profile.stacks[0].patches[patch].id.clone(),
+            };
+        };
+        on(&mut was, 0);
+        let (mut here, mut there) = (was.clone(), was.clone());
+        here.stacks[0].patches.remove(0);
+        on(&mut here, 0);
+        there.stacks[0].patches.remove(1);
+        copy.edit(&here).expect("edited");
+        let left = was.stacks[0].patches[2].id.clone();
+        super::super::keep_edits(
+            &copy,
+            vec![signal_rig_link::Command::KeepProfile {
+                was: Box::new(was),
+                now: Box::new(there),
+            }],
+        );
+        let kept = copy.now();
+        kept.validate().expect("a whole rig");
+        assert_eq!(kept.playing.patch, left);
+    }
+
     #[test]
     fn saving_writes_the_library() {
         let home = home();

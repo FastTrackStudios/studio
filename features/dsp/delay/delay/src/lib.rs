@@ -63,6 +63,9 @@ pub mod id {
     pub const MIX: &str = "mix";
     /// Fade in repeats before fading out the original at half travel.
     pub const UNITY_CENTER: &str = "unity_center";
+    /// How late the right side's repeats are heard, ms, every one the same:
+    /// what makes two equal times come back wide. 0: both together.
+    pub const RIGHT_LATE: &str = "right_late";
     pub const CHARACTER_A: &str = "chara";
     pub const CHARACTER_B: &str = "charb";
 
@@ -108,6 +111,8 @@ pub mod id {
     pub const TAP_PAN: &str = "tap_pan";
 }
 
+/// The latest [`id::RIGHT_LATE`] goes, ms.
+pub const MAX_RIGHT_LATE_MS: f64 = 25.0;
 /// How many taps are placed besides the machine's own.
 pub const PLACED_TAPS: usize = 15;
 /// How much feedback [`id::BOOST`] adds at its top: with the feedback at
@@ -184,7 +189,7 @@ fn note(id: &str, name: &str) -> Parameter {
 }
 
 /// How many parameters one stage has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = place::UNITY_CENTER + 1;
+pub const PARAMETER_COUNT: usize = place::RIGHT_LATE + 1;
 
 /// Where the groups of [`parameters`] start: a slot numbers a parameter by
 /// its place, so a group is only ever added at the end.
@@ -204,6 +209,7 @@ pub mod place {
     pub const TAPS: usize = COLOUR + 8;
     pub const TAP: usize = 4;
     pub const UNITY_CENTER: usize = TAPS + 3 + super::PLACED_TAPS * TAP;
+    pub const RIGHT_LATE: usize = UNITY_CENTER + 1;
 }
 
 /// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
@@ -277,6 +283,15 @@ pub fn parameters() -> Vec<Parameter> {
         ]);
     }
     all.push(Parameter::toggle(id::UNITY_CENTER, "Unity at Center", false));
+    // 8 ms is what every delay had before it could be set.
+    all.push(Parameter::new(
+        id::RIGHT_LATE,
+        "Right Late",
+        Unit::Milliseconds,
+        0.0,
+        MAX_RIGHT_LATE_MS,
+        8.0,
+    ));
     all
 }
 
@@ -381,7 +396,9 @@ mod tests {
         assert_eq!((place::FILTER_ROUTING, place::SIDES, place::COLOUR, place::TAPS), (58, 60, 67, 75));
         assert_eq!(position(id::UNITY_CENTER), Some(138));
         assert_eq!(parameters()[138].default, 0.);
-        assert_eq!(PARAMETER_COUNT, 139);
+        assert_eq!(position(id::RIGHT_LATE), Some(139));
+        assert_eq!(parameters()[139].default, 8., "as late as it always was");
+        assert_eq!(PARAMETER_COUNT, 140);
     }
 
     /// What was added since does nothing until it's turned: a delay saved

@@ -616,6 +616,12 @@ fn Block(
 #[derive(Clone, Copy)]
 pub struct Holding(pub Callback<bool>);
 
+/// What the track of a window's effects is called, then the folders it is in,
+/// from the inside out: an equaliser takes its instrument from it. Without
+/// one, the layer's name stands for it.
+#[derive(Clone, Copy)]
+pub struct TrackNames(pub ReadSignal<Vec<String>>);
+
 /// The effects a window draws with controls of its own instead of the
 /// panel of the faces library: what the window gives its faces.
 #[derive(Clone, Copy)]
@@ -638,6 +644,7 @@ fn BlockFace(
     let taps = try_use_context::<LiveTaps>();
     let own_feeds = try_use_context::<ReadFeeds>();
     let holding = try_use_context::<Holding>();
+    let named = try_use_context::<TrackNames>();
     let on_hold = use_callback(move |holds: bool| {
         if let Some(Holding(hold)) = holding {
             hold.call(holds);
@@ -772,11 +779,12 @@ fn BlockFace(
             .is_some_and(|(faces, effect)| faces.library.read().is_ok_and(|l| l.pro(effect).is_some()));
     if packaged && let Some(effect) = effect {
         let held = panel_held(&block);
+        let tracks = named.map_or_else(|| vec![layer.clone()], |named| named.0.read().clone());
         let (layer, id) = (layer.clone(), block.id.clone());
         let on_change = move |changes: Vec<effect_panel::Change>| send_panel_changes(execute, whose, &layer, &id, changes);
         return rsx! {
             div { style: if floating { "width:100%; height:100%; min-width:0; min-height:0;" } else { "width:900px; max-width:100%; height:620px;" },
-                effect_panel::window::EffectPanel { slot:block.id.clone(),effect, held, face: block.view.clone(), live, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change, on_hold }
+                effect_panel::window::EffectPanel { slot:block.id.clone(),effect, held, face: block.view.clone(), live, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, words: block.texts.clone(), tracks, on_change, on_hold }
             }
         };
     }
@@ -832,8 +840,9 @@ fn panel_edit(whose: ChainOwner, layer: &str, id: &str, changes: Vec<effect_pane
             effect_panel::Change::Face(face) => edit::set_face(whose, layer, id, face),
             effect_panel::Change::Asset(path) => edit::set_asset(whose, layer, id, path),
             effect_panel::Change::State(state) => edit::set_state(whose, layer, id, state),
+            effect_panel::Change::Word { key, text } => edit::set_text(whose, layer, id, key, text),
             // The panel's own questions, and the window's: they change no block.
-            effect_panel::Change::Pick(_) | effect_panel::Change::Ask(_) => continue,
+            effect_panel::Change::Pick(_) | effect_panel::Change::Ask(_) | effect_panel::Change::Regions(_) => continue,
         });
     }
     if !writes.is_empty() {

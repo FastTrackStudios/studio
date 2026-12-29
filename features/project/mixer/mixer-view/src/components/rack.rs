@@ -167,7 +167,7 @@ const ADD_W: f64 = 26.0;
 /// smaller, or with its middle left out. Never cut through a letter.
 fn row_name(name: &str, width: f64) -> (std::borrow::Cow<'_, str>, f64) {
     let name = match name {
-        "Mic modelling" => "Mic model",
+        "Microphone" => "Mic",
         "Compressor" => "Comp",
         name => name,
     };
@@ -594,6 +594,7 @@ mod tests {
     fn an_effects_name_is_whole_or_says_something_is_left_out() {
         assert_eq!(row_name("Reverb", 86.0), ("Reverb".into(), 11.0));
         assert_eq!(row_name("Compressor", 86.0).0, "Comp");
+        assert_eq!(row_name("Microphone", 86.0).0, "Mic");
         let (long, size) = row_name("Hall for the lead vocal", 86.0);
         assert!(long.contains('…') && size < 11.0, "{long} at {size}");
         assert_eq!(

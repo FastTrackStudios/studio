@@ -1304,6 +1304,53 @@ fn a_request_is_a_job_that_finishes_and_one_asked_to_stop_changes_nothing() {
     assert!(jobs::Jobs::list(&*stopping).is_empty(), "a stopped job is off the board too");
 }
 
+/// Jobs that ask one to stop once it's `at` steps on.
+struct StopLater(jobs_fake::BoardJobs, u64);
+
+impl jobs::Jobs for StopLater {
+    fn start(&self, label: String, total: u64, cancellable: bool) -> jobs::JobId {
+        self.0.start(label, total, cancellable)
+    }
+    fn progress(&self, id: jobs::JobId, done: u64, total: u64) -> Result<(), jobs::JobError> {
+        self.0.progress(id, done, total)?;
+        assert!(done <= total, "{done} of {total}");
+        if done == self.1 { self.0.cancel(id) } else { Ok(()) }
+    }
+    fn finish(&self, id: jobs::JobId) {
+        self.0.finish(id);
+    }
+    fn is_cancelled(&self, id: jobs::JobId) -> bool {
+        self.0.is_cancelled(id)
+    }
+    fn list(&self) -> Vec<jobs::Job> {
+        self.0.list()
+    }
+    fn cancel(&self, id: jobs::JobId) -> Result<(), jobs::JobError> {
+        self.0.cancel(id)
+    }
+}
+
+/// Stopped between two microphones, no drum is said not to have been heard.
+#[test]
+fn finding_hits_stops_between_two_microphones() {
+    let Kit { song, media, .. } = kit();
+    let detect = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: false,
+        settings: editing::DetectPatch::default(),
+    };
+    let stops_at = |at| {
+        let jobs = std::sync::Arc::new(StopLater(jobs_fake::BoardJobs::new(), at));
+        EditingEngine::new(media.clone()).with_jobs(jobs).edit(song.clone(), detect.clone())
+    };
+    for at in [1, 2] {
+        assert_eq!(stops_at(at), Err(editing::RequestError::Cancelled), "at {at}");
+    }
+    assert!(stops_at(u64::MAX).unwrap().report.events > 0);
+}
+
 #[test]
 fn quantise_reads_the_strokes_once_for_targets_conflicts_and_cuts() {
     let (song, _, _, engine) = prepared();

@@ -1,12 +1,7 @@
 //! What the pages decide, as plain values.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
 use effect_chains::Owner;
-use item::ItemId;
-use marker::{MarkId, Marker, MarkerAction, Region};
-use media::{Decoded, MediaId, MediaPeaks};
+use marker::{MarkId, MarkerAction, Region};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
 use parameters::{Normalized, ParameterId};
@@ -16,15 +11,17 @@ use routing::{RoutingAction, Send, SendId};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
-use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
+use crate::bars::{is_light, landing, names, position};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
+use crate::frame::{FxDepth, Kept, Mode, Page, Slots, beside, standing};
 use crate::live::Turned;
 use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
 use crate::places::{Spot, left_at, spots};
 use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
 use crate::record::armables;
 use crate::undo::History;
+use crate::upright::columns;
 
 const DRUMS: TrackId = TrackId(1);
 const KICK: TrackId = TrackId(2);
@@ -81,6 +78,16 @@ fn a_song() -> ProjectState {
 }
 
 #[test]
+fn letters_on_a_light_section_are_dark() {
+    for light in ["#facc15", "#ffffff", "#7fe0c0"] {
+        assert!(is_light(light), "{light}");
+    }
+    for dark in ["#2f9e6e", "#2f6fee", "#9b59e0", "#4f7fa8", "#ef4444", "no colour"] {
+        assert!(!is_light(dark), "{dark}");
+    }
+}
+
+#[test]
 fn the_section_now_and_the_bars_left_in_it() {
     let project = a_song();
     let song = song(&project);
@@ -115,6 +122,126 @@ fn the_loop_button_loops_this_section_and_stops() {
 }
 
 #[test]
+fn the_foot_has_only_the_pages_there_are() {
+    let names = |slots: &Slots, mode| slots.foot(mode, false).iter().map(|page| page.name()).collect::<Vec<_>>();
+    let none = Slots::default();
+    assert_eq!(names(&none, Mode::Mix), ["Play", "TCP", "Arrange", "Mix", "FX"]);
+    assert_eq!(names(&none, Mode::Live), ["Play", "Songs", "Mix", "FX"]);
+    let page = || Some(dioxus::prelude::VNode::empty());
+    let all = Slots {
+        review: page(),
+        chart: page(),
+        lyrics: page(),
+        ..none.clone()
+    };
+    assert_eq!(names(&all, Mode::Mix), ["Play", "TCP", "Arrange", "Mix", "FX", "Review"]);
+    assert_eq!(names(&all, Mode::Live), ["Play", "Songs", "Chart", "Lyrics", "Mix", "FX"]);
+    // Recording is offered where something records.
+    assert_eq!(none.modes(false), [Mode::Mix, Mode::Live]);
+    assert_eq!(none.modes(true), Mode::ALL);
+    assert_eq!(none.foot(Mode::Record, true), [Page::Play, Page::Tracks, Page::Takes]);
+}
+
+#[test]
+fn what_a_device_remembers_is_read_as_it_was_written() {
+    for mode in Mode::ALL {
+        for (transport, progress) in [(true, true), (true, false), (false, true), (false, false)] {
+            let kept = Kept { mode, transport, progress };
+            assert_eq!(Kept::read(&kept.written()), kept);
+        }
+    }
+    assert_eq!(Kept::read("Edit"), Kept::default(), "a mode of a later app");
+    assert_eq!(Kept::read(""), Kept::default(), "cut off as it was written");
+}
+
+#[test]
+fn back_from_an_effect_is_the_macro_it_was_opened_from() {
+    let effect = |from: Option<&str>| FxDepth::Effect {
+        block: effect_chains::BlockId(7),
+        from: from.map(str::to_owned),
+    };
+    let punch = FxDepth::Macro("Punch".to_owned());
+    assert_eq!(effect(Some("Punch")).out(), Some(punch.clone()));
+    assert_eq!(effect(None).out(), Some(FxDepth::All));
+    assert_eq!(punch.out(), Some(FxDepth::All));
+    assert_eq!(FxDepth::All.out(), None);
+}
+
+#[test]
+fn the_effects_shown_are_a_strips_that_is_there() {
+    let song = a_song();
+    let kick = StripId::Track(KICK);
+    assert_eq!(standing(&song, Some(kick)), Some(kick));
+    assert_eq!(standing(&song, Some(StripId::MASTER)), Some(StripId::MASTER));
+    let first = Some(StripId::Track(DRUMS));
+    assert_eq!(standing(&song, Some(StripId::Track(TrackId(99)))), first);
+    assert_eq!(standing(&song, None), first);
+    assert_eq!(standing(&ProjectState::default(), Some(kick)), None);
+    // Round and round, the master between the last and the first.
+    assert_eq!(beside(&song, StripId::Track(DRUMS), 1), kick);
+    assert_eq!(beside(&song, StripId::Track(DRUMS), -1), StripId::MASTER);
+    assert_eq!(beside(&song, StripId::MASTER, 1), StripId::Track(DRUMS));
+}
+
+#[test]
+fn a_finger_let_go_along_the_song_lands_on_a_bar() {
+    let project = a_song();
+    let song = song(&project);
+    let at = |through| landing(&song, &project.tempo, through);
+    // 32 s, a bar every 2 s.
+    assert_eq!((song.start, song.length()), (0.0, 32.0));
+    assert_eq!(at(0.27), Some(8.0));
+    assert_eq!(at(0.29), Some(10.0));
+    assert_eq!((at(-1.0), at(2.0)), (Some(0.0), Some(30.0)), "never its end");
+    assert_eq!(position(&project.tempo, 8.5), "5.2.00");
+    assert_eq!(position(&project.tempo, 8.75), "5.2.50");
+}
+
+#[test]
+fn the_sections_names_are_all_whole_or_all_short() {
+    let part = |id, start, end, name: &str| Region::new(MarkId(id), start, end, name);
+    let named = |parts: [Region; 3], room| {
+        let add = |region| MarkerAction::AddRegion { region }.into();
+        let mut project = ProjectState::default();
+        for region in parts {
+            project = project.apply(&add(region)).expect("it's added");
+        }
+        names(&song(&project), room)
+    };
+    let even = || {
+        [
+            part(1, 0.0, 10.0, "Verse 1"),
+            part(2, 10.0, 20.0, "Chorus"),
+            part(3, 20.0, 30.0, "Bridge"),
+        ]
+    };
+    assert_eq!(named(even(), 380.0), ["Verse 1", "Chorus", "Bridge"]);
+    assert_eq!(named(even(), 150.0), ["VS 1", "CH", "BR"]);
+    // One that has no room makes them all short; one with none at all is bare.
+    let brief = [
+        part(1, 0.0, 2.0, "Intro"),
+        part(2, 2.0, 16.0, "Chorus"),
+        part(3, 16.0, 30.0, "Your turn"),
+    ];
+    assert_eq!(named(brief, 380.0), ["IN", "CH", "Your turn"]);
+    let sliver = [part(1, 0.0, 0.5, "Intro"), part(2, 0.5, 16.0, "Chorus"), part(3, 16.0, 30.0, "")];
+    assert_eq!(named(sliver, 380.0), ["", "CH", ""]);
+}
+
+#[test]
+fn an_open_groups_tracks_stand_beside_it() {
+    let song = a_song();
+    let names = |open: &[TrackId]| {
+        let open = open.iter().copied().collect();
+        let columns = columns(&song, &open, None).into_iter();
+        columns.map(|column| (column.row.name, column.depth)).collect::<Vec<_>>()
+    };
+    let of = |name: &str, depth| (name.to_owned(), depth);
+    assert_eq!(names(&[]), [of("Drums", 0), of("Vox", 0), of("Vox mon", 0)]);
+    assert_eq!(names(&[DRUMS])[..2], [of("Drums", 0), of("Kick", 1)]);
+}
+
+#[test]
 fn groups_first_their_tracks_behind() {
     let project = a_song();
     let names = |group| rows(&project, group, None).into_iter().map(|row| row.name).collect::<Vec<_>>();
@@ -142,6 +269,8 @@ fn a_monitors_mix_sets_its_sends_and_makes_one_where_theres_none() {
     };
     let project = after(project, [made]);
     assert_eq!(rows(&project, None, Some(MONITOR))[0].gain, 0.5);
+    let send = project.routing.sends().iter().find(|send| send.from == DRUMS).unwrap();
+    assert_eq!(send.output, Some(false), "a monitor feed is never the track output");
     assert_eq!(project.mixer.strip(DRUMS).gain, 1.0, "its own fader left alone");
 }
 
@@ -157,89 +286,6 @@ fn a_fader_goes_as_far_as_the_finger_and_stops_at_its_ends() {
     };
     assert_eq!((of(0.0), of(1.0)), (0.0, 1.0));
     assert!((of(0.1) - 2.0 / 3.0).abs() < 1e-6);
-}
-
-#[test]
-fn a_shut_group_is_one_lane_with_what_is_in_it() {
-    let mut item = item::Item::new(item::ItemId(1), KICK, "audio", 2.0, 4.0);
-    item.color = Some(0x20_40_60);
-    let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
-    let open = lanes(&project, &BTreeSet::new());
-    assert_eq!(
-        open.iter().map(|lane| (lane.name.as_str(), lane.blocks.len())).collect::<Vec<_>>(),
-        [("Drums", 0), ("Kick", 1), ("Vox", 0), ("Vox mon", 0)]
-    );
-    let shut = lanes(&project, &BTreeSet::from([DRUMS]));
-    assert_eq!(
-        shut.iter().map(|lane| (lane.name.as_str(), lane.blocks.len())).collect::<Vec<_>>(),
-        [("Drums", 1), ("Vox", 0), ("Vox mon", 0)]
-    );
-    assert_eq!(shut[0].blocks[0].colour, "#204060", "the item's own, at its edge");
-    assert_eq!(
-        shut[0].ground.as_deref(),
-        Some(rows(&project, None, None)[0].colour.as_str()),
-        "on the group's"
-    );
-    assert!(open.iter().chain(&shut[1..]).all(|lane| lane.ground.is_none()));
-}
-
-#[test]
-fn only_what_is_in_sight_is_drawn_and_specks_as_one() {
-    let block = |start, length| Block {
-        start,
-        length,
-        colour: String::new(),
-        muted: false,
-        waves: Vec::new(),
-    };
-    let blocks = [block(0.0, 1.0), block(10.0, 0.1), block(10.1, 0.1), block(50.0, 1.0)];
-    assert_eq!(in_sight(&blocks, 5.0, 40.0, 10.0).len(), 1);
-    assert_eq!(in_sight(&blocks, 5.0, 40.0, 100.0).len(), 2);
-}
-
-#[test]
-fn bar_lines_thin_out_as_the_song_shrinks() {
-    let project = a_song();
-    let bars = |zoom| ticks(&project, 0.0, 16.0, zoom).into_iter().map(|(bar, _)| bar).collect::<Vec<_>>();
-    assert_eq!(bars(40.0), [1, 2, 3, 4, 5, 6, 7, 8]);
-    assert_eq!(bars(10.0), [1, 5]);
-    assert_eq!(zoomed(10.0, 0.01, 4.0), 4.0, "never smaller than the whole song");
-}
-
-#[test]
-fn what_is_between_two_fingers_stays_between_them() {
-    // At 10 px a second, scrolled to 100: 30 s is under the middle of a phone.
-    let pinch = Pinch::begin(80.0, 200.0, 100.0, 10.0);
-    let (zoom, left) = pinch.to(160.0, 200.0, 1.0);
-    assert_eq!((zoom, (left + 200.0) / zoom), (20.0, 30.0));
-    let (zoom, left) = pinch.to(160.0, 120.0, 1.0);
-    assert_eq!((left + 120.0) / zoom, 30.0, "and goes where they go");
-    assert_eq!(pinch.to(1.0, 200.0, 4.0), (4.0, 0.0), "the whole song at least");
-}
-
-#[test]
-fn a_press_that_stops_the_lanes_goes_nowhere() {
-    assert!(!is_tap(1_000.0, 950.0));
-    assert!(is_tap(1_000.0, 700.0));
-    assert!(is_tap(0.0, f64::NEG_INFINITY), "never moved");
-}
-
-#[test]
-fn a_marker_has_the_room_before_the_next() {
-    let add = |id, at| {
-        ProjectAction::from(MarkerAction::AddMarker {
-            marker: Marker::new(MarkId(id), at, "Fill"),
-        })
-    };
-    let project = after(ProjectState::default(), [add(1, 20.0), add(2, 10.0), add(3, 21.0)]);
-    let seen = |from, to| {
-        flags(&project, from, to, 10.0)
-            .into_iter()
-            .map(|(mark, room)| (mark.at, room))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(seen(0.0, 20.5), [(10.0, 98.0), (20.0, 30.0)], "one a thumb still finds");
-    assert_eq!(seen(20.5, 30.0), [(21.0, 220.0)]);
 }
 
 #[test]
@@ -297,66 +343,6 @@ fn a_drag_is_one_step_back_and_again() {
     history.step(true);
     let _ = after(project, history.step(true));
     assert!(history.step(true).is_empty());
-}
-
-#[test]
-fn a_shut_groups_waveform_is_the_loudest_of_its_recordings_each_where_it_plays() {
-    let recorded = |loud: f32| {
-        let mono = (0..48_000 * 4).map(|n| if n % 2 == 0 { loud } else { -loud }).collect();
-        Arc::new(MediaPeaks::of(&Decoded::new(48_000, 48_000, vec![mono])))
-    };
-    let known = |media: &MediaId| match media.0.as_str() {
-        "quiet.wav" => Some(recorded(0.25)),
-        "loud.wav" => Some(recorded(0.5)),
-        _ => None,
-    };
-    let add = |id, track, name: &str, at, gain| {
-        let audio = audio_item::AudioItem {
-            gain,
-            ..audio_item::AudioItem::new(name)
-        };
-        let item = audio.item(ItemId(id), track, at, 4.0);
-        item::ItemAction::AddItem { item }.into()
-    };
-    let project = after(
-        a_song(),
-        [
-            add(1, DRUMS, "quiet.wav", 0.0, 1.0),
-            add(2, KICK, "loud.wav", 2.0, 1.0),
-            add(3, KICK, "gone.wav", 0.0, 1.0),
-        ],
-    );
-    let shut = lanes(&project, &BTreeSet::from([DRUMS]));
-    let drawn = in_sight(&shut[0].blocks, 0.0, 10.0, 1.0);
-    assert_eq!((drawn.len(), drawn[0].waves.len()), (1, 3), "one block of three recordings");
-    let loudest = shape(&drawn[0], 0.0, 1.0, 6, known);
-    let near = |found: f32, wanted: f32| (found - wanted).abs() < 0.01;
-    for (found, wanted) in loudest.iter().zip([0.25, 0.25, 0.5, 0.5, 0.5, 0.5]) {
-        assert!(near(*found, wanted), "{loudest:?}");
-    }
-    assert!(
-        shape(&drawn[0], 0.0, 1.0, 6, |_| None).is_empty(),
-        "nothing known: no line that says silence"
-    );
-}
-
-/// A loop is drawn as it sounds: its recording again and again, not once
-/// with silence after it.
-#[test]
-fn a_looped_recording_is_drawn_the_whole_way_along() {
-    let one = (0..48_000).map(|n| if n % 2 == 0 { 0.5 } else { -0.5 }).collect();
-    let peaks = Arc::new(MediaPeaks::of(&Decoded::new(48_000, 48_000, vec![one])));
-    let drawn_as = |looped| {
-        let mut item = audio_item::AudioItem::new("beat.wav").item(ItemId(1), KICK, 0.0, 4.0);
-        item.loop_source = looped;
-        let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
-        let shut = lanes(&project, &BTreeSet::from([DRUMS]));
-        let drawn = in_sight(&shut[0].blocks, 0.0, 10.0, 1.0);
-        shape(&drawn[0], 0.0, 1.0, 4, |_| Some(peaks.clone()))
-    };
-    let heard = |loudest: Vec<f32>| loudest.into_iter().map(|loud| loud > 0.45).collect::<Vec<_>>();
-    assert_eq!(heard(drawn_as(false)), [true, false, false, false], "it ends after its second");
-    assert_eq!(heard(drawn_as(true)), [true; 4]);
 }
 
 #[test]

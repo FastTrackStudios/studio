@@ -93,6 +93,10 @@ use std::{
 
 use crate::{
     hub::Hub,
+    machines::{
+        doorkeeper,
+        rests::{Looks, Next, Rests},
+    },
     screen::Platform,
     studio::{Parts, Studio, Who},
 };
@@ -121,6 +125,11 @@ struct Options {
     drive: bool,
     /// Headless, kept running (ticking) until stopped: for agents.
     keep: bool,
+    /// Kept so for somebody at another device, by the doorkeeper: it ends
+    /// once nobody has been at the song for a while.
+    for_others: bool,
+    /// The tempo a new song begins at (`--tempo <bpm>`).
+    tempo: Option<f64>,
     /// The first window maximized as it opens (`--maximized`; the Venue screenset always is).
     maximized: bool,
     /// Where a song old Studio saved is imported to, if it's one.
@@ -206,6 +215,8 @@ impl Options {
             headless: !cfg!(feature = "window"),
             drive: false,
             keep: false,
+            for_others: false,
+            tempo: None,
             maximized: false,
             import_to: None,
             dmx_to: None,
@@ -258,6 +269,10 @@ impl Options {
                     );
                 }
                 "--keep" => options.keep = true,
+                doorkeeper::FOR_OTHERS => (options.for_others, options.headless, options.keep) = (true, true, true),
+                doorkeeper::TEMPO => {
+                    options.tempo = Some(args.next().and_then(|bpm| bpm.parse().ok()).ok_or("--tempo takes beats a minute")?);
+                }
                 "--maximized" => options.maximized = true,
                 "--reference" => options.reference = true,
                 "--follow-ableton" => {
@@ -550,6 +565,9 @@ pub fn main_as(product: Product) -> ExitCode {
     let ended = run(&args, &env);
     if let Err(why) = &ended {
         eprintln!("{}: {why}", product.name().to_lowercase());
+        if args.iter().any(|arg| arg == doorkeeper::FOR_OTHERS) {
+            crate::machines::didnt_open(why);
+        }
     }
     #[cfg(all(target_os = "linux", feature = "window"))]
     if finishing::had_windows() {
@@ -563,6 +581,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // An agent's commands, against the running Studio.
     match args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         Some(("mcp", rest)) => return crate::agent::mcp(rest),
+        // This computer answers its person's other devices while Session is
+        // closed (docs/devices-and-modes.md).
+        Some(("home", rest)) if product() == Product::Session => return doorkeeper::run(rest, env),
         // The app on this machine as a device of a relay (docs/mcp/devices.md).
         Some(("link", rest)) => return crate::agent_devices::link(rest),
         Some(("do", rest)) => std::process::exit(crate::agent::act(rest)),
@@ -807,10 +828,14 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         claimed => claimed.transpose()?.flatten(),
     };
+    let mut plays_elsewhere = false;
     let (joining, mut lock) = match (&options.join, &folder) {
         (_, Some(_)) => match claimed {
             Some(Claimed::Host(lock)) => (None, Some(lock)),
-            Some(Claimed::Join(invite)) => (Some(invite), None),
+            Some(Claimed::Join { invite, for_a_device }) => {
+                plays_elsewhere = for_a_device;
+                (Some(invite), None)
+            }
             None => (None, None),
         },
         (Some(invite), None) => {
@@ -821,6 +846,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         (None, None) => (None, None),
     };
+    if options.for_others && joining.is_some() {
+        return Err("another Session there has it open".into());
+    }
     // Compile the first window's shaders while the engine opens the song.
     // The renderer still checks the adapter against the actual surface.
     #[cfg(all(feature = "window", target_os = "linux"))]
@@ -876,6 +904,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     if let (Some(_), Some(folder)) = (&joining, &folder) {
         engine.use_media_of(folder);
+    }
+    if plays_elsewhere {
+        engine.tell(
+            "This song is playing or recording for one of your other devices, so this window has only joined it. Stop it and open Session again to record here or open another song."
+                .into(),
+        );
     }
     // The configuration, read once: where the songs and setlists are, who one is.
     let (config, accounts) = crate::library::open(&engine, env, &crate::library::platform(), &crate::library::read_file)
@@ -951,7 +985,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // it (Signal, on this machine or a phone). Session hosts it; so do
     // Ignition and Studio unless they follow another's (`--follow-session`).
     let hosts = match product() {
-        Product::Session => true,
+        // One without a window, for somebody at another device, leaves it to
+        // the one at the desk.
+        Product::Session => !options.for_others,
         Product::Ignition | Product::Studio => options.follow_session.is_none(),
         Product::Signal => false,
     };
@@ -1000,7 +1036,23 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                         }
                     }
                     (Err(why), _) if chosen_here => eprintln!("session: the session didn't open ({why}): started with none"),
+                    // Asked for by a click on its file, where nobody reads
+                    // the terminal: the app is there all the same, and says it.
+                    (Err(why), _) if windowed && product() == Product::Session && options.import_to.is_none() => {
+                        eprintln!("session: {why}: started with none");
+                        nowhere = Some(not_opened_text(&path, &why));
+                        (options.path, folder, lock) = (None, None, None);
+                    }
                     (opened, _) => opened?,
+                }
+                if let Some(bpm) = options.tempo {
+                    crate::machines::songs::begin_at(&engine, bpm)?;
+                }
+                if product() == Product::Session
+                    && let Some(seconds) = crate::machines::left_at(folder.as_deref().unwrap_or(&path), options.for_others)
+                    && let Err(why) = transport::Transport::execute(&*engine.transport, transport::TransportAction::SeekNow { seconds })
+                {
+                    tracing::debug!(%why, "the song isn't where it was left");
                 }
             }
             if let Some(why) = &not_opened {
@@ -1265,12 +1317,16 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 .map_err(|why| format!("rejoining the session: {why}"))
         }));
     }
+    // One run for an agent's work, or to look at a song once, isn't there for
+    // anybody's other devices.
+    let is_there = !options.headless || options.for_others || (options.keep && options.output != Output::Offline);
     if product() == Product::Session
         && joining.is_none()
+        && is_there
         && let Some(data) = crate::library::platform().data_dir.as_deref()
     {
         let places = launcher_home::Places::of(&config, Some(data), env);
-        crate::machines::start(&engine, &network_ref, &invite, places, data.join("studio"));
+        crate::machines::start(&engine, &network_ref, &invite, places, data.join("studio"), options.for_others);
     }
     // Opening a session: every window has the project before any is shown.
     if loading.is_some() {
@@ -1357,7 +1413,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         {
             crate::lights_link::configure(settings);
         }
-        headless(&platforms, &engine, options.keep)
+        // What stops it from there on is asked for by `headless` itself.
+        #[cfg(feature = "window")]
+        if options.for_others {
+            finishing::however_it_ends(engine.clone(), locks.clone());
+        }
+        headless(&platforms, &engine, options.keep, options.for_others)
     } else {
         // Each window's title: the stage desk's own (what the desktop places
         // by), else whose window it is.
@@ -1428,7 +1489,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     #[cfg(feature = "window")]
     finishing::finish();
     // With no window (or none ever opened) nothing above had it.
-    if options.headless || options.drive {
+    if (options.headless && !(options.for_others && cfg!(feature = "window"))) || options.drive {
+        crate::machines::ends(&engine);
         engine.finish();
     }
     // The host closing closes the session: sharing stops (the relay closes
@@ -1576,7 +1638,7 @@ fn session_folder(path: &Path) -> Option<PathBuf> {
 const PROJECT_FILES: [&str; 8] = ["rpp", "session", "als", "json", "ptx", "logicx", "dawproject", "studio"];
 
 /// Whether `path` names a file Studio opens or imports, by its extension.
-fn is_project_file(path: &Path) -> bool {
+pub(crate) fn is_project_file(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| PROJECT_FILES.iter().any(|known| extension.eq_ignore_ascii_case(known)))
 }
@@ -1614,23 +1676,45 @@ fn new_project_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Re
 /// Whether this process hosts a session folder or joins its host.
 enum Claimed {
     Host(studio_assembly::FolderLock),
-    Join(Invite),
+    Join {
+        invite: Invite,
+        /// That one has no window, and plays or records for somebody at
+        /// another device just now.
+        for_a_device: bool,
+    },
 }
 
 /// Host `folder`, or join whoever hosts it on this machine. The relay is
 /// readied first (its socket answers), the lock taken naming it, and only
 /// then is the folder opened, by the winner alone; a loser's relay stops
 /// unshared. One that's closing it is waited for, not joined: `windowed`,
-/// with a window that says so. `only_join`: hosting isn't asked for
-/// (`--join <folder>`).
+/// with a window that says so. So is Session's own without a window, there
+/// for somebody at another device: it closes for a window that wants its
+/// song, unless it's playing or recording for them. `only_join`: hosting
+/// isn't asked for (`--join <folder>`).
 fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool, windowed: bool) -> Result<Claimed, String> {
+    let mut for_a_device = false;
+    if windowed && !only_join && product() == Product::Session && studio_assembly::folder_host(folder).is_some() {
+        match crate::machines::lets_go(folder) {
+            Some(true) => {
+                eprintln!("session: the song was open for another device: it goes on in this window");
+                if !crate::machines::until_let_go(folder) {
+                    return Err("the song isn't open here: the Session that had it for another device is still closing it. Open it again in a moment.".into());
+                }
+            }
+            plays => for_a_device = plays.is_some(),
+        }
+    }
     let join = |holder: studio_assembly::FolderHost| {
         eprintln!(
             "studio: {} is open in Studio already (process {}): joining it",
             folder.display(),
             holder.pid
         );
-        Claimed::Join(Invite::socket(&holder.socket.to_string_lossy()))
+        Claimed::Join {
+            invite: Invite::socket(&holder.socket.to_string_lossy()),
+            for_a_device,
+        }
     };
     if let Some(holder) = studio_assembly::folder_host(folder) {
         return Ok(join(holder));
@@ -1918,6 +2002,21 @@ fn makes_a_song(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// What the window says of a song it was started with that didn't open: the
+/// song by its name, then why, without saying where it is twice.
+fn not_opened_text(path: &Path, why: &str) -> String {
+    let name = path.file_stem().unwrap_or(path.as_os_str()).to_string_lossy();
+    if why.contains("locked by another process") {
+        return format!(
+            "\u{201c}{name}\u{201d} is still open in another Session, or that one is still closing. Open it again in a moment."
+        );
+    }
+    let why = why
+        .strip_prefix(&*path.to_string_lossy())
+        .map_or(why, |rest| rest.trim_start_matches([',', ':', ' ']));
+    format!("\u{201c}{name}\u{201d} couldn't be opened: {why}")
+}
+
 /// Open `path`: a session folder (made if it isn't there), or a file the
 /// engine imports; a song old Studio saved, imported into `import_to` when
 /// it's given, and refused (the import offered) when it isn't.
@@ -1973,10 +2072,10 @@ fn headless_app() -> dioxus::prelude::VirtualDom {
 
 /// Draw each window off screen for two seconds of real frames, and print
 /// what it showed and how it performed.
-fn headless(platforms: &[Platform], engine: &Engine, keep: bool) -> Result<(), String> {
+fn headless(platforms: &[Platform], engine: &Engine, keep: bool, for_others: bool) -> Result<(), String> {
     use dioxus::prelude::*;
     if keep {
-        return headless_kept(platforms);
+        return headless_kept(platforms, for_others.then_some(engine));
     }
     for platform in platforms {
         let mut dom = headless_app().with_root_context(platform.clone());
@@ -2008,10 +2107,21 @@ fn headless(platforms: &[Platform], engine: &Engine, keep: bool) -> Result<(), S
 // layout:allow(static) set by a signal handler, which can reach nothing else
 static STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether this program was told to end.
+pub(crate) fn is_stopped() -> bool {
+    STOPPED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// End a kept headless Session, for the reason `why`.
+pub(crate) fn stop(why: &str) {
+    eprintln!("session: {why}: it ends");
+    STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// SIGTERM and SIGINT end a kept headless Studio's loop, so it returns and
 /// takes its sockets and lock away (a killed one leaves them for the next
 /// start to clear).
-fn stop_on_signal() {
+pub(crate) fn stop_on_signal() {
     extern "C" fn stop(_: libc::c_int) {
         STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -2022,8 +2132,10 @@ fn stop_on_signal() {
 }
 
 /// Every window drawn off screen and ticked at 60 Hz until the process is
-/// stopped: a Studio for agents to act on (`--headless --keep`).
-fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
+/// stopped: a Studio for agents to act on (`--headless --keep`). One that
+/// plays on `for_others`, at another device, stops once they've gone, and
+/// ends after a while.
+fn headless_kept(platforms: &[Platform], for_others: Option<&Engine>) -> Result<(), String> {
     let mut windows = Vec::new();
     for platform in platforms {
         let mut dom = headless_app().with_root_context(platform.clone());
@@ -2036,7 +2148,10 @@ fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
     let inbox = platforms.iter().find_map(|p| p.control.as_ref().map(|slot| &slot.inbox));
     let period = Duration::from_micros(16_667);
     let mut next = std::time::Instant::now() + period;
-    while !STOPPED.load(std::sync::atomic::Ordering::Relaxed) {
+    let (mut rests, mut looked) = (Rests::default(), std::time::Instant::now());
+    // For a try of it, that many times sooner.
+    let faster = std::env::var("STUDIO_RESTS_FASTER").ok().and_then(|times| times.parse().ok());
+    while !is_stopped() {
         let wait = next.saturating_duration_since(std::time::Instant::now());
         if let Some(inbox) = inbox {
             inbox.wait(wait);
@@ -2046,6 +2161,21 @@ fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
         let tick = std::time::Instant::now() >= next;
         if tick {
             next = std::time::Instant::now() + period;
+        }
+        if let Some(engine) = for_others.filter(|_| looked.elapsed() >= Duration::from_secs(1)) {
+            looked = std::time::Instant::now();
+            let others = |platform: &Platform| !platform.studio.borrow().others().is_empty();
+            let somebody = crate::machines::has_guests() || platforms.iter().any(others);
+            crate::machines::somebody_is_here(somebody);
+            match rests.next(Looks::at(engine, somebody), looked, faster.unwrap_or(1)) {
+                Next::GoesOn => {}
+                Next::Stops => {
+                    if let Err(why) = transport::Transport::execute(&*engine.transport, transport::TransportAction::Stop) {
+                        tracing::debug!(%why, "it plays on for nobody");
+                    }
+                }
+                Next::Ends => stop("nobody has been at the song for a while"),
+            }
         }
         for (dom, screen) in &mut windows {
             if tick {
@@ -2119,6 +2249,20 @@ fn until_next_tick(now: f64, hz: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Started by a click on a song's file, the window is the only place that
+    /// can say why it didn't open.
+    #[test]
+    fn a_song_that_does_not_open_is_named_with_the_reason() {
+        let song = Path::new("/songs/Shore/Mix/Shore.session");
+        assert_eq!(
+            not_opened_text(song, "/songs/Shore/Mix/Shore.session, line 9, column 8: it isn't Styx"),
+            "\u{201c}Shore\u{201d} couldn't be opened: line 9, column 8: it isn't Styx"
+        );
+        let taken = "/songs/Shore/Mix/.session-history: the history file: Locking error: File is locked by another process";
+        let said = not_opened_text(song, taken);
+        assert!(said.starts_with("\u{201c}Shore\u{201d} is still open in another Session"), "{said}");
+    }
 
     #[test]
     fn a_headless_window_has_a_document_before_it_draws() {
