@@ -104,6 +104,37 @@ pub fn ridden(
         };
         ride(address, parameter.normalize(value).get())
     };
+    less(edits, &mut taken)
+}
+
+/// `edits` less each value its block has already in `project`, the song as it
+/// is now: a hand that only took hold of a control and let go changed
+/// nothing, and there is no step to undo. Values that come with something
+/// else (another algorithm) stay: that may move them first.
+#[must_use]
+pub fn moving(project: &ProjectState, edits: Vec<EffectsAction>, parameters: &dyn Fn(u64) -> Vec<Parameter>) -> Vec<EffectsAction> {
+    let is_value = |edit: &EffectsAction| matches!(edit.action, ChainAction::SetBlockParameter { .. } | ChainAction::EditBlock { .. });
+    if !edits.iter().all(is_value) {
+        return edits;
+    }
+    less(edits, &mut |block, key, value| {
+        let Ok(id) = block.parse::<u64>() else { return false };
+        let Some((_, _, block)) = project.effects.block(id) else {
+            return false;
+        };
+        // Where a loaded state or an algorithm has it isn't known here.
+        let own = || {
+            let known = (block.state.is_none() && block.algorithm.is_none()).then(|| parameters(id))?;
+            Some(panel_parameter(project, id, key, &known)?.1.default)
+        };
+        let held = block.params.get(key).copied().or_else(own);
+        // But for what a face loses in making it a place on its control.
+        held.is_some_and(|held| (held - value).abs() <= 1e-6 * held.abs().max(1e-3))
+    })
+}
+
+/// `edits` less each value (its block, its key, itself) that is `taken`.
+fn less(edits: Vec<EffectsAction>, taken: &mut dyn FnMut(&str, &str, f64) -> bool) -> Vec<EffectsAction> {
     let mut left = Vec::new();
     for EffectsAction { owner, action } in edits {
         let action = match action {
@@ -208,6 +239,37 @@ mod tests {
 
         let edits = || turned(&[(DRIVE, 10.0), ("unknown", 1.0)]);
         assert_eq!(ridden(&song, edits(), &|_| parameters(), &mut |_, _| false), edits(), "none taken");
+    }
+
+    /// A band of the EQ clicked to select it was told where it was already,
+    /// a hair off, and that was a step to undo.
+    #[test]
+    fn a_control_held_and_let_go_makes_no_edit() {
+        let song = song(Mode::Read);
+        let left = |song: &ProjectState, edits| moving(song, edits, &|_| parameters());
+        assert_eq!(left(&song, turned(&[(DRIVE, 5.0)])), [], "where a new one starts");
+        let moved = song.apply(&turned(&[(DRIVE, 12.0)]).remove(0).into()).expect("allowed");
+        assert_eq!(left(&moved, turned(&[(DRIVE, 12.000_000_1), ("mix", 5.0)])), []);
+        assert_eq!(
+            left(&moved, turned(&[(DRIVE, 12.01), ("mix", 5.0)])),
+            turned(&[(DRIVE, 12.01)]),
+            "a small move is one"
+        );
+        let bypass = ChainAction::BypassBlock {
+            layer: "Main".into(),
+            block: "7".into(),
+            bypass: true,
+        };
+        let with = |mut edits: Vec<EffectsAction>| {
+            edits.push(EffectsAction {
+                owner: Owner::Track(TrackId(1)),
+                action: bypass.clone(),
+            });
+            edits
+        };
+        assert_eq!(left(&moved, with(turned(&[(DRIVE, 12.0)]))), with(turned(&[(DRIVE, 12.0)])));
+        let unknown = || turned(&[("unknown", 1.0)]);
+        assert_eq!(left(&moved, unknown()), unknown());
     }
 
     /// A knob shows where its envelope has it, by its name or its place;

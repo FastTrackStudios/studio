@@ -65,6 +65,8 @@ struct Fake {
     moves: Mutex<Vec<TransportAction>>,
     /// What was done by hand; none when they were all taken off.
     hands: Mutex<Vec<Option<Hand>>>,
+    /// What the desks said they're called.
+    names: Mutex<Vec<String>>,
 }
 
 impl Fake {
@@ -74,6 +76,7 @@ impl Fake {
             open: Mutex::default(),
             moves: Mutex::default(),
             hands: Mutex::default(),
+            names: Mutex::default(),
         })
     }
 }
@@ -150,7 +153,9 @@ impl House for Fake {
 /// `house` at home for whoever `may` says.
 async fn home(house: Arc<Fake>, key: SecretKey, may: Rights) -> (Endpoint, JoinHandle<()>) {
     let endpoint = endpoint(key, DESK).await;
-    let home = Home::new(house, Arc::new(move |_| may));
+    let names = Arc::clone(&house);
+    let called = move |_, name: &str| names.names.lock().unwrap().push(name.to_owned());
+    let home = Home::new(house, Arc::new(move |_| may), Arc::new(called));
     let answering = tokio::spawn({
         let endpoint = endpoint.clone();
         async move {
@@ -174,7 +179,7 @@ async fn desk(home: &Endpoint) -> (Desk, mpsc::Receiver<Heard>) {
 fn desk_from(endpoint: Endpoint, home: EndpointAddr) -> (Desk, mpsc::Receiver<Heard>) {
     let (heard, hearing) = mpsc::channel();
     let hear = Arc::new(move |news| _ = heard.send(news));
-    (Desk::open(endpoint, home, hear), hearing)
+    (Desk::open(endpoint, home, "Phone".into(), hear), hearing)
 }
 
 /// A cable to `home` that can be pulled out: nobody is told, nothing comes.
@@ -356,14 +361,15 @@ async fn a_line_that_drops_comes_back_by_itself() {
     until(&hearing, |heard| (heard == Heard::Down).then_some(()));
     until(&hearing, |heard| (heard == Heard::Up).then_some(()));
     let hands = async {
-        while house.hands.lock().unwrap().len() < 2 {
+        while house.hands.lock().unwrap().len() < 2 || house.names.lock().unwrap().len() < 2 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
     tokio::time::timeout(Duration::from_secs(20), hands)
         .await
-        .expect("no hand is left on it");
+        .expect("no hand is left on it, and it says who it is each time");
     assert_eq!(*house.hands.lock().unwrap(), [Some(Hand::Holds(0.5)), None]);
+    assert_eq!(*house.names.lock().unwrap(), ["Phone", "Phone"]);
     assert!(desk.ask(Ask::Projects).await.is_ok());
 }
 

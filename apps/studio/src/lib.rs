@@ -145,6 +145,7 @@ pub mod studio;
 pub mod surface_pane;
 pub mod sync_check;
 pub mod tab_strip;
+mod this_device;
 mod tips;
 pub mod title_bar;
 pub mod toolbars;

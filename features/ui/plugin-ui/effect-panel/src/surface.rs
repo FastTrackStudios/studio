@@ -750,6 +750,22 @@ impl PanelSurface {
         })
     }
 
+    /// The level that the point at `(x, y)` stands at, of one that moves a
+    /// level and something else: in the EQ a band's gain, beside its
+    /// frequency. A level has 0 within its range.
+    #[must_use]
+    pub fn level_at(&self, x: f64, y: f64) -> Option<String> {
+        let ControlKind::Handle {
+            x: Some(_), y: Some(y), ..
+        } = &self.controls_at(x, y).next()?.kind
+        else {
+            return None;
+        };
+        let address = address_of(y)?;
+        let (low, high) = self.package.face.control(&address)?.bounds();
+        (low < 0.0 && high > 0.0).then_some(address)
+    }
+
     /// Whether a double-click at `(x, y)` means something to the face
     /// beyond two presses: a picture, a handle, text, a control the design
     /// gives rules. (A button pressed twice is pressed twice.)

@@ -17,14 +17,17 @@ use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
 use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
+use crate::bars::{is_light, landing, names, position};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
+use crate::frame::{FxDepth, Kept, Mode, Page, Slots, beside, standing};
 use crate::live::Turned;
 use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
 use crate::places::{Spot, left_at, spots};
 use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
 use crate::record::armables;
 use crate::undo::History;
+use crate::upright::columns;
 
 const DRUMS: TrackId = TrackId(1);
 const KICK: TrackId = TrackId(2);
@@ -81,6 +84,16 @@ fn a_song() -> ProjectState {
 }
 
 #[test]
+fn letters_on_a_light_section_are_dark() {
+    for light in ["#facc15", "#ffffff", "#7fe0c0"] {
+        assert!(is_light(light), "{light}");
+    }
+    for dark in ["#2f9e6e", "#2f6fee", "#9b59e0", "#4f7fa8", "#ef4444", "no colour"] {
+        assert!(!is_light(dark), "{dark}");
+    }
+}
+
+#[test]
 fn the_section_now_and_the_bars_left_in_it() {
     let project = a_song();
     let song = song(&project);
@@ -112,6 +125,126 @@ fn the_loop_button_loops_this_section_and_stops() {
         ]
     );
     assert_eq!(loop_press(&song, 17.0, true), [TransportAction::SetLooping { on: false }]);
+}
+
+#[test]
+fn the_foot_has_only_the_pages_there_are() {
+    let names = |slots: &Slots, mode| slots.foot(mode, false).iter().map(|page| page.name()).collect::<Vec<_>>();
+    let none = Slots::default();
+    assert_eq!(names(&none, Mode::Mix), ["Play", "TCP", "Arrange", "Mix", "FX"]);
+    assert_eq!(names(&none, Mode::Live), ["Play", "Songs", "Mix", "FX"]);
+    let page = || Some(dioxus::prelude::VNode::empty());
+    let all = Slots {
+        review: page(),
+        chart: page(),
+        lyrics: page(),
+        ..none.clone()
+    };
+    assert_eq!(names(&all, Mode::Mix), ["Play", "TCP", "Arrange", "Mix", "FX", "Review"]);
+    assert_eq!(names(&all, Mode::Live), ["Play", "Songs", "Chart", "Lyrics", "Mix", "FX"]);
+    // Recording is offered where something records.
+    assert_eq!(none.modes(false), [Mode::Mix, Mode::Live]);
+    assert_eq!(none.modes(true), Mode::ALL);
+    assert_eq!(none.foot(Mode::Record, true), [Page::Play, Page::Tracks, Page::Takes]);
+}
+
+#[test]
+fn what_a_device_remembers_is_read_as_it_was_written() {
+    for mode in Mode::ALL {
+        for (transport, progress) in [(true, true), (true, false), (false, true), (false, false)] {
+            let kept = Kept { mode, transport, progress };
+            assert_eq!(Kept::read(&kept.written()), kept);
+        }
+    }
+    assert_eq!(Kept::read("Edit"), Kept::default(), "a mode of a later app");
+    assert_eq!(Kept::read(""), Kept::default(), "cut off as it was written");
+}
+
+#[test]
+fn back_from_an_effect_is_the_macro_it_was_opened_from() {
+    let effect = |from: Option<&str>| FxDepth::Effect {
+        block: effect_chains::BlockId(7),
+        from: from.map(str::to_owned),
+    };
+    let punch = FxDepth::Macro("Punch".to_owned());
+    assert_eq!(effect(Some("Punch")).out(), Some(punch.clone()));
+    assert_eq!(effect(None).out(), Some(FxDepth::All));
+    assert_eq!(punch.out(), Some(FxDepth::All));
+    assert_eq!(FxDepth::All.out(), None);
+}
+
+#[test]
+fn the_effects_shown_are_a_strips_that_is_there() {
+    let song = a_song();
+    let kick = StripId::Track(KICK);
+    assert_eq!(standing(&song, Some(kick)), Some(kick));
+    assert_eq!(standing(&song, Some(StripId::MASTER)), Some(StripId::MASTER));
+    let first = Some(StripId::Track(DRUMS));
+    assert_eq!(standing(&song, Some(StripId::Track(TrackId(99)))), first);
+    assert_eq!(standing(&song, None), first);
+    assert_eq!(standing(&ProjectState::default(), Some(kick)), None);
+    // Round and round, the master between the last and the first.
+    assert_eq!(beside(&song, StripId::Track(DRUMS), 1), kick);
+    assert_eq!(beside(&song, StripId::Track(DRUMS), -1), StripId::MASTER);
+    assert_eq!(beside(&song, StripId::MASTER, 1), StripId::Track(DRUMS));
+}
+
+#[test]
+fn a_finger_let_go_along_the_song_lands_on_a_bar() {
+    let project = a_song();
+    let song = song(&project);
+    let at = |through| landing(&song, &project.tempo, through);
+    // 32 s, a bar every 2 s.
+    assert_eq!((song.start, song.length()), (0.0, 32.0));
+    assert_eq!(at(0.27), Some(8.0));
+    assert_eq!(at(0.29), Some(10.0));
+    assert_eq!((at(-1.0), at(2.0)), (Some(0.0), Some(30.0)), "never its end");
+    assert_eq!(position(&project.tempo, 8.5), "5.2.00");
+    assert_eq!(position(&project.tempo, 8.75), "5.2.50");
+}
+
+#[test]
+fn the_sections_names_are_all_whole_or_all_short() {
+    let part = |id, start, end, name: &str| Region::new(MarkId(id), start, end, name);
+    let named = |parts: [Region; 3], room| {
+        let add = |region| MarkerAction::AddRegion { region }.into();
+        let mut project = ProjectState::default();
+        for region in parts {
+            project = project.apply(&add(region)).expect("it's added");
+        }
+        names(&song(&project), room)
+    };
+    let even = || {
+        [
+            part(1, 0.0, 10.0, "Verse 1"),
+            part(2, 10.0, 20.0, "Chorus"),
+            part(3, 20.0, 30.0, "Bridge"),
+        ]
+    };
+    assert_eq!(named(even(), 380.0), ["Verse 1", "Chorus", "Bridge"]);
+    assert_eq!(named(even(), 150.0), ["VS 1", "CH", "BR"]);
+    // One that has no room makes them all short; one with none at all is bare.
+    let brief = [
+        part(1, 0.0, 2.0, "Intro"),
+        part(2, 2.0, 16.0, "Chorus"),
+        part(3, 16.0, 30.0, "Your turn"),
+    ];
+    assert_eq!(named(brief, 380.0), ["IN", "CH", "Your turn"]);
+    let sliver = [part(1, 0.0, 0.5, "Intro"), part(2, 0.5, 16.0, "Chorus"), part(3, 16.0, 30.0, "")];
+    assert_eq!(named(sliver, 380.0), ["", "CH", ""]);
+}
+
+#[test]
+fn an_open_groups_tracks_stand_beside_it() {
+    let song = a_song();
+    let names = |open: &[TrackId]| {
+        let open = open.iter().copied().collect();
+        let columns = columns(&song, &open, None).into_iter();
+        columns.map(|column| (column.row.name, column.depth)).collect::<Vec<_>>()
+    };
+    let of = |name: &str, depth| (name.to_owned(), depth);
+    assert_eq!(names(&[]), [of("Drums", 0), of("Vox", 0), of("Vox mon", 0)]);
+    assert_eq!(names(&[DRUMS])[..2], [of("Drums", 0), of("Kick", 1)]);
 }
 
 #[test]
