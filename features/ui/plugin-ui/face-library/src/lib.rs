@@ -292,7 +292,7 @@ pub fn local_folder(environment: Option<PathBuf>, data: Option<PathBuf>) -> Opti
 pub const ENV_FACES: &str = "STUDIO_FACES";
 
 /// The library as this machine has it: the factory's packages (carried in
-/// the app, unpacked into its cache; the source folder in a development
+/// the app, unpacked into its cache; the source folder in a debug
 /// build), then the person's own folder ([`ENV_FACES`], else `Faces` in the
 /// data folder), checked against `schemas`. Every refusal is logged.
 #[must_use]

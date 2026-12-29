@@ -1,8 +1,9 @@
 //! The factory packages, carried in the binary: a released app has no
 //! source tree to read them from. [`folder`] gives the folder to read:
-//! the source folder in a development build (so a saved edit redraws a
-//! running window), else a copy unpacked once into a cache folder.
+//! the source folder in a debug build (so a saved edit redraws a running
+//! window), else a copy unpacked once into a cache folder.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 /// The factory folder in the source tree.
@@ -1078,19 +1079,30 @@ pub const FILES: &[(&str, &[u8])] = &[
     ("unison/pro/face.styx", include_bytes!("../factory/unison/pro/face.styx")),
 ];
 
-/// The factory folder to read: `SOURCE` when it is there (a development
-/// build on its own machine), else `FILES` unpacked into `cache` under
-/// this build's version (written once; a later build writes its own).
+/// The factory folder to read: `SOURCE` in a debug build on its own machine,
+/// else what's carried, [`unpacked`]. A release build never reads `SOURCE`:
+/// that folder moves on to other commits, whose packages don't fit it.
 ///
 /// # Errors
 /// A cache folder that can't be written.
 pub fn folder(cache: &Path) -> Result<PathBuf, String> {
     let source = PathBuf::from(SOURCE);
-    if source.is_dir() {
+    if cfg!(debug_assertions) && source.is_dir() {
         return Ok(source);
     }
-    let at = cache.join(format!("faces-factory-{}", env!("CARGO_PKG_VERSION")));
-    for (path, bytes) in FILES {
+    unpacked(FILES, cache)
+}
+
+/// `files` in a folder of `cache` named by what they say, written once: a
+/// build with others writes its own and leaves these to a window still open.
+///
+/// # Errors
+/// A cache folder that can't be written.
+pub fn unpacked(files: &[(&str, &[u8])], cache: &Path) -> Result<PathBuf, String> {
+    let mut said = DefaultHasher::new();
+    files.hash(&mut said);
+    let at = cache.join(format!("faces-factory-{:016x}", said.finish()));
+    for (path, bytes) in files {
         let file = at.join(path);
         if std::fs::read(&file).is_ok_and(|on_disk| on_disk == *bytes) {
             continue;

@@ -207,16 +207,24 @@ fn every_factory_file_is_carried_in_the_binary() {
 
 #[test]
 fn the_carried_factory_unpacks_and_loads() {
-    let cache = scratch("unpacked");
-    let at = cache.join("faces-factory-test");
-    for (path, bytes) in factory::FILES {
-        let file = at.join(path);
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, bytes).unwrap();
-    }
+    let at = factory::unpacked(factory::FILES, &scratch("unpacked")).unwrap();
     let library = Library::open(vec![(at, Origin::Factory)], effect_schemas::all());
     assert!(library.refused().is_empty(), "{:#?}", library.refused());
     assert!(library.pro("comp").is_some());
+}
+
+/// The folder a release build was made in moves on to other commits, and a
+/// newer build is started beside an older window: neither changes what the
+/// older one reads.
+#[test]
+fn a_build_reads_its_own_packages_whatever_is_built_after_it() {
+    let cache = scratch("two-builds");
+    let read = |at: &Path| std::fs::read_to_string(at.join("eq/pro/face.styx")).unwrap();
+    let first = factory::unpacked(&[("eq/pro/face.styx", b"first")], &cache).unwrap();
+    let next = factory::unpacked(&[("eq/pro/face.styx", b"next")], &cache).unwrap();
+    assert_eq!((read(&first), read(&next)), ("first".into(), "next".into()));
+    assert_eq!(factory::unpacked(&[("eq/pro/face.styx", b"first")], &cache).unwrap(), first);
+    assert_eq!(factory::folder(&cache).unwrap() == factory(), cfg!(debug_assertions));
 }
 
 /// One amp package serves the amp simulator and the capture player: each
