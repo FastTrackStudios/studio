@@ -15,6 +15,9 @@ use transport::TransportAction;
 
 use crate::{Closed, Far, Page, SetSong, Touch, TouchSession};
 
+/// The effects in their own look.
+mod face;
+
 const PHONE: (u32, u32) = (402, 874);
 const TABLET: (u32, u32) = (820, 1180);
 const SIDEWAYS: (u32, u32) = (874, 402);

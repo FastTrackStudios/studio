@@ -42,6 +42,9 @@ effect-panel = { workspace = true, features = ["window"] }
 [dev-dependencies]
 # The pages drawn and touched, over the fixtures' band.
 headless-window.workspace = true
+# The factory's look of an effect.
+face-library.workspace = true
+effect-schemas.workspace = true
 # An effect's own controls.
 comp.workspace = true
 delay.workspace = true
