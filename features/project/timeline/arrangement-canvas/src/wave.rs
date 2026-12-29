@@ -252,18 +252,30 @@ impl Wave for Joined {
 /// long enough that a screen is a handful of them (old Studio's `CHUNK`).
 const CHUNK: usize = 256;
 
+/// The narrow style's waveform, a bar with round ends a column: how wide a
+/// column is at most (twice as far zoomed out, half that), pixels, and how
+/// much of it the bar takes.
+pub(crate) const BAR: f64 = 4.0;
+pub(crate) const BAR_WIDE: f32 = 0.62;
+
+/// The layers `wave` is drawn as, each by itself. As bars its two sides are
+/// one: there's no room for a row of bars each.
+pub(crate) fn layers_drawn(wave: &dyn Wave, bars: bool) -> Option<&[WaveLayer]> {
+    wave.layers().filter(|_| !(bars && wave.stereo()))
+}
+
 /// How many levels of waveforms are kept before they start again: every
 /// item on several screens at a few zooms.
 const KEPT: usize = 8_192;
 
 /// The level `pixels_per_second` draws from: the coarsest whose columns are
 /// no wider than a pixel, so a level is good for every zoom up to twice it.
-fn level_for(pixels_per_second: f64) -> i32 {
+pub(crate) fn level_for(pixels_per_second: f64) -> i32 {
     (1.0 / pixels_per_second.max(1e-9)).log2().floor() as i32
 }
 
 /// Seconds a column at `level`.
-fn step_of(level: i32) -> f64 {
+pub(crate) fn step_of(level: i32) -> f64 {
     2f64.powi(level)
 }
 
@@ -271,6 +283,8 @@ fn step_of(level: i32) -> f64 {
 #[derive(Default)]
 pub struct Waves {
     kept: HashMap<(u64, i32), Vec<Option<Chunk>>>,
+    /// The same as bars: a chunk's columns, their amplitudes.
+    bars: HashMap<(u64, i32, usize), Option<Rc<[f32]>>>,
     /// Columns read from peaks since [`Waves::take_read`].
     read: usize,
 }
@@ -292,23 +306,34 @@ impl Waves {
     /// `wave` in `slot`, its page recorded from `from` seconds into the item
     /// (an item longer than the view is recorded cut to it) at
     /// `pixels_per_second`: the chunks the slot shows, as one shape each
-    /// mirrored about the slot's middle, in `slot`'s ink.
-    pub fn draw(&mut self, wave: &dyn Wave, canvas: &mut dyn Canvas, slot: &SlotAt<'_>, (from, pixels_per_second): (f64, f64)) {
+    /// mirrored about the slot's middle, in `slot`'s ink; as `bars`, a bar
+    /// with round ends a column ([`BAR`]).
+    pub fn draw(&mut self, wave: &dyn Wave, canvas: &mut dyn Canvas, slot: &SlotAt<'_>, (from, pixels_per_second): (f64, f64), bars: bool) {
         // Layers, each in its ink, then the one centre line.
-        if let Some(layers) = wave.layers() {
+        if let Some(layers) = layers_drawn(wave, bars) {
             for (index, (layer, ink)) in layers.iter().enumerate() {
                 let own = SlotAt {
                     rect: layer_rect(slot.rect, wave.stereo(), index),
                     ink: ink.unwrap_or(slot.ink),
                     ..*slot
                 };
-                self.draw_shape(&**layer, canvas, &own, (from, pixels_per_second));
+                if bars {
+                    self.draw_bars(&**layer, canvas, &own, (from, pixels_per_second));
+                } else {
+                    self.draw_shape(&**layer, canvas, &own, (from, pixels_per_second));
+                }
             }
-            self.centre_line(canvas, slot);
+            if !bars {
+                self.centre_line(canvas, slot);
+            }
             return;
         }
-        self.draw_shape(wave, canvas, slot, (from, pixels_per_second));
-        self.centre_line(canvas, slot);
+        if bars {
+            self.draw_bars(wave, canvas, slot, (from, pixels_per_second));
+        } else {
+            self.draw_shape(wave, canvas, slot, (from, pixels_per_second));
+            self.centre_line(canvas, slot);
+        }
         if slot.rect.height() > 3.0 {
             let ink = Brush::Solid(pin_ink(slot.ink));
             // (The slot starts a little into the item: its edge.)
@@ -362,6 +387,39 @@ impl Waves {
         }
     }
 
+    /// `wave` as bars in `slot`: one a column, each where its time is, so a
+    /// scroll moves them and changes none; a dot where it's silent.
+    fn draw_bars(&mut self, wave: &dyn Wave, canvas: &mut dyn Canvas, slot: &SlotAt<'_>, (from, pixels_per_second): (f64, f64)) {
+        let at = slot.rect;
+        let (first, last) = (from + at.x0 / pixels_per_second, from + at.x1 / pixels_per_second);
+        let (first, last) = (first.max(0.0), last.min(wave.length()));
+        if at.height() <= 3.0 || last <= first {
+            return;
+        }
+        if self.bars.len() > KEPT {
+            self.bars.clear();
+        }
+        let level = level_for(pixels_per_second / BAR);
+        let step = step_of(level);
+        let (mid, full) = (at.y0 + at.height() / 2.0, 0.96 * at.height() / 2.0);
+        let mut shape = BezPath::new();
+        for column in (first / step).floor() as usize..(last / step).ceil() as usize {
+            let n = column / CHUNK;
+            let read = &mut self.read;
+            let kept = self.bars.entry((wave.key(), level, n)).or_insert_with(|| {
+                let (from, mut columns) = ((n * CHUNK) as f64 * step, vec![0.0f32; CHUNK]);
+                *read += CHUNK;
+                wave.columns(from, step, &mut columns).then(|| columns.into())
+            });
+            let Some(amp) = kept.as_ref().and_then(|columns| columns.get(column % CHUNK)) else {
+                continue;
+            };
+            let x = (column as f64 * step - from) * pixels_per_second;
+            shape.extend(bar((x, step * pixels_per_second), *amp, (mid, full)).path_elements(0.1));
+        }
+        canvas.fill(slot.at, Fill::NonZero, &Brush::Solid(slot.ink), None, &shape);
+    }
+
     /// The centre line, at half the ink: an empty stretch still reads as
     /// audio (REAPER's way).
     fn centre_line(&self, canvas: &mut dyn Canvas, slot: &SlotAt<'_>) {
@@ -379,6 +437,14 @@ impl Waves {
             &line.to_path(0.1),
         );
     }
+}
+
+/// The bar of a column `wide` at `x`, `amp` loud where full scale reaches
+/// `full` from the middle, `mid`: never less than its round ends.
+fn bar((x, wide): (f64, f64), amp: f32, (mid, full): (f64, f64)) -> kurbo::RoundedRect {
+    let (centre, round) = (x + wide / 2.0, wide * f64::from(BAR_WIDE) / 2.0);
+    let reach = (f64::from(amp.clamp(0.0, 1.0)) * full).max(round);
+    Rect::new(centre - round, mid - reach, centre + round, mid + reach).to_rounded_rect(round)
 }
 
 /// Chunk `n` of `wave` at `step` seconds a column, as a closed shape in
@@ -418,6 +484,38 @@ mod tests {
         assert_eq!(level_for(100.0), -7, "1/128 s a column at 100 px a second");
         assert_eq!(level_for(150.0), -8);
         assert!(step_of(level_for(100.0)) <= 1.0 / 100.0 && step_of(level_for(100.0)) * 2.0 > 1.0 / 100.0);
+    }
+
+    #[test]
+    fn a_bar_is_as_loud_as_its_column_and_a_dot_where_it_is_silent() {
+        let dot = bar((20.0, 4.0), 0.0, (30.0, 25.0)).rect();
+        assert!((dot.width() - dot.height()).abs() < 1e-9 && dot.width() < 4.0, "{dot:?}");
+        let loud = bar((20.0, 4.0), 1.0, (30.0, 25.0)).rect();
+        assert_eq!((loud.y0, loud.y1), (5.0, 55.0));
+        assert!((loud.center().x - 22.0).abs() < 1e-9, "in the middle of its column");
+        for zoom in [3.0, 40.0, 700.0] {
+            let wide = step_of(level_for(zoom / BAR)) * zoom;
+            assert!(wide <= BAR && wide * 2.0 > BAR, "at {zoom}: {wide}");
+        }
+    }
+
+    #[test]
+    fn as_bars_a_wave_s_two_sides_are_one() {
+        struct Side;
+        impl Wave for Side {
+            fn key(&self) -> u64 {
+                1
+            }
+            fn length(&self) -> f64 {
+                1.0
+            }
+            fn columns(&self, _: f64, _: f64, _: &mut [f32]) -> bool {
+                true
+            }
+        }
+        let both = Layered::sides(Arc::new(Side), Arc::new(Side), 1.0);
+        assert_eq!(layers_drawn(&both, false).map(<[_]>::len), Some(2));
+        assert!(layers_drawn(&both, true).is_none());
     }
 
     #[test]

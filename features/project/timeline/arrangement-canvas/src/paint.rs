@@ -1362,6 +1362,7 @@ impl Painter {
                                 at,
                                 inputs,
                                 wave: None,
+                                bars: false,
                                 rename: None,
                                 font,
                                 zoom: camera.zoom,
@@ -2157,6 +2158,7 @@ impl Painter {
                 at,
                 inputs: inputs_of(item, (width, height), camera.zoom),
                 wave: item.wave.clone(),
+                bars: lanes.narrow,
                 rename,
                 font,
                 zoom: camera.zoom,
@@ -2215,7 +2217,7 @@ impl Painter {
                         value_at(&rect[3], &inputs),
                     );
                     let slot = theme::pages::SlotAt { name, rect, at, ink: *ink };
-                    waves.borrow_mut().draw(&**wave, canvas, &slot, (0.0, camera.zoom));
+                    waves.borrow_mut().draw(&**wave, canvas, &slot, (0.0, camera.zoom), lanes.narrow);
                 });
             painted.placed += 1;
             return;
@@ -2257,11 +2259,11 @@ impl Painter {
                 None => match &item.wave {
                     Some(wave) => {
                         let (wave, waves, own) = (wave.clone(), self.waves.clone(), item.fill.clone());
-                        let (cut, zoom) = ((from - x0) / camera.zoom.max(f64::EPSILON), camera.zoom);
+                        let (cut, zoom, bars) = ((from - x0) / camera.zoom.max(f64::EPSILON), camera.zoom, lanes.narrow);
                         Some(Rc::new(
                             move |canvas: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| {
                                 if slot.name == "peaks" {
-                                    waves.borrow_mut().draw(&*wave, canvas, slot, (cut, zoom));
+                                    waves.borrow_mut().draw(&*wave, canvas, slot, (cut, zoom), bars);
                                 } else if let Some(own) = &own {
                                     own(canvas, slot);
                                 }

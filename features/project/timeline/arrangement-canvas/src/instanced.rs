@@ -170,6 +170,8 @@ pub(crate) struct Placed {
     pub at: Affine,
     pub inputs: [f64; 4],
     pub wave: Option<Arc<dyn Wave>>,
+    /// Its waveform as bars ([`crate::wave::BAR`]).
+    pub bars: bool,
     /// Its own name where the page was fitted with a stand-in (`from`, `to`).
     pub rename: Option<(&'static str, Arc<str>)>,
     pub font: frame::render::canvas::text::Font,
@@ -1519,11 +1521,12 @@ impl Instanced {
         let clip = clip.intersect(slot);
         // Pixels a second on the target; the level the canvas draws at.
         let pps = placed.zoom * scale;
-        let level = (1.0 / pps.max(1e-9)).log2().floor() as i32;
-        let step = 2f64.powi(level);
+        let level = crate::wave::level_for(pps / if placed.bars { crate::wave::BAR * scale } else { 1.0 });
+        let step = crate::wave::step_of(level);
+        let shape = (pps, step, level, placed.bars);
         let (mid, half) = (slot.y0 + slot.height() / 2.0, slot.height() / 2.0);
         // Layers each in their ink (a folder item's drums), else the one.
-        match wave.layers() {
+        match crate::wave::layers_drawn(&**wave, placed.bars) {
             Some(layers) => {
                 for (index, (layer, own)) in layers.iter().enumerate() {
                     let slot = crate::wave::layer_rect(slot, wave.stereo(), index);
@@ -1531,19 +1534,22 @@ impl Instanced {
                         let c = own.components;
                         [c[0], c[1], c[2], c[3] * alpha]
                     });
-                    self.wave(&**layer, (slot, clip), color, (pps, step, level), placed.cut);
+                    self.wave(&**layer, (slot, clip), color, shape, placed.cut);
                 }
             }
-            None => self.wave(&**wave, (slot, clip), color, (pps, step, level), placed.cut),
+            None => self.wave(&**wave, (slot, clip), color, shape, placed.cut),
         }
-        let line = Rect::new(slot.x0, mid - 0.015 * half, slot.x1, mid + 0.015 * half);
-        self.push(Instance {
-            kind: RECT_FILL,
-            a: f4(line),
-            color: [ink[0], ink[1], ink[2], ink[3] * alpha * 0.5],
-            clip: f4(clip),
-            ..Instance::default()
-        });
+        // Where it's silent bars leave dots, one shape a line.
+        if !placed.bars {
+            let line = Rect::new(slot.x0, mid - 0.015 * half, slot.x1, mid + 0.015 * half);
+            self.push(Instance {
+                kind: RECT_FILL,
+                a: f4(line),
+                color: [ink[0], ink[1], ink[2], ink[3] * alpha * 0.5],
+                clip: f4(clip),
+                ..Instance::default()
+            });
+        }
         let pin = crate::wave::pin_ink(peniko::Color::new(color)).components;
         // As the waveform is placed: `cut` seconds in at the slot's left.
         for x in crate::wave::pins_shown(&**wave, slot.width() / scale, (placed.cut, placed.zoom)) {
@@ -1555,8 +1561,16 @@ impl Instanced {
 
     /// `wave` in `slot` (target pixels), cut to `clip`, in `color`: a chunk
     /// of its columns an instance, at `pps` pixels a second (`step` seconds
-    /// a column, at `level`), from `cut` seconds into it.
-    fn wave(&mut self, wave: &dyn Wave, (slot, clip): (Rect, Rect), color: [f32; 4], (pps, step, level): (f64, f64, i32), cut: f64) {
+    /// a column, at `level`; a bar a column, or all one shape), from `cut`
+    /// seconds into it.
+    fn wave(
+        &mut self,
+        wave: &dyn Wave,
+        (slot, clip): (Rect, Rect),
+        color: [f32; 4],
+        (pps, step, level, bars): (f64, f64, i32, bool),
+        cut: f64,
+    ) {
         let (mid, half) = (slot.y0 + slot.height() / 2.0, slot.height() / 2.0);
         // The item's seconds in view (its slot cut to the clip), from where
         // the piece drawn starts.
@@ -1581,6 +1595,8 @@ impl Instanced {
                 self.reading += reading.elapsed().as_secs_f64();
             }
             let Some((base, count)) = chunk else { continue };
+            // (A chunk's last column is the next one's first.)
+            let count = if bars { count.min(CHUNK as u32) } else { count };
             let x = slot.x0 + (n as f64 * span - cut) * pps;
             let width = f64::from(count) * step * pps;
             self.push(Instance {
@@ -1588,7 +1604,12 @@ impl Instanced {
                 a: f4(Rect::new(x, slot.y0, x + width, slot.y1)),
                 b: [base as f32, count as f32, (step * pps) as f32, x as f32],
                 color,
-                c: [mid as f32, (0.96 * half) as f32, 0.0, 0.0],
+                c: [
+                    mid as f32,
+                    (0.96 * half) as f32,
+                    if bars { crate::wave::BAR_WIDE } else { 0.0 },
+                    0.0,
+                ],
                 clip: f4(clip),
                 ..Instance::default()
             });

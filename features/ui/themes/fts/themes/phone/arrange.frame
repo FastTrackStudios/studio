@@ -18,8 +18,8 @@
       <!-- Under the track's name, where the row is tall enough for both. -->
       <Rectangle name="%peaks" y=20 w=160 h=43 bind:y="h >= 44 ? 20 : 3" bind:w="w" bind:h="max(h - (h >= 44 ? 24 : 6), 0)" arg:ink="item.color" bind:visible="h > 10 && !item.offline" />
       <Text name="Offline" y=28 w=160 h=14 size=11 text-align="center" bind:w="w" bind:y="h / 2 - 7" bind:visible="item.offline" fill="#ffffff8f">Offline</Text>
-      <Vector name="Fade in" w=10 h=67 geometry="M0,0 L10,0 L0,67 Z" bind:geometry="\"M0,0 L\" + fmt(item.fade_in, 2) + \",0 L0,\" + fmt(h, 2) + \" Z\"" fill="#0b0c0f66" bind:visible="item.fade_in > 0" />
-      <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" fill="#0b0c0f66" bind:visible="item.fade_out > 0" />
+      <Vector name="Fade in" w=10 h=67 geometry="M0,0 L10,0 L0,67 Z" bind:geometry="\"M0,0 L\" + fmt(item.fade_in, 2) + \",0 L0,\" + fmt(h, 2) + \" Z\"" fill="#00000066" bind:visible="item.fade_in > 0" />
+      <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" fill="#00000066" bind:visible="item.fade_out > 0" />
       <!-- Its handles, for a finger, once it's selected. -->
       <Rectangle name="Handle in" y=4 w=10 h=10 radius=5 bind:x="max(item.fade_in - 5, 4)" fill="#ffffff" bind:visible="item.selected && w >= 48 && h >= 32" />
       <Rectangle name="Handle out" y=4 w=10 h=10 radius=5 bind:x="w - max(item.fade_out - 5, 4) - 10" fill="#ffffff" bind:visible="item.selected && w >= 48 && h >= 32" />
@@ -35,8 +35,8 @@
       <Rectangle name="Body" w=160 h=67 radius=10 bind:w="w" bind:h="h" bind:radius="min(10, min(w, h) / 3)" bind:fill="alpha(item.color, item.selected ? 0.24 : 0.14)" />
       <!-- Under the track's name, where the row is tall enough for both. -->
       <Rectangle name="%notes" y=20 w=160 h=43 bind:y="h >= 44 ? 20 : 3" bind:w="w" bind:h="max(h - (h >= 44 ? 24 : 6), 0)" arg:ink="item.color" bind:visible="h > 10" />
-      <Vector name="Fade in" w=10 h=67 geometry="M0,0 L10,0 L0,67 Z" bind:geometry="\"M0,0 L\" + fmt(item.fade_in, 2) + \",0 L0,\" + fmt(h, 2) + \" Z\"" fill="#0b0c0f66" bind:visible="item.fade_in > 0" />
-      <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" fill="#0b0c0f66" bind:visible="item.fade_out > 0" />
+      <Vector name="Fade in" w=10 h=67 geometry="M0,0 L10,0 L0,67 Z" bind:geometry="\"M0,0 L\" + fmt(item.fade_in, 2) + \",0 L0,\" + fmt(h, 2) + \" Z\"" fill="#00000066" bind:visible="item.fade_in > 0" />
+      <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" fill="#00000066" bind:visible="item.fade_out > 0" />
       <!-- Its handles, for a finger, once it's selected. -->
       <Rectangle name="Handle in" y=4 w=10 h=10 radius=5 bind:x="max(item.fade_in - 5, 4)" fill="#ffffff" bind:visible="item.selected && w >= 48 && h >= 32" />
       <Rectangle name="Handle out" y=4 w=10 h=10 radius=5 bind:x="w - max(item.fade_out - 5, 4) - 10" fill="#ffffff" bind:visible="item.selected && w >= 48 && h >= 32" />
@@ -50,8 +50,8 @@
   <Page name="item.empty">
     <Frame name="Item" w=160 h=67 bind:w="w" bind:h="h" bind:opacity="item.muted ? 0.35 : 1" clip=true>
       <Rectangle name="Body" w=160 h=67 radius=10 bind:w="w" bind:h="h" bind:radius="min(10, min(w, h) / 3)" bind:fill="alpha(item.color, item.selected ? 0.24 : 0.14)" />
-      <Vector name="Fade in" w=10 h=67 geometry="M0,0 L10,0 L0,67 Z" bind:geometry="\"M0,0 L\" + fmt(item.fade_in, 2) + \",0 L0,\" + fmt(h, 2) + \" Z\"" fill="#0b0c0f66" bind:visible="item.fade_in > 0" />
-      <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" fill="#0b0c0f66" bind:visible="item.fade_out > 0" />
+      <Vector name="Fade in" w=10 h=67 geometry="M0,0 L10,0 L0,67 Z" bind:geometry="\"M0,0 L\" + fmt(item.fade_in, 2) + \",0 L0,\" + fmt(h, 2) + \" Z\"" fill="#00000066" bind:visible="item.fade_in > 0" />
+      <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" fill="#00000066" bind:visible="item.fade_out > 0" />
       <!-- Its handles, for a finger, once it's selected. -->
       <Rectangle name="Handle in" y=4 w=10 h=10 radius=5 bind:x="max(item.fade_in - 5, 4)" fill="#ffffff" bind:visible="item.selected && w >= 48 && h >= 32" />
       <Rectangle name="Handle out" y=4 w=10 h=10 radius=5 bind:x="w - max(item.fade_out - 5, 4) - 10" fill="#ffffff" bind:visible="item.selected && w >= 48 && h >= 32" />

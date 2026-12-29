@@ -22,7 +22,7 @@
     </Frame>
   </Page>
   <Page name="lane.ahead">
-    <Frame name="Ahead" w=402 h=71 bind:w="w" bind:h="h"><Rectangle name="Veil" y=1 w=402 h=67 bind:w="w" bind:h="max(h - 4, 0)" fill="#0b0c0f4d" /></Frame>
+    <Frame name="Ahead" w=402 h=71 bind:w="w" bind:h="h"><Rectangle name="Veil" y=1 w=402 h=67 bind:w="w" bind:h="max(h - 4, 0)" fill="#0000004d" /></Frame>
   </Page>
   <Page name="lane.take">
     <Frame name="Take" w=800 h=35 bind:w="w" bind:h="h">

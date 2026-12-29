@@ -159,14 +159,22 @@ fn fragment(v: Varying) -> @location(0) vec4<f32> {
     } else if kind == WAVE {
         // b: the chunk's first texel, its column count, a column's width
         // (pixels) and where its first column starts (x, pixels); c: the
-        // middle (y) and how far full scale reaches from it.
+        // middle (y) and how far full scale reaches from it; and as bars, how
+        // much of a column's width its bar takes (0: one shape).
         let x = (p.x - v.b.w) / max(v.b.z, 1e-6);
         let n = clamp(floor(x), 0.0, v.b.y - 1.0);
         let t = clamp(x - n, 0.0, 1.0);
         let first = i32(v.b.x) + i32(n);
-        let amp = mix(column(first), column(first + 1), t);
-        let reach = amp * v.c.y;
-        cover = clamp(reach - abs(p.y - v.c.x) + 0.5, 0.0, 1.0);
+        if v.c.z > 0.0 {
+            let ends = v.b.z * v.c.z * 0.5;
+            let across = p.x - (v.b.w + (n + 0.5) * v.b.z);
+            let down = max(abs(p.y - v.c.x) - max(column(first) * v.c.y - ends, 0.0), 0.0);
+            cover = clamp(ends - length(vec2<f32>(across, down)) + 0.5, 0.0, 1.0);
+        } else {
+            let amp = mix(column(first), column(first + 1), t);
+            let reach = amp * v.c.y;
+            cover = clamp(reach - abs(p.y - v.c.x) + 0.5, 0.0, 1.0);
+        }
     }
     if kind == LINE {
         // A segment with round ends, `c.x` wide.

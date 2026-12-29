@@ -509,3 +509,101 @@ fn a_track_s_menu_has_rows_for_a_finger_and_a_tap_beside_it_closes_it() {
     assert!(track_menu(&view).is_none());
     assert_eq!(edits(&mut view), [], "and the tap did nothing else");
 }
+
+/// Where in the song the lanes show at `at`, by the view's own scroll and
+/// zoom, not by anything drawn.
+fn seconds_at(view: &Mounted, at: At) -> f64 {
+    let (left, _, _, _) = view.find("data-lanes", "origin").expect("the lanes");
+    let seen = view.timeline().view;
+    seen.scroll + f64::from(at.0 - left) / seen.zoom
+}
+
+/// An item on screen, and the part of it that shows, in the window.
+fn on_screen(view: &Mounted) -> (item::ItemId, (f32, f32, f32, f32)) {
+    let (left, top, w, h) = view.find("data-lanes", "origin").expect("the lanes");
+    let shown = view.project().items.all().iter().find_map(|item| {
+        let (x, y, iw, ih) = view.anchor(&format!("item:{}", item.id.0))?;
+        let (x0, x1) = (x.max(left), (x + iw).min(left + w));
+        (x1 - x0 > 100.0 && y >= top && y + ih <= top + h).then_some((item.id, (x0, y, x1 - x0, ih)))
+    });
+    shown.expect("an item on screen")
+}
+
+/// The song goes to where a finger taps, and an item in view is drawn there:
+/// taken out of the song, it's gone from the picture.
+fn taps_and_draws_where_it_is(view: &mut Mounted) {
+    let (left, top, w, _) = view.find("data-lanes", "origin").expect("the lanes");
+    let at = (left + w * 0.6, top - 5.0);
+    let there = seconds_at(view, at);
+    view.finger_down(1, at).finger_up(1);
+    let now = view.playhead();
+    assert!((now - there).abs() < 0.3, "the finger was at {there}, the song is at {now}");
+    let (item, (x, y, w, h)) = on_screen(view);
+    let with = view.pixels();
+    view.run(Edit::Project(ProjectAction::Item(ItemAction::RemoveItem { id: item })))
+        .expect("taken out");
+    let gone = super::gestures::changed_in(&with, &view.pixels(), (x, y, w, h));
+    assert!(gone as f32 > w * h * 0.5, "{item:?} was drawn there: {gone} of {} px", w * h);
+}
+
+#[test]
+fn followed_over_two_pages_the_items_are_drawn_and_a_tap_lands_where_the_finger_is() {
+    let mut view = opened();
+    for edit in [TimelineAction::SetZoom { zoom: 100.0 }, TimelineAction::SetFollow { on: true }] {
+        view.run(Edit::Timeline(edit)).expect("near, and followed");
+    }
+    view.run(Edit::Transport(TransportAction::Play)).expect("playing");
+    let (mut turns, mut was) = (0, view.timeline().view.scroll);
+    for _ in 0..200 {
+        view.tick(200.0);
+        let now = view.timeline().view.scroll;
+        turns += usize::from(now != was);
+        was = now;
+        if turns == 2 {
+            break;
+        }
+    }
+    assert_eq!(turns, 2, "the page turned with the song, at {}", view.playhead());
+    view.run(Edit::Transport(TransportAction::Stop)).expect("stopped");
+    taps_and_draws_where_it_is(&mut view);
+}
+
+#[test]
+fn after_a_fling_the_items_are_drawn_and_a_tap_lands_where_the_finger_is() {
+    let mut view = opened();
+    view.run(Edit::Timeline(TimelineAction::SetZoom { zoom: 100.0 })).expect("near");
+    let at = view.at(8.0, song::BASS);
+    view.finger_down(1, at);
+    for step in 1..=6 {
+        view.wait(8).finger_moved(1, (at.0 - 30.0 * step as f32, at.1));
+    }
+    let let_go = view.timeline().view.scroll;
+    view.finger_up(1);
+    let mut was = let_go;
+    // At most three seconds: it's slower all the time.
+    for _ in 0..30 {
+        view.wait(100);
+        let now = view.timeline().view.scroll;
+        if now == was {
+            break;
+        }
+        was = now;
+    }
+    assert!(was > let_go, "it flew on");
+    taps_and_draws_where_it_is(&mut view);
+}
+
+#[test]
+fn the_page_of_tracks_opens_where_it_was_left() {
+    let mut fixture = view_fixtures::song();
+    fixture.timeline.view.top = 150.0;
+    let mut view = Mounted::tracks_alone(fixture, (402, 400));
+    let (_, y, _, _) = row(&view, song::DRUMS);
+    assert!((y + 150.0).abs() < 0.5, "the first track is as far up as it was: {y}");
+    let (bass, at) = (song::BASS, on_control(&view, song::BASS, "mute"));
+    let before = view.pixels();
+    view.finger_down(1, at).finger_up(1);
+    assert!(strip(&view, bass).muted, "what's pressed is what's drawn there");
+    let changed = super::gestures::changed_in(&before, &view.pixels(), row(&view, bass));
+    assert!(changed > 10, "its row says so: {changed} px");
+}
