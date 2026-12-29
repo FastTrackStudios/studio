@@ -81,6 +81,10 @@ pub fn follow_all(automation: &Automation, moves: &[ItemMove], tempo: &TempoMap,
             if (same && moved.by.abs() < 1e-10) || (!same && !strip) {
                 continue;
             }
+            // A section's own level stays with the section.
+            if envelope.parts().is_some() {
+                continue;
+            }
             let span = Span {
                 from: count(envelope.time, moved.span.from),
                 to: count(envelope.time, moved.span.to),

@@ -281,7 +281,18 @@ pub fn apply_with_lyrics(
             );
         }
     }
-    actions.extend(marks(&layout, layout.title.as_deref().unwrap_or(title), &state.marks, fresh));
+    let marks = marks(&layout, layout.title.as_deref().unwrap_or(title), &state.marks, fresh);
+    // A section's own levels go where the chart puts it.
+    let moved: Vec<MarkerAction> = marks
+        .iter()
+        .filter_map(|action| match action {
+            ProjectAction::Marker(action) => Some(action.clone()),
+            _ => None,
+        })
+        .collect();
+    let rides = state.rides_carried(&moved);
+    actions.extend(marks);
+    actions.extend(rides.map(ProjectAction::from));
     let mut used: Vec<u64> = Vec::new();
     let mut fresh_once = || {
         let id = new_id(fresh, |id| used.contains(&id));

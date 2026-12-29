@@ -1053,3 +1053,65 @@ fn automation_follows_items_can_leave_points_during_a_section_move() {
     assert_close(position(&after, C), 8.);
     assert_eq!(after.automation, song.automation);
 }
+
+// ── a section's own level ───────────────────────────────────────────────
+
+/// Every edit with a level of its own on the chorus and another on the
+/// bridge: each is over its section after, and nowhere else. A ride goes
+/// once, with the song, and not a second time with its section's region.
+#[test]
+fn a_sections_own_level_goes_where_its_section_goes() {
+    use automation::Span;
+    use mixer::StripId;
+    let guitar = StripId::Track(GUITAR);
+    let over = |project: &ProjectState, id: MarkId| {
+        let (from, to) = span(project, id);
+        project.fader_over(guitar, Span { from, to })
+    };
+    let level = |project: &ProjectState, gain: f64, id: MarkId| {
+        let (from, to) = span(project, id);
+        let action = project.set_fader_over(guitar, Some(gain), &[Span { from, to }]);
+        project.apply(&action.into()).unwrap()
+    };
+    let song = level(&level(&song(), 1.5, CHORUS), 0.5, BRIDGE);
+    let insert = |before| StructureEdit::Insert {
+        before,
+        name: "New".into(),
+        bars: 2,
+    };
+    let resize = |region, bars| StructureEdit::Resize { region, bars, at: Some(1) };
+    let moved = |region, before| StructureEdit::Move { region, before };
+    for edit in [
+        insert(Some(VERSE)),
+        insert(Some(CHORUS)),
+        insert(Some(BRIDGE)),
+        insert(None),
+        StructureEdit::Remove { region: VERSE },
+        resize(VERSE, 2),
+        resize(CHORUS, 2),
+        resize(CHORUS, -2),
+        resize(BRIDGE, 1),
+        moved(BRIDGE, Some(VERSE)),
+        moved(BRIDGE, Some(CHORUS)),
+        moved(VERSE, None),
+    ] {
+        let (after, _) = edited(&song, edit.clone());
+        assert_eq!((over(&after, CHORUS), over(&after, BRIDGE)), (Some(1.5), Some(0.5)), "{edit:?}");
+        let trim = parameters::Address::new(Holder::Track(GUITAR.0), parameters::strip::TRIM_VOLUME);
+        let held = after.parts_on(&trim).expect("still written in parts").held;
+        let mut places: Vec<(f64, f64)> = held.iter().map(|held| (held.from, held.to)).collect();
+        let mut sections = vec![span(&after, CHORUS), span(&after, BRIDGE)];
+        places.sort_by(|a, b| a.0.total_cmp(&b.0));
+        sections.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(places.len(), 2, "{edit:?}: {held:?}");
+        for (place, section) in places.iter().zip(&sections) {
+            assert!(
+                (place.0 - section.0).abs() < 1e-3 && (place.1 - section.1).abs() < 1e-3,
+                "{edit:?}: {places:?}, {sections:?}"
+            );
+        }
+    }
+    let (after, _) = edited(&song, StructureEdit::Remove { region: CHORUS });
+    assert_eq!(over(&after, BRIDGE), Some(0.5));
+    assert_eq!(over(&after, VERSE), None, "the chorus's went with it");
+}

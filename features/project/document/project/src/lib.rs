@@ -57,6 +57,7 @@ pub mod lanes;
 mod new_tracks;
 mod on_beats;
 mod outline;
+mod over;
 mod parts;
 pub mod prints;
 mod rides;
@@ -387,13 +388,18 @@ impl ProjectState {
         }
     }
 
+    /// Whether `address` is a level a locked fader keeps: its volume, or the
+    /// trim on top of it.
     fn volume_locked(&self, address: &parameters::Address) -> bool {
+        let is_trim = matches!(&address.parameter, parameters::ParameterId::Name(name) if name == parameters::strip::TRIM_VOLUME);
         match address.holder {
             parameters::Holder::Track(id) => {
                 let id = TrackId(id);
-                self.mixer.strip(id).volume_locked && *address == automation::Target::Volume(id).into()
+                self.mixer.strip(id).volume_locked && (*address == automation::Target::Volume(id).into() || is_trim)
             }
-            parameters::Holder::Master => self.mixer.master.volume_locked && *address == automation::Target::MasterVolume.into(),
+            parameters::Holder::Master => {
+                self.mixer.master.volume_locked && (*address == automation::Target::MasterVolume.into() || is_trim)
+            }
             _ => false,
         }
     }
@@ -700,6 +706,8 @@ pub enum ProjectRefusal {
     NoTrackForItem { track: TrackId },
     #[error("there's nothing for an envelope on {target:?} to move")]
     NoSuchTarget { target: parameters::Address },
+    #[error("its track's automation is off: switch it on to give a section a value of its own")]
+    AutomationOff,
     #[error("there's no track {} to have an automation mode", track.0)]
     NoTrackForMode { track: TrackId },
     #[error("there's no {owner:?} to have lanes")]

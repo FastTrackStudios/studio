@@ -594,7 +594,10 @@ impl ProjectState {
                 {
                     return Err(ProjectRefusal::NoTrackForMode { track: *track }.into());
                 }
-                next.automation = self.automation.apply(action)?;
+                next.automation = match action {
+                    AutomationAction::SetOver { rides } => self.set_over(rides)?,
+                    _ => self.automation.apply(action)?,
+                };
                 self.check_volume_writes(&next)?;
                 next.let_go();
             }

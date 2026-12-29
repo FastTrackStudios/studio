@@ -32,7 +32,7 @@ mod edges;
 mod kits;
 mod layout;
 
-use automation::{AutomationAction, Envelope, EnvelopeTime, PointId};
+use automation::{AutomationAction, Envelope, EnvelopeTime, Held, Over, PointId};
 use item::{Item, ItemAction, ItemId};
 use item_editing::Landed;
 use marker::{MarkId, MarkerAction, Region};
@@ -504,6 +504,21 @@ fn regions(project: &ProjectState, layout: &Layout) -> Vec<ProjectAction> {
         .collect()
 }
 
+/// `held` with what it spans: a piece for each block that is laid elsewhere
+/// (those that touch are one again when they're written), and the bars a
+/// section it's in has grown by.
+fn laid_part(held: Held, layout: &Layout) -> Vec<Held> {
+    let pieces = layout.blocks.iter().filter_map(|block| {
+        let (from, to) = (held.from.max(block.from), held.to.min(block.to));
+        (to - from > SAME_TIME).then(|| (block.place(from), block.place(to)))
+    });
+    let grown = layout
+        .inserted
+        .filter(|inserted| inserted.grows && held.from <= inserted.like && inserted.like < held.to)
+        .map(|inserted| (inserted.at, inserted.at + inserted.length));
+    pieces.chain(grown).map(|(from, to)| Held { from, to, ..held }).collect()
+}
+
 /// Each automation point moved, or deleted with the span it was in, and a
 /// point at each edge where the curve would else be another than it was
 /// there ([`edges`]). An envelope counted in beats is laid in seconds, as
@@ -512,6 +527,13 @@ fn automation(project: &ProjectState, layout: &Layout, tempo: &TempoMap) -> Vec<
     let follows_its_item = |envelope: &&Envelope| matches!(envelope.target.holder, Holder::Item(_) | Holder::Take { .. });
     let mut actions = Vec::new();
     for envelope in project.automation.envelopes().iter().filter(|envelope| !follows_its_item(envelope)) {
+        // One written section by section goes as its sections do.
+        if let Some(parts) = project.parts_of(envelope) {
+            let held: Vec<Held> = parts.held.iter().flat_map(|held| laid_part(*held, layout)).collect();
+            let rides = Over::moved(envelope.target.clone(), &parts, &held);
+            actions.extend(rides.map(|over| AutomationAction::SetOver { rides: vec![over] }));
+            continue;
+        }
         let id = envelope.id;
         let counted = |at: f64| match envelope.time {
             EnvelopeTime::Seconds => at,

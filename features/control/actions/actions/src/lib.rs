@@ -1445,6 +1445,7 @@ actions! {
         PasteSpan "paste_span" Changes,
         ClearEnvelope "clear_envelope" Destroys,
         WriteAuthored "write_authored" Changes,
+        SetOver "set_over" Changes,
         ShowEnvelopes "show_envelopes" Changes,
         ArmEnvelopes "arm_envelopes" Changes,
         BypassEnvelopes "bypass_envelopes" Changes,
