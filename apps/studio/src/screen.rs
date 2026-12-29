@@ -5959,7 +5959,7 @@ fn catalog() -> Catalog {
             "MIX",
             Place::Edge(Side::Bottom),
             Chrome::Bare,
-            |_| rsx! { MixerPanelHere {} },
+            |_| rsx! { MixerInDock {} },
         ),
         kind(
             "browser",
@@ -7420,6 +7420,16 @@ const TRANSPORT_WITH_PROGRESS: f32 = 52.0;
 /// loop and record.
 const TRANSPORT_BUTTONS: bool = false;
 
+/// A window narrower than this is a laptop's: its panels leave the song more
+/// of it, where nobody has said how wide they are.
+const SMALL_WINDOW: f64 = 1400.0;
+
+/// Whether this window is a laptop's ([`SMALL_WINDOW`]).
+fn use_small_window() -> Memo<bool> {
+    let room = try_use_context::<components::WindowRoom>();
+    use_memo(move || room.is_some_and(|room| (1.0..SMALL_WINDOW).contains(&(room.0)().0)))
+}
+
 /// The thin track panel's width, pixels: the track's number and name.
 const THIN_TRACK_PANEL: f32 = 150.0;
 
@@ -8372,7 +8382,8 @@ const PEAKS_EVERY_MS: f64 = 150.0;
 fn ArrangementPanel() -> Element {
     // This panel's own track panel width, from its state in the dock.
     let (dock, me) = (use_dock(), use_panel());
-    let tcp = track_panel_width(&dock.state(me));
+    let small = use_small_window();
+    let tcp = track_panel_width(&dock.state(me)).or_else(|| small().then_some(timeline_view::tcp::NARROW));
     rsx! { ArrangementHere { tcp } }
 }
 
@@ -8605,8 +8616,28 @@ fn BrowserHere() -> Element {
     }
 }
 
+/// The mixer in a dock, which keeps whether its loudness is folded: until
+/// that's been said, it is in a laptop's window.
 #[component]
-pub fn MixerPanelHere() -> Element {
+fn MixerInDock() -> Element {
+    const FOLDED: [&str; 2] = ["loudness=shown", "loudness=folded"];
+    let (dock, me) = (use_dock(), use_panel());
+    let small = use_small_window();
+    let mut said = use_signal(|| FOLDED.iter().position(|said| *said == dock.state(me)).map(|n| n == 1));
+    rsx! {
+        MixerPanelHere {
+            folded: said().unwrap_or(small()),
+            on_fold: move |folded: bool| {
+                said.set(Some(folded));
+                dock.set_state(me, FOLDED[usize::from(folded)].to_owned());
+            },
+        }
+    }
+}
+
+/// The mixer; its master's loudness `folded` where it folds (`on_fold`).
+#[component]
+pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold: Option<EventHandler<bool>>) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.mixer);
     // What the mixer is drawn from and nothing else, each kept until it
@@ -8756,6 +8787,8 @@ pub fn MixerPanelHere() -> Element {
     use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
     let length = use_memo(move || project_now.read().end());
     let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
+    // "Show all" is left of the master and of its loudness.
+    let all_at = width + if folded { 24.0 } else { 142.0 };
     let measuring = screen.long.read().iter().any(long::UnderWay::measures);
     let cancelling = screen.clone();
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
@@ -8774,12 +8807,12 @@ pub fn MixerPanelHere() -> Element {
         div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
             MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
         }
-        crate::reference::LoudnessHere { length }
+        crate::reference::LoudnessHere { length, folded, on_fold }
         if measuring {
             button { style:"position:absolute; top:2px; right:8px; z-index:6; padding:4px 8px; border:0; background:#202024; color:#d4d4d8; font-size:12px;", title:"Stop measuring", onclick:move |_|cancelling.stop_measuring(),"Measuring gain…  Cancel" }
         }
         if let Some((id,vca))=(screen.mixer_scope)() && let Some(track)=project_now.read().tracks.get(id){
-            button{"data-show-all":"mixer",style:"position:absolute;top:3px;right:228px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
+            button{"data-show-all":"mixer",style:"position:absolute;top:3px;right:{all_at}px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
                 onclick:move |_|all.run_action(mixer::MixerViewAction::ShowOnly{track:None,vca:false}.into()),
                 {format!("{} {}   ×   Show all",if vca{"VCA"}else{"Only"},track.name)}
             }
