@@ -5,6 +5,7 @@
   28 account
    0 account-auth
    3 account-conformance
+   9 account-devices
    0 account-fake
    7 account-local
   92 action-call
@@ -190,7 +191,7 @@
    0 history-fake
    8 hits-dsp
   13 home-link
-  16 home-machine
+  17 home-machine
    0 ignition
    6 ignition-arrangement
    2 ignition-engine
@@ -605,7 +606,7 @@
   10 vst3-host
   36 web-canvas
    8 web-carrier
-   9 web-drive-access
+  14 web-drive-access
    7 web-page
    4 which-key
   23 workspace
