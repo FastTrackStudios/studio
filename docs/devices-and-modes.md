@@ -627,7 +627,8 @@ chip at the right of the status bar.
   reduction, its tail. They're asked for only while a window is open, all in one
   question, at most twenty times a second and never before the last answer is
   in (`home_machine::effects`). An older home doesn't answer, and the window
-  stands still as it did.
+  stands still as it did. A page in a browser asks the same way
+  (`elsewhere_view::Song::effect_feeds`).
 - **When the line drops** home goes on and keeps the song. The window says
   "Connection lost" and joins again by itself. A move of the transport made
   meanwhile is refused, never kept for later; an edit goes there once it's back.
