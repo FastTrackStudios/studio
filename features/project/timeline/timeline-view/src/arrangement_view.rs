@@ -455,6 +455,7 @@ pub fn ArrangementView(
     let _span = tracing::info_span!("arrangement.render").entered();
     let project = project.0;
     let follow_automation = !project.automation.leave_points;
+    let follow_ink = if follow_automation { "#ffffff" } else { "#969eab" };
     let look = use_look();
     use_context_provider(painted::PageCache::default);
     let full_w = panel_width(&look);
@@ -2903,21 +2904,25 @@ pub fn ArrangementView(
                             border-bottom:1px solid {TOOLBAR_SEAM}; background:{TOOLBAR_GROUND};",
                     div { style: "flex:1 1 0; min-width:0; overflow:hidden; display:flex; align-items:center; gap:6px;", {bar} }
                     button {
-                        title:"Show Master track", "aria-pressed":"{master_shown}",
-                        style:"flex:none; height:22px; padding:0 7px; border:0; border-radius:4px; font:600 12px sans-serif; cursor:pointer; color:white;",
-                        background: if master_shown { "#3b82f6" } else { "#2a2d33" },
-                        onclick:move |_| run(Some(Edit::Timeline(timeline::TimelineAction::ShowMaster{on:!master_shown}))),
+                        title: if master_shown { "Hide the Master track" } else { "Show the Master track" },
+                        "aria-pressed": "{master_shown}",
+                        style: crate::snap_controls::bar_switch(master_shown),
+                        onclick: move |_| run(Some(Edit::Timeline(timeline::TimelineAction::ShowMaster { on: !master_shown }))),
                         "Master"
                     }
                     button {
-                        title: "Automation follows clips (Ctrl+Alt+P)",
+                        title: if follow_automation { "Automation follows clips: a clip moved takes its automation with it (Ctrl+Alt+P)" }
+                            else { "Automation stays where it is when a clip is moved (Ctrl+Alt+P)" },
                         "aria-pressed": "{follow_automation}",
                         "data-follow-automation": "{follow_automation}",
-                        style: "flex:none; height:22px; padding:0 7px; border:0; border-radius:4px; font:600 12px sans-serif; cursor:pointer;",
-                        background: if follow_automation { "#3b82f6" } else { "#2a2d33" },
-                        color: if follow_automation { "#ffffff" } else { "#c8ccd4" },
+                        style: crate::snap_controls::bar_switch(follow_automation),
                         onclick: move |_| run(Some(project::ProjectAction::from(automation::AutomationAction::SetAutomationFollowsItems { on: !follow_automation }).into())),
-                        "Automation follows clips"
+                        // An envelope under a clip.
+                        svg { width: "16", height: "14", view_box: "0 0 16 14", style: "width:16px; height:14px;",
+                            rect { x: "1", y: "1", width: "14", height: "5", rx: "1.2", fill: "none", stroke: "{follow_ink}", stroke_width: "1.3" }
+                            path { d: "M1.5 12.5L5.5 9l4 2.5 5-3.5", fill: "none", stroke: "{follow_ink}", stroke_width: "1.4", stroke_linecap: "round", stroke_linejoin: "round" }
+                        }
+                        "Follows clips"
                     }
                     crate::snap_controls::SnapControls {
                         ripple: view.ripple,

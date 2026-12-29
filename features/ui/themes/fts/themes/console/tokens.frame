@@ -20,7 +20,8 @@
     <Var name="surface" value="#09090b" />
     <Var name="surface.sunken" value="#0a0a0c" />
     <Var name="border" value="#27272a" />
-    <Var name="plate" value="#00000059" />
+    <Var name="plate" value="#0a0a0cb8" />
+    <Var name="plate.hover" value="#26262bd0" />
     <Var name="sheen" value="#ffffff12" />
     <Var name="pan" value="#eab308" />
     <Var name="route.out" value="$accent" />

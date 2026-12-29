@@ -215,6 +215,7 @@ pub fn SettingsWindow() -> Element {
             div { style: "flex:1 1 0; min-height:0; display:flex;",
                 Settings { read, on_audio, section, view }
             }
+            crate::tips::Tips {}
         }
     }
 }
