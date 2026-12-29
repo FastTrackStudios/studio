@@ -34,7 +34,7 @@ impl There {
     }
 
     fn heard(&self) -> bool {
-        self.words().contains(" ms")
+        self.run.has("[data-touch-line=good]")
     }
 }
 
@@ -101,7 +101,7 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     there.run.run_for(Duration::from_millis(600));
     there.shot("3-opening");
     there.run.until("the song's pages", Duration::from_secs(120), |run| {
-        run.has("[data-session-touch=Play] [data-song-line]")
+        run.has("[data-session-touch=Play]") && run.has("[data-touch-line]")
     });
     eprintln!("on its pages after {:.1} s", asked.elapsed().as_secs_f64());
     assert!(engine.is_elsewhere());
@@ -155,6 +155,10 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     there.run.step = "leaving it";
     there.run.tap("[data-touch=play]");
     there.run.run_for(Duration::from_secs(1));
+    there.run.tap("[data-touch=line]");
+    there
+        .run
+        .until("what the sign says", Duration::from_secs(5), |run| run.has("[data-leave]"));
     there.run.tap("[data-leave]");
     there.run.until("Home again", Duration::from_secs(30), |run| {
         run.has("[data-computers]") && !run.has("[data-session-touch]")
