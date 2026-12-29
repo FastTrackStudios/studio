@@ -94,7 +94,7 @@ pub(crate) fn Top(on_back: Callback<()>) -> Element {
         let songs = touch.songs.read();
         songs.get((touch.song)()).map(|song| song.title.clone()).unwrap_or_default()
     });
-    let kept = (frame.kept)();
+    let mode = frame.mode();
     let listed = frame.page() == Page::Songs;
     let mut shows = frame.shows;
     rsx! {
@@ -116,10 +116,10 @@ pub(crate) fn Top(on_back: Callback<()>) -> Element {
                 },
                 "{title}"
             }
-            button { class: "st-chip", "data-touch": "mode", aria_label: "Mode: {kept.mode.name()}", aria_haspopup: "menu", onclick: move |_| shows.set(Some(Showing::Menu)),
-                span { "{kept.mode.name()}" Icon { name: I::Down, size: 14 } }
+            button { class: "st-chip", "data-touch": "mode", aria_label: "Mode: {mode.name()}", aria_haspopup: "menu", onclick: move |_| shows.set(Some(Showing::Menu)),
+                span { "{mode.name()}" Icon { name: I::Down, size: 14 } }
             }
-            At { shown: kept.transport }
+            At { shown: frame.has_transport(touch) }
             Sign {}
         }
     }
@@ -141,7 +141,10 @@ fn At(shown: bool) -> Element {
         button { class: "st-chip at num", "data-touch": "position", aria_label: "Show or hide the transport", aria_pressed: "{shown}",
             onclick: move |_| {
                 let kept = *frame.kept.peek();
-                frame.keep(Kept { transport: !kept.transport, ..kept });
+                // Where it has to be there, there's nothing to hide.
+                if shown == kept.transport {
+                    frame.keep(Kept { transport: !shown, ..kept });
+                }
             },
             span { "{at}" }
         }
@@ -170,6 +173,8 @@ fn Sign() -> Element {
                     }
                 },
             }
+            // A browser lets no sound out before a press: that's all it needs.
+            if line == Line::Asks { span { "Tap to hear" } }
         }
     }
 }
@@ -302,7 +307,7 @@ pub(crate) fn Progress(width: f64) -> Element {
             },
             "data-pointer-capture": "",
             onpointerdown: move |event: PointerEvent| {
-                if drag.peek().is_none() || event.is_primary() {
+                if !*touch.recording.peek() && (drag.peek().is_none() || event.is_primary()) {
                     asked.set(None);
                     scrub.set(None);
                     measure();
@@ -374,7 +379,8 @@ pub(crate) fn Transport() -> Element {
     rsx! {
         div { class: "st-transport",
             button { "data-touch": "undo", aria_label: "Undo", onclick: move |_| touch.undo.call(true), Icon { name: I::Undo, size: 23 } }
-            if let Some(record) = touch.record.filter(|_| kept.mode == Mode::Record) {
+            // A take that runs is seen, and ended, in every mode.
+            if let Some(record) = touch.record.filter(|_| recording || frame.mode() == Mode::Record) {
                 button { class: "st-rec", "data-touch": "record", aria_label: if recording { "Stop recording" } else { "Record" }, aria_pressed: "{recording}", disabled: !armed() && !recording,
                     onclick: move |_| record.call(()),
                     Icon { name: I::Dot, size: 28 }
@@ -389,7 +395,7 @@ pub(crate) fn Transport() -> Element {
                     Icon { name: I::Loop, size: 23 }
                 }
             }
-            button { "data-touch": "back", aria_label: "The section before",
+            button { "data-touch": "back", aria_label: "The section before", disabled: recording,
                 onclick: move |_| {
                     let seconds = play::back(&place.song.peek(), *touch.playhead.peek());
                     play::step(touch, &place.song.peek(), seconds);
@@ -399,7 +405,7 @@ pub(crate) fn Transport() -> Element {
             button { class: "play", "data-touch": "play", aria_label: if playing { "Pause" } else { "Play" }, aria_pressed: "{playing}", onclick: move |_| play::toggle(touch),
                 Icon { name: if playing { I::Pause } else { I::Play }, size: 28 }
             }
-            button { "data-touch": "forward", aria_label: "The section after",
+            button { "data-touch": "forward", aria_label: "The section after", disabled: recording,
                 onclick: move |_| {
                     if let Some(seconds) = play::forward(&place.song.peek(), *touch.playhead.peek()) {
                         play::step(touch, &place.song.peek(), seconds);
@@ -440,7 +446,8 @@ pub(crate) fn Menu(slots: Slots, also: Vec<String>, on_also: Callback<usize>) ->
     let frame = use_context::<Frame>();
     let mut shows = frame.shows;
     let kept = (frame.kept)();
-    let records = touch.record.is_some();
+    let records = (frame.records)();
+    let on = frame.mode();
     let foot = (frame.foot)();
     let pages = |mode: Mode| {
         slots
@@ -456,7 +463,7 @@ pub(crate) fn Menu(slots: Slots, also: Vec<String>, on_also: Callback<usize>) ->
     rsx! {
         Under { name: "Mode",
             for mode in slots.modes(records) {
-                button { key: "{mode.name()}", class: "mode", "data-touch-mode": mode.name(), aria_current: "{mode == kept.mode}",
+                button { key: "{mode.name()}", class: "mode", "data-touch-mode": mode.name(), aria_current: "{mode == on}",
                     onclick: move |_| {
                         frame.keep(Kept { mode, ..kept });
                         shows.set(None);

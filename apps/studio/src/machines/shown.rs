@@ -124,12 +124,12 @@ pub(crate) fn Computers() -> Element {
 }
 
 /// The song's line to its computer, under its name on a phone: `always`, or
-/// while it isn't heard. Nothing for a song that's here.
+/// while there's more to it than its sign says. Nothing for a song that's here.
 #[component]
 pub(crate) fn Elsewhere(always: bool) -> Element {
     let known = use_known();
     let known = known.read();
-    let Some(there) = known.there.clone().filter(|there| there.inside && (always || !there.is_heard())) else {
+    let Some(there) = known.there.clone().filter(|there| there.inside && (always || there.wants_a_row())) else {
         return rsx! {};
     };
     rsx! {

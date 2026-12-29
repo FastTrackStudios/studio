@@ -1378,6 +1378,11 @@ pub fn LauncherPanel() -> Element {
                     go(here.step_song(by, songs));
                 }
             }
+            // A window's own layout has no way back on a phone: its pages stay.
+            Does::PlaySetlist { on: Some(_), .. } if cfg!(feature = "phone") => {
+                let here = at.peek().clone();
+                go(Where { sheet: false, ..here });
+            }
             does => act(&screen, does),
         }
     };
