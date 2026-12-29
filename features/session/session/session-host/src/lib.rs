@@ -517,8 +517,13 @@ impl Inner {
         if self.sharing.is_some() || self.hold.locked || self.shown == Some(theirs) {
             return;
         }
-        if self.document_now() == Some(theirs) {
+        let ours = self.document_now();
+        if ours == Some(theirs) {
             self.shown = Some(theirs);
+            return;
+        }
+        // Said to a copy they refused, which we've left for a song since.
+        if ours != self.shown && self.shown.map(session_link::door::nobodys) == Some(theirs) {
             return;
         }
         self.announce();
@@ -791,6 +796,9 @@ impl Inner {
                 Frame::Refused(document) => {
                     if self.sharing.is_none() && ours.is_none_or(|ours| ours == document) {
                         self.not_of = Some(document);
+                        // Which song theirs is, is known by that: one of our
+                        // own opened next stays.
+                        self.shown = Some(document);
                         self.let_go.store(true, Ordering::Release);
                         arrived.refused = true;
                     }

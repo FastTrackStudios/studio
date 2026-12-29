@@ -61,8 +61,8 @@ pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use store::{Store, Written};
 use sync::{SyncError, Update, Version};
 
-/// What a song held at one moment ([`SessionHistory::held`]).
-pub type Held = Begun;
+/// What a song held at one moment ([`SessionHistory::contents`]).
+pub type Contents = Begun;
 
 /// How what's said of a song that holds another begins.
 pub const ANOTHER_SONG_IN_IT: &str = "Another song is mixed into";
@@ -1154,7 +1154,7 @@ impl SessionHistory {
 
     /// What's open holds at this moment, by who did it: it stays that when
     /// the song goes on.
-    pub fn held(&self) -> Held {
+    pub fn contents(&self) -> Contents {
         self.inner().doc.begun()
     }
 

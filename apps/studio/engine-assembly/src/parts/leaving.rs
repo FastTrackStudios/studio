@@ -89,7 +89,7 @@ pub(crate) struct Leaving {
     /// Where what a session's computer refused is kept without it.
     beside: Mutex<Option<NewFolder>>,
     /// What was, and in which folder.
-    kept_beside: Mutex<Vec<(session_history::Held, PathBuf)>>,
+    kept_beside: Mutex<Vec<(session_history::Contents, PathBuf)>>,
     /// Held while one is saved: asked for twice at once, it's saved once.
     saving: Mutex<()>,
     /// The folder the last such song was given here.
@@ -387,7 +387,7 @@ impl Engine {
             if let Some(home) = &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
                 (home.saved)(&folder);
             }
-            before.push((held.held(), folder.clone()));
+            before.push((held.contents(), folder.clone()));
             kept.push((held, folder));
         }
         Ok(kept)

@@ -114,6 +114,13 @@ pub struct Copy {
     began_right: Option<bool>,
 }
 
+/// The number of a song there is none of: a copy that holds another under the
+/// name `open` is sent there, and lets go of it as for any next song.
+#[must_use]
+pub fn nobodys(open: u64) -> u64 {
+    open.rotate_left(23) ^ 0x6E6F_626F_6479_7321
+}
+
 impl Copy {
     /// A copy on this computer: of each song until it shows otherwise.
     #[must_use]
@@ -225,7 +232,7 @@ impl Copy {
                 Heard::Stays(None)
             }
             Holds::Another { .. } | Holds::SentTo { .. } => {
-                let nobodys = open.rotate_left(23) ^ 0x6E6F_626F_6479_7321;
+                let nobodys = nobodys(open);
                 self.holds = Holds::SentTo { nobodys };
                 Heard::Stays(Some(Frame::Document(nobodys)))
             }
