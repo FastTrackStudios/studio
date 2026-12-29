@@ -220,6 +220,17 @@ fn on_a_smaller_screen_everything_is_within_reach() {
     assert!(bounds.y >= 0.0 && bounds.y + bounds.h <= 720.0, "{bounds:?}");
 }
 
+/// An effect's window wider than the whole window: as wide as fits, and
+/// less high too, or its face had empty bands above and under it.
+#[test]
+fn an_effects_window_too_big_keeps_its_shape() {
+    let mut now = mixing();
+    now.floats[0].bounds = Rect::new(160.0, 12.0, 1120.0, 760.0);
+    let bounds = put_back(&now, &made(), (788.0, 900.0)).unwrap().floats[0].bounds;
+    assert_eq!((bounds.x, bounds.w), (6.0, 776.0));
+    assert!((bounds.w / bounds.h - 1120.0 / 760.0).abs() < 0.01, "{bounds:?}");
+}
+
 #[test]
 fn a_layout_that_makes_no_sense_is_none() {
     let mut value = serde_json::to_value(Panels::of("Session", &made(), &mixing(), &[]).unwrap()).unwrap();
