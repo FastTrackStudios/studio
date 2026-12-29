@@ -52,7 +52,7 @@ const APPS = [
     overview: ["Overview", "Teams", "Chart", "Lyrics"],
     view: ["Session", "Mixer", "Editor"],
     // On a phone and a tablet the same set is a thumb's pages (session-touch).
-    touch: ["Play", "TCP", "Arrange", "Mix", "FX"],
+    touch: ["Play", "TCP", "Arrange", "Mix", "FX", "Review"],
     // Session's is the arrangement over the mixer, the Editor's the arrangement alone.
     shows: (tab) => `[...document.querySelectorAll("[data-session-view=${{ Session: "Session", Mixer: "Mixer" }[tab] ?? "Arrangement"}] canvas")].some((c) => c.width > 0)`,
   },

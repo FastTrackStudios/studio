@@ -40,6 +40,7 @@
 .st .num { font-variant-numeric: tabular-nums; }
 .st-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .st-scroll::-webkit-scrollbar { display: none; }
+.st .rv .rv-write button { min-width: 44px; }
 
 /* Over every page: one round button, the song, one capsule. More of each to
    press than is seen: as much as a finger needs. */
