@@ -84,6 +84,11 @@ impl Folder {
         Ok(())
     }
 
+    /// The song isn't what its file says, whatever the last save was.
+    pub(crate) fn is_not_the_file(&mut self) {
+        self.back.clean = None;
+    }
+
     /// `doc` was changed by the app itself, clean before.
     pub(crate) fn still_clean(&mut self, doc: &crate::LoroProject) {
         if self.is_clean(doc) {

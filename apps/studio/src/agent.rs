@@ -1363,39 +1363,24 @@ pub fn light_set(args: &[String]) -> i32 {
     0
 }
 
-/// The `.session` text in `folder` (its own name's, else the only one),
+/// The song's `.session` text in `folder` ([`studio_engine::song_file`]),
 /// read as a project.
 fn session_text_in(folder: &std::path::Path) -> Result<(PathBuf, project::ProjectState), String> {
-    let named = folder
-        .file_name()
-        .map(|name| folder.join(format!("{}.session", name.to_string_lossy())));
-    let file = match named.filter(|file| file.is_file()) {
-        Some(file) => file,
-        None => {
-            let texts: Vec<PathBuf> = std::fs::read_dir(folder)
-                .map_err(|why| format!("{}: {why}", folder.display()))?
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| path.extension().is_some_and(|e| e == "session"))
-                .collect();
-            match texts.as_slice() {
-                [only] => only.clone(),
-                [] => {
-                    return Err(format!(
-                        "{} has no .session text (never saved: open it in Studio and save)",
-                        folder.display()
-                    ));
-                }
-                _ => {
-                    return Err(format!(
-                        "{} has {} .session files; which is the song's isn't clear",
-                        folder.display(),
-                        texts.len()
-                    ));
-                }
-            }
-        }
-    };
+    let file = studio_engine::song_file(folder);
+    if !file.is_file() {
+        let texts = std::fs::read_dir(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+        let texts = texts
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|e| e == "session"))
+            .count();
+        return Err(match texts {
+            0 => format!(
+                "{} has no .session text (never saved: open it in Studio and save)",
+                folder.display()
+            ),
+            _ => format!("{} has {texts} .session files; which is the song's isn't clear", folder.display()),
+        });
+    }
     let text = session_text::light_show::read_whole(&file).map_err(|why| why.to_string())?;
     let project = session_text::from_text(&text).map_err(|why| format!("{}: {why}", file.display()))?;
     Ok((file, project))
