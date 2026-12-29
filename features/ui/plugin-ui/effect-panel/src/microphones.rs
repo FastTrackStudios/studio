@@ -52,7 +52,7 @@ pub fn mic_pattern(inputs: &CurveInputs) -> Vec<Series> {
         let mut all = vec![Series::new(format!("{name}{quiet}"), round(step, axis))];
         if heard {
             let far = takes(step, axis);
-            all.push(Series::new(format!("{name}_hears"), vec![(0.0, far), (1e-3, far)]));
+            all.push(Series::new(format!("{name}_hears"), vec![(0.0, far), (4e-3, far)]));
         }
         all
     };
