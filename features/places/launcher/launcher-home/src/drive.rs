@@ -56,10 +56,6 @@ fn is_away_by(folder: &Path, device: &dyn Fn(&Path) -> Option<u64>) -> bool {
     let Some(drives) = DRIVES.iter().map(Path::new).find(|drives| folder.starts_with(drives)) else {
         return false;
     };
-    // One drive, put at `/mnt` itself.
-    if drives == Path::new("/mnt") && device(drives).is_some_and(|disk| device(Path::new("/")) != Some(disk)) {
-        return false;
-    }
     // As far as the way to it goes, it's on this computer's own disk.
     !there.starts_with(drives) || device(there) == device(drives)
 }
@@ -133,8 +129,11 @@ mod tests {
         assert!(is_away_by(Path::new("/mnt/songs"), &linux), "nor when the songs are all of it");
         assert!(is_away_by(Path::new("/media/me/T7"), &linux), "nor has one ever been");
         assert!(!is_away_by(Path::new("/home/me/Music/Songs"), &linux), "a first start makes it");
-        let at_mnt = on(&[("/", 1), ("/mnt", 2), ("/mnt/Songs", 2)]);
-        assert!(!is_away_by(Path::new("/mnt/Songs"), &at_mnt), "the drive is `/mnt`");
+        let own_mnt = on(&[("/", 1), ("/mnt", 2), ("/mnt/drive", 2)]);
+        assert!(
+            is_away_by(Path::new("/mnt/drive/Songs"), &own_mnt),
+            "a `/mnt` of its own says nothing of what goes in it"
+        );
         let windows = on(&[]);
         assert!(!is_away_by(Path::new("Songs"), &windows));
     }
