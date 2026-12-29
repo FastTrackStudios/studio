@@ -300,6 +300,9 @@ pub struct Set {
     /// The instrument whose regions its EQ has. `None`: the one the track's
     /// name says.
     pub(crate) profile: Option<String>,
+    /// Where that hasn't a region one of its macros is about, this one's: the
+    /// first of the instruments it is for.
+    pub(crate) usual_profile: Option<String>,
     /// Only these regions of it; none given, every one.
     pub(crate) regions: Vec<String>,
     /// How far a region goes up and down, dB.
@@ -356,9 +359,11 @@ impl Sets {
             recipes: macros.collect(),
             phases: phases.phases,
             profiles: Profiles::factory(),
+            // (The bass channel's window isn't one of the panels.)
             parameters: effect_schemas::all()
                 .into_iter()
                 .map(|schema| (schema.effect, schema.parameters))
+                .chain([("bass-channel".to_owned(), bass_channel::parameters())])
                 .collect(),
         };
         sets.check_macros().expect("the macros are whole");
@@ -405,6 +410,7 @@ impl Sets {
             name: written.name,
             tracks,
             profile: written.profile,
+            usual_profile: written.profiles.into_iter().next(),
             regions: written.regions,
             regions_db: written.regions_db.unwrap_or(REGIONS_DB),
             own_only: written.own_only,
@@ -436,19 +442,19 @@ impl Sets {
     #[must_use]
     pub fn choose<'a>(&self, chosen: Option<&str>, is_master: bool, names: impl IntoIterator<Item = &'a str>) -> &Set {
         let master = || is_master.then(|| self.find(MASTER)).flatten();
-        let mut names = names.into_iter();
-        let own = names.next();
-        let named = |set: &'_ &Set, is_own: bool| is_own || !set.own_name;
-        let nearest = |is_own: bool, names: &mut dyn Iterator<Item = &'a str>| {
-            let sets = self.sets.iter().filter(|set| named(set, is_own));
-            let id = eq_regions::nearest(sets.map(|set| (set.id.as_str(), set.tracks.as_slice())), names)?;
+        let names: Vec<&str> = names.into_iter().collect();
+        // Those that only a track's own name says, then the others: a name of
+        // two letters counts only when none of all its names says it in full.
+        let nearest = |own_name: bool, names: &[&str]| {
+            let sets = self.sets.iter().filter(|set| set.own_name == own_name);
+            let id = eq_regions::nearest(sets.map(|set| (set.id.as_str(), set.tracks.as_slice())), names.iter().copied())?;
             self.find(id)
         };
         chosen
             .and_then(|id| self.find(id))
             .or_else(master)
-            .or_else(|| nearest(true, &mut own.into_iter()))
-            .or_else(|| nearest(false, &mut names))
+            .or_else(|| nearest(true, names.get(..1)?))
+            .or_else(|| nearest(false, &names))
             .or_else(|| self.find(GENERAL))
             .expect("the general set is never taken out")
     }
@@ -464,8 +470,9 @@ impl Sets {
     }
 
     pub(crate) fn parameter(&self, effect: &str, id: &str) -> Option<(usize, &Parameter)> {
+        let id = ParameterId::from(id);
         let all = self.parameters.get(effect)?;
-        all.iter().enumerate().find(|(_, parameter)| parameter.id == ParameterId::from(id))
+        all.iter().enumerate().find(|(_, parameter)| parameter.id == id)
     }
 
     /// What parameter `id` of `block` is on, in its own unit.

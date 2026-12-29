@@ -74,12 +74,12 @@ pub(crate) fn MacrosPage(id: StripId, width: f64, name: Option<String>, side: Si
             match name {
                 None => rsx! {
                     Head { id, strip, side }
-                    AllMacros { key: "{song} {id:?}", owner, width, on_macro }
+                    AllMacros { key: "{song} {id:?}", whose: owner, width, on_macro }
                 },
                 Some(name) => {
                     let from = name.clone();
                     rsx! {
-                        OneMacro { key: "{song} {id:?} {name}", owner, name, width, on_macro,
+                        OneMacro { key: "{song} {id:?} {name}", whose: owner, name, width, on_macro,
                             on_effect: move |block| fx.go(FxDepth::Effect { block, from: Some(from.clone()) }),
                         }
                     }

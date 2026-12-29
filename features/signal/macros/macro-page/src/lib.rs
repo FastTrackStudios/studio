@@ -68,7 +68,9 @@ struct Library(Rc<Sets>);
 pub fn use_sets() -> Rc<Sets> {
     use_hook(|| {
         let given = try_consume_context::<Library>();
-        given.unwrap_or_else(|| provide_root_context(Library(Rc::new(Sets::factory())))).0
+        given
+            .unwrap_or_else(|| dioxus::core::provide_root_context(Library(Rc::new(Sets::factory()))))
+            .0
     })
 }
 
@@ -77,12 +79,12 @@ pub fn use_sets_provider(sets: impl FnOnce() -> Sets) {
     use_context_provider(|| Library(Rc::new(sets())));
 }
 
-/// The macros of `owner`, again with each change of the song.
-fn use_page(host: Host, owner: Owner) -> Memo<Option<Page>> {
+/// The macros of `whose`, again with each change of the song.
+fn use_page(host: Host, whose: Owner) -> Memo<Option<Page>> {
     let sets = use_sets();
-    use_memo(use_reactive!(|owner| {
+    use_memo(use_reactive!(|whose| {
         let project = host.project.read();
-        Some(sets.page(&Place::of(&project, owner)?))
+        Some(sets.page(&Place::of(&project, whose)?))
     }))
 }
 
@@ -96,7 +98,7 @@ const STILL: f64 = 8.0;
 /// to 16:9; from there the macros scroll. An effect with no picture has the
 /// macro's own name and value there, so that nothing under it moves.
 #[component]
-fn Slot(owner: Owner, cell: Option<Cell>, width: f64, #[props(default)] is_large: bool, on_press: Option<EventHandler<()>>) -> Element {
+fn Slot(whose: Owner, cell: Option<Cell>, width: f64, #[props(default)] is_large: bool, on_press: Option<EventHandler<()>>) -> Element {
     let host = use_context::<Host>();
     let mut down = use_signal(|| None::<(f64, f64)>);
     let Some((show, cell)) = host.picture.zip(cell) else {
@@ -130,11 +132,11 @@ fn Slot(owner: Owner, cell: Option<Cell>, width: f64, #[props(default)] is_large
             match picture {
                 Some(picture) => picture,
                 None => {
-                    let knob = drawn(owner, &cell, false, 0.0);
+                    let knob = drawn(whose, &cell, false, 0.0);
                     rsx! {
                         div { class: "mp-plain",
                             b { "{name}" }
-                            span { "{knob.reading(knob.value)}" }
+                            span { {macro_cells::readout(&knob)} }
                         }
                     }
                 }

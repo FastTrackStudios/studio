@@ -69,7 +69,7 @@ macros (
             {param eq_1500, by (-4 4)}
             {param high_level, by (-6 4), offset true, when ({fits ({param high_level, low -48, high -5.01})})}
             {param output, by (0.8 -1.9), offset true, when ({fits ({param high_level, low -48, high -5.01})})}
-            {param shelf_high, by (-4 7), when ({fits ({param high_level, low -5, high 0})})}
+            {param shelf_high, by (-4 7), offset true, when ({fits ({param high_level, low -5, high 0})})}
             {param high_level, by (-3 0), offset true, when ({fits ({param high_level, low -5, high 0})})}
         )
     }
@@ -86,8 +86,6 @@ macros (
     {
         id bass-fizz, name Fizz, about "The top of the distortion: smooth, or sharp"
         effect bass-channel, phase polish, family high, reads relative, rest 0.5, shares true
-        // A clean bass has none.
-        when ({fits ({param high_drive, low 0.15, high 1})})
-        moves ({param shelf_high, by (-9 7)})
+        moves ({param shelf_high, by (-9 7), offset true})
     }
 )

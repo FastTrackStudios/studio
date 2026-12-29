@@ -112,6 +112,12 @@ impl<'a> Effects<'a> {
         self.taken.extend(found.iter().map(|found| found.block.id.as_str()));
     }
 
+    /// The one with this id too, if it does `effect`.
+    pub fn keep(&mut self, id: &str, effect: &str) {
+        let block = self.with_id(id).filter(|block| effect_of(block) == Some(effect));
+        self.taken.extend(block.map(|block| block.id.as_str()));
+    }
+
     /// The effect with this id, on or off.
     pub fn with_id(&self, id: &str) -> Option<&'a Block> {
         let chains = self

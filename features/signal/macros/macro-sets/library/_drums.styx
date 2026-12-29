@@ -46,7 +46,7 @@ macros (
         effect eq, phase tone, family low, reads relative, rest 0.5, shares true
         moves (
             {param gain, region Weight, by (-9 6)}
-            {param output_gain, by (2.4 -2.3)}
+            {param output_gain, by (2.4 -2.3), offset true}
         )
     }
     {
@@ -59,7 +59,7 @@ macros (
         effect eq, phase tone, family high, reads relative, rest 0.5, shares true
         moves (
             {param gain, region Knock, by (-10 9)}
-            {param output_gain, by (0.2 -0.9)}
+            {param output_gain, by (0.2 -0.9), offset true}
         )
     }
     {
@@ -67,7 +67,7 @@ macros (
         effect eq, phase tone, family high, reads relative, rest 0.5, shares true
         moves (
             {param gain, region Click, by (-12 9)}
-            {param output_gain, by (0.3 -0.9)}
+            {param output_gain, by (0.3 -0.9), offset true}
         )
     }
     {
@@ -89,8 +89,9 @@ macros (
         moves (
             {param ceiling, off 0, by (0 -7.5)}
             {param in_gain, by (0 1.8)}
+            {param bypass, to (0 0)}
         )
-        adds ({param ceiling, value 0} {param in_gain, value 0} {param release, value 40} {param character, value 0.5} {param true_peak, value 0})
+        adds ({param bypass, value 1} {param ceiling, value 0} {param in_gain, value 0} {param release, value 40} {param character, value 0.5} {param true_peak, value 0})
     }
     {
         id kick-room, name Room, about "A short room of its own around the kick"

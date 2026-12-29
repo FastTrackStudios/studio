@@ -121,7 +121,12 @@ impl Control {
         }
         let is_even_in_ratio = is_even_in_ratio && low > 0.0 && high > 0.0;
         target.taper = if is_even_in_ratio { Taper::Logarithmic } else { Taper::Linear };
-        let travel = Parameter::new("", "", Unit::Decibels, low.min(high), low.max(high), low).with_taper(target.taper);
+        // Its place is that of the whole way it would go, so that the knob of
+        // a reverb that is nearly all wet stands in the middle too: past it
+        // there is only less to go.
+        let is_whole = !is_even_in_ratio || ends.iter().all(|end| *end > 0.0);
+        let [from, to] = if is_whole { ends } else { [low, high] };
+        let travel = Parameter::new("", "", Unit::Decibels, from.min(to), from.max(to), from).with_taper(target.taper);
         let along = travel.normalize(now).get();
         #[expect(clippy::cast_possible_truncation, reason = "what a target's ends are kept as")]
         {
@@ -130,7 +135,7 @@ impl Control {
         Some(Aim {
             target,
             now,
-            place: if low <= high { along } else { 1.0 - along },
+            place: if from <= to { along } else { 1.0 - along },
         })
     }
 

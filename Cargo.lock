@@ -14610,9 +14610,9 @@ version = "26.12.3"
 dependencies = [
  "dioxus",
  "effect-chains",
+ "headless-window",
  "macro-cells",
  "macro-sets",
- "mixer",
  "parameters",
  "project",
  "signal",
@@ -14623,6 +14623,7 @@ dependencies = [
 name = "macro-sets"
 version = "26.12.3"
 dependencies = [
+ "bass-channel",
  "effect-chains",
  "effect-schemas",
  "eq",
@@ -14633,6 +14634,7 @@ dependencies = [
  "mixer",
  "parameters",
  "project",
+ "routing",
  "signal",
  "thiserror 2.0.21",
  "track",

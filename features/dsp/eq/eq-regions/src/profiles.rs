@@ -8,7 +8,7 @@ use crate::{MOST_REGIONS, Profile, Region, nearest};
 pub const GENERAL: &str = "general";
 
 /// The ones that come with the EQ, by their file's name.
-const FACTORY: [(&str, &str); 18] = [
+const FACTORY: [(&str, &str); 19] = [
     ("kick", include_str!("../profiles/kick.styx")),
     ("kick-808", include_str!("../profiles/kick-808.styx")),
     ("kick-edm", include_str!("../profiles/kick-edm.styx")),

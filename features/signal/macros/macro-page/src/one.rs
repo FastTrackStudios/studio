@@ -51,14 +51,14 @@ fn key(detail: &Detail) -> String {
     format!("{:?}/{}/{}", detail.owner, detail.block, detail.id())
 }
 
-/// Macro `name` of `owner`, `width` logical px wide, filling the height there
+/// Macro `name` of `whose`, `width` logical px wide, filling the height there
 /// is. Another beside it is pressed: `on_macro`. The whole effect behind it:
 /// `on_effect`.
 #[component]
-pub fn OneMacro(owner: Owner, name: String, width: f64, on_macro: EventHandler<String>, on_effect: EventHandler<BlockId>) -> Element {
+pub fn OneMacro(whose: Owner, name: String, width: f64, on_macro: EventHandler<String>, on_effect: EventHandler<BlockId>) -> Element {
     let host = use_context::<Host>();
-    let page = use_page(host, owner);
-    let hand = use_hand(owner, page);
+    let page = use_page(host, whose);
+    let hand = use_hand(whose, page);
     let mut follow = use_signal(|| None);
     let Some(shown) = page() else { return rsx! {} };
     let Some(cell) = shown.cell(&name).cloned() else {
@@ -70,7 +70,7 @@ pub fn OneMacro(owner: Owner, name: String, width: f64, on_macro: EventHandler<S
     let effect = cell.shown.map(|shown| shown.block).zip(host.effect_of(&cell));
     rsx! {
         Ground { set: shown.set.clone(), width, close: name.clone(), follow,
-            Slot { owner, cell: cell.clone(), width, is_large: true }
+            Slot { whose, cell: cell.clone(), width, is_large: true }
             div { class: "mp-all",
                 MacroCells {
                     class: "mp-beside",
@@ -79,13 +79,13 @@ pub fn OneMacro(owner: Owner, name: String, width: f64, on_macro: EventHandler<S
                     on_tap: move |id: String| if let Some(name) = hand.name_of(&id) { on_macro.call(name) },
                     on_type: host.on_type,
                     on_follow: move |press| follow.set(Some(press)),
-                    Rows { owner, cells: sisters, pictured: name.clone() }
+                    Rows { whose, cells: sisters, pictured: name.clone() }
                 }
                 Caption { cell: cell.clone(), is_large: true }
                 if cell.adds.is_some() {
                     p { class: "mp-none", "Turn it up: its effect goes in with the first turn." }
                 } else {
-                    Details { owner, cell: cell.clone(), follow }
+                    Details { whose, cell: cell.clone(), follow }
                 }
                 if let Some((effect, title)) = effect {
                     button { class: "mp-open", "data-macro-effect": "{effect.0}", onclick: move |_| on_effect.call(effect), "Open {title}" }
@@ -97,12 +97,12 @@ pub fn OneMacro(owner: Owner, name: String, width: f64, on_macro: EventHandler<S
 
 /// What a macro moves, two beside each other.
 #[component]
-fn Details(owner: Owner, cell: Cell, follow: Signal<Option<Follow>>) -> Element {
+fn Details(whose: Owner, cell: Cell, follow: Signal<Option<Follow>>) -> Element {
     let mut follow = follow;
     let host = use_context::<Host>();
     let sets = use_sets();
     let ink = colour(&cell.knob.family);
-    let details = sets.details(&host.project.read(), owner, &cell);
+    let details = sets.details(&host.project.read(), whose, &cell);
     let shown: Vec<Knob> = details.iter().map(|detail| drawn(detail, ink)).collect();
     let set = move |id: String, turn: Turn| {
         let found = details.iter().find(|detail| key(detail) == id);

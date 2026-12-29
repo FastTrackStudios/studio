@@ -28,6 +28,7 @@ phases (
     {effect transient, phase tone}
     {effect saturation, phase tone}
     {effect bass-enhancer, phase tone}
+    {effect bass-channel, phase tone}
     {effect amp-sim, phase tone}
     {effect nam, phase tone}
     {effect cab, phase tone}

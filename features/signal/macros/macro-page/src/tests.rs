@@ -84,9 +84,9 @@ fn Window() -> Element {
     rsx! {
         div { style: "width:402px; height:640px; display:flex; font-size:14px;",
             match close {
-                None => rsx! { AllMacros { key: "{song} {owner:?}", owner, width: 402.0, on_macro: move |name: String| shown.write().close = Some(name) } },
+                None => rsx! { AllMacros { key: "{song} {owner:?}", whose: owner, width: 402.0, on_macro: move |name: String| shown.write().close = Some(name) } },
                 Some(name) => rsx! {
-                    OneMacro { key: "{song} {owner:?} {name}", owner, name, width: 402.0,
+                    OneMacro { key: "{song} {owner:?} {name}", whose: owner, name, width: 402.0,
                         on_macro: move |name: String| shown.write().close = Some(name),
                         on_effect: |_| {},
                     }

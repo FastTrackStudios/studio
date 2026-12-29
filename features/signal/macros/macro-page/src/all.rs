@@ -36,13 +36,13 @@ pub(crate) fn across(count: usize) -> usize {
     }
 }
 
-/// All of `owner`'s macros, `width` logical px wide, filling the height there
+/// All of `whose`'s macros, `width` logical px wide, filling the height there
 /// is. A press on one, or on the picture over them, goes to it (`on_macro`).
 #[component]
-pub fn AllMacros(owner: Owner, width: f64, on_macro: EventHandler<String>) -> Element {
+pub fn AllMacros(whose: Owner, width: f64, on_macro: EventHandler<String>) -> Element {
     let host = use_context::<Host>();
-    let page = use_page(host, owner);
-    let hand = use_hand(owner, page);
+    let page = use_page(host, whose);
+    let hand = use_hand(whose, page);
     // The one whose picture is shown: the last turned, else the first with
     // something to show.
     let mut last = use_signal(|| None::<String>);
@@ -54,7 +54,7 @@ pub fn AllMacros(owner: Owner, width: f64, on_macro: EventHandler<String>) -> El
     let of_picture = name.clone();
     rsx! {
         Ground { set: shown.set.clone(), width, follow,
-            Slot { owner, cell: pictured.clone(), width, on_press: move |()| on_macro.call(of_picture.clone()) }
+            Slot { whose, cell: pictured.clone(), width, on_press: move |()| on_macro.call(of_picture.clone()) }
             div { class: "mp-side",
                 if let Some(cell) = pictured { Caption { cell } }
                 MacroCells {
@@ -70,7 +70,7 @@ pub fn AllMacros(owner: Owner, width: f64, on_macro: EventHandler<String>) -> El
                     on_tap: move |id: String| if let Some(name) = hand.name_of(&id) { on_macro.call(name) },
                     on_type: host.on_type,
                     on_follow: move |press| follow.set(Some(press)),
-                    Phases { owner, page: shown, pictured: name }
+                    Phases { whose, page: shown, pictured: name }
                 }
             }
         }
@@ -78,12 +78,12 @@ pub fn AllMacros(owner: Owner, width: f64, on_macro: EventHandler<String>) -> El
 }
 
 #[component]
-fn Phases(owner: Owner, page: Page, pictured: String) -> Element {
+fn Phases(whose: Owner, page: Page, pictured: String) -> Element {
     rsx! {
         for (phase, cells) in page.groups() {
             div { key: "{phase:?}", class: "mp-phase", "data-macro-phase": phase_name(phase),
                 span { class: "mp-name", {phase_name(phase)} }
-                Rows { owner, cells: cells.into_iter().cloned().collect::<Vec<Cell>>(), pictured: pictured.clone() }
+                Rows { whose, cells: cells.into_iter().cloned().collect::<Vec<Cell>>(), pictured: pictured.clone() }
             }
         }
     }
@@ -91,7 +91,7 @@ fn Phases(owner: Owner, page: Page, pictured: String) -> Element {
 
 /// Cells in even rows, `pictured` marked.
 #[component]
-pub(crate) fn Rows(owner: Owner, cells: Vec<Cell>, pictured: String) -> Element {
+pub(crate) fn Rows(whose: Owner, cells: Vec<Cell>, pictured: String) -> Element {
     let host = use_context::<Host>();
     let works = |cell: &Cell| host.works.zip(cell.shown).map_or(0.0, |(works, shown)| works.call(shown.block));
     rsx! {
@@ -99,7 +99,7 @@ pub(crate) fn Rows(owner: Owner, cells: Vec<Cell>, pictured: String) -> Element 
             for (n, row) in cells.chunks(across(cells.len())).enumerate() {
                 div { key: "{n}", class: "mp-row",
                     for cell in row {
-                        MacroCell { key: "{cell.knob.name}", knob: drawn(owner, cell, cell.knob.name == pictured, works(cell)), tall: true }
+                        MacroCell { key: "{cell.knob.name}", knob: drawn(whose, cell, cell.knob.name == pictured, works(cell)), tall: true }
                     }
                 }
             }

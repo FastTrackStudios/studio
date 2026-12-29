@@ -10,6 +10,7 @@ description = "The macros a track starts with, as data files: a set for each kin
 kind = "library"
 
 [dependencies]
+bass-channel.workspace = true
 effect-chains.workspace = true
 effect-schemas.workspace = true
 eq.workspace = true

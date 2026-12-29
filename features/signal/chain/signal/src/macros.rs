@@ -315,10 +315,18 @@ impl MacroTarget {
     fn turn(&mut self, was: Normalized, knob: Normalized, now: Option<f64>) -> f64 {
         let Some(now) = now else { return self.value_at(knob) };
         if self.offset {
-            return now + self.value_at(knob) - self.value_at(was);
+            let (from, to) = (self.value_at(was), self.value_at(knob));
+            // Where nobody else has moved it, it's this one's alone.
+            return if self.is_near(from, now) { to } else { now + (to - from) };
         }
         *self = self.clone().settled(was, now);
         self.value_at(knob)
+    }
+
+    /// Whether the parameter, now at `now`, is still where the knob `left` it.
+    fn is_near(&self, left: f64, now: f64) -> bool {
+        let (low, high) = self.ends(left);
+        (now - left).abs() <= SAME * (high - low).abs().max(left.abs()).max(f64::MIN_POSITIVE)
     }
 
     /// This target with its middle where the parameter is `now`, if someone
@@ -328,9 +336,7 @@ impl MacroTarget {
     #[must_use]
     pub fn settled(mut self, knob: Normalized, now: f64) -> Self {
         let Some(middle) = self.middle else { return self };
-        let left = self.value_at(knob);
-        let (low, high) = self.ends(left);
-        if (now - left).abs() <= SAME * (high - low).abs().max(left.abs()).max(f64::MIN_POSITIVE) {
+        if self.is_near(self.value_at(knob), now) {
             return self;
         }
         if self.apart && self.min.to_bits() == self.max.to_bits() {
