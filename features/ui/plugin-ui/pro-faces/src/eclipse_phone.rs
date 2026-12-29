@@ -13,7 +13,7 @@
 //!    (`every_control_is_on_a_phone` holds it to that), the eight reached for
 //!    first on the first page. Four stand in a row and two rows fit, so a
 //!    page has eight, or scrolls. Names are one or two short words.
-//! 3. Set `phone` of its [`Pro`](crate::Pro) to `on_a_phone(..)`, run
+//! 3. Set `phone` of its [`Pro`](crate::Pro) to the two, run
 //!    `cargo run -p pro-faces`, and list `phone.frame` and its assets in
 //!    `face-library/src/factory/<effect>.rs`.
 //!
