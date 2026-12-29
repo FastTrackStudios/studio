@@ -32,7 +32,9 @@
 //! named in its contract); otherwise a chain of that block alone, run by
 //! `signal-engine` (a Signal block with an algorithm, a fallback, an
 //! asset, or values the engine's contract hasn't, as a Signal rig writes
-//! them). The engines and Signal's blocks are different DSP
+//! them). A name neither has, on an effect only the engines have, is left
+//! out and said (`parts::outside::unread`): the effect plays with the rest
+//! of its values. The engines and Signal's blocks are different DSP
 //! (`comp-engine` against `plugin-processors`' comp): a block meant for
 //! one is never quietly run by the other.
 //! `fts:drive` is not the saturator: it's the signal block's bare preamp
@@ -305,11 +307,26 @@ pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
         && block.module.is_none()
         && block.analysis.is_none();
     let contract = listed(block, built_ins);
+    // Signal's chain has no such block: a chain of it would play nothing of
+    // it, for one name it can't read either.
+    let only_here = contract.is_some() && !in_a_chain(block, built_ins);
     let contract: &[parameters::Parameter] = contract.as_deref().map_or(&[], Vec::as_slice);
     plain
-        && block.params.keys().all(|key| {
-            place(contract, key, 0.0).is_some() || (hits && key.strip_prefix("align_ms_").is_some_and(|n| n.parse::<u8>().is_ok()))
-        })
+        && block
+            .params
+            .keys()
+            .all(|key| only_here || place(contract, key, 0.0).is_some() || (hits && moves_a_hit(key)))
+}
+
+/// Whether value `key` of a sampler playing a hit group is how early one
+/// pad's hits play: the MIDI player's to read, not the sampler's.
+pub(crate) fn moves_a_hit(key: &str) -> bool {
+    key.strip_prefix("align_ms_").is_some_and(|pad| pad.parse::<u8>().is_ok())
+}
+
+/// Whether Signal's own chain makes blocks of `block`'s kind.
+fn in_a_chain(block: &Block, built_ins: &BuiltInsRef) -> bool {
+    built_ins.chain_parameters(&block.kind.processor().id, None).is_some()
 }
 
 /// A chain of `block` alone, as it's run when its processor can't take it

@@ -217,8 +217,11 @@ pub fn by_its_processor(block: &Block) -> bool {
         && block.fallback.is_none()
         && block.analysis.is_none();
     let contract = parameters_of(block);
+    // Signal's chain has no such block: a name its contract hasn't is left
+    // out, and it plays with the rest of its values.
+    let only_here = contract.is_some() && signal_dsp::blocks::parameter_ids(&block.kind.processor().id, None).is_none();
     let contract: &[parameters::Parameter] = contract.as_deref().unwrap_or(&[]);
-    plain && block.params.keys().all(|key| place(contract, key, 0.0).is_some())
+    plain && block.params.keys().all(|key| only_here || place(contract, key, 0.0).is_some())
 }
 
 /// A chain of `block` alone.

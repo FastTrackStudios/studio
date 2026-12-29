@@ -2815,7 +2815,15 @@ impl Mix {
                 };
                 let (stage, shown) = loaded_as(&block, &self.built_ins, hosting, run.owner, project);
                 match &made {
-                    Ok(_) => self.loading.item_once(stage, &shown, 0),
+                    Ok(_) => {
+                        let unread = super::outside::unread(&block, &self.built_ins, hosting.map(|hosting| &hosting.host));
+                        if !unread.is_empty() {
+                            let why = unread.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+                            tracing::warn!(node = ?id, %why, "values of an effect left out");
+                            self.loading.problem_once(stage, &shown, loading::ProblemKind::Unreadable, why);
+                        }
+                        self.loading.item_once(stage, &shown, 0);
+                    }
                     // Waiting on the scan isn't a problem: it's loaded when found.
                     Err(why) if why.is_scanning() => {}
                     Err(why) => {
