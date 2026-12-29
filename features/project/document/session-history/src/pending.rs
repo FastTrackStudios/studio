@@ -60,6 +60,8 @@ impl SessionHistory {
         folder.confirmed.try_lock().is_ok_and(|upto| inner.doc.is_at(&upto.version))
             && folder.store.failed().is_none()
             && folder.waiting.age().is_none()
+            // Written, but where the song was: not in what's there now.
+            && !folder.away.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// A local window's validated edit. Called only on its recovery worker.
