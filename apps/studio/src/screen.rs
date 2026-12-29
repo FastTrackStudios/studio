@@ -5635,7 +5635,8 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
     } else {
         2. * window_buttons_width(&screen)
     };
-    let groups = crate::title_bar::groups(measured().unwrap_or(width) - reserved);
+    let bar_width = measured().unwrap_or(width) - reserved;
+    let groups = crate::title_bar::groups(bar_width);
     let performing = screen.clone();
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     // Ignition says where its sound goes, beside the link.
@@ -5694,7 +5695,7 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
                 crate::title_bar::TitleLeft { screen: ScreenHandle(screen.clone()) }
             }
             if commands && !(screen.render_sheet.read().open && screen.render_sheet.read().page == render_view::Page::Album) {
-                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()), groups }
+                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()), width: bar_width, groups }
             }
             // Its empty space moves the window (a double press zooms it), as
             // the shell's own title does: the setlist's slot would hold it.
