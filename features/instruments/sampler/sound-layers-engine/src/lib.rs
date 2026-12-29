@@ -35,7 +35,7 @@ mod tone;
 
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
-use midi::Midi;
+use midi::{Midi, Turn};
 use processor::{Inputs, Outputs, Port, Processor};
 use sampler_dsp::engine::voice::Voice;
 use sound_layers::{Cut, Instrument, MAX_LAYERS};
@@ -311,17 +311,17 @@ impl SoundLayersProcessor {
 
     fn take_strikes(&mut self) {
         while let Some((key, velocity)) = self.strikes.pop() {
-            self.hear(self.now, [0x90, key & 0x7f, velocity.clamp(1, 127)]);
-            self.hear(self.now + self.held, [0x80, key & 0x7f, 0]);
+            self.hear(self.now, [0x90, key & 0x7f, velocity.clamp(1, 127)], None);
+            self.hear(self.now + self.held, [0x80, key & 0x7f, 0], None);
         }
     }
 
     /// One MIDI message at `at`, on this processor's clock, to the layers it
     /// is for.
-    fn hear(&mut self, at: u64, message: [u8; 3]) {
+    fn hear(&mut self, at: u64, message: [u8; 3], turn: Option<Turn>) {
         let lead = self.granted.unwrap_or(self.plan.lead);
         match message {
-            [status, key, velocity] if status & 0xf0 == 0x90 && velocity > 0 => self.strike(at, lead, key, velocity),
+            [status, key, velocity] if status & 0xf0 == 0x90 && velocity > 0 => self.strike(at, lead, (key, velocity), turn),
             [status, key, velocity] if matches!(status & 0xf0, 0x80 | 0x90) => {
                 for slot in self.slots.iter_mut().flatten() {
                     slot.wait_release(at, lead, key, velocity);
@@ -336,7 +336,7 @@ impl SoundLayersProcessor {
         }
     }
 
-    fn strike(&mut self, at: u64, lead: u32, key: u8, velocity: u8) {
+    fn strike(&mut self, at: u64, lead: u32, (key, velocity): (u8, u8), turn: Option<Turn>) {
         let slots = &mut self.slots;
         for hit in self.plan.hits.iter().filter(|hit| (hit.low_key..=hit.high_key).contains(&key)) {
             if hit.cut != Cut::Nothing {
@@ -355,6 +355,11 @@ impl SoundLayersProcessor {
                     continue;
                 };
                 let share = layer.strengths.share(played) * layer.keys.share(f32::from(key));
+                // How hard this layer's sampler is struck: `None`, not at all.
+                let heard = |velocity: u8| {
+                    let played = hit.strength.played(velocity);
+                    (layer.strengths.share(played) > 0.0).then(|| played.round().clamp(1.0, 127.0) as u8)
+                };
                 if share > 0.0 {
                     let strike = What::Strike {
                         struck: key,
@@ -363,6 +368,7 @@ impl SoundLayersProcessor {
                         // Two layers sharing a strike are as loud together
                         // as either alone.
                         gain: share.sqrt(),
+                        turn: turn.map(|turn| turn.heard(heard)),
                     };
                     slot.wait(at, lead, strike);
                 }
@@ -377,7 +383,7 @@ impl SoundLayersProcessor {
         let frames = block.frames.min(self.max_frames);
         if let Some(midi) = inputs.get::<Midi>(0) {
             for event in midi.iter() {
-                self.hear(self.now + u64::from(event.offset.min(frames)), event.bytes);
+                self.hear(self.now + u64::from(event.offset.min(frames)), event.bytes, event.turn);
             }
         }
         let voices_back = &mut self.voices_back;

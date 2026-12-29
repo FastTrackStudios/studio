@@ -4,6 +4,7 @@ mod another_song;
 mod app;
 mod audio_editor;
 mod bays;
+mod browsing;
 mod came_back;
 mod chart_keys;
 pub(crate) mod common;

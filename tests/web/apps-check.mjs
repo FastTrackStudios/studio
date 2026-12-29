@@ -733,6 +733,12 @@ async function run() {
     // Undo from another page than the one the steps were made on: the mute, then the whole drag.
     await tap("[data-touch=undo]");
     await go("TCP", "[data-session-touch=Tracks] [data-touch-strip]");
+    // TCP keeps the open group when returning from FX. On a phone the
+    // parent strip is one level up. A tablet shows both panes together.
+    if (label === "phone") {
+      check(`${tag}: TCP kept the open group`, await js(`!!document.querySelector(".st-rows [data-touch-strip=Bells]")`));
+      await tap("[data-touch=up]");
+    }
     check(`${tag}: Undo takes the mute back`, (await until(`${strip}?.querySelector("[data-touch=mute]").getAttribute("aria-pressed") === "false"`, 3000)) === true);
     await tap("[data-touch=undo]");
     await until(`${strip}?.querySelector("[data-touch-fader]").dataset.touchFader === ${JSON.stringify(was)}`, 3000);
@@ -814,7 +820,7 @@ async function run() {
         check(`${tag}: Open goes into ${views.join(" · ")}`, same(viewTabs, app.more ? [...views, "More"] : views), viewTabs ? viewTabs.join(" · ") : (await pill()).join(" · "));
         if (thumb) {
           const top = await js(`(() => { const r = document.querySelector("[data-touch=leave]").getBoundingClientRect(); return [r.x, r.y, !!document.querySelector("[data-home-foot]")]; })()`);
-          check(`${tag}: Back is at the very top left, and the foot is the pages' alone`, top[0] < 8 && top[1] < 8 && !top[2], top.join(" "));
+          check(`${tag}: Back is at the very top left, and the foot is the pages' alone`, top[0] >= 0 && top[0] <= 8 && top[1] >= 0 && top[1] <= 8 && !top[2], top.join(" "));
         } else {
           check(`${tag}: Back is beside the pill`, (await js(`!!document.querySelector("[data-home-press=back]")`)) === true);
         }

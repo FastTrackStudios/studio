@@ -591,6 +591,15 @@ impl Rig {
         shown
     }
 
+    /// Patch `id`'s chain as the song plays it: its own values laid on it.
+    fn sung(&self, id: &str, chain: &signal::Chain) -> signal::Chain {
+        let mut chain = chain.clone();
+        for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
+            *block = self.shown_in(id, block);
+        }
+        chain
+    }
+
     // ── Actions ────────────────────────────────────────────────────────────
 
     /// A main-row switch went down.
@@ -832,10 +841,7 @@ impl Rig {
         let patches: Vec<(String, signal::Chain)> = follow::chains(&self.profile.peek())
             .filter(|(id, _)| ringing.iter().flatten().any(|each| each == id))
             .map(|(id, chain)| {
-                let mut chain = chain.clone();
-                for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
-                    *block = self.shown_in(&id, block);
-                }
+                let chain = self.sung(&id, chain);
                 (id, chain)
             })
             .collect();
@@ -884,8 +890,34 @@ impl Rig {
             Ok(kept) => kept,
             Err(why) => return self.say(format!("Not changed: {why}")),
         };
+        // The one that was missing, in its place again: the profile names it
+        // already, and the rig hasn't read it.
+        if kept == missing {
+            return self.build_with(missing);
+        }
         crate::rig::stand_in(&mut next, missing, &kept);
         self.change(next);
+    }
+
+    /// Every patch that plays from `file` built again.
+    fn build_with(&self, file: &str) {
+        let profile = self.profile.peek().clone();
+        let plays = |chain: &signal::Chain| {
+            let mut blocks = chain.lanes.iter().flat_map(|lane| &lane.blocks);
+            blocks.any(|block| crate::rig::files_of(block).iter().any(|each| each == file))
+        };
+        let builds = follow::chains(&profile).filter(|(_, chain)| plays(chain)).map(|(patch, chain)| {
+            let chain = Box::new(self.sung(&patch, chain));
+            follow::Tell::Build { patch, chain }
+        });
+        if let Err(why) = follow::tell(&*self.live.rig, builds.collect()) {
+            tracing::warn!(%why, "the rig didn't take the file");
+            self.say(format!("Not on the rig: {why}"));
+        }
+        // What's missing is looked for again as the profile is set.
+        let mut shown = self.profile;
+        shown.set(profile);
+        self.keep_tapped();
     }
 
     /// Turn macro `name` of the playing patch to `value` (0 to 1): every
@@ -1844,9 +1876,12 @@ impl Rig {
         held.playing = here.playing.clone();
         held.tempo_bpm = here.tempo_bpm;
         for stack in &mut held.stacks {
-            if let Some(mine) = here.stacks.iter().find(|mine| mine.id == stack.id) {
-                stack.playing_patch = mine.playing_patch;
-            }
+            let mine = here.stacks.iter().find(|mine| mine.id == stack.id);
+            // The same patch, wherever it is there; the document's own when
+            // it's gone.
+            let last = mine.and_then(|mine| mine.patches.get(mine.playing_patch));
+            let at = last.and_then(|last| stack.patches.iter().position(|patch| patch.id == last.id));
+            stack.playing_patch = at.unwrap_or(stack.playing_patch);
         }
         if held != here && held.validate().is_ok() {
             // Undone on its own, not along with the last thing done here.
@@ -2254,6 +2289,32 @@ mod tests {
         rig.say("Not changed: that isn't an amp capture (.nam)");
         rig.stand_in("/made/up/captures/amp.nam", std::path::Path::new("/my/amp.nam"));
         assert!(document.edits().is_empty());
+    }
+
+    /// The very file that was missing, chosen: its patches play it, and
+    /// there's nothing to save or undo.
+    #[test]
+    fn a_file_back_in_its_own_place_is_played_without_an_edit() {
+        let (document, rig, shown) = after_on(guitar, |rig, _| {
+            let was = rig.profile.peek().clone();
+            for (id, _) in crate::follow::chains(&was) {
+                let quiet = signal::Chain::serial("", Vec::new());
+                rig.live.rig.replace_patch(&id, &quiet).expect("a patch of the rig");
+            }
+            let amp = crate::rig::blocks(&was)
+                .iter()
+                .flat_map(crate::rig::files_of)
+                .next()
+                .expect("an amp's file");
+            rig.stand_in(&amp, std::path::Path::new(&amp));
+        });
+        assert!(document.edits().is_empty());
+        let playing = shown.playing_id();
+        let (_, chain) = crate::follow::chains(&shown)
+            .find(|(id, _)| *id == playing)
+            .expect("the playing patch");
+        let told = rig.told().patches.into_iter().find(|(id, _)| *id == playing).expect("on the rig").1;
+        assert_eq!(&told, chain);
     }
 
     #[test]
@@ -2813,6 +2874,25 @@ mod tests {
         });
         assert_eq!(shown.stacks[0].name, "Renamed Elsewhere", "their edit shows");
         assert_ne!(shown.playing, profile().playing, "the patch playing here stays");
+    }
+
+    /// A patch deleted in another window, before the one its stack was last
+    /// on here: the stack opens on that same patch.
+    #[test]
+    fn a_stack_opens_on_its_last_patch_wherever_another_window_put_it() {
+        let last = |profile: &Profile, stack: usize| profile.stacks[stack].patches[profile.stacks[stack].playing_patch].id.clone();
+        let (_, _, shown) = after_on(guitar, |rig, document| {
+            let was = rig.profile.peek().clone();
+            let (played, other) = (was.stacks[0].clone(), was.stacks[1].id.clone());
+            rig.play_patch(&played.id, &played.patches[2].id);
+            rig.play_stack(&other);
+            let mut elsewhere = rig.profile.peek().clone();
+            elsewhere.stacks[0].patches.remove(0);
+            elsewhere.stacks[0].playing_patch = 0;
+            document.changed_elsewhere(elsewhere);
+            rig.tick();
+        });
+        assert_eq!(last(&shown, 0), guitar().stacks[0].patches[2].id);
     }
 
     /// Undo after an edit made elsewhere takes that back, not the turn made
