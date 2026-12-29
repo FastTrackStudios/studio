@@ -113,9 +113,9 @@ pub(crate) fn plan(
         item.id = ItemId(next);
         ids.insert(original.id, item.id);
         if let Some(old) = item.group {
-            if !groups.contains_key(&old) {
+            if let std::collections::btree_map::Entry::Vacant(e) = groups.entry(old) {
                 group = group.checked_add(1).ok_or("No available group ID")?;
-                groups.insert(old, group);
+                e.insert(group);
             }
             item.group = Some(groups[&old]);
         }

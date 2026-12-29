@@ -48,7 +48,7 @@ pub fn tabs(set: &setlist_bar::model::Set, title: &str) -> Vec<Tab> {
         .map(|song| Tab {
             title: song.title.clone(),
             colour: Some(song.colour),
-            entry: Some(song.entry.clone()),
+            entry: Some(song.entry),
             open: set.current.as_ref() == Some(&song.entry),
         })
         .collect()
@@ -108,14 +108,14 @@ fn TabStripBody(screen: ScreenHandle, title: String) -> Element {
 #[component]
 fn TabFace(tab: Tab, screen: ScreenHandle) -> Element {
     let going = screen.0.clone();
-    let entry = tab.entry.clone();
+    let entry = tab.entry;
     rsx! {
         app_frame::tabs::TabFace {
             title: tab.title.clone(),
             colour: tab.colour,
             open: tab.open,
             onpress: move |()| {
-                if let Some(entry) = entry.clone() {
+                if let Some(entry) = entry {
                     going.perform(setlist::PerformAction::GoToSong { entry });
                 }
             },
