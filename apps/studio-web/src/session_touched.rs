@@ -63,11 +63,11 @@ pub fn set_songs(order: &RunningOrder) -> Vec<SetSong> {
         .collect()
 }
 
+/// A browser records nothing yet: no page of takes, by an address either.
 fn page_of(tab: Tab) -> Page {
     match tab {
         Tab::Mixer => Page::Mixer,
         Tab::Editor => Page::Arrange,
-        Tab::SessionFx => Page::Record,
         _ => Page::Play,
     }
 }
