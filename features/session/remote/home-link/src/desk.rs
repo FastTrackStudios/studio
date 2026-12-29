@@ -87,7 +87,8 @@ pub struct Desk(Arc<State>);
 
 impl Desk {
     /// A line to the machine at `home`, over `endpoint`, from one called
-    /// `name`. Made where its tasks are to run. `hear` is told what comes, on one of them: it doesn't wait.
+    /// `name`. Made where its tasks are to run. `hear` is told what comes, on
+    /// one of them: it doesn't wait.
     #[must_use]
     pub fn open(endpoint: Endpoint, home: impl Into<EndpointAddr>, name: String, hear: Hear) -> Desk {
         let state = Arc::new(State {
