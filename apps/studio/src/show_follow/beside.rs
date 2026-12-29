@@ -12,10 +12,13 @@
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use actions::{Action, Request};
 use carrier::{CarrierRef, Shared};
 use follower::{ChaseRules, Chaser, Followed, Follower, SyncStatus};
+use session::Author;
 use show_follow::Ask;
 use studio_engine::Engine;
+use transport::TransportAction;
 
 use super::{Publisher, SessionLeader, TICK, clock, go_round, steer, steering};
 
@@ -46,16 +49,24 @@ pub fn host(engine: Arc<Engine>, clock_of_ours: CarrierRef) -> Result<(), String
 /// `engine`, which joined another app's session, kept where that one plays:
 /// `connect` finds its clock, asked until it's there. Until then (and with
 /// one from before it had a clock) a press moves this app alone, silently.
+/// Once that app is `gone` this one stops, and follows no more.
 ///
 /// # Errors
 /// There's no thread to do it on.
-pub fn follow(engine: Arc<Engine>, connect: impl Fn() -> Result<CarrierRef, String> + Send + 'static) -> Result<(), String> {
+pub fn follow(
+    engine: Arc<Engine>,
+    connect: impl Fn() -> Result<CarrierRef, String> + Send + 'static,
+    gone: impl Fn() -> bool + Send + 'static,
+) -> Result<(), String> {
     let mut joined = Joined::led(&engine);
     std::thread::Builder::new()
         .name("joined follow".into())
         .spawn(move || {
             let mut said = false;
             let mut link = loop {
+                if gone() {
+                    return joined.let_go(&engine);
+                }
                 match connect() {
                     Ok(carrier) => break Follower::studio("this computer", carrier),
                     Err(why) if !said => {
@@ -66,10 +77,11 @@ pub fn follow(engine: Arc<Engine>, connect: impl Fn() -> Result<CarrierRef, Stri
                 }
                 std::thread::sleep(CONNECT_AGAIN);
             };
-            loop {
+            while !gone() {
                 joined.step(&engine, &mut link, clock());
                 std::thread::sleep(TICK);
             }
+            joined.let_go(&engine);
         })
         .map(drop)
         .map_err(|why| format!("the joined app's thread: {why}"))
@@ -112,6 +124,20 @@ impl Joined {
         }
     }
 
+    /// The other app closed the song: nothing leads here any more, and it
+    /// stops where it is.
+    fn let_go(self, engine: &Engine) {
+        engine.set_leader(None);
+        engine.chase(false);
+        let stop = Request {
+            by: Author::LOCAL,
+            action: Action::Transport(TransportAction::Stop),
+        };
+        if let Err(why) = engine.run(stop) {
+            tracing::warn!(%why, "the song goes on here though the app that played it is gone");
+        }
+    }
+
     fn step(&mut self, engine: &Engine, link: &mut Follower, now: f64) {
         link.poll(now);
         let up = matches!(link.sync(now, None), SyncStatus::Up { .. });
@@ -140,12 +166,10 @@ impl Joined {
 
 #[cfg(test)]
 mod tests {
-    use actions::{Action, Request};
     use carrier::PeerId;
     use carrier_fake::FakeNetwork;
-    use session::Author;
     use studio_engine::{Config, Output};
-    use transport::{Transport as _, TransportAction};
+    use transport::Transport as _;
 
     use super::*;
 
@@ -249,6 +273,21 @@ mod tests {
         Two::press(&two.plays, TransportAction::Play);
         two.pass(2_000);
         two.together(true, 7.0);
+    }
+
+    #[test]
+    fn the_joined_app_stops_once_the_one_that_played_is_gone() {
+        let mut two = Two::start();
+        Two::press(&two.plays, TransportAction::Play);
+        two.pass(1_000);
+        two.together(true, 1.0);
+        let Two { joined, follows, .. } = two;
+        follows.let_go(&joined);
+        joined.render_into(RATE, &mut Vec::new()).expect("rendered");
+        assert!(!joined.transport.sent().playing, "nobody plays it any more");
+        // A press is this app's own now, not asked of anyone.
+        Two::press(&joined, TransportAction::Play);
+        assert!(joined.transport.sent().playing);
     }
 
     /// One from before there was a clock, or not there yet: the joined

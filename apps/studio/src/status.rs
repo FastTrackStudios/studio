@@ -24,6 +24,8 @@ pub(crate) struct Status {
     pub came_back: crate::came_back::Shown,
     /// A song file asked about: it's in another song's folder.
     pub own_song: Signal<Option<crate::own_song::Asked>>,
+    /// The song joined from another app was closed there ([`crate::closed_there`]).
+    pub closed_there: Signal<Option<crate::closed_there::Closed>>,
 }
 
 #[derive(Clone, Default, PartialEq, serde::Serialize)]
